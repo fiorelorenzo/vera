@@ -14,7 +14,7 @@ const { identityHeaders } = require('~/server/services/tenantIdentity');
 
 const TIMEOUT_MS = 10_000;
 const ONE = /^\/plan-[0-9a-f]{16}$/;
-const ACTION = /^\/plan-[0-9a-f]{16}\/(?:retry|drop|edit|change|keep|approve|seen)$/;
+const ACTION = /^\/plan-[0-9a-f]{16}\/(?:retry|drop|edit|change|keep|approve|seen|undo)$/;
 
 const router = express.Router();
 

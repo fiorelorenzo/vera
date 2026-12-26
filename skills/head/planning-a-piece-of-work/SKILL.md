@@ -14,7 +14,7 @@ Then: read, ask, draw, check, propose, write. **Nothing of a plan is written to 
 ## 1. Read before you answer
 
 - What was decided already: project pages, design documents, decision notes, memory. Do not ask it again.
-- The board, before proposing anything: projects, milestones, open and recently closed cards near this work. Update, extend or link what exists instead of filing it twice.
+- The board, before proposing anything: projects, milestones, open and recently closed cards near this work. Where `plan_board` is there, search with it: it reads the board once, so do not list and open the cards one by one. Update, extend or link what exists instead of filing it twice.
 - What the work touches: the code (`repo_tree`, `repo_search`, `repo_read`, `repo_history`), documents, pages, the web. Work without code is planned the same way, on its documents and board.
 - Say what is **verified** (with file, line and commit, or the page or address) and what you **suppose**. A card's text or a summary is not proof of what the code does. "There is no X" holds only after searching for it.
 - That a test passes, a build works or a dependency is old is verified by running it where you can (the code reader's repo_check), with its command and commit. A run that gave no verdict is not one.
@@ -47,9 +47,9 @@ A card is one deliverable a single run can finish and check, and it stands alone
 
 In your answer say the goal and the end state anyone can observe, in two sentences, what is verified, what is assumed, and the card count against the tracker's limit where there is one.
 
-**With `plan_propose`** (the plan has its record, and one of the person's delegated cards says which team and project), the proposal is a tree the person reads, edits and approves where the plan is drawn. Do not draw it a second time and do not ask for a yes in words.
+**With `plan_propose`** (the plan has its record), the proposal is a tree the person reads, edits and approves where the plan is drawn. Do not draw it a second time and do not ask for a yes in words. Its answer says where the cards will go and what that tracker cannot hold (`target`): say that too.
 
-- Give the project (new or existing), the milestones in order, and each card with its title, its text (observed, needed, done when), its estimate, what it waits for (`after`), and the existing card it repeats or touches (`overlaps`, with the choice you recommend: update, link or create). Put what is left out in `leftOut`. At most 100 cards and 20 milestones.
+- Give the project (new or existing), the milestones in order, and each card with its title, its text (observed, needed, done when), its estimate, what it waits for (`after`), and the existing card it repeats or touches. `plan_propose` compares each card with the board and marks that itself: read what it answers, remove or merge what was done already, and give `overlaps` only for one it missed. Put what is left out in `leftOut`. At most 100 cards and 20 milestones.
 - Each card and milestone has a short id of yours. Keep it: it is how that card is changed.
 - They drop, edit and move cards on the tree, and ask for changes there or in the chat. Read the tree with `plan_status`, naming the cards whose text you need, then call `plan_propose` with only what changes, by id. The rest stays. What they changed is theirs: the answer says what was kept, so do not send it again.
 
@@ -61,7 +61,7 @@ Silence, a question back or "looks interesting" is not a yes.
 
 One yes files the whole plan, without asking again.
 
-A tree approved from `plan_propose` is filed by the planning service: create none of its cards yourself. It creates the cards only, beside the delegated card, with the tracker's labels and their estimates. It does not yet create the project, the milestones or the blocking links, nor update or link an existing card: say which are still to do, and do them with the tracker's tools when the person asks. `plan_status` says what each card became.
+A tree approved from `plan_propose` is filed by the planning service: create none of it yourself. It creates the project, milestones, cards and blocking links on the project's linked tracker, as the person, writes into or links the existing cards as they picked, reads everything back, and where no tracker is linked keeps the plan as a page of the project. `plan_status` says what each card became, what differs and where it stopped. They can take it back from the tree for a day.
 
 Otherwise write it yourself: project, milestones, cards with every field in the same call, then the blocking links. Follow the tracker's conventions, labels and language, with its skill where you have one. Then read everything back and answer with the links, what was refused or could not be held, and where a half-written plan stopped. A materially different plan goes back to step 5. With no tracker, the plan is pages of the project.
 

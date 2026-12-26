@@ -333,8 +333,8 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     if (tenant.features.code) ensureCodeKey(join(clientsDir, tenant.id));
     // The code reader asks the workspace service to run a check with a key of its own, which opens that and nothing else.
     if (tenant.features.codeChecks) ensureServiceKey(join(clientsDir, tenant.id), CHECK_KEY_FILE);
-    // The code reader asks the websearch service for its research's model calls with a key of their own, a copy for each.
-    if (tenant.features.codeReader) ensureServiceKey(join(clientsDir, tenant.id), MODEL_RELAY_KEY_FILE);
+    // The code reader and the planning service ask the websearch service for model calls with a key of their own, a copy for each.
+    if (tenant.features.codeReader || tenant.features.planning) ensureServiceKey(join(clientsDir, tenant.id), MODEL_RELAY_KEY_FILE);
     if (tenant.features.workspace || tenant.features.settings) {
       ensureSandboxEgressKey(outDir);
       ensureSandboxJobsKey(outDir);

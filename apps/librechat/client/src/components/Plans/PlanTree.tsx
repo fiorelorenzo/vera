@@ -1,17 +1,19 @@
 /**
  * TENANT-ONLY. A plan's proposal as the tree the person edits and approves (docs/servers/planning.md), the same in the plan's
  * chat, on the project's page and in Approvals. Its person drops, edits and moves cards and asks for changes; other members
- * read it. One button says how many cards and where they go, and approves the version the person has looked at: one that
- * changed under them is pointed at first. What a redo changed since they last looked is marked. Where the tracker refused a
- * card, that card is corrected or left out here and the rest goes on.
+ * read it. It says where the cards go and what that tracker cannot hold; one button says how many, and approves the version
+ * the person has looked at: one that changed under them is pointed at first. What a redo changed since they last looked is
+ * marked. After the yes it shows what is made and read back; where the tracker refused a card, that card is corrected or left
+ * out here and the rest goes on.
  */
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Button } from '@librechat/client';
-import type { Plan, PlanAct, PlanAction, PlanEdit, PlanTreeData } from '~/hooks/usePlans';
+import type { Plan, PlanAct, PlanAction, PlanEdit, PlanNode, PlanTreeData } from '~/hooks/usePlans';
 import type { TranslationKeys } from '~/hooks';
 import { PlanActionError, isChangeNotMade, isPlanDone, usePlans } from '~/hooks/usePlans';
 import { CLOSED, isUnsaved } from './cardView';
 import type { CardView } from './cardView';
+import PlanFiling, { PlanDestination } from './PlanFiling';
 import PlanTreeCard from './PlanTreeCard';
 import ChangeForm from './ChangeForm';
 import PlanTag from './PlanTag';
@@ -22,6 +24,8 @@ const ERRORS: Record<string, TranslationKeys> = {
   changing: 'com_ui_plan_tree_error_changing',
   gone: 'com_ui_plan_tree_error_gone',
   closed: 'com_ui_plan_tree_error_closed',
+  blocked: 'com_ui_plan_tree_error_blocked',
+  unread: 'com_ui_plan_tree_error_unread',
 };
 
 export default function PlanTree({ plan, act }: { plan: Plan; act: PlanAct }) {
@@ -99,17 +103,14 @@ function Tree({ plan, tree, act }: { plan: Plan; tree: PlanTreeData; act: PlanAc
   const marked = (version?: number) =>
     plan.mine && (version ?? 0) > since && <PlanTag mark="changed" />;
   const removed = plan.mine ? tree.removed.filter((each) => each.at > since) : [];
-  /* The cards a yes creates, as the service counts them (`tree.mjs`, `toFile`). */
-  const toFile = tree.cards.filter(
-    (card) => card.dropped !== true && (card.overlaps?.choice ?? 'create') === 'create',
-  );
+  /* The cards a yes creates and the existing ones it writes into, as the service counts them (`tree.mjs`, `toFile`). */
+  const writesInto = (card: PlanNode) =>
+    card.overlaps?.choice === 'update' && card.overlaps.writable !== false;
+  const toFile = tree.cards.filter((card) => card.dropped !== true && !writesInto(card));
+  const updates = tree.cards.filter((card) => card.dropped !== true && writesInto(card)).length;
   const remaining = toFile.filter((card) => card.created == null).length;
   const dropped = tree.cards.filter((card) => card.dropped === true).length;
-  const left = tree.cards.filter(
-    (card) => card.dropped !== true && card.overlaps != null && card.overlaps.choice !== 'create',
-  ).length;
   const changing = plan.waitsFor?.kind === 'turn';
-  const stopped = plan.waitsFor?.kind === 'stopped';
   const stale = askable && looked !== tree.version;
   const pending = (plan.requests ?? []).filter((request) => request.sent !== true);
   const notMade = isChangeNotMade(plan);
@@ -136,14 +137,21 @@ function Tree({ plan, tree, act }: { plan: Plan; tree: PlanTreeData; act: PlanAc
     cards: tree.cards.filter((card) => card.milestone === milestone.id),
   }));
 
+  const writes = toFile.length + updates;
   let create = localize('com_ui_plan_tree_nothing');
-  if (toFile.length === 1) {
-    create = localize('com_ui_plan_tree_create_card', { 0: tree.beside });
-  } else if (toFile.length > 1) {
-    create = localize('com_ui_plan_tree_create_cards', {
+  if (writes > 0 && tree.target?.tracker === 'pages') {
+    create = localize('com_ui_plan_tree_save_page');
+  } else if (toFile.length > 0 && updates > 0) {
+    create = localize('com_ui_plan_tree_create_update', {
       0: String(toFile.length),
-      1: tree.beside,
+      1: String(updates),
     });
+  } else if (updates > 0) {
+    create = localize('com_ui_plan_tree_update_only', { 0: String(updates) });
+  } else if (toFile.length === 1) {
+    create = localize('com_ui_plan_tree_create_card');
+  } else if (toFile.length > 1) {
+    create = localize('com_ui_plan_tree_create_cards', { 0: String(toFile.length) });
   }
 
   return (
@@ -228,22 +236,20 @@ function Tree({ plan, tree, act }: { plan: Plan; tree: PlanTreeData; act: PlanAc
         );
       })}
 
-      {(dropped > 0 || left > 0 || tree.decision !== 'create') && (
+      {(dropped > 0 || tree.decision !== 'create') && (
         <div className="border-border-light space-y-1 border-t px-3 py-2 text-xs">
           <p className="text-text-secondary empty:hidden">
             {dropped > 0 && `${localize('com_ui_plan_tree_dropped', { 0: String(dropped) })} `}
-            {left > 0 && localize('com_ui_plan_tree_left_alone', { 0: String(left) })}
+            {updates > 0 &&
+              tree.decision !== 'create' &&
+              localize('com_ui_plan_updates', { 0: String(updates) })}
           </p>
-          {tree.decision !== 'create' && (
-            <p className="text-text-secondary flex flex-wrap items-center gap-2">
-              {localize(
-                tree.project?.new === true
-                  ? 'com_ui_plan_tree_not_yet_project'
-                  : 'com_ui_plan_tree_not_yet',
-                { 0: tree.beside },
-              )}
-              {marked(tree.besideChanged)}
-            </p>
+          {tree.decision !== 'create' && tree.target != null && (
+            <PlanDestination
+              tree={tree}
+              target={tree.target}
+              marked={marked(Math.max(tree.targetChanged ?? 0, tree.besideChanged ?? 0))}
+            />
           )}
         </div>
       )}
@@ -290,23 +296,23 @@ function Tree({ plan, tree, act }: { plan: Plan; tree: PlanTreeData; act: PlanAc
             </div>
           </div>
         )}
-        {correcting && tree.refused != null && (
+        {correcting && tree.refused?.card != null && (
           <p role="alert" className="text-status-error text-sm wrap-anywhere">
-            {tree.refused.card == null
-              ? localize('com_ui_plan_tree_refused_beside', { 0: tree.beside })
-              : localize('com_ui_plan_tree_refused', {
-                  0: tree.cards.find((card) => card.id === tree.refused?.card)?.title ?? '',
-                  1: tree.refused.reason,
-                })}
+            {localize('com_ui_plan_tree_refused', {
+              0: tree.cards.find((card) => card.id === tree.refused?.card)?.title ?? '',
+              1: tree.refused.reason,
+            })}
           </p>
         )}
-        {tree.decision === 'create' && !stopped && (
-          <p className="text-text-primary text-sm">
-            {localize(
-              plan.stage === 'filed' ? 'com_ui_plan_tree_created' : 'com_ui_plan_tree_creating',
-              { 0: tree.beside },
-            )}
-          </p>
+        {tree.filing != null && (
+          <PlanFiling
+            plan={plan}
+            tree={tree}
+            filing={tree.filing}
+            busy={sending > 0}
+            onUndo={() => void send('undo')}
+            onRetry={() => void send('retry')}
+          />
         )}
         {askable && words != null && (
           <ChangeForm

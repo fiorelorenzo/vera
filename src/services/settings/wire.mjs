@@ -31,6 +31,8 @@ import { challengeCounts, defaultChallengeFile } from "../escalation/challenge-c
 import { createGitHubAccounts } from "./github-accounts.mjs";
 import { createPlanStore } from "../planning/store.mjs";
 import { createRepositories, personIn } from "./repositories.mjs";
+import { createGitHubTracker } from "./github-tracker.mjs";
+import { createRecords } from "../projects/records.mjs";
 import { createMongo } from "../skills/mongo.mjs";
 import { mongoUri } from "../../shared/mongo-uri.mjs";
 import { credentialReader } from "../../secrets/credential-reader.mjs";
@@ -139,6 +141,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     },
   };
   const repositories = createRepositories({ tenantNow, credential, mongo, accounts: github, person, reader, audit });
+  const githubTracker = createGitHubTracker({ accounts: github, person, records: createRecords({ mongo }) });
   // What erasing a person does here (`erase.mjs`). The broker runs wherever this service does.
   const eraser = createSettingsEraser({
     settings,
@@ -158,5 +161,5 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     clientsDir: clientsDir(env),
     fileOfCredential: (current, ref) => (current?.credentials?.[ref] === undefined ? null : resolveCredentialPath(clientsDir(env), current, current.credentials[ref])),
   });
-  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, store, audit, jobs, where, stateRoot, eraser };
+  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, githubTracker, store, audit, jobs, where, stateRoot, eraser };
 }

@@ -145,7 +145,9 @@ function PlanCard({ plan, act }: { plan: Plan; act: PlanAct }) {
 export default function ProjectPlans({ projectId }: { projectId: string }) {
   const localize = useLocalize();
   const { plans, act } = usePlans({ project: projectId });
-  const shown = plans.filter((plan) => plan.stage !== 'dropped');
+  const shown = plans.filter(
+    (plan) => plan.stage !== 'dropped' || plan.proposal?.filing?.undo != null,
+  );
   if (shown.length === 0) {
     return null;
   }

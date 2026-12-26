@@ -11,12 +11,13 @@
 //   POST /v1/plans/<id>/change  { text, card? }   ask the voice to redo a part
 //   POST /v1/plans/<id>/keep               take back the changes a stopped plan has not made
 //   POST /v1/plans/<id>/approve { version }       yes to that version of the proposal and no other
+//   POST /v1/plans/<id>/undo               take back what filing made and nobody touched since
 //   POST /v1/plans/<id>/seen    { version }       the version the person has looked at
 // Every POST is the person's, on their own plan only.
 import { PlanError } from "./error.mjs";
 
 const ONE = /^\/v1\/plans\/(plan-[0-9a-f]{16})$/;
-const ACT = /^\/v1\/plans\/(plan-[0-9a-f]{16})\/(retry|drop|edit|change|keep|approve|seen)$/;
+const ACT = /^\/v1\/plans\/(plan-[0-9a-f]{16})\/(retry|drop|edit|change|keep|approve|seen|undo)$/;
 const PROJECT = /^[0-9a-f]{24}$/;
 const CONVERSATION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A card's body and title, escaped. */

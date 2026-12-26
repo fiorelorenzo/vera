@@ -36,13 +36,13 @@ async function world(t) {
   return { s, github, accounts, file, value };
 }
 
-test("an administrator's one step on GitHub leaves the App set up, sealed, asking to read and nothing more", async (t) => {
+test("an administrator's one step on GitHub leaves the App set up, sealed, writing issues and boards and nothing else", async (t) => {
   const { s, github, accounts, file, value } = await world(t);
   await assert.rejects(accounts.startApp(EDITOR, {}), { status: 403 });
   const started = await accounts.startApp(ADMIN, { organization: "acme" });
   assert.match(started.action, /^https:\/\/github\.com\/organizations\/acme\/settings\/apps\/new\?state=/);
   const manifest = JSON.parse(started.manifest);
-  assert.deepEqual(manifest.default_permissions, { contents: "read", metadata: "read", issues: "read", pull_requests: "read", organization_projects: "read" });
+  assert.deepEqual(manifest.default_permissions, { contents: "read", metadata: "read", issues: "write", pull_requests: "read", organization_projects: "write" });
   assert.equal(manifest.public, false);
   const code = github.create(started.manifest, { id: 4242, slug: "vera-acme", pem: PEM, clientId: "Iv1.0123456789", clientSecret: SECRET });
   const state = new URL(started.action).searchParams.get("state");

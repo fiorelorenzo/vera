@@ -208,15 +208,16 @@ export const SERVICE_CREDENTIALS = {
   "browser-live": (t) => [masterFile(t)].filter(Boolean),
   // Not the Settings key: a job done for one person asks Settings what that person may run it on with the service's own bearer (`WEBSEARCH_API_KEY`, which Settings accepts on those two reads)
   // and the person's identity as the head signed it, forwarded unchanged.
-  websearch: (t) => ["WEBSEARCH_API_KEY", ...personRefs(t), ...(t.features.codeReader ? [{ file: MODEL_RELAY_KEY_FILE }] : [])],
+  websearch: (t) => ["WEBSEARCH_API_KEY", ...personRefs(t), ...(t.features.codeReader || t.features.planning ? [{ file: MODEL_RELAY_KEY_FILE }] : [])],
   // Not the Settings key, which would let it sign the owner's identity: the skills service holds no credential of the signed-in person. It asks Settings with its own bearer (`SKILLS_API_KEY`).
   skills: (t) => ["SKILLS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...personRefs(t)],
   watch: (t) => ["WATCH_API_KEY", ...inboxRefs(t)],
   pages: () => ["PAGES_API_KEY"],
   // The notes on quiet project chats are a model job done for the person whose chat it is (`src/services/projects/pass.mjs`), so it holds what such a job needs.
   projects: (t) => ["PROJECTS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...personRefs(t)],
-  // Its own bearer, the database, and, to file the cards of an approved plan, the key the head presents to Vera Code.
-  planning: (t) => ["PLANNING_API_KEY", "MONGO_PASSWORD", ...(t.features.code ? [{ file: CODE_KEY_FILE }] : [])],
+  // Its own bearer, the database and the key of the model relay (which judges what a proposal repeats on the board): what it files
+  // on a tracker goes through the head, as the plan's person.
+  planning: () => ["PLANNING_API_KEY", "MONGO_PASSWORD", { file: MODEL_RELAY_KEY_FILE }],
   // Its own bearer, which the access service also takes from it, and the key of the model relay (`repo_research`, websearch/model-relay.mjs):
   // no GitHub key, no person's token and no provider's key is ever on its disk. With checks on it also asks the workspace service to run them,
   // with a key that opens that route and nothing else.
@@ -308,7 +309,7 @@ export const TENANT_INPUTS = {
   workspace: ["workspace", "sandbox"],
   code: ["code"],
   // Which parts it works with (the drawings, Vera Code) and the language of its questions are read once, when it starts.
-  planning: ["features", "code", "codeReader", "artifacts", "locale"],
+  planning: ["features", "codeReader", "artifacts", "locale", "domain"],
   "docker-guard-sandbox": ["workspace", "sandbox"],
   // The installation's own names (`domain`, `domainAliases`), which no run reaches, and the registries a check reads are read once, when it starts.
   "sandbox-egress": ["domain", "domainAliases", "workspace"],

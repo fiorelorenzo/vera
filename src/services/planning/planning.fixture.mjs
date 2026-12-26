@@ -10,6 +10,10 @@ import { createGateBroker } from "../escalation/gate-store.mjs";
 import { createPlans } from "./plans.mjs";
 import { createPlanStore } from "./store.mjs";
 import { artifactsIn } from "./artifacts.mjs";
+import { createBoardReader } from "./board.mjs";
+import { createOverlapCheck } from "./overlap.mjs";
+import { createFiler } from "./filing/index.mjs";
+import { fakeLinear, madeBy } from "./filing/tracker.fixture.mjs";
 
 const head = createRequire(import.meta.url)("../../../apps/librechat/api/server/services/tenantPlanTurn.js");
 
@@ -120,7 +124,8 @@ function memoryHead(clock) {
   return state;
 }
 
-export function world(t) {
+/** `deps` are more of the plan service's own, such as the comparison with the board; `board: true` reads the fake tracker's. */
+export function world(t, { board = false, ...deps } = {}) {
   const root = mkdtempSync(join(tmpdir(), "plans-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-02T09:00:00Z") };
@@ -132,19 +137,12 @@ export function world(t) {
   const headSide = memoryHead(clock);
   const artifactsDir = join(root, "artifacts");
   const notices = [];
-  const made = new Map();
-  const filing = {
-    fail: null,
-    check: async (email, beside) => (email === ADA.email && ["APP-1", "OPS-3"].includes(beside) ? null : "Name in `beside` one of the person's delegated cards."),
-    async card(email, beside, key, card) {
-      if (filing.fail) {
-        const error = filing.fail(key);
-        if (error) throw error;
-      }
-      if (!made.has(key)) made.set(key, { identifier: `APP-${made.size + 2}`, title: card.title, estimate: card.estimate });
-      return made.get(key).identifier;
-    },
-  };
+  const tracker = fakeLinear(clock);
+  if (board) {
+    deps.readBoard = createBoardReader({ transport: tracker.transport, now });
+    deps.overlaps = createOverlapCheck({ readBoard: deps.readBoard, complete: async () => ({ content: [{ type: "text", text: "[]" }] }) });
+  }
+  const filer = () => createFiler({ transport: tracker.transport, words: (language) => chatStrings(language).planning.filing, domain: "vera.example.test", now });
   const strings = chatStrings("en").planning;
   const service = () => {
     const store = createPlanStore({ collection: async () => collection, now });
@@ -156,18 +154,34 @@ export function world(t) {
       await during?.();
       return read();
     };
-    return { store, plans: createPlans({ store, records, gates, artifacts, turn: headSide.turn, filing, notify: (notice) => notices.push(notice), strings, now }) };
+    return { store, plans: createPlans({ store, records, gates, artifacts, turn: headSide.turn, filer: filer(), notify: (notice) => notices.push(notice), strings, now, ...deps }) };
   };
-  const it = { clock, gates, collection, projects, head: headSide, notices, made, filing, artifactsDir, strings, during: null };
+  const it = {
+    clock,
+    gates,
+    collection,
+    projects,
+    head: headSide,
+    notices,
+    tracker: tracker.state,
+    linear: tracker,
+    artifactsDir,
+    strings,
+    during: null,
+    get made() {
+      return madeBy(tracker.state);
+    },
+  };
   Object.assign(it, service());
   it.restart = () => Object.assign(it, service());
   it.pending = async () => (await gates.list({ status: "pending" })).gates;
   it.answer = (gate, answer, content = {}) => gates.resolve({ gateId: gate.id, resolution: answer, answer: { action: "accept", content: { answer, ...content } } });
-  /** A tick of the plan service, the trigger engine, and the tick that reads how it went. */
+  /** A tick of the plan service, the trigger engine, the tick that reads how it went, and the filings it started. */
   it.settle = async () => {
     await it.plans.tick();
     await it.head.run();
     await it.plans.tick();
+    await it.plans.idle();
   };
   return it;
 }

@@ -12,15 +12,16 @@ const { requests } = JSON.parse(readFileSync(new URL("./requests.json", import.m
 const spans = new Set([...skill.matchAll(/`([A-Za-z0-9_-]+)`/g)].map((m) => m[1]));
 
 test("every planning tool the skill names is one the service gives a voice", () => {
-  const real = createTools({ plans: {}, authorize: () => ({ ok: false }), filing: true, strings: {} }).definitions.map((t) => t.name);
+  const real = createTools({ plans: {}, authorize: () => ({ ok: false }), filing: true, board: true, strings: {} }).definitions.map((t) => t.name);
   const named = [...spans].filter((name) => name.startsWith("plan_"));
   assert.deepEqual(named.filter((name) => !real.includes(name)), []);
   assert.ok(named.includes("plan_start"), "the skill keeps a plan's record");
 });
 
 test("loading the skill can bring in every tool it names", () => {
-  // The head loads at most 12 deferred tools a skill names; past that the later ones stay out without a word.
-  const tools = [...spans].filter((name) => /^(plan|repo|code)_|_artifact$|^present$/.test(name));
+  // The head loads at most 12 deferred tools a skill names; past that the later ones stay out without a word. `plan_start` is
+  // loaded with the voice, so it is not one of them.
+  const tools = [...spans].filter((name) => /^(plan|repo|code)_|_artifact$|^present$/.test(name) && name !== "plan_start");
   assert.ok(tools.length <= 12, tools.join(", "));
 });
 

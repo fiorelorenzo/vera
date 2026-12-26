@@ -17,15 +17,21 @@ import { clientsDir } from "../../tenant/install.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
-import { DEFAULT_CODE_PORT, DEFAULT_CODE_READER_PORT, DEFAULT_PLANNING_PORT, loadTenant } from "../../tenant/tenant.mjs";
-import { readCodeKey } from "../code/key.mjs";
+import { DEFAULT_CODE_READER_PORT, DEFAULT_PLANNING_PORT, loadTenant } from "../../tenant/tenant.mjs";
+import { createModelClient } from "../code-reader/model-client.mjs";
+import { readServiceKey } from "../../secrets/service-key.mjs";
+import { MODEL_RELAY_KEY_FILE, RELAY_URL } from "../websearch/model-relay.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
 import { leaveNotice } from "../escalation/notices.mjs";
 import { createRecords } from "../projects/records.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createMongo } from "../skills/mongo.mjs";
 import { artifactsIn } from "./artifacts.mjs";
-import { codeFiling, codeReports, headTurns } from "./clients.mjs";
+import { createBoardReader } from "./board.mjs";
+import { codeReports, headTurns } from "./clients.mjs";
+import { createFiler } from "./filing/index.mjs";
+import { createOverlapCheck } from "./overlap.mjs";
+import { createTransport } from "./transport.mjs";
 import { createHttp } from "./http.mjs";
 import { createPlans } from "./plans.mjs";
 import { createPlanStore } from "./store.mjs";
@@ -51,9 +57,13 @@ const mongo = createMongo();
 const gates = createGateBroker();
 const strings = chatStrings(tenant.locale.default).planning;
 const access = serviceAccess({ aud: "planning" });
-const filing = tenant.features.code
-  ? codeFiling({ url: `http://127.0.0.1:${tenant.code.port ?? DEFAULT_CODE_PORT}`, key: () => readCodeKey(join(clientsDir(), tenant.id)) })
-  : null;
+const headUrl = process.env.LIBRECHAT_URL ?? "http://127.0.0.1:3080";
+const transport = createTransport({ url: headUrl, key: () => token });
+// The project's board, read through the head as the plan's person: what a proposal repeats on it is judged by a model, and
+// what is filed takes its labels.
+const readBoard = createBoardReader({ transport, log });
+const complete = createModelClient({ url: RELAY_URL, key: () => readServiceKey(join(clientsDir(), tenant.id), MODEL_RELAY_KEY_FILE) });
+const filer = createFiler({ transport, readBoard, words: (language) => chatStrings(language).planning.filing, domain: tenant.domain, log });
 
 const store = createPlanStore({ mongo });
 const plans = createPlans({
@@ -61,8 +71,10 @@ const plans = createPlans({
   records: createRecords({ mongo }),
   gates,
   artifacts: tenant.features.artifacts ? artifactsIn(artifactsDirFor(tenant), { owner: ownerUserIdOf(tenant) }) : undefined,
-  turn: headTurns({ url: process.env.LIBRECHAT_URL ?? "http://127.0.0.1:3080", key: () => token }),
-  filing,
+  turn: headTurns({ url: headUrl, key: () => token }),
+  filer,
+  readBoard,
+  overlaps: createOverlapCheck({ readBoard, complete, log }),
   // The escalation service pushes what is left beside the gates.
   notify: ({ userId, title, text }) => leaveNotice(gates.dir(), { userId, title, text }),
   strings,
@@ -86,7 +98,7 @@ setInterval(async () => {
 }, TICK_MS).unref();
 
 const reports = tenant.features.codeReader ? codeReports({ url: `http://127.0.0.1:${tenant.codeReader.port ?? DEFAULT_CODE_READER_PORT}` }) : undefined;
-const tools = createTools({ plans, authorize: access.authorize, filing: Boolean(filing), reports });
+const tools = createTools({ plans, authorize: access.authorize, reports, board: true });
 // Erasing a person takes their plans and the questions still out for them; a plan left in the store would ask again.
 const erase = createErasureRoute({
   tenant: () => {

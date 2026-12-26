@@ -289,5 +289,9 @@ test("the code reader is given no provider's key: the websearch service asks the
   const reading = { ...plain, features: { ...plain.features, codeReader: true }, credentials: { ...plain.credentials, CODE_READER_API_KEY: "code-reader.token" } };
   assert.deepEqual(credentialFilesOf("code-reader", reading), ["code-reader.token", "model-relay.key"]);
   assert.ok(credentialFilesOf("websearch", reading).includes("model-relay.key"));
-  assert.ok(!credentialFilesOf("websearch", { ...plain, features: { ...plain.features, codeReader: false } }).includes("model-relay.key"), "with no code reading there is no relay to open");
+  const neither = { ...plain, features: { ...plain.features, codeReader: false, planning: false } };
+  assert.ok(!credentialFilesOf("websearch", neither).includes("model-relay.key"), "with no code reading and no plans there is no relay to open");
+  // The planning service asks it too, to judge what a proposal repeats on the board.
+  const planning = { ...neither, features: { ...neither.features, planning: true } };
+  assert.ok(credentialFilesOf("websearch", planning).includes("model-relay.key") && credentialFilesOf("planning", planning).includes("model-relay.key"));
 });

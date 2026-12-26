@@ -475,7 +475,7 @@ With `archiveDone`, the service counts the workspace's unarchived cards once an 
 
 ## Asking where the work stands
 
-A voice with the `code` server reads the delegated cards of the person asking (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`). New cards are proposed by a plan ([planning.md](planning.md)), which asks this service to create the approved ones beside a delegated card (`plan-beside` and `plan-card` on the head API, under the head's key):
+A voice with the `code` server reads the delegated cards of the person asking (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`). New cards are proposed by a plan ([planning.md](planning.md)), which files the approved ones itself, as the person:
 
 | Tool | What it answers, and what is drawn under the call |
 | --- | --- |

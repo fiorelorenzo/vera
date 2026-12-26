@@ -4,7 +4,7 @@ import { labelIs } from "./project-of.mjs";
 export const CARD_KINDS = ["bug", "feature", "improvement", "debt"];
 /** The words teams use for each kind of card in their group for kinds, the likeliest first. */
 const KIND_WORDS = { bug: ["bug", "fix"], feature: ["feature", "enhancement"], improvement: ["improvement", "refactor", "chore"], debt: ["refactor", "chore"] };
-const TYPE_WORDS = new Set(Object.values(KIND_WORDS).flat());
+export const TYPE_WORDS = new Set(Object.values(KIND_WORDS).flat());
 
 const groupOf = (label) => label.group?.toLowerCase();
 export const isArea = (label) => groupOf(label) === "area" || label.name.toLowerCase().startsWith("area:");

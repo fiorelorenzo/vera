@@ -53,7 +53,8 @@ function ChatPlan({ conversationId, submitting }: { conversationId: string; subm
   if (shown === null && plan != null && isProposalAwaited(plan)) {
     setShown(true);
   }
-  if (plan == null || plan.stage === 'dropped') {
+  /* A plan taken back half way stays, so that what was closed and what was left can be read. */
+  if (plan == null || (plan.stage === 'dropped' && plan.proposal?.filing?.undo == null)) {
     return null;
   }
   const expanded = shown === true;

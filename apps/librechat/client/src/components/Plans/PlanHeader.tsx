@@ -35,8 +35,13 @@ const STOPPED: Record<NonNullable<NonNullable<Plan['waitsFor']>['reason']>, Tran
 export function usePlanWaits(plan: Plan): string {
   const localize = useLocalize();
   const waits = plan.waitsFor;
+  if (plan.proposal?.filing?.undo?.finishedAt != null) {
+    return localize('com_ui_plan_taken_back');
+  }
   if (plan.stage === 'filed') {
-    return localize('com_ui_plan_filed');
+    return localize(
+      plan.proposal?.target?.tracker === 'pages' ? 'com_ui_plan_filed_page' : 'com_ui_plan_filed',
+    );
   }
   if (plan.stage === 'dropped') {
     return localize('com_ui_plan_dropped');

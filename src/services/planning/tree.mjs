@@ -5,6 +5,8 @@
 import { plainText } from "../../shared/question.mjs";
 import { CARD_KINDS } from "../code/card-labels.mjs";
 import { PlanError } from "./error.mjs";
+import { writable } from "./filing/common.mjs";
+import { UNDO_MS } from "./filing/engine.mjs";
 
 export const TREE = Object.freeze({ cards: 100, milestones: 20, title: 200, body: 4000, estimate: 100, after: 20, leftOut: 30, leftOutText: 300, removed: 100 });
 export const CHOICES = Object.freeze(["update", "link", "create"]);
@@ -43,10 +45,11 @@ function overlapsOf(value, name, problems) {
   const url = typeof value?.url === "string" ? value.url.trim() : "";
   const choice = value?.choice ?? "create";
   if (!id || !title || !/^https?:\/\/\S+$/.test(url) || url.length > 2000 || !CHOICES.includes(choice)) {
-    problems.push(`${name} is { id, title, url, choice: ${CHOICES.join(" | ")} } of the existing card, url an http address.`);
+    problems.push(`${name} is { id, title, url, choice: ${CHOICES.join(" | ")}, why? } of the existing card, url an http address.`);
     return undefined;
   }
-  return { id, title, url, choice };
+  const why = plainText(value?.why, 120);
+  return { id, title, url, choice, ...(why ? { why } : {}) };
 }
 
 /** Why an id cannot be used, or null. */
@@ -85,8 +88,33 @@ export function ordered(proposal) {
   return groups.flatMap((id) => proposal.cards.filter((card) => (card.milestone ?? null) === id));
 }
 
-/** The cards a yes creates: not dropped, and not one the person chose to update or link instead. */
-export const toFile = (proposal) => ordered(proposal).filter((card) => !card.dropped && (card.overlaps?.choice ?? "create") === "create");
+/** The cards a yes creates: not dropped, and not one the person chose to write into the existing card instead, where it may be. */
+export const toFile = (proposal) => ordered(proposal).filter((card) => !card.dropped && !(card.overlaps?.choice === "update" && writable(card.overlaps, proposal.target)));
+
+/**
+ * Where a filing stands, as the plan is shown: what was made, what is left, what differs from the plan when read back, why it
+ * stopped and what was taken back. The tracker's ids of what was made are kept from nobody: they are what the person opens.
+ */
+function filingView(proposal) {
+  const { filing } = proposal;
+  if (!filing) return null;
+  const { target, cards, updated, milestones, container, diff, failed, finishedAt, undoUntil, undo, page, record } = filing;
+  const made = Object.fromEntries(Object.entries(cards).map(([id, { key, url }]) => [id, { key, ...(url ? { url } : {}) }]));
+  return {
+    target,
+    total: { create: toFile(proposal).length, update: ordered(proposal).filter((card) => !card.dropped && card.overlaps?.choice === "update" && writable(card.overlaps, proposal.target)).length },
+    ...(container?.made ? { project: { ...(container.url ? { url: container.url } : {}) } } : {}),
+    milestones: Object.values(milestones).filter((each) => each.made).length,
+    cards: made,
+    updated: Object.fromEntries(Object.entries(updated).map(([id, { key, url, missing }]) => [id, { key, ...(url ? { url } : {}), ...(missing ? { missing } : {}) }])),
+    diff,
+    ...(failed ? { failed } : {}),
+    ...(finishedAt ? { finishedAt, undoUntil } : failed && filing.writtenAt ? { undoUntil: filing.writtenAt + UNDO_MS } : {}),
+    ...(page ? { page: page.path } : {}),
+    ...(record ? { page: record } : {}),
+    ...(undo ? { undo: { closed: undo.closed, kept: undo.kept ?? [], ...(undo.finishedAt ? { finishedAt: undo.finishedAt } : {}), ...(undo.failed ? { failed: undo.failed } : {}) } } : {}),
+  };
+}
 
 /** A circle among `after`, as the ids that close it, or null. */
 function circleOf(cards) {
@@ -237,8 +265,9 @@ export function revise(previous, input, now) {
     for (const [name, value] of Object.entries(patch)) {
       if (value === undefined || same(card[name] ?? null, value)) continue;
       // Their choice stands while it is about the same existing card.
-      if (name === "overlaps" && theirs.has("choice") && value?.id === card.overlaps?.id) {
-        const overlaps = { ...value, choice: card.overlaps.choice };
+      if (name === "overlaps" && theirs.has("choice") && value && value.url === card.overlaps?.url) {
+        // What the board said of where that card is stays with it.
+        const overlaps = value.id === card.overlaps.id ? { ...card.overlaps, ...value, ...(card.overlaps.cardId ? { title: card.overlaps.title } : {}), choice: card.overlaps.choice } : { ...value, choice: card.overlaps.choice };
         if (value.choice !== card.overlaps.choice) keep(id, "choice");
         if (!same(card.overlaps, overlaps)) {
           card.overlaps = overlaps;
@@ -251,6 +280,8 @@ export function revise(previous, input, now) {
         keep(id, name === "overlaps" ? "choice" : name);
         continue;
       }
+      // Another card at another address: their pick was about the one it replaces.
+      if (name === "overlaps" && theirs.delete("choice")) card.theirs = [...theirs];
       if (value === null) delete card[name];
       else card[name] = value;
       touched();
@@ -278,7 +309,8 @@ export function revise(previous, input, now) {
   for (const id of removing) {
     const card = cards.get(id);
     if (!card) continue;
-    if (card.dropped || card.theirs?.length) {
+    // What the person ticked or edited is theirs; a card left unticked because it was done already is not.
+    if (card.theirs?.length) {
       keep(id, card.dropped ? "dropped" : "edited");
       continue;
     }
@@ -401,6 +433,9 @@ export function editTree(proposal, edit) {
     }
   } else if (edit.op === "choice") {
     if (!card.overlaps || !CHOICES.includes(edit.choice)) throw new PlanError("choice is update, link or create, on a card that overlaps another.");
+    if (edit.choice !== "create" && proposal.target && !writable(card.overlaps, proposal.target)) {
+      throw new PlanError("That card is not where this plan goes: it is left as it is.", 409, "elsewhere");
+    }
     if (card.overlaps.choice !== edit.choice) set("overlaps", { ...card.overlaps, choice: edit.choice }, "choice");
   } else {
     throw new PlanError("op is drop, card, move or choice.");
@@ -412,23 +447,49 @@ export function editTree(proposal, edit) {
   return true;
 }
 
+/** An existing card as its plan's person sees it: whether a yes may write on it, where the plan has a destination. */
+const overlapView = ({ auto: _auto, ...overlaps }, target) => ({ ...overlaps, ...(target ? { writable: writable(overlaps, target) } : {}) });
+
+/** A filing as somebody who is not the plan's person sees it: nothing of the cards that were on the board already. */
+function shared(proposal, filing) {
+  const theirs = new Set(proposal.cards.filter((card) => card.overlaps).map((card) => card.id));
+  /* What a card to write on or link to was called, found or not. */
+  const keys = new Set([...Object.values(filing.updated).map((each) => each.key), ...proposal.cards.flatMap((card) => (card.overlaps ? [card.overlaps.id] : []))]);
+  const { like: _like, ...target } = filing.target;
+  return {
+    ...filing,
+    target,
+    updated: Object.fromEntries(Object.keys(filing.updated).map((id) => [id, { key: "" }])),
+    diff: filing.diff.filter((each) => !theirs.has(each.card) || !keys.has(each.key)),
+    ...(filing.undo ? { undo: { ...filing.undo, kept: filing.undo.kept.filter((each) => !keys.has(each.key)) } } : {}),
+  };
+}
+
 /**
  * The proposal as it is shown. The person gets every field; a voice gets the bodies of the cards it names (`bodies`), since a
  * hundred bodies would fill its context.
  */
-export function proposalView(proposal, { bodies } = {}) {
+export function proposalView(proposal, { bodies, mine = true } = {}) {
   if (!proposal) return null;
-  const { version, title, beside, besideChanged, project, projectChanged, milestones, leftOut, leftOutChanged, removed, seen, decision, refused, created = {} } = proposal;
+  const { version, title, beside, besideChanged, project, projectChanged, milestones, leftOut, leftOutChanged, removed, seen, decision, refused, target, targetChanged, created = {} } = proposal;
+  const made = filingView(proposal);
+  const filing = made && !mine ? shared(proposal, made) : made;
+  const { like, ...place } = target ?? {};
   return {
     version,
     title,
-    beside,
+    ...(beside ? { beside } : {}),
     ...(besideChanged ? { besideChanged } : {}),
+    ...(target ? { target: mine && like ? { ...place, like } : place } : {}),
+    ...(targetChanged ? { targetChanged } : {}),
+    ...(filing ? { filing } : {}),
     ...(project ? { project } : {}),
     ...(projectChanged ? { projectChanged } : {}),
     milestones,
     cards: ordered(proposal).map(({ body, key: _key, ...card }) => ({
       ...card,
+      // The board was read as the plan's person: anybody else learns that there is such a card, nothing of it.
+      ...(card.overlaps ? { overlaps: mine ? overlapView(card.overlaps, target) : { choice: card.overlaps.choice, private: true } } : {}),
       ...(bodies === undefined || bodies.includes(card.id) ? { body } : {}),
       ...(created[card.id] ? { created: created[card.id] } : {}),
     })),

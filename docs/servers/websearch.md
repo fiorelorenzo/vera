@@ -91,9 +91,10 @@ The log (stderr) names a run by a random id with the counts of each round and ho
 ## The research relay
 
 The [code reader](code-reader.md#research) reads repositories nobody has to trust with git, so it holds no provider's key; the model calls
-of its `repo_research` are made here (`model-relay.mjs`), where those keys already are. `POST /v1/research/model` on the service's port
-takes, and only takes, the relay's own key (`model-relay.key`, made by `render` when `features.codeReader` is on, copied to these two
-services and accepted nowhere else) and the head's signed identity of audience `code-read` of a chat in a project. The body is
+of its `repo_research` are made here (`model-relay.mjs`), where those keys already are. The [planning service](planning.md) asks the
+same way which cards of a board a proposal repeats. `POST /v1/research/model` on the service's port takes, and only takes, the relay's
+own key (`model-relay.key`, made by `render` when `features.codeReader` or `features.planning` is on, copied to this service and those
+two and accepted nowhere else) and the head's signed identity of a chat in a project, of audience `code-read` or `planning`. The body is
 `{ system, messages, maxTokens, timeoutMs }` of plain text: one call on the research job's model and account of that person, booked to them
 and the project, with no tool, no web search and no choice of model, at most 4,000 tokens out. Anything else in the body is not passed on.
 The answer is `{ content, stopReason, usage, costUsd, plan }`.

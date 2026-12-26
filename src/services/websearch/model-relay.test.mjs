@@ -55,6 +55,12 @@ test("only the relay's key with the identity of a person in a project's chat get
   assert.equal(sent.length, 0);
 });
 
+test("the planning service asks with the identity of its own calls", async (t) => {
+  const { post, paid } = await relayed(t);
+  assert.equal((await post(CALL, ADA, { aud: "planning" })).status, 200);
+  assert.deepEqual(paid.rows.map((row) => [row.userId, row.projectId]), [[ADA.userId, PROJECT]]);
+});
+
 test("it makes one plain call as that person, and passes on nothing else the body asks for", async (t) => {
   const { post, sent, paid } = await relayed(t);
   const answer = await post({ ...CALL, maxTokens: 500_000, model: "anthropic/other", tools: [{ name: "write_file" }], toolChoice: "write_file", webSearch: { maxUses: 9 }, person: GRACE });

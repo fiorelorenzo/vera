@@ -62,7 +62,7 @@ const { readIdentityKey, identityKeyFile } = await import("../../secrets/identit
 const identityFile = process.env.VERA_IDENTITY_KEY_FILE ?? identityKeyFile(id);
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readIdentityKey(identityFile) });
 
-const { settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, where, eraser } = await wireSettings({ tenant, tenantDir, can: access.can });
+const { settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, where, eraser } = await wireSettings({ tenant, tenantDir, can: access.can });
 const erase = createErasureRoute({
   tenant: () => {
     try {
@@ -90,6 +90,7 @@ const server = createServer({
   erase,
   github,
   repositories,
+  githubTracker,
   bearer: () => {
     try {
       return readFileSync(keyFile, "utf8").trim();

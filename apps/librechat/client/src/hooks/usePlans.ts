@@ -46,19 +46,85 @@ export interface PlanNode {
   body?: string;
   estimate?: number;
   after: string[];
-  overlaps?: { id: string; title: string; url: string; choice: PlanChoice };
+  /**
+   * `relation`, `closedAt` and `canceled` come from the comparison with the board; a card the voice marked has none. To
+   * anybody but the plan's person it is `private`: that there is such a card, with nothing of it.
+   */
+  overlaps?: {
+    private?: boolean;
+    /** False for a card that is not on the board of where the plan goes: shown, never written. */
+    writable?: boolean;
+    id: string;
+    title: string;
+    url: string;
+    choice: PlanChoice;
+    why?: string;
+    relation?: 'same' | 'touches' | 'alike';
+    closedAt?: string;
+    canceled?: boolean;
+  };
   dropped?: boolean;
+  /** It was to be compared with the project's board and was not. */
+  uncompared?: boolean;
   added?: number;
   changed?: number;
   created?: string;
 }
 
+export type PlanTracker = 'linear' | 'jira' | 'github' | 'pages' | 'none';
+
+/** Where a yes puts the plan, and what cannot be held or done there. */
+export interface PlanTarget {
+  tracker: PlanTracker;
+  name?: string;
+  url?: string;
+  newProject?: boolean;
+  /** Linear's team the cards are made in. */
+  team?: { id: string; name: string };
+  /** What the new cards take from an existing one the voice named. */
+  like?: { key: string; labels: string[]; milestone?: { name: string }; epic?: string };
+  cannot: string[];
+  blocked?: { code: string; message?: string; max?: number; used?: number; need?: number };
+  /** The tracker did not answer: looked at again on the yes. */
+  unchecked?: boolean;
+}
+
+/** What filing made so far, what differs when read back, why it stopped and what was taken back. */
+export interface PlanFilingState {
+  target: PlanTarget;
+  total: { create: number; update: number };
+  project?: { url?: string };
+  milestones: number;
+  cards: Record<string, { key: string; url?: string }>;
+  updated: Record<string, { key: string; url?: string; missing?: boolean }>;
+  diff: {
+    card: string;
+    key: string;
+    what: 'missing' | 'duplicate' | 'copy' | 'differs';
+    fields?: string[];
+  }[];
+  failed?: { code: string; reason: string; step?: string; card?: string };
+  finishedAt?: number;
+  undoUntil?: number;
+  /** The page the plan became, or the one that keeps what was decided. */
+  page?: string;
+  undo?: {
+    closed: string[];
+    kept: { key: string; why: string }[];
+    finishedAt?: number;
+    failed?: { code: string; reason: string };
+  };
+}
+
 export interface PlanTreeData {
   version: number;
   title: string;
-  /** The delegated card the new ones are filed beside. */
-  beside: string;
+  /** A card of the tracker whose team and project the new ones take, where the plan names one. */
+  beside?: string;
   besideChanged?: number;
+  target?: PlanTarget;
+  targetChanged?: number;
+  filing?: PlanFilingState;
   /** Absent on a plan proposed before projects were named. */
   project?: { title: string; new: boolean };
   projectChanged?: number;
@@ -118,7 +184,15 @@ export interface Plan {
 
 export type PlanScope = { project: string } | { conversation: string } | { plan: string };
 
-export type PlanAction = 'retry' | 'drop' | 'edit' | 'change' | 'keep' | 'approve' | 'seen';
+export type PlanAction =
+  | 'retry'
+  | 'drop'
+  | 'edit'
+  | 'change'
+  | 'keep'
+  | 'approve'
+  | 'seen'
+  | 'undo';
 
 /** Answers the plan as it is afterwards. */
 export type PlanAct = (
@@ -140,6 +214,12 @@ export class PlanActionError extends Error {
 const LIVE_MS = 5000;
 
 export const isPlanDone = (plan: Plan) => plan.stage === 'filed' || plan.stage === 'dropped';
+
+/** Whether what filing made is being taken back, which the plan shows as it happens. */
+export const isUndoing = (plan: Plan) => {
+  const undo = plan.proposal?.filing?.undo;
+  return undo != null && undo.finishedAt == null && undo.failed == null;
+};
 
 /** Whether a change the person asked of the proposal waits on a plan that has stopped: theirs to try again or take back. */
 export const isChangeNotMade = (plan: Plan) =>
@@ -185,7 +265,8 @@ export function usePlans(scope: PlanScope | null) {
     {
       enabled,
       /* A plan under way changes by itself; a finished one, or none, is read again on focus and when its chat moves. */
-      refetchInterval: (data) => (data?.some((plan) => !isPlanDone(plan)) ? LIVE_MS : false),
+      refetchInterval: (data) =>
+        data?.some((plan) => !isPlanDone(plan) || isUndoing(plan)) ? LIVE_MS : false,
       refetchOnWindowFocus: true,
       retry: false,
     },

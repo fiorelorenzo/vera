@@ -235,7 +235,7 @@ function readFileCounts(header) {
  *   log?: (line: object) => void,
  * }} options
  */
-export function createServer({ settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, bearer, serviceKey = () => "", identify, erase, log = () => {} }) {
+export function createServer({ settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, bearer, serviceKey = () => "", identify, erase, log = () => {} }) {
   /**
    * What another service asks of the repositories: the list of a project, and for the code reader a token. Everything else it might ask
    * is not its to ask, and answers as a wrong key does.
@@ -408,6 +408,8 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
           if (req.method === "DELETE") return send(200, await github.signOut(caller));
         }
         if (seg.length === 2 && seg[1] === "app" && req.method === "POST") return send(200, await github.startApp(caller, await readJson(req)));
+        // What a plan reads and writes on a tracker link, as its person (`github-tracker.mjs`).
+        if (githubTracker !== undefined && seg.length === 2 && seg[1] === "tracker-call" && req.method === "POST") return send(200, await githubTracker(caller, await readJson(req)));
         if (repositories !== undefined && seg.length === 2 && req.method === "GET") {
           if (seg[1] === "choices") return send(200, await repositories.choices(caller));
           if (seg[1] === "boards") return send(200, await repositories.boards(caller));
@@ -563,7 +565,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       throw new HttpError(404, "not found", "not_found");
     } catch (err) {
       if (err instanceof HttpError) send(err.status, { ok: false, code: err.code, message: err.message });
-      else if (err instanceof ChangeError || err instanceof StoreError) send(err.status ?? 500, { ok: false, code: err.code, message: err.message, problems: err.problems ?? [], ...(err.reason ? { reason: err.reason } : {}) });
+      else if (err instanceof ChangeError || err instanceof StoreError) send(err.status ?? 500, { ok: false, code: err.code, message: err.message, problems: err.problems ?? [], ...(err.reason ? { reason: err.reason } : {}), ...(err.resetAt ? { resetAt: err.resetAt } : {}) });
       else {
         // The message of an unexpected error may carry a path or a value from the request: it goes to the log, not the caller.
         log({ level: "error", msg: "unhandled", error: String(err?.message ?? err).slice(0, 300) });

@@ -5,14 +5,37 @@
 import { useState } from 'react';
 import type { CardDraft, CardView } from './cardView';
 import { ChevronDown } from 'lucide-react';
+import { useRecoilValue } from 'recoil';
 import { Button, Checkbox, Input, RadioGroup, RadioGroupItem, Textarea } from '@librechat/client';
 import type { PlanNode, PlanTreeData, PlanChoice, PlanEdit } from '~/hooks/usePlans';
 import type { TranslationKeys } from '~/hooks';
 import MarkdownLite from '~/components/Chat/Messages/Content/MarkdownLite';
 import ChangeForm from './ChangeForm';
 import PlanTag from './PlanTag';
+import { formatDay } from '~/utils/format';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
+import store from '~/store';
+
+const RELATIONS: Record<
+  NonNullable<NonNullable<PlanNode['overlaps']>['relation']>,
+  TranslationKeys
+> = {
+  same: 'com_ui_plan_tree_overlaps',
+  touches: 'com_ui_plan_tree_touches',
+  alike: 'com_ui_plan_tree_alike',
+};
+
+/** That the card on the board is closed already, with the day where the tracker said it. */
+function ClosedOn({ closedAt, canceled }: { closedAt?: string; canceled?: boolean }) {
+  const localize = useLocalize();
+  const lang = useRecoilValue(store.lang);
+  const date = closedAt == null ? '' : formatDay(closedAt, lang);
+  if (canceled) {
+    return <>{localize('com_ui_plan_tree_closed_undone', { date })}</>;
+  }
+  return <>{localize('com_ui_plan_tree_done_on', { date })}</>;
+}
 
 const CHOICES: [PlanChoice, TranslationKeys][] = [
   ['update', 'com_ui_plan_tree_choice_update'],
@@ -58,6 +81,8 @@ export default function PlanTreeCard({
     .map((id) => tree.cards.find((each) => each.id === id)?.title)
     .filter(Boolean);
   const { overlaps } = card;
+  const filed = tree.filing?.cards[card.id];
+  const updated = tree.filing?.updated[card.id];
   return (
     <li className="border-border-light flex items-start gap-1 border-t py-1 pr-3 pl-1 first:border-t-0">
       {editable ? (
@@ -103,19 +128,32 @@ export default function PlanTreeCard({
             )}
           />
         </button>
-        {(mark != null || after.length > 0 || card.created != null) && (
+        {(mark != null || after.length > 0 || card.created != null || updated != null) && (
           <p className="text-text-secondary flex flex-wrap items-center gap-x-2 gap-y-1 pb-1 text-xs wrap-anywhere">
             {mark != null && <PlanTag mark={mark} />}
-            {card.created != null && <span className="font-medium">{card.created}</span>}
+            {card.created != null && <FiledKey url={filed?.url}>{card.created}</FiledKey>}
+            {updated != null && updated.missing !== true && updated.key !== '' && (
+              <FiledKey url={updated.url}>
+                {localize('com_ui_plan_filing_updated_card', { 0: updated.key })}
+              </FiledKey>
+            )}
             {after.length > 0 && (
               <span>{localize('com_ui_plan_tree_after', { 0: after.join(', ') })}</span>
             )}
           </p>
         )}
-        {overlaps != null && (
+        {card.uncompared === true && (
+          <p className="text-text-secondary pb-1 text-xs">
+            {localize('com_ui_plan_tree_uncompared')}
+          </p>
+        )}
+        {overlaps?.private === true && (
+          <p className="text-text-secondary pb-1 text-xs">{localize('com_ui_plan_tree_exists')}</p>
+        )}
+        {overlaps != null && overlaps.private !== true && (
           <div className="pb-1 text-xs">
             <p className="text-text-secondary wrap-anywhere">
-              {localize('com_ui_plan_tree_overlaps')}{' '}
+              {localize(RELATIONS[overlaps.relation ?? 'same'])}{' '}
               <a
                 href={overlaps.url}
                 target="_blank"
@@ -124,10 +162,25 @@ export default function PlanTreeCard({
               >
                 {overlaps.id} {overlaps.title}
               </a>
+              {(overlaps.closedAt != null || overlaps.canceled === true) && (
+                <span className="font-medium">
+                  {' · '}
+                  <ClosedOn closedAt={overlaps.closedAt} canceled={overlaps.canceled} />
+                </span>
+              )}
               {!editable &&
+                overlaps.writable !== false &&
                 ` · ${localize(CHOICES.find(([choice]) => choice === overlaps.choice)![1])}`}
             </p>
-            {editable && (
+            {overlaps.why != null && (
+              <p className="text-text-secondary wrap-anywhere">{overlaps.why}</p>
+            )}
+            {editable && overlaps.writable === false && (
+              <p className="text-text-secondary wrap-anywhere">
+                {localize('com_ui_plan_tree_elsewhere')}
+              </p>
+            )}
+            {editable && overlaps.writable !== false && (
               <RadioGroup
                 value={overlaps.choice}
                 onValueChange={(choice) =>
@@ -165,6 +218,23 @@ export default function PlanTreeCard({
         )}
       </div>
     </li>
+  );
+}
+
+/** What a card became on the tracker, opening it there where its address is known. */
+function FiledKey({ url, children }: { url?: string; children: React.ReactNode }) {
+  if (url == null) {
+    return <span className="font-medium">{children}</span>;
+  }
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="text-text-primary focus-visible:ring-ring-primary rounded-sm font-medium underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
+    >
+      {children}
+    </a>
   );
 }
 
