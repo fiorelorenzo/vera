@@ -222,3 +222,19 @@ test("space is freed after a failed refresh and when the service starts, not onl
   await r.restart({ idleMs: 10 }).copies.started;
   assert.equal(copies(r), 0);
 });
+
+test("a read made while the copy is fetched again finds it whole", async () => {
+  const r = await rig();
+  const repo = r.server.repo("acme/app");
+  r.link(APOLLO, "l1", 11, "acme/app");
+  await repo.commit({ "a.txt": "needle\n" });
+  await r.reader.refresh(ada);
+  let fetching = true;
+  const reads = async () => {
+    while (fetching) assert.ok(await r.reader.read({ ...ada, path: "a.txt" }));
+  };
+  const reading = Promise.all([reads(), reads(), reads(), reads()]);
+  for (let i = 0; i < 30; i += 1) await r.reader.refresh(ada);
+  fetching = false;
+  await reading;
+});

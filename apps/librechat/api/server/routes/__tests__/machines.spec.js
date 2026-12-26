@@ -1872,6 +1872,10 @@ describe('the size of a relayed body', () => {
     const server = await new Promise((resolve) => {
       const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
     });
+    /* A head that answers and closes while the caller still sends resets the connection, and the caller may see that instead of the
+     * answer: the body is read to its end first. */
+    let readToEnd = false;
+    server.on('request', (incoming) => incoming.on('end', () => (readToEnd = true)));
     const status = await new Promise((resolve) => {
       const req = http.request(
         {
@@ -1887,7 +1891,8 @@ describe('the size of a relayed body', () => {
         },
       );
       req.on('error', () => resolve('error'));
-      for (let i = 0; i < 16; i += 1) {
+      /* Well past the skills limit of 6 MB, and short of twice it, where the head stops reading. */
+      for (let i = 0; i < 29; i += 1) {
         req.write(Buffer.alloc(400_000, 'a'));
       }
       req.end();
@@ -1895,6 +1900,7 @@ describe('the size of a relayed body', () => {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
     expect(status).toBe(413);
+    expect(readToEnd).toBe(true);
     expect(seen).toHaveLength(0);
   });
 });

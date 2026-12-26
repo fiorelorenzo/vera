@@ -194,18 +194,23 @@ export function createCopies({ root, git, limits: overrides, now = Date.now, log
       "[extensions]", "\tpartialClone = origin",
       '[remote "origin"]', `\turl = ${url}`, "\tpromisor = true", `\tpartialclonefilter = blob:limit=${limits.maxFileBytes}`, "",
     ].join("\n");
-    await writeFile(join(gitDir, "config.tmp"), config, { mode: 0o600 });
-    await rename(join(gitDir, "config.tmp"), join(gitDir, "config"));
+    await replace(join(gitDir, "config"), config);
     await makeView(readDirOf(key));
     return gitDir;
+  }
+
+  /** A file of a copy, swapped in whole: a read going on while the copy is fetched again never sees it half written. */
+  async function replace(file, content) {
+    await writeFile(`${file}.tmp`, content, { mode: 0o600 });
+    await rename(`${file}.tmp`, file);
   }
 
   async function makeView(view) {
     mkdirSync(join(view, "objects", "info"), { recursive: true, mode: 0o700 });
     mkdirSync(join(view, "refs"), { recursive: true, mode: 0o700 });
-    await writeFile(join(view, "HEAD"), "ref: refs/heads/none\n", { mode: 0o600 });
-    await writeFile(join(view, "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = true\n", { mode: 0o600 });
-    await writeFile(join(view, "objects", "info", "alternates"), "../../git/objects\n", { mode: 0o600 });
+    await replace(join(view, "HEAD"), "ref: refs/heads/none\n");
+    await replace(join(view, "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = true\n");
+    await replace(join(view, "objects", "info", "alternates"), "../../git/objects\n");
     await symlink(join("..", "git", "shallow"), join(view, "shallow")).catch((error) => {
       if (error.code !== "EEXIST") throw error;
     });
