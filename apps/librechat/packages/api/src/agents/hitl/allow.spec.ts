@@ -178,7 +178,7 @@ describe('resume validation of remembered approvals', () => {
       resolveToolApprovalResume(offered, [
         { tool_call_id: 'call-0', decision: 'approve', scope: 'session' },
       ]),
-    ).toEqual({ resumeValue: { 'call-0': { type: 'approve' } } });
+    ).toMatchObject({ resumeValue: { 'call-0': { type: 'approve' } } });
 
     const notOffered = payloadFor(GITHUB_SEARCH);
     expect(

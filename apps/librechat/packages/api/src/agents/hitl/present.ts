@@ -201,19 +201,17 @@ function refuseReadsOfReferences(presented: PresentedSurface, surface: SurfaceSt
   }
 }
 
-/** The tools that send a message, by the name the head mounts them under (with or without the server's suffix). */
-const SEND_TOOL =
-  /^(?:send_gmail_message|MessageSend(?:Text|Image|Document)|MessageReply|messageforward|MessageForward|(?:slack_)?(?:send|schedule)_message|reply_to_message|forward_message|conversations_add_message)(?:_mcp_|$)/i;
-
 /**
  * Check a surface against the catalog and against what the voice may do. Nothing on a button acts by itself, so this is where a
  * button the voice could not honour is refused.
  *
  * @param heldToolNames the tools the voice mounts at this run (its eager and deferred tools).
+ * @param isMessage whether a tool sends a message to a person (`../messages`).
  */
 export function checkPresented(
   input: PresentToolInput,
   heldToolNames: ReadonlySet<string>,
+  isMessage: (toolName: string) => boolean = () => false,
 ): CheckedSurface {
   const presented = presentSurface(input);
   const read = readSurface(presented?.document);
@@ -253,7 +251,7 @@ export function checkPresented(
     /** By what the button does, never by its words: a surface cannot send, so one that looks as if it could is not drawn. */
     const sends =
       event.name === 'call_tool' &&
-      SEND_TOOL.test(String((event.context as { tool?: unknown } | undefined)?.tool));
+      isMessage(String((event.context as { tool?: unknown } | undefined)?.tool));
     if (sends || (hasDraft && (event.name === 'answer' || event.name === 'call_tool'))) {
       refuse(
         'cannot be on a surface: nothing is sent from one. To send a message, call the sending tool: its approval card shows ' +
@@ -443,6 +441,7 @@ export function presentOutcome(
 export function createPresentTool(
   heldToolNames: ReadonlySet<string>,
   validationErrorsByToolCallId?: Map<string, ToolInputValidationError>,
+  isMessage: (toolName: string) => boolean = () => false,
 ): DynamicStructuredTool<typeof presentToolSchema> {
   let refused = false;
   const presentTool = tool(
@@ -452,7 +451,7 @@ export function createPresentTool(
     ) => {
       let checked: CheckedSurface;
       try {
-        checked = checkPresented(input, heldToolNames);
+        checked = checkPresented(input, heldToolNames, isMessage);
       } catch (error) {
         if (!(error instanceof PresentError) || !refused) {
           refused = true;

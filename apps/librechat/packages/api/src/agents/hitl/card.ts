@@ -601,6 +601,8 @@ export function isCardEligible(payload: Agents.HumanInterruptPayload): boolean {
     (entry) => entry.tool_call_id === request.tool_call_id,
   );
   return (
+    /** A message has its own card, drawn from the call (`../messages`). */
+    request.message == null &&
     config != null &&
     config.allow_always !== true &&
     config.remember_scope == null &&
