@@ -247,6 +247,8 @@ export interface GuardedToolsOptions extends CachedToolsOptions {
   keepAcrossRestarts?: boolean;
   /** TENANT-ONLY: the server signs the person in (`../lastTools.ts`, `signsInByOAuth`). */
   underSignIn?: boolean;
+  /** TENANT-ONLY: the server is another's service (`../lastTools.ts`, `isOfAnotherService`). */
+  anyRelease?: boolean;
   /** TENANT-ONLY: the sign-in of the connection that read the list. */
   signInId?: string;
 }

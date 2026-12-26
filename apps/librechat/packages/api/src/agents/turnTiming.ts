@@ -134,7 +134,7 @@ const SLOW_TURN_MS = 3000;
 
 /**
  * TENANT-ONLY (LOR-1704): one line for a slow turn, numbers and phase names only: how long from the message to the first model
- * call's answer, and in it the voices and tools, the memory, the instructions and the model. Nothing for a turn answered in time.
+ * call's answer, and in it the voices and tools, when the run was built, the memory, the instructions and the model. Nothing for a turn answered in time.
  * The memory is read beside other work, so the phases need not add up.
  */
 export function describeSlowTurn(
@@ -156,7 +156,8 @@ export function describeSlowTurn(
     ms == null ? 'n/a' : `${(ms / 1000).toFixed(1)} s`;
   return (
     `Slow turn: ${seconds(answeredAt - req.turnStartedAt)} to the model's first answer ` +
-    `(tools ${seconds(req.turnStartup?.initialized)}, memory ${seconds(req.turnPhases?.memory)}, ` +
+    `(tools ${seconds(req.turnStartup?.initialized)}, run built at ${seconds(req.turnStartup?.run)}, ` +
+    `memory ${seconds(req.turnPhases?.memory)}, ` +
     `instructions ${seconds(req.turnPhases?.instructions)}, model ${seconds(answeredAt - call.sentAt)})`
   );
 }

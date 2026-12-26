@@ -71,6 +71,22 @@ describe('what a surface reference resolves to', () => {
     expect(values).toEqual({});
   });
 
+  it("is the text of a code reader's call, whose structured content only names files", async () => {
+    const read = call('toolu_9', 'acme/app@abc', { name: 'repo_read_mcp_code-reader' });
+    const values = await resolveSurfaceRefs(
+      [ref('/read', 'call', 'toolu_9')],
+      sources({
+        messages: async () => [
+          {
+            content: [read],
+            attachments: [{ toolCallId: 'toolu_9', structured_content: { code: [] } }],
+          },
+        ],
+      }),
+    );
+    expect(values).toEqual({ '/read': 'acme/app@abc' });
+  });
+
   it('reads the structured content where the text of the call is not data', async () => {
     const values = await resolveSurfaceRefs(
       [ref('/name', 'call', 'toolu_4', '/items/0/name')],

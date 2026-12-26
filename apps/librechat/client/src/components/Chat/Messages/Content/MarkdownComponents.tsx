@@ -10,6 +10,7 @@ import {
 } from '~/utils';
 import Mermaid, { MermaidErrorBoundary } from '~/components/Messages/Content/Mermaid';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
+import { NoCodeSources, useCitedLine } from './CodeSources';
 import { useCodeBlockContext, useMediaContext } from '~/Providers';
 import CodeBlock from '~/components/Messages/Content/CodeBlock';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
@@ -45,6 +46,9 @@ export const code: React.ElementType = memo(function MarkdownCode({
   const isMath = lang === 'math';
   const isMermaid = lang === 'mermaid';
   const isSingleLine = isSingleLineCode(children);
+  /** TENANT-ONLY: a `path:line` of a file the answer read opens that line on GitHub. */
+  const cited = useCitedLine(children);
+  const localize = useLocalize();
 
   const { getNextIndex, getNextMermaidIndex, resetCounter } = useCodeBlockContext();
   const blockIndex = useRef(getNextIndex(isMath || isMermaid || isSingleLine)).current;
@@ -67,10 +71,22 @@ export const code: React.ElementType = memo(function MarkdownCode({
       </MermaidErrorBoundary>
     );
   } else if (isSingleLine) {
-    return (
+    const inline = (
       <code onDoubleClick={handleDoubleClick} className={className}>
         {children}
       </code>
+    );
+    return cited === undefined ? (
+      inline
+    ) : (
+      <a
+        href={cited}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={localize('com_ui_repo_open_line')}
+      >
+        {inline}
+      </a>
     );
   } else {
     return (
@@ -146,7 +162,7 @@ export const a: React.ElementType = memo(function MarkdownAnchor({ href, childre
   if (!file_id || !filename) {
     return (
       <a href={href} {...props}>
-        {children}
+        <NoCodeSources>{children}</NoCodeSources>
       </a>
     );
   }
@@ -183,7 +199,7 @@ export const a: React.ElementType = memo(function MarkdownAnchor({ href, childre
       }
       {...props}
     >
-      {children}
+      <NoCodeSources>{children}</NoCodeSources>
     </a>
   );
 });
