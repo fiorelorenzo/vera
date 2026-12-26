@@ -54,6 +54,7 @@ One page per part of an installation: where it runs, what it is given, how to ch
 - [Reading a project's code](servers/code-access.md)
 - [The code reader](servers/code-reader.md)
 - [Vera Code](servers/code.md)
+- [The desktop container](servers/desktop-container.md)
 - [File storage: S3 and Azure Blob](servers/file-storage.md)
 - [Google Workspace (gws)](servers/gws.md)
 - [A voice's screen handoff](servers/handoff.md)

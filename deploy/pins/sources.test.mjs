@@ -106,6 +106,13 @@ test("a tag source gives the commit of the newest tag, whole and short", async (
   assert.deepEqual(latest.values, { version: "3.3.10", commit: c(2), commit7: "2222222" });
 });
 
+test("a tag source's download may be the archive of its commit, so the sha256 is of the bytes a build fetches", async () => {
+  const commit = "4".repeat(40);
+  const table = { "https://api.github.com/repos/o/t/tags?per_page=100&page=1": [{ name: "v1.0.0", commit: { sha: commit } }], [`https://github.com/o/t/archive/${commit}.tar.gz`]: "bytes" };
+  const latest = await createResolver({ fetch: fakeFetch(table) })({ id: "t", source: { kind: "github-tag", repo: "o/t", tagPrefix: "v" }, hashes: { sha256: { url: "https://github.com/o/t/archive/{commit}.tar.gz" } } });
+  assert.equal(latest.values.sha256, createHash("sha256").update("bytes").digest("hex"));
+});
+
 test("npm gives the newest version of the line the tool is held to, with its integrity", async () => {
   const table = { "https://registry.npmjs.org/pnpm": { versions: { "9.15.9": { dist: { integrity: "sha512-nine" } }, "10.2.0": { dist: { integrity: "sha512-ten" } } } } };
   const latest = await createResolver({ fetch: fakeFetch(table) })({ id: "pnpm", source: { kind: "npm", package: "pnpm", versionPattern: "^9\\." } });
