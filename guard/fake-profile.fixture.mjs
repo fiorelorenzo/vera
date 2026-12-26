@@ -9,6 +9,9 @@
 //     cookie, so a byte-identical file proves the browser fetched it with the profile's session and not the shim.
 //   - `probes`: what the page's own read answers each time it is asked (`Runtime.evaluate`), over a clean page; `{ passwordFilled: true }` or a challenge's text changes one answer.
 //   - `printable: false` makes `Page.printToPDF` answer "PrintToPDF is not implemented", which is what a headful Chrome does.
+//   - `stuck`: pages whose main thread answers nothing, by id (`"busy"`, `"dialog"` or `"crashed"`), as measured on Chrome: `Runtime.evaluate` is never answered and `Inspector.enable` says of a crashed
+//     one that it crashed. `/json/close/<id>` (on a front, `/cdp-raw/json/close/<id>`) closes a tab whatever its state and `onClose(id)` is told; `close: "refused"` answers 500 and `close: "ignored"`
+//     answers 200 and leaves the tab listed.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { frame, parseFrames } from "../src/services/browser-live/fake-cdp.fixture.mjs";
@@ -22,7 +25,8 @@ export const fakeJpeg = (width, height) => Buffer.from([0xff, 0xd8, 0xff, 0xc0, 
 /**
  * @param {{ pages: Array<{ id: string, url: string, title?: string }>, resources?: Record<string, { body: Buffer, status?: number, headers?: Record<string, string>, cookie?: string }>, cookies?: string[], printable?: boolean, printed?: Buffer, content?: { width: number, height: number }, probes?: object[], front?: { token: string } | null }} options
  */
-export async function startFakeProfile({ pages, resources = {}, cookies = [], printable = true, printed = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(2048, 1)]), content = { width: 800, height: 2000 }, probes = [], front = null }) {
+export async function startFakeProfile({ pages, resources = {}, cookies = [], printable = true, printed = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(2048, 1)]), content = { width: 800, height: 2000 }, probes = [], front = null, stuck = {}, close = "works", onClose = () => {} }) {
+  const closed = [];
   const commands = [];
   const upgrades = [];
   const sockets = new Set();
@@ -35,6 +39,17 @@ export async function startFakeProfile({ pages, resources = {}, cookies = [], pr
   const server = createServer((req, res) => {
     if (!port) return res.writeHead(503).end();
     if (front && req.headers.authorization !== `Bearer ${front.token}`) return res.writeHead(401).end();
+    const closing = (front ? /^\/cdp-raw\/json\/close\/([A-Za-z0-9_-]+)$/ : /^\/json\/close\/([A-Za-z0-9_-]+)$/).exec(req.url);
+    if (closing && pageById(closing[1])) {
+      if (close === "refused") return res.writeHead(500).end();
+      if (close === "works") {
+        pages.splice(pages.indexOf(pageById(closing[1])), 1);
+        closed.push(closing[1]);
+        delete stuck[closing[1]];
+        onClose(closing[1]);
+      }
+      return res.writeHead(200).end("Target is closing");
+    }
     if (req.url === "/json/list") {
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify([
@@ -52,9 +67,12 @@ export async function startFakeProfile({ pages, resources = {}, cookies = [], pr
     return handle;
   }
 
-  function answer(msg) {
+  function answer(msg, pageId, send) {
     const { method, params } = msg;
     switch (method) {
+      case "Inspector.enable":
+        if (stuck[pageId] === "crashed") send({ method: "Inspector.targetCrashed", params: {} });
+        return {};
       case "Page.getFrameTree":
         return { frameTree: { frame: { id: "FRAME1" } } };
       case "Network.loadNetworkResource": {
@@ -77,6 +95,7 @@ export async function startFakeProfile({ pages, resources = {}, cookies = [], pr
       case "Page.printToPDF":
         return printable ? { data: "", stream: open(printed) } : { error: "PrintToPDF is not implemented" };
       case "Runtime.evaluate": {
+        if (stuck[pageId]) return null;
         // The page read a frame is taken under: the n-th answer is `probes[n]` over a clean page.
         const n = reads++;
         return { result: { type: "object", value: { title: "Receipt", text: "Total 10 EUR", extras: "", passwordFilled: false, host: "billing.example.com", ...probes[n] } } };
@@ -114,8 +133,9 @@ export async function startFakeProfile({ pages, resources = {}, cookies = [], pr
         if (opcode !== 1) continue;
         const msg = JSON.parse(text);
         commands.push({ method: msg.method, params: msg.params });
-        const result = answer(msg);
-        socket.write(frame(JSON.stringify(result.error ? { id: msg.id, error: { message: result.error } } : { id: msg.id, result })));
+        const send = (message) => socket.write(frame(JSON.stringify(message)));
+        const result = answer(msg, match[1], send);
+        if (result) send(result.error ? { id: msg.id, error: { message: result.error } } : { id: msg.id, result });
       }
     });
   });
@@ -126,6 +146,7 @@ export async function startFakeProfile({ pages, resources = {}, cookies = [], pr
     port,
     url: `http://127.0.0.1:${port}`,
     commands,
+    closed,
     upgrades,
     methods: () => commands.map((c) => c.method),
     openStreams: () => streams.size,

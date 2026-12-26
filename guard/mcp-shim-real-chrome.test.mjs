@@ -1,6 +1,6 @@
 // The guard against a real headless Chrome and the real chrome-devtools-mcp: which page a bot wall is read on, what a
-// script may do, an element looked up before it is judged, and the tabs a turn opens. The escalation service and the
-// broker are fakes that record what they are told. Skipped, with the reason, where a developer's machine has no Chrome or
+// script may do, an element looked up before it is judged, the tabs a turn opens, and pages that cannot be read. The
+// escalation service and the broker are fakes that record what they are told. Skipped, with the reason, where a developer's machine has no Chrome or
 // no chrome-devtools-mcp (`CHROME_BIN`, `CHROME_DEVTOOLS_MCP`); it fails in CI.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,6 +12,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { onLines } from "./lines.mjs";
 import { browserPolicy } from "../src/services/escalation/browser-gate.mjs";
+import { selectedPageId } from "./frames.mjs";
 import { needs } from "../deploy/test-sandbox/prerequisites.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -40,10 +41,20 @@ const PAGES = {
   "/webmail": '<title>Inbox</title><iframe src="/editor"></iframe>',
   "/editor": '<title>Editor</title><input name="subject"><div contenteditable="true"></div>',
   "/signup": '<title>Join</title><input name="email"><textarea name="about"></textarea><textarea readonly>Terms, a long balance of 12 clauses.</textarea>',
+  // Their main thread is taken a while after they load, once every tab of the test is open, for longer than the test lasts
+  // (and not for good: a Chrome an interrupted run leaves behind stops burning a core).
+  "/busy-a": "<title>Busy A</title><h1>Busy</h1><script>setTimeout(() => { const end = Date.now() + 120_000; while (Date.now() < end) {} }, 4000)</script>",
+  "/busy-b": "<title>Busy B</title><h1>Busy</h1><script>setTimeout(() => { const end = Date.now() + 120_000; while (Date.now() < end) {} }, 4000)</script>",
+  "/alert": '<title>Alert</title><h1>Alert</h1><script>setTimeout(() => alert("hello"), 500)</script>',
+  // A form that posts itself, and a slow result: busy for some seconds, and then there.
+  "/form": '<title>Form</title><form method="post" action="/receipt"><input name="q" value="1"></form><script>setTimeout(() => document.forms[0].submit(), 100)</script>',
+  "/receipt": '<title>Receipt</title><h1>Paid once</h1><script>setTimeout(() => { const end = Date.now() + 9000; while (Date.now() < end) {} }, 1000)</script>',
 };
 
-async function boot(t) {
+async function boot(t, env = {}) {
+  const requests = [];
   const site = createServer((req, res) => {
+    requests.push(`${req.method} ${req.url.split("?")[0]}`);
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(PAGES[req.url.split("?")[0]] ?? "<title>Other</title>");
   });
@@ -76,7 +87,7 @@ async function boot(t) {
   }
   const base = `http://127.0.0.1:${host.address().port}`;
   const shim = spawn(process.execPath, [SHIM, "--turn-tabs", "--", process.execPath, DEVTOOLS, "--browserUrl", `http://127.0.0.1:${port}`, "--no-usage-statistics"], {
-    env: { ...process.env, BROWSER_GATE_URL: `${base}/browser-gate`, BROWSER_BROKER_URL: `${base}/ensure`, BROWSER_INITIATOR: "person" },
+    env: { ...process.env, BROWSER_GATE_URL: `${base}/browser-gate`, BROWSER_BROKER_URL: `${base}/ensure`, BROWSER_INITIATOR: "person", ...env },
     stdio: ["pipe", "pipe", "ignore"],
   });
   const replies = new Map();
@@ -107,7 +118,10 @@ async function boot(t) {
     return { isError: result.isError === true, text: result.content.filter((c) => c.type === "text").map((c) => c.text).join("\n") };
   };
   const pageOf = (text, path) => Number(new RegExp(`^(\\d+): .*${path.replace("/", "\\/")}`, "m").exec(text)?.[1]);
-  return { call, seen, pageOf, origin: `http://127.0.0.1:${site.address().port}`, posted: (path) => seen.filter((s) => s.url === path).map((s) => s.body) };
+  /** How often the site was asked for `request` (`"GET /shop"`). */
+  const asked = (request) => requests.filter((r) => r === request).length;
+  const tabs = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((tab) => tab.type === "page").map((tab) => new URL(tab.url).pathname);
+  return { call, seen, pageOf, asked, tabs, origin: `http://127.0.0.1:${site.address().port}`, posted: (path) => seen.filter((s) => s.url === path).map((s) => s.body) };
 }
 
 test("a wall on another tab raises nothing, a wall on the page opened is caught, and a turn's tabs are reported", { skip: SKIP, timeout: 120_000 }, async (t) => {
@@ -127,6 +141,50 @@ test("a wall on another tab raises nothing, a wall on the page opened is caught,
   assert.equal(s.posted("/tabs").filter((b) => b.opened).length, 2, "both tabs the calls opened");
   const shopTab = s.posted("/tabs").filter((b) => b.opened)[1].opened[0];
   assert.ok(s.posted("/ensure").some((b) => b.used?.[0] === shopTab), "a later call on a tab says so with its profile request");
+});
+
+test("a slow page is given up on and not reloaded: its POST arrived once, and it is read when it answers", { skip: SKIP, timeout: 120_000 }, async (t) => {
+  const s = await boot(t, { BROWSER_READ_LIMIT_MS: "3000" });
+  const page = selectedPageId((await s.call("new_page", { url: `${s.origin}/form` })).text);
+  for (const until = Date.now() + 10_000; !s.asked("POST /receipt"); await sleep(50)) assert.ok(Date.now() < until, "the form was never posted");
+  await sleep(1500);
+  const read = await s.call("take_snapshot", { pageId: page });
+  assert.match(read.text, /was given up.*does not answer/s);
+  let next;
+  for (const until = Date.now() + 30_000; ; await sleep(500)) {
+    next = await s.call("take_snapshot", { pageId: page });
+    if (!next.isError) break;
+    assert.ok(Date.now() < until, next.text);
+  }
+  assert.match(next.text, /Paid once/);
+  assert.equal(s.asked("POST /receipt"), 1);
+  assert.equal(s.asked("GET /receipt"), 0);
+});
+
+test("a page that never yields: the answer comes within 20 s, every other tab is left alone, and closing it frees the browser", { skip: SKIP, timeout: 120_000 }, async (t) => {
+  const s = await boot(t);
+  const open = async (path) => selectedPageId((await s.call("new_page", { url: `${s.origin}${path}` })).text);
+  const shop = await open("/shop");
+  const alert = await open("/alert");
+  await open("/busy-b");
+  const busy = await open("/busy-a");
+  await sleep(4500);
+  let at = Date.now();
+  const read = await s.call("take_snapshot", { pageId: busy });
+  assert.ok(Date.now() - at < 20_000, `answered after ${Date.now() - at} ms`);
+  assert.match(read.text, new RegExp(`that page does not answer.*close_page with pageId ${busy}`, "s"));
+  at = Date.now();
+  assert.match((await s.call("list_pages")).text, /was not run/);
+  assert.ok(Date.now() - at < 2000, `answered after ${Date.now() - at} ms`);
+  const all = ["blank", "/shop", "/alert", "/busy-b", "/busy-a"];
+  assert.deepEqual((await s.tabs()).sort(), [...all].sort(), "no tab was closed");
+
+  const closed = await s.call("close_page", { pageId: busy });
+  assert.match(closed.text, /Closed page/);
+  assert.deepEqual((await s.tabs()).sort(), all.filter((path) => path !== "/busy-a").sort());
+  assert.match((await s.call("take_snapshot", { pageId: shop })).text, /Catalogue/);
+  assert.match((await s.call("take_snapshot", { pageId: alert })).text, /A dialog is open/);
+  for (const path of ["/shop", "/alert", "/busy-b", "/busy-a"]) assert.equal(s.asked(`GET ${path}`), 1, `${path} was loaded again`);
 });
 
 test("a script reads an ordinary page and cannot act on it, none runs on a money page or over a draft; an unread element is looked up and judged", { skip: SKIP, timeout: 120_000 }, async (t) => {

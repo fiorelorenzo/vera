@@ -17,9 +17,9 @@ const TARGET_ID = /^[A-Za-z0-9_-]{8,64}$/;
 /**
  * One debugging socket: `send(method, params)` resolves with the result or rejects with the protocol's error, `close()` ends it.
  * @param {string} wsUrl
- * @param {{ WebSocketImpl?: typeof WebSocket, headers?: Record<string, string>, connectTimeoutMs?: number }} [options]
+ * @param {{ WebSocketImpl?: typeof WebSocket, headers?: Record<string, string>, connectTimeoutMs?: number, onEvent?: (method: string) => void }} [options]
  */
-export function openCdp(wsUrl, { WebSocketImpl = globalThis.WebSocket, headers, connectTimeoutMs = 5000 } = {}) {
+export function openCdp(wsUrl, { WebSocketImpl = globalThis.WebSocket, headers, connectTimeoutMs = 5000, onEvent } = {}) {
   return new Promise((resolve, reject) => {
     if (typeof WebSocketImpl !== "function") return reject(new Error("this runtime has no WebSocket client, so the browser's debugging port cannot be used (Node 22 or later)"));
     const ws = headers ? new WebSocketImpl(wsUrl, { headers }) : new WebSocketImpl(wsUrl);
@@ -84,7 +84,10 @@ export function openCdp(wsUrl, { WebSocketImpl = globalThis.WebSocket, headers, 
         return;
       }
       const entry = Number.isInteger(message?.id) ? pending.get(message.id) : undefined;
-      if (!entry) return;
+      if (!entry) {
+        if (typeof message?.method === "string") onEvent?.(message.method);
+        return;
+      }
       pending.delete(message.id);
       clearTimeout(entry.timer);
       if (message.error) entry.fail(new Error(String(message.error.message ?? "protocol error").slice(0, 200)));
