@@ -12,6 +12,7 @@ const {
   createMCPPolicyResolver,
   reportStoredMCPTombstones,
   keptListServers,
+  setConnectSigner,
 } = require('@librechat/api');
 const {
   syncStaticTools,
@@ -30,6 +31,21 @@ const {
 const { createMCPServersRegistry, createMCPManager, getMCPServersRegistry } = require('~/config');
 const db = require('~/models');
 const { canReachConnector } = require('./tenantAccess');
+const { signIdentity } = require('./tenantIdentity');
+
+/**
+ * TENANT-ONLY: the identity the connect service is called with for a server that signs in with Vera's app
+ * (`oauth.connect`). It is signed from the account as it is now, since a renewal has no session.
+ */
+setConnectSigner(async (userId) => {
+  const user = await db.getUserById(userId, 'email tenantId role');
+  return user
+    ? signIdentity(
+        { id: userId, email: user.email, tenantId: user.tenantId, role: user.role },
+        { aud: 'connect' },
+      )
+    : null;
+});
 
 /**
  * Refreshes one server's tools after it reported `notifications/tools/list_changed`.

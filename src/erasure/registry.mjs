@@ -106,6 +106,9 @@ export const STORES = [
   { id: "usage-alerts", by: "self:budget-guard", how: "erase", holds: "which usage alerts were already sent, and account windows", services: ["budget-guard"], state: ["alerts.json", "sign-ins.json", "windows.json", "usage-windows.json"] },
 
   // ---- what stays --------------------------------------------------------------------------------------------------
+  {
+    id: "sign-ins-in-flight", by: "none", how: "keep", holds: "the connect service of a hosted Vera: hashes of the sign-ins not yet finished, under a random number", why: "it holds no token and names nobody, and an entry is dropped within ten minutes of its sign-in's start", services: ["connect"], state: ["connect-flows.json"],
+  },
   { id: "repository-copies", by: "none", how: "keep", holds: "read-only copies of the repositories projects link", why: "they are the repositories' content, nobody's in particular; the reader drops a copy no project links", services: ["code-reader"], volumes: ["code-reader-copies"], state: ["meta.json"] },
   { id: "shared-memory", by: "none", how: "keep", holds: "what they added to the shared memory", why: "the installation's knowledge stays; it carries only the account id, which names nobody once the account is gone" },
   { id: "backups", by: "none", how: "keep", holds: "copies of all of the above", why: "a backup is one encrypted file and is not rewritten; it is gone when it expires or is deleted" },

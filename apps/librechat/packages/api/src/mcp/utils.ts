@@ -810,6 +810,7 @@ export function redactServerSecrets(
         authorization_url: _au,
         token_url: _tu,
         revocation_endpoint: _re,
+        connect_url: _cu,
         ...restOAuth
       } = safe.oauth;
       safe.oauth = restOAuth;

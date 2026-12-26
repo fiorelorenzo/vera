@@ -483,6 +483,8 @@ router.get('/:serverName/oauth/callback', async (req, res) => {
           flowState.clientSource,
         );
         const revocationMetadata = {
+          connect: flowState.connect,
+          userId: flowState.userId,
           serverUrl: flowState.serverUrl,
           clientId: flowState.clientInfo?.client_id ?? '',
           clientSecret: flowState.clientInfo?.client_secret ?? '',
