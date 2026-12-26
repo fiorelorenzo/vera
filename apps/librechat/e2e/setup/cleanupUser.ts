@@ -35,11 +35,13 @@ export default async function cleanupUser(user: TUser) {
     Token,
     Group,
   } = require('@librechat/backend/db/models');
+  const { runAsSystem } = require('@librechat/data-schemas');
   /* eslint-enable @typescript-eslint/no-require-imports */
 
   const { email } = user;
   let db: DatabaseConnection | undefined;
-  try {
+  /* TENANT-ONLY: the account is deleted whichever tenant it is in, and the head runs with isolation strict. */
+  const cleanUp = async () => {
     console.log('🤖: global teardown has been started');
     db = await connectDb();
     console.log('🤖:  ✅  Connected to Database');
@@ -86,6 +88,9 @@ export default async function cleanupUser(user: TUser) {
     await User.deleteMany({ _id: userId });
 
     console.log('🤖:  ✅  Deleted user from Database');
+  };
+  try {
+    await runAsSystem(cleanUp);
   } catch (error) {
     console.error('Error:', error);
   } finally {

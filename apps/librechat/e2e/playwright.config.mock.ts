@@ -2,7 +2,7 @@ import { defineConfig, devices, type ReporterDescription } from '@playwright/tes
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { getLocalE2EEnv, getE2EBaseURL, getResultsDir } from './setup/env';
+import { getLocalE2EEnv, getE2EBaseURL, getResultsDir, E2E_TENANT_ID } from './setup/env';
 import { managementAuth } from './setup/agent-management';
 import { getE2EUser } from './setup/user';
 
@@ -160,7 +160,9 @@ const passkeyOrigin = (() => {
 })();
 
 const vanillaOverrides = {
-  TENANT_ISOLATION_STRICT: 'false',
+  /* TENANT-ONLY: strict, as an installation runs the head; a spec that writes the database itself stamps what it wrote (`db.ts`). */
+  TENANT_ISOLATION_STRICT: 'true',
+  VERA_TENANT_ID: E2E_TENANT_ID,
   TRUST_TENANT_HEADER: 'true',
   ALLOW_PASSKEY_LOGIN: 'true',
   /** The password-reset scenario needs the reset routes; CI has no developer `.env`. */

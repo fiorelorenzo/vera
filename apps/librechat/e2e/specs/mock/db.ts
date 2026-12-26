@@ -4,6 +4,7 @@ import { hash } from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { MongoClient, ObjectId } from 'mongodb';
 import type { Db } from 'mongodb';
+import { E2E_TENANT_ID } from '../../setup/env';
 
 const DEFAULT_MONGO_URI = 'mongodb://127.0.0.1:27017/LibreChat-e2e';
 
@@ -38,12 +39,27 @@ async function resolveUserId(db: Db, userEmail: string): Promise<string> {
   return user._id.toString();
 }
 
-/** Connect to the e2e MongoDB, run `fn`, and always close the client. */
+/* eslint-disable-next-line @typescript-eslint/no-require-imports -- a plain CommonJS script of the head, with no types */
+const { stampTenant } = require('../../../config/tenant-stamp') as {
+  stampTenant: (db: Db, tenantId: string) => Promise<unknown>;
+};
+
+/**
+ * TENANT-ONLY: what a spec wrote past the head names no tenant, and the head runs with isolation strict: it gets the tenant the
+ * head serves.
+ */
+export async function stampSeeded(db: Db): Promise<void> {
+  await stampTenant(db, E2E_TENANT_ID);
+}
+
+/** Connect to the e2e MongoDB, run `fn`, stamp what it wrote, and always close the client. */
 export async function withMongo<T>(fn: (db: Db) => Promise<T>): Promise<T> {
   const client = new MongoClient(getMongoUri());
   await client.connect();
   try {
-    return await fn(client.db());
+    const result = await fn(client.db());
+    await stampSeeded(client.db());
+    return result;
   } finally {
     await client.close();
   }

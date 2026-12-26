@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { MongoClient, ObjectId } from 'mongodb';
 import type { Page } from '@playwright/test';
 import { applyRuntimeEnv } from '../../setup/runtimeEnv';
+import { stampSeeded } from './db';
 import {
   NEW_CHAT_PATH,
   fetchJson,
@@ -151,6 +152,7 @@ async function seedInaccessibleSkill(): Promise<string> {
     });
     if (skill?._id) {
       await aclEntries.deleteMany({ resourceType: 'skill', resourceId: skill._id });
+      await stampSeeded(db);
       return skill._id.toString();
     }
     throw new Error(`Failed to seed inaccessible skill "${INACCESSIBLE_SKILL_NAME}"`);

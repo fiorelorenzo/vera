@@ -3,7 +3,7 @@ import path from 'path';
 import mongoose from 'mongoose';
 import JSZip from 'jszip';
 import { expect, test } from '@playwright/test';
-import { createMethods, createModels, tenantStorage } from '@librechat/data-schemas';
+import { createMethods, createModels, tenantStorage, runAsSystem } from '@librechat/data-schemas';
 import {
   managementTenantId,
   managementUserId,
@@ -309,7 +309,10 @@ test.describe('full-stack Skill lifecycle confirmation', () => {
     expect(imported.status(), await imported.text()).toBe(201);
     const skill = await imported.json();
     expect(skill._importSummary.filesFailed).toBe(0);
-    const rows = await mongoose.models.SkillFile.find({ skillId: skill._id }).lean();
+    /* TENANT-ONLY: the spec reads the database as the system, whichever tenant the head put the skill in. */
+    const rows = await runAsSystem(async () =>
+      mongoose.models.SkillFile.find({ skillId: skill._id }).lean(),
+    );
     expect(rows).toHaveLength(2);
     for (const row of rows) expect(fs.existsSync(diskPath(String(row.filepath)))).toBe(true);
     const textRead = await request.get(`/api/skills/${skill._id}/files/references/guide.txt`, {
@@ -327,7 +330,11 @@ test.describe('full-stack Skill lifecycle confirmation', () => {
       (await request.delete(`/api/skills/${skill._id}`, { headers: browserHeaders })).status(),
     ).toBe(200);
     for (const row of rows) expect(fs.existsSync(diskPath(String(row.filepath)))).toBe(false);
-    expect(await mongoose.models.SkillFile.countDocuments({ skillId: skill._id })).toBe(0);
+    expect(
+      await runAsSystem(async () =>
+        mongoose.models.SkillFile.countDocuments({ skillId: skill._id }),
+      ),
+    ).toBe(0);
   });
 
   test('ordinary local upload lists persisted metadata and physically deletes through the shared file route', async ({
