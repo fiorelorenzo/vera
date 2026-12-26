@@ -177,6 +177,10 @@ function createInvites(deps) {
       return failure(409, 'erasing');
     }
     const account = await User.findOne({ email }, '_id provider accessEndedAt').lean();
+    /** An account being erased is never given back, whatever address it is asked by. */
+    if (account && (await require('./tenantErasureRecords').isErased(account._id))) {
+      return failure(409, 'erasing');
+    }
     const ended = account?.accessEndedAt != null;
     const role = rosterRoleOf(email);
     if (kind === 'invite') {
@@ -367,6 +371,10 @@ function createInvites(deps) {
       const earlier = await User.findOne({ email }, '_id accessEndedAt').lean();
       if (!role || (earlier && earlier.accessEndedAt == null)) {
         return failure(404, 'invalid_link');
+      }
+      if (earlier && (await require('./tenantErasureRecords').isErased(earlier._id))) {
+        await restore();
+        return failure(409, 'erasing');
       }
       if (earlier) {
         // The person is added again: the same account (and so their records) with the password they just chose, the role the file gives now, and

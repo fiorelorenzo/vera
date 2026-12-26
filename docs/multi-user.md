@@ -256,6 +256,8 @@ Each store answers `done`, `nothing`, `failed` or `kept`, and says done only aft
 
 **GitHub.** The person's sign-in is taken back on GitHub and removed (where GitHub could not be asked to take it back, the record says so), and every repository link they made stays in its project, paused, naming them by the opaque id until somebody with access links it again. The code reader's copies are the repositories' content and nobody's in particular.
 
+The stores of a switched-off part wait, neither erased nor "nothing there", until the Settings service has looked at what that part left on disk.
+
 **What stays, and why.**
 
 - **Audit records** (the head's, the Settings service's, the secrets broker's), with the person's own fields replaced by the opaque id and each chain sealed again: a record that can be erased is not one. A chain that does not verify is left exactly as it is, and the store says it failed.
@@ -267,7 +269,7 @@ Each store answers `done`, `nothing`, `failed` or `kept`, and says done only aft
 - **A sign-in to the team Google server.** With each person's own OAuth sign-in (the compose install) the server keeps the Google tokens encrypted under its own ids, not by account, so the erasure cannot find them there. It disconnects the person's connector, and since the server offers no revocation the record says access could not be taken back: it is removed from the Google account's security page. Where the server writes a token file under an address of theirs, that one is revoked and removed.
 - **What already left the installation**: sent messages, tracker cards, requests to model providers, a sign-in to the team Google server, and copies on the person's own computers (their key is revoked).
 
-**An erasure that cannot finish** (a part switched off for good, say) keeps the address held. Once the account itself is erased, or the person is locked out and a part has failed for an hour or more, an administrator can **give the address back** from its record. The account is erased then if it was not yet, and the job stays open for the rest, which from then on is looked for by the account id alone. Every part that looks by the address and had not finished reads **kept**, with that reason, never erased: what names the address there may stay. A new account made with it is a new person.
+**An erasure that cannot finish** (a part switched off for good, say) keeps the address held. **The address is free once the account and everything found by its address are gone**, and never sooner: whoever was given it next would inherit what still names it, their connected accounts or the old account itself. Once that is so and only the rest is waited for (their memory, their files), an administrator can **give the address back** from the record: the job stays open for the rest, which is looked for by the account id alone. A new account made with the address is a new person. An invite never restores an account that is being erased.
 
 **A refused revocation is kept**, and so is a sign-in nobody could be asked to revoke (no revocation address at the provider, a connector that is gone, stored details too thin). The head revokes connector sign-ins before it asks any service (the Settings service removes the person's own connectors, and a connector no longer configured cannot be asked), and it asks the provider strictly; the connector is written on the job before its local token goes, and stays there until the provider has confirmed, so a run cut off and taken up again still says the access stands.
 

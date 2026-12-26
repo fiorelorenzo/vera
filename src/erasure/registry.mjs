@@ -9,7 +9,7 @@
 //   how       `erase` | `pass-on` (what other people use stays, the owner's from then on, without the person's name) | `pseudonymise` (the record stays,
 //             the person replaced by an opaque id) | `keep` (stays, `why` says why)
 //   holds     what of a person is there
-//   byAddress it is matched by their address too: an address given back before this store finished is not looked for any more, and the store says `kept`
+//   byAddress it is matched by their address too: the address is given back only after this store has finished
 //   models    database models of the head and its packages
 //   collections  database collections kept with no model of their own
 //   state     files and folders the services keep in their state directories, by name

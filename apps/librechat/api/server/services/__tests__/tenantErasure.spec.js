@@ -338,65 +338,30 @@ describe('the erasure job', () => {
     expect(last.email).not.toContain('ada');
   });
 
-  it('offers the address back once a part has failed for an hour, then erases the account and calls nothing it missed by address erased', async () => {
-    const down = () => new Error('down');
-    answers = { projects: Array.from({ length: 4 }, down) };
+  it.each([
+    ['the Settings service, which holds their connected accounts and entries', 'settings'],
+    ['the projects service, which alone says which projects others wrote in', 'projects'],
+  ])('keeps the address and the account while %s has not answered, however long', async (_, service) => {
+    answers = { [service]: Array.from({ length: 4 }, () => new Error('down')) };
     const jobs = erasures();
     const { ref } = await ask(jobs);
     await jobs.run(ref);
+    clock += 3 * 3_600_000;
+    await jobs.tick();
+
     expect((await jobs.get(ref)).releasable).toBeUndefined();
     expect(await jobs.release(ref)).toMatchObject({ ok: false, code: 'too_early' });
-
-    clock += 3_600_000;
-    await jobs.tick();
-    expect((await jobs.get(ref)).releasable).toBe(true);
     expect(eraseHead).not.toHaveBeenCalled();
-    asked = [];
-    expect((await jobs.release(ref)).erasure).toMatchObject({ released: true });
-    expect(asked).toEqual(['settings done', 'code done']);
-
-    await jobs.retry(ref);
-    const [person] = eraseHead.mock.calls.at(-1);
-    expect(person.addresses).toEqual([]);
-    let view = await jobs.get(ref);
-    expect(view.stores.find((store) => store.id === 'account')).toMatchObject({
-      state: 'kept',
-      detail: 'address_released',
-    });
-    expect(state(view, 'chats')).toBe('done');
-    expect(state(view, 'roster')).toBe('done');
-    expect(state(view, 'projects')).toBe('failed');
-
-    /** The part comes back and finds nothing by the account id: it looked for no address, so it says what it kept. */
-    answers = { projects: [{ projects: { state: 'nothing' } }] };
-    await jobs.retry(ref);
-    view = await jobs.get(ref);
-    expect(view.state).toBe('done');
-    expect(view.stores.find((store) => store.id === 'projects')).toMatchObject({
-      state: 'kept',
-      detail: 'address_released',
-    });
+    expect(released).toEqual([]);
+    expect([...(await erasingAddresses())]).toContain('ada@example.com');
   });
 
-  it('keeps saying what a part keeps, though a later run of it erases something else', async () => {
-    answers = {
-      settings: [
-        {
-          roster: { state: 'kept', detail: 'not_revoked', count: 1 },
-          records: { state: 'failed' },
-        },
-        { roster: { state: 'done', count: 2 }, records: { state: 'done' } },
-      ],
-    };
+  it('leaves a switched-off part waiting, never nothing there, until the Settings service has looked', async () => {
+    answers = { settings: [new Error('down')] };
     const jobs = erasures();
     const { ref } = await ask(jobs);
-    await jobs.run(ref);
-    const view = await jobs.retry(ref);
-    expect(view.stores.find((store) => store.id === 'roster')).toMatchObject({
-      state: 'kept',
-      detail: 'not_revoked',
-      count: 3,
-    });
+    expect(state(await jobs.run(ref), 'watches')).toBe('pending');
+    expect(state(await jobs.retry(ref), 'watches')).toBe('nothing');
   });
 
   it('erases nothing while the person cannot be locked out', async () => {

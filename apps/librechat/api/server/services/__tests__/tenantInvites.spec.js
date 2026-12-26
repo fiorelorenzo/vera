@@ -117,6 +117,24 @@ describe('invite and reset links', () => {
       }
     });
 
+    it('never gives back an account that is being erased, by a new link or by one made before', async () => {
+      process.env.VERA_IDENTITY_KEY = 'k'.repeat(48);
+      await Role.create({ name: 'Support', permissions: {} });
+      const made = await invite('boss@example.com', 'sam@example.com');
+      const account = await User.create({
+        email: 'sam@example.com',
+        provider: 'local',
+        emailVerified: true,
+        accessEndedAt: new Date(clock - 1000),
+      });
+      await require('../tenantErasureRecords').markErased(account._id);
+
+      const refused = { status: 409, code: 'erasing' };
+      expect(await invite('boss@example.com', 'sam@example.com')).toMatchObject(refused);
+      expect(await invites.redeem({ token: made.token, password: FIRST })).toMatchObject(refused);
+      expect((await User.findById(account._id).lean()).accessEndedAt).toBeTruthy();
+    });
+
     it('makes the account with the role the file gives, signs nobody else in, and works once', async () => {
       await Role.create({ name: 'Support', permissions: {} });
       const made = await invite('boss@example.com', 'Sam@Example.com');

@@ -10,6 +10,7 @@ const SECTIONS: Array<{ title: string; items: string[] }> = [
       'com_erase_goes_made',
       'com_erase_goes_connected',
       'com_erase_goes_account',
+      'com_erase_goes_address',
     ],
   },
   {
@@ -34,6 +35,7 @@ const SECTIONS: Array<{ title: string; items: string[] }> = [
 /** The lines that speak of the person: said to them as "you" (`<key>_self`), to an administrator as somebody else. */
 const OF_THE_PERSON: Record<string, true> = {
   com_erase_goes_account: true,
+  com_erase_goes_address: true,
   com_erase_stays_audit: true,
   com_erase_stays_history: true,
   com_erase_stays_shared_memory: true,
