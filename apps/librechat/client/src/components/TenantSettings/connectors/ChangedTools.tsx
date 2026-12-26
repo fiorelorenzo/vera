@@ -27,7 +27,78 @@ export type ToolChange = {
   changed?: ChangedTool[];
 };
 
-/** One thing a tool says of itself: as it says it now, under what it said before when that was another. */
+/**
+ * A tool's words with what cannot be seen written out: control, format (bidirectional overrides, zero-width and tag characters),
+ * private-use and every other ignorable character could show a person something else than what an app reads.
+ */
+export const visible = (text: string) =>
+  text.replace(
+    /[^\P{C}\n]|\p{Default_Ignorable_Code_Point}/gu,
+    (character) => `\\u{${character.codePointAt(0)?.toString(16).toUpperCase()}}`,
+  );
+
+/** The inputs one to a line, so that a line that changed is found. */
+const spread = (inputs: string) => {
+  try {
+    return JSON.stringify(JSON.parse(inputs), null, 1);
+  } catch {
+    return inputs;
+  }
+};
+
+/** Which of `parts` are not in the longest run of parts, in order, that `others` holds too. */
+function differing(parts: string[], others: string[]): boolean[] {
+  const width = others.length + 1;
+  const common = new Uint16Array((parts.length + 1) * width);
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    for (let j = others.length - 1; j >= 0; j -= 1) {
+      common[i * width + j] =
+        parts[i] === others[j]
+          ? common[(i + 1) * width + j + 1] + 1
+          : Math.max(common[(i + 1) * width + j], common[i * width + j + 1]);
+    }
+  }
+  const differs = parts.map(() => true);
+  for (let i = 0, j = 0; i < parts.length && j < others.length; ) {
+    if (parts[i] === others[j]) {
+      differs[i] = false;
+      i += 1;
+      j += 1;
+    } else if (common[(i + 1) * width + j] >= common[i * width + j + 1]) {
+      i += 1;
+    } else {
+      j += 1;
+    }
+  }
+  return differs;
+}
+
+/** A text with the parts another does not hold marked: words of a description, lines of the inputs. */
+function Marked({ text, against, by }: { text: string; against?: string; by: RegExp }) {
+  if (against === undefined) {
+    return <>{visible(text)}</>;
+  }
+  const parts = text.split(by).filter(Boolean);
+  const differs = differing(parts, against.split(by).filter(Boolean));
+  return (
+    <>
+      {parts.map((part, index) =>
+        differs[index] ? (
+          <mark
+            key={index}
+            className="bg-status-warning-subtle text-text-primary ring-status-warning-border rounded-sm ring-1"
+          >
+            {visible(part)}
+          </mark>
+        ) : (
+          visible(part)
+        ),
+      )}
+    </>
+  );
+}
+
+/** One thing a tool says of itself, whole: as it says it now, under what it said before when that was another. */
 function Said({
   label,
   before,
@@ -43,7 +114,8 @@ function Said({
   if (before === now) {
     return null;
   }
-  const box = `border-border-light mt-1 max-h-40 overflow-y-auto rounded-md border px-2 py-1.5 whitespace-pre-wrap break-words ${
+  const by = code ? /(\n)/ : /(\s+)/;
+  const box = `border-border-light mt-1 rounded-md border px-2 py-1.5 whitespace-pre-wrap break-words ${
     code ? 'font-mono text-xs' : 'text-sm'
   }`;
   return (
@@ -54,13 +126,17 @@ function Said({
           <p className="text-text-secondary mt-1 text-xs">
             {t('com_tenant_settings_tools_review_before')}
           </p>
-          <div className={`${box} text-text-secondary`}>{before}</div>
+          <div className={`${box} text-text-secondary`}>
+            <Marked text={before} against={now} by={by} />
+          </div>
           <p className="text-text-secondary mt-1 text-xs">
             {t('com_tenant_settings_tools_review_now')}
           </p>
         </>
       ) : null}
-      <div className={box}>{now}</div>
+      <div className={box}>
+        <Marked text={now} against={before} by={by} />
+      </div>
     </div>
   );
 }
@@ -74,10 +150,12 @@ export function ChangedTools({
   changes,
   titleOf,
   canDismiss,
+  unreadable = false,
 }: {
   changes: Record<string, ToolChange>;
   titleOf: (server: string) => string;
   canDismiss: boolean;
+  unreadable?: boolean;
 }) {
   const t = useLocalize();
   const client = useQueryClient();
@@ -99,7 +177,7 @@ export function ChangedTools({
   );
   const read = reading === null ? undefined : changes[reading]?.changed;
   const names = Object.keys(changes);
-  if (names.length === 0) {
+  if (names.length === 0 && !unreadable) {
     return null;
   }
   return (
@@ -112,7 +190,10 @@ export function ChangedTools({
         <TriangleAlert aria-hidden="true" className="text-status-warning h-4 w-4 shrink-0" />
         {t('com_tenant_settings_tools_changed_title')}
       </p>
-      <p className="text-text-secondary mt-1">{t('com_tenant_settings_tools_changed_help')}</p>
+      {unreadable ? <p className="mt-1">{t('com_tenant_settings_tools_unreadable')}</p> : null}
+      {names.length > 0 ? (
+        <p className="text-text-secondary mt-1">{t('com_tenant_settings_tools_changed_help')}</p>
+      ) : null}
       <ul className="divide-border-light mt-1 divide-y">
         {names.map((server) => (
           <li
@@ -231,7 +312,7 @@ export function ChangedTools({
           <ul className="divide-border-light divide-y">
             {read.map((tool) => (
               <li key={tool.name} className="py-3">
-                <h3 className="text-sm font-semibold break-all">{tool.name}</h3>
+                <h3 className="text-sm font-semibold break-all">{visible(tool.name)}</h3>
                 <Said
                   label={t('com_tenant_settings_tools_review_description')}
                   before={tool.before?.description}
@@ -239,8 +320,8 @@ export function ChangedTools({
                 />
                 <Said
                   label={t('com_tenant_settings_tools_review_inputs')}
-                  before={tool.before?.inputs}
-                  now={tool.inputs}
+                  before={tool.before && spread(tool.before.inputs)}
+                  now={spread(tool.inputs)}
                   code
                 />
               </li>

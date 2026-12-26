@@ -50,7 +50,7 @@ import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { MAX_TOOLS, classifyTools, createDiscover } from "./connector-discover.mjs";
 import { checkProblem, openConnectorChecks, openConnectorPending } from "./connector-checks.mjs";
-import { acceptDigests, changesOf, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
+import { acceptDigests, changesOf, digestsUnreadable, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
 import { createLogos } from "../../render/logos.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
@@ -232,6 +232,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         connectorChecks: connectorChecks.read(connectors),
         // What each connector changed since somebody last looked: the rules that match nothing and the tools nobody sorted (`shared/tool-watch.mjs`).
         toolWatch: changesOf(stateDir, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)).map((server) => server.name)),
+        ...(digestsUnreadable(stateDir) ? { toolDigestsUnreadable: true } : {}),
         // How many tools of each connector Vera's own rounds use, and why the rest are skipped.
         toolUse: cur.tenant.features.initiative === true ? toolUse(cur.tenant, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)), readWatch(stateDir)) : {},
         // The servers that are the installation's own services or a person's browser: not connectors, so a role's picker leaves them out.
@@ -714,7 +715,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   const logos = createLogos({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
   const browsers = createBrowsers({ file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, challengeCounts, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
   // What a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
-  const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
+  const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), toolDigestsUnreadable: () => digestsUnreadable(stateDir), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
   // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
   const machineConnectors = createMachineConnectors({ current, stateDir });
   const storage = createStorage({ current, need, credentials, audit, ...(storageFetch ? { fetch: storageFetch } : {}) });

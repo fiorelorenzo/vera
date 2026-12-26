@@ -1233,6 +1233,28 @@ describe('connectors', () => {
     );
   });
 
+  it('asks about many tools a few at a time, each with all an app reads of it', async () => {
+    const long = {
+      type: 'object',
+      properties: Object.fromEntries(
+        Array.from({ length: 200 }, (_v, i) => [`field_${i}`, { type: 'string' }]),
+      ),
+    };
+    mockMcp.tools.calendar = Array.from({ length: 230 }, (_v, i) => ({
+      name: `read_${i}`,
+      description: 'd'.repeat(3_000),
+      inputSchema: long,
+    }));
+    const who = await connected();
+    asked.length = 0;
+    await tools(who);
+    const sent = asked.filter((each) => each.url.startsWith('/v1/outside/levels'));
+    expect(sent.map((each) => each.body.tools.length)).toEqual([100, 100, 30]);
+    const [first] = sent[0].body.tools;
+    expect(first.description).toHaveLength(1_000);
+    expect(JSON.parse(first.inputs)).toEqual(long);
+  });
+
   it('past a hundred tools lists a search and a call in their place, each call recorded as the tool’s own', async () => {
     const many = Array.from({ length: 101 }, (_v, i) => `read_${i}`);
     mockMcp.tools.calendar = many.map((each) => tool(each));
@@ -1405,6 +1427,14 @@ describe('limits and notices (R2)', () => {
     expect(enter('another', 'one', 'call')).not.toBeNull();
     mine[0]();
     expect(enter('someone', 'three', 'call')).not.toBeNull();
+  });
+
+  it('keeps one app from spending the whole of one tool’s calls', async () => {
+    const who = await ready();
+    const other = await connect(users.ada);
+    await past(who, 50);
+    expect(await refusedFor(who, 'recall', { query: 'a' })).toContain('this tool');
+    expect(await refusedFor(other, 'recall', { query: 'a' })).toBeNull();
   });
 
   it('keeps one app from spending the whole of a person’s calls', async () => {

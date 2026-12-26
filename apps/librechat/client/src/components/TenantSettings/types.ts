@@ -226,6 +226,8 @@ export type SettingsState = {
   connectorChecks?: Record<string, ConnectorCheckRecord>;
   /** The connectors whose maker renamed or added tools since somebody last looked; absent from a service that predates it. */
   toolWatch?: Record<string, ToolChange>;
+  /** The record of what connector tools say of themselves cannot be read, so apps outside get none of them. */
+  toolDigestsUnreadable?: boolean;
   /** How many tools of each connector Vera's own checks use, and why they skip the rest; absent from a service that predates it. */
   toolUse?: Record<string, ConnectorToolUse>;
   jobs: Job[];

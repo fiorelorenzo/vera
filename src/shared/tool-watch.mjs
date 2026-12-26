@@ -138,6 +138,16 @@ export function changedOutside(stateDir, tools) {
   return changed;
 }
 
+/** Whether the file of what tools said is there and cannot be read: every connector tool is then kept from apps. */
+export function digestsUnreadable(stateDir) {
+  try {
+    readDigests(stateDir);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** The changed tools of a connector, each with what it says now and what was accepted before. */
 function changedTools(data, server) {
   if (!Object.hasOwn(data.servers, server)) return [];

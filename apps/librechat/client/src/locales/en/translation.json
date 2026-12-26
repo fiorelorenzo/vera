@@ -339,6 +339,7 @@
   "com_tenant_settings_storage_why_unreachable_azure": "{{name}} does not answer: check the account name, and that this machine can reach it.",
   "com_tenant_settings_storage_why_write": "The key cannot write to {{name}}. Add the permission {{permission}} to the user and try again.",
   "com_tenant_settings_storage_why_write_azure": "The credential cannot write to {{name}}. Give it the role {{permission}} and try again.",
+  "com_tenant_settings_tools_unreadable": "Vera cannot read its record of what connector tools say of themselves, so apps outside Vera get none of them. An administrator repairs or removes tool-watch/outside-digests.json in the state folder.",
   "com_tenant_settings_tools_review": "Review changes",
   "com_tenant_settings_tools_review_accept": "Accept these",
   "com_tenant_settings_tools_review_before": "Before",

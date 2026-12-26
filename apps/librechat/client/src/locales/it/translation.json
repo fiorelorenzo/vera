@@ -1277,6 +1277,7 @@
   "com_tenant_settings_storage_why_unreachable_azure": "{{name}} non risponde: controlla il nome dell'account, e che la macchina ci arrivi.",
   "com_tenant_settings_storage_why_write": "La chiave non può scrivere in {{name}}. Aggiungi il permesso {{permission}} all'utente e riprova.",
   "com_tenant_settings_storage_why_write_azure": "La credenziale non può scrivere in {{name}}. Assegnale il ruolo {{permission}} e riprova.",
+  "com_tenant_settings_tools_unreadable": "Vera non riesce a leggere la sua registrazione di ciò che gli strumenti dei connettori dicono di sé, quindi le app esterne a Vera non ne ricevono nessuno. Un amministratore ripara o rimuove tool-watch/outside-digests.json nella cartella di stato.",
   "com_tenant_settings_tools_review": "Guarda le modifiche",
   "com_tenant_settings_tools_review_accept": "Accetta",
   "com_tenant_settings_tools_review_before": "Prima",

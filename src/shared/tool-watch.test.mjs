@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { matchesAsking, respelled, toolPatternToRegex, unclassifiedTools } from "./tool-pattern.mjs";
-import { acceptDigests, acceptedHint, changedOutside, changesOf, markSeen, needsLooking, observe, readWatch, recordListed, rulesOf, seen, updateWatch } from "./tool-watch.mjs";
+import { acceptDigests, acceptedHint, changedOutside, changesOf, digestsUnreadable, markSeen, needsLooking, observe, readWatch, recordListed, rulesOf, seen, updateWatch } from "./tool-watch.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CASES = JSON.parse(readFileSync(join(HERE, "tool-words.cases.json"), "utf8"));
@@ -204,5 +204,6 @@ test("a digest file that cannot be read keeps every tool closed and is left as i
   assert.deepEqual(changedOutside(stateDir, [tool]), [true]);
   assert.equal(readFileSync(file, "utf8"), "{ half a");
   assert.deepEqual(changesOf(stateDir, ["calendar"]), {});
+  assert.equal(digestsUnreadable(stateDir), true);
   assert.throws(() => acceptDigests(stateDir, "calendar", { list_events: "a" }));
 });

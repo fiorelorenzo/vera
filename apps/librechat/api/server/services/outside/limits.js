@@ -92,8 +92,9 @@ async function reached(userId, grantId, tool) {
   if (rows.length === 0) {
     return null;
   }
-  const own = rows.find((row) => row._id === grantId) ?? { calls: 0, size: 0 };
+  const own = rows.find((row) => row._id === grantId) ?? { calls: 0, size: 0, same: 0 };
   const passed = [
+    [own.same >= LIMITS.tool * LIMITS.share, 'Too many calls of this tool.', () => grantId],
     [sum(rows, 'same') >= LIMITS.tool, 'Too many calls of this tool.', () => most(rows, 'same')],
     [own.calls >= LIMITS.person * LIMITS.share, 'Too many calls.', () => grantId],
     [sum(rows, 'calls') >= LIMITS.person, 'Too many calls.', () => most(rows, 'calls')],
