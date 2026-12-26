@@ -134,7 +134,8 @@ export default function PlanHeader({
             {waits}
           </p>
         </div>
-        {stopped != null && !chatLost && (
+        {/* A card the tracker refused is gone on from its tree, once corrected. */}
+        {stopped != null && !chatLost && plan.proposal?.refused == null && (
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={retry}>
             {localize('com_ui_plan_try_again')}
           </Button>

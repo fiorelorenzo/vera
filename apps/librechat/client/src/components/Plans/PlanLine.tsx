@@ -9,7 +9,7 @@ import { useRecoilState, useRecoilValue } from 'recoil';
 import RowList from '~/components/Chat/Initiative/RowList';
 import { isProposal, planOf, useQuestionRows } from '~/components/Chat/Asks/questionRows';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
-import { isPlanDone, usePlans } from '~/hooks/usePlans';
+import { isPlanDone, isProposalAwaited, usePlans } from '~/hooks/usePlans';
 import { useLocalize } from '~/hooks';
 import PlanHeader from './PlanHeader';
 import PlanTree from './PlanTree';
@@ -48,13 +48,15 @@ function ChatPlan({ conversationId, submitting }: { conversationId: string; subm
 
   /* The newest under way, else the one that just ended here. */
   const plan = plans.find((each) => !isPlanDone(each)) ?? plans[0];
-  /* Open while the proposal is the person's move, or being redone for them; theirs to close. */
+  /* Opens by itself while the proposal is the person's move or being redone for them, and stays: theirs to close. */
   const [shown, setShown] = useState<boolean | null>(null);
+  if (shown === null && plan != null && isProposalAwaited(plan)) {
+    setShown(true);
+  }
   if (plan == null || plan.stage === 'dropped') {
     return null;
   }
-  const waits = plan.waitsFor?.kind;
-  const expanded = shown ?? (plan.proposal != null && (waits === 'approval' || waits === 'turn'));
+  const expanded = shown === true;
   return (
     <section
       aria-label={localize('com_ui_plan_voice')}

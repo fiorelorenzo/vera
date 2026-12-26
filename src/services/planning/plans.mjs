@@ -218,6 +218,9 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         if (gate.resolution === gate.options.at(-1)) {
           proposal.decision = "drop";
           plan.stage = "dropped";
+        } else if (gate.options.length === 2 && gate.resolution === gate.options[0] && proposal.version === 1) {
+          // The yes of 1.0.0-rc.90's question, which listed the cards it was said to: they are still those.
+          proposal.decision = "create";
         } else delete proposal.gate;
       }
     }
@@ -367,9 +370,10 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
   }
 
   /** Stops a plan and says so once: nothing of it moves again until the person asks. */
-  async function halt(id, reason) {
+  async function halt(id, reason, also) {
     const halted = await store.change(id, (next) => {
       next.halted = reason;
+      also?.(next);
     });
     stop(halted, reason);
     return halted;
@@ -415,13 +419,14 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     for (const card of toFile(plan.proposal)) {
       if (plan.proposal.created[card.id]) continue;
       try {
-        const identifier = await filing.card(plan.email, beside, `${plan.id}/${card.id}`, card);
+        const identifier = await filing.card(plan.email, beside, `${plan.id}/${card.key ?? card.id}`, card);
         plan = await store.change(plan.id, (next) => {
           next.proposal.created[card.id] = identifier;
         });
       } catch (error) {
         log({ level: "warn", msg: "a plan's card was not created", plan: plan.id, error: error.message });
-        if (error.permanent) return halt(plan.id, "filing");
+        // Said with the tracker's words, so that the person corrects the card or leaves it out.
+        if (error.permanent) return halt(plan.id, "filing", (next) => (next.proposal.refused = { card: card.id, reason: plainText(error.message, 300) ?? "" }));
         await store.change(plan.id, (next) => {
           next.proposal.tries = (next.proposal.tries ?? 0) + 1;
           next.proposal.notBefore = now() + Math.min(MAX_RETRY_MS, 30_000 * 2 ** next.proposal.tries);
@@ -513,13 +518,15 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
   }
 
   const closed = () => new PlanError("The plan can no longer be changed.", 409, "closed");
-  const editable = (plan) => Boolean(plan.proposal) && !plan.proposal.decision && !isDone(plan);
+  const undecided = (plan) => Boolean(plan.proposal) && !plan.proposal.decision && !isDone(plan);
+  /** Also after the yes, once the tracker refused a card: what is not in it yet is theirs to correct. */
+  const correctable = (plan) => undecided(plan) || (!isDone(plan) && plan.halted === "filing" && Boolean(plan.proposal?.refused));
 
   /** A change to the person's own proposal, on the plan as it is by then: a yes that landed in between closes it. */
-  async function whileEditable(caller, id, apply) {
-    if (!editable(await own(caller, id))) throw closed();
+  async function changeOwn(caller, id, allowed, apply) {
+    if (!allowed(await own(caller, id))) throw closed();
     const after = await store.change(id, (next) => {
-      if (!editable(next)) throw closed();
+      if (!allowed(next)) throw closed();
       return apply(next);
     });
     return viewOf(after, caller.userId);
@@ -606,12 +613,12 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       if (found.proposal?.decision) throw new PlanError("This plan's cards are already being created.", 409);
       const beside = text(input.beside, 60) || found.proposal?.beside;
       if (!beside) throw new PlanError("Name in `beside` one of the person's delegated cards: the new ones take its team and project.");
-      const part = found.proposal ? input : { ...input, title: input.title ?? found.title };
+      const part = { ...input, beside, ...(found.proposal ? {} : { title: input.title ?? found.title }) };
       // Tried on the tree as it is, to refuse what is wrong before anything is asked or taken back.
       const tried = revise(found.proposal, part);
       const refused = await filing.check(caller.email, beside, toFile(tried.proposal));
       if (refused) throw new PlanError(refused);
-      if (!tried.changed && beside === found.proposal?.beside) return { plan: found, kept: tried.kept, changed: false };
+      if (!tried.changed) return { plan: found, kept: tried.kept, changed: false };
       // A new version replaces the question still asked.
       if (found.proposal?.gate && !(await withdraw(found.proposal.gate))) throw new PlanError("The person has just answered the last proposal: read plan_status.", 409);
       let kept;
@@ -620,21 +627,25 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         // Made on the tree as it is now, so that an edit landing meanwhile is kept.
         const result = revise(next.proposal, part);
         kept = result.kept;
-        next.proposal = { ...result.proposal, beside, created: result.proposal.created ?? {} };
+        next.proposal = { ...result.proposal, created: result.proposal.created ?? {} };
         delete next.proposal.gate;
         return true;
       });
       return { plan: await ensureGates(found.id), kept, changed: true };
     },
 
-    /** One change of the person to their own proposal (`tree.mjs`, `editTree`). */
-    edit: (caller, id, change) => whileEditable(caller, id, (next) => editTree(next.proposal, change)),
+    /** One change of the person to their own proposal (`tree.mjs`, `editTree`). `edited` says whether it changed anything. */
+    async edit(caller, id, change) {
+      let edited = false;
+      const view = await changeOwn(caller, id, correctable, (next) => (edited = editTree(next.proposal, change)));
+      return { ...view, edited };
+    },
 
     /** The person asks the voice to redo a part: it is told in the plan's chat, as an answer is. */
     async change(caller, id, input) {
       const asked = plainText(text(input?.text, LIMITS.request + 1), LIMITS.request + 1);
       if (!asked || asked.length > LIMITS.request) throw new PlanError(`Say what to change, in at most ${LIMITS.request} characters.`);
-      return whileEditable(caller, id, (next) => {
+      return changeOwn(caller, id, undecided, (next) => {
         const card = next.proposal.cards.find((each) => each.id === input.card);
         if (input.card !== undefined && !card) throw new PlanError("That card is no longer in the plan.", 409, "gone");
         const requests = (next.requests ??= []);
@@ -655,11 +666,17 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
           const { proposal } = next;
           // Said twice, as on two devices, it is one yes.
           if (proposal.decision === "create") return false;
-          if (!editable(next)) throw closed();
+          if (!undecided(next)) throw closed();
+          if ((next.wake && next.wake.state !== "failed") || (next.requests ?? []).some((each) => each.told === undefined)) {
+            throw new PlanError("A change you asked for is not made yet.", 409, "changing");
+          }
           if (input?.version !== proposal.version) throw new PlanError("The plan changed since you looked: read it again.", 409, "changed");
           if (!toFile(proposal).length) throw new PlanError("There is no card to create.", 409, "empty");
           proposal.decision = "create";
           gate = proposal.gate;
+          // Filing needs no chat and no turn: what had stopped the plan does not hold the cards back.
+          delete next.halted;
+          next.wake = null;
           return true;
         });
         await withdraw(gate);
@@ -719,7 +736,8 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         const readableNow = new Set((await records.list(caller.userId)).map(({ id }) => id));
         found = found.filter((plan) => readableNow.has(plan.project));
       }
-      return found.map((plan) => viewOf(plan, caller.userId));
+      // A list carries no card's body: a page reads the one plan it has open.
+      return found.map((plan) => viewOf(plan, caller.userId, { bodies: [] }));
     },
 
     async drop(caller, id) {
@@ -753,7 +771,10 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         delete next.halted;
         probed.delete(next.id);
         next.wake = null;
-        if (next.proposal) Object.assign(next.proposal, { tries: 0, notBefore: 0 });
+        if (next.proposal) {
+          Object.assign(next.proposal, { tries: 0, notBefore: 0 });
+          delete next.proposal.refused;
+        }
         return true;
       });
       return viewOf(after, caller.userId);

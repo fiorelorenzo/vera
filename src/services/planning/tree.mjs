@@ -59,6 +59,26 @@ function place(list, item, before) {
   else list.splice(at, 0, item);
 }
 
+/**
+ * A proposal as 1.0.0-rc.90 wrote it, a flat list of `{ title, description, kind, area }` filed by place, read as the tree.
+ * Each card keeps its place as `key`, the name the tracker was, or is, asked to create it under.
+ */
+export function fromFlat(proposal) {
+  if (!proposal || proposal.version !== undefined) return proposal;
+  const { cards, created = {}, ...rest } = proposal;
+  return {
+    ...rest,
+    version: 1,
+    project: null,
+    milestones: [],
+    cards: cards.map(({ description, kind, area, title }, index) => ({ id: `c${index + 1}`, key: String(index), milestone: null, title, body: description ?? "", kind: kind ?? "feature", ...(area ? { area } : {}), after: [], added: 1 })),
+    leftOut: [],
+    removed: [],
+    seen: 0,
+    created: Object.fromEntries(Object.entries(created).map(([index, identifier]) => [`c${Number(index) + 1}`, identifier])),
+  };
+}
+
 /** The cards in the order they are read and filed: those of no milestone, then each milestone's, each group in its own order. */
 export function ordered(proposal) {
   const groups = [null, ...proposal.milestones.map((milestone) => milestone.id)];
@@ -116,6 +136,12 @@ export function revise(previous, input, now) {
       touched();
     }
   }
+  // Where the cards go is part of what a yes is given to.
+  if (input.beside && input.beside !== next.beside) {
+    if (previous) next.besideChanged = version;
+    next.beside = input.beside;
+    touched();
+  }
   if (input.project !== undefined) {
     const title = field(input.project?.title, TREE.title, "project.title", problems);
     const project = title ? { title, new: input.project.new === true } : null;
@@ -125,7 +151,7 @@ export function revise(previous, input, now) {
       next.project = project;
       touched();
     }
-  } else if (!next.project) {
+  } else if (!previous) {
     problems.push("Name the project: project: { title, new }, new true when it does not exist yet.");
   }
 
@@ -329,6 +355,7 @@ export function revise(previous, input, now) {
 export function editTree(proposal, edit) {
   const card = proposal.cards.find((each) => each.id === edit?.card);
   if (!card) throw new PlanError("That card is no longer in the plan.", 409, "gone");
+  if (proposal.created?.[card.id]) throw new PlanError("That card is already in the tracker.", 409, "closed");
   const theirs = new Set(card.theirs);
   const problems = [];
   let changed = false;
@@ -391,15 +418,16 @@ export function editTree(proposal, edit) {
  */
 export function proposalView(proposal, { bodies } = {}) {
   if (!proposal) return null;
-  const { version, title, beside, project, projectChanged, milestones, leftOut, leftOutChanged, removed, seen, decision, created = {} } = proposal;
+  const { version, title, beside, besideChanged, project, projectChanged, milestones, leftOut, leftOutChanged, removed, seen, decision, refused, created = {} } = proposal;
   return {
     version,
     title,
     beside,
-    project,
+    ...(besideChanged ? { besideChanged } : {}),
+    ...(project ? { project } : {}),
     ...(projectChanged ? { projectChanged } : {}),
     milestones,
-    cards: ordered(proposal).map(({ body, ...card }) => ({
+    cards: ordered(proposal).map(({ body, key: _key, ...card }) => ({
       ...card,
       ...(bodies === undefined || bodies.includes(card.id) ? { body } : {}),
       ...(created[card.id] ? { created: created[card.id] } : {}),
@@ -409,5 +437,6 @@ export function proposalView(proposal, { bodies } = {}) {
     removed,
     seen,
     ...(decision ? { decision } : {}),
+    ...(refused ? { refused } : {}),
   };
 }

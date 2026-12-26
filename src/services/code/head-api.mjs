@@ -107,7 +107,8 @@ export function createHeadApi({ place, store, board, filed, tracker, projects = 
     async "plan-card"({ email, beside, key, title, description, estimate, kind, area }) {
       const found = besideOf(email, beside);
       if (!found) return [404, { error: "no such card of yours" }];
-      if (typeof key !== "string" || !/^plan-[0-9a-f]{16}\/[a-z][a-z0-9-]{0,23}$/.test(key) || typeof title !== "string" || !title.trim()) return [400, { error: "a key and a title are required" }];
+      // A card's id, or its place for the flat plans of 1.0.0-rc.90, which must be asked for under the name they were.
+      if (typeof key !== "string" || !/^plan-[0-9a-f]{16}\/([a-z][a-z0-9-]{0,23}|\d{1,3})$/.test(key) || typeof title !== "string" || !title.trim()) return [400, { error: "a key and a title are required" }];
       const project = projects.find(({ id }) => id === found.project);
       const card = { title: title.slice(0, 200), description: String(description ?? "").slice(0, 4000), estimate: Number.isInteger(estimate) ? estimate : undefined, kind, area };
       try {

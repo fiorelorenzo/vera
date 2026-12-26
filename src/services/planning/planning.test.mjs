@@ -656,3 +656,109 @@ test("a drawing closed while a turn is under way is looked at again when the tur
   await it.settle();
   assert.equal((await it.store.get(id)).waitsFor, null);
 });
+
+/** A plan as 1.0.0-rc.90 left it in the database: a flat proposal, filed by each card's place. */
+async function flat(it, proposal) {
+  const { id } = await it.plans.start(ADA, { title: "Returns" }, CHAT);
+  const doc = it.collection.docs.get(id);
+  doc.proposal = { title: "Returns", beside: "APP-1", cards: [{ title: "Start a return", description: "From the order.", kind: "feature" }, { title: "Refund it", description: "On arrival.", kind: "bug", area: "api" }], created: {}, ...proposal };
+  return id;
+}
+
+test("a flat proposal from 1.0.0-rc.90 reads as a tree, and files the rest under the names it was filing them", async (t) => {
+  const it = world(t);
+  const id = await flat(it, { decision: "create", created: { 0: "APP-2" } });
+  Object.assign(it.collection.docs.get(id), { stage: "filing", done: false });
+  const [seen] = await it.plans.list(ADA, { project: ADA.project });
+  assert.deepEqual(seen.proposal.cards.map((each) => [each.title, each.created]), [["Start a return", "APP-2"], ["Refund it", undefined]]);
+  assert.equal(byId((await it.plans.one(ADA, id)).proposal, "c2").body, "On arrival.");
+  await it.settle();
+  await it.settle();
+  assert.deepEqual([...it.made.keys()], [`${id}/1`]);
+  assert.equal((await it.store.get(id)).stage, "filed");
+});
+
+test("a flat proposal still waiting takes the yes of its old question, and can be redone and approved as a tree", async (t) => {
+  const it = world(t);
+  const id = await flat(it, {});
+  const { gateId } = await it.gates.create({ question: "Create these 2 cards?", options: ["Create them", it.strings.drop], userId: ADA.userId, form: { about: { v: 1, kind: "plan", title: "Returns", facts: [{ type: "plan", id, chat: CHAT }], links: [], answers: [] }, plan: { id, question: "proposal" } } });
+  Object.assign(it.collection.docs.get(id).proposal, { gate: gateId });
+  await it.gates.resolve({ gateId, resolution: "Create them", answer: { action: "accept", content: { answer: "Create them" } } });
+  await it.settle();
+  assert.deepEqual([...it.made.keys()], [`${id}/0`, `${id}/1`]);
+
+  const again = world(t);
+  const redone = await flat(again, {});
+  await again.plans.propose(ADA, { cards: [{ id: "c2", title: "Refund the order" }, card("c3", "Tell the customer")] }, CHAT);
+  await again.plans.approve(ADA, redone, { version: 2 });
+  await again.settle();
+  assert.deepEqual([...again.made.keys()], [`${redone}/0`, `${redone}/1`, `${redone}/c3`]);
+});
+
+test("another card to file beside is a new version, which the old yes does not reach", async (t) => {
+  const it = world(t);
+  const id = await proposed(it);
+  await it.plans.propose(ADA, { beside: "OPS-3" }, CHAT);
+  const tree = await treeOf(it, id);
+  assert.deepEqual([tree.version, tree.beside, tree.besideChanged], [2, "OPS-3", 2]);
+  await assert.rejects(it.plans.approve(ADA, id, { version: 1 }), { code: "changed" });
+});
+
+test("a yes waits for a change that was asked and is not made yet", async (t) => {
+  const it = world(t);
+  const id = await proposed(it);
+  await it.plans.change(ADA, id, { text: "Split the second." });
+  await assert.rejects(it.plans.approve(ADA, id, { version: 1 }), { status: 409, code: "changing" });
+  await it.plans.tick();
+  await assert.rejects(it.plans.approve(ADA, id, { version: 1 }), { code: "changing" });
+  await it.settle();
+  await it.plans.approve(ADA, id, { version: 1 });
+});
+
+test("a plan stopped because its chat went still files what the person approves", async (t) => {
+  const it = world(t);
+  const id = await proposed(it);
+  await it.settle();
+  it.head.chats.delete(CHAT);
+  it.clock.at += 2 * HOUR;
+  await it.settle();
+  assert.equal((await it.store.get(id)).waitsFor.reason, "gone");
+  await it.plans.approve(ADA, id, { version: 1 });
+  await it.settle();
+  assert.equal(it.made.size, 4);
+  assert.equal((await it.store.get(id)).stage, "filed");
+});
+
+test("an edit that changes nothing says so, and a list carries no card's body", async (t) => {
+  const it = world(t);
+  const id = await proposed(it);
+  assert.equal((await it.plans.edit(ADA, id, { op: "card", card: "c1", title: "Start a return" })).edited, false);
+  assert.equal((await it.plans.edit(ADA, id, { op: "card", card: "c1", title: "Return it" })).edited, true);
+  const [listed] = await it.plans.list(ADA, { conversation: CHAT });
+  assert.ok(listed.proposal.cards.every((each) => each.body === undefined));
+  assert.equal(byId(await treeOf(it, id), "c2").body, "Refund when it arrives.");
+});
+
+test("a card the tracker refuses is named with its words, corrected or left out, and the filing goes on", async (t) => {
+  const it = world(t);
+  const id = await proposed(it);
+  it.filing.fail = (key) => (key.endsWith("/c2") || key.endsWith("/c3") ? Object.assign(new Error("Estimate is not on the team's scale."), { permanent: true }) : null);
+  await it.plans.approve(ADA, id, { version: 1 });
+  await it.settle();
+  let plan = await it.plans.one(ADA, id);
+  assert.deepEqual([plan.waitsFor, plan.proposal.refused], [{ kind: "stopped", reason: "filing" }, { card: "c2", reason: "Estimate is not on the team's scale." }]);
+  await assert.rejects(it.plans.edit(ADA, id, { op: "drop", card: "c1", dropped: true }), /already in the tracker/);
+  await assert.rejects(it.plans.change(ADA, id, { text: "x" }), { code: "closed" });
+  await assert.rejects(it.plans.propose(ADA, { remove: ["c2"] }, CHAT), /being created/);
+  await it.plans.edit(ADA, id, { op: "drop", card: "c2", dropped: true });
+  await it.plans.retry(ADA, id);
+  await it.settle();
+  plan = await it.plans.one(ADA, id);
+  assert.equal(plan.proposal.refused.card, "c3");
+  await it.plans.edit(ADA, id, { op: "card", card: "c3", title: "Show returns" });
+  it.filing.fail = null;
+  await it.plans.retry(ADA, id);
+  await it.settle();
+  assert.deepEqual([...it.made.values()].map((made) => made.title), ["Start a return", "Show returns", "Tell the customer"]);
+  assert.equal((await it.store.get(id)).stage, "filed");
+});

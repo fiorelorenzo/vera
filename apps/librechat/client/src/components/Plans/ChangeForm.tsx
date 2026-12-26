@@ -1,22 +1,24 @@
 /** TENANT-ONLY. Words that ask the voice to redo a part of a plan's proposal, or all of it. */
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { Button, Textarea } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 
-/** The same function at every draw, so that it focuses when the field appears and not after. */
-const focusOnce = (node: HTMLElement | null) => node?.focus();
-
 export default function ChangeForm({
+  id,
+  text,
+  onText,
   send,
   close,
 }: {
+  id: string;
+  /** Held by the tree, so that a card drawn again elsewhere keeps the words. */
+  text: string;
+  onText: (text: string) => void;
   /** True when it was taken. */
   send: (text: string) => Promise<boolean>;
   close: () => void;
 }) {
   const localize = useLocalize();
-  const id = useId();
-  const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -34,12 +36,10 @@ export default function ChangeForm({
       </label>
       <Textarea
         id={id}
-        /* Opened by a press: the words are what comes next. */
-        ref={focusOnce}
         rows={2}
         maxLength={1000}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => onText(event.target.value)}
       />
       <div className="flex gap-2">
         <Button

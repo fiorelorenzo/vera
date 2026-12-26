@@ -56,7 +56,9 @@ export interface PlanTreeData {
   title: string;
   /** The delegated card the new ones are filed beside. */
   beside: string;
-  project: { title: string; new: boolean };
+  besideChanged?: number;
+  /** Absent on a plan proposed before projects were named. */
+  project?: { title: string; new: boolean };
   projectChanged?: number;
   milestones: { id: string; title: string; added?: number; changed?: number }[];
   /** Those of no milestone first, then each milestone's, in order. */
@@ -67,6 +69,8 @@ export interface PlanTreeData {
   /** The version the person last looked at. */
   seen: number;
   decision?: 'create' | 'drop';
+  /** The card the tracker refused, with its words: filing waits for it to be corrected or left out. */
+  refused?: { card: string; reason: string };
 }
 
 /** One change of the person to their proposal. */
@@ -102,6 +106,8 @@ export interface Plan {
   drawings?: string[];
   /** The changes the person asked of the proposal; `sent` once a turn was told. */
   requests?: { id: string; text: string; card?: string; sent?: boolean }[];
+  /** On the answer to an edit: whether it changed anything. */
+  edited?: boolean;
   updatedAt: string;
 }
 
@@ -129,6 +135,14 @@ export class PlanActionError extends Error {
 const LIVE_MS = 5000;
 
 export const isPlanDone = (plan: Plan) => plan.stage === 'filed' || plan.stage === 'dropped';
+
+/** Whether the plan's proposal is its person's move, or being redone for them. */
+export const isProposalAwaited = (plan: Plan) =>
+  plan.mine &&
+  plan.proposal != null &&
+  (plan.waitsFor?.kind === 'approval' ||
+    plan.waitsFor?.kind === 'turn' ||
+    plan.proposal.refused != null);
 
 export const plansKey = (scope: PlanScope | null) => ['tenantPlans', scope] as const;
 

@@ -88,6 +88,7 @@ test("an approved plan's cards are filed beside the person's own delegated card,
   );
   assert.equal(created[0].id, created[1].id, "asked again, the tracker is given the same id and makes no second card");
   assert.notEqual(created[2].id, created[0].id);
+  assert.equal((await service.head.handle("plan-card", { ...card, email: ADA, key: "plan-0123456789abcdef/1" }))[0], 200, "a flat plan of 1.0.0-rc.90 files by place");
 });
 
 test("a plan with a card that would get no area is refused with the team's areas before anyone is asked", async (t) => {

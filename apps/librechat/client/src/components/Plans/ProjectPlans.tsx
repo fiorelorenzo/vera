@@ -11,7 +11,7 @@ import type { Plan, PlanAct, PlanSource } from '~/hooks/usePlans';
 import RowList from '~/components/Chat/Initiative/RowList';
 import { isProposal, planOf, useQuestionRows } from '~/components/Chat/Asks/questionRows';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
-import { isPlanDone, usePlans } from '~/hooks/usePlans';
+import { isPlanDone, isProposalAwaited, usePlans } from '~/hooks/usePlans';
 import { useLocalize } from '~/hooks';
 import PlanHeader from './PlanHeader';
 import PlanTree from './PlanTree';
@@ -34,9 +34,12 @@ function PlanCard({ plan, act }: { plan: Plan; act: PlanAct }) {
     answerGate,
   );
   const answered = plan.questions.filter((question) => question.answer != null || question.skipped);
-  /* A proposal that is the person's move shows without asking for it. */
-  const awaited =
-    plan.mine && (plan.waitsFor?.kind === 'approval' || plan.waitsFor?.kind === 'turn');
+  /* A proposal that is the person's move shows without asking for it, and stays on screen once it has. */
+  const awaited = isProposalAwaited(plan);
+  const [shown, setShown] = useState(awaited);
+  if (awaited && !shown) {
+    setShown(true);
+  }
   return (
     <li className="border-border-light rounded-xl border px-3 py-2">
       <PlanHeader plan={plan} act={act}>
@@ -63,7 +66,7 @@ function PlanCard({ plan, act }: { plan: Plan; act: PlanAct }) {
           />
         </div>
       )}
-      {plan.proposal != null && (awaited || open) && (
+      {plan.proposal != null && (shown || open) && (
         <div className="mt-2">
           <PlanTree plan={plan} act={act} />
         </div>

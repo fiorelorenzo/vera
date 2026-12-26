@@ -15,7 +15,10 @@ jest.mock('~/components/Chat/Messages/Content/MarkdownLite', () => ({
 jest.mock('~/hooks/usePlans', () => ({
   PlanActionError: class extends Error {},
   isPlanDone: (plan: Plan) => plan.stage === 'filed' || plan.stage === 'dropped',
+  usePlans: () => ({ plans: mockWhole }),
 }));
+/** The plan as read by itself, with its cards' texts; none while it is on its way. */
+let mockWhole: Plan[] = [];
 
 const tree = (over: Partial<PlanTreeData> = {}): PlanTreeData => ({
   version: 1,
@@ -63,10 +66,13 @@ const plan = (over: Partial<Plan> = {}, proposal = tree()): Plan => ({
 
 /** The service answers the plan one version on, as after the person's own change. */
 const act = jest.fn(async (_id: string, action: string) =>
-  action === 'seen' ? undefined : plan({}, tree({ version: 2 })),
+  action === 'seen' ? undefined : { ...plan({}, tree({ version: 2 })), edited: true },
 );
 
-beforeEach(() => act.mockClear());
+beforeEach(() => {
+  mockWhole = [];
+  act.mockClear();
+});
 
 it('counts the cards a yes creates and approves the version shown', async () => {
   render(<PlanTree plan={plan()} act={act} />);
@@ -187,4 +193,83 @@ it('says a turn that carries only a change goes on with the change', () => {
       `${header}\n${JSON.stringify({ kind: 'plan_resumed', title: 'T', answers, changes: 1 })}`,
     )?.change;
   expect([said(0), said(1)]).toEqual([true, undefined]);
+});
+
+it('keeps what is typed, and the keyboard on it, when a redo moves the card to another milestone', () => {
+  const view = render(<PlanTree plan={plan()} act={act} />);
+  fireEvent.click(screen.getByRole('button', { name: /Start a return/, expanded: false }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByLabelText('What it says'), { target: { value: 'Half a sentence' } });
+  screen.getByLabelText('What it says').focus();
+  const [first, ...rest] = tree().cards;
+  const moved = tree({
+    version: 2,
+    milestones: [...tree().milestones, { id: 'm2', title: 'The shop follows' }],
+    cards: [...rest, { ...first, milestone: 'm2', changed: 2 }],
+  });
+  view.rerender(<PlanTree plan={plan({}, moved)} act={act} />);
+  const body = screen.getByLabelText('What it says') as HTMLTextAreaElement;
+  expect(body.value).toBe('Half a sentence');
+  expect(document.activeElement).toBe(body);
+});
+
+it('takes no look for granted from an edit that changed nothing', async () => {
+  const unchanged = jest.fn(async (_id: string, action: string) =>
+    action === 'seen' ? undefined : { ...plan({}, tree({ version: 2 })), edited: false },
+  );
+  const view = render(<PlanTree plan={plan()} act={unchanged} />);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Keep Refund it' }));
+  await waitFor(() => expect(unchanged).toHaveBeenCalledWith(plan().id, 'edit', expect.anything()));
+  view.rerender(<PlanTree plan={plan({}, tree({ version: 2 }))} act={unchanged} />);
+  expect(screen.getByRole('button', { name: 'I have seen the changes' })).toBeTruthy();
+});
+
+it('holds the yes while something typed is not saved or sent', () => {
+  render(<PlanTree plan={plan()} act={act} />);
+  const create = () => screen.getByRole('button', { name: 'Create 2 cards beside APP-1' });
+  fireEvent.click(screen.getByRole('button', { name: /Start a return/, expanded: false }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(create().hasAttribute('disabled')).toBe(false);
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Ask for a return' } });
+  expect(create().hasAttribute('disabled')).toBe(true);
+  expect(screen.getByText('Save or cancel your edit of Start a return first.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(create().hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Ask for a change' }));
+  fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: 'Split' } });
+  expect(create().hasAttribute('disabled')).toBe(true);
+});
+
+it('names the card the tracker refused, lets it be corrected and goes on with the rest', () => {
+  const [first, ...rest] = tree().cards;
+  const refused = tree({
+    decision: 'create',
+    cards: [{ ...first, created: 'APP-2' }, ...rest],
+    refused: { card: 'c2', reason: 'Estimate not on the scale.' },
+  });
+  const stopped = plan(
+    { stage: 'filing', waitsFor: { kind: 'stopped', reason: 'filing' } },
+    refused,
+  );
+  render(<PlanTree plan={stopped} act={act} />);
+  expect(screen.getByRole('alert').textContent).toBe(
+    'The tracker refused Refund it: Estimate not on the scale. Correct it or leave it out to go on.',
+  );
+  expect(screen.queryByText(/Creating the cards/)).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: 'Keep Start a return' })).toBeNull();
+  expect(screen.getByRole('checkbox', { name: 'Keep Refund it' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Ask for a change' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Create the cards left: 1' }));
+  expect(act).toHaveBeenCalledWith(plan().id, 'retry', undefined);
+});
+
+it('shows the texts of the plan read by itself, and edits none before they are there', () => {
+  const bare = tree({ cards: tree().cards.map(({ body: _body, ...card }) => card) });
+  const view = render(<PlanTree plan={plan({}, bare)} act={act} />);
+  fireEvent.click(screen.getByRole('button', { name: /Start a return/, expanded: false }));
+  expect(screen.getByRole('button', { name: 'Edit' }).hasAttribute('disabled')).toBe(true);
+  mockWhole = [plan()];
+  view.rerender(<PlanTree plan={plan({}, bare)} act={act} />);
+  expect(screen.getByText('From the order.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Edit' }).hasAttribute('disabled')).toBe(false);
 });

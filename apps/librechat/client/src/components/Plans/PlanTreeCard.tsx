@@ -3,6 +3,7 @@
  * person's to change, edited, moved and asked to be redone. A card that repeats an existing one asks which to do.
  */
 import { useState } from 'react';
+import type { CardDraft, CardView } from './cardView';
 import { ChevronDown } from 'lucide-react';
 import { Button, Checkbox, Input, RadioGroup, RadioGroupItem, Textarea } from '@librechat/client';
 import type { PlanNode, PlanTreeData, PlanChoice, PlanEdit } from '~/hooks/usePlans';
@@ -21,20 +22,30 @@ const CHOICES: [PlanChoice, TranslationKeys][] = [
 
 const labelClasses = 'text-text-secondary mb-1 block text-xs font-medium';
 const touch = 'max-sm:min-h-11';
-/** The same function at every draw, so that it focuses when the field appears and not after. */
-const focusOnce = (node: HTMLElement | null) => node?.focus();
+/** Once, when a press opens a field: a card drawn again elsewhere must not pull the cursor. */
+const focusSoon = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 
 export default function PlanTreeCard({
+  base,
   card,
   tree,
   editable,
+  askable,
+  view,
+  setView,
   mark,
   run,
   ask,
 }: {
+  /** Of the ids in the row, the same wherever the card is drawn. */
+  base: string;
   card: PlanNode;
   tree: PlanTreeData;
   editable: boolean;
+  /** Whether the voice may still be asked to redo it. */
+  askable: boolean;
+  view: CardView;
+  setView: (change: Partial<CardView>) => void;
   mark: 'new' | 'changed' | null;
   /** One change of the person's: true when it was taken. */
   run: (edit: PlanEdit) => Promise<boolean>;
@@ -42,17 +53,17 @@ export default function PlanTreeCard({
   ask: (text: string) => Promise<boolean>;
 }) {
   const localize = useLocalize();
-  const [open, setOpen] = useState(false);
+  const { open } = view;
   const after = card.after
     .map((id) => tree.cards.find((each) => each.id === id)?.title)
     .filter(Boolean);
   const { overlaps } = card;
-  const base = `plan-card-${card.id}`;
   return (
     <li className="border-border-light flex items-start gap-1 border-t py-1 pr-3 pl-1 first:border-t-0">
       {editable ? (
         <label className="flex size-11 shrink-0 cursor-pointer items-center justify-center">
           <Checkbox
+            id={`${base}-keep`}
             checked={card.dropped !== true}
             aria-label={localize('com_ui_plan_tree_keep', { 0: card.title })}
             onCheckedChange={(checked) =>
@@ -68,7 +79,7 @@ export default function PlanTreeCard({
           type="button"
           id={`${base}-title`}
           aria-expanded={open}
-          onClick={() => setOpen(!open)}
+          onClick={() => setView({ open: !open })}
           className="focus-visible:ring-ring-primary flex min-h-11 w-full items-center gap-2 rounded-md text-left focus-visible:ring-2 focus-visible:outline-none"
         >
           <span
@@ -140,7 +151,17 @@ export default function PlanTreeCard({
           </div>
         )}
         {open && (
-          <CardDetail card={card} tree={tree} editable={editable} base={base} run={run} ask={ask} />
+          <CardDetail
+            card={card}
+            tree={tree}
+            editable={editable}
+            askable={askable}
+            view={view}
+            setView={setView}
+            base={base}
+            run={run}
+            ask={ask}
+          />
         )}
       </div>
     </li>
@@ -151,6 +172,9 @@ function CardDetail({
   card,
   tree,
   editable,
+  askable,
+  view,
+  setView,
   base,
   run,
   ask,
@@ -158,29 +182,54 @@ function CardDetail({
   card: PlanNode;
   tree: PlanTreeData;
   editable: boolean;
+  askable: boolean;
+  view: CardView;
+  setView: (change: Partial<CardView>) => void;
   base: string;
   run: (edit: PlanEdit) => Promise<boolean>;
   ask: (text: string) => Promise<boolean>;
 }) {
   const localize = useLocalize();
-  const [panel, setPanel] = useState<'edit' | 'ask' | null>(null);
+  const { panel } = view;
   const group = tree.cards.filter((each) => each.milestone === card.milestone);
   const at = group.findIndex((each) => each.id === card.id);
 
-  /* The row is drawn again elsewhere: the keyboard stays on what moved it, or beside it where that has no further to go. */
+  /* The row is drawn again elsewhere: the keyboard stays on what moved it, or on the card where that is gone. */
   const move = async (milestone: string | null, before: string | null, ...from: string[]) => {
     if (await run({ op: 'move', card: card.id, milestone, before })) {
       requestAnimationFrame(() =>
-        from
+        [...from, `${base}-title`]
           .map((id) => document.getElementById(id))
           .find((node) => node != null && !node.matches(':disabled'))
           ?.focus(),
       );
     }
   };
+  const startEdit = () => {
+    const from = {
+      title: card.title,
+      body: card.body ?? '',
+      estimate: card.estimate == null ? '' : String(card.estimate),
+    };
+    setView({ panel: 'edit', from, draft: from });
+    focusSoon(`${base}-edit-title`);
+  };
 
-  if (panel === 'edit') {
-    return <EditForm card={card} base={base} run={run} close={() => setPanel(null)} />;
+  if (editable && panel === 'edit' && view.from != null && view.draft != null) {
+    return (
+      <EditForm
+        card={card}
+        base={base}
+        from={view.from}
+        draft={view.draft}
+        setDraft={(draft) => setView({ draft })}
+        run={run}
+        close={() => {
+          setView({ panel: null });
+          focusSoon(`${base}-title`);
+        }}
+      />
+    );
   }
   return (
     <div className="space-y-2 pb-2">
@@ -192,11 +241,14 @@ function CardDetail({
       {editable && (
         <div className="flex flex-wrap items-center gap-2">
           <Button
+            id={`${base}-edit`}
             type="button"
             variant="outline"
             size="sm"
             className={touch}
-            onClick={() => setPanel('edit')}
+            /* Its text is read when the card is first shown with it. */
+            disabled={card.body === undefined}
+            onClick={startEdit}
           >
             {localize('com_ui_plan_tree_edit')}
           </Button>
@@ -247,19 +299,33 @@ function CardDetail({
               </select>
             </label>
           )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className={touch}
-            aria-expanded={panel === 'ask'}
-            onClick={() => setPanel(panel === 'ask' ? null : 'ask')}
-          >
-            {localize('com_ui_plan_tree_ask_card')}
-          </Button>
+          {askable && (
+            <Button
+              id={`${base}-ask-open`}
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={touch}
+              aria-expanded={panel === 'ask'}
+              onClick={() => {
+                setView({ panel: panel === 'ask' ? null : 'ask' });
+                focusSoon(`${base}-ask`);
+              }}
+            >
+              {localize('com_ui_plan_tree_ask_card')}
+            </Button>
+          )}
         </div>
       )}
-      {panel === 'ask' && <ChangeForm send={ask} close={() => setPanel(null)} />}
+      {askable && panel === 'ask' && (
+        <ChangeForm
+          id={`${base}-ask`}
+          text={view.words}
+          onText={(words) => setView({ words })}
+          send={ask}
+          close={() => setView({ panel: null, words: '' })}
+        />
+      )}
     </div>
   );
 }
@@ -267,22 +333,23 @@ function CardDetail({
 function EditForm({
   card,
   base,
+  from,
+  draft,
+  setDraft,
   run,
   close,
 }: {
   card: PlanNode;
   base: string;
+  /** As it was opened: only what the person changed is sent, so that a redo meanwhile keeps the rest. */
+  from: CardDraft;
+  /** Held by the tree, so that a card drawn again elsewhere keeps what was typed. */
+  draft: CardDraft;
+  setDraft: (draft: CardDraft) => void;
   run: (edit: PlanEdit) => Promise<boolean>;
   close: () => void;
 }) {
   const localize = useLocalize();
-  /* As it was opened: only what the person changed is sent, so that a redo meanwhile keeps the rest. */
-  const [from] = useState({
-    title: card.title,
-    body: card.body ?? '',
-    estimate: card.estimate == null ? '' : String(card.estimate),
-  });
-  const [draft, setDraft] = useState(from);
   const [busy, setBusy] = useState(false);
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -295,6 +362,10 @@ function EditForm({
         estimate: draft.estimate === '' ? null : Number(draft.estimate),
       }),
     };
+    if (Object.keys(edit).length === 2) {
+      close();
+      return;
+    }
     setBusy(true);
     if (await run(edit)) {
       close();
@@ -310,8 +381,6 @@ function EditForm({
         </label>
         <Input
           id={`${base}-edit-title`}
-          /* Opened by a press: the card's words are what comes next. */
-          ref={focusOnce}
           required
           maxLength={200}
           value={draft.title}
