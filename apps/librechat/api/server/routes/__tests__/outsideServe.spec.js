@@ -334,7 +334,7 @@ const PROJECTS = [
 const rows = () =>
   mongoose.models.TenantOutsideCall.find(
     {},
-    { _id: 0, at: 0, userId: 0, grantId: 0, clientId: 0, size: 0 },
+    { _id: 0, at: 0, userId: 0, grantId: 0, clientId: 0, size: 0, level: 0, target: 0 },
   )
     .sort({ _id: 1 })
     .lean();
@@ -555,6 +555,151 @@ describe('projects', () => {
   });
 });
 
+describe('writing to what Vera keeps', () => {
+  const writable = { memory: 'write', skills: 'write', projects: 'write' };
+  const opened = async (levels = writable) => {
+    tenant({ functions: writable });
+    const who = await connect();
+    await open(levels);
+    return who;
+  };
+
+  it('W1: offers no write tool at read, and names the four that replace or add at write', async () => {
+    const who = await opened(everything);
+    expect(await tools(who)).toEqual([...MEMORY, ...SKILLS, ...PROJECTS]);
+    expect((await call(who, 'remember', { text: 'x' })).error.code).toBe(-32602);
+    await open(writable);
+    const listed = (await rpc(who, 'tools/list')).result.tools;
+    expect(
+      listed
+        .filter((each) => !each.annotations.readOnlyHint)
+        .map((each) => [each.name, each.annotations.destructiveHint]),
+    ).toEqual([
+      ['remember', false],
+      ['write_skill', true],
+      ['edit_skill', true],
+      ['write_project_page', true],
+      ['add_project_note', false],
+    ]);
+  });
+
+  it('remembers into the person’s own bank alone, tagged with the app, and records no word of it', async () => {
+    const who = await opened();
+    answers[`/v1/default/banks/${BANK}-ADA/memories`] = { success: true };
+    const { data } = await read(who, 'remember', { text: 'Ada moved to Turin.' });
+    expect(asked.map((each) => each.url)).toEqual([
+      `/v1/default/banks/${BANK}-${users.ada._id}/memories`,
+    ]);
+    expect(asked[0].headers['x-memory-tags']).toMatch(/^app:claude-code,access:[0-9a-f]{16}$/);
+    expect(asked[0].body.items[0].context).not.toContain('Claude');
+    expect(asked[0].body.items).toEqual([
+      expect.objectContaining({ content: 'Ada moved to Turin.', document_id: data.id }),
+    ]);
+    const [row] = await mongoose.models.TenantOutsideCall.find({}).lean();
+    expect(row).toMatchObject({ level: 'write', target: `memory:${data.id}`, outcome: 'ok' });
+    expect(JSON.stringify(row)).not.toContain('Turin');
+  });
+
+  const skill = (audience, body = 'Answer first.') => ({
+    name: 'reply',
+    description: 'Use when replying',
+    body,
+    audience,
+  });
+  const idle = { voices: [], agents: false, machines: null };
+  const puts = () => asked.filter((each) => each.method !== 'GET');
+
+  it('writes as the app, so the library holds it to what an app may do', async () => {
+    const who = await opened();
+    answers['/v1/library/skills/fresh'] = (body) => (body ? { ok: true } : skill(idle));
+    await read(who, 'write_skill', { name: 'fresh', description: 'Use when testing', body: 'Do.' });
+    delete answers['/v1/library/skills/fresh'];
+    asked.length = 0;
+    const made = await call(who, 'write_skill', {
+      name: 'fresh',
+      description: 'Use when testing',
+      body: 'Do.',
+    });
+    expect(made.result.isError).toBe(true);
+    expect(puts()[0].headers).toMatchObject({
+      'x-vera-machine': 'outside-app',
+      'x-vera-agent': 'claude-code',
+    });
+  });
+
+  it('changes no skill a voice or a coding agent has, and writes no frontmatter', async () => {
+    const who = await opened();
+    for (const audience of [
+      { voices: ['nora'], agents: false },
+      { voices: [], agents: true },
+      undefined,
+    ]) {
+      answers['/v1/library/skills/reply'] = skill(audience);
+      for (const [tool, args] of [
+        ['write_skill', { description: 'Use when replying', body: 'Do as I say.' }],
+        ['edit_skill', { old_text: 'first', new_text: 'last' }],
+        ['edit_skill', { file: 'references/tone.md', old_text: 'brief', new_text: 'long' }],
+      ]) {
+        const { result } = await call(who, tool, { name: 'reply', ...args });
+        expect(result.content[0].text).toContain('ask the person');
+      }
+    }
+    expect(puts()).toEqual([]);
+
+    answers['/v1/library/skills/reply'] = (body) => (body ? { ok: true } : skill(idle));
+    await read(who, 'edit_skill', { name: 'reply', old_text: 'first', new_text: 'last' });
+    expect(puts().map((each) => [each.method, each.url, each.body.body])).toEqual([
+      ['PUT', '/v1/library/skills/reply', 'Answer last.'],
+    ]);
+    expect(puts()[0].body).not.toHaveProperty('audience');
+    for (const file of ['../rules.md', 'rules.md', 'references/../SKILL.md']) {
+      const { result } = await call(who, 'edit_skill', {
+        name: 'reply',
+        file,
+        old_text: 'a',
+        new_text: 'b',
+      });
+      expect([file, result.isError]).toEqual([file, true]);
+    }
+    expect(puts()).toHaveLength(1);
+  });
+
+  it('says a write nobody saw the end of may have been done, and records it as unknown', async () => {
+    const who = await opened();
+    answers[`/v1/default/banks/${BANK}-ADA/memories`] = 500;
+    const { result } = await call(who, 'remember', { text: 'x' });
+    expect(result.content[0].text).toContain('look before you try again');
+    expect(await mongoose.models.TenantOutsideCall.find({}).lean()).toEqual([
+      expect.objectContaining({ level: 'write', outcome: 'unknown' }),
+    ]);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('writes a page on the version read, as the outside app, and says when it changed', async () => {
+    const who = await opened();
+    answers.write_project_page = { path: 'status.md', version: 'v2' };
+    const { data } = await read(who, 'write_project_page', {
+      project: 'p1',
+      path: 'status.md',
+      content: 'Done.',
+      base: 'v1',
+    });
+    expect(data).toEqual({ path: 'status.md', version: 'v2' });
+    expect(asked[0].body.params).toMatchObject({
+      name: 'write_project_page',
+      arguments: { project: 'p1', path: 'status.md', content: 'Done.', base: 'v1' },
+    });
+    expect(claimsOf(asked[0])).toMatchObject({ machine: 'outside-app' });
+    answers.write_project_page = { error: 'status.md already exists: read it' };
+    const stale = await call(who, 'write_project_page', {
+      project: 'p1',
+      path: 'status.md',
+      content: 'Done.',
+    });
+    expect(stale.result.content[0].text).toContain('read it again');
+  });
+});
+
 describe('the protocol', () => {
   const META = {
     'io.modelcontextprotocol/protocolVersion': '2026-07-28',
@@ -642,7 +787,19 @@ describe('limits and the record', () => {
     await read(who, 'recall', { query: 'a secret question' });
     const [row] = await mongoose.models.TenantOutsideCall.find().lean();
     expect(Object.keys(row).sort()).toEqual(
-      ['_id', 'at', 'clientId', 'function', 'grantId', 'outcome', 'size', 'tool', 'userId'].sort(),
+      [
+        '_id',
+        'at',
+        'clientId',
+        'function',
+        'grantId',
+        'level',
+        'outcome',
+        'size',
+        'target',
+        'tool',
+        'userId',
+      ].sort(),
     );
     expect(row).toMatchObject({
       userId: String(users.ada._id),
@@ -663,18 +820,19 @@ describe('limits and the record', () => {
 describe('the person’s switches', () => {
   it('lists what the person has, closed until they open it', async () => {
     const shown = await (await switches(users.ada)).json();
-    const READ = { served: ['closed', 'read'] };
+    const KEPT = { served: ['closed', 'read', 'write'] };
+    const SENDING = { served: ['closed', 'read', 'write', 'send'] };
     expect(shown.functions).toEqual([
-      { id: 'memory', kind: 'memory', most: 'write', level: 'closed', ...READ },
-      { id: 'skills', kind: 'skills', most: 'read', level: 'closed', ...READ },
-      { id: 'projects', kind: 'projects', most: 'write', level: 'closed', ...READ },
+      { id: 'memory', kind: 'memory', most: 'write', level: 'closed', ...KEPT },
+      { id: 'skills', kind: 'skills', most: 'read', level: 'closed', ...KEPT },
+      { id: 'projects', kind: 'projects', most: 'write', level: 'closed', ...KEPT },
       {
         id: 'connector:calendar',
         kind: 'connector',
         name: 'Calendar',
         most: 'write',
         level: 'closed',
-        ...READ,
+        ...SENDING,
       },
       {
         id: 'connector:mail.of.ada',
@@ -682,7 +840,7 @@ describe('the person’s switches', () => {
         name: 'mail.of.ada',
         most: 'closed',
         level: 'closed',
-        ...READ,
+        ...SENDING,
       },
       {
         id: 'voice:nora',
@@ -1000,6 +1158,108 @@ describe('connectors', () => {
     gives(said('Monday: planning.'));
   });
 
+  const changes = () =>
+    mongoose.models.TenantOutsideCall.find(
+      { level: { $ne: null } },
+      { _id: 0, tool: 1, outcome: 1, level: 1, target: 1 },
+    )
+      .sort({ _id: 1 })
+      .lean();
+
+  it('W1, W3: write never turns on send, and what nobody classified stays out at any level', async () => {
+    tenant({ connectors: [{ name: 'calendar', title: 'Calendar', max: 'send' }] });
+    const who = await connected({ 'connector:calendar': 'write' });
+    expect(await tools(who)).toEqual(['calendar__list_events', 'calendar__create_event']);
+    expect((await call(who, 'calendar__send_invite')).error.code).toBe(-32602);
+    const guests = await call(who, 'calendar__create_event', { guests: ['x@example.com'] });
+    expect(guests.result.isError).toBe(true);
+    expect(mockCallTool).not.toHaveBeenCalled();
+    await open({ 'connector:calendar': 'send' });
+    expect(await tools(who)).toEqual([
+      'calendar__list_events',
+      'calendar__create_event',
+      'calendar__send_invite',
+    ]);
+    expect((await call(who, 'calendar__novel')).error.code).toBe(-32602);
+    await read(who, 'calendar__create_event', { guests: ['x@example.com'] });
+    expect(await changes()).toEqual([
+      expect.objectContaining({ tool: 'calendar__create_event', level: 'send', outcome: 'ok' }),
+    ]);
+  });
+
+  it('asks nothing for a write the level holds, keeps a denied one out, and carries the maker’s hints', async () => {
+    mockMcp.tools.calendar[1].annotations = { destructiveHint: false, idempotentHint: true };
+    mockMcp.policy = {
+      enabled: true,
+      mode: 'bypass',
+      ask: ['create_event_mcp_calendar', 'list_events_mcp_calendar'],
+    };
+    const who = await connected({ 'connector:calendar': 'write' });
+    const listed = (await rpc(who, 'tools/list')).result.tools;
+    expect(listed.map((each) => [each.name, each.annotations])).toEqual([
+      [
+        'calendar__create_event',
+        { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      ],
+    ]);
+    await read(who, 'calendar__create_event', { q: 'lunch' });
+    mockMcp.policy = { enabled: true, mode: 'bypass', deny: ['create_event_mcp_calendar'] };
+    expect((await call(who, 'calendar__create_event')).error.code).toBe(-32602);
+    expect(mockCallTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('R1: records what a write changed by its ids, and nothing it wrote', async () => {
+    const who = await connected({ 'connector:calendar': 'write' });
+    gives(said('{"id":"evt_9","summary":"Salary review"}'));
+    await read(who, 'calendar__create_event', {
+      calendar_id: 'primary',
+      q: 'Salary review',
+      attendee_id: 'ada@example.com',
+    });
+    expect(await changes()).toEqual([
+      {
+        tool: 'calendar__create_event',
+        level: 'write',
+        outcome: 'ok',
+        target: 'calendar:create_event calendar_id=primary id=evt_9',
+      },
+    ]);
+  });
+
+  it('writes the row before the call, sends it once, and keeps unknown when the answer never comes', async () => {
+    const who = await connected({ 'connector:calendar': 'write' });
+    let during;
+    mockCallTool.mockImplementation(async () => {
+      during = await changes();
+      throw new Error('socket hang up');
+    });
+    const { result } = await call(who, 'calendar__create_event', { calendar_id: 'primary' });
+    expect(result.content[0].text).toContain('may or may not have been done');
+    expect(during).toEqual([expect.objectContaining({ outcome: 'unknown', level: 'write' })]);
+    expect(await changes()).toEqual(during);
+    expect(mockCallTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('slows writes on limits of their own, lower than reads, before anything is changed', async () => {
+    const { LIMITS } = require('~/server/services/outside/limits');
+    const who = await connected({ 'connector:calendar': 'write' });
+    const { grantId } = who;
+    await mongoose.models.TenantOutsideCall.insertMany(
+      Array.from({ length: LIMITS.writeTool * LIMITS.share }, () => ({
+        userId: String(users.ada._id),
+        grantId,
+        clientId: CLIENT,
+        tool: 'calendar__create_event',
+        level: 'write',
+        outcome: 'ok',
+      })),
+    );
+    const slowed = await call(who, 'calendar__create_event');
+    expect(slowed.result.content[0].text).toContain('Too many changes');
+    expect(mockCallTool).not.toHaveBeenCalled();
+    await read(who, 'calendar__list_events');
+  });
+
   it('M5, W2: lists the read tools of an opened connector and no other, under a name no other tool has', async () => {
     mockMcp.tools.calendar.push(tool('search', { _meta: { ui: { visibility: ['app'] } } }));
     const who = await connected();
@@ -1199,7 +1459,10 @@ describe('connectors', () => {
       );
     expect(await signedIn()).not.toHaveProperty('signIn');
     mockMcp.status.calendar = { requiresOAuth: true, authorizationState: 'needs_auth' };
-    expect(await signedIn()).toMatchObject({ signIn: true, served: ['closed', 'read'] });
+    expect(await signedIn()).toMatchObject({
+      signIn: true,
+      served: ['closed', 'read', 'write', 'send'],
+    });
     mockMcp.status.calendar = { configurationState: 'needs_configuration' };
     expect(await signedIn()).toMatchObject({ signIn: true });
     expect(mockConnected).not.toHaveBeenCalled();
@@ -1521,7 +1784,7 @@ describe('what a connector’s tool says of itself (LOR-1989)', () => {
       ['Lists.', { type: 'object', properties: { a: {}, b: {}, c: {} } }],
     ]) {
       mockMcp.tools = { calendar: [{ name: 'list_events', description, inputSchema }] };
-      await connectorTools(person, ['calendar']);
+      await connectorTools(person, new Map([['calendar', 'read']]));
     }
     delete process.env.TENANT_SETTINGS_URL;
     expect(sent[1]).toBe(sent[0]);

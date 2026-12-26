@@ -19,6 +19,9 @@ const LIMITS = Object.freeze({
   /** Calls of one tool, and of all of them, by one person's apps together in ten minutes. */
   tool: 100,
   person: 600,
+  /** The same for calls that write or send, which are fewer. */
+  writeTool: 30,
+  writes: 100,
   /** Characters answered to one person's apps in ten minutes, and in one answer. */
   total: 5_000_000,
   answer: 200_000,
@@ -76,7 +79,7 @@ async function reached(userId, grantId, tool) {
       $match: {
         userId,
         at: { $gte: new Date(Date.now() - WINDOW_MS) },
-        outcome: { $in: ['ok', 'error'] },
+        outcome: { $in: ['ok', 'error', 'unknown'] },
       },
     },
     {
@@ -106,6 +109,41 @@ async function reached(userId, grantId, tool) {
   }
   const known = rows.find((row) => row.function != null);
   return { words: `${passed[1]} ${AGAIN}`, by: passed[2](), function: known?.function ?? null };
+}
+
+/**
+ * The limit one more write through the access `grantId` would pass now, or null: of one tool and of all that write or send, by the
+ * person's apps together and by this access's share. Told to the person as the others are.
+ */
+async function reachedWriting(userId, grantId, tool) {
+  const rows = await callModel().aggregate([
+    {
+      $match: {
+        userId,
+        at: { $gte: new Date(Date.now() - WINDOW_MS) },
+        outcome: { $in: ['ok', 'error', 'unknown'] },
+        level: { $ne: null },
+      },
+    },
+    {
+      $group: {
+        _id: '$grantId',
+        calls: { $sum: 1 },
+        same: { $sum: { $cond: [{ $eq: ['$tool', tool] }, 1, 0] } },
+      },
+    },
+  ]);
+  if (rows.length === 0) {
+    return null;
+  }
+  const own = rows.find((row) => row._id === grantId) ?? { calls: 0, same: 0 };
+  const passed = [
+    [own.same >= LIMITS.writeTool * LIMITS.share, () => grantId],
+    [sum(rows, 'same') >= LIMITS.writeTool, () => most(rows, 'same')],
+    [own.calls >= LIMITS.writes * LIMITS.share, () => grantId],
+    [sum(rows, 'calls') >= LIMITS.writes, () => most(rows, 'calls')],
+  ].find(([over]) => over);
+  return passed ? { words: `Too many changes. ${AGAIN}`, by: passed[1]() } : null;
 }
 
 /** Tells the person, at most once a day for this access, that it is using far more than it does. */
@@ -163,4 +201,12 @@ async function watchUse(userId, grantId) {
   }
 }
 
-module.exports = { LIMITS, UNUSUAL, enter, reached, tellUnusual, watchUse };
+module.exports = {
+  LIMITS,
+  UNUSUAL,
+  enter,
+  reached,
+  reachedWriting,
+  tellUnusual,
+  watchUse,
+};
