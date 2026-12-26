@@ -17,13 +17,10 @@
 // networking) and the escalation service classifies, gates and answers. One copy of the six
 // classes, in the file that also knows how to reach the owner's phone.
 //
-// The facts it sends are the ones the caller cannot lie about:
-//
-//   1. the tool name and its arguments, which is where a script that deletes something, a form
-//      value that says refund, or a navigation to a payouts page actually appears;
-//   2. the pages the profile currently has open, read live from Chrome's own CDP endpoint,
-//      because a click carries an opaque snapshot uid and says nothing by itself while the
-//      surface it lands on says plenty.
+// The facts it sends are the tool name and its arguments, the element the call acts on (its label
+// from the shim's own copy of the last snapshots, since a click carries an opaque uid) and the
+// open pages, read live from Chrome's own CDP endpoint, for the audit row. A script is not sent to
+// be asked about at all: the shim reads it and lets it only read (`script-reader.mjs`).
 //
 // Fails closed: an unreachable escalation service, a non-200, an unparseable answer or a
 // timeout all refuse. A false refusal costs one tap; a missed one costs money.
@@ -39,7 +36,8 @@ import { screenshotArgs, fitScreenshotForModel } from "./model-screenshot.mjs";
 import { PAGE_MUTATING_TOOLS, SECRET_TOOL } from "./gated-tools.mjs";
 import { HANDOFF_TOOL_NAMES, handoffTools, createHandoffClient, childEnv } from "./handoff-tools.mjs";
 import { WORKSPACE_TOOL_NAMES, WORKSPACE_ENV, IDENTITY_META, workspaceTools, createWorkspaceClient } from "./workspace-tools.mjs";
-import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf } from "./gate-rules.mjs";
+import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, isActionPage, isSubmitCall } from "./gate-rules.mjs";
+import { readScript, SCRIPT_REFUSAL_HINT } from "./script-reader.mjs";
 import { randomBytes } from "node:crypto";
 import {
   secretTools, registerFn, probeFn, fillFn, stateFn, parseEvalResult, parsePagesAgainst, runsScript, isPageTarget, workersFn, pageIdOf, originOfUrl, collectStrings, clearFn, sweepFn, refusalText, createSecretGuard,
@@ -73,8 +71,13 @@ const HANDOFF_ON = SHIM_FLAGS.includes("--handoff-tools");
 // `save_url_to_workspace` and `save_page_pdf_to_workspace`: files from this profile into the calling voice's workspace folder, switched on by `--workspace-tools` before the `--` (the renderer adds it to a browser
 // mount whose voice mounts the workspace, `src/render/render-librechat.mjs`). The identity they act as is the head's, in the call's `_meta`; see `workspace-tools.mjs`. With it off the shim is unchanged.
 const WORKSPACE_ON = SHIM_FLAGS.includes("--workspace-tools");
-// The shim calls the browser server on its own behalf for either feature; those answers are the shim's, never the model's.
+// Either feature also brings a tab to the front for the model's own screenshot (below).
 const INTERNAL_ON = SECRET_ON || FRAMES_ON;
+// The tabs a turn opens are closed when it ends, switched on by `--turn-tabs` before the `--` (the renderer adds it to every
+// browser mount): the shim tells the broker which tabs a conversation's calls opened and offers `keep_page` for the one a
+// voice goes on with. The conversation is the head's, in the call's `_meta`; a call with none is nobody's turn.
+const TABS_ON = SHIM_FLAGS.includes("--turn-tabs");
+const CONVERSATION_META = "librechat/conversationId";
 
 // The profile this shim guards, read from the child's own `--browserUrl`, so the two can never
 // disagree about which Chrome is being driven.
@@ -163,7 +166,8 @@ async function cdpTargets({ force = false } = {}) {
 // It runs the very function the service classifies with (`gate-rules.mjs`'s `judgeCall`) on the
 // patterns the service serves, so a candidate is exactly a call the service would hold. What a click acts on
 // is read from the shim's own copy of the last snapshots (`labels`), and what the service reads on its side is
-// the copy `noteSnapshot` posts to it.
+// the copy `noteSnapshot` posts to it. The service's money-surface patterns (`risky`) come with them: they
+// decide how strictly a script is read.
 //
 // Unavailable policy means every mutating call is a candidate, which fails closed rather than
 // open. Loaded lazily and cached, so the shim starts even if the service is not up yet.
@@ -171,31 +175,68 @@ let policy = null;
 const labels = createLabelCache();
 const folded = (text) => String(text ?? "").replace(/[\u2018\u2019\u02bc]/g, "'");
 async function facts(tool, args) {
-  const pages = await openPages();
   return {
-    pages,
+    pages: await openPages(),
     tool,
     args: JSON.stringify(args ?? {}).slice(0, 2000),
-    surface: pages.map((p) => `${p.url} ${p.title}`).join(" | "),
-    pageUrls: pages.map((p) => p.url),
     target: targetFor(args, labels, tool),
   };
 }
-async function candidate(tool, args) {
-  if (!policy) {
-    try {
-      const r = await fetch(`${GATE_URL.replace(/\/browser-gate$/, "")}/browser-gate/policy`, { signal: AbortSignal.timeout(3000) });
-      const p = await r.json();
-      policy = {
-        classes: Object.entries(p.classes ?? {}).map(([name, s]) => [name, new RegExp(s, "i")]),
-        risky: (p.risky ?? []).map((s, i) => ({ name: String(i), re: new RegExp(s, "i") })),
-      };
-    } catch {
-      return true;
-    }
+async function loadPolicy() {
+  if (policy) return policy;
+  try {
+    const r = await fetch(`${GATE_URL.replace(/\/browser-gate$/, "")}/browser-gate/policy`, { signal: AbortSignal.timeout(3000) });
+    const p = await r.json();
+    policy = {
+      classes: Object.entries(p.classes ?? {}).map(([name, s]) => [name, new RegExp(s, "i")]),
+      risky: (p.risky ?? []).map((s) => new RegExp(s, "i")),
+    };
+  } catch {
+    // Asked again by the next call.
   }
+  return policy;
+}
+async function candidate(tool, args) {
+  // A script is never asked about: what it may do is decided here, by reading it (`scriptRefusal`).
+  if (tool === "evaluate_script") return false;
+  if (!(await loadPolicy())) return true;
   const f = await facts(tool, args);
-  return judgeCall({ ...f, args: folded(f.args), surface: folded(f.surface) }, policy).length > 0;
+  return judgeCall({ ...f, args: folded(f.args) }, policy).length > 0;
+}
+
+// The page a call acts on, as the browser itself lists it: its address and title, or null when that cannot be told.
+async function targetPage(pageId) {
+  const pages = await browserPages({ force: true });
+  const id = pages ? pageIdOf(pages, pageId) : undefined;
+  if (id === undefined) return null;
+  const url = pages.get(id).url;
+  const targets = await cdpTargets();
+  return { url, title: targets?.find((t) => isPageTarget(t) && t.url === url)?.title ?? "" };
+}
+
+// `evaluate_script`, an `initScript` and a `javascript:` address run text the model wrote. A script only reads
+// (`script-reader.mjs`); on a page that moves money it is read more strictly. Which page it targets is asked of the
+// browser at call time, and only when the answer can matter. Answers why it may not run, or null.
+const scriptHelpers = new Set();
+const runsModelScript = (name, args) => name === "evaluate_script"
+  || ((name === "navigate_page" || name === "new_page") && (typeof args?.initScript === "string" || /^[\u0000-\u0020]*javascript:/i.test(String(args?.url ?? "").replace(/[\t\n\r]/g, ""))));
+async function scriptRefusal(name, args) {
+  const source = name === "evaluate_script" ? args?.function : args?.initScript;
+  if (name !== "evaluate_script" && /^[\u0000-\u0020]*javascript:/i.test(String(args?.url ?? "").replace(/[\t\n\r]/g, ""))) return "a javascript: address runs a script nobody reads";
+  if (args?.dialogAction !== undefined && args.dialogAction !== "dismiss") return "it would answer a dialog, which handle_dialog does";
+  const rules = await loadPolicy();
+  const moves = (page) => !rules || isActionPage(page.url) || rules.risky.some((re) => re.test(folded(`${page.url} ${page.title}`)));
+  const targets = await cdpTargets({ force: true });
+  let strict = !rules || !targets || targets.filter(isPageTarget).some(moves);
+  let page = null;
+  // A navigation's script runs on the page being opened.
+  if (name !== "evaluate_script" && typeof args?.url === "string") page = { url: args.url, title: "" };
+  else if (strict || /https?:\/\//i.test(String(source))) page = await targetPage(Number.isInteger(args?.pageId) ? args.pageId : undefined);
+  if (page) strict = moves(page);
+  const read = readScript(source, { origin: page ? originOfUrl(page.url) : null, strict, helpers: scriptHelpers });
+  if (!read.ok) return read.why;
+  for (const helper of read.defines) scriptHelpers.add(helper);
+  return null;
 }
 
 async function clear(tool, args) {
@@ -224,11 +265,35 @@ async function clear(tool, args) {
 const SNAPSHOT_TOOLS = new Set(["take_snapshot", "wait_for", "click", "drag", "hover", "fill", "fill_form", "type_text", "press_key", "handle_dialog", "upload_file", "navigate_page", "new_page", "select_page", "close_page", "resize_page", "emulate"]);
 const TOUCH_TOOLS = new Set(["click", "fill", "fill_form"]);
 const SNAPSHOT_TEXT_MAX = 4_000_000;
-async function noteSnapshot(text) {
+// Whether the browser server has handed out uids in this shim's life.
+let sawTree = false;
+async function noteSnapshot(text, pageId) {
+  sawTree = true;
   if (text.length > SNAPSHOT_TEXT_MAX) return;
   const snap = parseSnapshot(text);
+  if (snap.page && Number.isInteger(pageId)) snap.page.pageId = pageId;
   labels.add(snap);
   await postSnapshot(snap);
+}
+
+// Nothing is asked for lack of information. A call on an element the shim holds no label for, or a submit key on a
+// tab it has never read, is looked at first: a fresh snapshot, taken by code (a uid names the same element across
+// snapshots), and then judged like any other. An element that is still not there cannot be judged and is not acted on.
+const LOOKS = new Set(["click", "drag", "upload_file", "fill", "fill_form", "press_key", "type_text"]);
+const ACTS_ON_ELEMENT = new Set(["click", "drag", "upload_file"]);
+async function lookFirst(name, args) {
+  if (!LOOKS.has(name)) return null;
+  const pageId = Number.isInteger(args?.pageId) ? args.pageId : undefined;
+  const unknown = () => sawTree && uidsOf(args).some((uid) => !labels.get(uid));
+  if (!unknown() && !(isSubmitCall(name, args) && !labels.page(pageId))) return null;
+  try {
+    const msg = await callChild("take_snapshot", pageId === undefined ? {} : { pageId }, 10_000);
+    const text = resultText(msg);
+    if (msg.result?.isError !== true && hasSnapshotLines(text)) await noteSnapshot(text, pageId);
+  } catch {
+    // Judged on what is held.
+  }
+  return ACTS_ON_ELEMENT.has(name) && unknown() ? "Not run: that element is not on the page now. Call take_snapshot and use the uid it shows." : null;
 }
 async function postSnapshot(snap) {
   for (const part of splitSnapshot(snap)) await postLabels({ snapshot: part });
@@ -866,14 +931,37 @@ function refuseGate(id, name, verdict) {
 // handoff and the model's tool result gets one more line telling it so and that it must wait. The
 // shim never touches the challenge. Fails soft in the one direction that matters: if the service
 // cannot raise a handoff the line still tells the model there is a wall and to stop.
-const CHALLENGE_TOOLS = new Set(["navigate_page", "new_page", "select_page", "take_snapshot", "evaluate_script", "list_pages"]);
+// Only the page the call acted on is judged: a listing of the tabs raises nothing, and another tab's title or
+// address never counts.
+const CHALLENGE_TOOLS = new Set(["navigate_page", "new_page", "select_page", "take_snapshot", "evaluate_script"]);
 const SCAN_MAX_CHARS = 200_000;
+const PROBE_TIMEOUT_MS = 3000;
 
-async function challengeNote(tool, msg) {
+// A result without its `## Pages` section, which names every tab.
+const withoutListing = (text) => {
+  let listing = false;
+  return text.split("\n").filter((line) => {
+    if (line.startsWith("## ")) listing = line === "## Pages";
+    return !listing;
+  }).join("\n");
+};
+
+// What the detector reads of the page a call acted on: the snapshot of it, or else its address, title, text and
+// widgets as the shim reads them on the page, and failing that its own line of the listing.
+async function actedPageText(pending, msg) {
+  const text = resultText(msg);
+  if (pending.tool === "take_snapshot") return withoutListing(text);
+  let pageId = Number.isInteger(pending.args?.pageId) ? pending.args.pageId : undefined;
+  if (pageId === undefined || pending.tool === "new_page") pageId = selectedPageId(text);
+  const probe = pageRouting && pageId === undefined ? null : probeText(await inPage(frameProbeFn, undefined, pageRouting ? pageId : undefined, PROBE_TIMEOUT_MS).catch(() => null));
+  if (probe !== null) return probe;
+  return text.split("\n").find((line) => pageId !== undefined && line.startsWith(`${pageId}: `)) ?? "";
+}
+
+async function challengeNote(pending, msg) {
   if (msg.error || msg.result?.isError === true) return null;
-  const parts = Array.isArray(msg.result?.content) ? msg.result.content : [];
-  const text = parts.filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text).join("\n").slice(0, SCAN_MAX_CHARS);
-  const found = detectChallenge(text);
+  const tool = pending.tool;
+  const found = detectChallenge((await actedPageText(pending, msg)).slice(0, SCAN_MAX_CHARS));
   if (!found.challenged) return null;
   console.error(`[browser-guard] ${tool}: bot challenge (${found.signal}), asking for a handoff`);
   try {
@@ -974,7 +1062,6 @@ async function frameRun(pending, msg, state) {
   };
   if (state.over) return null; // its turn in the queue came after the deadline
   if (framePasswordOpen()) return withheld("a password is held or being asked for");
-  if (detectChallenge(resultText(msg).slice(0, SCAN_MAX_CHARS)).challenged) return withheld("the result shows a bot challenge");
   if (!(await frameHandoffClear())) return withheld("a handoff is open or the service that knows could not be asked");
   const args = pending.args && typeof pending.args === "object" ? pending.args : {};
   let pageId = Number.isInteger(args.pageId) ? args.pageId : undefined;
@@ -1096,12 +1183,12 @@ async function frameFor(pending, msg) {
 // state the browser is in, because refusing here would take the browser away over a
 // bookkeeping service being down, and a browser that answers is the safe direction for a
 // control whose job is availability. The gate above is the one that fails closed.
-async function ensureProfile() {
+async function ensureProfile(conversation) {
   try {
     const r = await fetch(BROKER_URL, {
       method: "POST",
       headers: { "content-type": "application/json", ...gateKeyHeaders() },
-      body: JSON.stringify({ cdpPort: CDP_PORT }),
+      body: JSON.stringify({ cdpPort: CDP_PORT, ...(conversation ? { conversation } : {}) }),
       signal: AbortSignal.timeout(Number(process.env.BROWSER_BROKER_TIMEOUT_MS ?? 90_000)),
     });
     const answer = await r.json().catch(() => ({}));
@@ -1111,6 +1198,64 @@ async function ensureProfile() {
     console.error(`[browser-guard] broker unreachable (${err.message}); forwarding anyway`);
     return { ok: true, brokerDown: true };
   }
+}
+
+// Which tabs a conversation's calls opened, and which it keeps, told to the broker: it closes the rest when the turn
+// ends (`src/services/browser-broker/turn-tabs.mjs`). A broker that cannot be told costs a tab left open, nothing else.
+const OPENS_TABS = new Set(["new_page", "click", "press_key"]);
+async function reportTabs(body) {
+  try {
+    const r = await fetch(new URL("/tabs", BROKER_URL), {
+      method: "POST",
+      headers: { "content-type": "application/json", ...gateKeyHeaders() },
+      body: JSON.stringify({ cdpPort: CDP_PORT, ...body }),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (r.ok) return true;
+    console.error(`[browser-guard] the broker answered ${r.status} to the tabs report`);
+  } catch (err) {
+    console.error(`[browser-guard] could not tell the broker about the tabs: ${err.message}`);
+  }
+  return false;
+}
+// The browser server's page number of each tab a `new_page` opened, so `keep_page` names it even when addresses repeat.
+const openedPages = new Map();
+// Told once per tab: the voice typed into it, so what its fields hold is a draft even when the page hides that.
+const TYPES = new Set(["fill", "fill_form", "type_text"]);
+const typedTabs = new Set();
+async function noteTyped(pending) {
+  const tab = openedPages.get(pending.args?.pageId);
+  if (!tab || typedTabs.has(tab)) return;
+  if (await reportTabs({ conversation: pending.conversation, typed: [tab] })) typedTabs.add(tab);
+}
+async function noteOpened(pending, msg) {
+  const after = (await cdpTargets({ force: true }))?.filter(isPageTarget);
+  const added = after && pending.before ? after.filter((t) => !pending.before.has(t.id)) : [];
+  // Two new tabs at once cannot be told apart from another call's; a popup of one is closed with it by its opener.
+  if (added.length !== 1) return;
+  const page = pending.tool === "new_page" ? selectedPageId(resultText(msg)) : undefined;
+  if (page !== undefined) openedPages.set(page, added[0].id);
+  await reportTabs({ conversation: pending.conversation, opened: [added[0].id] });
+}
+
+const KEEP_PAGE_TOOL = {
+  name: "keep_page",
+  description: "Keep a tab open after your reply, because you go on with it later or the person should find it there. "
+    + "The other tabs you opened are closed when your reply ends.",
+  inputSchema: { type: "object", properties: { pageId: { type: "number", description: "The id of the tab, from list_pages." } }, required: ["pageId"] },
+  annotations: { readOnlyHint: false, destructiveHint: false },
+};
+async function keepPage(id, args, conversation) {
+  const page = args?.pageId;
+  if (!Number.isInteger(page)) return toolText(id, "keep_page needs the pageId of the tab, from list_pages.", true);
+  if (!conversation) return toolText(id, "Tabs are not closed for this run, so there is nothing to keep it from.");
+  const pages = await browserPages({ force: true });
+  const url = pages?.get(page)?.url;
+  const targets = url ? (await cdpTargets({ force: true }))?.filter(isPageTarget) : null;
+  const known = openedPages.get(page);
+  const kept = targets?.some((t) => t.id === known) ? [known] : (targets ?? []).filter((t) => t.url === url).map((t) => t.id);
+  if (kept.length === 0 || !(await reportTabs({ conversation, kept }))) return toolText(id, "That tab could not be marked to be kept. Check its id with list_pages and try again.", true);
+  return toolText(id, "Kept: this tab stays open after your reply. Close it with close_page when you are done.");
 }
 
 // The browser server's own failure to reach Chrome, which is the START of its error text. Matched anywhere it would be
@@ -1163,7 +1308,7 @@ const onChildLine = (line) => {
     return;
   }
   // The shim's own calls to the browser server are answered to the shim, never to the model.
-  const own = INTERNAL_ON && msg?.id !== undefined ? internal.get(msg.id) : undefined;
+  const own = msg?.id !== undefined ? internal.get(msg.id) : undefined;
   if (own) {
     internal.delete(msg.id);
     own(msg);
@@ -1171,15 +1316,19 @@ const onChildLine = (line) => {
   }
   // A late answer to a call the shim made for itself (it timed out and was given up on) is not the
   // client's to see: its id is one the client never issued.
-  if (INTERNAL_ON && typeof msg?.id === "string" && msg.id.startsWith(INTERNAL_PREFIX)) return;
+  if (typeof msg?.id === "string" && msg.id.startsWith(INTERNAL_PREFIX)) return;
   if (msg?.id !== undefined && listIds.delete(msg.id)) {
+    const added = [];
     if (Array.isArray(msg.result?.tools) && !msg.result.nextCursor) {
       pageRouting = msg.result.tools.some((t) => t.name === "evaluate_script" && t.inputSchema?.properties?.pageId);
-      if (SECRET_ON) msg.result.tools.push(...secretTools(pageRouting));
-      if (HANDOFF_ON) msg.result.tools.push(...handoffTools());
-      if (WORKSPACE_ON) msg.result.tools.push(...workspaceTools());
+      if (SECRET_ON) added.push(...secretTools(pageRouting));
+      if (HANDOFF_ON) added.push(...handoffTools());
+      if (WORKSPACE_ON) added.push(...workspaceTools());
+      if (TABS_ON) added.push(KEEP_PAGE_TOOL);
+      msg.result.tools.push(...added);
     }
-    send(msg, "tools/list");
+    if (added.length > 0) send(msg, "tools/list");
+    else emit(msg, line, "tools/list");
     return;
   }
   const pending = msg?.id !== undefined ? inflight.get(msg.id) : undefined;
@@ -1225,12 +1374,13 @@ const onChildLine = (line) => {
   pending.releaseFront?.();
   const succeeded = !msg.error && msg.result?.isError !== true;
   // A new_page that failed is not vouched for, and may still have opened its tab (a navigation that timed out leaves it): a request on that
-  // tab is refused with the way on (open the page again), and the next new_page may go.
-  if (!succeeded) pending.unlock?.();
+  // tab is refused with the way on (open the page again), and the next new_page may go. It is still this turn's tab to close.
+  const reportsTab = Boolean(pending.conversation) && OPENS_TABS.has(pending.tool) && (succeeded || pending.tool === "new_page");
+  if (!succeeded && !reportsTab) pending.unlock?.();
   if (pending.decision) reportOutcome(pending.decision, pending.tool, succeeded);
   // held below until the service has the labels, or the model's next call could reach the head's hook first.
   const snapshotText = succeeded && SNAPSHOT_TOOLS.has(pending.tool) ? resultText(msg) : "";
-  const labelsSent = snapshotText && hasSnapshotLines(snapshotText) ? noteSnapshot(snapshotText) : null;
+  const labelsSent = snapshotText && hasSnapshotLines(snapshotText) ? noteSnapshot(snapshotText, pending.args?.pageId) : null;
   // A picture over the head's budget would be dropped on the way to the model without a word (model-screenshot.mjs).
   if (succeeded && pending.tool === "take_screenshot" && fitScreenshotForModel(msg.result, pending.args)) line = undefined;
   // What a successful call tells the guard. The set of open pages is learned ONLY from the browser's
@@ -1253,7 +1403,9 @@ const onChildLine = (line) => {
   const watched = SECRET_ON && succeeded && hasImage && secretGuard.armed().length > 0;
   // A successful page-changing call of a mount that keeps frames. Held, like the others, until the checks answer.
   const framing = FRAMES_ON && succeeded && FRAME_TOOLS.has(pending.tool) && Array.isArray(msg.result?.content);
-  if (!CHALLENGE_TOOLS.has(pending.tool) && !watched && !refreshAfter && !markNew && !framing && !labelsSent) {
+  const challenging = succeeded && CHALLENGE_TOOLS.has(pending.tool);
+  const typing = succeeded && Boolean(pending.conversation) && TYPES.has(pending.tool);
+  if (!challenging && !watched && !refreshAfter && !markNew && !framing && !labelsSent && !reportsTab && !typing) {
     emit(msg, line, pending.tool);
     return;
   }
@@ -1264,9 +1416,13 @@ const onChildLine = (line) => {
   // Held until the checks answer (a couple of seconds); other ids keep flowing.
   (async () => {
     if (labelsSent) await labelsSent;
+    // Before the answer leaves: the turn may end as soon as the model reads it.
+    if (reportsTab) await noteOpened(pending, msg);
+    if (typing) await noteTyped(pending);
     if (refreshAfter || markNew) await guardAfter().finally(() => pending.unlock?.());
+    else pending.unlock?.();
     if (watched && (await secretExposed())) return withhold();
-    const note = CHALLENGE_TOOLS.has(pending.tool) ? await challengeNote(pending.tool, msg) : null;
+    const note = challenging ? await challengeNote(pending, msg) : null;
     if (note) msg.result.content.push({ type: "text", text: note });
     // A call that raised a handoff has no frame: the page is a wall.
     if (framing && !note) {
@@ -1286,11 +1442,11 @@ onLines(process.stdin, (line) => {
     forward(line);
     return;
   }
-  if (INTERNAL_ON && typeof msg?.id === "string" && msg.id.startsWith(INTERNAL_PREFIX)) {
+  if (typeof msg?.id === "string" && msg.id.startsWith(INTERNAL_PREFIX)) {
     process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "that request id is reserved" } })}\n`);
     return;
   }
-  if ((INTERNAL_ON || HANDOFF_ON || WORKSPACE_ON) && msg?.method === "tools/list" && msg?.id !== undefined) listIds.add(msg.id);
+  if (msg?.method === "tools/list" && msg?.id !== undefined) listIds.add(msg.id);
   if (msg?.method !== "tools/call" || msg?.id === undefined) {
     forward(line);
     return;
@@ -1302,6 +1458,10 @@ onLines(process.stdin, (line) => {
     identity = typeof msg.params._meta[IDENTITY_META] === "string" ? msg.params._meta[IDENTITY_META] : null;
     delete msg.params._meta[IDENTITY_META];
     line = JSON.stringify(msg);
+  }
+  let conversation = null;
+  if (TABS_ON && typeof msg.params?._meta?.[CONVERSATION_META] === "string") {
+    conversation = msg.params._meta[CONVERSATION_META];
   }
 
   const name = msg.params?.name;
@@ -1333,10 +1493,10 @@ onLines(process.stdin, (line) => {
   // Not awaited inline: every message is id-matched, so a gated call can sit for hours while
   // snapshots and reads keep flowing through the same pipe.
   (async () => {
-    inflight.set(msg.id, { line, tool: name, args: msg.params?.arguments, attempts: 0 });
+    inflight.set(msg.id, { line, tool: name, args: msg.params?.arguments, attempts: 0, conversation });
     // The profile first, for every call. A stopped profile is the normal state now, so this
     // is what turns "the browser is not reachable" into a one-second wait nobody is told about.
-    const ready = await ensureProfile();
+    const ready = await ensureProfile(conversation);
     if (!ready.ok) {
       inflight.delete(msg.id);
       console.error(`[browser-guard] ${name}: profile not available: ${ready.reason}`);
@@ -1373,10 +1533,16 @@ onLines(process.stdin, (line) => {
     if (SECRET_ON) await sweepOrphans();
     let before = null;
     let unlockNewPage = () => {};
-    if (SECRET_ON && name === "new_page") {
-      unlockNewPage = await lockNewPage();
+    const opens = conversation && OPENS_TABS.has(name);
+    if ((SECRET_ON && name === "new_page") || opens) {
+      if (name === "new_page") unlockNewPage = await lockNewPage();
       const targets = await cdpTargets({ force: true });
       before = targets ? new Set(targets.filter(isPageTarget).map((t) => t.id)) : null;
+    }
+    if (TABS_ON && name === "keep_page") {
+      inflight.delete(msg.id);
+      await keepPage(msg.id, msg.params.arguments, conversation);
+      return;
     }
     // The workspace tools are answered here too: the browser server has no such tool, and the bytes never reach the model or the pipe back to it.
     if (WORKSPACE_ON && WORKSPACE_TOOL_NAMES.includes(name)) {
@@ -1468,15 +1634,30 @@ onLines(process.stdin, (line) => {
         return;
       }
       secretGuard.noteForwarded(name, msg.params?.arguments);
-      const record = inflight.get(msg.id);
-      if (record && name === "new_page") {
-        record.before = before;
-        record.unlock = unlockNewPage;
-      }
       forward(line);
     };
+    const record = inflight.get(msg.id);
+    if (record && (name === "new_page" || opens)) {
+      record.before = before;
+      record.unlock = unlockNewPage;
+    }
+    const refused = runsModelScript(name, msg.params?.arguments) ? await scriptRefusal(name, msg.params.arguments) : null;
+    if (refused) {
+      unlockNewPage();
+      inflight.delete(msg.id);
+      console.error(`[browser-guard] refused ${name}: ${refused}`);
+      toolText(msg.id, `Not run: \`${name}\` was refused because ${refused}. ${SCRIPT_REFUSAL_HINT}`, true);
+      return;
+    }
     if (!MUTATING.has(name)) {
       release();
+      return;
+    }
+    const gone = await lookFirst(name, msg.params.arguments);
+    if (gone) {
+      unlockNewPage();
+      inflight.delete(msg.id);
+      toolText(msg.id, gone, true);
       return;
     }
     let verdict;

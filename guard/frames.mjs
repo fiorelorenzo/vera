@@ -61,7 +61,7 @@ export const frameProbeFn = `() => {
   // its autocomplete hint, or a name, id, placeholder or label that says so, with a value in it.
   const passwordFilled = Array.from(document.querySelectorAll("input")).some((i) => String(i.value) !== "" && (i.type === "password"
     || /password/i.test(i.autocomplete || "") || /pass(word|wd|code|phrase)?|passwort|contrase|mot de passe|parola/i.test([i.name, i.id, i.placeholder, i.getAttribute("aria-label")].join(" "))));
-  return { title: clip(document.title, 200), text, extras: frames.concat(widgets, scripts).join("\\n"), passwordFilled, host: /^https?:$/.test(location.protocol) ? clip(location.host, 200) : "" };
+  return { title: clip(document.title, 200), address: clip(location.href, 300), text, extras: frames.concat(widgets, scripts).join("\\n"), passwordFilled, host: /^https?:$/.test(location.protocol) ? clip(location.host, 200) : "" };
 }`;
 
 /** What the record of a frame says about the page, from the answer of the in-page read: the site (a host and a port at most, so
@@ -78,11 +78,11 @@ export function probeSite(answer) {
   return { host, title };
 }
 
-/** The text a probe answer stands for, in the shape `detectChallenge` reads (title first, then the page, then the widgets),
+/** The text a probe answer stands for, in the shape `detectChallenge` reads (title first, then the address, the page and the widgets),
  * or `null` when the answer is not the shape the function returns. */
 export function probeText(answer) {
   if (!answer || typeof answer !== "object" || typeof answer.title !== "string" || typeof answer.text !== "string" || typeof answer.extras !== "string") return null;
-  return `${answer.title}\n${answer.text}\n${answer.extras}`;
+  return `${answer.title}\n${typeof answer.address === "string" ? answer.address : ""}\n${answer.text}\n${answer.extras}`;
 }
 
 /** Whether a probe answer means "do not take a picture of this page" for the password's sake: a field holds a value, or the

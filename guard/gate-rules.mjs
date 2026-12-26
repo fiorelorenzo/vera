@@ -8,29 +8,28 @@
 //
 // The rule, in the owner's words: ask only when a call moves money, deletes, sends in their name,
 // rotates a key or goes live. So the decision looks at WHAT the call acts on, never at which tabs
-// happen to be open:
+// happen to be open, and it never asks only because the guard did not know something:
 //
 //   - `navigate_page` is reading. It is never asked about.
-//   - A click, drag, key press or dialog answer is asked about when the element it acts on (its
-//     label in the last `take_snapshot`, plus the dialog or form it sits in) matches a class, or is
-//     a bare "Send" in a compose page. A call whose element the guard cannot resolve (no snapshot,
-//     a key press, a dialog) is let through unless the page it lands on is itself an action page
-//     (a checkout, a payout, an account deletion), where it asks.
+//   - A click, drag, upload, key press or dialog answer is asked about when the element it acts on
+//     (its label in the last snapshot, plus the dialog or form it sits in) matches a class, or is
+//     a bare "Send" in a compose page. An element the shim holds no label for it looks up itself,
+//     with a fresh snapshot, before anything is judged (`mcp-shim.mjs`). A key press or a dialog
+//     accept that names no element asks on a page that is itself an action page (a checkout, a
+//     payout, an account deletion); a dialog dismiss never does.
 //   - The ask belongs on the click that commits, not on the typing before it. A click, a
 //     submit key or a dialog answer on a button labelled with a commit verb (confirm, authorize,
 //     pay, execute, send, submit, buy, place order, complete, in Italian or English) asks when the
 //     page it acts on is an action page, even when no class names the label ("CONFERMA" on a
 //     bank's transfer page). A step that only leads to a summary ("Prosegui", "Continua",
 //     "Avanti") is not a commit verb, and a back-out label never asks.
-//   - Typing is asked about only when the value is a card number, when the field is labelled as a
-//     card field, or when the text says "send the email" in a compose page. An IBAN, a routing
-//     number, an amount or a name is not asked about: filling a form moves nothing until it is
-//     submitted, and the submit is judged above. A field the guard cannot resolve does not ask
-//     either, for the same reason: nothing is committed by a fill, and the card number itself is
-//     read from the value. A search box or a login form never asks. A `type_text` with a submit
-//     key IS a submit, so it is judged through the buttons the key could press.
-//   - `evaluate_script`, `upload_file` and `fill_secret` keep the older rule: a class in the call,
-//     or a money surface among the open pages (`risky`). They can do anything and carry no label.
+//   - Typing is asked about only when the value is a card number or the field is labelled as a
+//     card field. An IBAN, a routing number, an amount, a name or the words of a message are not
+//     asked about: filling a form moves nothing until it is submitted, and the submit is judged
+//     above. A search box or a login form never asks. A `type_text` with a submit key IS a submit,
+//     so it is judged through the buttons the key could press.
+//   - `evaluate_script` and `fill_secret` are never asked about. A script only reads
+//     (`script-reader.mjs`), and a password was typed by the person for that very field.
 
 const typoApostrophe = (text) => String(text ?? "").replace(/[\u2018\u2019\u02bc]/g, "'");
 
@@ -163,6 +162,7 @@ export function createLabelCache({ perPage = 4, maxSnapshots = 12, maxEntries = 
     for (const u of snap.uids) if (byUid.get(u)?.snap === snap) byUid.delete(u);
     snaps.splice(snaps.indexOf(snap), 1);
   };
+  const newest = (pageId) => snaps.findLast((s) => pageId === undefined || s.page?.pageId === undefined || s.page.pageId === pageId);
   const trim = () => {
     for (const s of [...snaps]) if (now() - s.at > maxAgeMs) drop(s);
     const byKey = new Map();
@@ -178,7 +178,7 @@ export function createLabelCache({ perPage = 4, maxSnapshots = 12, maxEntries = 
       const into = snap.continued === true && last ? last : null;
       const target = into ?? { uids: [], at: now(), key: "", page: null, id: 0, scopes: [[-1, "root"]], focused: null };
       if (!into && snap.page && typeof snap.page.title === "string" && typeof snap.page.url === "string") {
-        target.page = { title: snap.page.title.slice(0, MAX_NAME), url: snap.page.url.slice(0, 500) };
+        target.page = { title: snap.page.title.slice(0, MAX_NAME), url: snap.page.url.slice(0, 500), ...(Number.isInteger(snap.page.pageId) ? { pageId: snap.page.pageId } : {}) };
         target.key = target.page.url;
       }
       if (!into) snaps.push(target);
@@ -214,7 +214,15 @@ export function createLabelCache({ perPage = 4, maxSnapshots = 12, maxEntries = 
       const hit = byUid.get(String(uid));
       return hit ? { role: hit.role, name: hit.name, context: hit.context } : undefined;
     },
-    page: () => snaps.at(-1)?.page ?? null,
+    /** The page of the newest snapshot of the tab `pageId` (of any tab when the call names none). */
+    page(pageId) {
+      const page = newest(pageId)?.page;
+      return page ? { title: page.title, url: page.url } : null;
+    },
+    /** The names on the newest snapshot of the tab, in the order shown: where a total is read from. */
+    texts(pageId) {
+      return (newest(pageId)?.uids ?? []).map((u) => byUid.get(u)?.name).filter(Boolean);
+    },
     snapshotted: () => seen,
     /** Every snapshot held, oldest first, in the shape `add` reads: what the shim posts again when the service lost it. */
     dump() {
@@ -242,8 +250,8 @@ export function createLabelCache({ perPage = 4, maxSnapshots = 12, maxEntries = 
      *   - it sits in a form, dialog or region: the buttons inside the nearest form or dialog (else the nearest region), nested ones too;
      *   - it sits in none, or no focused element can be found: every button of the page.
      */
-    submitButtons(max = 300) {
-      const last = snaps.at(-1);
+    submitButtons(pageId, max = 300) {
+      const last = newest(pageId);
       if (!last) return [];
       const plain = (e) => ({ role: e.role, name: e.name, context: e.context });
       const mine = (uid) => (byUid.get(uid)?.snap === last ? byUid.get(uid) : null);
@@ -306,15 +314,45 @@ export function isSubmitCall(tool, argObject) {
  * that submits. This is the part of the facts the shim posts and the service reads back.
  */
 export function targetFor(argObject, cache, tool = "") {
+  const pageId = Number.isInteger(argObject?.pageId) ? argObject.pageId : undefined;
   return {
     elements: uidsOf(argObject).map((uid) => {
       const hit = cache?.get(uid);
       return hit ? { uid, found: true, ...hit } : { uid, found: false };
     }),
-    page: cache?.page?.() ?? null,
+    page: cache?.page?.(pageId) ?? null,
     snapshotted: cache?.snapshotted?.() === true,
-    ...(isSubmitCall(tool, argObject) ? { buttons: cache?.submitButtons?.() ?? [] } : {}),
+    ...(isSubmitCall(tool, argObject) ? { buttons: cache?.submitButtons?.(pageId) ?? [] } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a question is about, for the card that asks it.
+
+const MONEY = /(?:(?:€|\$|£)\s?|\b(?:EUR|USD|GBP|CHF)\s)\d{1,3}(?:[.,'\u00a0]?\d{3})*(?:[.,]\d{1,2})?|\d{1,3}(?:[.,'\u00a0]?\d{3})*(?:[.,]\d{1,2})?\s?(?:€|\$|£|(?:EUR|USD|GBP|CHF)\b)/g;
+const TOTAL = /\b(total|totale|amount\s+due|da\s+pagare)\b/i;
+const SUBTOTAL = /\bsub[\s-]?total/i;
+const moneyIn = (text) => [...String(text ?? "").matchAll(MONEY)].map((m) => m[0].trim());
+const only = (amounts) => (new Set(amounts.map((a) => a.replace(/\s/g, ""))).size === 1 ? amounts[0] : null);
+
+/**
+ * The amount a question is about, or null: the one its element or dialog shows, else the one the page's total lines
+ * agree on. Never a guess: two different amounts are no amount.
+ * @param {{ label?: string, context?: string, texts?: string[] }} of `texts` are the names of the page's snapshot, in order
+ */
+export function amountOf({ label = "", context = "", texts = [] }) {
+  const own = moneyIn(`${label} ${context}`);
+  if (own.length > 0) return only(own);
+  const totals = [];
+  texts.forEach((text, i) => {
+    if (!TOTAL.test(text) || SUBTOTAL.test(text)) return;
+    const here = moneyIn(text);
+    // "Totale" and its figure are often two elements.
+    const next = moneyIn(texts[i + 1]);
+    if (here.length > 0) totals.push(...here);
+    else if (next.length === 1 && texts[i + 1].trim() === next[0]) totals.push(next[0]);
+  });
+  return only(totals);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -399,38 +437,28 @@ function strings(value, out = []) {
 // ---------------------------------------------------------------------------------------------
 // The verdict.
 
-const ELEMENT_TOOLS = new Set(["click", "drag", "press_key", "handle_dialog"]);
+const ELEMENT_TOOLS = new Set(["click", "drag", "press_key", "handle_dialog", "upload_file"]);
 const TYPING_TOOLS = new Set(["fill", "fill_form", "type_text"]);
-const OLD_RULE_TOOLS = new Set(["evaluate_script", "upload_file", "fill_secret"]);
 
 /**
  * Every rule that matches a call, first hit first: `[{rule, class}]`. `facts` is
- * `{tool, args (JSON text), surface, pageUrls, target}`; `classes` is `[[name, RegExp], ...]` and `risky` is
- * `[{name, re}]` (the money-surface patterns `evaluate_script` and the others still read).
+ * `{tool, args (JSON text), target}`; `classes` is `[[name, RegExp], ...]`.
  */
-export function judgeCall(facts, { classes, risky = [] }) {
+export function judgeCall(facts, { classes }) {
   const tool = String(facts?.tool ?? "");
   const argsText = typoApostrophe(facts?.args);
   const hits = [];
   const hit = (rule, cls) => hits.push({ rule, class: cls });
-  const classHits = (text, only) => {
-    for (const [name, re] of classes) if ((!only || only.includes(name)) && re.test(text)) hit(`class:${name}`, name);
+  const classHits = (text) => {
+    for (const [name, re] of classes) if (re.test(text)) hit(`class:${name}`, name);
   };
-
-  if (OLD_RULE_TOOLS.has(tool)) {
-    classHits(`${tool} ${argsText}`);
-    const surface = typoApostrophe(facts?.surface);
-    for (const { name, re } of risky) if (re.test(surface)) hit(`risky:${name}`, "moneySurfaceAction");
-    return hits;
-  }
 
   const target = facts?.target ?? { elements: [], page: null };
   const elements = Array.isArray(target.elements) ? target.elements : [];
   const pageText = typoApostrophe(`${target.page?.title ?? ""} ${target.page?.url ?? ""}`);
-  const urls = Array.isArray(facts?.pageUrls) ? facts.pageUrls : [];
 
-  // The page a click lands on: the one the newest snapshot shows, else the pages the call names.
-  const onActionPage = target.page?.url ? isActionPage(target.page.url) : urls.some(isActionPage);
+  // The page the call acts on, as its newest snapshot shows it.
+  const onActionPage = Boolean(target.page?.url) && isActionPage(target.page.url);
 
   // What clicking, or pressing Enter on, this element would do, from its role, its name and the dialog or form it sits in.
   const judgeElement = (e) => {
@@ -446,28 +474,18 @@ export function judgeCall(facts, { classes, risky = [] }) {
     if (SEND_LABEL.test(name.trim().replace(/[.!]+$/, "")) && COMPOSE.test(`${pageText} ${context}`)) hit("label:send", "sendOnBehalf");
     if (onActionPage && COMMIT_ROLES.has(String(e.role).toLowerCase()) && !BACK_OUT.test(name.trim()) && COMMIT_VERB.test(name)) hit("label:commit-on-action-page", "moneyActionPage");
   };
-  // A uid the guard holds no label for. Once the profile has been snapshotted it asks: the model can only have a uid from a
-  // snapshot, so one that is not in the cache is one the guard has not seen (a label it lost, a tree it did not parse). A profile
-  // that was never snapshotted has handed out no uids, so only an action page asks.
-  const unresolvedCheck = () => {
-    if (elements.some((e) => !e.found)) {
-      if (target.snapshotted === true) hit("label:unresolved", "unresolvedElement");
-      else if (urls.some(isActionPage)) hit("page:action-path", "moneyActionPage");
-    }
-  };
-
   if (ELEMENT_TOOLS.has(tool)) {
+    const parsed = safeJson(argsText);
     for (const e of elements) if (e.found) judgeElement(e);
-    unresolvedCheck();
-    // No uid at all (a key press, a dialog answer): it goes through unless the page is itself where a payment or a
-    // deletion is confirmed. A key that presses no button (Tab, an arrow) commits nothing, and an Enter or a space
-    // whose possible buttons the guard knows is judged through them below, so neither asks on the page alone; an Enter with
-    // no button to read (no snapshot, or a focused element that is not in a form) still does.
-    const keyJudgedByButtons = tool === "press_key" && (!isSubmitCall(tool, safeJson(argsText)) || (Array.isArray(target.buttons) && target.buttons.length > 0));
-    if (elements.length === 0 && !keyJudgedByButtons && urls.some(isActionPage)) hit("page:action-path", "moneyActionPage");
+    // No uid at all (a key press, a dialog accept): it goes through unless the page is itself where a payment or a
+    // deletion is confirmed. A key that presses no button (Tab, an arrow) commits nothing, a dismiss confirms nothing,
+    // and an Enter or a space whose possible buttons the guard knows is judged through them below.
+    const commitsNothing = (tool === "handle_dialog" && parsed?.action === "dismiss")
+      || (tool === "press_key" && (!isSubmitCall(tool, parsed) || (Array.isArray(target.buttons) && target.buttons.length > 0)));
+    if (elements.length === 0 && !commitsNothing && onActionPage) hit("page:action-path", "moneyActionPage");
     // Enter and space press the focused button, and nothing names it: any button of the newest snapshot that would pay, send or
     // delete is the one it may be.
-    if (isSubmitCall(tool, safeJson(argsText)) && Array.isArray(target.buttons)) for (const b of target.buttons) judgeElement(b);
+    if (isSubmitCall(tool, parsed) && Array.isArray(target.buttons)) for (const b of target.buttons) judgeElement(b);
     return hits;
   }
 
@@ -479,8 +497,6 @@ export function judgeCall(facts, { classes, risky = [] }) {
     for (const e of elements) {
       if (e.found && PAYMENT_FIELD.test(e.name)) hit("field:payment", "purchase");
     }
-    const composing = COMPOSE.test(`${pageText} ${elements.map((e) => (e.found ? `${e.name} ${e.context}` : "")).join(" ")}`);
-    if (composing) classHits(typoApostrophe(joined), ["sendOnBehalf", "purchase"]);
     if (isSubmitCall(tool, parsed) && Array.isArray(target.buttons)) for (const b of target.buttons) judgeElement(b);
   }
   return hits;

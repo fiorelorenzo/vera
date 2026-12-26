@@ -88,7 +88,7 @@ import { guardUnattendedOAuth } from './oauth/unattended';
 import { OAuthLifecycleRelay } from './oauth/pending';
 import { getMCPAgentConnectionKey } from './utils';
 import { isOwnedAbortError } from '~/utils/errors';
-import { withTenantCall, workspaceIdentityMeta } from '~/utils/tenantPlaceholders';
+import { startsTurnTabs, withTenantCall, workspaceIdentityMeta } from '~/utils/tenantPlaceholders';
 import { markMCPToolResultError } from './status';
 import { withMCPRequestSignal } from './signal';
 import { MCPConnection } from './connection';
@@ -2049,9 +2049,15 @@ Please follow these instructions when using tools from the respective MCP server
              * (the person, and the voice of `agentId`), so its file tools save into that voice's folder as that person. Only that server gets it (`workspaceIdentityMeta`).
              */
             const identityMeta = workspaceIdentityMeta(rawConfig, user);
-            const callMeta = identityMeta
-              ? { ...tenantMeta?._meta, ...identityMeta }
-              : tenantMeta?._meta;
+            /** TENANT-ONLY: a browser mount that closes a turn's tabs (`--turn-tabs`, a stdio server too) is told which conversation the call is of. */
+            const tabsMeta =
+              startsTurnTabs(rawConfig) && typeof requestBody?.conversationId === 'string'
+                ? { 'librechat/conversationId': requestBody.conversationId }
+                : undefined;
+            const callMeta =
+              identityMeta || tabsMeta
+                ? { ...tenantMeta?._meta, ...tabsMeta, ...identityMeta }
+                : tenantMeta?._meta;
             if (isScheduledMCPBearer(requestScopedConnections) && directBearerRecovery) {
               if (!scheduledBearerInvocation)
                 throw new ScheduledMCPBearerError('tool_policy_denied', serverName);

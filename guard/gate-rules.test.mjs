@@ -1,6 +1,7 @@
 // The snapshot reader, the label cache and the value shapes the browser guard's rules are built from.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { amountOf } from "./gate-rules.mjs";
 import { parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, isSubmitCall, hasCardNumber, isActionPage, judgeCall } from "./gate-rules.mjs";
 
 const SNAPSHOT = [
@@ -196,26 +197,29 @@ test("an action page is read from the path, never the host", () => {
   for (const url of ["https://checkout.e.test/", "https://billing-cost.console.alibabacloud.com/home", "https://e.test/billing", "https://e.test/payments/payment-history", "https://e.test/invoice/home/intl/record", "https://e.test/checkouts-are-fun-to-read-about", "", "not a url"]) assert.equal(isActionPage(url), false, url);
 });
 
-test("judgeCall: navigation and unknown tools are never held, and the old rule keeps three tools", () => {
-  const rules = { classes: [["deletion", /\bdelete\b/i]], risky: [{ name: "billing", re: /\/billing/ }] };
-  assert.deepEqual(judgeCall({ tool: "navigate_page", args: '{"url":"https://e.test/delete"}', surface: "/billing" }, rules), []);
-  assert.deepEqual(judgeCall({ tool: "take_snapshot", args: "{}", surface: "/billing" }, rules), []);
-  assert.deepEqual(judgeCall({ tool: "evaluate_script", args: "{}", surface: "https://e.test/billing x" }, rules).map((h) => h.rule), ["risky:billing"]);
-  assert.deepEqual(judgeCall({ tool: "click", args: '{"uid":"1_1"}', surface: "https://e.test/billing x", target: { elements: [{ uid: "1_1", found: true, role: "button", name: "Delete", context: "" }], page: null } }, rules).map((h) => h.rule), ["class:deletion"]);
+test("judgeCall: navigation, a script and a password fill are never held, and an upload is judged by the control it goes to", () => {
+  const rules = { classes: [["deletion", /\bdelete\b/i]] };
+  assert.deepEqual(judgeCall({ tool: "navigate_page", args: '{"url":"https://e.test/delete"}' }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "take_snapshot", args: "{}" }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "evaluate_script", args: '{"function":"() => \\"delete\\""}' }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "fill_secret", args: "{}" }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "upload_file", args: '{"uid":"1_1","filePath":"/tmp/delete.pdf"}' }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "upload_file", args: '{"uid":"1_1"}', target: { elements: [{ uid: "1_1", found: true, role: "button", name: "Delete and replace", context: "" }], page: null } }, rules).map((h) => h.rule), ["class:deletion"]);
 });
 
-const RULES = { classes: [["purchase", /\b(pay\s+now|paga)\b|pagament[oi]/i], ["deletion", /\bdelete\b|elimina/i]], risky: [] };
+const RULES = { classes: [["purchase", /\b(pay\s+now|paga)\b|pagament[oi]/i], ["deletion", /\bdelete\b|elimina/i]] };
 const element = (name, over = {}) => ({ uid: "1_1", found: true, role: "button", name, context: "", ...over });
-const judge = (tool, args, target, urls = ["https://e.test/home"]) => judgeCall({ tool, args: JSON.stringify(args), surface: "", pageUrls: urls, target: { page: null, ...target } }, RULES).map((h) => h.rule);
+const judge = (tool, args, target) => judgeCall({ tool, args: JSON.stringify(args), target: { page: null, ...target } }, RULES).map((h) => h.rule);
+const on = (url) => ({ page: { title: "Page", url }, elements: [] });
 
-test("a uid the guard holds no label for asks once the profile was snapshotted, and goes through only before the first one on a page that is not an action page", () => {
-  const gone = { elements: [{ uid: "7_7", found: false }] };
-  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone, snapshotted: true }), ["label:unresolved"]);
-  assert.deepEqual(judge("drag", { from_uid: "7_7", to_uid: "7_8" }, { elements: [{ uid: "7_7", found: false }, element("Card")], snapshotted: true }), ["label:unresolved"]);
-  assert.deepEqual(judge("fill", { uid: "7_7", value: "x" }, { ...gone, snapshotted: true }), [], "a fill commits nothing, so a field the guard cannot read does not ask");
-  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone, snapshotted: false }), []);
-  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone, snapshotted: false }, ["https://e.test/checkout"]), ["page:action-path"]);
-  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone }), [], "a target from before the field existed reads as never snapshotted");
+test("nothing is asked for lack of information: an element with no label is not a question, and only the page acted on is read", () => {
+  const gone = { elements: [{ uid: "7_7", found: false }], snapshotted: true };
+  assert.deepEqual(judge("click", { uid: "7_7" }, gone), []);
+  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone, page: { title: "Pay", url: "https://e.test/checkout" } }), []);
+  assert.deepEqual(judge("press_key", { key: "Enter" }, on("https://e.test/checkout")), ["page:action-path"]);
+  assert.deepEqual(judge("press_key", { key: "Enter" }, on("https://e.test/inbox")), []);
+  assert.deepEqual(judge("handle_dialog", { action: "accept" }, on("https://e.test/checkout")), ["page:action-path"]);
+  assert.deepEqual(judge("handle_dialog", { action: "dismiss" }, on("https://e.test/checkout")), [], "a dismiss confirms nothing");
 });
 
 test("Enter, space and a submit key ask when the newest snapshot has a button that would pay or delete, and otherwise go through", () => {
@@ -316,6 +320,31 @@ test("a touch from before the newest snapshot is stale, and with no focus anywhe
   assert.deepEqual(names(next), ["Ok"]);
   next.add(treeOf(['  uid=2_1 textbox "B" focusable focused', '  uid=2_2 button "Elimina"'], 2));
   assert.deepEqual(names(next), ["Elimina"], "the newer snapshot's focus wins over an older touch");
+});
+
+test("each tab keeps its own page and buttons: another tab's snapshot says nothing about this call", () => {
+  const cache = createLabelCache();
+  const tree = (id, url, button) => ({ ...parseSnapshot([`uid=${id}_0 RootWebArea "P" url="${url}"`, `  uid=${id}_1 button "${button}"`].join("\n")) });
+  const first = tree(1, "https://e.test/checkout", "Paga ora");
+  first.page.pageId = 1;
+  const second = tree(2, "https://e.test/inbox", "Cerca");
+  second.page.pageId = 2;
+  cache.add(first);
+  cache.add(second);
+  assert.equal(cache.page(1).url, "https://e.test/checkout");
+  assert.equal(cache.page(3), null);
+  assert.deepEqual(targetFor({ key: "Enter", pageId: 1 }, cache, "press_key").buttons.map((b) => b.name), ["Paga ora"]);
+  assert.deepEqual(targetFor({ key: "Enter", pageId: 2 }, cache, "press_key").buttons.map((b) => b.name), ["Cerca"]);
+  assert.deepEqual(targetFor({ key: "Enter", pageId: 3 }, cache, "press_key").buttons, []);
+});
+
+test("an amount is read from the element or its dialog, else from totals that agree, and never guessed", () => {
+  assert.equal(amountOf({ label: "Paga 49,00 €" }), "49,00 €");
+  assert.equal(amountOf({ label: "Pay now", context: "Confirm payment of $1,250.00" }), "$1,250.00");
+  assert.equal(amountOf({ label: "Pay", context: "49 € or 59 €" }), null, "two amounts are none");
+  assert.equal(amountOf({ label: "Paga", texts: ["Subtotale 10 €", "Totale", "12,50 €"] }), "12,50 €");
+  assert.equal(amountOf({ label: "Paga", texts: ["Totale: 12 €", "Total 13 €"] }), null);
+  assert.equal(amountOf({ label: "Paga", texts: ["Articolo 12 €", "Totale articoli", "3"] }), null);
 });
 
 test("scopes and the focused element survive the wire: split, posted and dumped", () => {

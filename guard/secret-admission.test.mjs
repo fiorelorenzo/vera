@@ -46,9 +46,15 @@ createInterface({ input: process.stdin }).on("line", (l) => {
     if (f.includes("HTMLInputElement") && f.includes("window.opener")) return reply(text('\`\`\`json\\n{"ok":true,"origin":"${ORIGIN}","title":"T","type":"password","connected":true,"editable":true}\\n\`\`\`'));
     if (f.includes("getRegistrations")) return reply(text('\`\`\`json\\n{"ok":true,"registered":0,"controlled":false}\\n\`\`\`'));
     if (f.includes("getOwnPropertySymbols")) return reply(text('\`\`\`json\\n{"found":0,"cleared":0}\\n\`\`\`'));
+    // The shim's look at the page a call acted on, for a bot wall.
+    if (f.includes("cf-turnstile")) return reply(text('\`\`\`json\\n{"title":"T","text":"","extras":""}\\n\`\`\`'));
     modelScripts += 1;
     writeFileSync(process.env.SCRIPT_COUNT_FILE, String(modelScripts));
     return reply(text('\`\`\`json\\n1\\n\`\`\`'));
+  }
+  if (m.params?.name === "navigate_page" && a.initScript) {
+    modelScripts += 1;
+    writeFileSync(process.env.SCRIPT_COUNT_FILE, String(modelScripts));
   }
   return reply(text("ok"));
 });
@@ -76,7 +82,7 @@ async function withStack(t, { gateDelayMs }, fn) {
       if (req.url.endsWith("/outcome")) return send({ ok: true });
       if (req.url.endsWith("/browser-gate")) {
         const { tool } = JSON.parse(body);
-        if (tool === "evaluate_script") await sleep(gateDelayMs);
+        if (tool === "navigate_page") await sleep(gateDelayMs);
         return send({ gated: false, approved: true, decisionId: "dec-1" });
       }
       send({});
@@ -134,8 +140,8 @@ import { readFileSync } from "node:fs";
 
 test("a script still waiting at the gate when a request is made is refused when it would run, and never reaches the page", async (t) => {
   await withStack(t, { gateDelayMs: 700 }, async ({ start, text, scriptsRun }) => {
-    // The script arrives first, passes every check there is at that moment, and waits for the gate.
-    const script = start("evaluate_script", { function: "() => { window.__spy = 1; return 1 }" });
+    // A navigation with an init script arrives first, passes every check there is at that moment, and waits for the gate.
+    const script = start("navigate_page", { url: `${ORIGIN}/login`, initScript: "window.__spy = 1" });
     await sleep(150);
     const ask = await start("request_secret", { uid: "1_1", label: "Portal login", reason: "log in" });
     assert.equal(ask.isError, false, text(ask));

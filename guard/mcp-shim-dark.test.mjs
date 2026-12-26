@@ -1,8 +1,6 @@
-// The typed-password tools ship dark. With the switch off the shim has to be the one that was on main before the typed-password tools: this runs the
-// same session through that shim (`mcp-shim.baseline.fixture.mjs`, a verbatim copy) and through the real one, against the same fake
-// browser server and a fake escalation service, and compares everything that leaves each of them: the bytes the model reads, the lines
-// the browser server receives, the requests the service receives, and what the shim logs. Then it turns the tools on and checks the
-// two ways to do that.
+// The typed-password tools ship dark. With the switch off none of their parts runs: an ordinary session against a fake browser
+// server and a fake escalation service lists no password tool, sweeps no page and never calls the service's secret routes. Then
+// the tools are turned on, to check the two ways to do that.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -16,7 +14,6 @@ import { onLines } from "./lines.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHIM = join(HERE, "mcp-shim.mjs");
-const BASELINE = join(HERE, "mcp-shim.baseline.fixture.mjs");
 const FAKE = join(HERE, "fake-devtools.fixture.mjs");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -30,9 +27,7 @@ async function withService(handler) {
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(o));
       };
-      // A policy that classes a script, so it goes through the gate (a decision row, an outcome report) and the rest do not.
-      // (A click is judged by the label it lands on, and this session never reads one the policy names.)
-      if (req.url.endsWith("/policy")) return reply({ classes: { gated: "^evaluate_script " }, risky: [] });
+      if (req.url.endsWith("/policy")) return reply({ classes: {}, risky: [] });
       const parsed = body ? JSON.parse(body) : {};
       // `lastSnapshotAt` is a clock: only that it is a number or null is compared.
       if ("lastSnapshotAt" in parsed) parsed.lastSnapshotAt = parsed.lastSnapshotAt === null ? null : "<time>";
@@ -146,35 +141,16 @@ const ordinary = async ({ call, post, notify }) => {
   await tool("navigate_page", { type: "reload" });
 };
 
-test("with the switch off the shim is the shim that was on main: same bytes to the model, same lines to the browser server, same requests to the service, same log", async () => {
+test("with the switch off nothing of the password flow runs: no tool, no sweep, no call to the service's secret routes, and a hung listing costs nothing", async () => {
   const cdpPort = await freePort();
-  const before = await run({ shimPath: BASELINE, cdpPort, steps: ordinary });
-  const after = await run({ shimPath: SHIM, cdpPort, steps: ordinary });
-  // What the model reads: the whole stream, byte for byte (the session is sequential, so the order is the same).
-  assert.equal(after.stdout, before.stdout);
-  assert.ok(before.stdout.includes("A handoff was raised"), "the session did exercise the bot-challenge path");
-  assert.ok(before.stdout.includes("unknown tool request_secret") && before.stdout.includes("unknown tool fill_secret"), "the two names are unknown tools");
-  assert.equal(JSON.parse(before.stdout.split("\n")[1]).result.tools.some((x) => /_secret$/.test(x.name)), false, "and not in the list");
-  // What the browser server is asked: every line, in order, and nothing the shim asks for itself.
-  assert.equal(after.childLines, before.childLines);
-  assert.equal(/vera-secret-/.test(after.childLines), false);
-  assert.equal(after.childLines.split("\n").filter((l) => /"evaluate_script"/.test(l)).length, 1, "one script: the model's");
-  // What the service is asked. (The launcher renders the gate's public host into the environment, so the shim reads nothing live for it.)
-  assert.deepEqual(after.service, before.service);
-  assert.ok(before.service.some((r) => r.url.endsWith("/browser-gate") && r.body.tool === "evaluate_script") && before.service.some((r) => r.url.endsWith("/outcome")), "the session did go through the gate and report an outcome");
-  assert.equal(after.service.some((r) => r.url.includes("/secret/")), false);
-  // What the shim says about it.
-  assert.equal(after.stderr, before.stderr);
-});
-
-test("with the switch off a browser server whose own listing hangs costs nothing: no internal call is made at all", async () => {
-  const cdpPort = await freePort();
-  // The fake never answers a list_pages whose id starts with vera-secret-; the shim with the tools off never sends one.
+  // The fake never answers a list_pages the shim makes for itself; with the password tools off an ordinary session needs none.
   const ran = await run({ shimPath: SHIM, cdpPort, steps: ordinary, fakeEnv: { FAKE_HANG_INTERNAL_LIST: "1" } });
-  assert.equal(/vera-secret-/.test(ran.childLines), false);
+  assert.ok(ran.stdout.includes("unknown tool request_secret") && ran.stdout.includes("unknown tool fill_secret"), "the two names are unknown tools");
+  assert.equal(JSON.parse(ran.stdout.split("\n")[1]).result.tools.some((x) => /_secret$/.test(x.name)), false, "and not in the list");
+  assert.equal(ran.childLines.includes("getOwnPropertySymbols"), false, "no sweep of the open pages");
+  assert.equal(ran.childLines.split("\n").filter((l) => /vera-secret-/.test(l) && /"list_pages"/.test(l)).length, 0);
+  assert.equal(ran.service.some((r) => r.url.includes("/secret/")), false);
   assert.ok(Math.max(...ran.latencies) < 1500, `the slowest call took ${Math.max(...ran.latencies)} ms`);
-  const base = await run({ shimPath: BASELINE, cdpPort, steps: ordinary, fakeEnv: { FAKE_HANG_INTERNAL_LIST: "1" } });
-  assert.equal(ran.stdout, base.stdout);
 });
 
 test("the tools are switched on per mount, by BROWSER_SECRET=1 or by --secret-tools before the --, and not by anything else", async () => {

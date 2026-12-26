@@ -57,40 +57,33 @@ export function classifyAction(description) {
   return { gated: false, class: null };
 }
 
-// A money or destructive surface, matched against the pages the profile has open. This no longer decides
-// a click, a keystroke or a navigation; it reads only for the three tools that carry no label and can do anything
-// (`evaluate_script`, `upload_file`, `fill_secret`, see `browser-guard/gate-rules.mjs`). It was the cause of a
-// question for every click while a billing tab was open, and a navigation to an invoice page was asked about
-// because `/billing` matched the `//` of the scheme.
+// A money or destructive surface, matched against the address and title of the one page a script targets. It asks
+// nothing: on such a page the shim reads the script more strictly (`guard/script-reader.mjs`).
 //
 // It is a denylist, deliberately: enumerating every safe page is impossible.
-// Each entry has a stable `name`: an approval remembers the names of the rules that matched the
-// call he said yes to (`matchedRules`), so a name must never be reused for another pattern and
-// order does not matter.
 const RISKY_SURFACE = [
-  { name: "stripe-dashboard", re: /dashboard\.stripe\.com/i },
-  { name: "paypal", re: /\bpaypal\.com/i },
-  { name: "bank-names", re: /\b(bank|banking|intesa|unicredit|revolut|wise\.com|n26)\b/i },
-  { name: "money-paths", re: /\/(payouts?|refunds?|transfers?|withdrawals?)\b/i },
-  { name: "billing-paths", re: /\/(billing|payment|payments|checkout|subscriptions?)\b/i },
-  { name: "settings-danger", re: /\/settings\/(danger|billing|payment)/i },
-  { name: "ai-console-billing", re: /(app|api|platform)\.(anthropic|openai)\.com\/settings\/(billing|keys)/i },
-  { name: "cloud-console", re: /console\.(aws|cloud)\./i },
-  { name: "api-keys", re: /\/api-?keys?\b|\/credentials\b/i },
+  /dashboard\.stripe\.com/i,
+  /\bpaypal\.com/i,
+  /\b(bank|banking|intesa|unicredit|revolut|wise\.com|n26)\b/i,
+  /\/(payouts?|refunds?|transfers?|withdrawals?)\b/i,
+  /\/(billing|payment|payments|checkout|subscriptions?)\b/i,
+  /\/settings\/(danger|billing|payment)/i,
+  /(app|api|platform)\.(anthropic|openai)\.com\/settings\/(billing|keys)/i,
+  /console\.(aws|cloud)\./i,
+  /\/api-?keys?\b|\/credentials\b/i,
   // Italian: banks and payment apps by name, the same paths and page titles in the
   // language the profiles' pages actually use. `\b` here is ASCII-only, so every word is bare
   // ASCII; `pagina`, `ordinamento` and `acquisti recenti` stay out on purpose.
-  { name: "it-bank-names", re: /\b(intesa\s*sanpaolo|poste\s*italiane|postepay|bancoposta|fineco|bper|mediolanum|monte\s+dei\s+paschi|satispay|nexi|home\s*banking|internet\s*banking)\b/i },
-  { name: "it-money-paths", re: /\/(pagament[oi]|bonific[oi]|rimbors[oi]|prelievi?|cassa|abbonament[oi]|fatturazione|chiavi-api|elimina-(account|profilo))\b/i },
-  { name: "it-money-words", re: /\b(bonific[oi]|pagament[oi]|giroconto|rimbors[oi]|prelievo)\b|\b(conferma|elimina)\s+(il\s+|l')?(ordine|acquisto|account|profilo)\b/i },
+  /\b(intesa\s*sanpaolo|poste\s*italiane|postepay|bancoposta|fineco|bper|mediolanum|monte\s+dei\s+paschi|satispay|nexi|home\s*banking|internet\s*banking)\b/i,
+  /\/(pagament[oi]|bonific[oi]|rimbors[oi]|prelievi?|cassa|abbonament[oi]|fatturazione|chiavi-api|elimina-(account|profilo))\b/i,
+  /\b(bonific[oi]|pagament[oi]|giroconto|rimbors[oi]|prelievo)\b|\b(conferma|elimina)\s+(il\s+|l')?(ordine|acquisto|account|profilo)\b/i,
 ];
 
-const judgement = () => ({ classes: Object.entries(CLASSES), risky: RISKY_SURFACE });
+const judgement = () => ({ classes: Object.entries(CLASSES) });
 
-// What the shim in front of `chrome-devtools-mcp` asks for: one verdict from the tool's name, its arguments, the
-// element it acts on (the label the shim read from the last `take_snapshot`) and the open pages. Deterministic, no
-// model call, one copy: the shim runs the same `judgeCall` on the patterns `browserPolicy` serves.
-// `facts` is `{tool, args, surface, pageUrls, target}`; the last two are optional.
+// What the shim in front of `chrome-devtools-mcp` asks for: one verdict from the tool's name, its arguments and the
+// element it acts on (the label the shim read from the last snapshot). Deterministic, no model call, one copy: the shim
+// runs the same `judgeCall` on the patterns `browserPolicy` serves. `facts` is `{tool, args, target}`.
 export function classifyBrowserAction(facts = {}) {
   const [first] = judgeCall(facts, judgement());
   return first ? { gated: true, class: first.class } : { gated: false, class: null };
@@ -103,11 +96,11 @@ export function classifyBrowserAction(facts = {}) {
 export function browserPolicy() {
   return {
     classes: Object.fromEntries(Object.entries(CLASSES).map(([k, re]) => [k, re.source])),
-    risky: RISKY_SURFACE.map(({ re }) => re.source),
+    risky: RISKY_SURFACE.map((re) => re.source),
   };
 }
 
-// Every rule that matches this call, as stable names (`class:<name>`, `risky:<name>`, `page:action-path`,
+// Every rule that matches this call, as stable names (`class:<name>`, `page:action-path`,
 // `value:card`, `field:payment`, `label:send`, `label:commit-on-action-page`, see `gate-rules.mjs`). `classifyBrowserAction` answers with the
 // first hit only; this is the whole set, which is what a remembered approval is checked against
 // (`call-binding.mjs`): a yes covers a call only if every rule matching it also matched the call he said

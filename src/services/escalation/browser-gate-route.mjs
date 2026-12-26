@@ -30,7 +30,7 @@ import { callHash, createCallBinding } from "./call-binding.mjs";
 import { createDecisionLog } from "./decision-log.mjs";
 import { CHALLENGE_SIGNALS } from "../../../guard/challenge-detect.mjs";
 import { GATED_TOOLS, isBrowserMount } from "../../../guard/gated-tools.mjs";
-import { createLabelCache, targetFor, uidsOf } from "../../../guard/gate-rules.mjs";
+import { amountOf, createLabelCache, targetFor, uidsOf } from "../../../guard/gate-rules.mjs";
 
 const hostOf = (url) => {
   try {
@@ -58,6 +58,19 @@ function cleanTarget(t) {
   return clean;
 }
 
+// The classes whose question may name an amount the page shows in a total line, beside one the element itself shows.
+const MONEY_CLASSES = new Set(["purchase", "payoutOrBank", "refund", "moneyActionPage"]);
+
+// What a question is about, for the card that asks it: the element's name, the dialog or form it sits in, and the amount
+// shown there. Each is left out when the guard did not read it, never guessed.
+function aboutCall(target, cls, texts) {
+  const element = target?.elements?.find((e) => e.found);
+  const label = element?.name || undefined;
+  const context = element?.context || undefined;
+  const amount = amountOf({ label, context, texts: MONEY_CLASSES.has(cls) ? texts : [] });
+  return { ...(label ? { label } : {}), ...(context ? { context } : {}), ...(amount ? { amount } : {}) };
+}
+
 // Where a call acts: the page the profile is on, as the approval key reads it.
 function originOf(pages, args) {
   const raw = pages.map((p) => p?.url).find(Boolean) || args;
@@ -74,8 +87,8 @@ function hostFor(tool, argObject, origin) {
 
 /**
  * @param {object} deps
- * @param {(f: {tool: string, args: string, surface: string, pageUrls: string[], target: object}) => {gated: boolean, class: string|null}} deps.classify
- * @param {(f: {tool: string, args: string, surface: string, pageUrls: string[], target: object}) => string[]} deps.matchedRules - the named rules that match a call
+ * @param {(f: {tool: string, args: string, target: object}) => {gated: boolean, class: string|null}} deps.classify
+ * @param {(f: {tool: string, args: string, target: object}) => string[]} deps.matchedRules - the named rules that match a call
  * @param {{ append: (row: object) => string }} [deps.audit] - the decision log (`decision-log.mjs`); `append` throws when the row was not written
  * @param {ReturnType<typeof createCallBinding>} [deps.binding]
  * @param {(cdpPort: number) => Promise<Array<{url: string, title?: string}>>} [deps.listPages] - the pages the profile has open, as the shim reads them (`/json/list`, type `page`)
@@ -178,8 +191,7 @@ export function createBrowserGateRoute({
     const argObject = payload?.args && typeof payload.args === "object" ? payload.args : {};
     const args = JSON.stringify(argObject).slice(0, 2000);
     const pages = Array.isArray(payload?.pages) ? payload.pages : [];
-    const surface = pages.map((p) => `${p?.url ?? ""} ${p?.title ?? ""}`).join(" | ");
-    const facts = { tool, args, surface, pageUrls: pages.map((p) => String(p?.url ?? "")), target: cleanTarget(payload?.target) };
+    const facts = { tool, args, target: cleanTarget(payload?.target) };
     const who = { initiator: payload?.initiator, runId: payload?.runId };
 
     // One row per decision, before the answer. A throw here means no row exists, so the action
@@ -316,13 +328,7 @@ export function createBrowserGateRoute({
         return [];
       });
       const args = JSON.stringify(argObject).slice(0, 2000);
-      const facts = {
-        tool,
-        args,
-        surface: pages.map((p) => `${p?.url ?? ""} ${p?.title ?? ""}`).join(" | "),
-        pageUrls: pages.map((p) => String(p?.url ?? "")),
-        target: targetFor(argObject, labelsFor(port), tool),
-      };
+      const facts = { tool, args, target: targetFor(argObject, labelsFor(port), tool) };
       // Where the keyboard is after this call, for an Enter that follows it (`submitButtons`): the facts above were read before it.
       if (tool === "click" || tool === "fill" || tool === "fill_form") labelsFor(port).touch(uidsOf(argObject));
       const verdict = classify(facts);
@@ -365,7 +371,8 @@ export function createBrowserGateRoute({
       }
 
       const host = hostFor(tool, argObject, origin);
-      const reply = { decision: "ask", reason: s().chatAsk(own(s().confirmReasons, verdict.class) ?? s().confirmReasonDefault), class: verdict.class, host };
+      const pageId = Number.isInteger(argObject.pageId) ? argObject.pageId : undefined;
+      const reply = { decision: "ask", reason: s().chatAsk(own(s().confirmReasons, verdict.class) ?? s().confirmReasonDefault), class: verdict.class, host, ...aboutCall(facts.target, verdict.class, labelsFor(port).texts(pageId)) };
       const r = row("gated", "asked in the chat");
       if (r.failed) return r.failed;
       remember(toolUseId, {
