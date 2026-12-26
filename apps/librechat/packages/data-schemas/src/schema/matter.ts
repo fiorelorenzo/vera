@@ -3,7 +3,7 @@ import type { IMatterDocument } from '~/types';
 
 const matterStates = ['open', 'shown', 'used', 'put_off', 'refused', 'settled'];
 
-/** TENANT-ONLY (docs/head/new-chat.md, "Matters"). */
+/** TENANT-ONLY (docs/develop/head/new-chat.md, "Matters"). */
 export const matterSchema: Schema<IMatterDocument> = new Schema<IMatterDocument>(
   {
     user: { type: String, required: true, immutable: true },

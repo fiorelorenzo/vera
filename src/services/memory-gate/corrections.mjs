@@ -1,4 +1,4 @@
-// A voice's correction (decided 2026-12-19, docs/decisions.md, "Memory and skills"): when a voice records that earlier memories no longer hold, the memories it
+// A voice's correction (decided 2026-12-19, docs/develop/decisions.md, "Memory and skills"): when a voice records that earlier memories no longer hold, the memories it
 // names are invalidated, never deleted, with the correction as the reason, and the correction is stored as a memory the person confirmed. Until now a correction
 // was one more memory ("the earlier notes saying X no longer hold") and the wrong one kept coming back in recall beside it.
 //

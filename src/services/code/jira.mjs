@@ -1,4 +1,4 @@
-// Jira Cloud as a tracker (`tracker.mjs` is the contract), through a service account the site's administrator made (docs/servers/code.md, "Cards of
+// Jira Cloud as a tracker (`tracker.mjs` is the contract), through a service account the site's administrator made (docs/develop/servers/code.md, "Cards of
 // Jira"). A card is an issue, known by its number. A client reads what is written here, so nothing of a run's own words is: the issue has one status
 // comment, made of the service's sentences in the card's language (`language.mjs`), and the project's transitions. How a delegation is learned
 // is `jira-intake.mjs`.

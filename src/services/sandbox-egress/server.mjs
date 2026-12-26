@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The sandbox egress service: a proxy on a Unix socket for each person whose runs may reach the public internet (docs/servers/workspace.md, "Network"). It listens on no port at all.
+// The sandbox egress service: a proxy on a Unix socket for each person whose runs may reach the public internet (docs/develop/servers/workspace.md, "Network"). It listens on no port at all.
 //
 // Environment:
 //   VERA_SANDBOX_SOCKETS   the directory of the sockets, absolute; `control.sock` (the workspace service asks for a person's socket there) and one `u-<id>` directory per person (required)

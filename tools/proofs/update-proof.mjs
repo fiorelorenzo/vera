@@ -376,7 +376,7 @@ async function stepUpdate() {
   await startLoop("a");
   await detached("driver", ["settings", "update", "--to", VERSIONS.second]);
   // The slow chat answer starts once the services are being replaced: it is in flight when the door moves. Not on an installation with no door: there the head that
-  // answers stops to give up its port, which ends an answer it is streaming, and that is the one gap of the first update (docs/install.md, "Updating, rolling back and the version"), not a failure to prove.
+  // answers stops to give up its port, which ends an answer it is streaming, and that is the one gap of the first update (docs/operate/running.md, "Updating, rolling back and the version"), not a failure to prove.
   let streamStarted = false;
   const deadline = Date.now() + 40 * 60_000;
   for (;;) {

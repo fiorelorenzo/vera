@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/planning.md, "Whose access", in the Vera repo.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/planning.md, "Whose access", in the Vera repo.
  *
  * What the planning service may ask of a person's connector is what filing and reading a plan needs, on the tracker project
  * the plan's Vera project links: each tool in the shapes the service uses, every id it names inside that project or marked as

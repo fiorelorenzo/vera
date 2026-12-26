@@ -164,7 +164,7 @@ test("every shipped entry yields a server that is a valid tenant, and is recogni
   }
 });
 
-// An administrator gives a hosted Google account the Drive upload of a workspace file in the tenant file (docs/servers/gws.md): the account is still the catalog's.
+// An administrator gives a hosted Google account the Drive upload of a workspace file in the tenant file (docs/develop/servers/gws.md): the account is still the catalog's.
 test("a hosted Google account that carries the Drive workspace-file reference is still recognised, and any other fileRefs make it a custom server", () => {
   const entry = ENTRIES.find((e) => e.auth.kind === "hosted");
   const server = shippedServer(entry);

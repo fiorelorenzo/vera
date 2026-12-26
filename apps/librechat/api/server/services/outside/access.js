@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md.
  *
  * Who may let an app in, the accesses given, and their end.
  *

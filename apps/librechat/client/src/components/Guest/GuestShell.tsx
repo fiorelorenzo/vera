@@ -4,7 +4,7 @@ import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
 
 /**
- * TENANT-ONLY (`docs/multi-user.md`, "Guests"). The frame of a guest's own pages: a bar with the address it is signed in as and Sign out, and the page under it. A guest
+ * TENANT-ONLY (`docs/administer/multi-user.md`, "Guests"). The frame of a guest's own pages: a bar with the address it is signed in as and Sign out, and the page under it. A guest
  * has none of the app's layout (no sidebar, no history, no settings): nothing there is its own.
  */
 export default function GuestShell() {

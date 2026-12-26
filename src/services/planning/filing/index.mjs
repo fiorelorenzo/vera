@@ -1,4 +1,4 @@
-// Filing an approved plan, and taking it back, as its person (docs/servers/planning.md, "Filing"): on a tracker the project links,
+// Filing an approved plan, and taking it back, as its person (docs/develop/servers/planning.md, "Filing"): on a tracker the project links,
 // or as a page of the project where it links none. Where the cards go, and what that tracker cannot hold, is looked at when
 // the plan is proposed and again before anything is written.
 import { detectLanguage } from "../../code/language.mjs";

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Vera Code's queue for the signed-in person (docs/head/code-queue.md): the cards in hand, the waiting ones in the order they
+ * TENANT-ONLY. Vera Code's queue for the signed-in person (docs/develop/head/code-queue.md): the cards in hand, the waiting ones in the order they
  * are taken and why, and putting one first. The service decides whose cards are seen. It is asked again every few seconds while the tab is
  * visible (react-query does not run an interval in a hidden one), and at once when the person's open questions change.
  */
@@ -25,7 +25,7 @@ export interface QueueCard {
 }
 
 export interface QueueReason {
-  /** One of the codes of docs/servers/code.md, "The order of the queue"; a newer service may say others. */
+  /** One of the codes of docs/develop/servers/code.md, "The order of the queue"; a newer service may say others. */
   code: string;
   until?: string;
   by?: string[];

@@ -2,7 +2,7 @@
 // free and the operator can read it with the tools they already have.
 //
 // Where the repository is. A tenant directory that is already in a repository of its own (its own `.git`, or the tenants
-// root's, the layout `docs/tenants.md` describes) keeps it: a change is one more commit there, touching only the tenant's
+// root's, the layout `docs/self-host/tenants.md` describes) keeps it: a change is one more commit there, touching only the tenant's
 // own files, and the operator pushes it as they push anything else. A tenant directory in no repository gets one made
 // in it. A repository further up (a home directory under version control, say) is never used.
 //

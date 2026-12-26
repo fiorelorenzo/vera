@@ -1,7 +1,7 @@
 import { Schema } from 'mongoose';
 import type { IInitiativeCheckDocument } from '~/types';
 
-/** TENANT-ONLY (docs/head/new-chat.md, "Initiative"). */
+/** TENANT-ONLY (docs/develop/head/new-chat.md, "Initiative"). */
 export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
   new Schema<IInitiativeCheckDocument>({
     user: { type: String, required: true, immutable: true },

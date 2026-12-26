@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * What the new chat screen shows of the matters: the open ones in the last pass's order, those it grouped as one row, its
  * opening line while what it speaks of is still open, and what was found settled lately. Read fresh, so a matter closed since

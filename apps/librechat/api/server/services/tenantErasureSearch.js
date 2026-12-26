@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Erasing a person").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Erasing a person").
  *
  * The person's documents in the search indexes. The delete hooks of the models only log a failure, so an erasure removes them itself,
  * waits for the index to say so, and counts what is left. It runs before the cascade: while the rows are still in the database, a

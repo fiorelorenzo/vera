@@ -20,11 +20,11 @@ const { requireSection } = require('~/server/services/tenantAccess');
 const { renderShell, injectReset, themeOf } = require('~/server/services/artifactFrame');
 
 /**
- * Product patch: the artifacts page's data and the artifacts themselves (docs/head/artifacts.md, "The artifacts page").
+ * Product patch: the artifacts page's data and the artifacts themselves (docs/develop/head/artifacts.md, "The artifacts page").
  *
  * Only `GET` is registered, so a write verb falls through to the app's 404.
  *
- * An artifact belongs to the person it was published for (docs/multi-user.md): the list, the thumbnail and
+ * An artifact belongs to the person it was published for (docs/administer/multi-user.md): the list, the thumbnail and
  * the ticket are scoped to `req.user` and an artifact that is not theirs answers exactly as one that does not exist. A ticket
  * is minted only for an artifact the session owns, so `/view/<ticket>/` needs no person of its own.
  *

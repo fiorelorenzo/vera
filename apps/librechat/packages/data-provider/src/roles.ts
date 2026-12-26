@@ -34,7 +34,7 @@ export enum SystemRoles {
    */
   USER = 'USER',
   /**
-   * TENANT-ONLY (docs/multi-user.md, "Guests"): an account from outside the installation that reads what was
+   * TENANT-ONLY (docs/administer/multi-user.md, "Guests"): an account from outside the installation that reads what was
    * shared with it and nothing else. Every permission is off, and the server answers 403 to every route
    * its allowlist does not name (`api/server/middleware/guestSession.js`), so a role is never what keeps a guest out.
    */

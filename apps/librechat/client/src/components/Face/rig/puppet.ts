@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * One face in movement: its springs, its blinks, its small gestures at rest, and how it is painted on a square canvas. It knows
  * nothing of the page; `clock.ts` steps it and tells it the size, the pixel ratio and the theme.

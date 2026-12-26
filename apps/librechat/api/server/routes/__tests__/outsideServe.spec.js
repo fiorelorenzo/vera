@@ -1,5 +1,5 @@
 /**
- * What `/mcp` serves (docs/outside-doors.md), over real HTTP: the head's routes, the real authorization server's tokens, an
+ * What `/mcp` serves (docs/develop/outside-doors.md), over real HTTP: the head's routes, the real authorization server's tokens, an
  * in-memory database and the head's own roles. The memory gate, the skills service and the projects service are one loopback
  * stand-in that records what the head asks them; each case names the rule it proves.
  */

@@ -1,4 +1,4 @@
-// What the memory role needs to spend a subscription plan (docs/servers/subscription-proxy.md, "The memory role holds an account"): the
+// What the memory role needs to spend a subscription plan (docs/operate/subscription-proxy.md, "The memory role holds an account"): the
 // proxy's address, its client key and the prefixes of the accounts GIVEN TO THE SERVICE, the way the head asks the Settings service
 // for the prefixes of the accounts given to a person.
 //

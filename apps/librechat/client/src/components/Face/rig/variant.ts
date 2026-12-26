@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * A character as one voice wears it (another colour, accessory or glasses), and as `mini` draws a person, in few strokes.
  */

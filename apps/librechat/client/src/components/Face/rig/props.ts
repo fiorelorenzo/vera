@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * What a character holds up or has around it: hands, the laptop, the props of each gesture, the magnifying glass and the small
  * things in the air (thought dots, the question bubble, sleep, confetti, hearts).

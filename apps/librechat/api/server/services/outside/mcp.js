@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "What `/mcp` serves".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "What `/mcp` serves".
  *
  * One request of an app at `/mcp`, its token already checked. The tools are worked out again for every request from the
  * administrator's limits, the person's own choice and what the person may do at that moment (`reachOf`), so a function closed or

@@ -1,4 +1,4 @@
-// The cards filed without asking, as each person is told of them (docs/servers/code.md, "What a run finds"): kept a week to be drawn as ticket
+// The cards filed without asking, as each person is told of them (docs/develop/servers/code.md, "What a run finds"): kept a week to be drawn as ticket
 // cards in the chat, and pushed only for a person who asked for that, once a day.
 
 export const FILED_KEPT_MS = 7 * 24 * 3600_000;

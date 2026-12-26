@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Erasing a person").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Erasing a person").
  *
  * The head's part of erasing a person, run by `tenantErasure.js` once every service has erased its own: the projects ever shared pass
  * to the owner, their search documents go, the account cascade upstream has runs (`UserController.eraseAccount`), and a sweep by

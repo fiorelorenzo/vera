@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. A second model re-reads payments and deletions before their approval card (docs/write-approval-gate.md, "A second read
+ * TENANT-ONLY. A second model re-reads payments and deletions before their approval card (docs/develop/write-approval-gate.md, "A second read
  * of payments and deletions"). It is advice: it answers whether a call does what the person asked, never approves, declines or changes
  * it, and anything short of a usable answer in time leaves today's card with one line saying it was not re-read. Messages are never
  * re-read: the person reads their text on the card. This is the pure half: which calls, what the reader is told, what it may answer.

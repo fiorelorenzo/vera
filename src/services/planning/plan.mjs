@@ -1,4 +1,4 @@
-// A plan as data (docs/servers/planning.md): what a voice may put in it, the stage and what it waits for that follow from
+// A plan as data (docs/develop/servers/planning.md): what a voice may put in it, the stage and what it waits for that follow from
 // its content, when an answer makes it go on, what the turn that goes on is told, and what each person sees of it. Pure.
 import { randomBytes } from "node:crypto";
 import { plainText } from "../../shared/question.mjs";

@@ -1,5 +1,5 @@
 /**
- * Product patch: the one standard frame around every artifact (docs/head/artifacts.md,
+ * Product patch: the one standard frame around every artifact (docs/develop/head/artifacts.md,
  * "The artifacts page").
  *
  * An artifact is a page an agent wrote, so its margins, width and background are its own. The frame is a small shell document the

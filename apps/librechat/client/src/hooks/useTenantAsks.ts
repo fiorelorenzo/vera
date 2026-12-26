@@ -84,7 +84,7 @@ export interface GateAsk extends AskBase {
 
 export type TenantAsk = PasswordAsk | GateAsk;
 
-/** What a question of Vera Code is about, as data beside its plain `question` (docs/servers/code.md, "What a question carries"). */
+/** What a question of Vera Code is about, as data beside its plain `question` (docs/develop/servers/code.md, "What a question carries"). */
 export interface AskAbout {
   v: 1;
   kind:

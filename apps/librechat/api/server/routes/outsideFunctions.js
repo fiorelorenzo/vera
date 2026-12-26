@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "What `/mcp` serves".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "What `/mcp` serves".
  *
  * The person's own switches for what tools outside Vera may reach, behind the head's session (a guest is refused by the guest gate).
  *

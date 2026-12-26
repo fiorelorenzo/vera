@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The signed identity of the signed-in person, the value the head sends the host services in
  * `x-vera-identity` so they know whose call it is. Byte for byte what `src/secrets/identity.mjs` signs and
@@ -48,7 +48,7 @@ const identityKey = () => {
 /**
  * The user a request is for, as the id and the email of the signed-in session, or null. A guest is none: the head signs nothing for
  * an account from outside the installation, so every host service, the voice gate, a connector and the memory refuse it
- * (`middleware/guestSession.js`, docs/multi-user.md, "Guests").
+ * (`middleware/guestSession.js`, docs/administer/multi-user.md, "Guests").
  */
 function personOf(user) {
   if (isGuest(user)) {

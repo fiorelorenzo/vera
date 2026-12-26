@@ -1,4 +1,4 @@
-// `POST /v1/check`: the run of a project's check (docs/servers/code-reader.md, "Running a check"). The code reader, which alone knows what a
+// `POST /v1/check`: the run of a project's check (docs/develop/servers/code-reader.md, "Running a check"). The code reader, which alone knows what a
 // person may read, sends one line of JSON (`{ command, folder, timeoutSeconds }`) and then the tar of one commit; the sandbox runs the
 // command on it (`sandbox.mjs`, `check`). Who it is for comes from the head's signed identity of audience `code-read`, forwarded as it
 // came: the person and the project the limits are counted for, never a field of the body.

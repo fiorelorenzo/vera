@@ -2,7 +2,7 @@
 //
 // The head runs a schedule inside its api process and records every outcome as a `scheduleruns`
 // row, but it has no completion hook and the web-push key lives outside the container, so
-// nothing reaches the phone (`docs/scheduling.md`). This module is the decision half: given the
+// nothing reaches the phone (`docs/develop/scheduling.md`). This module is the decision half: given the
 // rows that changed since last time and the schedules the head has switched off, it says which
 // messages to send and what to remember. It does no I/O of its own; `store.mjs` reads Mongo and
 // `server.mjs` posts through `librechat-say.mjs`.

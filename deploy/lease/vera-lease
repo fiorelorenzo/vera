@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `vera-lease`, the worker image's way to use a key it holds a grant on. A run is given no key and no token in its environment: only the ADDRESS of its own channel on the
 // dispatch service (VERA_RUN_CHANNEL, forwarded by agent-entry.mjs to the channel's socket) and the run's own KEY for it (VERA_RUN_KEY), which opens that one run's routes until it
-// ends. This asks the channel for a LEASE on a key (`docs/servers/secrets-broker.md`), reads the value under it, turns it into what a tool expects, and gives the lease back. The value is
+// ends. This asks the channel for a LEASE on a key (`docs/develop/servers/secrets-broker.md`), reads the value under it, turns it into what a tool expects, and gives the lease back. The value is
 // in the memory of this process and, for the command it runs, in that command's environment or in a file that is removed when the command ends: never in the run's own environment, never in a
 // file that outlives its use, never on a command line.
 //
@@ -21,7 +21,7 @@
 //   vera-lease docker-login <registry> <key> [--username U]  makes `docker` ask `docker-credential-vera-lease` for that registry; records the key's NAME, never its value
 //   vera-lease docker-credential <get|store|erase|list>      the Docker credential helper protocol (what `docker-credential-vera-lease` runs)
 //
-// A sandbox run that named keys (`secrets` of the run tool, `docs/servers/workspace.md`) is given the same two variables by its image's entry: VERA_RUN_CHANNEL is a loopback address piped to the lease socket of
+// A sandbox run that named keys (`secrets` of the run tool, `docs/develop/servers/workspace.md`) is given the same two variables by its image's entry: VERA_RUN_CHANNEL is a loopback address piped to the lease socket of
 // its person's directory, and VERA_RUN_KEY is a token minted for that one run, which ends with it. The channel there answers the same four routes; a key that asks first is refused unless the person
 // gave a standing approval for the host, since a run has no way to ask.
 //

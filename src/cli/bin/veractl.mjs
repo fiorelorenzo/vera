@@ -55,7 +55,7 @@ async function main(argv) {
     const { runCodingDataCommand } = await import("../../install/coding-data-cli.mjs");
     return runCodingDataCommand(argv.slice(1));
   }
-  // `version`, `update` and `rollback` (a release is a set of images by digest; docs/install.md, "Updating, rolling back and the version") parse their own arguments too.
+  // `version`, `update` and `rollback` (a release is a set of images by digest; docs/operate/running.md, "Updating, rolling back and the version") parse their own arguments too.
   if (argv[0] === "version" || argv[0] === "update" || argv[0] === "rollback") {
     const { runUpdateCommand } = await import("../../install/update-cli.mjs");
     return runUpdateCommand(argv[0], argv.slice(1));
@@ -110,7 +110,7 @@ main(process.argv.slice(2))
     // Every module this dispatches to (loadTenant, the renderers, docker spawns)
     // already raises a one-line, human-actionable message; printing a stack on top of that
     // would bury it. `exitCode` is only ever set on a `CliError` (2 for the three
-    // absent-tenant states from docs/tenants.md, 1 for everything else this catches).
+    // absent-tenant states from docs/self-host/tenants.md, 1 for everything else this catches).
     console.error(err.message ?? String(err));
     process.exitCode = err.exitCode ?? 1;
   });

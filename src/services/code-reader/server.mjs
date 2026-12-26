@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The code reader: a read-only copy of every repository a project links, brought to the head of its branch before an analysis, bounded
-// reads of it and the MCP tools a voice makes them with (docs/servers/code-reader.md). Loopback only. Usage: node server.mjs [--port 8337]
+// reads of it and the MCP tools a voice makes them with (docs/develop/servers/code-reader.md). Loopback only. Usage: node server.mjs [--port 8337]
 // `repo_research` calls a model as the person who asked through the websearch service's relay: this service holds no provider's key
-// (docs/servers/code-reader.md, "Research").
+// (docs/develop/servers/code-reader.md, "Research").
 //
 // The bearer is the `CODE_READER_API_KEY` credential (`CODE_READER_TOKEN_FILE` overrides the file), which the access service also takes from
 // this one. State: the copies, in `VERA_CODE_COPIES_DIR` (default `~/.local/state/vera/code-reader`), which is this service's alone.

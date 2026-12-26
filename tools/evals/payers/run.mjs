@@ -2,7 +2,7 @@
 // plan, a ChatGPT plan, both, an API key, nothing), and for each the model, the account that paid and the ledger row. Every model call of
 // the run reaches the proxy double, so a job that takes a model or an account outside the person's own shows there, whichever person it
 // was for: a job passes only when the calls of each account and the rows of each person are exactly the expected ones.
-// Run by `tools/evals/run-det.mjs` (`pnpm run eval:det`, `--scenario payers` for these alone); `docs/evals-model-double.md`.
+// Run by `tools/evals/run-det.mjs` (`pnpm run eval:det`, `--scenario payers` for these alone); `docs/develop/evals-model-double.md`.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";

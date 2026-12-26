@@ -1,4 +1,4 @@
-// What a question of Vera Code is about, as data beside its plain `question` (docs/servers/code.md, "What a question carries"): the head draws
+// What a question of Vera Code is about, as data beside its plain `question` (docs/develop/servers/code.md, "What a question carries"): the head draws
 // it and says its codes in the person's language. Words a run or a tracker wrote are made plain and bounded here, and an address is only ever
 // one the service holds.
 import { ABOUT_VERSION, plainText } from "../../shared/question.mjs";

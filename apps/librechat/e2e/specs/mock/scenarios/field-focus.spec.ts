@@ -56,6 +56,12 @@ type LabelType = { size: string; leading: string; weight: string };
 /** Reads the Account section's plain default Label (the quick prompts row, which the startup config
  *  must offer) before the confirmation opens, since the Settings page then sits behind the dialog. */
 async function openAccount(page: Page): Promise<{ label: LabelType; field: Locator }> {
+  /** The suite signs in as the tenant's owner, who cannot delete their own account: the server's answer is a listed person's. */
+  await page.route('**/api/user/delete', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { erases: false, allowed: true } })
+      : route.abort(),
+  );
   await page.route('**/api/config', async (route) => {
     const response = await route.fetch();
     const config = await response.json();

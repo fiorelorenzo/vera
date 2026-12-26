@@ -4,7 +4,7 @@ import type { Agents } from 'librechat-data-provider';
 import type { ServerLanguage } from '~/utils/personLanguage';
 
 /**
- * Approval cards a model composes (docs/write-approval-gate.md, "Cards a model composes").
+ * Approval cards a model composes (docs/develop/write-approval-gate.md, "Cards a model composes").
  *
  * The gate decides that a call asks; this module only words the question. A card is composed from the paused call alone (the tool,
  * its server, the gate's reason and the arguments with secrets masked), never from the conversation, and the model writes only a
@@ -474,7 +474,7 @@ const offeredEffects = (allowedDecisions: readonly Agents.ToolApprovalDecisionTy
 const FIXED_BUTTON_ID = { approve: 'b1', decline: 'b2' } as const;
 
 /**
- * The card of a paused call before the composer has answered (docs/write-approval-gate.md, rule 5): what code can say from the call
+ * The card of a paused call before the composer has answered (docs/develop/write-approval-gate.md, rule 5): what code can say from the call
  * alone, the facts band and the plain yes and no in the person's language, drawn at once. The binding is complete from this moment: the
  * yes is `b1` and the no `b2` and neither changes, so a click before the composer answers resolves exactly as one after it. The title
  * and the note are empty until {@link fillCard}.

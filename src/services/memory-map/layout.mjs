@@ -1,7 +1,7 @@
 // The map's layout, with no library: where every memory of an archive sits on one plane. A project is a cloud, each theme inside a project is a disc of that cloud (the big ones at its
 // heart, the small ones as dust around them), and inside a disc the memories that mean the same sit together (the nearest neighbours of the vectors pull each other, everything else pushes).
 // The same input gives the same picture: every random number comes from a generator seeded by the group it serves, and a run given the positions of the last one starts from them.
-// The decision and its numbers are in docs/decisions.md.
+// The decision and its numbers are in docs/develop/decisions.md.
 
 /** Nearest neighbours kept per memory, over its theme. */
 export const NEIGHBOURS = 8;

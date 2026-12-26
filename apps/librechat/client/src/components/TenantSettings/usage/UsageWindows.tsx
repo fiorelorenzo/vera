@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The limit windows as bars: each plan's 5-hour and weekly window and each person's allowance, how much is used and when
  * it resets. A bar is a colour, an icon and a sentence, never only one: success under the first alert threshold, warning at it,

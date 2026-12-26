@@ -100,7 +100,7 @@ export const providerOfKind = (tenant, kind) => tenant.models.providers.find((pr
  * `skills` (the learner's reflection and review), `research` (the websearch service's search model), `titles` (conversation titles, rendered into
  * the head), `quickPrompts` (each person's suggested first messages, written by a job of the head), `cards` (the card composer: the title and
  * wording of an approval card, written inside a person's turn), `summaries` (what a long conversation's older turns are condensed into) and
- * `writing` (the text that leaves in a person's name, written inside their turn, docs/head/approvals.md, "Text in your name") and
+ * `writing` (the text that leaves in a person's name, written inside their turn, docs/develop/head/approvals.md, "Text in your name") and
  * `secondRead` (the model that re-reads a payment or a deletion before its card). What each runs on when the file names none is
  * `model-jobs.mjs`'s.
  */
@@ -133,7 +133,7 @@ export const serviceModelRef = (tenant, id) => tenant.models.services?.[id]?.mod
  * The kinds a provider's OWN web search can be called from by the websearch service, with the tenant's key (or, for a plan, the
  * accounts given to the service) and no head in between: Anthropic `web_search`, OpenAI Responses `web_search`, Google `googleSearch`,
  * and a plan through the subscription proxy (a Claude plan sends Anthropic's server tool to `/v1/messages`, answered 2026-10-23; a
- * ChatGPT plan `{ type: "web_search" }` to `/v1/responses`, answered 2026-10-26, `docs/servers/subscription-proxy.md`). What
+ * ChatGPT plan `{ type: "web_search" }` to `/v1/responses`, answered 2026-10-26, `docs/operate/subscription-proxy.md`). What
  * `models.services.research` must sit on for the `web_search` tool to exist at all (`webSearchToolOffered`).
  */
 export const NATIVE_SEARCH_KINDS = ["anthropic", "openai", "google", "subscription"];

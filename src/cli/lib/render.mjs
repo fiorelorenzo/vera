@@ -41,7 +41,7 @@ export const RENDER_TARGETS = ["librechat", "env", "compose", "avatars", "all"];
 // (`meilisearch`; `subscriptionProxy`, a container with no unit). Keyed by feature name,
 // valued by the compose profile name. One entry here is one
 // name in `composeEnvContent`'s own `COMPOSE_PROFILES`; a flag absent from this list drives
-// nothing in compose.yml today, the same "none" a row in `docs/tenants.md`'s features table
+// nothing in compose.yml today, the same "none" a row in `docs/self-host/tenants.md`'s features table
 // already means.
 const COMPOSE_PROFILE_FEATURES = { meilisearch: "meilisearch", subscriptionProxy: "subscription-proxy" };
 

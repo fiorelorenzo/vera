@@ -1,6 +1,6 @@
 // The record of a project is the head's own chat project (`chatprojects`): its name, what it is for, its instructions, the voice it is
 // bound to and the project it sits under. Only a person changes it, through the head. The service reads it, never writes it, so there
-// is one copy of who owns what and nothing to keep in step (docs/decisions.md, "The record is the head's chat project"). Who else
+// is one copy of who owns what and nothing to keep in step (docs/develop/decisions.md, "The record is the head's chat project"). Who else
 // reads it is the head's too: the ACL entries of a shared project (`methods/chatProjectSharing.ts`), read on every call, so a grant
 // taken away stops at the next one.
 import { ObjectId } from "mongodb";

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. An artifact's page as a view of the MCP Apps runtime (`docs/head/artifacts.md`, "In the chat"). The page is an agent's and
+ * TENANT-ONLY. An artifact's page as a view of the MCP Apps runtime (`docs/develop/head/artifacts.md`, "In the chat"). The page is an agent's and
  * knows nothing of MCP Apps, so the head puts into it the few lines that speak the protocol for it: the handshake, its height, the head's
  * theme, links and Escape. It runs where every view runs, in the opaque frame of the sandbox origin, under a policy that lets it reach
  * nothing but its own files and the head's faces.

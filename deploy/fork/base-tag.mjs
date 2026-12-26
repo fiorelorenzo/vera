@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The one place the fork's base image tag is derived (`docs/fork.md`, "Building the image"):
+// The one place the fork's base image tag is derived (`docs/develop/fork.md`, "Building the image"):
 //
 //   <upstream-tag>-product.<yyyymmddHHMM>.<tree7>        e.g. v0.8.8-rc3-product.202610191432.a1b2c3d
 //
@@ -22,7 +22,7 @@
 // (`...-product.202610191432.fc22435`, built from the fork repo before it moved into this one), stays valid too.
 //
 // `node deploy/fork/base-tag.mjs [<ref>]` prints the tag of this repo at `<ref>` (default
-// `HEAD`), which is what the build command in docs/fork.md interpolates.
+// `HEAD`), which is what the build command in docs/develop/fork.md interpolates.
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -78,7 +78,7 @@ brand:
 domain: vera.homebase.example.com
 
 # Files in a bucket of an S3-compatible store (the host's role reaches it). Uploaded and generated pictures stay on the host; what reads `kind` itself
-# (code-interpreter output, a non-agent upload, a sign-in's avatar) follows the bucket, see docs/servers/file-storage.md.
+# (code-interpreter output, a non-agent upload, a sign-in's avatar) follows the bucket, see docs/develop/servers/file-storage.md.
 storage:
   files:
     kind: s3
@@ -212,7 +212,7 @@ servers:
     identity: personal
     serverInstructions: true
     # The server saves a download and answers with `http://localhost:8771/attachments/<id>`, a link
-    # only it can open; the head turns it into a file of the conversation (docs/servers/gws.md).
+    # only it can open; the head turns it into a file of the conversation (docs/develop/servers/gws.md).
     fileLinks:
       - /attachments/
     # toolApproval.ask in librechat.yaml (renderer appends `_mcp_gws-personal`).
@@ -268,7 +268,7 @@ servers:
     # No toolApproval.ask for dispatch (2026-10-05): starting a worker is operational, not
     # client-facing and not a payment.
 
-  # The URL and price watcher (`watch` service, docs/servers/watch.md), on
+  # The URL and price watcher (`watch` service, docs/develop/servers/watch.md), on
   # `chat` only: a watch is a standing outbound GET to a host a model chose. Creating or
   # deleting one makes the box fetch (or stop fetching) URLs on the owner's behalf, so both ask.
   # The names are `create` and `delete`, not `watch_create`: the head strips a leading

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Quick prompts").
  *
  * The one model call the quick prompts job makes: a short completion on the model the tenant names
  * (`models.services.quickPrompts`, by default the title model), reached the way the head reaches any model: the LibreChat endpoint

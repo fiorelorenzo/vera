@@ -1,4 +1,4 @@
-// Which skills and prompts describe a tool that is no longer what they say (docs/skills.md, "When a tool changes under a skill").
+// Which skills and prompts describe a tool that is no longer what they say (docs/develop/skills.md, "When a tool changes under a skill").
 //
 // A skill or a prompt that names an argument a tool does not take, or a tool that is gone, costs the voice a failed call and the turns it spends working round it, and nothing else ever
 // notices: the text still reads well. `veractl sync` has every server's current schemas in hand, so it compares them with every text the voices read. Three things are looked for:

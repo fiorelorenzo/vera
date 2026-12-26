@@ -15,7 +15,7 @@ const tenantAccess = require('~/server/services/tenantAccess');
 
 const router = express.Router();
 
-/* TENANT: a program key's end and date of closing (docs/outside-doors.md, "Keys for programs"). */
+/* TENANT: a program key's end and date of closing (docs/develop/outside-doors.md, "Keys for programs"). */
 const handlers = createApiKeyHandlers({
   createAgentApiKey: programKeys.creating(createAgentApiKey),
   listAgentApiKeys: programKeys.listing(listAgentApiKeys),

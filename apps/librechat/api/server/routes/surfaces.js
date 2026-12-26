@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. What a surface of the card language asks the head for (docs/decisions.md, "Data goes by reference"): the values its
+ * TENANT-ONLY. What a surface of the card language asks the head for (docs/develop/decisions.md, "Data goes by reference"): the values its
  * references point at, and its remote pictures, both for the signed-in person only. The rules are `@librechat/api`'s `surfaces/`;
  * this file says where the person's own data is.
  */

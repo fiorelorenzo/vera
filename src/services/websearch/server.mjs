@@ -8,7 +8,7 @@
 // A voice whose model searches the web itself (`model_parameters.web_search`, `hasNativeWebSearch` in model-providers.mjs) uses that and
 // is never offered `web_search` here (sync-agents.mjs, `offeredToolKeys`); a broad question goes to `web_research` below. What is left, and why it is here:
 //
-//   web_fetch({ url }) -> one page as text, public addresses only (url-guard.mjs, web-fetch.mjs; policy in docs/servers/websearch.md).
+//   web_fetch({ url }) -> one page as text, public addresses only (url-guard.mjs, web-fetch.mjs; policy in docs/develop/servers/websearch.md).
 //     The one tool that reads a page the model was given an address of: the provider's own search cites pages, it does not
 //     open an arbitrary one.
 //

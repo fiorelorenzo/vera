@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/planning.md in the Vera repo.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/planning.md in the Vera repo.
  *
  * The plans of the project page and of a chat, server half: a proxy to the host's planning service (`TENANT_PLANNING_URL`,
  * loopback), which decides what a person reaches. The head says who is asking with the signed identity of the session

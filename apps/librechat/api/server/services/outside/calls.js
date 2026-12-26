@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, rule R1.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, rule R1.
  *
  * One row for every call of a tool by an app: who, which app and access, which tool of which function, how it ended and when.
  * Never an argument or an answer, except the ids and names that say what a write

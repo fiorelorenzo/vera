@@ -357,7 +357,7 @@ function formOf(answer: string | undefined): Record<string, unknown> {
 
 /**
  * TENANT-ONLY: the message drafts of a surface as the person left them. A writing model may have written their text after the voice
- * drew them (docs/head/approvals.md, "Text in your name"), so the answer carries the words that exist and that a send has to use.
+ * drew them (docs/develop/head/approvals.md, "Text in your name"), so the answer carries the words that exist and that a send has to use.
  */
 function draftsOf(surface: SurfaceState, data: unknown): Array<Record<string, unknown>> {
   return [...surface.components.values()]

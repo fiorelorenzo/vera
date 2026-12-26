@@ -5,7 +5,7 @@
 // Runs inside the overlay image's `RUN` step, after the fork's own build has already
 // produced the CSS, so this never touches the fork's source (same shape as `patch-index.mjs`).
 //
-// Spike (2026-09-18, docs/overlay.md): extracted `client/dist/assets/index.*.css` from
+// Spike (2026-09-18, docs/develop/overlay.md): extracted `client/dist/assets/index.*.css` from
 // vera-librechat:c729874f0-homebase.1. LibreChat's theme system compiles to four
 // selector blocks - `html{}` (light), `.dark{}`, `.gizmo{}` (a light variant used by the
 // "Gizmo" custom-GPT surface), `.gizmo.dark{}` - layered on top of one shared `:root{}` block
@@ -89,7 +89,7 @@ export function patchCss(css, theme) {
 
 /** The built CSS filename is content-hashed (Vite's `[name].[hash].css`); `index.*.css` is
  * the one entry that carries the theme, next to unrelated chunk CSS (e.g. `math-katex.*.css`),
- * read out of the built image at spike time (`docs/overlay.md`). */
+ * read out of the built image at spike time (`docs/develop/overlay.md`). */
 export function findCssFile(assetsDir) {
   const matches = readdirSync(assetsDir).filter((name) => CSS_ENTRY_RE.test(name));
   if (matches.length !== 1) {

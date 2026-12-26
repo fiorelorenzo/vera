@@ -1,5 +1,5 @@
 /**
- * Product patch (docs/head/tool-files.md, "A text file longer than the conversation takes"): the extracted text a turn may carry is a
+ * Product patch (docs/develop/head/tool-files.md, "A text file longer than the conversation takes"): the extracted text a turn may carry is a
  * budget (`fileContextCharLimit`), shared between its files. A file that does not fit is not an error: the model reads its name, size,
  * id and first lines in place of its text, and the message goes through, on this turn and on every later one that resends it.
  */

@@ -4,7 +4,7 @@ const { can } = require('~/server/services/tenantAccess');
 
 /**
  * Product patch: the questions the memory cleanup asks about memories that contradict each other, and the person's own switch for their memory
- * (docs/head/memory.md, "The Maintenance tab"). Both live in the memory gate (`src/services/memory-gate/gate.mjs`, `/conflicts/<bank>` and
+ * (docs/develop/head/memory.md, "The Maintenance tab"). Both live in the memory gate (`src/services/memory-gate/gate.mjs`, `/conflicts/<bank>` and
  * `/pause/<bank>`), which holds the records and the one real key: the head presents `MEMORY_GATE_KEY` at `TENANT_MEMORY_GATE_URL` and names the bank
  * itself, the signed-in person's (`bankFor`) or, for an administrator, the group archive's (the last segment of `TENANT_GROUP_MEMORY_URL`). Neither the
  * bank nor who is answering is ever a parameter of the browser's request.
@@ -20,7 +20,7 @@ const ANSWER_KINDS = [
   'both',
   'own',
   'later',
-  // A memory against a rule or a skill (docs/skills.md, "Memories that contradict a rule or a skill"): the proposal is approved, the skill is edited, the memory is put away.
+  // A memory against a rule or a skill (docs/develop/skills.md, "Memories that contradict a rule or a skill"): the proposal is approved, the skill is edited, the memory is put away.
   'update_rule',
   'update_skill',
   'memory_wrong',

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Connectors".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "Connectors".
  *
  * The tools of the connectors a person opened, as tools of `/mcp`: each within the level the connector is open at. Which connectors are theirs and which level each tool belongs
  * to is the Settings service's answer (it has the tenant file and the catalog), asked again for every request. The work is the head's

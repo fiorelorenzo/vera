@@ -127,7 +127,7 @@ html {
   }
 }
 
-/* A native checkbox or radio that is on is dark and neutral, never the system blue (docs/decisions.md,
+/* A native checkbox or radio that is on is dark and neutral, never the system blue (docs/develop/decisions.md,
    2026-12-01, the reference components). In dark mode the token turns light, so it inverts like the main button. */
 input[type='checkbox'],
 input[type='radio'] {

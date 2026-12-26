@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("The voices' faces").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("The voices' faces").
  *
  * The voices' faces, read from `TENANT_FACE`, which `render-env.mjs` writes only where `features.face` is on:
  * `{ default, palette, words?, style?, looks? }`. `words` holds the lines the tenant wrote for the face's expressions by language

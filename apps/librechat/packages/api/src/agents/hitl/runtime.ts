@@ -72,7 +72,7 @@ export interface HITLRunWiring {
  * run for an approval that could only end in "Tool not found" (`unknownTool.ts`). Without them
  * the set of callable names is unknown and the hook is not registered.
  *
- * With a `writer` (TENANT-ONLY, docs/head/approvals.md, "Text in your name") every hook reads the arguments as the call will run them, with its texts written,
+ * With a `writer` (TENANT-ONLY, docs/develop/head/approvals.md, "Text in your name") every hook reads the arguments as the call will run them, with its texts written,
  * so the rules, the browser gate's question and the card are all about the same bytes.
  *
  * With `edited` (TENANT-ONLY, a resume whose person changed a call on its card) that call's result opens with what was really sent.

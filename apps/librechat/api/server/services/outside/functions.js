@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "What `/mcp` serves".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "What `/mcp` serves".
  *
  * The tools an app may be offered, one list: memory, skills (and the always-on rules), projects, each with the level its function
  * must be open at. Each asks the service that already answers for that function, with the checks and rules that service makes: the

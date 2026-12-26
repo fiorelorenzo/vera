@@ -325,7 +325,7 @@ const streamSharedFile = async (req, res, file, requestedDisposition) => {
   // by default stream through the server so blob (XHR) callers work without bucket CORS.
   const isDirectSource = source === FileSources.s3 || source === FileSources.cloudfront;
   // TENANT-ONLY: with the tenant layer active a shared file is always streamed through the head. A presigned link is a bearer URL that a viewer (or a guest, when
-  // the link allows one) would hold past the share's own revocation, so `?direct=true` is not honoured (`docs/servers/file-storage.md`).
+  // the link allows one) would hold past the share's own revocation, so `?direct=true` is not honoured (`docs/develop/servers/file-storage.md`).
   if (req.query.direct === 'true' && !tenantActive() && getDownloadURL && isDirectSource) {
     try {
       const url = await getDownloadURL({

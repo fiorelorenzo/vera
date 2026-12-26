@@ -1,4 +1,4 @@
-// The Storage area of Settings (docs/servers/file-storage.md, "From Settings"): where the files are kept, the test of a bucket or a container before it is
+// The Storage area of Settings (docs/develop/servers/file-storage.md, "From Settings"): where the files are kept, the test of a bucket or a container before it is
 // saved, and the rules of a change to it. The installation's owner alone changes or tests it. The key goes to the vault like every credential, under the
 // names of `FILES_CREDENTIAL_REFS`, and no answer of this module carries it: an access key id is shown by its first and last four characters.
 // How many files the head holds comes with each request from the head (`x-vera-files`), which alone can count them; a store that has files stays.

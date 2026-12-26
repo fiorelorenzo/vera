@@ -1,4 +1,4 @@
-"""The head's read of a Drive file's thumbnail: one tool of Vera's own beside the pinned server's, which has none (docs/servers/gws.md).
+"""The head's read of a Drive file's thumbnail: one tool of Vera's own beside the pinned server's, which has none (docs/develop/servers/gws.md).
 
 The tool is for the head and never a model: its `_meta.ui.visibility` is `app`, which the head leaves out of every model's tool list.
 It runs as the account of the call, through the same sign-in (and, for a hosted account, the same pin) as every tool of the server, so a
