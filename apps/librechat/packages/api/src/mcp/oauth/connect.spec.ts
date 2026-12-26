@@ -67,9 +67,11 @@ beforeAll(async () => {
     scope: 'read',
   };
   setConnectSigner(async (userId) => `signed-for-${userId}`);
+  process.env.TENANT_CONNECT_URL = url;
 });
 
 afterAll(() => {
+  delete process.env.TENANT_CONNECT_URL;
   setConnectSigner(null);
   service.close();
 });
@@ -113,7 +115,7 @@ describe('a sign-in with Vera’s app', () => {
     expect(asked[0]).toEqual({
       path: '/v1/start',
       identity: 'signed-for-u1',
-      body: { provider: 'slack', server: 'slack', scope: 'read' },
+      body: { provider: 'slack', server: 'slack', server_url: SERVER_URL, scope: 'read' },
     });
 
     const flowManager = new FlowStateManager<MCPOAuthTokens>(new Keyv(), { ttl: 30000, ci: true });
@@ -125,7 +127,12 @@ describe('a sign-in with Vera’s app', () => {
     expect(asked[1]).toEqual({
       path: '/v1/token',
       identity: 'signed-for-u1',
-      body: { grant_type: 'authorization_code', state: 'c1.signed', code: 'the-code' },
+      body: {
+        grant_type: 'authorization_code',
+        state: 'c1.signed',
+        code: 'the-code',
+        server_url: SERVER_URL,
+      },
     });
   });
 
@@ -136,6 +143,7 @@ describe('a sign-in with Vera’s app', () => {
       grant_type: 'refresh_token',
       provider: 'slack',
       refresh_token: 'vc1.tag.old',
+      server_url: SERVER_URL,
     });
 
     await MCPOAuthHandler.revokeOAuthToken('slack', 'vc1.tag.old', 'refresh', {
@@ -159,6 +167,17 @@ describe('a sign-in with Vera’s app', () => {
 
     refusal = { status: 503, error: 'provider_unavailable' };
     await expect(refresh('vc1.tag.old')).rejects.toBeInstanceOf(MCPTokenRefreshUnavailableError);
+  });
+
+  it('asks only the operator’s service, whatever a configuration names', async () => {
+    process.env.TENANT_CONNECT_URL = 'https://connect.example.com';
+    try {
+      await expect(start()).rejects.toThrow('not the operator');
+      await expect(refresh('vc1.tag.old')).rejects.toThrow();
+      expect(asked).toEqual([]);
+    } finally {
+      process.env.TENANT_CONNECT_URL = url;
+    }
   });
 
   it('is configured by an administrator alone, and never with a client secret', () => {

@@ -23,9 +23,15 @@ const TIMEOUT_MS = 20_000;
 
 let signer: ConnectSigner | null = null;
 
-/** The app a server's `oauth` block names, or undefined for one that signs in with its own client. */
+/**
+ * The app a server's `oauth` block names, or undefined for one that signs in with its own client. The only address
+ * taken is the operator's (`TENANT_CONNECT_URL`, written by the render): a configuration that reaches the head some
+ * other way must not move a token, or a signed identity, to another.
+ */
 export function connectAppOf(oauth: MCPOptions['oauth']): ConnectApp | undefined {
-  return oauth?.connect_url && oauth.connect_provider
+  return oauth?.connect_url &&
+    oauth.connect_provider &&
+    oauth.connect_url === process.env.TENANT_CONNECT_URL
     ? { url: oauth.connect_url, provider: oauth.connect_provider }
     : undefined;
 }
@@ -67,11 +73,12 @@ const codeOf = (data: Record<string, unknown>): string =>
 export async function startConnectSignIn(
   connect: ConnectApp,
   userId: string,
-  { server, scope }: { server: string; scope?: string },
+  { server, serverUrl, scope }: { server: string; serverUrl: string; scope?: string },
 ): Promise<{ url: string; state: string }> {
   const { ok, status, data } = await ask(connect, userId, '/v1/start', {
     provider: connect.provider,
     server,
+    server_url: serverUrl,
     scope,
   });
   if (!ok || typeof data.url !== 'string' || typeof data.state !== 'string') {
@@ -83,12 +90,13 @@ export async function startConnectSignIn(
 export async function exchangeThroughConnect(
   connect: ConnectApp,
   userId: string,
-  { state, code }: { state: string; code: string },
+  { state, code, serverUrl }: { state: string; code: string; serverUrl: string },
 ): Promise<OAuthTokens> {
   const { ok, status, data } = await ask(connect, userId, '/v1/token', {
     grant_type: 'authorization_code',
     state,
     code,
+    server_url: serverUrl,
   });
   if (!ok || typeof data.access_token !== 'string') {
     throw new Error(`Token exchange failed: ${status} ${codeOf(data)}`);
@@ -100,14 +108,23 @@ export async function exchangeThroughConnect(
 export async function refreshThroughConnect(
   connect: ConnectApp,
   userId: string | undefined,
-  { serverName, refreshToken }: { serverName: string; refreshToken: string },
+  {
+    serverName,
+    serverUrl,
+    refreshToken,
+  }: { serverName: string; serverUrl?: string; refreshToken: string },
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   const { ok, status, data } = await ask(
     connect,
     userId,
     '/v1/token',
-    { grant_type: 'refresh_token', provider: connect.provider, refresh_token: refreshToken },
+    {
+      grant_type: 'refresh_token',
+      provider: connect.provider,
+      refresh_token: refreshToken,
+      server_url: serverUrl,
+    },
     signal,
   );
   if (status === 408 || status === 429 || status >= 500) {

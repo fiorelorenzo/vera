@@ -831,10 +831,14 @@ export class MCPOAuthHandler {
     try {
       /** TENANT-ONLY: Vera's app through the connect service, which builds the address and holds the secret. */
       const connect = connectAppOf(config);
+      if (config?.connect_url && !connect) {
+        throw new Error('[MCPOAuth] oauth.connect_url is not the operator’s connect service.');
+      }
       if (connect && config?.client_id && config.authorization_url && config.token_url) {
         const redirectUri = this.getDefaultRedirectUri(serverName);
         const { url, state: signed } = await startConnectSignIn(connect, userId, {
           server: serverName,
+          serverUrl,
           scope: config.scope,
         });
         /** The service ignores it; the client reads it to bind the browser to this server's callback (`Responses/OAuth.tsx`). */
@@ -1393,6 +1397,7 @@ export class MCPOAuthHandler {
         ? exchangeThroughConnect(metadata.connect, metadata.userId, {
             state: metadata.state,
             code: authorizationCode,
+            serverUrl: metadata.serverUrl,
           })
         : exchangeAuthorization(metadata.serverUrl, {
             redirectUri: metadata.clientInfo.redirect_uris?.[0] || this.getDefaultRedirectUri(),
@@ -1912,6 +1917,9 @@ export class MCPOAuthHandler {
     try {
       /** TENANT-ONLY: renewal of a sign-in with Vera's app, after the same check that the stored one is this server's. */
       const connect = connectAppOf(config);
+      if (config?.connect_url && !connect) {
+        throw new Error('[MCPOAuth] oauth.connect_url is not the operator’s connect service.');
+      }
       if (connect) {
         if (metadata.storedServerUrl !== undefined || metadata.clientSource !== undefined) {
           this.assertStoredClientBinding(
@@ -1931,7 +1939,7 @@ export class MCPOAuthHandler {
         const renewed = await refreshThroughConnect(
           connect,
           metadata.userId,
-          { serverName: metadata.serverName, refreshToken },
+          { serverName: metadata.serverName, serverUrl: metadata.serverUrl, refreshToken },
           signal,
         );
         return this.processRefreshResponse(renewed, metadata.serverName, 'connect service');

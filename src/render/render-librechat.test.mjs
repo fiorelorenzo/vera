@@ -9,6 +9,7 @@ import { parse as parseYaml } from "yaml";
 import { WORKSPACE_OPTIONAL_WRITE_TOOLS, loadTenant } from "../tenant/tenant.mjs";
 import { useAnthropic, useBedrock, useVertex } from "../tenant/tenant-models.fixture.mjs";
 import { renderLibrechat } from "./render-librechat.mjs";
+import { renderEnv } from "./render-env.mjs";
 import { sectionPermissions } from "../tenant/sections.mjs";
 import { agentToolKey } from "../shared/tool-cost.mjs";
 import { createTools } from "../services/watch/tools.mjs";
@@ -293,6 +294,10 @@ test("a server signed in with Vera's app renders the connect service and no clie
       scope: "read",
     });
     assert.equal(rendered.mcpServers["crm-acme"].requiresOAuth, true);
+    // The head takes no other address than the one its environment names.
+    const env = (tenant) => renderEnv(tenant).split("\n").filter((line) => line.startsWith("TENANT_CONNECT_URL="));
+    assert.deepEqual(env(write((file) => (file.connect = { url: "https://connect.example.com/" }))), ["TENANT_CONNECT_URL=https://connect.example.com"]);
+    assert.deepEqual(env(fixtureTenant()), []);
     assert.throws(() => write(), /names no connect service/);
     assert.throws(
       () =>

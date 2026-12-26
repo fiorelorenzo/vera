@@ -144,6 +144,8 @@ function blockFlags(tenant) {
   return {
     apps: appsSandbox(tenant)?.on === true,
     ...tenant.features,
+    // A hosted Vera only: the head is told the one connect service it may talk to.
+    connectService: tenant.connect !== undefined,
     // ANTHROPIC_MODELS restricts the built-in "anthropic" provider's own catalog
     // (`getAnthropicModels`, `packages/api/src/endpoints/models.ts`), which direct
     // `anthropic` and `vertex` both route through (vertex is an env-var switch on that
@@ -466,6 +468,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     subscriptionProxyUrl: subscriptionProxyUrl(subscriptionProxyPort()),
     // Only read inside the `headAccess` block: `access-export.mjs`'s object, in single quotes like `TENANT_TEXTS` (an apostrophe is its `\u0027`).
     accessJson: `'${JSON.stringify(accessForHead(tenant) ?? {}).replaceAll("'", "\\u0027")}'`,
+    // Only read inside the `connectService` block; the same address `render-librechat.mjs` gives a server's `connect_url`.
+    connectUrl: tenant.connect?.url.replace(/\/+$/, "") ?? "",
     // Only read inside the `headAccess` block: `erasureTargets`, quoted the same way.
     erasureJson: `'${JSON.stringify(erasureTargets(tenant)).replaceAll("'", "\\u0027")}'`,
   };
