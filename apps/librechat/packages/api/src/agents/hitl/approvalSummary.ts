@@ -1,6 +1,6 @@
 import type { ApprovalSummary } from '@librechat/data-schemas';
 import type { Agents } from 'librechat-data-provider';
-import { argumentsObject } from './card';
+import { argumentsObject } from './args';
 
 /**
  * The summary the approval ledger keeps for a decision (docs/develop/head/approval-ledger.md). Drawn by code from the same facts the card's

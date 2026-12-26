@@ -1492,8 +1492,52 @@ export const toolApprovalReadCallSchema = z.object({
 
 export type TToolApprovalReadCall = z.infer<typeof toolApprovalReadCallSchema>;
 
+const questionWordsSchema = z.object({
+  ask: z.string().min(1).max(400),
+  /** Sentences; one with a slot that cannot be filled is left out. */
+  line: z.array(z.string().max(400)).max(8),
+  yes: z.string().min(1).max(80),
+  done: z.string().min(1).max(400),
+});
+
+/**
+ * How one kind of call is asked about, in one plain sentence (`packages/api/src/agents/hitl/question.ts`): the first entry whose
+ * tool, server and `when` match and whose slots can all be filled is used.
+ */
+export const toolApprovalQuestionSchema = z.object({
+  /** A glob (`*`) on the server's name; any server when absent. */
+  server: z.string().max(256).optional(),
+  /** Globs on the tool's name as it is mounted, without its server. */
+  tool: z.array(z.string().min(1).max(256)).min(1).max(32),
+  /** Source (an argument, `class`, `request.method`...) to a case-insensitive expression it must match; `^$` is "absent". */
+  when: z.record(z.string(), z.string().max(512)).optional(),
+  en: questionWordsSchema,
+  it: questionWordsSchema,
+});
+
+export type TToolApprovalQuestion = z.infer<typeof toolApprovalQuestionSchema>;
+
+const localizedWordSchema = z.record(
+  z.string(),
+  z.object({ en: z.string().max(120), it: z.string().max(120) }),
+);
+
+export const toolApprovalQuestionsSchema = z.object({
+  templates: z.array(toolApprovalQuestionSchema).max(512),
+  /** The noun a REST path names, by its last word. */
+  resources: localizedWordSchema.optional(),
+  /** How a value of an argument is said. */
+  words: localizedWordSchema.optional(),
+  /** The names of arguments in a question's details. */
+  labels: localizedWordSchema.optional(),
+});
+
+export type TToolApprovalQuestions = z.infer<typeof toolApprovalQuestionsSchema>;
+
 export const toolApprovalPolicySchema = z
   .object({
+    /** The sentences calls are asked with; without them a call is asked with the tool's own name and arguments. */
+    questions: toolApprovalQuestionsSchema.optional(),
     enabled: z.boolean().optional(),
     /**
      * A file, on the head's own disk, of the connector tools nobody has looked at: each of them asks.

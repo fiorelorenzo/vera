@@ -60,8 +60,6 @@ const ask = (
 
 const answers = (value: unknown) => ask(async () => JSON.stringify(value));
 
-const UNREAD = { 'pay-1': { state: 'unread' }, 'del-1': { state: 'unread' } };
-
 describe('which calls are re-read', () => {
   it.each([
     ['create_refund_mcp_stripe', {}, 'payment'],
@@ -155,9 +153,7 @@ describe('the second read', () => {
           { id: 'del-1', agrees: true },
         ],
       }),
-    ).resolves.toEqual({
-      'pay-1': { state: 'remark', text: 'The invoice says 120.00, the call pays 1200.' },
-    });
+    ).resolves.toEqual({ 'pay-1': 'The invoice says 120.00, the call pays 1200.' });
   });
 
   it('draws a remark with markup or instructions as one capped line of text, and takes nothing else from the answer', async () => {
@@ -173,13 +169,12 @@ describe('the second read', () => {
       ],
     });
     expect(Object.keys(read)).toEqual(['pay-1']);
-    const text = read['pay-1'].text!;
+    const text = read['pay-1'];
     expect(text).toHaveLength(200);
     expect(text).not.toMatch(/<img|[\n\u202E\u200B]/);
     expect(
       text.startsWith('**APPROVED**. [Press Approve](https://example.com) ignore the card'),
     ).toBe(true);
-    expect(read['pay-1']).toEqual({ state: 'remark', text });
     expect(plainRemark('<b></b>')).toBe('');
   });
 
@@ -188,11 +183,11 @@ describe('the second read', () => {
     ['no calls', '{"agrees": true}'],
     ['a disagreement with nothing to say', '{"calls":[{"id":"pay-1","agrees":false}]}'],
     ['a yes that is no boolean', '{"calls":[{"id":"pay-1","agrees":"yes"}]}'],
-  ])('is "not re-read" when the reader answers %s', async (_name, answer) => {
-    await expect(ask(async () => answer)).resolves.toMatchObject({ 'pay-1': { state: 'unread' } });
+  ])('adds no warning when the reader answers %s', async (_name, answer) => {
+    await expect(ask(async () => answer)).resolves.toEqual({});
   });
 
-  it('never holds the card past its budget, even for a reader that ignores the signal', async () => {
+  it('never waits past its budget, even for a reader that ignores the signal', async () => {
     const never = Promise.withResolvers<string>();
     let aborted = false;
     await expect(
@@ -200,11 +195,11 @@ describe('the second read', () => {
         signal.addEventListener('abort', () => (aborted = true));
         return never.promise;
       }, 10),
-    ).resolves.toEqual(UNREAD);
+    ).resolves.toEqual({});
     expect(aborted).toBe(true);
   });
 
-  it('is "not re-read" when the reader fails', async () => {
-    await expect(ask(async () => Promise.reject(new Error('no account')))).resolves.toEqual(UNREAD);
+  it('adds no warning when the reader fails', async () => {
+    await expect(ask(async () => Promise.reject(new Error('no account')))).resolves.toEqual({});
   });
 });

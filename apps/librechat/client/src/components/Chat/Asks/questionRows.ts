@@ -459,13 +459,8 @@ function rowOfGate(ask: GateAsk, localize: Localize, answer: Answer): Initiative
   };
 }
 
-/** A password request is typed where its browser is: the row opens the address its notification opens. */
-export function rowOfPassword(
-  ask: PasswordAsk,
-  localize: Localize,
-  browserPanel: boolean,
-): InitiativeRow {
-  const browser = browserPanel ? `browser=${encodeURIComponent(ask.profile)}&` : '';
+/** A password request is typed in the chat: the row opens the address that shows its card above the composer. */
+export function rowOfPassword(ask: PasswordAsk, localize: Localize): InitiativeRow {
   return {
     id: ask.id,
     kind: 'question',
@@ -477,7 +472,7 @@ export function rowOfPassword(
     facts: [],
     links: [],
     actions: [],
-    opens: { to: `/c/new?${browser}ask=${encodeURIComponent(ask.id)}` },
+    opens: { to: `/c/new?ask=${encodeURIComponent(ask.id)}` },
   };
 }
 

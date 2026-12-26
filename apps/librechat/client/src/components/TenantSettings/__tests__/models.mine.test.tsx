@@ -112,7 +112,7 @@ it('says why a job stopped, and gives no button for the model the administrator 
 
 it('sends a person with nothing to Account instead of a list of stopped work', () => {
   const none = { ref: null, source: null, stopped: { reason: 'no_model' }, options: [] };
-  mockAnswer = answer([job({ id: 'titles', ...none }), job({ id: 'cards', ...none })]);
+  mockAnswer = answer([job({ id: 'titles', ...none }), job({ id: 'quickPrompts', ...none })]);
   open();
   expect(screen.queryByTestId('my-models')).toBeNull();
   expect(screen.getByRole('button', { name: 'Go to Account' })).toBeInTheDocument();

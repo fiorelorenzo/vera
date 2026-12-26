@@ -442,7 +442,7 @@ describe('the head closes what it opened the moment the browser work is over', (
 });
 
 describe('the head brings the panel forward for a question', () => {
-  it('opens it on the profile of a pending browser approval, with the question in view', async () => {
+  it('opens it on the profile of a pending browser approval, with the line leading to the question', async () => {
     mount();
     await step(() => controls.submitting(true));
     const action = approval('call-2', 'click_mcp_browser-work');
@@ -453,7 +453,7 @@ describe('the head brings the panel forward for a question', () => {
     );
     await step(() => controls.pending(action));
     expect(readout.panel).toBe('browser');
-    expect(screen.getByTestId('browser-live-asks')).toBeTruthy();
+    expect(screen.getByTestId('browser-live-question')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /Work/, selected: true })).toBeTruthy();
     expect(screen.getByTestId('browser-live-state').textContent).toBe(
       'The assistant is waiting for you',

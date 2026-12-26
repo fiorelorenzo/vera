@@ -14,7 +14,6 @@ const {
   GENERATION_RECOVERY_FAILED_ERROR,
   isPendingActionStale,
   resolveToolApprovalResume,
-  resolveCardClick,
   recordToolApprovalAllows,
   resolveRequestTenantId,
   getPluginHookSource,
@@ -1065,22 +1064,6 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       { error: 'Cannot resume with a different agent configuration' },
       generationProtocolVersion,
     );
-  }
-
-  // A click on a composed card's button: the decision is read from the card's stored record, never from the request, and
-  // replaces whatever `decisions` the client posted. A card that is not this action's, a button it does not have, a call whose
-  // arguments changed since the card was drawn or a decision the gate did not offer is refused here and runs nothing.
-  if (req.body.card != null) {
-    const clicked = resolveCardClick(pendingAction, req.body.card, req.body.note);
-    if ('error' in clicked) {
-      return sendGenerationJson(
-        res,
-        clicked.status,
-        { error: clicked.error },
-        generationProtocolVersion,
-      );
-    }
-    req.body.decisions = clicked.decisions;
   }
 
   const mapped = resolveResumeValue(pendingAction, req.body);

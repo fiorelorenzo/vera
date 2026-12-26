@@ -139,26 +139,6 @@ const call = (
 const done = (id: string, name: string, args: unknown = {}) =>
   call(id, name, { output: 'ok', args });
 
-const action = (requests: Array<{ id: string; name: string }>): Agents.PendingAction => ({
-  actionId: 'action-1',
-  streamId: 'stream-1',
-  conversationId: CONVO,
-  createdAt: 1000,
-  payload: {
-    type: 'tool_approval',
-    action_requests: requests.map(({ id, name }) => ({
-      tool_call_id: id,
-      name,
-      arguments: {},
-    })),
-    review_configs: requests.map(({ id, name }) => ({
-      tool_call_id: id,
-      action_name: name,
-      allowed_decisions: ['approve', 'reject'],
-    })),
-  },
-});
-
 function Live({
   children,
   reveal,
@@ -294,47 +274,6 @@ describe('the chat line (live browser panel on)', () => {
     renderMessage([done('a', 'list_pages_mcp_browser')], { reveal });
     fireEvent.click(screen.getByRole('button', { name: /Mostra/ }));
     expect(reveal).toHaveBeenCalledWith({ profile: 'browser' });
-  });
-
-  it('keeps a confirmation in the chat as the same approval card, after the line', () => {
-    renderMessage([done('a', 'click_mcp_browser'), call('b', 'click_mcp_browser')], {
-      pending: action([{ id: 'b', name: 'click_mcp_browser' }]),
-    });
-    const line = screen.getByTestId('browser-line');
-    const band = screen.getByTestId('browser-card-band');
-    expect(line.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const yes = within(band).getByRole('button', { name: 'Sì, fai clic' });
-    const no = within(band).getByRole('button', { name: 'No, lascia stare' });
-    expect(yes.getAttribute('data-variant')).toBe('submit');
-    expect(no.className).toContain('border-border-destructive');
-    fireEvent.click(yes);
-    expect(mockSubmit).toHaveBeenCalledWith('action-1', [
-      { tool_call_id: 'b', decision: 'approve' },
-    ]);
-  });
-
-  it("is answered once for the chat and the panel together: a Yes in the panel is the chat card's Yes", () => {
-    renderMessage([done('a', 'click_mcp_browser'), call('b', 'click_mcp_browser')], {
-      pending: action([{ id: 'b', name: 'click_mcp_browser' }]),
-      withPanel: true,
-    });
-    const chatBand = screen.getByTestId('browser-line').nextElementSibling as HTMLElement;
-    const panelBand = within(screen.getByTestId('browser-live-asks')).getByTestId(
-      'browser-card-band',
-    );
-    expect(chatBand.querySelector('[data-testid="browser-card-band"]')).toBeTruthy();
-    expect(screen.getAllByTestId('browser-card-band')).toHaveLength(2);
-
-    fireEvent.click(within(panelBand).getByRole('button', { name: 'Sì, fai clic' }));
-    expect(mockSubmit).toHaveBeenCalledTimes(1);
-    expect(mockSubmit).toHaveBeenCalledWith('action-1', [
-      { tool_call_id: 'b', decision: 'approve' },
-    ]);
-    for (const band of screen.getAllByTestId('browser-card-band')) {
-      expect(
-        within(band).getByRole('button', { name: 'Sì, fai clic' }).getAttribute('aria-pressed'),
-      ).toBe('true');
-    }
   });
 });
 

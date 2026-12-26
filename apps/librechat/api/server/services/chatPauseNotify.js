@@ -60,22 +60,19 @@ const waitingCalls = (pendingAction) => {
   return [payload?.tool_call_id ?? actionId];
 };
 
-/** What an approval is of, in a few words: the card's own title once written, else who it goes to, else the tool by its name. */
-const approvalOf = (pendingAction, cardTitle) => {
-  if (cardTitle) {
-    return cardTitle;
+/** What an approval is of: the sentence the person is asked with, else the tool by its name. */
+const approvalOf = (pendingAction) => {
+  const [first] = pendingAction.payload.action_requests ?? [];
+  const asked = pendingAction.questions?.[first?.tool_call_id]?.ask;
+  if (asked) {
+    return asked;
   }
-  const recipient = pendingAction.card?.facts?.find((fact) => fact.kind === 'recipient');
-  if (recipient) {
-    return recipient.value;
-  }
-  const name = pendingAction.payload.action_requests?.[0]?.name ?? '';
-  const [tool, server] = name.split('_mcp_');
+  const [tool, server] = (first?.name ?? '').split('_mcp_');
   return `${tool.replaceAll('_', ' ')}${server ? ` (${server})` : ''}`;
 };
 
 /** What the push says of a pause: the chat's title and what is asked, or that the chat is temporary. */
-const wordsOf = async ({ user, conversationId, pendingAction, req, cardTitle }) => {
+const wordsOf = async ({ user, conversationId, pendingAction, req }) => {
   let convo;
   try {
     convo = await db.getConvo(user.id, conversationId);
@@ -90,7 +87,7 @@ const wordsOf = async ({ user, conversationId, pendingAction, req, cardTitle }) 
   const title = convo?.title === UNNAMED ? null : convo?.title;
   const { payload } = pendingAction;
   if (payload?.type === 'tool_approval') {
-    return { title, what: approvalOf(pendingAction, cardTitle) };
+    return { title, what: approvalOf(pendingAction) };
   }
   const question = payload?.question?.question ?? payload?.questions?.[0]?.question;
   return { title, question: String(question ?? '').slice(0, MAX_QUESTION_CHARS) };
@@ -117,12 +114,12 @@ async function report(send, { user, conversationId, pendingAction, resumeValue, 
   }
 }
 
-const notifyPauseAsked = ({ user, conversationId, pendingAction, language, req, cardTitle }) =>
+const notifyPauseAsked = ({ user, conversationId, pendingAction, language, req }) =>
   report(announcePause, {
     user,
     conversationId,
     pendingAction,
-    asked: { language, req, cardTitle },
+    asked: { language, req },
   });
 
 const notifyPauseAnswered = ({ user, conversationId, pendingAction, resumeValue = null }) =>

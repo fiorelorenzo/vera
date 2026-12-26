@@ -57,7 +57,6 @@ const JOBS = [
   job('skills', 'gpt/m1', { inactive: 'skills' }),
   job('research', 'gpt/m1'),
   job('titles', 'box/m1'),
-  job('cards', 'box/m1'),
   job('quickPrompts', 'box/m1'),
 ];
 
@@ -78,12 +77,10 @@ describe('the model a service runs on', () => {
     expect(defaultModel(config, EMPTY_STAGED, 'skills', JOBS)).toBeUndefined();
   });
 
-  it('lets the cards and quick prompts follow a title model chosen now', () => {
+  it('lets the quick prompts follow a title model chosen now', () => {
     const titles = stageModel(EMPTY_STAGED, 'titles', 'plan/m1');
-    for (const id of ['cards', 'quickPrompts'] as const) {
-      expect(defaultModel(config, titles, id, JOBS)).toBe('plan/m1');
-      expect(defaultModel(config, EMPTY_STAGED, id, JOBS)).toBe('box/m1');
-    }
+    expect(defaultModel(config, titles, 'quickPrompts', JOBS)).toBe('plan/m1');
+    expect(defaultModel(config, EMPTY_STAGED, 'quickPrompts', JOBS)).toBe('box/m1');
   });
 });
 

@@ -82,8 +82,6 @@ export interface SubmitToolApprovalParams extends ResumeAgentFields {
   actionId: string;
   /** One entry per paused tool_call_id — the server 400s a partial batch. */
   decisions: Agents.ToolApprovalResolution[];
-  /** The pressed button of a composed approval card; the server reads its decision from the stored card, not from `decisions`. */
-  card?: Agents.ApprovalCardClick;
 }
 
 /**
@@ -94,12 +92,11 @@ export interface SubmitToolApprovalParams extends ResumeAgentFields {
 export const submitToolApproval = async (
   params: SubmitToolApprovalParams,
 ): Promise<ResumeResponse> => {
-  const { actionId, decisions, card, ...fields } = params;
+  const { actionId, decisions, ...fields } = params;
   return postGenerationRequest<ResumeResponse>(`${apiBaseUrl()}/api/agents/chat/resume`, {
     ...buildResumeBase(fields),
     actionId,
     decisions,
-    ...(card != null && { card }),
   });
 };
 

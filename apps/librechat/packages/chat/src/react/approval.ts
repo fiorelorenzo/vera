@@ -27,53 +27,6 @@ export const approvalPanelOpenFamily: Family<boolean> = atomFamily((_conversatio
 );
 
 /**
- * TENANT-ONLY. Whether the panel is showing the arguments of one paused call right now: it is expanded and
- * the pending action it draws is this action and holds this tool call.
- */
-export function isApprovalArgumentsShown(
-  panelOpen: boolean,
-  pendingAction: Agents.PendingAction | null,
-  actionId: string,
-  toolCallId: string,
-): boolean {
-  return (
-    panelOpen &&
-    pendingAction != null &&
-    pendingAction.actionId === actionId &&
-    pendingAction.payload.type === 'tool_approval' &&
-    pendingAction.payload.action_requests.some((request) => request.tool_call_id === toolCallId)
-  );
-}
-
-/**
- * TENANT-ONLY. The tool calls whose question a browser card is showing right now, per conversation. A card registers the
- * calls of an action it answers (an action whose every request is a browser call) and takes them back when it
- * goes away. The default review UI stands down for exactly these: a question is never hidden from the default
- * UI unless a mounted card holds it, so a card that fails to draw cannot leave an action nobody can answer.
- */
-export const browserBandIdsFamily: Family<readonly string[]> = atomFamily(
-  (_conversationId: string) => atom<readonly string[]>([]),
-);
-
-/** What the person answered in a browser card, by tool call id. Memory only: the step reads it once the call settles. */
-export const browserAnswersFamily: Family<Readonly<Record<string, 'approve' | 'reject'>>> =
-  atomFamily((_conversationId: string) => atom<Readonly<Record<string, 'approve' | 'reject'>>>({}));
-
-/** Whether every request of a pending tool approval is held by a browser card, so the default UI has nothing to add. */
-export function isActionOwnedByCards(
-  pendingAction: Agents.PendingAction | null,
-  ownedIds: readonly string[],
-): boolean {
-  if (pendingAction == null || pendingAction.payload.type !== 'tool_approval') {
-    return false;
-  }
-  const { action_requests: requests } = pendingAction.payload;
-  return (
-    requests.length > 0 && requests.every((request) => ownedIds.includes(request.tool_call_id))
-  );
-}
-
-/**
  * True while the composer's review panel is open on this tool-approval action.
  * The panel then owns the decisions and the batch submit, and it overlays the
  * tail of the thread where the live approval card sits, so the thread card
@@ -130,8 +83,6 @@ export interface ApprovalResumeHost {
     body: ApprovalResumeFields & {
       actionId: string;
       decisions: Agents.ToolApprovalResolution[];
-      /** The pressed button of a composed approval card; the server reads the decision from the stored card. */
-      card?: Agents.ApprovalCardClick;
     },
     callbacks: ApprovalResumeCallbacks,
   ) => void;

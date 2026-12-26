@@ -1,16 +1,14 @@
 # Approvals in the head
 
 How the head draws and decides what needs a person's yes: the approval cards a model writes and a voice presents, the frame every question shares, the message preview, the receipt that stops a retried write from going twice, and the wording a refusal gives the model. The rules and what each card may do are in `docs/develop/write-approval-gate.md`; this page is the head's side and the lines an upstream merge must keep.
-## Approval cards a model composes
+## The question above the composer
 
-All `TENANT-ONLY`; the contract, the rules and what is built are in `docs/develop/write-approval-gate.md` ("Cards a model composes"), the decisions behind them are in `docs/develop/decisions.md`.
+All `TENANT-ONLY`. What is asked and how the sentence is written is in `docs/develop/write-approval-gate.md` ("The sentence a call is asked with"), the decisions behind it in `docs/develop/decisions.md`.
 
-- **Head, server side.** `packages/api/src/agents/hitl/card.ts` is the pure half (the composer's request, the schema its answer must fit, the facts band, the call's hash, `resolveCardClick`); `api/server/services/cardComposer/index.js` is the call (`TENANT_CARD_COMPOSER`, `{ model }`, written by `render-env.mjs` when `models.services.cards` or the title model is set) and reuses `services/quickPrompts/model.js` `completeForPerson`, which takes a `context` (the ledger row, `approval-card`) and a `signal`. `AgentClient`'s interrupt handler (`api/server/controllers/agents/client.js`) publishes the pause at once with the card code draws from the call (`waitingCardFor`: `pendingAction.card`, `status: composing`, and the server-only `cardBinding`), and `exposePendingApproval` then starts `finishCard`, which asks the model and writes its words into the stored pause through `ApprovalLifecycle.amendPending` (a guarded write that loses to a decision) and sends the pause again, filled, or without a card when the composer failed; `toClientPendingAction` strips the binding. `api/server/controllers/agents/resume.js` replaces the posted `decisions` with `resolveCardClick`'s when the body names a `card`. The `Agents.ApprovalCard*` types are in `packages/data-provider/src/types/agents.ts`.
-- **The group memory's sentence.** The gate renders one reason for every call, so it says nothing of the group memory. `noteGroupMemory` (`packages/api/src/agents/hitl/groupMemory.ts`) adds "shared with everyone" to the description of a paused call on the server with `groupMemory`, and of no other: the card writer reads it there.
-- **Client.** `client/src/components/Chat/ActionCard/` (`ActionCard`, `ComposedApprovalCard`, `CardNote`, `ApprovalPointer`, `useComposedCard`, `drawnCards.ts`, `model.ts`); `ThreadToolApproval` (`Messages/Content/ToolApproval.tsx`) and `QuestionBand` (`ToolResultCards/BrowserSessionCard.tsx`, which the browser panel draws too) draw the card for a call that has one; `Chat/approval/Review.tsx` (the app's wrapper of the composer's review) draws the pointer and no toggle for an action whose card a mounted `ComposedApprovalCard` has declared ("A subagent's call is answered where it can be seen", below), and the review panel for any other.
-- **Edits to `packages/chat`** a merge must keep: `useResumeSubmit`'s `submitToolApproval(actionId, card?)` and the host's `submitToolApproval` body carry `card` (`components/approval/context.tsx`, `react/approval.ts`), and the app's `submitToolApproval` mutation posts it (`client/src/data-provider/SSE/mutations.ts`).
-- **An edited call says so.** When the person changes a call on its card, its result opens with one line naming what was really sent in the changed fields, or what was tried when the call failed (`editedCalls` and `editedNote`, `packages/api/src/agents/hitl/edited.ts`, a `PostToolUse` hook on the resume), for the voice and for a subagent alike, and the thread's record of the call holds the arguments that ran. On the composed card a note that quotes a changed text is hidden.
-- **Specs.** `packages/api/src/agents/hitl/card.spec.ts`, `client/src/components/Chat/ActionCard/__tests__/`, the Settings services rules (`TenantSettings/__tests__/services.rules.test.ts`), `src/tenant/tenant.test.mjs` and `render-env.test.mjs`, and the deterministic scenarios `write-composed-card` and `write-composed-decline` (the driver waits for the composer's words before it presses a button when a scenario pins them).
+- **Head, server side.** `packages/api/src/agents/hitl/question.ts` is the pure half (`describeQuestions`); `api/server/services/approvalQuestions.js` gives it the templates of `toolApproval.questions`, the person's language, what the browser guard read for a paused click and the names the turn already read. `AgentClient`'s interrupt handler (`api/server/controllers/agents/client.js`) puts the questions on the pause before it is published (`pendingAction.questions`, by tool call id), so they come back from the status route and from a resumed stream. The second read is added to the pause when it answers.
+- **The group memory's sentence.** The gate renders one reason for every call, so it says nothing of the group memory. `noteGroupMemory` (`packages/api/src/agents/hitl/groupMemory.ts`) adds "shared with everyone" to the description of a paused call on the server with `groupMemory`, and of no other: the question's line reads it there.
+- **Client.** `Chat/approval/AskDock.tsx` sits above the composer of every chat pane and draws one `YesCard` for the first call of the pause that still has no answer. Nothing of a waiting call is drawn in the thread, in a subagent's panel or in the browser panel, which says only that a yes waits in the chat. `Part.tsx` and `DelegatedDecisions.tsx` draw the folded line once it is decided.
+- **An edited call says so.** When a person's answer changes a call's arguments, its result opens with one line naming what was really sent in the changed fields, or what was tried when the call failed (`editedCalls` and `editedNote`, `packages/api/src/agents/hitl/edited.ts`, a `PostToolUse` hook on the resume), for the voice and for a subagent alike, and the thread's record of the call holds the arguments that ran.
 
 ## Text in your name
 
@@ -30,7 +28,7 @@ All `TENANT-ONLY`. What leaves in a person's name is written by `models.services
 
 ## A decided call keeps its line
 
-`client/src/components/Chat/ActionCard/decisions.tsx` reads the chat's decisions once (`GET /api/approvals/decisions`, `ChatView`'s `DecisionsProvider`), refetched when a card is submitted; `DecidedCall.tsx`, mounted by `Part.tsx`'s `wrapTool` beside the call's row, draws the line, and `groupToolCalls.ts` keeps such a call out of a collapsed group. A delegated voice's decided calls get their lines under its row (`DelegatedDecisions.tsx`, which asks for the run's stored part where the message has a decision). A row is matched by call id and response message. It is read again when the thread mounts, when a run ends and when the window returns; a refused or unknown outcome never shows the done tick; a long call held as a preview is fetched whole when its line opens. An edited call's sent fields are read from the note `editedNote` puts in its result (`data-provider/src/decidedCall.ts`). A presented surface's folded line opens from its own stored call (`PresentedSurface.tsx`); the answer stamp says when (`answeredAt`, `resume.ts`). A shared link has no decisions, so it shows the steps alone.
+`client/src/components/Chat/ActionCard/decisions.tsx` reads the chat's decisions once (`GET /api/approvals/decisions`, `ChatView`'s `DecisionsProvider`), refetched when an answer is sent; `DecidedCall.tsx`, mounted by `Part.tsx`'s `wrapTool` beside the call's row, draws the line (the sentence a done call keeps, or "You said no" with what was asked), and `groupToolCalls.ts` keeps such a call out of a collapsed group. A delegated voice's decided calls get their lines under its row (`DelegatedDecisions.tsx`, which asks for the run's stored part where the message has a decision). A row is matched by call id and response message. It is read again when the thread mounts, when a run ends and when the window returns; a refused or unknown outcome never shows the done tick; a long call held as a preview is fetched whole when its line opens. An edited call's sent fields are read from the note `editedNote` puts in its result (`data-provider/src/decidedCall.ts`). A presented surface's folded line opens from its own stored call (`PresentedSurface.tsx`); the answer stamp says when (`answeredAt`, `resume.ts`). A shared link has no decisions, so it shows the steps alone.
 
 ## Surfaces a voice presents
 
@@ -47,11 +45,11 @@ All `TENANT-ONLY`; what the tool does and every rule it keeps is in `docs/develo
 
 All `TENANT-ONLY`. One frame, six states and one loader draw every question the head puts to a person; each ask keeps what is its own.
 
-- **The frame (`packages/chat/src/components/card/`, exported from `@librechat/chat/components`).** `CardFrame` (the hairline whose colour is the state's, the padding and radius, an arrival of its own only when no `Reveal` brings the card in, a `bare` mode for a card placed by its own classes, a `tone` for a card that asks nothing of the person who reads it), `CardHeader`, `CardChip`, `CardFacts`, `CardActions`, `CardButton` (`intent`: approve, decline, primary, secondary, destructive; `loading` draws the V inside the pressed button and ignores a second press, the other buttons of the card go `disabled`), `CardFailure`, `CardStatus`, `CardFolded`. The states are `waiting`, `working`, `done`, `declined`, `expired`, `failed` (`state.ts`; `cardStateOfAsk` maps the model's own question's submit status). The package holds no wording: every label arrives said, and the chip's words are keys of the app's locales (`com_ui_action_card_state_*`).
-- **Drawn on it.** `ActionCard` (approvals and a voice's own cards), `Chat/Asks/SecretAsk.tsx`, `PublishedArtifacts/ArtifactQuestions.tsx` (a `bare` frame floating over the page), and the model's own question in the thread, single and batch (`packages/chat/src/components/parts/ask/Question.tsx`, `Questions.tsx`). `Asks/AskCard.tsx` and its `AskFrame` are gone.
-- **What stays each ask's own.** A password lives in the input's DOM node and never in state, a prop, a log or the page; an artifact answer is recorded as it is given; the browser's approval resumes the action and call its card names with the pressed button. The composer's popover (`AskUserQuestionPopover`) is composer chrome that the same question moves into and out of, and keeps its own surface and its buttons' size.
+- **The frame (`packages/chat/src/components/card/`, exported from `@librechat/chat/components`).** `CardFrame` (the hairline whose colour is the state's, the padding and radius, an arrival of its own only when no `Reveal` brings the card in, a `bare` mode for a card placed by its own classes, a `tone` for a card that asks nothing of the person who reads it), `CardHeader`, `CardChip`, `CardFacts`, `CardActions`, `CardButton` (`intent`: primary, which is neutral and dark, secondary, destructive; `loading` draws the V inside the pressed button and ignores a second press, the other buttons of the card go `disabled`), `CardFailure`, `CardStatus`, `CardFolded`. The states are `waiting`, `working`, `done`, `declined`, `expired`, `failed` (`state.ts`; `cardStateOfAsk` maps the model's own question's submit status). The package holds no wording: every label arrives said, and the chip's words are keys of the app's locales (`com_ui_action_card_state_*`).
+- **Drawn on it.** `Chat/approval/YesCard.tsx` (approvals), a voice's own cards, `Chat/Asks/SecretAsk.tsx`, `PublishedArtifacts/ArtifactQuestions.tsx` (a `bare` frame floating over the page), and the model's own question in the thread, single and batch (`packages/chat/src/components/parts/ask/Question.tsx`, `Questions.tsx`). `Asks/AskCard.tsx` and its `AskFrame` are gone.
+- **What stays each ask's own.** A password lives in the input's DOM node and never in state, a prop, a log or the page; an artifact answer is recorded as it is given; a yes resumes the action and the call its question names. The composer's popover (`AskUserQuestionPopover`) is composer chrome that the same question moves into and out of, and keeps its own surface and its buttons' size.
 - **Edits to `packages/chat`** a merge must keep: the `card/` directory and its exports in `components.ts`; `Question.tsx` and `Questions.tsx` draw the thread card with `CardFrame` and take `promptId` (the id the active question's text carries, which names the frame).
-- **Specs.** `packages/chat/src/components/card/__tests__/Frame.spec.tsx`, `parts/ask/__tests__/Question.spec.tsx` ("on the action card"), `Chat/Asks/__tests__/Asks.spec.tsx` (the password in no log, storage or page), `ActionCard/__tests__/ComposedApprovalCard.spec.tsx` ("the browser band").
+- **Specs.** `packages/chat/src/components/card/__tests__/Frame.spec.tsx`, `parts/ask/__tests__/Question.spec.tsx` ("on the action card"), `Chat/Asks/__tests__/Asks.spec.tsx` (the password in no log, storage or page).
 
 ## Questions inside a subagent
 
@@ -86,11 +84,9 @@ Specs: `pausedJobStore.spec.ts`, `subagentApprovalResume.e2e.spec.js` (the head 
 
 ### A subagent's call is answered where it can be seen
 
-A subagent's tool call is not a part of the thread: the thread draws the subagent's one line, and the call sits inside the subagent's panel, which is closed until the person opens it. While the run is live the child's content is held in the subagent's own atoms, not on the message's part, so `applyPendingAction` finds no nested call to tag with the approval; after a reload the saved message carries the nested call and the panel can draw it, once it is open. A composed card (above, "Approval cards a model composes") is drawn under the call that paused, so for a subagent's call it was drawn nowhere while the composer swapped the review panel for the pointer "Vera aspetta la tua risposta". On 2026-12-15 a carousel run of a client voice (a subagent of the chat voice) waited 50 minutes on a pointer to a card nobody could see; the approvals log showed no pending approval, and reloading changed nothing.
+A subagent's tool call is not a part of the thread: the thread draws the subagent's one line, and the call sits inside the subagent's panel, which is closed until the person opens it. The question is read from the pause, not from the call's part, so it stands above the composer whoever made the call, also after a reload.
 
-The rule now is the browser band's: the composer's review panel stands down only while a mounted card holds the question. `ComposedApprovalCard` declares its card id while it is mounted (`drawnCardIdsFamily` in `ActionCard/drawnCards.ts`, claimed in a layout effect, one entry per mounted copy), and `Chat/approval/Review.tsx` draws the pointer, and hides the review button, only when the pending action's card id is declared. A call whose card is not drawn, for any reason (a subagent's call, a card that threw, a second chat pane), is answered by the review panel, which draws every request of the pause from the pending action and so also after a reload. A card that is drawn (a subagent's panel left open after a reload) still takes the question, and the pointer scrolls to it.
-
-The Approvals page lists the chat as waiting (`docs/develop/head/approval-ledger.md`, "What waits, at its top"). Specs: `Review.test.tsx` ("a call the card composer worded"), `ComposedApprovalCard.spec.tsx` ("the question the composer leaves to a card"), and `subagentApprovalReload.e2e.spec.js`, which pauses a real subagent on a gated call, reads the status route a reload rebuilds from (the pause, the nested call, the card and no server-only binding) and the waiting route (the chat listed), approves over the real resume route and checks the child continued and the chat left the list.
+The Approvals page lists the chat as waiting (`docs/develop/head/approval-ledger.md`, "What waits, at its top"). Spec: `subagentApprovalReload.e2e.spec.js`, which pauses a real subagent on a gated call, reads the status route a reload rebuilds from (the pause, the nested call and the question) and the waiting route (the chat listed), approves over the real resume route and checks the child continued and the chat left the list.
 
 ### A subagent's steps from before the pause are kept
 
@@ -136,7 +132,7 @@ The gap: a voice's mount list and `deny` list only decided which tools the model
   writes skill files and, when the agent holds them, which workspace tool to use; the tools stay offered, so a skill is still
   authored with them, and a skill path keeps the decision the policy gives it. The agent that makes the call is judged by its
   own tools, so a client voice running as a subagent is refused even when the chat voice that delegated holds no workspace.
-  An agent with a code environment and no workspace keeps the policy's decision for a sandbox path, and the card of a `create_file` or `edit_file` that is asked says in one sentence which file it writes, in the person's language (`fileApprovalWording`, `client/src/components/Chat/approval/wording.ts`), not the English text the model was told. Specs: `hitl/unknownTool.spec.ts`, `wording.test.ts`.
+  An agent with a code environment and no workspace keeps the policy's decision for a sandbox path, and a `create_file` or `edit_file` that is asked names the file it writes in its question, from the connector catalog's template, not the English text the model was told. Specs: `hitl/unknownTool.spec.ts`, `hitl/question.spec.ts`.
 - **Failure behaviour**: if the re-check read fails, only that batch's MCP names are refused.
   Non-MCP and action tools are untouched.
 - **Not covered**: the Assistants `processRequiredActions` path. It is unreachable while only
@@ -145,102 +141,9 @@ The gap: a voice's mount list and `deny` list only decided which tools the model
   and the loader must split names identically, or the check refuses what the loader would run
   (or the reverse).
 
-## The message preview in the approval panel
+## A call too large to be asked
 
-A gated send is shown as a message preview, not as a JSON block with an escaped `to` string. It is a head React component keyed by the mounted tool name (`send_gmail_message_mcp_<any server>`, WhatsApp's `MessageSendText`, `MessageReply`, `MessageSendImage` and `MessageSendDocument`, and Telegram's and Slack's `send_message`, `reply_to_message`, `forward_message` and `schedule_message`, each read by its tool's name) and built only from the approval arguments: not an MCP Apps view, no iframe, no `ui://` resource behind it, nothing fetched (the head does draw a third-party server's `ui://` resources, "What the head renders of an MCP server's `ui://` resource"). The reasons are in `docs/develop/decisions.md`.
-
-- **It draws the object that will run.** The interrupt's arguments, or the parsed Edit text while
-  Edit is the active decision (the resume route sends it as `updatedInput`). Invalid edit JSON
-  hides the preview. The same rule now applies to the JSON block of every other tool: it used to
-  keep showing the original arguments after an edit.
-- **Subject and text are edited in place** where the call's `allowed_decisions` include `edit`: the field writes the Edit draft (the
-  arguments with that one value changed), so it is the same approval with edited arguments as the card's Edit. While the draft
-  differs from what the model proposed, Approve reads "Approve edited" and sends the edit. A forwarded Telegram message has no
-  text to edit.
-- **The recipient, the text and the answered message are read by the tool's name**, never from which arguments are present: a
-  server ignores the ones it does not know. An argument that is another send's recipient, text or reply, or a WhatsApp image or
-  document with both a `url` and a `base64`, keeps the JSON block. Only `send_message`, whose server the head's name does not
-  tell, is Slack's when it names a `channel_id`, and then naming `chat_id` too keeps the JSON.
-- **Recipients are a ledger.** From, To, Cc, Bcc, Subject, Attachments, a count. Header strings
-  are split into addr-specs; the address is the value, the display name is secondary and flagged
-  when it holds an `@` or names another domain, and an invalid address, an unterminated quote or
-  angle bracket, and any non-ASCII or invisible character in an address are flagged too. What it
-  draws by default is bounded (below), so the ledger no longer grows with the argument.
-- **What the server adds is listed, not guessed**, in amber, read against workspace-mcp 1.24.1
-  (`gmail_tools.py`): `reply_all` (it needs a `thread_id`), the Gmail signature
-  (`include_signature` defaults to true), `quote_original` (also needs a `thread_id`), the `Re: `
-  subject prefix (when `in_reply_to` is set, and `in_reply_to` is derived from `thread_id`), the
-  HTML part the server generates, and the quoted WhatsApp message. **A forward is a separate path
-  in the server**: it keeps only `to`, `cc`, `bcc`, `subject`, `body` and the sender, so the
-  preview lists the forwarded content as added and the reply options and `attachments` the
-  server drops as "ignored", never as sent.
-- **An attachment is drawn the way the server resolves it**: a `url` key wins and drops `path` and
-  `content`, `path` wins over `content`, and inline `content` with no filename is skipped. A path
-  on the server disk and a URL the server downloads are flagged.
-- **An HTML body is drawn as it arrives, and can run or fetch nothing**
-  (`approval/formatted.tsx`): a `DOMParser` document is copied element by element from an
-  allow-list (any other element gives up its text; only scripts, style sheets, the head and
-  templates are left out; a field's value and a form's target are written out), keeping of `style`
-  only weight, italics, decoration and alignment. What the mail itself hides (`hidden`,
-  `display:none`, zero size, the colour of its ground, by its attributes or its style sheet) is
-  shown and marked as hidden. A Telegram HTML message keeps its line breaks. It goes into an iframe with `sandbox="allow-same-origin"` (no scripts, forms or popups; same
-  origin only to read its height) whose policy is `default-src 'none'`. A link is drawn without its
-  address and listed underneath with it, an image is named, and a toggle shows the source as text.
-- **A chat message's markers are drawn** as WhatsApp, Slack or Telegram (`parse_mode`) reads them,
-  as elements built from the text; a Telegram send with no `parse_mode` is shown as written.
-- **Invisible characters are revealed** (zero-width and format characters, on top of the existing
-  bidi and control reveal); only the emoji joiner is left alone in free text.
-- **Any argument it does not draw is listed under "Other parameters"** (a long value is cut, with
-  the count left out), and arguments of an unexpected shape fall back to the JSON block.
-- **A merge of upstream must keep the seams exhaustive.** The `KIND_LABELS` record in `packages/chat/src/components/approval/Review.tsx` is typed
-  over `ApprovalPreview['kind']`, so a kind added upstream is a type error, not a silent gap.
-
-### Bounded by default, so Approve stays reachable
-
-- **Recipient rows (To, Cc, Bcc) draw their first 3 addresses**, "Showing 3 of 4000" and "Show all
-  4000"; the count line under the ledger is unchanged. Opened, the list scrolls inside a 14rem box
-  of its own, so 4000 addresses never push the buttons away and the last one is reachable.
-- **Attachments clamp to 3 and "Other parameters" to 5** the same way. The fixed list of keys a
-  forward drops is not clamped, it cannot grow.
-- **Long text is cut and keeps its length on the control**: a subject at 200 characters, an
-  address, display name, attachment label, WhatsApp chat id and quoted id at 120, every other
-  value at 300 ("Show all 15000 characters"). The cut never ends inside a surrogate pair. Opened,
-  the text scrolls in the same 14rem box.
-- **A warning on an address that is not drawn is counted** beside the control ("2 of the entries
-  not shown are flagged"), so the clamp cannot hide an invalid address or an impersonating name.
-- **The body keeps its six-line well**, the raw arguments stay one tap away.
-**A send above 65,536 bytes of arguments never reaches the card, and that is upstream's behaviour, not this fork's.** `@librechat/agents` (3.8.6, `llm/streamLimits`) counts the streamed arguments of every tool call and aborts the generation past `maxToolCallArgBytes` (default 65,536; `create_file` is raised to 131,072 in `packages/api/src/agents/config.ts`). The head shows its generic "The model provider could not complete this request." box; the real sentence ("Streamed tool call arguments exceeded the 65536-byte safety limit (tool call: ...)") is one tap away under "Provider response". It is a circuit breaker for a runaway tool call, configurable per tenant in `librechat.yaml` (`endpoints.agents.maxToolCallArgBytes`, `maxToolCallArgBytesByTool`), and this deployment sets neither. Not changed here: the limit protects the stream, and the card never having been shown is the safe direction.
-
-### The thread card cannot decide for a call the panel is not showing
-
-The panel's Collapse reveals the card in the thread, which carried the reason text and Approve,
-Reject, Edit, Respond and Submit, and no arguments. A collapsed panel, Approve and Submit sent a
-write the person had not seen after the collapse. The invariant is that nobody can approve a card
-that is not showing what will run; the panel is the one place that draws it. The commit
-(`fix(client): hold the thread card's decisions...`) changes `ToolApproval.tsx`, `Review.tsx` and
-`approval/state.ts`.
-
-- **A card outside the panel is held** (decision buttons, Edit text and Submit disabled) unless the
-  panel is expanded and draws this action id and this tool call. A line says why and a button
-  expands the panel. A decision made in the panel stays visible on the held card; after Edit and a
-  collapse the Edit text is held too, so what will run cannot change while it is off screen.
-- **Only the panel's own cards pass `surface="composer"`**. A card from any other caller (the thread, a
-  subagent card) is held by default, and one for another action, another call, or a conversation
-  with no pending action stays held.
-- **Upstream's record-only card.** While the composer's panel presents the same action, the thread card draws the
-  record only and defers to the composer (`useComposerPresentsApproval` in `approval/state.ts`, pane 0 only); our hold still applies
-  after a collapse.
-- **Not a second preview.** Drawing the preview inline would put two views of one Edit draft in
-  step and a second copy of a 100,000 character body in the thread.
-- **Side by side chats.** The panel is mounted for the first chat pane only (`index === 0`), so a
-  card in a second pane stays held and "Open the review" has nothing to open.
-- **Upstream's record-only card, checked by `ToolApproval.test.tsx` and the mock e2e.** While the panel
-  presents the same action the thread card is upstream's record-only card: it draws the record and offers no decision, the
-  composer decides. Collapsed, the thread card is held as above (buttons disabled, the line, "Open the review") until the
-  panel shows the call again. `tool-approvals.spec.ts` decides in the composer's review (Approve, Reject, Edit, Respond and
-  Continue, which is drawn only once every call has a decision), asserts the thread's card is the record while the panel is open,
-  and in the batch case collapses the panel, checks the held card and opens the review again from the chip with every decision
-  kept; `composer-tool-approval.spec.ts` covers the hand-over between the two.
+**A send above 65,536 bytes of arguments never reaches a question, and that is upstream's behaviour, not this fork's.** `@librechat/agents` (3.8.6, `llm/streamLimits`) counts the streamed arguments of every tool call and aborts the generation past `maxToolCallArgBytes` (default 65,536; `create_file` is raised to 131,072 in `packages/api/src/agents/config.ts`). The head shows its generic "The model provider could not complete this request." box; the real sentence ("Streamed tool call arguments exceeded the 65536-byte safety limit (tool call: ...)") is one tap away under "Provider response". It is a circuit breaker for a runaway tool call, configurable per tenant in `librechat.yaml` (`endpoints.agents.maxToolCallArgBytes`, `maxToolCallArgBytesByTool`), and this deployment sets neither. Not changed here: the limit protects the stream, and the card never having been shown is the safe direction.
 
 ## Third-party writes: a receipt per approved call
 
@@ -252,7 +155,7 @@ The gap: the approval card sits in front of every gated call, so it cannot tell 
 - **Which tools.** Only a tool `endpoints.agents.toolApproval` would ask about: deny, ask, allow,
   then the mode's fallthrough (`default` asks, `bypass` and `dontAsk` do not), the SDK's order,
   so a tenant rendered with `writeTools`, `approval.ask` or `gateUnclassified` is covered by the
-  same list that draws the card (a tool with `readCalls` rules is gated unless the call's arguments
+  same list that decides what is asked (a tool with `readCalls` rules is gated unless the call's arguments
   are one of its reads, and a tool with `askCalls` rules is gated only for a call that matches one, `docs/develop/write-approval-gate.md`). The policy is read per call through `getAppConfig`; if that
   read fails the call runs as before this patch and a warning is logged, since there is no way to
   say it was gated. A gated call with no resolved user id is not receipted (logged at error
@@ -351,7 +254,7 @@ When a person declines a gated write (a mail, `retain` on the group memory), not
   action in the chat. It did not run. Do not retry it or reach the same result another way; tell them you left it and ask what they
   want instead." A note the person typed in the card is kept, after the outcome and quoted, and the text then lets the model act
   on it instead of retrying the same call. A reason that already starts with the outcome (a tab opened before this) is not wrapped
-  twice. So the thread card, the browser band, the panel's card and any other client get the same words, and a policy's `reason`
+  twice. So the question in the chat and any other client get the same words, and a policy's `reason`
   can never be what the model reads after a no. An approval needs nothing: the model reads the real result, with a one-line
   "[Approved in chat]" note on an MCP call.
 - **The words are shared with the client** (`librechat-data-provider`, like `hasConfiguredFooter`): the browser card reads a stored

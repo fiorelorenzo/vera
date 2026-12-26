@@ -1040,7 +1040,7 @@ export function buildPendingAction(
 
 /**
  * Client-facing projection of a pending action. `projectContextKey`, `requestFingerprint`,
- * `resumeContext`, `codeExecutionBinding`, `cardBinding`, and `toolApprovalAliases` are server-only replay state. `resumeContext`
+ * `resumeContext`, `codeExecutionBinding`, and `toolApprovalAliases` are server-only replay state. `resumeContext`
  * carries resolved model parameters, so every copy that leaves the server (SSE, status,
  * resume state) must go through this. The full record stays in the job store for resume.
  */
@@ -1059,7 +1059,6 @@ export function toClientPendingAction(
     codeExecutionBinding: _codeExecutionBinding,
     toolApprovalBindings: _toolApprovalBindings,
     toolApprovalAliases: _toolApprovalAliases,
-    cardBinding: _cardBinding,
     subagentTools: _subagentTools,
     subagentDefinitions: _subagentDefinitions,
     timing: _timing,

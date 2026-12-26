@@ -14,14 +14,6 @@ jest.mock('~/hooks', () => {
   };
 });
 
-jest.mock('~/components/Chat/approval/ArgumentsPreview', () => ({
-  ArgumentsPreview: ({ request }: { request: { arguments: unknown } }) => (
-    <pre data-testid="sent">{JSON.stringify(request.arguments)}</pre>
-  ),
-  readsAsMessage: () => false,
-  parseMessagePreview: () => null,
-}));
-
 const mockDecisions = jest.fn();
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
@@ -79,16 +71,18 @@ function renderDecided(
   );
 }
 
+const ASKED = { ask: 'Send the mail to a@example.com?', done: 'Mail sent to a@example.com' };
+
 it.each([
-  ['approve', 'Approved'],
-  ['reject', 'Declined'],
-] as const)('keeps the line of a %s call from the stored decision', async (decision, words) => {
-  renderDecided(decision, 'ok');
+  ['approve', 'Mail sent to a@example.com', 'Approved'],
+  ['reject', 'You said no', 'Declined'],
+] as const)('keeps the line of a %s call from the stored decision', async (decision, words, by) => {
+  renderDecided(decision, 'ok', { asked: ASKED });
 
   expect(await screen.findByTestId('action-card-folded')).toHaveTextContent(words);
-  expect(screen.queryByTestId('sent')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('decided-call-ran')).not.toBeInTheDocument();
   fireEvent.click(screen.getByTestId('action-card-folded'));
-  expect(screen.getByTestId('decided-call-by')).toHaveTextContent(`${words} by you`);
+  expect(screen.getByTestId('decided-call-by')).toHaveTextContent(`${by} by you`);
 });
 
 it('opens an edited call to what was sent, not to what the voice wrote', async () => {
@@ -98,7 +92,10 @@ it('opens an edited call to what was sent, not to what the voice wrote', async (
   );
 
   fireEvent.click(await screen.findByTestId('action-card-folded'));
-  expect(screen.getByTestId('sent').textContent).toBe('{"to":"a@example.com","body":"mine"}');
+  const ran = screen.getByTestId('decided-call-ran').textContent;
+  expect(ran).toContain('mine');
+  expect(ran).not.toContain('first');
+  expect(ran).not.toContain('b@example.com');
 });
 
 it('asks for the stored part of a previewed call when its line opens, and draws nothing cut', async () => {
@@ -109,7 +106,7 @@ it('asks for the stored part of a previewed call when its line opens, and draws 
   expect(request).not.toHaveBeenCalled();
   fireEvent.click(line);
   expect(request).toHaveBeenCalled();
-  expect(screen.queryByTestId('sent')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('decided-call-ran')).not.toBeInTheDocument();
 });
 
 it('asks for the stored part of an edited call whose note the preview cut', async () => {
@@ -123,16 +120,17 @@ it('asks for the stored part of an edited call whose note the preview cut', asyn
 
   fireEvent.click(await screen.findByTestId('action-card-folded'));
   expect(request).toHaveBeenCalled();
-  expect(screen.queryByTestId('sent')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('decided-call-ran')).not.toBeInTheDocument();
 });
 
 it.each([
   [{ withheld: 'refused' as const }, 'Approved, not sent'],
   [{ outcome: 'unknown' as const }, 'Approved, outcome unknown'],
 ])('never ticks a call that did not surely run (%o)', async (row, words) => {
-  renderDecided('approve', 'x', row);
+  renderDecided('approve', 'x', { ...row, asked: ASKED });
 
   const line = await screen.findByTestId('action-card-folded');
   expect(line).toHaveTextContent(words);
+  expect(line).not.toHaveTextContent(ASKED.done);
   expect(line.querySelector('.text-status-success')).toBeNull();
 });

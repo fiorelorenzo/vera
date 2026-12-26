@@ -61,8 +61,8 @@ export async function turn(stack, person, voice, message, extra = {}) {
   return { conversationId: value.conversationId, refusal: reply.error };
 }
 
-/** A chat turn that asks for the gated write: the card is composed, approved, and the turn finishes. */
-export async function card(stack, person, message) {
+/** A chat turn that asks for the gated write: the question is answered yes and the turn finishes. */
+export async function ask(stack, person, message) {
   const text = numbered(message);
   const { value } = await json(stack, person, "/api/agents/chat/agents", {
     method: "POST",
@@ -75,11 +75,11 @@ export async function card(stack, person, message) {
   let seen = null;
   const paused = await until(async () => {
     const status = (await json(stack, person, `/api/agents/chat/status/${conversationId}`)).value;
-    seen = { status: status?.status, active: status?.active, card: status?.pendingAction?.card?.status ?? null };
+    seen = { status: status?.status, active: status?.active };
     if (status?.active === false) return { done: true };
     const pending = status?.status === "requires_action" ? status.pendingAction : null;
-    return pending && pending.card?.status !== "composing" ? { pending } : null;
-  }, "the approval card").catch((error) => {
+    return pending ? { pending } : null;
+  }, "the question").catch((error) => {
     throw new Error(`${error.message} (${conversationId}, last seen ${JSON.stringify(seen)}, calls ${JSON.stringify(stack.proxy("/calls").map((call) => `${call.model}:${call.status}`))})`);
   });
   if (paused.pending) {

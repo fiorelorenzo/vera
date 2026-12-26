@@ -1,48 +1,22 @@
-import {
-  memo,
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { useAtomValue, useSetAtom } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { Ban, Check, Clock, Globe, X } from 'lucide-react';
-import { Button } from '@librechat/client';
-import { Constants, apiBaseUrl, normalizeServerName, request } from 'librechat-data-provider';
+import { apiBaseUrl, normalizeServerName, request } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 import { useMCPServerTitles } from '~/hooks/MCP';
-import {
-  browserAnswersFamily,
-  browserBandIdsFamily,
-  pendingApprovalActionFamily,
-} from '@librechat/chat/react';
-import { boundApprovalLabel } from '@librechat/chat';
-import { useApprovalContext, useResumeSubmit } from '../ApprovalContext';
-import ComposedApprovalCard from '~/components/Chat/ActionCard/ComposedApprovalCard';
-import SecondReadLine from '~/components/Chat/approval/SecondReadLine';
-import { useComposedCard } from '~/components/Chat/ActionCard/useComposedCard';
-import { ChatContext } from '~/Providers/ChatContext';
 import { InlineMark } from '~/components/Loading';
-import AskStack from '~/components/Chat/Asks/AskStack';
 import { cn, formatTime } from '~/utils';
 import store from '~/store';
 import {
-  applyAnswers,
   cardTabs,
   defaultTabIndex,
   framesOfTab,
-  isAllBrowserAction,
   sessionState,
   stepsOfTab,
 } from './browserSessions';
 import type {
-  BrowserAsk,
   BrowserFrameRef,
   BrowserSession,
   BrowserStep,
@@ -85,37 +59,9 @@ const VERB_KEY: Record<BrowserVerb, TranslationKeys> = {
   other: 'com_ui_browser_step_misc',
 };
 
-/** The question and the yes of each gated tool, in the words the guard's own confirmations use. */
-const ASK_KEY: Record<string, { lead: TranslationKeys; yes: TranslationKeys }> = {
-  click: { lead: 'com_ui_browser_ask_click', yes: 'com_ui_browser_yes_click' },
-  drag: { lead: 'com_ui_browser_ask_drag', yes: 'com_ui_browser_yes_drag' },
-  fill: { lead: 'com_ui_browser_ask_fill', yes: 'com_ui_browser_yes_fill' },
-  fill_form: { lead: 'com_ui_browser_ask_fill_form', yes: 'com_ui_browser_yes_fill_form' },
-  type_text: { lead: 'com_ui_browser_ask_type_text', yes: 'com_ui_browser_yes_type_text' },
-  press_key: { lead: 'com_ui_browser_ask_press_key', yes: 'com_ui_browser_yes_press_key' },
-  upload_file: { lead: 'com_ui_browser_ask_upload_file', yes: 'com_ui_browser_yes_upload_file' },
-  handle_dialog: {
-    lead: 'com_ui_browser_ask_handle_dialog',
-    yes: 'com_ui_browser_yes_handle_dialog',
-  },
-  evaluate_script: {
-    lead: 'com_ui_browser_ask_evaluate_script',
-    yes: 'com_ui_browser_yes_evaluate_script',
-  },
-  navigate_page: {
-    lead: 'com_ui_browser_ask_navigate_page',
-    yes: 'com_ui_browser_yes_navigate_page',
-  },
-  fill_secret: { lead: 'com_ui_browser_ask_fill_secret', yes: 'com_ui_browser_yes_fill_secret' },
-};
-const ASK_DEFAULT = {
-  lead: 'com_ui_browser_ask_default',
-  yes: 'com_ui_browser_yes_default',
-} as const;
-
 const PILL_CLASS = {
   working: 'bg-status-info-subtle text-status-info',
-  waiting: 'bg-status-warning-subtle text-status-warning',
+  waiting: 'bg-surface-tertiary text-text-primary',
   finished: 'bg-surface-tertiary text-text-secondary',
 } as const;
 
@@ -340,167 +286,6 @@ function StepRow({ step, tab }: { step: BrowserStep; tab?: string }) {
 }
 
 /**
- * Whether the default review UI stands down for the calls of `asks`: only while a card is mounted that answers them
- * (the pending action is all browser calls) and only for as long as it is. A card or a line that draws bands calls it.
- */
-export function useBrowserBandOwnership(
-  asks: ReadonlyArray<Pick<BrowserAsk, 'id'>>,
-  answerable: boolean,
-  conversationId: string,
-): void {
-  const setBands = useSetAtom(browserBandIdsFamily(conversationId));
-  const ownedKey = answerable ? asks.map((ask) => ask.id).join('\n') : '';
-  useLayoutEffect(() => {
-    const ids = ownedKey === '' ? [] : ownedKey.split('\n');
-    if (ids.length === 0) {
-      return;
-    }
-    setBands((current) => Array.from(new Set([...current, ...ids])));
-    return () => setBands((current) => current.filter((id) => !ids.includes(id)));
-  }, [ownedKey, setBands]);
-}
-
-/**
- * One confirmation of the session's profile. When the whole pending action is browser calls the buttons answer it
- * through the head's own approval machinery (one decision per call, one submit for the batch, sent by whichever
- * answer completes it). When the action also holds another tool the default review UI keeps the answers, and the
- * band only points to it.
- */
-export function QuestionBand({
-  ask,
-  actionId,
-  answerable,
-  conversationId,
-}: {
-  ask: BrowserAsk;
-  actionId: string;
-  answerable: boolean;
-  conversationId: string;
-}) {
-  const localize = useLocalize();
-  const { setDecision, getDecision, isReady, getStatus, registerToolCall, unregisterToolCall } =
-    useApprovalContext();
-  const { submitToolApproval } = useResumeSubmit();
-  const setAnswers = useSetAtom(browserAnswersFamily(conversationId));
-  const leadId = useId();
-  /** The band is the card that answers this call, so it declares the call to the batch the way the thread's
-   *  approval card does: `isReady` counts registered calls, and a band that answered an unregistered call
-   *  never submitted (measured live 2026-10-15, the first turn of a new conversation, where no thread card
-   *  had registered it). */
-  useEffect(() => {
-    if (actionId === '') {
-      return undefined;
-    }
-    registerToolCall(actionId, ask.id);
-    return () => unregisterToolCall(actionId, ask.id);
-  }, [registerToolCall, unregisterToolCall, actionId, ask.id]);
-  const composed = useComposedCard(ask.id);
-  /** A call the card composer worded is answered on its card, here in the profile's own band. */
-  if (answerable && composed != null) {
-    return <ComposedApprovalCard card={composed} actionId={actionId} toolCallId={ask.id} compact />;
-  }
-  const status = getStatus(actionId);
-  if (status === 'submitted') {
-    return null;
-  }
-  const locked = status === 'submitting' || status === 'expired';
-  const chosen = getDecision(actionId, ask.id)?.decision;
-  const keys = ASK_KEY[ask.tool] ?? ASK_DEFAULT;
-  /** A navigation that names no site is asked without one: never with the page the profile happens to be on. */
-  let lead: string;
-  if (ask.neutral === true) {
-    lead = localize('com_ui_browser_ask_navigate_neutral');
-  } else if (ask.element != null) {
-    lead = localize('com_ui_browser_ask_click_element', { 0: ask.element });
-  } else {
-    lead = localize(keys.lead, { 0: ask.host ?? localize('com_ui_browser_card_this_site') });
-  }
-  const reason =
-    ask.description == null ? undefined : boundApprovalLabel(ask.description, 1024).label;
-
-  const decide = (decision: 'approve' | 'reject') => {
-    if (locked) {
-      return;
-    }
-    setDecision(actionId, ask.id, { tool_call_id: ask.id, decision });
-    setAnswers((current) => ({ ...current, [ask.id]: decision }));
-    if (isReady(actionId)) {
-      submitToolApproval(actionId);
-    }
-  };
-
-  return (
-    <div
-      role="group"
-      aria-labelledby={leadId}
-      data-testid="browser-card-band"
-      data-tool-call-id={ask.id}
-      data-browser-band={ask.id}
-      className="border-status-warning-border bg-status-warning-subtle mx-3.5 mb-3 rounded-lg border p-3.5"
-    >
-      <SecondReadLine actionId={actionId} toolCallId={ask.id} className="mb-2" />
-      <p id={leadId} className="text-text-primary text-sm [overflow-wrap:anywhere]">
-        {lead}
-      </p>
-      {reason != null && reason.length > 0 && (
-        <p
-          className="text-text-secondary mt-2 text-xs [overflow-wrap:anywhere]"
-          data-testid="browser-card-reason"
-        >
-          {reason}
-        </p>
-      )}
-      {answerable ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="submit"
-            disabled={locked}
-            aria-pressed={chosen === 'approve'}
-            aria-describedby={leadId}
-            className={cn(
-              'min-h-10 px-3.5 font-semibold',
-              chosen === 'approve' && 'ring-2 ring-offset-2',
-            )}
-            onClick={() => decide('approve')}
-          >
-            {localize(keys.yes)}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={locked}
-            aria-pressed={chosen === 'reject'}
-            aria-describedby={leadId}
-            className={cn(
-              'border-border-destructive text-text-destructive hover:text-text-destructive min-h-10 px-3.5 font-semibold',
-              chosen === 'reject' && 'bg-surface-hover',
-            )}
-            onClick={() => decide('reject')}
-          >
-            {localize('com_ui_browser_card_no')}
-          </Button>
-        </div>
-      ) : (
-        <p className="text-text-secondary mt-2 text-xs" data-testid="browser-card-panel-pointer">
-          {localize('com_ui_browser_card_panel')}
-        </p>
-      )}
-      {status === 'submitting' && (
-        <p className="text-text-secondary mt-2 text-xs" role="status">
-          {localize('com_ui_submitting')}
-        </p>
-      )}
-      {(status === 'error' || status === 'expired') && (
-        <p className="text-text-warning mt-2 text-xs" role="alert">
-          {localize(status === 'expired' ? 'com_ui_approval_expired' : 'com_ui_approval_error')}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/**
  * One Chrome profile's card for one assistant message: the profile and what it has done, the question while one
  * is open, the tabs it has open, the page as it looks now and the steps. Everything comes from `session`, which
  * is recomputed from the message on every render, so it moves while the message streams.
@@ -515,18 +300,11 @@ export const BrowserSessionCard = memo(function BrowserSessionCard({
   const localize = useLocalize();
   const lang = useRecoilValue(store.lang);
   const titles = useMCPServerTitles();
-  const conversationId =
-    useContext(ChatContext)?.conversation?.conversationId ?? Constants.NEW_CONVO;
-  const pendingAction = useAtomValue(pendingApprovalActionFamily(conversationId));
-  const answers = useAtomValue(browserAnswersFamily(conversationId));
   const [expanded, setExpanded] = useState(false);
   /** The tab the person picked; until then, and once that tab is closed, the card follows the tab of the newest call. */
   const [pinned, setPinned] = useState<number | null>(null);
   const stepsId = useId();
   const tabsId = useId();
-  const cardRef = useRef<HTMLElement>(null);
-  const pillRef = useRef<HTMLSpanElement>(null);
-  const { getStatus } = useApprovalContext();
   const chips = cardTabs(session);
   const page =
     pinned != null && chips.some((tab) => tab.index === pinned)
@@ -535,28 +313,7 @@ export const BrowserSessionCard = memo(function BrowserSessionCard({
   const tabFrames = framesOfTab(session, page);
   const { picture, reject } = useBrowserFrame(tabFrames, page ?? -1);
 
-  const payload = pendingAction?.payload.type === 'tool_approval' ? pendingAction.payload : null;
-  const answerable = payload != null && isAllBrowserAction(payload);
-  useBrowserBandOwnership(session.asks, answerable, conversationId);
-
-  /** A band the person answered goes away with the button that held focus; focus goes to the card's state, which then
-   *  reads what happened, instead of falling to the document. Only when focus was lost or was inside this card. */
-  const bandsOpen =
-    payload != null &&
-    session.asks.length > 0 &&
-    getStatus(pendingAction?.actionId ?? '') !== 'submitted';
-  const bandsWereOpen = useRef(false);
-  useEffect(() => {
-    if (bandsWereOpen.current && !bandsOpen) {
-      const active = document.activeElement;
-      if (active == null || active === document.body || cardRef.current?.contains(active)) {
-        pillRef.current?.focus({ preventScroll: true });
-      }
-    }
-    bandsWereOpen.current = bandsOpen;
-  }, [bandsOpen]);
-
-  const steps = useMemo(() => applyAnswers(session.steps, answers), [session.steps, answers]);
+  const { steps } = session;
   const state = sessionState(session, streaming);
   const title = titles.get(normalizeServerName(session.server)) ?? session.server;
   /** Each chip's words: the title, else the site, else a word for a blank page (a tab no page list showed is "Tab n"); two
@@ -633,7 +390,6 @@ export const BrowserSessionCard = memo(function BrowserSessionCard({
 
   return (
     <section
-      ref={cardRef}
       data-testid="browser-card"
       data-server={session.server}
       aria-label={localize('com_ui_browser_card_aria', { 0: title })}
@@ -656,30 +412,16 @@ export const BrowserSessionCard = memo(function BrowserSessionCard({
         </div>
         <span
           role="status"
-          ref={pillRef}
-          tabIndex={-1}
           data-testid="browser-card-state"
           data-state={state}
           className={cn(
-            'focus-visible:ring-border-heavy shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none',
+            'shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold',
             PILL_CLASS[state],
           )}
         >
           {localize(PILL_KEY[state])}
         </span>
       </header>
-      {payload != null &&
-        session.asks.map((ask) => (
-          <QuestionBand
-            key={ask.id}
-            ask={ask}
-            actionId={pendingAction?.actionId ?? ''}
-            answerable={answerable}
-            conversationId={conversationId}
-          />
-        ))}
-      {/* A password the assistant asked for while this browser works (`request_secret`): typed here, in one step. */}
-      {session.running && <AskStack scope="passwords" className="px-3.5" />}
       {chips.length > 0 && (
         <div
           role="tablist"

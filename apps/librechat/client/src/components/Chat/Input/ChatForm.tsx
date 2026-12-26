@@ -61,11 +61,6 @@ import {
   useAddedChatContext,
   BadgeRowProvider,
 } from '~/Providers';
-import {
-  PendingToolApprovalButton,
-  PendingToolApprovalPanel,
-  ApprovalPointerLine,
-} from '~/components/Chat/approval/Review';
 import { onGreetingSettled, canClaimWelcomeFocus, isTouchFirst } from '../welcome';
 import useDiscardPastedFiles from '~/hooks/Files/useDiscardPastedFiles';
 import useComposerRestore from '~/hooks/Input/useComposerRestore';
@@ -76,6 +71,7 @@ import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import ProjectLandingChip from '../ProjectLandingChip';
+import AskDock from '~/components/Chat/approval/AskDock';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
@@ -164,7 +160,6 @@ const ChatForm = memo(function ChatForm({
 }: ChatFormProps) {
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
-  const approvalTriggerRef = useRef<HTMLButtonElement>(null);
   /** The palette anchors to the whole composer, not to its own button, so it
    *  spans the composer width and sits flush above it. */
   const composerBoxRef = useRef<HTMLDivElement>(null);
@@ -631,30 +626,9 @@ const ChatForm = memo(function ChatForm({
             disabled={disableInputs}
           />
         </Suspense>
-        {index === 0 && conversationId != null && (
-          /* What waits for the person: on a line of its own, first, when the row has to wrap. */
-          <div
-            data-composer-request=""
-            className="flex group-data-[wrapped]/composer:order-first group-data-[wrapped]/composer:basis-full group-data-[wrapped]/composer:justify-end empty:hidden"
-          >
-            <PendingToolApprovalButton
-              conversationId={conversationId}
-              triggerRef={approvalTriggerRef}
-            />
-          </div>
-        )}
       </div>
     ),
-    [
-      conversation,
-      addedConvo,
-      codeWorkspace.mode,
-      setConversation,
-      disableInputs,
-      index,
-      conversationId,
-      isSubmitting,
-    ],
+    [conversation, addedConvo, codeWorkspace.mode, setConversation, disableInputs, index],
   );
 
   const bottomClearance = composerClearance({
@@ -706,9 +680,7 @@ const ChatForm = memo(function ChatForm({
       quote={index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
       queue={
         <>
-          {index === 0 && conversationId != null && (
-            <ApprovalPointerLine conversationId={conversationId} />
-          )}
+          {conversationId != null && <AskDock conversationId={conversationId} />}
           {steering.enabled && (
             <Queue
               steering={steering}
@@ -766,12 +738,6 @@ const ChatForm = memo(function ChatForm({
             <Suspense fallback={null}>
               <AskUserQuestionPopover conversationId={conversationId} textAreaRef={textAreaRef} />
             </Suspense>
-          )}
-          {index === 0 && conversationId != null && (
-            <PendingToolApprovalPanel
-              conversationId={conversationId}
-              triggerRef={approvalTriggerRef}
-            />
           )}
           <Suspense fallback={null}>
             <SkillsCommand

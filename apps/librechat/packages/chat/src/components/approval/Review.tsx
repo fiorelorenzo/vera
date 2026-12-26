@@ -4,12 +4,7 @@ import { Button, TooltipAnchor } from '@librechat/client';
 import { ChevronDown, ChevronUp, ShieldQuestion, TriangleAlert } from 'lucide-react';
 import type { MemoExoticComponent, ReactElement, ReactNode, RefObject } from 'react';
 import type { Agents } from 'librechat-data-provider';
-import {
-  approvalPanelOpenFamily,
-  browserBandIdsFamily,
-  isActionOwnedByCards,
-  pendingApprovalActionFamily,
-} from '../../react/approval';
+import { approvalPanelOpenFamily, pendingApprovalActionFamily } from '../../react/approval';
 import { buildApprovalPreview, buildApprovalPreviews } from '../../core/parts/approval';
 import { useApprovalContext, useResumeSubmit } from './context';
 import { useComposerOverlay } from '../../react/overlay';
@@ -39,18 +34,10 @@ export type ApprovalPreviewRenderProps = {
   editable?: boolean;
 };
 
-/**
- * The tool approval the composer's review UI draws, or `null`. TENANT-ONLY: an action whose every request is a browser
- * call a mounted browser card is answering is the card's, so the panel and its button have nothing to add; any other
- * action, and every action while no card holds it, is drawn here.
- */
+/** The tool approval the composer's review UI draws, or `null`. */
 function usePendingToolApproval(conversationId: string) {
   const pendingAction = useAtomValue(pendingApprovalActionFamily(conversationId));
-  const ownedByCards = useAtomValue(browserBandIdsFamily(conversationId));
-  if (
-    pendingAction?.payload.type !== 'tool_approval' ||
-    isActionOwnedByCards(pendingAction, ownedByCards)
-  ) {
+  if (pendingAction?.payload.type !== 'tool_approval') {
     return null;
   }
   return pendingAction as Agents.PendingAction & {
@@ -324,55 +311,6 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
   );
 });
 
-/** TENANT-ONLY: puts the question of a browser card on screen: scrolls its band to the middle, at once (never smooth), and focuses its first button. */
-function showBrowserBand(requestIds: readonly string[]) {
-  for (const id of requestIds) {
-    const band = document.querySelector<HTMLElement>(`[data-browser-band="${CSS.escape(id)}"]`);
-    if (band == null) {
-      continue;
-    }
-    band.scrollIntoView({ block: 'center', behavior: 'instant' });
-    band.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true });
-    return;
-  }
-}
-
-/**
- * TENANT-ONLY: what stays in the composer while a browser card holds the question. The card is anchored where the profile
- * was first used, which in a long turn is far above the stream's tail and the composer, so without this nothing near the
- * person says a yes is needed. One button, nothing to answer here: it takes the person to the band. Never scrolls by itself.
- */
-function PendingBrowserApprovalNotice({
-  conversationId,
-  localize,
-}: {
-  conversationId: string;
-  localize: ApprovalReviewCopy;
-}) {
-  const pendingAction = useAtomValue(pendingApprovalActionFamily(conversationId));
-  const ownedByCards = useAtomValue(browserBandIdsFamily(conversationId));
-  if (
-    pendingAction?.payload.type !== 'tool_approval' ||
-    !isActionOwnedByCards(pendingAction, ownedByCards)
-  ) {
-    return null;
-  }
-  const ids = pendingAction.payload.action_requests.map((request) => request.tool_call_id);
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      onClick={() => showBrowserBand(ids)}
-      className="bg-status-warning-subtle text-status-warning hover:bg-status-warning-subtle hover:text-status-warning h-auto min-h-8 min-w-0 gap-1.5 rounded-full px-2 whitespace-normal"
-      data-testid="pending-browser-approval-notice"
-    >
-      <ShieldQuestion className="size-4 shrink-0" aria-hidden="true" />
-      <span>{localize('com_ui_browser_card_composer_waiting')}</span>
-    </Button>
-  );
-}
-
 export type PendingToolApprovalButtonProps = {
   conversationId: string;
   triggerRef?: RefObject<HTMLButtonElement>;
@@ -398,7 +336,7 @@ export const PendingToolApprovalButton: MemoExoticComponent<
   const [open, setOpen] = useAtom(approvalPanelOpenFamily(conversationId));
 
   if (pendingAction == null) {
-    return <PendingBrowserApprovalNotice conversationId={conversationId} localize={localize} />;
+    return null;
   }
 
   const count = pendingAction.payload.action_requests.length;

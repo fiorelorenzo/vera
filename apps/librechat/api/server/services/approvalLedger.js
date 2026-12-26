@@ -237,6 +237,7 @@ async function recordApprovalDecisions({
     /** Required here, like `GenerationJobManager` below: the write path loads with every MCP call. */
     const { buildApprovalSummary } = require('@librechat/api');
     const summary = buildApprovalSummary(request);
+    const question = pendingAction.questions?.[request.tool_call_id];
     rows.push({
       user: userId,
       conversationId,
@@ -248,6 +249,7 @@ async function recordApprovalDecisions({
       ...(pendingAction.responseMessageId && { messageId: pendingAction.responseMessageId }),
       decision,
       ...(summary && { summary }),
+      ...(question && { asked: { ask: question.ask, done: question.done } }),
       ...(decision === 'reject' &&
         typeof resolution.reason === 'string' &&
         resolution.reason.length > 0 && { reason: resolution.reason.slice(0, MAX_REASON_CHARS) }),
@@ -363,6 +365,7 @@ async function listWaitingChats({ viewerId, tenantId }) {
       tools: (pendingAction.payload.action_requests ?? []).map(
         (request) => splitToolName(request.name).tool,
       ),
+      asks: Object.values(pendingAction.questions ?? {}).map((question) => question.ask),
       since: new Date(pendingAction.createdAt).toISOString(),
     });
   }
@@ -501,6 +504,7 @@ async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limi
       withheld: row.withheld ?? null,
       reason: row.reason ?? null,
       ...(row.summary && { summary: row.summary }),
+      ...(row.asked && { asked: row.asked }),
       ...(row.question && { question: row.question }),
       who: { name: userName.get(String(row.user)) ?? null, own },
       voice: (row.agentId && voiceName.get(row.agentId)) || null,

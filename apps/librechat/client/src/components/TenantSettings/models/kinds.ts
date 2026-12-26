@@ -81,7 +81,6 @@ export const SERVICE_IDS = [
   'research',
   'titles',
   'quickPrompts',
-  'cards',
   'writing',
   'secondRead',
   'initiative',

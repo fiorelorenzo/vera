@@ -7,7 +7,6 @@ import { useEffect, useId, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { InitiativeRow } from '../Chat/Initiative/types';
 import { isProposal, planOf, rowOfPassword, useQuestionRows } from '../Chat/Asks/questionRows';
-import { useBrowserPanelEnabled } from '~/hooks/useBrowserLive';
 import { useWaiting, useWaitingChats } from './useWaiting';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
 import { useGetStartupConfig } from '~/data-provider';
@@ -34,11 +33,8 @@ export default function WaitingSection() {
   const proposals = asks.flatMap((ask) =>
     ask.status === 'pending' && isProposal(ask) ? [planOf(ask)!.id] : [],
   );
-  const browserPanel = useBrowserPanelEnabled();
   const passwords = asks.flatMap((ask) =>
-    ask.kind === 'password' && ask.status === 'pending'
-      ? [rowOfPassword(ask, localize, browserPanel)]
-      : [],
+    ask.kind === 'password' && ask.status === 'pending' ? [rowOfPassword(ask, localize)] : [],
   );
   const queryClient = useQueryClient();
   /** What stops waiting has joined the record below. */
@@ -50,12 +46,16 @@ export default function WaitingSection() {
     const chat = waiting?.chats.find((each) => each.conversationId === conversationId);
     let note: string | undefined;
     if (chat != null) {
-      note =
-        chat.tools.length === 0
-          ? localize('com_ui_waiting_chat_question')
-          : localize('com_ui_waiting_chat_approval', {
-              0: chat.tools.map(toolTitle).join(', '),
-            });
+      if (chat.tools.length === 0) {
+        note = localize('com_ui_waiting_chat_question');
+      } else {
+        note =
+          chat.asks != null && chat.asks.length > 0
+            ? chat.asks.join(' ')
+            : localize('com_ui_waiting_chat_approval', {
+                0: chat.tools.map(toolTitle).join(', '),
+              });
+      }
     }
     return {
       id: `chat:${conversationId}`,

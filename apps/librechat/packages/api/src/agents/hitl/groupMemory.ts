@@ -1,7 +1,7 @@
 import { logger } from '@librechat/data-schemas';
 import { normalizeServerName } from 'librechat-data-provider';
 import type { Agents } from 'librechat-data-provider';
-import { serverOfTool } from './card';
+import { serverOfTool } from './args';
 
 /** What the card and its writer are told of a call on the group memory, after the gate's own reason. */
 export const GROUP_MEMORY_REASON =

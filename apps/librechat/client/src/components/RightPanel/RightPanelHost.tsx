@@ -128,6 +128,13 @@ export default function RightPanelHost({
 
   const open = useCallback(
     (next: RightPanelIntent) => {
+      /* A password asked while a browser works is typed in the chat, above the composer: no panel opens for it. */
+      if (next.browser?.ask != null) {
+        setAskFocus(next.browser.ask);
+        if (!next.browser.control) {
+          return;
+        }
+      }
       if (next.ask != null) {
         setAskFocus(next.ask);
         if (!newChat) {

@@ -1,0 +1,158 @@
+import type { Agents, TToolApprovalQuestions } from 'librechat-data-provider';
+import type { QuestionSources } from './question';
+import { describeQuestions } from './question';
+
+const QUESTIONS: TToolApprovalQuestions = {
+  templates: [
+    {
+      tool: ['delete_label'],
+      it: {
+        ask: 'Cancello l’etichetta «{id:name}»?',
+        line: ['Da {team:name}.', 'Non si può annullare.'],
+        yes: 'Cancella',
+        done: 'Etichetta «{id:name}» cancellata',
+      },
+      en: {
+        ask: 'Delete the label “{id:name}”?',
+        line: ['From {team:name}.', 'This cannot be undone.'],
+        yes: 'Delete',
+        done: 'Deleted the label “{id:name}”',
+      },
+    },
+    {
+      tool: ['delete_label'],
+      it: {
+        ask: 'Cancello un’etichetta?',
+        line: ['Non si può annullare.'],
+        yes: 'Cancella',
+        done: 'Etichetta cancellata',
+      },
+      en: {
+        ask: 'Delete a label?',
+        line: ['This cannot be undone.'],
+        yes: 'Delete',
+        done: 'Deleted a label',
+      },
+    },
+    {
+      tool: ['browser_click'],
+      when: { class: '^purchase$' },
+      it: {
+        ask: 'Pago {amount} a {host}?',
+        line: ['Premo «{label}».'],
+        yes: 'Paga {amount}',
+        done: 'Pagati {amount} a {host}',
+      },
+      en: {
+        ask: 'Pay {amount} to {host}?',
+        line: ['I press “{label}”.'],
+        yes: 'Pay {amount}',
+        done: 'Paid {amount} to {host}',
+      },
+    },
+  ],
+};
+
+const action = (
+  name: string,
+  args: Record<string, unknown>,
+  extra: Record<string, unknown> = {},
+): Agents.ToolApprovalRequest => ({
+  tool_call_id: 'call_1',
+  name,
+  arguments: args,
+  ...extra,
+});
+
+const ask = (request: Agents.ToolApprovalRequest, sources: Partial<QuestionSources> = {}) =>
+  describeQuestions(
+    { type: 'tool_approval', action_requests: [request], review_configs: [] },
+    { questions: QUESTIONS, language: 'it', ...sources },
+  )?.call_1;
+
+describe('describeQuestions', () => {
+  it('names an id from what the chat read, and only when the reads agree on one name', () => {
+    const request = action('delete_label_mcp_linear', { id: 'lbl_a1b2c3d4' });
+    const named = ask(request, {
+      reads: () => [JSON.stringify({ id: 'lbl_a1b2c3d4', name: 'Vecchi ordini' })],
+    });
+    expect(named?.ask).toBe('Cancello l’etichetta «Vecchi ordini»?');
+    expect(named?.line).toBe('Non si può annullare.');
+
+    const torn = ask(request, {
+      reads: () => [
+        JSON.stringify([
+          { id: 'lbl_a1b2c3d4', name: 'Vecchi ordini' },
+          { id: 'lbl_a1b2c3d4', name: 'Nuovi ordini' },
+        ]),
+      ],
+    });
+    expect(torn?.ask).toBe('Cancello un’etichetta?');
+    expect(ask(request)?.ask).toBe('Cancello un’etichetta?');
+  });
+
+  it('asks a payment with what the browser guard read of the page', () => {
+    const question = ask(action('browser_click_mcp_browser', { ref: 'e12' }), {
+      guardAsk: () => ({
+        class: 'purchase',
+        host: 'fatture.example',
+        amount: '49 €',
+        label: 'Paga ora',
+      }),
+    });
+    expect(question).toMatchObject({
+      ask: 'Pago 49 € a fatture.example?',
+      line: 'Premo «Paga ora».',
+      yes: 'Paga 49 €',
+    });
+  });
+
+  it('says it does not know what a call no sentence fits changes', () => {
+    const question = ask(action('archive_thing_mcp_acme', { name: 'Report trimestrale' }), {
+      serverTitle: () => 'Acme',
+    });
+    expect(question?.ask).toContain('Acme');
+    expect(question?.ask).toContain('Report trimestrale');
+    expect(question?.line).toBe('Non so cosa cambia né se si può annullare.');
+  });
+
+  it('never shows a secret, in the sentence or in the details', () => {
+    const question = ask(
+      action('connect_thing_mcp_acme', {
+        name: 'sk-live-0123456789abcdefghij',
+        password: 'hunter2',
+      }),
+    );
+    const said = JSON.stringify(question);
+    expect(said).not.toContain('hunter2');
+    expect(said).not.toContain('sk-live-0123456789abcdefghij');
+  });
+
+  it('says a file it could not check was not checked', () => {
+    const question = ask(
+      action(
+        'delete_label_mcp_linear',
+        { id: 'x' },
+        {
+          files: [
+            { argument: 'file', path: 'a/offerta.pdf', name: 'offerta.pdf', unverified: true },
+          ],
+        },
+      ),
+    );
+    expect(question?.line).toContain('«offerta.pdf» non è stato controllato.');
+  });
+
+  it('asks nothing for a message, which its own card asks', () => {
+    const pause: Agents.ToolApprovalInterruptPayload = {
+      type: 'tool_approval',
+      action_requests: [
+        action('send_message_mcp_openwa', { text: 'ciao' }, { message: { channel: 'whatsapp' } }),
+        { ...action('delete_label_mcp_linear', { id: 'x' }), tool_call_id: 'call_2' },
+      ],
+      review_configs: [],
+    };
+    const questions = describeQuestions(pause, { questions: QUESTIONS, language: 'it' });
+    expect(Object.keys(questions ?? {})).toEqual(['call_2']);
+  });
+});

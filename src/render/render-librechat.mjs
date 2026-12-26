@@ -35,6 +35,7 @@ import { CREDENTIAL_ENV_ALIASES } from "./render-env.mjs";
 import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
+import { QUESTIONS } from "../services/settings/connector-catalog/questions.mjs";
 
 const DEFAULT_DOCS_DIR = "docs/develop/servers";
 
@@ -572,7 +573,8 @@ const AGENT_CAPABILITIES_WITH_INTENTS = [
 function buildEndpoints(tenant, servers, { subscriptionProxyPort }) {
   // A second, independent closure of the builder with `access.agents: central` (the rail reads `disableBuilder` beside
   // the role's AGENTS.CREATE bit), so a role document that still holds the bit shows no builder either.
-  const agents = { toolApproval: buildToolApproval(servers), ...(agentMode(tenant) === "personal" ? {} : { disableBuilder: true }) };
+  // `questions`: the sentence each paused call is asked with, from the connector catalog.
+  const agents = { toolApproval: { ...buildToolApproval(servers), questions: QUESTIONS }, ...(agentMode(tenant) === "personal" ? {} : { disableBuilder: true }) };
   if (tenant.voices.some((v) => v.describeIntent)) {
     agents.capabilities = AGENT_CAPABILITIES_WITH_INTENTS;
   }

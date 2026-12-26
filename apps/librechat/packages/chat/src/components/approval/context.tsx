@@ -453,8 +453,7 @@ function submitHost(
  * outside this provider can still resume). A provider host wins when one is present.
  */
 export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
-  /** `card` names the button of a composed approval card that was pressed: the server reads its decision from the stored card. */
-  submitToolApproval: (actionId: string, card?: Agents.ApprovalCardClick) => void;
+  submitToolApproval: (actionId: string) => void;
   submitAskAnswer: (
     actionId: string,
     resolution: string | Record<string, string>,
@@ -472,7 +471,7 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
   const { setAskStatus } = useAskSubmitStatus();
 
   const submitToolApproval = useCallback(
-    (actionId: string, card?: Agents.ApprovalCardClick) => {
+    (actionId: string) => {
       const fields = transport ? null : (resumeHost?.readFields() ?? null);
       const decisions = getDecisions(actionId);
       if ((!transport && !fields) || decisions.length === 0 || !isReady(actionId)) return;
@@ -494,10 +493,7 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
       if (transport) {
         submitHost(() => transport.submitToolApproval(actionId, decisions), callbacks);
       } else if (fields && resumeHost) {
-        resumeHost.submitToolApproval(
-          { ...fields, actionId, decisions, ...(card != null && { card }) },
-          callbacks,
-        );
+        resumeHost.submitToolApproval({ ...fields, actionId, decisions }, callbacks);
       }
     },
     [
