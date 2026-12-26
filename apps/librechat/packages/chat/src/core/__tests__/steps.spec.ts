@@ -1011,3 +1011,25 @@ describe('steps', () => {
     });
   });
 });
+
+describe('a call that is a message', () => {
+  it('stays one once its result comes, which does not describe it', () => {
+    const message = { channel: 'pigeon', label: 'Pigeon', fields: { to: ['to'] }, editable: [] };
+    const asked = createResponse([
+      {
+        type: ContentTypes.TOOL_CALL,
+        [ContentTypes.TOOL_CALL]: { id: 'c1', name: 'send', args: '{}', message },
+      } as TMessageContentParts,
+    ]);
+    const sent = updateContent(
+      asked,
+      0,
+      {
+        type: ContentTypes.TOOL_CALL,
+        tool_call: { id: 'c1', name: 'send', args: '{}', output: 'Delivered.' },
+      },
+      true,
+    );
+    expect(sent.content?.[0]).toMatchObject({ tool_call: { message, output: 'Delivered.' } });
+  });
+});

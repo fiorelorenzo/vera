@@ -59,7 +59,7 @@ it('asks the job’s model, files the spend and answers its remark', async () =>
   const complete = jest.fn().mockResolvedValue(answer);
   const onUsage = jest.fn();
   await expect(read({ complete, onUsage })).resolves.toEqual({
-    'pay-1': { state: 'remark', text: '120, not 1200.' },
+    'pay-1': '120, not 1200.',
   });
   expect(complete.mock.calls[0][0]).toMatchObject({
     model: 'key/claude-sonnet-5',
@@ -85,10 +85,10 @@ it('asks for a model other than the ones that made the call', async () => {
   );
 });
 
-it('says it was not re-read where the person has no other model', async () => {
+it('adds nothing where the person has no other model', async () => {
   fetchJobModel.mockResolvedValue({ job: 'secondRead', ref: null, reason: 'no_capable_model' });
   const complete = jest.fn();
-  await expect(read({ complete })).resolves.toEqual({ 'pay-1': { state: 'unread' } });
+  await expect(read({ complete })).resolves.toBeUndefined();
   expect(complete).not.toHaveBeenCalled();
 });
 
@@ -103,10 +103,10 @@ it('re-reads a helper’s call with the voice’s own model where there is no Se
 it('never re-reads with the model that made the call, with no Settings service either', async () => {
   settingsConfigured.mockReturnValue(false);
   const complete = jest.fn();
-  await expect(read({ complete })).resolves.toEqual({ 'pay-1': { state: 'unread' } });
+  await expect(read({ complete })).resolves.toBeUndefined();
   await expect(
     read({ complete, caller: { endpoint: 'relay', model: 'claude-opus-5' } }),
-  ).resolves.toEqual({ 'pay-1': { state: 'unread' } });
+  ).resolves.toBeUndefined();
   expect(complete).not.toHaveBeenCalled();
 });
 
@@ -115,18 +115,18 @@ it('does not stand the voice’s model in for a service that does not answer', a
   const complete = jest.fn();
   await expect(
     read({ complete, caller: { endpoint: 'anthropic', model: 'claude-haiku-4-5' } }),
-  ).resolves.toEqual({ 'pay-1': { state: 'unread' } });
+  ).resolves.toBeUndefined();
   expect(complete).not.toHaveBeenCalled();
 });
 
-it('says it was not re-read when the second model is missing or unreachable', async () => {
+it('adds nothing when the second model is missing or unreachable', async () => {
   const complete = jest.fn().mockRejectedValue(new Error('no such model'));
-  await expect(read({ complete })).resolves.toEqual({ 'pay-1': { state: 'unread' } });
+  await expect(read({ complete })).resolves.toBeUndefined();
 });
 
 it('does not hold the pause past its budget for a slow second model', async () => {
   const complete = jest.fn(() => Promise.withResolvers().promise);
-  await expect(read({ complete, budgetMs: 10 })).resolves.toEqual({ 'pay-1': { state: 'unread' } });
+  await expect(read({ complete, budgetMs: 10 })).resolves.toBeUndefined();
 });
 
 it('says nothing for a message, and nothing where the tenant names no model for the job', async () => {

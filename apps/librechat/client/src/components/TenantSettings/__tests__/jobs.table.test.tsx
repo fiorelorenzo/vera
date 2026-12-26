@@ -69,7 +69,7 @@ const JOBS: ModelJob[] = [
     direct: 'plan/opus',
   }),
   job('titles', 'behind', { pays: 'person' }),
-  job('cards', 'behind', { follows: 'titles' }),
+  job('quickPrompts', 'behind', { follows: 'titles' }),
   job('summaries', 'behind', { follows: 'conversation', fallback: 'plan/opus' }),
   job('research', 'alone', { kinds: ['subscription'], pays: 'person' }),
   job('skills', 'alone', { pays: 'person', inactive: 'skills' }),
@@ -126,8 +126,8 @@ describe('the table of jobs', () => {
     expect(row('voice:posts').getByText('When you talk to it: Opus (Claude plan)')).toBeTruthy();
     expect(row('voice:posts').getByText("Vera's default")).toBeTruthy();
     expect(row('titles').getByText('Chosen')).toBeTruthy();
-    expect(row('cards').getByText('Follows: Conversation titles')).toBeTruthy();
-    expect(row('cards').getByText('Sonnet (Claude plan)')).toBeTruthy();
+    expect(row('quickPrompts').getByText('Follows: Conversation titles')).toBeTruthy();
+    expect(row('quickPrompts').getByText('Sonnet (Claude plan)')).toBeTruthy();
     expect(row('summaries').getByText("The conversation's model")).toBeTruthy();
     expect(row('skills').getByText('Not running')).toBeTruthy();
     expect(row('skills').getByText('Off: it spends nothing.')).toBeTruthy();
@@ -154,7 +154,7 @@ describe('the table of jobs', () => {
 
   it('puts a chosen job back on the default, and only a chosen one offers it', () => {
     const onChange = setup();
-    expect(row('cards').queryByRole('button', { name: /back on the default/ })).toBeNull();
+    expect(row('quickPrompts').queryByRole('button', { name: /back on the default/ })).toBeNull();
     fireEvent.click(
       row('titles').getByRole('button', { name: 'Put Conversation titles back on the default' }),
     );
@@ -166,7 +166,7 @@ describe('the table of jobs', () => {
       staged: stage(EMPTY_STAGED, config, ['models', 'services', 'titles', 'model'], 'plan/opus'),
     });
     expect(row('titles').getByText('Chosen, not saved')).toBeTruthy();
-    expect(row('cards').getByText('Opus (Claude plan)')).toBeTruthy();
+    expect(row('quickPrompts').getByText('Opus (Claude plan)')).toBeTruthy();
   });
 
   it('warns where a job on a plan has no account, and offers to give one', () => {

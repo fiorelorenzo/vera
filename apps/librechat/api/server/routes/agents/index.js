@@ -1,6 +1,7 @@
 const express = require('express');
 const { watch: watchConnection } = require('~/server/services/liveConnections');
 const {
+  markUnsent,
   reportLocatorTraversalFailure,
   isEnabled,
   GenerationJobManager,
@@ -806,13 +807,21 @@ router.post('/chat/abort', chatConfigMiddleware, async (req, res, next) => {
           const abortedAskPayload = abortJobData.pendingAction?.payload;
           const resolvedAskUserQuestions = abortJobData.resolvedAskUserQuestions ?? [];
           const answeredContent = attachAskUserQuestionAnswers(content, resolvedAskUserQuestions);
-          return abortedAskPayload?.type === 'ask_user_question'
-            ? attachAskUserQuestionArgs(
+          if (abortedAskPayload?.type === 'ask_user_question') {
+            return attachAskUserQuestionArgs(
+              answeredContent,
+              Array.isArray(abortedAskPayload.questions)
+                ? { questions: abortedAskPayload.questions }
+                : abortedAskPayload.question,
+              abortedAskPayload.tool_call_id,
+            );
+          }
+          /** TENANT-ONLY: stopped while its messages waited for an answer, so none left. */
+          return abortedAskPayload?.type === 'tool_approval'
+            ? markUnsent(
                 answeredContent,
-                Array.isArray(abortedAskPayload.questions)
-                  ? { questions: abortedAskPayload.questions }
-                  : abortedAskPayload.question,
-                abortedAskPayload.tool_call_id,
+                'the turn was stopped before the question was answered',
+                abortedAskPayload,
               )
             : answeredContent;
         },

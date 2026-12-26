@@ -1,3 +1,5 @@
+import { CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
+import { entryOf } from "../services/settings/tool-levels.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -333,6 +335,12 @@ test("only a send that raises its own card is called without showing it first", 
     }
   };
   withTenant("tenant.homebase.fixture.yaml", { edit: ungated }, (tenant, tenantDir) => {
-    for (const voice of tenant.voices.filter((v) => !v.helperOf)) assert.doesNotMatch(renderPrompt(tenant, voice.id, { tenantDir }), rule);
+    for (const voice of tenant.voices.filter((v) => !v.helperOf)) {
+      /** A catalog connector's message tools ask whatever the tenant lists, so their rule stays. */
+      const described = tenant.servers.some((s) => voice.servers.includes(s.name) && CATALOG_MESSAGES[entryOf(s)?.id]);
+      const said = renderPrompt(tenant, voice.id, { tenantDir });
+      if (described) assert.match(said, rule, voice.id);
+      else assert.doesNotMatch(said, rule, voice.id);
+    }
   });
 });

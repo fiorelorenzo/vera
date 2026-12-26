@@ -368,7 +368,7 @@ export class ApprovalLifecycle {
 
   /**
    * Replaces the pending record of the pause this action opened, in place, while the job still waits on it: the same action, status and
-   * epoch, only the record's content changes (the approval card the composer fills in after the pause was shown). `next` gets
+   * epoch, only the record's content changes (the warnings of a second read, added after the pause was shown). `next` gets
    * the record as stored and returns its replacement. The write is the same atomic compare-and-set as a resolve, guarded by the stored
    * action id, so a decision that wins the race leaves the record alone and this returns `null`; so does a pause that is gone, replaced,
    * expired or not this action's. A caller that gets the record back may tell clients; one that gets `null` has nothing to tell.

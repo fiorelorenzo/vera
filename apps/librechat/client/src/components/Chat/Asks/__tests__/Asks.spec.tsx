@@ -144,7 +144,9 @@ describe('SecretAsk', () => {
   it('shows what is asked from the service’s facts, and marks the assistant’s words as its own', () => {
     setup();
     expect(
-      screen.getByRole('heading', { name: 'Password for portal.client.example' }),
+      screen.getByRole('heading', {
+        name: 'Vera asks for your password for portal.client.example',
+      }),
     ).toBeTruthy();
     expect(screen.getByTestId('ask-secret-site').textContent).toContain(
       'https://portal.client.example',
@@ -154,7 +156,11 @@ describe('SecretAsk', () => {
     const words = screen.getByTestId('ask-secret-model-words').textContent ?? '';
     expect(words).toContain('Portal login');
     expect(words).toContain("The assistant's own words, not checked");
-    expect(screen.getByTestId('ask-secret-expiry').textContent).toBe('Expires in 5 min');
+    expect(screen.getByTestId('ask-secret-expiry').textContent?.trim()).toBe('Expires in 5 min.');
+    // The facts are behind "Details", closed until asked for.
+    expect(screen.getByTestId('ask-secret-details').hidden).toBe(true);
+    fireEvent.click(screen.getByTestId('ask-secret-details-toggle'));
+    expect(screen.getByTestId('ask-secret-details').hidden).toBe(false);
   });
 
   it('is one field and one button, shaped so a password manager does not offer to save it', () => {
@@ -308,13 +314,12 @@ describe('SecretAsk', () => {
     });
     expect(screen.getByTestId('ask-secret-send').getAttribute('aria-busy')).toBe('true');
     expect(screen.getByTestId('ask-secret').getAttribute('data-tone')).toBe('waiting');
-    expect(screen.getByTestId('action-card-chip').textContent).toBe('Sending');
-    // Cancel is off while the value is on its way: the two never race.
+    // "No" is off while the value is on its way: the two never race.
     expect((screen.getByTestId('ask-secret-cancel') as HTMLButtonElement).disabled).toBe(true);
     await act(async () => release());
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onCancel).not.toHaveBeenCalled();
-    expect(screen.getByTestId('action-card-chip').textContent).toBe('Sent');
+    expect(screen.getByTestId('ask-secret-closed').textContent).toContain('Sent.');
   });
 
   it('takes the keyboard to the field when it was opened from a push', () => {
@@ -326,9 +331,9 @@ describe('SecretAsk', () => {
     (globalThis as { __lang?: string }).__lang = 'it';
     setup();
     expect(
-      screen.getByRole('heading', { name: 'Password per portal.client.example' }),
+      screen.getByRole('heading', { name: 'Vera ti chiede la password di portal.client.example' }),
     ).toBeTruthy();
-    expect(screen.getByTestId('ask-secret-send').textContent).toBe('Invia al browser');
+    expect(screen.getByTestId('ask-secret-send').textContent).toBe('Invia la password');
   });
 });
 

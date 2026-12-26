@@ -1211,11 +1211,13 @@ describe('AgentClient - interrupt discovery persistence', () => {
     expect(client.pendingRequestReleased).toBe(true);
   });
 
-  it('announces an approval whose card words arrive after the client is disposed of', async () => {
+  it('adds a warning of the second read after the client is disposed of, and announces the pause at once', async () => {
     const { disposeClient } = require('~/server/cleanup');
-    let writeCard;
-    mockFinishCard.mockReturnValueOnce(new Promise((resolve) => (writeCard = resolve)));
+    let warn;
     const emit = jest.spyOn(GenerationJobManager, 'emitChunk').mockResolvedValue(undefined);
+    const amend = jest
+      .spyOn(GenerationJobManager.approvals, 'amendPending')
+      .mockImplementation(async (_streamId, _actionId, next) => next({ actionId: 'action-1' }));
     const user = { id: 'user-123' };
     const req = { user, body: {}, headers: {}, config: {} };
     const client = new AgentClient({
@@ -1238,17 +1240,29 @@ describe('AgentClient - interrupt discovery persistence', () => {
       streamId: 'conversation-paused',
       payload: { type: 'tool_approval', action_requests: [], review_configs: [] },
     };
-    client.stagedApproval = { streamId: 'conversation-paused', pendingAction, cardWords: {} };
+    client.stagedApproval = {
+      streamId: 'conversation-paused',
+      pendingAction,
+      secondRead: new Promise((resolve) => (warn = resolve)),
+    };
     client.pendingApproval = pendingAction;
 
     await client.exposePendingApproval();
-    disposeClient(client);
-    writeCard(true);
-    await new Promise((resolve) => setImmediate(resolve));
-
     expect(mockNotifyPauseAsked).toHaveBeenCalledWith(
       expect.objectContaining({ user, req, conversationId: 'conversation-paused' }),
     );
+    disposeClient(client);
+    warn({ tc1: 'The amount differs.' });
+    await client.secondReadDone;
+
+    expect(emit).toHaveBeenLastCalledWith(
+      'conversation-paused',
+      expect.objectContaining({
+        data: expect.objectContaining({ secondRead: { tc1: 'The amount differs.' } }),
+      }),
+      expect.anything(),
+    );
+    amend.mockRestore();
     emit.mockRestore();
   });
 
@@ -1445,14 +1459,13 @@ describe('AgentClient - interrupt discovery persistence', () => {
     expect(stored).not.toContain('private-session');
   });
 
-  it('exposes a pause at once with the card drawn from the call, and asks the composer for its words only afterwards, never waiting on it', async () => {
-    const streamId = 'conversation-card-pause';
+  it('publishes a pause with the sentence of each call already in it, in the person’s language', async () => {
+    const streamId = 'conversation-question-pause';
     const job = await GenerationJobManager.createJob(streamId, 'user-123', streamId);
-    const card = { id: 'card-1', toolCallId: 'tc1', status: 'composing', title: '', buttons: [] };
-    const binding = { cardId: 'card-1', toolCallId: 'tc1', argsHash: 'h', buttons: [] };
-    mockWaitingCardFor.mockReturnValueOnce({ card, binding });
-    /** The composer never answers: the pause must not depend on it. */
-    mockFinishCard.mockReturnValueOnce(new Promise(() => {}));
+    const questions = {
+      tc1: { ask: 'Cancello la nota?', line: '', yes: 'Cancella', done: 'Cancellata', facts: [] },
+    };
+    mockQuestionsFor.mockResolvedValueOnce(questions);
     const client = new AgentClient({
       req: {
         user: { id: 'user-123' },
@@ -1474,7 +1487,7 @@ describe('AgentClient - interrupt discovery persistence', () => {
       artifactPromises: [],
     });
     client.conversationId = streamId;
-    client.responseMessageId = 'response-card-pause';
+    client.responseMessageId = 'response-question-pause';
     client.jobCreatedAt = job.createdAt;
     const payload = {
       type: 'tool_approval',
@@ -1494,7 +1507,7 @@ describe('AgentClient - interrupt discovery persistence', () => {
 
     await client.handleRunInterrupt(
       {
-        getInterrupt: () => ({ interruptId: 'card-interrupt', threadId: streamId, payload }),
+        getInterrupt: () => ({ interruptId: 'question-interrupt', threadId: streamId, payload }),
         getDiscoveredTools: () => [],
         getRunMessages: () => [],
       },
@@ -1507,18 +1520,10 @@ describe('AgentClient - interrupt discovery persistence', () => {
     }
     delete process.env.SCHEDULES_SINGLE_PROCESS;
 
-    expect(mockWaitingCardFor).toHaveBeenCalledWith(expect.objectContaining({ language: 'it' }));
+    expect(mockQuestionsFor).toHaveBeenCalledWith(expect.objectContaining({ language: 'it' }));
     const paused = await GenerationJobManager.getJob(streamId);
     expect(paused?.status).toBe('requires_action');
-    expect(paused?.metadata.pendingAction.card).toEqual(card);
-    expect(paused?.metadata.pendingAction.cardBinding).toEqual(binding);
-    expect(mockFinishCard).toHaveBeenCalledTimes(1);
-    expect(mockFinishCard.mock.calls[0][0]).toMatchObject({
-      streamId,
-      expectedCreatedAt: job.createdAt,
-      language: 'it',
-      pendingAction: { actionId: paused.metadata.pendingAction.actionId },
-    });
+    expect(paused?.metadata.pendingAction.questions).toEqual(questions);
   });
 
   it('makes the run context meta durable when the run pauses', async () => {
@@ -2361,11 +2366,9 @@ jest.mock('~/server/services/MCP', () => ({
   resolveConfigServers: jest.fn().mockResolvedValue({}),
 }));
 
-const mockWaitingCardFor = jest.fn(() => null);
-const mockFinishCard = jest.fn();
-jest.mock('~/server/services/cardComposer', () => ({
-  waitingCardFor: (...args) => mockWaitingCardFor(...args),
-  finishCard: (...args) => mockFinishCard(...args),
+const mockQuestionsFor = jest.fn();
+jest.mock('~/server/services/approvalQuestions', () => ({
+  questionsFor: (...args) => mockQuestionsFor(...args),
 }));
 
 const mockNotifyPauseAsked = jest.fn();

@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 import {
   uniqueLabel,
   startApproval,
-  continueButton,
+  approvalDock,
+  approvalYes,
   APPROVAL_TOOL_ID,
   submitAndCapture,
   createApprovalAgent,
@@ -46,11 +47,10 @@ test.describe('MCP-scoped tool approval rules', () => {
       await page.goto(`${NEW_CHAT_PATH}?agent_id=${encodeURIComponent(agentId)}`, {
         timeout: 10000,
       });
-      const panel = await startApproval(page, label);
+      await startApproval(page, label);
       await expectApprovalInvocationCount(value, 0);
 
-      await panel.getByRole('button', { name: 'Approve', exact: true }).click();
-      const { response } = await submitAndCapture(page, continueButton(panel));
+      const { response } = await submitAndCapture(page, approvalYes(page));
       expect((await response.json()).status).toBe('resuming');
       await expectCompletedApprovalToolOutput(
         page,
@@ -94,8 +94,7 @@ test.describe('MCP-scoped tool approval rules', () => {
       await expect(
         messagesView(page).getByText(`E2E activity reply done ${label}`, { exact: true }),
       ).toBeVisible({ timeout: 30000 });
-      await expect(page.locator('#pending-tool-approval-panel')).toHaveCount(0);
-      await expect(messagesView(page).getByTestId('tool-approval')).toHaveCount(0);
+      await expect(approvalDock(page)).toHaveCount(0);
     } finally {
       await cleanupAgent(page, agentId);
     }

@@ -1,17 +1,7 @@
-import { useId, useContext, useEffect, useMemo } from 'react';
-import { useAtom, useAtomValue } from 'jotai';
-import { Constants } from 'librechat-data-provider';
+import { useId, useEffect, useMemo } from 'react';
 import { Button, TextareaAutosize } from '@librechat/client';
 import { useOptionalChatSurface } from '@librechat/chat/react';
-import {
-  X,
-  Check,
-  Pencil,
-  CheckCheck,
-  MessageSquare,
-  ShieldQuestion,
-  TriangleAlert,
-} from 'lucide-react';
+import { X, Check, Pencil, CheckCheck, MessageSquare, TriangleAlert } from 'lucide-react';
 import {
   isReboundSubmitChord,
   resolveComposerKeyDown,
@@ -19,30 +9,14 @@ import {
   bindingsMatch,
   bindingHash,
   boundApprovalLabel,
-  buildApprovalPreview,
   resolveEffectiveArguments,
 } from '@librechat/chat';
 import type { Agents } from 'librechat-data-provider';
 import type { KeyboardEvent } from 'react';
 import type { TranslationKeys } from '~/hooks';
-import { approvalWording, fileApprovalWording } from '~/components/Chat/approval/wording';
-import { ArgumentsPreview } from '~/components/Chat/approval/ArgumentsPreview';
-import SecondReadLine from '~/components/Chat/approval/SecondReadLine';
-import {
-  approvalPanelOpenFamily,
-  browserBandIdsFamily,
-  isApprovalArgumentsShown,
-  pendingApprovalActionFamily,
-  useComposerPresentsApproval,
-} from '@librechat/chat/react';
 import { useApprovalContext, useResumeSubmit } from './ApprovalContext';
 import { NO_HOST_BINDINGS } from '~/hooks/Input/useComposerBindings';
-import { ChatContext } from '~/Providers/ChatContext';
-import { useMCPServersQuery } from '~/data-provider';
 import { useLocalize } from '~/hooks';
-import { Reveal } from '~/components/Chat/Reveal';
-import ComposedApprovalCard from '~/components/Chat/ActionCard/ComposedApprovalCard';
-import { useComposedCard } from '~/components/Chat/ActionCard/useComposedCard';
 import { cn, forceResize, insertTextAtCursor, logger } from '~/utils';
 
 /**
@@ -103,60 +77,25 @@ function seedArgs(args: string | Record<string, unknown> | undefined): string {
 }
 
 /**
- * Renders approve / reject / edit / respond controls for a paused tool call,
- * scoped to the decisions the server allows. Records its decision in the
- * batch {@link useApprovalContext}; the lead card additionally renders the
- * single submit button covering every paused call in the action.
- *
- * Nobody may decide a call whose arguments are not on screen. The composer's approval panel is the
- * one place that draws them, so a card anywhere else (the thread's own, which stays reachable when
- * the panel is collapsed) holds its decision buttons, its Edit text and its Submit disabled, says
- * why and offers to open the panel, until the panel is showing this call. Only the panel's own
- * cards pass `surface="composer"`; a card from any other caller is held by default. A card in a side-by-side
- * pane (index above 0) has no panel at all: it draws the arguments inline and is never held on it.
- * While the panel is open on the same action, a thread card renders only the record of the
- * request: the panel owns the decisions and the submit, and it overlays the tail of the thread
- * where this card sits.
+ * Renders approve / reject / edit / respond controls for a paused tool call on a page with no composer (the Responses
+ * review), which draws the arguments itself; a chat's calls are asked above its composer (`Chat/approval/AskDock`). Records
+ * its decision in the batch {@link useApprovalContext}; the lead card additionally renders the single submit button covering
+ * every paused call in the action.
  */
 export default function ToolApproval({
   approval,
   toolCallId,
-  toolName,
   args,
-  surface = 'thread',
 }: {
   approval: NonNullable<Agents.ToolCall['approval']>;
   toolCallId: string;
-  /** The paused call's tool name: a gated MCP write is worded from its server, never from `approval.description`. */
-  toolName?: string;
   args: string | Record<string, unknown> | undefined;
-  /**
-   * `composer`: the card sits inside the approval panel, next to the arguments it decides on, and the
-   * panel owns the one batch submit. `thread`: every other caller keeps the lead button and is held
-   * until the panel shows the call. `page`: a page with no composer (the Responses review) draws the
-   * arguments itself, so the card decides in place and keeps its own submit.
-   */
-  surface?: 'thread' | 'composer' | 'page';
 }) {
-  const inPanel = surface === 'composer';
   const localize = useLocalize();
   const invalidJsonId = useId();
   const allowAlwaysHintId = useId();
-  const chatConversationId = useContext(ChatContext)?.conversation?.conversationId;
-  const conversationId = chatConversationId ?? Constants.NEW_CONVO;
-  const [panelOpen, setPanelOpen] = useAtom(approvalPanelOpenFamily(conversationId));
-  const pendingAction = useAtomValue(pendingApprovalActionFamily(conversationId));
   const { actionId } = approval;
-  const { data: mcpServers } = useMCPServersQuery();
-  /** The one source of the card's sentence, for the thread card and the review panel alike: the stored
-   *  `description` is what the model was told (English, with the tool id) and is only the text of a call
-   *  that is not an MCP write. */
-  const description =
-    (toolName != null
-      ? approvalWording(toolName, mcpServers, localize, approval.description)?.description
-      : undefined) ??
-    (toolName != null ? fileApprovalWording(toolName, args, localize) : null) ??
-    approval.description;
+  const description = approval.description;
   /** A stored approval can lack the decision list. The hooks below still run on an empty one, and
    *  the card renders nothing for it rather than crashing the message. */
   const hasDecisions = Array.isArray(approval.allowed_decisions);
@@ -169,7 +108,6 @@ export default function ToolApproval({
     storage: 'com_ui_tool_approval_storage_unavailable',
     background: 'com_ui_tool_approval_background_unavailable',
   };
-  const composerPresents = useComposerPresentsApproval(chatConversationId, actionId);
   const canAllowAlways = approval.allow_always === true && allowedDecisions.includes('approve');
   const {
     registerToolCall,
@@ -221,24 +159,6 @@ export default function ToolApproval({
 
   const status = getStatus(actionId);
   const locked = status === 'submitting' || status === 'submitted' || status === 'expired';
-  /** Only pane 0 mounts the review panel (ChatForm). A card in a side-by-side pane has no panel to wait
-   *  for, so it is never held on it: it draws the arguments itself and decides in place. */
-  const chatIndex = useContext(ChatContext)?.index ?? 0;
-  const panelMounted = surface !== 'page' && chatIndex === 0;
-  const argumentsShown =
-    inPanel ||
-    !panelMounted ||
-    isApprovalArgumentsShown(panelOpen, pendingAction, actionId, toolCallId);
-  const deferToComposer = !inPanel && panelMounted && composerPresents;
-  const held = locked || !argumentsShown;
-  const inlineRequest =
-    !inPanel && !panelMounted && pendingAction?.payload.type === 'tool_approval'
-      ? pendingAction.payload.action_requests.find((r) => r.tool_call_id === toolCallId)
-      : undefined;
-  const inlinePreview = useMemo(
-    () => (inlineRequest != null ? buildApprovalPreview(inlineRequest) : null),
-    [inlineRequest],
-  );
   const safeDescription =
     description == null ? undefined : boundApprovalLabel(description, 1024).label;
 
@@ -429,51 +349,13 @@ export default function ToolApproval({
     return null;
   }
 
-  if (deferToComposer) {
-    return (
-      <div
-        className="border-border-light bg-surface-secondary my-2 flex w-full flex-col gap-2 rounded-lg border p-3"
-        data-testid="tool-approval"
-        data-tool-call-id={toolCallId}
-      >
-        <SecondReadLine actionId={actionId} toolCallId={toolCallId} />
-        {descriptionNode}
-        <p className="text-text-secondary flex items-center gap-1.5 text-xs">
-          <ShieldQuestion className="size-4 shrink-0" aria-hidden="true" />
-          {localize('com_ui_approval_review_in_composer')}
-        </p>
-      </div>
-    );
-  }
-
   return (
     <div
       className="border-border-light bg-surface-secondary my-2 flex w-full flex-col gap-2 rounded-lg border p-3"
       data-testid="tool-approval"
       data-tool-call-id={toolCallId}
     >
-      <SecondReadLine actionId={actionId} toolCallId={toolCallId} />
       {descriptionNode}
-      {inlineRequest != null && inlinePreview != null && (
-        <ArgumentsPreview
-          request={inlineRequest}
-          preview={inlinePreview}
-          actionId={actionId}
-          editable={allowedDecisions.includes('edit')}
-        />
-      )}
-      {!argumentsShown && (
-        <div
-          className="text-text-warning flex flex-wrap items-center gap-2 text-xs"
-          data-testid="tool-approval-review-first"
-        >
-          <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1">{localize('com_ui_approval_review_first')}</span>
-          <Button size="sm" variant="outline" onClick={() => setPanelOpen(true)}>
-            {localize('com_ui_approval_open_review')}
-          </Button>
-        </div>
-      )}
       {rememberUnavailable && (
         <p className="text-text-warning text-xs" role="status">
           {localize(unavailableLabels[rememberUnavailable])}
@@ -488,16 +370,7 @@ export default function ToolApproval({
           )}
         </p>
       )}
-      <div
-        className={cn(
-          'flex flex-wrap gap-2',
-          /** The panel scrolls on a phone and the arguments can fill it: pinning the decision row to the
-           *  bottom of that scroll keeps Approve and Reject on screen under any amount of arguments. */
-          inPanel &&
-            'border-border-light bg-surface-secondary sticky bottom-0 z-10 -mx-3 border-t px-3 py-2',
-        )}
-        data-testid={inPanel ? 'tool-approval-decisions-pinned' : undefined}
-      >
+      <div className="flex flex-wrap gap-2">
         {allowedDecisions.map((decision) => {
           const Icon = DECISION_ICON[decision];
           const pressed = active === decision && (decision !== 'approve' || !allowAlways);
@@ -506,7 +379,7 @@ export default function ToolApproval({
               key={decision}
               size="sm"
               variant={pressed ? 'default' : 'outline'}
-              disabled={held}
+              disabled={locked}
               aria-pressed={pressed}
               onClick={() =>
                 updateDecisionDraft({ active: pressed ? null : decision, allowAlways: false })
@@ -554,7 +427,7 @@ export default function ToolApproval({
         <div className="flex flex-col gap-1">
           <TextareaAutosize
             value={editText}
-            disabled={held}
+            disabled={locked}
             onChange={(e) => updateDecisionDraft({ editText: e.target.value })}
             onKeyDown={handleEditKeyDown}
             minRows={3}
@@ -600,13 +473,13 @@ export default function ToolApproval({
         />
       )}
 
-      {!inPanel && isLead && (
+      {isLead && (
         <div className="mt-1 flex items-center gap-3">
           <Button
             size="sm"
             variant="submit"
             loading={status === 'submitting'}
-            disabled={status !== 'submitting' && (!ready || held)}
+            disabled={status !== 'submitting' && (!ready || locked)}
             onClick={() => submitToolApproval(actionId)}
           >
             {submitLabel}
@@ -626,36 +499,5 @@ export default function ToolApproval({
         </div>
       )}
     </div>
-  );
-}
-
-/**
- * The card the thread draws under a paused call: the composed card when the card composer worded this call, else the review card
- * below. A browser card that is answering this call holds the question
- * (its band is the only place to answer it), so the thread's own card stands down for exactly the calls a mounted
- * card holds; every other paused call, and every call of an action that also holds another tool, keeps it.
- */
-export function ThreadToolApproval(props: React.ComponentProps<typeof ToolApproval>) {
-  const conversationId =
-    useContext(ChatContext)?.conversation?.conversationId ?? Constants.NEW_CONVO;
-  const ownedByCard = useAtomValue(browserBandIdsFamily(conversationId));
-  const composed = useComposedCard(props.toolCallId);
-  if (ownedByCard.includes(props.toolCallId)) {
-    return null;
-  }
-  /** A call the card composer worded is answered on its card, in the thread where the call happened. */
-  /** One `Reveal` for both: the composed card taking the plain one's place is no second arrival. */
-  return (
-    <Reveal ids={[`approval:${props.toolCallId}`]}>
-      {composed != null ? (
-        <ComposedApprovalCard
-          card={composed}
-          actionId={props.approval.actionId}
-          toolCallId={props.toolCallId}
-        />
-      ) : (
-        <ToolApproval {...props} />
-      )}
-    </Reveal>
   );
 }

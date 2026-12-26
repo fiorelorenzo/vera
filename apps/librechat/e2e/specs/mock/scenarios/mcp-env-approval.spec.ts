@@ -10,6 +10,7 @@ import {
   MOCK_ENDPOINTS,
   NEW_CHAT_PATH,
 } from '../helpers';
+import { approvalDock, approveAll } from '../approvals.helpers';
 
 /**
  * The `e2e-memory` MCP server's config carries a deployment `${E2E_MCP_DEPLOYMENT}` reference,
@@ -53,18 +54,15 @@ async function selectAgent(page: Page, name: string): Promise<void> {
 
 async function approveRemembered(page: Page, notice: RegExp, tag: string): Promise<void> {
   expect((await sendMessage(page, `E2E_ACTIVITY_REPLY:${tag}`)).ok()).toBe(true);
-  const panel = page.locator('#pending-tool-approval-panel');
-  await expect(panel).toBeVisible();
-  await expect(panel.getByText(notice).first()).toBeVisible();
-  await expect(panel.getByText(UNAVAILABLE)).toHaveCount(0);
-  for (const approve of await panel.getByRole('button', { name: 'Approve', exact: true }).all())
-    await approve.click();
-  await panel.getByRole('button', { name: 'Continue', exact: true }).click();
+  const dock = approvalDock(page);
+  await expect(dock.getByText(notice)).toBeVisible();
+  await expect(dock.getByText(UNAVAILABLE)).toHaveCount(0);
+  await approveAll(page);
   /** A resumed turn ends with the fake model's resume reply, not the unprompted one. */
   await expect(messagesView(page).getByText('E2E mock reply: pong', { exact: true })).toBeVisible({
     timeout: 20000,
   });
-  await expect(panel).toHaveCount(0);
+  await expect(dock).toHaveCount(0);
 }
 
 async function expectNoPrompt(page: Page, tag: string): Promise<void> {
@@ -72,7 +70,7 @@ async function expectNoPrompt(page: Page, tag: string): Promise<void> {
   await expect(
     messagesView(page).getByText(`E2E activity reply done ${tag}`, { exact: true }),
   ).toBeVisible({ timeout: 20000 });
-  await expect(page.locator('#pending-tool-approval-panel')).toHaveCount(0);
+  await expect(approvalDock(page)).toHaveCount(0);
 }
 
 test.describe('remembered approvals for an MCP server configured with env references', () => {

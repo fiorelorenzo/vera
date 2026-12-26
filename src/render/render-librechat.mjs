@@ -35,6 +35,9 @@ import { CREDENTIAL_ENV_ALIASES } from "./render-env.mjs";
 import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
+import { entryOf } from "../services/settings/tool-levels.mjs";
+import { CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
+import { QUESTIONS, scopeQuestions } from "../services/settings/connector-catalog/questions.mjs";
 import { chatPolicy } from "../services/settings/connector-catalog/chat.mjs";
 
 const DEFAULT_DOCS_DIR = "docs/develop/servers";
@@ -304,6 +307,10 @@ function buildServerEntry(server, tenant) {
   // OpenWA returns a message's media only as base64 inside the result; the head turns it into files
   // (`BaseOptionsSchema.inlineFiles`, read by `api/server/services/mcpInlineFiles.js`). Only the hosted openwa kind carries it.
   if (server.hosted?.kind === "openwa") entry.inlineFiles = true;
+  // The tools that send a message to a person, and which argument is what (`BaseOptionsSchema.messageTools`): the head sends a
+  // step's messages first and in order, and draws their card from this.
+  const messageTools = CATALOG_MESSAGES[entryOf(server)?.id];
+  if (messageTools) entry.messageTools = messageTools;
   // The workspace server's two chat-file tools are carried out by the head (`BaseOptionsSchema.workspaceChatFiles`, `api/server/services/mcpWorkspaceChat.js`).
   if (server.name === "workspace") entry.workspaceChatFiles = true;
   entry.timeout = server.timeout;
@@ -388,6 +395,10 @@ function browserPorts(servers) {
  * in `writeTools`, or the same click is confirmed twice through two UIs, the rule the
  * browser paragraph already states for `approval.ask`.
  */
+/** Which catalog connector each mounted server is; Wix is added by its address and has no catalog entry. */
+const mountedConnectors = (servers) =>
+  servers.map((server) => ({ name: server.name, connector: entryOf(server)?.id ?? (server.transport?.url && URL.parse(server.transport.url)?.hostname === "mcp.wix.com" ? "wix" : undefined) }));
+
 function buildToolApproval(servers) {
   const deny = [];
   const ask = [];
@@ -400,6 +411,8 @@ function buildToolApproval(servers) {
     for (const pattern of server.approval.ask) pushAsk(withServerSuffix(pattern, server.name));
     if (server.writeTools.length > 0) declaresWriteTools = true;
     for (const pattern of server.writeTools) pushAsk(withServerSuffix(pattern, server.name));
+    // Writing to a person in one's name is asked about, whatever else the tenant lists.
+    for (const tool of Object.keys(CATALOG_MESSAGES[entryOf(server)?.id] ?? {})) pushAsk(withServerSuffix(tool, server.name));
   }
   const unclassifiedGate = buildUnclassifiedGate(servers);
   const policy = unclassifiedGate
@@ -578,7 +591,8 @@ const AGENT_CAPABILITIES_WITH_INTENTS = [
 function buildEndpoints(tenant, servers, { subscriptionProxyPort }) {
   // A second, independent closure of the builder with `access.agents: central` (the rail reads `disableBuilder` beside
   // the role's AGENTS.CREATE bit), so a role document that still holds the bit shows no builder either.
-  const agents = { toolApproval: buildToolApproval(servers), ...(agentMode(tenant) === "personal" ? {} : { disableBuilder: true }) };
+  // `questions`: the sentence each paused call is asked with, from the connector catalog.
+  const agents = { toolApproval: { ...buildToolApproval(servers), questions: scopeQuestions(QUESTIONS, mountedConnectors(servers)) }, ...(agentMode(tenant) === "personal" ? {} : { disableBuilder: true }) };
   if (tenant.voices.some((v) => v.describeIntent)) {
     agents.capabilities = AGENT_CAPABILITIES_WITH_INTENTS;
   }

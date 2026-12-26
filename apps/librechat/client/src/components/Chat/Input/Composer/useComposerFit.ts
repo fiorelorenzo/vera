@@ -6,8 +6,7 @@ const GAP = 6;
 /**
  * Marks the action row with what has to give way for its controls to be whole, by what they measure:
  * the model's name leaves its logo alone (`data-compact`); if that is not enough the controls join the row
- * of the `+` and wrap (`data-wrapped`), where a waiting request takes a line of its own, first. The name
- * then stays away only if that is what keeps the rest on one line. Answers whether the row wraps.
+ * of the `+` and wrap (`data-wrapped`), where the name comes back. Answers whether the row wraps.
  */
 function fit(row: HTMLElement): boolean {
   const plus = row.firstElementChild as HTMLElement | null;
@@ -27,13 +26,9 @@ function fit(row: HTMLElement): boolean {
   if (full > room) {
     row.setAttribute('data-compact', '');
     compact = true;
-    const short = controls.offsetWidth;
-    if (short > room) {
+    if (controls.offsetWidth > room) {
       wrapped = true;
-      const request =
-        controls.querySelector<HTMLElement>('[data-composer-request]')?.offsetWidth ?? 0;
-      const aside = request > 0 ? request + GAP : 0;
-      compact = aside > 0 && full - aside > room && short - aside <= room;
+      compact = false;
     }
   }
   controls.style.cssText = '';

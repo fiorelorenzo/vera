@@ -149,7 +149,7 @@ it('lists and counts what waits, each opening where it is answered', async () =>
   });
 });
 
-it('opens a password request where its browser is, as its notification does', () => {
+it('opens a password request in the chat, as its notification does', () => {
   mockAsks = [
     {
       id: 'gate-secret',
@@ -169,6 +169,6 @@ it('opens a password request where its browser is, as its notification does', ()
   draw();
 
   expect(
-    screen.getByRole('link', { name: /Password for shop\.example\.test/ }).getAttribute('href'),
-  ).toBe('/c/new?browser=work&ask=gate-secret');
+    screen.getByRole('link', { name: /password for shop\.example\.test/ }).getAttribute('href'),
+  ).toBe('/c/new?ask=gate-secret');
 });

@@ -182,6 +182,16 @@ function pauseAgentId(payload, runAgentId) {
 }
 
 /**
+ * TENANT-ONLY: the messages the person said to send again knowing they may arrive twice, for the receipts that would refuse the
+ * same call once more (`mcpWriteReceipts.js`). Same life as `approvedCalls`.
+ * @type {Map<string, number>}
+ */
+const resentCalls = new Map();
+
+/** Whether this call was approved as a second try of one that may have left; yes once per decision. */
+const takeResentCall = (call) => takeApprovedCall(call, resentCalls);
+
+/**
  * @param {object} params
  * @param {string} params.userId The person who decided
  * @param {string} params.conversationId
@@ -226,6 +236,12 @@ async function recordApprovalDecisions({
         );
       } else {
         rememberApprovedCall({ userId, conversationId, toolCallId: request.tool_call_id });
+        if (resolution.twice === true) {
+          rememberApprovedCall(
+            { userId, conversationId, toolCallId: request.tool_call_id },
+            resentCalls,
+          );
+        }
         rememberApprovedFiles({
           userId,
           conversationId,
@@ -237,6 +253,7 @@ async function recordApprovalDecisions({
     /** Required here, like `GenerationJobManager` below: the write path loads with every MCP call. */
     const { buildApprovalSummary } = require('@librechat/api');
     const summary = buildApprovalSummary(request);
+    const question = pendingAction.questions?.[request.tool_call_id];
     rows.push({
       user: userId,
       conversationId,
@@ -248,6 +265,7 @@ async function recordApprovalDecisions({
       ...(pendingAction.responseMessageId && { messageId: pendingAction.responseMessageId }),
       decision,
       ...(summary && { summary }),
+      ...(question && { asked: { ask: question.ask, done: question.done } }),
       ...(decision === 'reject' &&
         typeof resolution.reason === 'string' &&
         resolution.reason.length > 0 && { reason: resolution.reason.slice(0, MAX_REASON_CHARS) }),
@@ -363,6 +381,7 @@ async function listWaitingChats({ viewerId, tenantId }) {
       tools: (pendingAction.payload.action_requests ?? []).map(
         (request) => splitToolName(request.name).tool,
       ),
+      asks: Object.values(pendingAction.questions ?? {}).map((question) => question.ask),
       since: new Date(pendingAction.createdAt).toISOString(),
     });
   }
@@ -501,6 +520,7 @@ async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limi
       withheld: row.withheld ?? null,
       reason: row.reason ?? null,
       ...(row.summary && { summary: row.summary }),
+      ...(row.asked && { asked: row.asked }),
       ...(row.question && { question: row.question }),
       who: { name: userName.get(String(row.user)) ?? null, own },
       voice: (row.agentId && voiceName.get(row.agentId)) || null,
@@ -528,6 +548,7 @@ module.exports = {
   listWaitingChats,
   recordAnsweredQuestion,
   takeApprovedCall,
+  takeResentCall,
   takeApprovedFiles,
   rememberApprovedFiles,
   withApprovalNote,

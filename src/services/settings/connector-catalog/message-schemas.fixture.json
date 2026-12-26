@@ -1,0 +1,201 @@
+{
+ "_source": "Argument names of the tools that send, recorded from the running connectors (OpenWA and telegram-mcp containers, the Google Workspace server) and, for Slack, from its MCP server documentation; LOR-2018.",
+ "whatsapp": {
+  "MessageSendText": [
+   "sessionId",
+   "chatId",
+   "text",
+   "linkPreview",
+   "quotedMessageId",
+   "mentions",
+   "customLinkPreview",
+   "idempotencyKey"
+  ],
+  "MessageReply": [
+   "sessionId",
+   "chatId",
+   "quotedMessageId",
+   "text",
+   "mentions",
+   "idempotencyKey"
+  ],
+  "MessageForward": [
+   "sessionId",
+   "fromChatId",
+   "toChatId",
+   "messageId",
+   "idempotencyKey"
+  ],
+  "MessageSendImage": [
+   "sessionId",
+   "chatId",
+   "url",
+   "base64",
+   "mimetype",
+   "filename",
+   "caption",
+   "quotedMessageId",
+   "mentions",
+   "idempotencyKey"
+  ],
+  "MessageSendDocument": [
+   "sessionId",
+   "chatId",
+   "url",
+   "base64",
+   "mimetype",
+   "filename",
+   "caption",
+   "quotedMessageId",
+   "mentions",
+   "idempotencyKey"
+  ],
+  "MessageSendVideo": [
+   "sessionId",
+   "chatId",
+   "url",
+   "base64",
+   "mimetype",
+   "filename",
+   "caption",
+   "quotedMessageId",
+   "mentions",
+   "idempotencyKey"
+  ],
+  "MessageSendAudio": [
+   "sessionId",
+   "chatId",
+   "url",
+   "base64",
+   "mimetype",
+   "filename",
+   "caption",
+   "ptt",
+   "quotedMessageId",
+   "mentions",
+   "idempotencyKey"
+  ],
+  "MessageSendAlbum": [
+   "sessionId",
+   "chatId",
+   "items",
+   "idempotencyKey"
+  ],
+  "MessageSendSticker": [
+   "sessionId",
+   "chatId",
+   "url",
+   "base64",
+   "mimetype",
+   "filename",
+   "caption",
+   "quotedMessageId",
+   "mentions",
+   "idempotencyKey"
+  ],
+  "MessageSendLocation": [
+   "sessionId",
+   "chatId",
+   "latitude",
+   "longitude",
+   "description",
+   "address",
+   "quotedMessageId",
+   "idempotencyKey"
+  ],
+  "MessageSendContact": [
+   "sessionId",
+   "chatId",
+   "contactName",
+   "contactNumber",
+   "quotedMessageId",
+   "idempotencyKey"
+  ],
+  "MessageSendTemplate": [
+   "sessionId",
+   "chatId",
+   "templateId",
+   "templateName",
+   "vars",
+   "mentions",
+   "linkPreview",
+   "idempotencyKey"
+  ]
+ },
+ "telegram": {
+  "send_message": [
+   "chat_id",
+   "message",
+   "parse_mode",
+   "format_date",
+   "custom_emojis",
+   "account",
+   "reply_to"
+  ],
+  "reply_to_message": [
+   "chat_id",
+   "message_id",
+   "text",
+   "parse_mode",
+   "format_date",
+   "custom_emojis",
+   "account"
+  ],
+  "forward_message": [
+   "from_chat_id",
+   "message_id",
+   "to_chat_id",
+   "account",
+   "expand_album",
+   "topic_id",
+   "send_as",
+   "drop_author",
+   "silent"
+  ],
+  "send_scheduled_message": [
+   "chat_id",
+   "message",
+   "schedule_date",
+   "parse_mode",
+   "account"
+  ]
+ },
+ "slack": {
+  "slack_send_message": [
+   "channel_id",
+   "message",
+   "thread_ts",
+   "reply_broadcast",
+   "draft_id"
+  ],
+  "slack_schedule_message": [
+   "channel_id",
+   "message",
+   "post_at",
+   "thread_ts",
+   "reply_broadcast"
+  ]
+ },
+ "google-workspace": {
+  "send_gmail_message": [
+   "user_google_email",
+   "to",
+   "subject",
+   "body",
+   "body_format",
+   "forward_message_id",
+   "include_forwarded_attachments",
+   "cc",
+   "bcc",
+   "from_name",
+   "from_email",
+   "thread_id",
+   "in_reply_to",
+   "references",
+   "attachments",
+   "include_signature",
+   "quote_original",
+   "reply_all"
+  ]
+ }
+}

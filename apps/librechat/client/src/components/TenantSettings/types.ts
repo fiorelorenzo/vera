@@ -79,7 +79,6 @@ export type ModelCatalogUse =
         | 'research'
         | 'titles'
         | 'quickPrompts'
-        | 'cards'
         | 'summaries'
         | 'writing'
         | 'secondRead'

@@ -12,7 +12,7 @@ import {
   sendMessage,
 } from './helpers';
 import { cleanupAgent, selectAgentVoice, uniqueAgentName } from './agents.helpers';
-import { approvalCards, composerApprovalPanel, continueButton } from './approvals.helpers';
+import { approvalDock, approvalYes } from './approvals.helpers';
 
 let worker: ChildProcess;
 const sockets = new Set<Socket>();
@@ -114,15 +114,13 @@ test('recovers a separate custom graph during approval continuation and persists
     await selectAgentVoice(page, agent.name);
     const startedAt = performance.now();
     await sendMessage(page, 'Inspect the runtime bridge fixture and review the findings.');
-    await expect(approvalCards(page).first(), workerOutput).toBeVisible({ timeout: 30_000 });
+    await expect(approvalDock(page), workerOutput).toBeVisible({ timeout: 30_000 });
     const approvalVisibleMs = performance.now() - startedAt;
     const conversationUrl = page.url();
     await page.reload();
-    const panel = composerApprovalPanel(page);
-    await expect(panel).toBeVisible({ timeout: 30_000 });
-    await panel.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(approvalYes(page)).toBeVisible({ timeout: 30_000 });
     const resumedAt = performance.now();
-    await continueButton(panel).click();
+    await approvalYes(page).click();
     await interruptWire();
     await expect(
       messagesView(page)
@@ -130,7 +128,7 @@ test('recovers a separate custom graph during approval continuation and persists
         .last(),
       workerOutput,
     ).toBeVisible({ timeout: 30_000 });
-    await expect(approvalCards(page)).toHaveCount(0, { timeout: 30_000 });
+    await expect(approvalDock(page)).toHaveCount(0, { timeout: 30_000 });
     const resumeToVisibleMs = performance.now() - resumedAt;
     await page.reload();
     await expect(

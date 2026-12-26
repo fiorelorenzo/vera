@@ -14,6 +14,7 @@ const cookieParser = require('cookie-parser');
 const mongoSanitize = require('express-mongo-sanitize');
 const { logger, runAsSystem } = require('@librechat/data-schemas');
 const {
+  unsentOnExpiry,
   isEnabled,
   issueCsp,
   apiNotFound,
@@ -78,6 +79,8 @@ const {
 } = require('@librechat/api');
 const { connectDb, indexSync } = require('~/db');
 const {
+  getMessages,
+  updateMessage,
   updateAccessPermissions,
   sweepOrphanedPreviews,
   getRoleByName,
@@ -169,7 +172,10 @@ const configureGenerationStreams = () => {
     ...streamServices,
     cleanupOnComplete: !isEnabled(process.env.STREAM_KEEP_COMPLETED_JOBS),
   });
-  GenerationJobManager.setApprovalExpiredHandler(recordExpiredScheduleApproval);
+  /** TENANT-ONLY: an expired question's messages are saved as not sent. */
+  GenerationJobManager.setApprovalExpiredHandler(
+    unsentOnExpiry({ getMessages, updateMessage }, recordExpiredScheduleApproval),
+  );
   GenerationJobManager.setTurnEndedHandler(endBrowserTurn); // TENANT-ONLY
   GenerationJobManager.setAdmissionGuard(agentEventMethods.isAgentTriggerPrincipalActive);
   GenerationJobManager.setTerminalHostActionHandler(

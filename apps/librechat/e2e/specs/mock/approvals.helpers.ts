@@ -25,11 +25,10 @@ export const BATCH_APPROVAL_PROMPT_MARKER = 'E2E_TOOL_APPROVAL_BATCH:';
 export const RESTRICTED_APPROVAL_PROMPT_MARKER = 'E2E_TOOL_APPROVAL_RESTRICTED:';
 export const REWRITTEN_APPROVAL_PROMPT_MARKER = 'E2E_TOOL_APPROVAL_REWRITE:';
 /**
- * What the card says about the call. The `reason` in `librechat.e2e.yaml` is the text the model was
- * told; for a write on an MCP server the head draws its own sentence instead (`approvalWording`),
- * in the thread's record and in the composer's review alike.
+ * What names the probe on its card. The mock config has no sentence catalog, so the head words the card from the tool's own
+ * name and its server's title: as the question, or on the line under it when the probe's one argument reads as a code.
  */
-export const APPROVAL_REASON = 'This changes something in E2E Memory and has not happened yet.';
+export const APPROVAL_QUESTION = 'Use "Approval probe" of E2E Memory';
 export const APPROVAL_ERROR = 'Something went wrong submitting your decision. Please try again.';
 export const APPROVAL_EXPIRED = 'This request expired or was already handled.';
 const DESCRIPTION = 'Verifies human approval behavior for MCP tool calls in mock E2E tests.';
@@ -81,18 +80,29 @@ export type ApprovalResumeResponse = {
   streamId?: string;
 };
 
-export const approvalCards = (page: Page) => messagesView(page).getByTestId('tool-approval');
-export const approvalCard = (page: Page, toolCallId: string) =>
-  messagesView(page).locator(`[data-testid="tool-approval"][data-tool-call-id="${toolCallId}"]`);
-export const composerApprovalPanel = (page: Page) => page.locator('#pending-tool-approval-panel');
-/** The composer's chip that opens and closes the review. */
-export const approvalChip = (page: Page) => page.getByTestId('pending-tool-approval-button');
-/** Every card the thread draws: the composer panel renders its own copy of each. */
-export const threadApprovalCards = (page: Page) =>
-  approvalCards(page).and(page.locator(':not(#pending-tool-approval-panel *)'));
-/** The thread's own card: the composer panel renders a copy with the same call id. */
-export const threadApprovalCard = (page: Page, toolCallId: string) =>
-  approvalCard(page, toolCallId).and(page.locator(':not(#pending-tool-approval-panel *)'));
+/** Where a yes is answered: one card at a time, right above the composer. */
+export const approvalDock = (page: Page) => page.getByTestId('ask-dock');
+export const approvalYes = (page: Page) => approvalDock(page).getByTestId('yes-card-yes');
+export const approvalNo = (page: Page) => approvalDock(page).getByTestId('yes-card-no');
+
+/** A press right after the next question appears is ignored, so a person's own pace is waited for. */
+export const settle = (page: Page) => page.waitForTimeout(500);
+
+/** Says yes to every call of the pause, one question after the other. */
+export async function approveAll(page: Page) {
+  const dock = approvalDock(page);
+  await expect(approvalYes(page)).toBeVisible({ timeout: 30000 });
+  const position = dock.getByTestId('yes-card-position');
+  const total =
+    (await position.count()) > 0 ? Number((await position.innerText()).split(' ').pop()) : 1;
+  for (let index = 1; index <= total; index++) {
+    if (total > 1) {
+      await expect(position).toHaveText(`${index} of ${total}`);
+      await settle(page);
+    }
+    await approvalYes(page).click();
+  }
+}
 
 export function isResumeRequest(request: Request) {
   return (
@@ -145,32 +155,19 @@ export async function createAndSelectApprovalAgent(page: Page): Promise<string> 
   return agent.id;
 }
 
-/**
- * Sends the prompt and returns the composer's review. The head decides in the composer: the panel
- * opens by itself above the message box, and the thread's card under the call is the record only
- * while the panel is open (upstream v0.8.8) and is held while it is collapsed.
- */
+/** Sends the prompt and returns the dock once it asks. */
 export async function startApproval(
   page: Page,
   label: string,
   marker = APPROVAL_PROMPT_MARKER,
-  expectedReason = APPROVAL_REASON,
 ): Promise<Locator> {
   const response = await sendMessage(page, `${marker}${label}`);
   expect(response.ok()).toBeTruthy();
   await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
-  const panel = composerApprovalPanel(page);
-  await expect(panel).toBeVisible({ timeout: 30000 });
-  await expect(panel).toContainText(expectedReason);
-  return panel;
+  const dock = approvalDock(page);
+  await expect(dock).toContainText(APPROVAL_QUESTION, { timeout: 30000 });
+  return dock;
 }
-
-/** The composer's confirm button: drawn once a decision exists for every call, never before. */
-export const panelCard = (panel: Locator, toolCallId: string) =>
-  panel.locator(`[data-testid="tool-approval"][data-tool-call-id="${toolCallId}"]`);
-
-export const continueButton = (panel: Locator) =>
-  panel.getByRole('button', { name: /^(Continue|Submitting)/ });
 
 export async function submitAndCapture(page: Page, submit: Locator) {
   const [request, response] = await Promise.all([

@@ -11,6 +11,7 @@ import {
   requestJson,
   sendMessage,
 } from './helpers';
+import { approvalYes } from './approvals.helpers';
 
 const CODE_VALUE = 'librechat-bridge-persisted';
 
@@ -69,12 +70,8 @@ async function sendApprovedCommand(page: Page, prompt: string) {
   expect(response.ok()).toBe(true);
   await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
 
-  const approval = messagesView(page).getByTestId('tool-approval').last();
-  await expect(approval).toBeVisible({ timeout: 30000 });
-  await approval.getByRole('button', { name: 'Approve' }).click();
-  const submit = approval.getByRole('button', { name: 'Submit' });
-  await expect(submit).toBeEnabled();
-  await submit.click();
+  await expect(approvalYes(page)).toBeVisible({ timeout: 30000 });
+  await approvalYes(page).click();
 
   await expect(commandOutputs).toHaveCount(existingOutputCount + 1, { timeout: 30000 });
   const conversationId = new URL(page.url()).pathname.replace(/^\/c\//, '');

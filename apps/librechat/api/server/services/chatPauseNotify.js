@@ -60,22 +60,39 @@ const waitingCalls = (pendingAction) => {
   return [payload?.tool_call_id ?? actionId];
 };
 
-/** What an approval is of, in a few words: the card's own title once written, else who it goes to, else the tool by its name. */
-const approvalOf = (pendingAction, cardTitle) => {
-  if (cardTitle) {
-    return cardTitle;
+/** Who a message is going to, on which channel: what its card shows first. */
+const messageOf = ({ message, arguments: held }) => {
+  let args = held;
+  if (typeof held === 'string') {
+    try {
+      args = JSON.parse(held);
+    } catch {
+      args = {};
+    }
   }
-  const recipient = pendingAction.card?.facts?.find((fact) => fact.kind === 'recipient');
-  if (recipient) {
-    return recipient.value;
+  const to = message.fields.to
+    .flatMap((field) => args?.[field] ?? [])
+    .filter((each) => typeof each === 'string' && each !== '')
+    .map((each) => message.names?.[each] ?? each);
+  return to.length > 0 ? `${message.label}: ${to.join(', ')}` : message.label;
+};
+
+/** What an approval is of: the sentence the person is asked with, a message's recipient, else the tool by its name. */
+const approvalOf = (pendingAction) => {
+  const [first] = pendingAction.payload.action_requests ?? [];
+  const asked = pendingAction.questions?.[first?.tool_call_id]?.ask;
+  if (asked) {
+    return asked;
   }
-  const name = pendingAction.payload.action_requests?.[0]?.name ?? '';
-  const [tool, server] = name.split('_mcp_');
+  if (first?.message) {
+    return messageOf(first);
+  }
+  const [tool, server] = (first?.name ?? '').split('_mcp_');
   return `${tool.replaceAll('_', ' ')}${server ? ` (${server})` : ''}`;
 };
 
 /** What the push says of a pause: the chat's title and what is asked, or that the chat is temporary. */
-const wordsOf = async ({ user, conversationId, pendingAction, req, cardTitle }) => {
+const wordsOf = async ({ user, conversationId, pendingAction, req }) => {
   let convo;
   try {
     convo = await db.getConvo(user.id, conversationId);
@@ -90,7 +107,7 @@ const wordsOf = async ({ user, conversationId, pendingAction, req, cardTitle }) 
   const title = convo?.title === UNNAMED ? null : convo?.title;
   const { payload } = pendingAction;
   if (payload?.type === 'tool_approval') {
-    return { title, what: approvalOf(pendingAction, cardTitle) };
+    return { title, what: approvalOf(pendingAction) };
   }
   const question = payload?.question?.question ?? payload?.questions?.[0]?.question;
   return { title, question: String(question ?? '').slice(0, MAX_QUESTION_CHARS) };
@@ -117,12 +134,12 @@ async function report(send, { user, conversationId, pendingAction, resumeValue, 
   }
 }
 
-const notifyPauseAsked = ({ user, conversationId, pendingAction, language, req, cardTitle }) =>
+const notifyPauseAsked = ({ user, conversationId, pendingAction, language, req }) =>
   report(announcePause, {
     user,
     conversationId,
     pendingAction,
-    asked: { language, req, cardTitle },
+    asked: { language, req },
   });
 
 const notifyPauseAnswered = ({ user, conversationId, pendingAction, resumeValue = null }) =>

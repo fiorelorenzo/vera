@@ -1,6 +1,7 @@
 import { Constants, ContentTypes, isAskToolName } from 'librechat-data-provider';
 import type { TMessage, TActivityLabelEvent, TMessageContentParts } from 'librechat-data-provider';
 import { findResponseMessageIndex } from '../steer';
+import { holdsMessage } from '../pending';
 import { hasParallelLanes } from '../lanes';
 
 type ActivityLabelPart = Extract<TMessageContentParts, { type: ContentTypes.ACTIVITY_LABEL }> & {
@@ -200,6 +201,10 @@ function getActivityBlockTypes(): Set<string> {
 function isFoldBoundaryPart(part: TMessageContentParts | undefined): boolean {
   if (part == null) {
     return false;
+  }
+  /** TENANT-ONLY: a message's card is what the person acts on and reads afterwards. */
+  if (holdsMessage(part)) {
+    return true;
   }
   if (isPhaseActivityLabel(getActivityLabelPart(part))) {
     return true;

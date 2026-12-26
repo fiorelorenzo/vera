@@ -61,7 +61,6 @@ import PresentedSurfaceCard, {
 } from '~/components/Chat/Surface/PresentedSurface';
 import { presentedFromQuestions } from '~/components/Chat/Surface/presented';
 import RetrievalCall from './RetrievalCall';
-import { ThreadToolApproval } from './ToolApproval';
 import DecidedCall from '~/components/Chat/ActionCard/DecidedCall';
 import DelegatedDecisions from '~/components/Chat/ActionCard/DelegatedDecisions';
 import AgentHandoff from './AgentHandoff';
@@ -440,31 +439,13 @@ const matchTool = ({ name, args }: AgentToolCall): ToolRenderer | undefined => {
   return undefined;
 };
 
-/**
- * Render approval controls for ANY paused agent tool, not just the generic
- * card, so a HITL policy that gates a specialized tool (bash, code, file…)
- * still surfaces approve/reject/edit/respond. Only while the call is unresolved
- * (no output yet).
- */
+/** A call waiting for a yes is asked above the composer (`Chat/approval/AskDock`): its row in the thread stays as it is. */
 const wrapTool = (card: ReactNode, { toolCall, isSubmitting }: ToolRenderProps) => {
   const preparedCard = (
     <ToolPreparation call={toolCall} isSubmitting={isSubmitting}>
       {card}
     </ToolPreparation>
   );
-  if (toolCall.approval != null && (toolCall.output?.length ?? 0) === 0) {
-    return (
-      <>
-        {preparedCard}
-        <ThreadToolApproval
-          approval={toolCall.approval}
-          toolCallId={toolCall.id ?? ''}
-          toolName={toolCall.name}
-          args={toolCall.args}
-        />
-      </>
-    );
-  }
   return (
     <>
       {preparedCard}
@@ -475,14 +456,15 @@ const wrapTool = (card: ReactNode, { toolCall, isSubmitting }: ToolRenderProps) 
         />
       )}
       {/* TENANT-ONLY: a call the person decided keeps its line, from the stored decision. */}
-      {(toolCall.output?.length ?? 0) > 0 && (
-        <DecidedCall
-          toolCallId={toolCall.id ?? ''}
-          name={toolCall.name ?? ''}
-          args={toolCall.args}
-          output={toolCall.output}
-        />
-      )}
+      {(toolCall.output?.length ?? 0) > 0 &&
+        (toolCall as { message?: unknown }).message == null && (
+          <DecidedCall
+            toolCallId={toolCall.id ?? ''}
+            name={toolCall.name ?? ''}
+            args={toolCall.args}
+            output={toolCall.output}
+          />
+        )}
     </>
   );
 };

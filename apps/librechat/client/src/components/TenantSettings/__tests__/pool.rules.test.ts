@@ -31,7 +31,6 @@ const slotWords = {
     research: 'Web research',
     titles: 'Conversation titles',
     quickPrompts: 'Quick prompts',
-    cards: 'Approval cards',
     writing: 'Writing in your name',
     secondRead: 'Second read',
     initiative: 'Initiative',
@@ -542,7 +541,6 @@ describe('what a model is the default of', () => {
       'Memory',
       'Conversation titles',
       'Quick prompts',
-      'Approval cards',
     ]);
     const staged = stage(EMPTY_STAGED, config, ['voices', 1, 'model'], 'claude/opus');
     const next = slotsOf(config, staged, 'en', slotWords);
@@ -562,7 +560,6 @@ describe('what a model is the default of', () => {
       'memory',
       'service:titles',
       'service:quickPrompts',
-      'service:cards',
     ]);
     const jobs = [
       {

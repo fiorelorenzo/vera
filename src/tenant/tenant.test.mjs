@@ -553,7 +553,7 @@ test("the fields the internal services replaced are refused, not ignored (models
 
 test("models.services is optional: a job left out runs on a default, and summaries stay the conversation's own", () => {
   const loaded = loadExample((t) => { delete t.models.services; delete t.models.titles; });
-  for (const job of ["titles", "cards", "quickPrompts"]) assert.equal(loaded.models.services[job].model, "claude/claude-sonnet-5", job);
+  for (const job of ["titles", "quickPrompts"]) assert.equal(loaded.models.services[job].model, "claude/claude-sonnet-5", job);
   assert.equal(loaded.models.services.summaries, undefined);
   assert.equal(loaded.models.titles.language, "conversation");
 });
@@ -1556,25 +1556,6 @@ test("the artifacts block defaults to 14 days kept and a notice from day 10, tak
     assert.throws(() => loadTenant(bad), /noticeDays must be less than retentionDays/);
   } finally {
     rmSync(bad, { recursive: true, force: true });
-  }
-});
-
-test("the card composer's model: its own entry, else the title model the file names, else a default", () => {
-  const own = exampleWith((t) => { t.models.services = { titles: { model: "claude/claude-sonnet-5" }, cards: { model: "claude/claude-opus-5" } }; });
-  const inherited = exampleWith((t) => { t.models.services = { titles: { model: "claude/claude-opus-5" } }; });
-  const none = exampleWith((t) => { t.models.services = {}; });
-  try {
-    assert.equal(serviceModelRef(loadTenant(own), "cards"), "claude/claude-opus-5");
-    assert.equal(serviceModelRef(loadTenant(inherited), "cards"), "claude/claude-opus-5");
-    assert.equal(serviceModelRef(loadTenant(none), "cards"), "claude/claude-sonnet-5");
-  } finally {
-    for (const dir of [own, inherited, none]) rmSync(dir, { recursive: true, force: true });
-  }
-  const unknownRef = exampleWith((t) => { t.models.services = { cards: { model: "nowhere/none" } }; });
-  try {
-    assert.throws(() => loadTenant(unknownRef), /cards/);
-  } finally {
-    rmSync(unknownRef, { recursive: true, force: true });
   }
 });
 

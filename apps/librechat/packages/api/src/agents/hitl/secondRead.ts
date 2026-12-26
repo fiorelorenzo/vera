@@ -1,19 +1,19 @@
 /**
- * TENANT-ONLY. A second model re-reads payments and deletions before their approval card (docs/develop/write-approval-gate.md, "A second read
- * of payments and deletions"). It is advice: it answers whether a call does what the person asked, never approves, declines or changes
- * it, and anything short of a usable answer in time leaves today's card with one line saying it was not re-read. Messages are never
- * re-read: the person reads their text on the card. This is the pure half: which calls, what the reader is told, what it may answer.
+ * TENANT-ONLY. A second model re-reads payments and deletions while their question is on screen (docs/develop/write-approval-gate.md,
+ * "A second read of payments and deletions"). It is advice: it answers whether a call does what the person asked, never approves,
+ * declines or changes it, and only a concrete mismatch adds a line: agreeing, failing and being late all say nothing. Messages are
+ * never re-read: the person reads their text on the card. This is the pure half: which calls, what the reader is told, what it may answer.
  */
 import { logger } from '@librechat/data-schemas';
 import { Constants, isObject } from 'librechat-data-provider';
 import type { Agents } from 'librechat-data-provider';
 import type { StoredMessage } from '../writer/texts';
 import { ASK_USER_QUESTION_TOOL_NAME } from './askUserQuestionTool';
-import { argumentsObject, redactForReader } from './card';
+import { argumentsObject, redactForReader } from './args';
 
 export type CallKind = 'payment' | 'deletion';
 
-/** How long the reader has, grants and model together: past it the card is drawn as it is. */
+/** How long the reader has, grants and model together: past it the question stays as it is. */
 export const SECOND_READ_BUDGET_MS = 6000;
 
 const REMARK_MAX = 200;
@@ -244,20 +244,11 @@ export function plainRemark(value: string): string {
   return plain.length > REMARK_MAX ? `${plain.slice(0, REMARK_MAX - 1).trimEnd()}…` : plain;
 }
 
-const UNREAD: Agents.ApprovalSecondRead = { state: 'unread' };
-
-/** Every call of `calls` as not re-read. */
-export const notReRead = (calls: readonly ReadCall[]): Record<string, Agents.ApprovalSecondRead> =>
-  Object.fromEntries(calls.map((call) => [call.id, UNREAD]));
-
-/**
- * The reader's answer, per call: nothing where it agrees, its remark where it does not, and "not re-read" for a call it did not
- * answer usably. No other field of the answer is read.
- */
+/** The reader's answer: the warning of each call it says does not add up, by call id. No other field of the answer is read. */
 export function parseSecondRead(
   answer: string,
   calls: readonly ReadCall[],
-): Record<string, Agents.ApprovalSecondRead> {
+): Record<string, string> {
   let entries: unknown[] = [];
   try {
     const json: unknown = JSON.parse(
@@ -265,26 +256,23 @@ export function parseSecondRead(
     );
     entries = isObject(json) && Array.isArray(json.calls) ? json.calls : [];
   } catch {
-    return notReRead(calls);
+    return {};
   }
   return Object.fromEntries(
-    calls.flatMap((call): Array<[string, Agents.ApprovalSecondRead]> => {
+    calls.flatMap((call): Array<[string, string]> => {
       const entry = entries.find((item) => isObject(item) && item.id === call.id);
-      if (isObject(entry) && entry.agrees === true) {
-        return [];
-      }
       const text =
         isObject(entry) && entry.agrees === false && typeof entry.remark === 'string'
           ? plainRemark(entry.remark)
           : '';
-      return [[call.id, text === '' ? UNREAD : { state: 'remark', text }]];
+      return text === '' ? [] : [[call.id, text]];
     }),
   );
 }
 
 /**
  * Asks the reader about `calls` and never waits past the budget, whether or not `complete` honours the signal it is given. A slow,
- * failing or unusable reader is "not re-read" for every call.
+ * failing or unusable reader warns of nothing.
  */
 export async function readSecond({
   calls,
@@ -298,7 +286,7 @@ export async function readSecond({
   language: string;
   complete: (request: { system: string; user: string }, signal: AbortSignal) => Promise<string>;
   budgetMs?: number;
-}): Promise<Record<string, Agents.ApprovalSecondRead>> {
+}): Promise<Record<string, string>> {
   const controller = new AbortController();
   const late = Promise.withResolvers<null>();
   const timer = setTimeout(() => {
@@ -309,10 +297,10 @@ export async function readSecond({
     complete(secondReadRequest({ calls, messages: await messages(), language }), controller.signal);
   try {
     const answer = await Promise.race([ask(), late.promise]);
-    return answer == null ? notReRead(calls) : parseSecondRead(answer, calls);
+    return answer == null ? {} : parseSecondRead(answer, calls);
   } catch (error) {
     logger.warn(`[secondRead] not re-read: ${(error as Error)?.message ?? error}`);
-    return notReRead(calls);
+    return {};
   } finally {
     clearTimeout(timer);
   }

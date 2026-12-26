@@ -14,7 +14,6 @@ const {
   GENERATION_RECOVERY_FAILED_ERROR,
   isPendingActionStale,
   resolveToolApprovalResume,
-  resolveCardClick,
   recordToolApprovalAllows,
   resolveRequestTenantId,
   getPluginHookSource,
@@ -430,7 +429,11 @@ function resolveResumeValue(pendingAction, body) {
   const payload = pendingAction.payload;
   if (payload?.type === 'tool_approval') {
     const resolutions = Array.isArray(body.decisions) ? body.decisions : [];
-    return resolveToolApprovalResume(payload, resolutions);
+    /** TENANT-ONLY: messages may be decided in part, or answered by writing (docs/develop/head/approvals.md, "Messages leave first"). */
+    return resolveToolApprovalResume(payload, resolutions, {
+      partial: body.partial === true,
+      typed: typeof body.typed === 'string' ? body.typed : undefined,
+    });
   }
   if (payload?.type === 'ask_user_question') {
     return resolveAskUserQuestionResume(payload, body);
@@ -813,6 +816,8 @@ async function finalizeResumedTurn({
  * @param {Function} addTitle
  */
 const ResumeAgentController = async (req, res, next, initializeClient, addTitle) => {
+  /** TENANT-ONLY: what was posted, before a card's button or a written yes is turned into decisions: a repeat is matched on it. */
+  const posted = { ...req.body };
   const userId = req.user.id;
   let generationProtocolVersion = negotiateNewGenerationProtocol(req);
   const { conversationId, actionId, generationCreatedAt } = req.body;
@@ -992,7 +997,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
 
   const pendingAction = job.metadata?.pendingAction;
   if (job.status !== 'requires_action') {
-    if (wasApplied(appliedIdentity, req.body)) {
+    if (wasApplied(appliedIdentity, posted)) {
       return ackRepeat();
     }
     return sendGenerationJson(
@@ -1034,7 +1039,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
     );
   }
   if (pendingAction.actionId !== actionId) {
-    if (wasApplied(appliedIdentity, req.body)) {
+    if (wasApplied(appliedIdentity, posted)) {
       return ackRepeat();
     }
     return sendGenerationJson(
@@ -1067,22 +1072,6 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
     );
   }
 
-  // A click on a composed card's button: the decision is read from the card's stored record, never from the request, and
-  // replaces whatever `decisions` the client posted. A card that is not this action's, a button it does not have, a call whose
-  // arguments changed since the card was drawn or a decision the gate did not offer is refused here and runs nothing.
-  if (req.body.card != null) {
-    const clicked = resolveCardClick(pendingAction, req.body.card, req.body.note);
-    if ('error' in clicked) {
-      return sendGenerationJson(
-        res,
-        clicked.status,
-        { error: clicked.error },
-        generationProtocolVersion,
-      );
-    }
-    req.body.decisions = clicked.decisions;
-  }
-
   const mapped = resolveResumeValue(pendingAction, req.body);
   if (mapped.error) {
     return sendGenerationJson(
@@ -1096,6 +1085,10 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       },
       generationProtocolVersion,
     );
+  }
+  /** TENANT-ONLY: what counts as decided, whatever was posted: nothing when the person wrote something else instead. */
+  if (mapped.decisions != null) {
+    req.body.decisions = mapped.decisions;
   }
   let resolvedAskContentIndex;
   let resolvedAskContentMissing = false;
@@ -1823,7 +1816,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       await releaseScheduleFence();
       if (
         (currentJob == null || currentJob.createdAt === job.createdAt) &&
-        wasApplied(appliedIdentity, req.body)
+        wasApplied(appliedIdentity, posted)
       ) {
         return ackRepeat();
       }
@@ -1837,7 +1830,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         generationProtocolVersion,
       );
     }
-    recordApplied(appliedIdentity, req.body);
+    recordApplied(appliedIdentity, posted);
 
     let client = null;
     /** Re-pause progress failures use the action/epoch-scoped terminal CAS. The
@@ -2049,10 +2042,27 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       req._resumableStreamId = streamId;
       getMCPRequestContext(req, undefined, { cleanupOnResponse: false });
 
+      /** TENANT-ONLY: what was written instead of deciding shows in the turn as the person's message, and the voice reads it. */
+      if (mapped.written != null) {
+        await GenerationJobManager.steering.enqueueVersioned(
+          streamId,
+          { steerId: randomUUID(), text: mapped.written, userId, createdAt: Date.now() },
+          false,
+          job.createdAt,
+        );
+      }
+
       sendGenerationJson(
         res,
         200,
-        { streamId, conversationId, status: 'resuming' },
+        {
+          streamId,
+          conversationId,
+          status: 'resuming',
+          ...(typeof req.body.typed === 'string' && {
+            typed: mapped.written == null ? 'sent' : 'message',
+          }),
+        },
         generationProtocolVersion,
       );
       resumeAcknowledged = true;
@@ -2168,6 +2178,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
           },
           /** TENANT-ONLY: the voice is told what was sent in place of what it wrote, and the thread records it. */
           edited: editedCalls(pendingAction.payload.action_requests, req.body.decisions),
+          approvedMessages: mapped.approved, // TENANT-ONLY
+          heldMessages: [...(pendingAction.heldMessages ?? []), ...(mapped.held ?? [])], // TENANT-ONLY
           authoredSkills: job.metadata?.authoredSkills,
           activityPhaseSnapshot: job.metadata?.activityPhaseSnapshot,
           compactionSemanticIndex: job.metadata?.compactionSemanticIndex,

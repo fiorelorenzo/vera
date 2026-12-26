@@ -89,9 +89,16 @@ function Summary({ row }: { row: LedgerRow }) {
     );
   }
   const { main, note } = summarize(row);
-  const facts = factLines(row.summary);
+  /** The sentence the person was asked says the facts itself. */
+  const facts = row.asked == null ? factLines(row.summary) : [];
+  const led = row.asked != null || facts.length > 0;
   return (
     <>
+      {row.asked != null ? (
+        <span data-testid="ledger-asked" className="text-text-primary block text-sm break-words">
+          {row.asked.ask}
+        </span>
+      ) : null}
       {facts.length > 0 ? (
         <span data-testid="ledger-facts" className="text-text-primary block text-sm break-words">
           {facts.map((line) => localize(line.key, line.values)).join(' · ')}
@@ -99,7 +106,7 @@ function Summary({ row }: { row: LedgerRow }) {
       ) : null}
       <span
         className={
-          facts.length > 0
+          led
             ? 'text-text-secondary block text-xs'
             : 'text-text-primary block text-sm font-semibold'
         }

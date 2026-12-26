@@ -1,7 +1,7 @@
 /**
- * TENANT-ONLY. The card a password request is answered in: where the owner sees what is asked (the site
- * and the browser profile, both the escalation service's own facts, never the page's or the model's word for them)
- * and types the one value, in one step, inside the app. The push opens the app on it (`/c/new?browser=<profile>&ask=<id>`).
+ * TENANT-ONLY. The card a password request is answered in, above the composer: one sentence with the site, one line, the field and
+ * two buttons; the details, closed, carry the site and the browser profile (both the escalation service's own facts, never the
+ * page's or the model's word for them). The push opens the app on it (`?ask=<id>`).
  *
  * The value:
  *   - lives in the input's own DOM node, never in React state, a query, a cache entry or a log line: the card
@@ -12,31 +12,22 @@
  *   - the page the model drives is not this page: nothing here is reachable from it (the route behind it needs the
  *     signed-in session).
  *
- * Drawn on the action card's frame: its states (waiting with the form, working with the V in the pressed button, done, declined,
- * expired, failed with the field kept, what went wrong and one button to try again), its chip, its facts band and its buttons. Each
- * state keeps its own wording: sent, cancelled, expired, answered on another device.
+ * Drawn on the card frame, with its states (waiting with the form, working with the V in the pressed button, done, declined,
+ * expired, failed with the field kept, what went wrong and one button to try again). Each state keeps its own wording: sent,
+ * cancelled, expired, answered on another device.
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button } from '@librechat/client';
-import {
-  CardActions,
-  CardButton,
-  CardChip,
-  CardFacts,
-  CardFailure,
-  CardFrame,
-  CardHeader,
-  CardStatus,
-} from '@librechat/chat/components';
+import { CardButton, CardFailure, CardFrame, CardStatus } from '@librechat/chat/components';
 import type { CardState } from '@librechat/chat/components';
-import { Check, Clock, Eye, EyeOff, KeyRound, X } from 'lucide-react';
+import { Eye, EyeOff, X } from 'lucide-react';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 import { TenantAskError } from '~/hooks/useTenantAsks';
 import type { PasswordAsk } from '~/hooks/useTenantAsks';
 import { cn } from '~/utils';
-import { CARD_STATE_KEY } from '../ActionCard/model';
+import Details from '../approval/Details';
 import { MAX_PASSWORD_CHARS, hasLapsed, isPlausiblePassword, minutesLeft } from './askModel';
 
 /** The card is shown for this long after the password was sent, then folds away. */
@@ -87,6 +78,7 @@ export default function SecretAsk({
   const [phase, setPhase] = useState<Phase>('idle');
   const [plausible, setPlausible] = useState(false);
   const [shown, setShown] = useState(false);
+  const [detailed, setDetailed] = useState(false);
   const [failure, setFailure] = useState<TranslationKeys | null>(null);
   const [clock, setClock] = useState(() => now());
 
@@ -203,14 +195,6 @@ export default function SecretAsk({
         return 'expired';
     }
   })();
-  const chipKey =
-    (
-      {
-        sent: 'com_ui_action_card_state_sent',
-        elsewhere: 'com_ui_action_card_state_answered',
-        cancelled: 'com_ui_action_card_state_cancelled',
-      } as Partial<Record<typeof view, TranslationKeys>>
-    )[view] ?? CARD_STATE_KEY[state];
   const closedKey = (
     {
       sent: 'com_ui_ask_sent',
@@ -220,12 +204,7 @@ export default function SecretAsk({
       form: 'com_ui_ask_expired',
     } as const satisfies Record<typeof view, TranslationKeys>
   )[view];
-  const Icon = ((): typeof Check => {
-    if (view === 'sent') {
-      return Check;
-    }
-    return view === 'form' ? KeyRound : Clock;
-  })();
+  const title = localize('com_ui_ask_password_title', { 0: ask.host });
 
   return (
     <CardFrame
@@ -234,147 +213,151 @@ export default function SecretAsk({
       testId="ask-secret"
       askId={ask.id}
       highlighted={takeFocus && view === 'form'}
+      motionKey={detailed}
+      flush
     >
-      <CardHeader
-        titleId={titleId}
-        leading={<Icon aria-hidden="true" className="text-text-secondary size-4" />}
-        title={localize('com_ui_ask_password_title', { 0: ask.host })}
-        trailing={
-          <>
-            {view === 'form' && left != null && (
-              <span
-                className="text-text-secondary shrink-0 self-center text-xs"
-                data-testid="ask-secret-expiry"
-              >
-                {localize('com_ui_ask_expires_in', { 0: left })}
-              </span>
-            )}
-            <CardChip state={state} label={localize(chipKey)} />
-            {view !== 'form' && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="-my-1.5 -mr-1.5 size-8 shrink-0"
-                aria-label={localize('com_ui_ask_dismiss')}
-                onClick={() => onDone?.(ask.id)}
-              >
-                <X aria-hidden="true" className="size-4" />
-              </Button>
-            )}
-          </>
-        }
-      />
-
       {view !== 'form' ? (
-        <CardStatus testId="ask-secret-closed">{localize(closedKey)}</CardStatus>
-      ) : (
-        <form onSubmit={submit} autoComplete="off" className="mt-2.5" data-testid="ask-secret-form">
-          <p className="text-text-secondary text-sm">{localize('com_ui_ask_password_lead')}</p>
-          <CardFacts
-            facts={[
-              {
-                key: 'site',
-                label: localize('com_ui_ask_site'),
-                testId: 'ask-secret-site',
-                value: (
-                  <>
-                    <span className="font-semibold">{ask.host}</span>
-                    <span className="text-text-secondary mt-0.5 block text-xs font-normal">
-                      {ask.origin}
-                    </span>
-                  </>
-                ),
-              },
-              { key: 'profile', label: localize('com_ui_ask_profile'), value: ask.profile },
-              {
-                key: 'asker',
-                label: localize('com_ui_ask_asked_by'),
-                value: localize(ASKER_KEY[ask.initiator] ?? ASKER_KEY.person),
-              },
-              ...(ask.title !== ''
-                ? [{ key: 'page', label: localize('com_ui_ask_page'), value: ask.title }]
-                : []),
-              {
-                key: 'words',
-                label: localize('com_ui_ask_asked_for'),
-                testId: 'ask-secret-model-words',
-                value: (
-                  <>
-                    <span className="font-normal italic">{ask.label}</span>
-                    {ask.reason !== '' && (
-                      <span className="mt-0.5 block font-normal italic">{ask.reason}</span>
-                    )}
-                    <span className="text-text-secondary mt-0.5 block text-xs font-normal not-italic">
-                      {localize('com_ui_ask_model_words')}
-                    </span>
-                  </>
-                ),
-              },
-            ]}
-          />
-          <p className="text-text-primary mt-3 text-sm font-medium">
-            {localize('com_ui_ask_check')}
-          </p>
-
-          <label htmlFor={fieldId} className="text-text-primary mt-3 block text-sm font-medium">
-            {localize('com_ui_ask_password_field')}
-          </label>
-          <div className="mt-1 flex items-stretch gap-1.5">
-            <input
-              ref={input}
-              id={fieldId}
-              type={shown ? 'text' : 'password'}
-              inputMode="text"
-              autoComplete="one-time-code"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              data-lpignore="true"
-              data-1p-ignore
-              data-bwignore="true"
-              data-form-type="other"
-              maxLength={MAX_PASSWORD_CHARS}
-              aria-describedby={hintId}
-              aria-invalid={phase === 'failed' && failure === 'com_ui_ask_error_bad_value'}
-              disabled={busy}
-              onInput={(event) => setPlausible(isPlausiblePassword(event.currentTarget.value))}
-              className={cn(
-                'border-border-medium bg-surface-primary text-text-primary h-11 min-w-0 flex-1 rounded-md border px-3 text-base',
-                'transition-colors duration-150 motion-reduce:transition-none',
-                'focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none',
-                'disabled:opacity-60',
-              )}
-              data-testid="ask-secret-input"
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="size-11 shrink-0"
-              aria-pressed={shown}
-              aria-label={localize(shown ? 'com_ui_ask_password_hide' : 'com_ui_ask_password_show')}
-              onClick={() => setShown((value) => !value)}
-            >
-              {shown ? (
-                <EyeOff aria-hidden="true" className="size-4" />
-              ) : (
-                <Eye aria-hidden="true" className="size-4" />
-              )}
-            </Button>
+        <div className="flex items-start gap-2 py-2 pr-2 pl-4">
+          <div className="min-w-0 flex-1 py-1.5">
+            <h3 id={titleId} className="sr-only">
+              {title}
+            </h3>
+            <CardStatus testId="ask-secret-closed">{localize(closedKey)}</CardStatus>
           </div>
-          <p id={hintId} className="text-text-secondary mt-1 text-xs">
-            {localize('com_ui_ask_password_hint')}
-          </p>
-
-          {phase === 'failed' && failure != null && (
-            <CardFailure testId="ask-secret-error">{localize(failure)}</CardFailure>
-          )}
-
-          <CardActions labelledBy={titleId}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-11 shrink-0"
+            aria-label={localize('com_ui_ask_dismiss')}
+            onClick={() => onDone?.(ask.id)}
+          >
+            <X aria-hidden="true" className="size-4" />
+          </Button>
+        </div>
+      ) : (
+        <form onSubmit={submit} autoComplete="off" data-testid="ask-secret-form">
+          <div className="max-h-[min(40dvh,26rem)] overflow-y-auto overscroll-contain">
+            <div className="px-4 pt-4">
+              <h3
+                id={titleId}
+                className="text-text-primary text-base leading-snug font-semibold text-balance [overflow-wrap:anywhere]"
+              >
+                {title}
+              </h3>
+              <p className="text-text-secondary mt-1.5 text-sm">
+                {localize('com_ui_ask_password_lead')}
+                {left != null && (
+                  <span data-testid="ask-secret-expiry">
+                    {' '}
+                    {localize('com_ui_ask_expires_in', { 0: left })}
+                  </span>
+                )}
+              </p>
+              <label htmlFor={fieldId} className="sr-only">
+                {localize('com_ui_ask_password_field')}
+              </label>
+              <div className="mt-3 flex items-stretch gap-1.5">
+                <input
+                  ref={input}
+                  id={fieldId}
+                  type={shown ? 'text' : 'password'}
+                  inputMode="text"
+                  autoComplete="one-time-code"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore
+                  data-bwignore="true"
+                  data-form-type="other"
+                  placeholder={localize('com_ui_ask_password_field')}
+                  maxLength={MAX_PASSWORD_CHARS}
+                  aria-describedby={hintId}
+                  aria-invalid={phase === 'failed' && failure === 'com_ui_ask_error_bad_value'}
+                  disabled={busy}
+                  onInput={(event) => setPlausible(isPlausiblePassword(event.currentTarget.value))}
+                  className={cn(
+                    'border-border-medium bg-surface-primary text-text-primary h-11 min-w-0 flex-1 rounded-lg border px-3 text-base',
+                    'focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none',
+                    'disabled:opacity-60',
+                  )}
+                  data-testid="ask-secret-input"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-11 shrink-0"
+                  aria-pressed={shown}
+                  aria-label={localize(
+                    shown ? 'com_ui_ask_password_hide' : 'com_ui_ask_password_show',
+                  )}
+                  onClick={() => setShown((value) => !value)}
+                >
+                  {shown ? (
+                    <EyeOff aria-hidden="true" className="size-4" />
+                  ) : (
+                    <Eye aria-hidden="true" className="size-4" />
+                  )}
+                </Button>
+              </div>
+              <p id={hintId} className="text-text-secondary mt-1 text-xs">
+                {localize('com_ui_ask_password_hint')}
+              </p>
+              {phase === 'failed' && failure != null && (
+                <CardFailure testId="ask-secret-error">{localize(failure)}</CardFailure>
+              )}
+            </div>
+            <Details
+              open={detailed}
+              onToggle={() => setDetailed((value) => !value)}
+              testId="ask-secret-details"
+            >
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 gap-y-1 text-sm">
+                <dt className="text-text-secondary">{localize('com_ui_ask_site')}</dt>
+                <dd
+                  className="text-text-primary [overflow-wrap:anywhere]"
+                  data-testid="ask-secret-site"
+                >
+                  <span className="font-semibold">{ask.host}</span>
+                  <span className="text-text-secondary block text-xs">{ask.origin}</span>
+                </dd>
+                <dt className="text-text-secondary">{localize('com_ui_ask_profile')}</dt>
+                <dd className="text-text-primary">{ask.profile}</dd>
+                <dt className="text-text-secondary">{localize('com_ui_ask_asked_by')}</dt>
+                <dd className="text-text-primary">
+                  {localize(ASKER_KEY[ask.initiator] ?? ASKER_KEY.person)}
+                </dd>
+                {ask.title !== '' && (
+                  <>
+                    <dt className="text-text-secondary">{localize('com_ui_ask_page')}</dt>
+                    <dd className="text-text-primary [overflow-wrap:anywhere]">{ask.title}</dd>
+                  </>
+                )}
+                <dt className="text-text-secondary">{localize('com_ui_ask_asked_for')}</dt>
+                <dd
+                  className="text-text-primary [overflow-wrap:anywhere]"
+                  data-testid="ask-secret-model-words"
+                >
+                  <span className="italic">{ask.label}</span>
+                  {ask.reason !== '' && <span className="block italic">{ask.reason}</span>}
+                  <span className="text-text-secondary block text-xs">
+                    {localize('com_ui_ask_model_words')}
+                  </span>
+                </dd>
+              </dl>
+            </Details>
+          </div>
+          <div
+            className="border-border-light flex gap-2 border-t px-3.5 py-3"
+            role="group"
+            aria-labelledby={titleId}
+          >
             <CardButton
               type="submit"
               intent="primary"
+              className="h-auto min-h-12 min-w-0 flex-1 font-semibold whitespace-normal"
               disabled={!plausible || phase === 'cancelling'}
               loading={phase === 'sending'}
               data-testid="ask-secret-send"
@@ -382,14 +365,15 @@ export default function SecretAsk({
               {localize(sendKey)}
             </CardButton>
             <CardButton
+              className="h-auto min-h-12 px-6"
               disabled={phase === 'sending'}
               loading={phase === 'cancelling'}
               onClick={() => void cancel()}
               data-testid="ask-secret-cancel"
             >
-              {localize('com_ui_ask_cancel')}
+              {localize('com_ui_yes_card_no')}
             </CardButton>
-          </CardActions>
+          </div>
         </form>
       )}
     </CardFrame>

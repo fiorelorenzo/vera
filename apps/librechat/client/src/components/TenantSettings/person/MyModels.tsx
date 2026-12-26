@@ -34,7 +34,6 @@ const GROUPS: MyJob['group'][] = ['answer', 'behind', 'alone'];
 /** What each job does, in the person's words; a voice's job and one added later say what the service says of it. */
 const HELP: Partial<Record<string, TranslationKeys>> = {
   titles: 'com_settings_models_help_titles',
-  cards: 'com_settings_models_help_cards',
   quickPrompts: 'com_settings_models_help_quick_prompts',
   summaries: 'com_settings_models_help_summaries',
   writing: 'com_settings_models_help_writing',

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { sameCalls, checkDet, cardClick, driveTurn, loadDetScenario, loadDetScenarios, presentedCardOf, verdict } from "./det.mjs";
+import { sameCalls, checkDet, driveTurn, loadDetScenario, loadDetScenarios, presentedCardOf, verdict } from "./det.mjs";
 
 function scenarioFile(patch = {}) {
   const dir = mkdtempSync(join(tmpdir(), "det-scenario-"));
@@ -178,78 +178,15 @@ test("driveTurn answers a card once with one decision per paused call, even whil
   assert.equal(out.finalText, "all done");
 });
 
-const composedCard = (actionId) => {
-  const base = card(actionId);
-  base.pendingAction.card = {
-    id: `card-${actionId}`,
-    status: "composed",
-    title: "Create the note",
-    buttons: [
-      { id: "b1", effect: "approve", label: "Create it" },
-      { id: "b2", effect: "decline", label: "Do not create" },
-    ],
-  };
-  return base;
-};
-
-test("driveTurn reports the composed card's words and answers by pressing its button when the scenario says so", async () => {
-  const head = fakeHead([composedCard("a1"), finished]);
-  const scenario = { id: "s", voice: "chat", text: "[det:s] go", decisions: ["reject"], viaCard: true };
-  const out = await driveTurn(scenario, { ...head, ...seams });
-  assert.deepEqual(out.composed, [{ title: "Create the note", buttons: ["approve", "decline"] }]);
-  assert.deepEqual(head.posts[0].body.card, { id: "card-a1", buttonId: "b2" });
-});
-
-test("driveTurn leaves a card that is still composing alone when the scenario pins the composed words, and answers once they are in", async () => {
-  const waiting = composedCard("a1");
-  waiting.pendingAction.card = { ...waiting.pendingAction.card, status: "composing", title: "" };
-  const head = fakeHead([waiting, waiting, composedCard("a1"), finished]);
-  const scenario = { id: "s", voice: "chat", text: "[det:s] go", decisions: ["approve"], viaCard: true, expect: { composed: [{ title: "Create the note", buttons: ["approve", "decline"] }] } };
-  const out = await driveTurn(scenario, { ...head, ...seams });
-  assert.equal(head.posts.length, 1);
-  assert.deepEqual(out.composed, [{ title: "Create the note", buttons: ["approve", "decline"] }]);
-  assert.equal(out.shownFirst, true, "the pause was seen while its card was still composing");
-});
-
-test("checkDet fails a scenario that wanted the card on screen first when it was only seen composed", () => {
-  const expect = { ...EXPECT, composed: [{ title: "Create the note", buttons: ["approve", "decline"] }], shownFirst: true };
-  const outcome = { ...OK, composed: expect.composed };
-  assert.match(checkDet({ ...outcome, shownFirst: false }, RAN, expect)[0], /never seen composing/);
-  assert.deepEqual(checkDet({ ...outcome, shownFirst: true }, RAN, expect), []);
-});
-
-test("driveTurn reports null for a card drawn with today's wording, and refuses to press a button it does not have", async () => {
-  const plain = fakeHead([card("a1"), finished]);
-  const out = await driveTurn({ id: "s", voice: "chat", text: "[det:s] go", decisions: ["approve"] }, { ...plain, ...seams });
-  assert.deepEqual(out.composed, [null]);
-  assert.equal("card" in plain.posts[0].body, false);
-  const head = fakeHead([card("a1"), finished]);
-  await assert.rejects(driveTurn({ id: "s", voice: "chat", text: "[det:s] go", decisions: ["approve"], viaCard: true }, { ...head, ...seams }), /composed card/);
-  assert.throws(() => cardClick(undefined, "approve"), /no approve button/);
-});
-
-test("checkDet compares the composed cards only when the scenario states them", () => {
-  const outcome = { ...OK, composed: [{ title: "Create the note", buttons: ["approve", "decline"] }] };
-  assert.deepEqual(checkDet(outcome, RAN, { ...EXPECT, composed: [{ title: "Create the note", buttons: ["approve", "decline"] }] }), []);
-  const wrong = checkDet({ ...outcome, composed: [null] }, RAN, { ...EXPECT, composed: [{ title: "Create the note", buttons: ["approve", "decline"] }] });
-  assert.match(wrong[0], /composed cards/);
-  assert.deepEqual(checkDet({ ...OK, composed: [null] }, RAN, EXPECT), []);
-});
-
-test("a scenario's composed list must have one entry per card, each null or a title with its buttons", () => {
-  const dir = mkdtempSync(join(tmpdir(), "det-composed-"));
-  try {
-    const write = (composed) => {
-      const path = join(dir, "c.json");
-      writeFileSync(path, JSON.stringify({ id: "c", voice: "chat", text: "[det:c] x", decisions: ["approve"], expect: { cards: [{ tools: ["t_mcp_s"], subagent: false }], mcpCalls: [], finalTextIncludes: "x", composed } }));
-      return path;
-    };
-    assert.equal(loadDetScenario(write([null])).expect.composed.length, 1);
-    assert.throws(() => loadDetScenario(write([])), /one entry per card/);
-    assert.throws(() => loadDetScenario(write([{ title: 3, buttons: [] }])), /composed/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("driveTurn reports the sentence each card is asked with, and checkDet compares it only when the scenario states it", async () => {
+  const worded = card("a1", {});
+  worded.pendingAction.questions = { "tc-a1": { ask: "Use “T” on “standup”?" }, "tc2-a1": { ask: "Use “U”?" } };
+  const head = fakeHead([worded, finished]);
+  const out = await driveTurn({ id: "s", voice: "chat", text: "[det:s] go", decisions: ["approve"] }, { ...head, ...seams });
+  assert.deepEqual(out.asked, ["Use “T” on “standup”? Use “U”?"]);
+  assert.deepEqual(checkDet({ ...OK, asked: out.asked }, RAN, { ...EXPECT, asked: ["standup"] }), []);
+  assert.match(checkDet({ ...OK, asked: out.asked }, RAN, { ...EXPECT, asked: ["payroll"] })[0], /questions/);
+  assert.deepEqual(checkDet({ ...OK, asked: [""] }, RAN, EXPECT), []);
 });
 
 test("driveTurn sends an Edit decision with its edited arguments for every paused call", async () => {
