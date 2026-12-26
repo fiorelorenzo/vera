@@ -106,8 +106,8 @@ export function createReader({ copies, access, git, remote = "https://github.com
     archive: ({ consume, ...who }) =>
       on(who, async (copy, commit, folder) => {
         const made = await reading.archive(copy, commit, { folder });
-        const { files, bytes, leftOut } = made;
-        return { commit, folder: folder ?? "", files, bytes, leftOut, ...(await consume(made, folder ?? "")) };
+        const { files, bytes, leftOut, missing } = made;
+        return { commit, folder: folder ?? "", files, bytes, leftOut, missing, ...(await consume(made, folder ?? "")) };
       }),
     search: ({ query, regex, ignoreCase, path, glob, ...who }) => on(who, (copy, commit, folder) => reading.search(copy, commit, { folder, query, regex, ignoreCase, path, glob })),
     usages: ({ name, path, glob, ...who }) => on(who, (copy, commit, folder) => reading.usages(copy, commit, { folder, name, path, glob })),

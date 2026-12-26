@@ -84,7 +84,7 @@ export const TOOLS = [
 export const CHECK_TOOL = {
   name: "repo_check",
   description:
-    "Run a shell command (the project's tests, a build, a linter, a version check) on a throwaway copy of the code this chat reads, to verify a claim instead of guessing it. The copy starts with no dependencies installed (install them in the same command, such as `pnpm install --frozen-lockfile && pnpm test`), has no git history, reaches only package registries to read, has no key, Docker or database, and is deleted after. The exit code is the result: do not pipe it away or add `|| true`. A run that was refused a host, or whose copy left files out, gets no verdict. A run takes minutes.",
+    "Run a shell command (the project's tests, a build, a linter, a version check) on a throwaway copy of the code this chat reads, to verify a claim instead of guessing it. The copy starts with no dependencies installed (install them in the same command, such as `pnpm install --frozen-lockfile && pnpm test`), has no git history, reaches only package registries to read, has no key, Docker or database, and is deleted after. The exit code is the result: do not pipe it away or add `|| true`. A run that was refused a host, or whose copy left files out, gets no verdict unless it exits 0, and then its pass is not verified. A run takes minutes.",
   inputSchema: schema({ command: { type: "string", description: "A shell command, run at the root of the linked folder" }, repository: REPOSITORY, commit: AT, timeoutSeconds: { type: "integer", description: "A shorter time limit than the installation's" } }, ["command"]),
 };
 

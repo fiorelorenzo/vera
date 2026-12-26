@@ -121,14 +121,15 @@ workspace:
 ```
 
 **The answer** names the repository and commit, the command, when it ran and for how long, what the copy held, and the end of the output
-(12 KB, marked as data). `passed` is exit 0 and `failed` any other exit, **only for a run that was short of nothing**. There is **no
-verdict**, whatever the exit code, when a file of the tree was left out of the copy, when the socket refused the run a read (another host,
-a query, a registry it could not reach), when the setup did not finish (the wrapper says it did with a word of that run on stderr, where the
-command's output never goes), or when the run passed its time, memory or disk; nor, for an exit other than 0, when the output says the
-sandbox lacked something: Docker, a database or another server, another runtime version, a program, a host. The answer says why in words.
-A verdict comes with a ready `plan_note` finding, whose source is `{ repository, commit, command }` ([planning.md](planning.md)); a run
-with no verdict offers none. In the chat the step's row says `Tried pnpm test · passes`, `fails` or `no result`, with the commit, the time
-and the last lines under it. Like the rest of the reader's calls, none of it is in a shared copy of the chat.
+(12 KB, marked as data). `passed` is exit 0 and `failed` any other exit. A run that was **short of something** (a file of the tree left out
+of the copy, or a read the socket refused: another host, a query, a registry it could not reach) keeps a pass, which says what was missing
+and offers its `plan_note` finding as not `verified`; for any other exit it has **no verdict**. There is no verdict either when the setup
+did not finish (the wrapper says it did with a word of that run on stderr, where the command's output never goes), when the run passed its
+time, memory or disk, or, for an exit other than 0, when the output says the sandbox lacked something: Docker, a database or another
+server, another runtime version, a program, a host. The answer says why in words, and a run with no verdict offers no finding. A finding's
+source is `{ repository, commit, command }` ([planning.md](planning.md)). In the chat the step's row says `Tried pnpm test · passes`,
+`fails` or `no result`, with the commit, the time, what was missing and the last lines under it. Like the rest of the reader's calls, none
+of it is in a shared copy of the chat.
 
 Nothing of a check is stored but the chat's own message: the copy, what was installed and what was written are removed with the run (the
 next start of the workspace service removes what a crash left, and a backup never carries the workspace's `scratch/`). The egress

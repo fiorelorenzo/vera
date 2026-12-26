@@ -289,7 +289,8 @@ export function createReading(git, { maxFileBytes }) {
       }
       yield TAR_END;
     }
-    return { files: files.length + symlinks, bytes: fileBytes, tarBytes, leftOut, chunks };
+    const missing = [...large, ...submodules, ...outside].slice(0, 5).map((each) => full(each.name).toString("utf8"));
+    return { files: files.length + symlinks, bytes: fileBytes, tarBytes, leftOut, missing, chunks };
   }
 
   /**

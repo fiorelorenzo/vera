@@ -1,6 +1,7 @@
 /**
  * TENANT-ONLY. Under a project's check (`repo_check`): the command, the commit it ran on and when, why there is no verdict when there
- * is none, and the end of what it printed. The row above says how it ended. The output is a repository's own text, shown as text.
+ * is none or what a pass was short of, and the end of what it printed. The row above says how it ended. The output is a repository's own
+ * text, shown as text.
  */
 import { useTranslation } from 'react-i18next';
 import type { CodeCheck } from '~/utils/codeCalls';
@@ -54,6 +55,11 @@ export default function CheckOutput({ check }: { check: CodeCheck }) {
       {reason && (
         <p className="text-text-primary mt-1 text-sm">
           {localize(reason, { 0: check.reason?.program ?? '' })}
+          {typeof check.reason?.detail === 'string' && (
+            <span className="text-text-secondary block text-xs [overflow-wrap:anywhere]">
+              {check.reason.detail}
+            </span>
+          )}
         </p>
       )}
       {check.tail === '' ? (

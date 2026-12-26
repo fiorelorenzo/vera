@@ -6575,7 +6575,7 @@
   "com_ui_repo_check_docker": "Serve Docker, che la sandbox non ha.",
   "com_ui_repo_check_failed": "Provato {{0}} · non passa",
   "com_ui_repo_check_memory": "Ha superato la memoria a disposizione.",
-  "com_ui_repo_check_network": "Serve un sito che la prova non raggiunge.",
+  "com_ui_repo_check_network": "Ha chiesto un sito che la prova non raggiunge.",
   "com_ui_repo_check_output": "Output di {{0}}",
   "com_ui_repo_check_passed": "Provato {{0}} · passa",
   "com_ui_repo_check_program": "La sandbox non ha {{0}}.",

@@ -190,30 +190,44 @@ test("an exit other than 0 is a failure, a pipe hides none, and what the sandbox
   nothingKept();
 });
 
-test("a run refused a host has no verdict and offers the plan nothing, whatever the program printed and however it ended", async () => {
-  for (const command of ["echo 'curl: (56) CONNECT tunnel failed, response 403'; false", "true"]) {
-    refusedNext = ["nodejs.org"];
-    const answer = await call(command);
-    assert.deepEqual(reasonOf(answer), ["blocked", "network"], answer.text);
-    assert.match(answer.text, /no verdict on the code: it asked for what a check is not given \(nodejs\.org\)/);
-    assert.doesNotMatch(answer.text, /plan_note/);
-  }
+const findingOf = (answer) => JSON.parse(answer.text.slice(answer.text.indexOf("findings ") + "findings ".length))[0];
+
+test("a run refused a host keeps a pass that is not verified and says the host, and has no verdict for any other exit, whatever the program printed", async () => {
+  refusedNext = ["nodejs.org"];
+  const failed = await call("echo 'curl: (56) CONNECT tunnel failed, response 403'; false");
+  assert.deepEqual(reasonOf(failed), ["blocked", "network"], failed.text);
+  assert.match(failed.text, /no verdict on the code: it asked for what a check is not given \(nodejs\.org\)/);
+  assert.doesNotMatch(failed.text, /plan_note/);
+
+  refusedNext = ["nodejs.org"];
+  const passed = await call("true");
+  assert.deepEqual(passed.structured.check.outcome, "passed", passed.text);
+  assert.deepEqual(passed.structured.check.reason, { kind: "network", detail: "nodejs.org" });
+  assert.match(passed.text, /it passed, but not on everything: it asked for what a check is not given \(nodejs\.org\)/);
+  assert.equal(findingOf(passed).verified, false);
   // With no socket to the registries at all, what ran was short of them.
   sockets.down = true;
   const cut = await call("true");
   sockets.down = false;
-  assert.deepEqual(reasonOf(cut), ["blocked", "network"], cut.text);
+  assert.deepEqual(reasonOf(cut), ["passed", "network"], cut.text);
   assert.match(cut.text, /network: none \(the egress service is not running\)/);
+  assert.equal(findingOf(cut).verified, false);
   nothingKept();
 });
 
-test("a copy that is not whole, or a setup that did not finish, is no verdict", async () => {
-  for (const command of ["test -e big.bin", "true"]) {
-    const answer = await call(command, "bo");
-    assert.deepEqual(reasonOf(answer), ["blocked", "copy"], answer.text);
-    assert.match(answer.text, /not in the copy: .*big\.bin.*; submodules: web\/vendor\/lib; links that leave the tree: .*out\.txt/);
-    assert.doesNotMatch(answer.text, /plan_note/);
-  }
+test("a copy that is not whole keeps a pass that is not verified and says what was left out; any other exit, and a setup that did not finish, is no verdict", async () => {
+  const failed = await call("test -e big.bin", "bo");
+  assert.deepEqual(reasonOf(failed), ["blocked", "copy"], failed.text);
+  assert.match(failed.text, /not in the copy: .*big\.bin.*; submodules: web\/vendor\/lib; links that leave the tree: .*out\.txt/);
+  assert.doesNotMatch(failed.text, /plan_note/);
+
+  const passed = await call("true", "bo");
+  assert.equal(passed.structured.check.outcome, "passed", passed.text);
+  assert.equal(passed.structured.check.reason.kind, "copy");
+  assert.match(passed.structured.check.reason.detail, /web\/big\.bin, web\/vendor\/lib, web\//);
+  assert.match(passed.text, /it passed, but not on everything: the copy was not whole/);
+  assert.equal(findingOf(passed).verified, false);
+  assert.match(findingOf(passed).claim, /not on the whole copy/);
   // Nothing of the linked folder was kept, so there is no folder to run in: the command never ran.
   const unprepared = await call("true", "cy");
   assert.deepEqual(reasonOf(unprepared), ["blocked", "setup"], unprepared.text);
@@ -275,6 +289,7 @@ test("what the run printed decides whether there is a verdict, and never turns i
     return reason ? `${outcome}:${reason.kind}` : outcome;
   };
   assert.equal(of("3 passed", 0), "passed");
+  assert.deepEqual(verdictOf({ output: "", exitCode: 0, leftOut: ["a file"] }).missing.kind, "copy");
   assert.equal(of("1 failing\nAssertionError"), "failed");
   assert.equal(of("MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27017"), "blocked:database");
   assert.equal(of(" ERR_PNPM_UNSUPPORTED_ENGINE  Unsupported environment"), "blocked:runtime");

@@ -79,8 +79,8 @@ export type CodeCheck = {
   repository: string;
   commit: string;
   outcome: 'passed' | 'failed' | 'blocked';
-  /** Why there is no verdict, for `blocked`. */
-  reason?: { kind: string; program?: string };
+  /** Why there is no verdict, for `blocked`, or what a pass was short of; `detail` names the files or hosts. */
+  reason?: { kind: string; program?: string; detail?: string };
   at: string;
   seconds: number;
   /** The end of what the run printed. */
