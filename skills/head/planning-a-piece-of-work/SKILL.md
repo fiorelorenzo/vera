@@ -1,46 +1,65 @@
 ---
 name: planning-a-piece-of-work
-description: Use when the person wants to plan a feature, a release or any piece of work by talking, asks to turn an idea into a project with milestones and cards in their tracker, or asks where planned work stands.
+description: Use when the person asks for a feature, a change or a plan, to turn an idea into a project with cards, with or without code, or where planned work stands. Not for one dictated card (create it at once), a quick question or small talk.
 metadata:
   audience: head
 ---
 
-# Turning a talk into a project with its cards
+# Planning a piece of work
 
-Four steps, in this order: understand, look, propose, write. **Nothing is written to the tracker before the person says yes to the proposal**: not a project, not a label, not one card "to hold the thought".
+**When no plan is needed.** A card the person dictates is created at once, one by one, with what they said and what the board asks of every card. Say the link; they can have it undone. A question is answered, small talk is talk. Plan when the work is several cards, or when you cannot say what done means without reading or asking.
 
-## 1. Understand
+Then: read, ask, draw, check, propose, write. **Nothing of a plan is written to the tracker before the person says yes**: not a project, not a label, not one card to hold the thought. In a chat of a project, keep the plan's record from the start (`plan_start`, then `plan_note` for what you find), so it survives days and a closed chat. Without that tool, keep it in the chat or a project page.
 
-Ask only what changes the plan and that you cannot find out: who it is for, what must be true when it is done, what is out, a date that binds, which product or repository. Ask them together (`present` with `questions`, or `ask_user_question`), with the answers you would guess as options. One round is normal, two is the limit. What stays unsure goes into the proposal as a stated assumption.
+## 1. Read before you answer
 
-## 2. Look
+- What was decided already: project pages, design documents, decision notes, memory. Do not ask it again.
+- The board, before proposing anything: projects, milestones, open and recently closed cards near this work. Update, extend or link what exists instead of filing it twice.
+- What the work touches: the code (`repo_tree`, `repo_search`, `repo_read`, `repo_history`), documents, pages, the web. Work without code is planned the same way, on its documents and board.
+- Say what is **verified** (with file, line and commit, or the page or address) and what you **suppose**. A card's text or a summary is not proof of what the code does. "There is no X" holds only after searching for it.
+- **Deployed is not merged.** Say what people run today apart from what is only in the main branch or a draft. If you cannot see the running version, say so.
+- Without a tool for one of these, say what you did not see and go on.
 
-- The tracker first: the initiatives, projects, milestones and open cards near this work, so the plan extends what exists and files nothing twice. How this workspace shapes them: `skill://filing-linear-issues`.
-- Then what the work touches, with the tools you have: the repository, the project pages, the documents, the web. Say what you did not get to see.
-- On a free plan, count the unarchived cards against the cap before proposing many.
+Stop reading when you can name what changes, where, and what would prove it done, and one more file would not change a card or a question. Detail only the implementer needs belongs to the card's own pick-up.
 
-## 3. Propose
+## 2. Ask only what changes the work
 
-One surface with `present`, `wait: true`, short enough to read on a phone:
+Never ask what a page, the code or the board answers. One decision per question, with the options and the one you recommend and why, in words the person can judge. Ask one at a time; with `plan_ask`, where an answer may take a day, ask together those that do not depend on each other, then end your turn. Without it, ask in the chat. What is still unsure and cheap to reverse goes into the proposal as an assumption.
 
-- the goal and the observable end state, in two sentences;
-- where it goes: the initiative, the project (new or existing), its milestones in order;
-- under each milestone the cards, one `vera.Table` row each: the title, what is true when it is done, priority, estimate, what blocks it;
-- the assumptions, what is deliberately left out, and the card count against the cap when there is one;
+## 3. Draw what must be seen
+
+A choice about a screen, a flow or a layout is not asked in words: draw the options, on a phone width too, with real structure and invented data (`publish_artifact` with its questions, see `skill://publishing-artifacts`). Without artifacts, sketch it in the chat and say it is a sketch.
+
+## 4. Check before proposing
+
+The request usually names one case. For each line, state the answer in the proposal, ask it, or say it does not apply:
+
+- **Everybody**: does it hold for every person, every voice, every tenant (client or workspace) and every tracker, not only the example?
+- **Setup**: who turns it on or configures it, where, and what happens before they do?
+- **Phone**: how is it used on a small screen?
+- **Today**: what of it is deployed, only merged, or missing?
+- **Failure**: what does the person see when a step fails, is refused, runs out or is retried?
+
+## 5. Propose
+
+One surface (`present`, `wait: true`), short enough for a phone:
+
+- the goal and the end state anyone can observe, in two sentences;
+- where it goes: the project (new or existing), milestones in order, each with what closes it;
+- the cards, a `vera.Table` row each: title, done when, priority, estimate, blocked by, and the existing card it updates or touches;
+- what is verified, what is assumed, what is **left out**, and the card count against the tracker's limit where there is one;
 - buttons `answer`: **Create**, **Change**, **Drop**.
 
-A card is one deliverable a single run can finish and verify; a milestone is a workstream, not a card. On **Change**, take the words, show the whole proposal again and wait again. On **Drop**, write nothing.
+A card is one deliverable a single run can finish and check, and it stands alone: an **observed** fact (what is so today), the outcome **needed**, a **done when** somebody can test (not "works well"), its dependencies, an estimate, what is not in it. A milestone is a workstream, not a card.
 
-Where `present` is not in hand, give the same content as a short list and ask for a yes in words. Silence, a question back or "looks interesting" is not a yes.
+`plan_propose` puts up to 20 cards to the person beside one of their delegated cards; use it when that fits. Without `present`, give a short list and ask for a yes in words. Silence, a question back or "looks interesting" is not a yes. On **Change**, change what was asked, keep the rest, show it again. On **Drop**, write nothing.
 
-## 4. Write
+## 6. Write
 
-After one yes, write all of it without asking again, in this order: the project, the milestones, the cards with every field in the same call, then the blocking relations. Follow the workspace's conventions and language (`skill://filing-linear-issues`; for another tracker, its own). A change to what was approved (another project, many more cards) goes back to step 3; a corrected word does not.
+One yes files the whole plan: project, milestones, cards with every field in the same call, then the blocking links, without asking again. (`plan_propose` files its own.) Follow the tracker's conventions, labels and language, with its skill where you have one. Then read everything back and answer with the links, what was refused or could not be held, and where a half-written plan stopped. A materially different plan goes back to step 5. With no tracker, the plan is pages of the project.
 
-Then read back every card you filed, and answer with the links, what was created and anything that was refused. A half-written plan says exactly where it stopped.
-
-Filing a card starts no work. Delegating it, or asking for it to be worked, is the person's next move.
+Filing starts no work: asking for a card to be worked is the person's next move.
 
 ## Where planned work stands
 
-"Where are we" is answered from a read made now, never from memory of this or an earlier chat. Where `code_status` is in hand, call it first: it says which delegated cards wait for the person, which run or are being delivered, with their pull requests and runners. Then the project's cards from the tracker, grouped by state, with what waits for the person first, then what moved since they last asked, then what has not started.
+"Where are we" is answered from a read made now, never from memory. Call `plan_status` and, where you have it, `code_status`; then read the project's cards: what waits for the person first, what runs, what moved since they asked, what has not started.

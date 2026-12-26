@@ -3,10 +3,10 @@
  * opens them in the right panel, so that nothing else covers what the person is reading.
  */
 import { CodeXml, CircleHelp } from 'lucide-react';
-import { useRecoilState } from 'recoil';
+import { useRecoilState, useRecoilValue } from 'recoil';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
 import { QUESTIONS_BUTTON_ID, QUESTIONS_PANEL_ID } from './ids';
-import { isCode } from './questionRows';
+import { isCode, isOfThisChat } from './questionRows';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
 
@@ -14,7 +14,11 @@ export default function WaitingLine() {
   const localize = useLocalize();
   const { asks } = useTenantAsks();
   const [panel, setPanel] = useRecoilState(store.rightPanel);
-  const questions = asks.filter((ask) => ask.kind === 'gate' && ask.status === 'pending');
+  const conversationId = useRecoilValue(store.conversationByIndex(0))?.conversationId;
+  /* The questions of this chat's own plan are drawn with it (`Plans/PlanLine`). */
+  const questions = asks.filter(
+    (ask) => ask.kind === 'gate' && ask.status === 'pending' && !isOfThisChat(ask, conversationId),
+  );
   const open = panel === 'questions';
   const Icon = questions.every(isCode) ? CodeXml : CircleHelp;
   let said = '';

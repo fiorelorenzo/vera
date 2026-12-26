@@ -11,7 +11,6 @@ import { notificationsIn } from "../notify/notifications.mjs";
 import { JIRA_NOTICES } from "./jira.mjs";
 import { createFindings } from "./findings.mjs";
 import { createHeadApi } from "./head-api.mjs";
-import { createPlans } from "./plans.mjs";
 import { createReady } from "./ready.mjs";
 import { createRounds } from "./rounds.mjs";
 import { find } from "./status.mjs";
@@ -20,6 +19,7 @@ import { createJiraIntake } from "./jira-intake.mjs";
 import { createJobs } from "./job.mjs";
 import { createLanguages } from "./language.mjs";
 import { createLinearIntake } from "./linear-intake.mjs";
+import { createOldPlans } from "./old-plans.mjs";
 import { createOutbox } from "./outbox.mjs";
 import { createRunTools } from "./run-tools.mjs";
 import { createRunnerApi } from "./runner-api.mjs";
@@ -52,10 +52,10 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
   const intake = createLinearIntake({ languages, questions, store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), ready, flush: () => outbox.flush(), now, log });
   const findings = createFindings({ place, store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, words, notify: (notice, person) => notify(notice, person, person ? askee.userOf(person) : null), owner, zone, now });
-  const plans = createPlans({ store, tracker, projects, questions, strings, words, notify: (notice, person) => notify(notice, person, askee.userOf(person)), owner, now, log });
   const rounds = createRounds({ place, store, board, projects, github, tracker, questions, askee, strings, now, log });
   const jira = createJiraIntake({ languages, owner, store, board, tracker, installations, projects, questions, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), tellOwner: (tell, subject) => notify(words.codeNotice({ kind: JIRA_NOTICES[tell], subject }), undefined), now, log });
   const jobs = createJobs({ languages, board, projects, agent, images, tracker, app, language: strings?.languageName, log });
+  const oldPlans = createOldPlans({ store, tracker, projects, questions, failed: ({ title, person }) => notify?.(words.codeNotice({ kind: "planFailed", subject: title }), person, askee.userOf(person)), now, log });
   let archiveAt = 0;
   let checkAt = 0;
   /** What the last check of each installation's token said. */
@@ -87,8 +87,7 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
     /** What the head asks for a person (`head-api.mjs`), and what a voice reads and proposes in their name (`mcp.mjs`). */
-    head: createHeadApi({ place, store, board, filed, tracker, owner, administers: mayPublish, now }),
-    propose: (caller, input) => plans.propose(caller, input),
+    head: createHeadApi({ place, store, board, filed, tracker, projects, owner, administers: mayPublish, now }),
     filed,
     find: ({ email, card }) => find({ board: store.state, email, owner, card, now: now() })?.told ?? null,
     async ticket({ email, card }) {
@@ -160,7 +159,7 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
         await rounds.advance();
         jira.reconcile();
         await findings.advance();
-        await plans.advance();
+        await oldPlans.advance();
         filed.send();
         if (now() >= archiveAt) {
           archiveAt = now() + ARCHIVE_EVERY_MS;

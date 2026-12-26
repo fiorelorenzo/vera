@@ -455,6 +455,7 @@ describe('createMCPToolCacheService', () => {
         publicationGeneration: 'connection-generation',
         keepAcrossRestarts: true,
         underSignIn: false,
+        anyRelease: expect.any(Boolean),
       });
     });
 

@@ -192,14 +192,14 @@ it('says once when the first model call has answered', () => {
 });
 
 describe('the line of a slow turn', () => {
-  const req = { turnStartedAt: 1_000_000, turnStartup: { initialized: 2500 } };
+  const req = { turnStartedAt: 1_000_000, turnStartup: { initialized: 2500, run: 2800 } };
 
   it('says where the time went, in numbers only', async () => {
     const turn: typeof req & { turnPhases?: Record<string, number> } = { ...req };
     await timeTurnPhase(turn, 'memory', Promise.resolve());
 
     expect(describeSlowTurn(turn, { sentAt: 1_003_000, firstTokenAt: 1_004_500 })).toMatch(
-      /^Slow turn: 4\.5 s to the model's first answer \(tools 2\.5 s, memory 0\.0 s, instructions n\/a, model 1\.5 s\)$/,
+      /^Slow turn: 4\.5 s to the model's first answer \(tools 2\.5 s, run built at 2\.8 s, memory 0\.0 s, instructions n\/a, model 1\.5 s\)$/,
     );
   });
 

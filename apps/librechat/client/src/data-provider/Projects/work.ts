@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export type ProjectWorkLink = {
   server: string;
-  kind: 'linear' | 'jira';
+  kind: 'linear' | 'jira' | 'github';
   /** A shared project's link the person's connector does not answer for comes with neither. */
   id?: string;
   name?: string;
@@ -23,7 +23,7 @@ export type ProjectWorkLink = {
 
 export type ProjectWork = {
   links: ProjectWorkLink[];
-  connectors: Array<{ server: string; kind: 'linear' | 'jira'; title: string }>;
+  connectors: Array<{ server: string; kind: 'linear' | 'jira' | 'github'; title: string }>;
 };
 
 const KEY = 'tenantProjectWork';

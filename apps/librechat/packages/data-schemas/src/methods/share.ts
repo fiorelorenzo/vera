@@ -5,6 +5,8 @@ import {
   Constants,
   ContentTypes,
   FileSources,
+  CODE_NOT_SHARED,
+  isCodeReaderCall,
   isConfiguredSender,
 } from 'librechat-data-provider';
 import type { FilterQuery, Model } from 'mongoose';
@@ -535,6 +537,36 @@ function applyShareFileRoute(
  * rewritten to the share-scoped route (with anonymized ids) when included.
  * Returns the original array untouched when no steer part carries files.
  */
+function redactCodeReader(content: unknown[]): unknown[] {
+  let result: unknown[] | null = null;
+  content.forEach((part, index) => {
+    const call = (part as { type?: string; tool_call?: Record<string, unknown> } | null)?.tool_call;
+    if (!call || (part as { type?: string }).type !== ContentTypes.TOOL_CALL) {
+      return;
+    }
+    let next = call;
+    if (isCodeReaderCall(call.name)) {
+      next = { ...call, args: CODE_NOT_SHARED, output: CODE_NOT_SHARED };
+    }
+    if (Array.isArray(call.subagent_content)) {
+      const nested = redactCodeReader(call.subagent_content);
+      if (nested !== call.subagent_content) {
+        next = { ...next, subagent_content: nested };
+      }
+    }
+    if (next === call) {
+      return;
+    }
+    result ??= [...content];
+    result[index] = { ...(part as object), tool_call: next };
+  });
+  return result ?? content;
+}
+
+/**
+ * TENANT-ONLY. A shared copy says that the code reader was called and nothing of what it was asked or answered, in a subagent's own
+ * content too: a project's code is for the project. Applied as the copy is read, so copies made before hold it back as well.
+ */
 export function anonymizeSharedContent(
   content: unknown[] | undefined,
   params: {
@@ -553,7 +585,8 @@ export function anonymizeSharedContent(
   }
 
   let result: unknown[] | null = null;
-  const sanitized = sanitizeUIResourceContent(content, params.sanitizeUIResourceMarkers === true);
+  const redacted = redactCodeReader(content);
+  const sanitized = sanitizeUIResourceContent(redacted, params.sanitizeUIResourceMarkers === true);
   if (sanitized !== content) {
     result = sanitized as unknown[];
   }

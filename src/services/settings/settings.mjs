@@ -38,7 +38,7 @@ import { reconcileIndex } from "./secret-census.mjs";
 import { createCredentials } from "./credentials.mjs";
 import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
-import { CODE_KEYS_KIND, CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
+import { CODE_KEYS_KIND, CODE_READER_REF, CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
 import { describeChange, languageOf, say, subjectFor } from "./text.mjs";
 import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
 import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
@@ -399,8 +399,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
    * The shared tail of `change`, `undo` and `importText`: everything after the caller said what the new files are.
    * Runs inside the lock.
    */
-  /** A credential the service makes the value of itself, for a change of its own: a generated browser mount's bearer, and the one of Vera Code's chat tools. */
-  const isOwnRef = (ref) => isBearerRef(ref) || ref === CODE_TOOLS_REF;
+  /** A credential the service makes the value of itself, for a change of its own: a generated browser mount's bearer, the one of Vera Code's chat tools and the code reader's. */
+  const isOwnRef = (ref) => isBearerRef(ref) || ref === CODE_TOOLS_REF || ref === CODE_READER_REF;
 
   async function commitChange({ caller, cur, verdict, creds = [], note = "", kind, action, extraTrailers = {}, subject, trusted = false, internal = false, onCommitted }) {
     const tenantNow = cur.tenant;

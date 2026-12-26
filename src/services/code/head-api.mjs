@@ -1,8 +1,10 @@
 // What the head asks for a signed-in person (docs/servers/code.md, "In the chat" and "The order of the queue"): the run a card draws live,
 // its stop, the queue's page, the cards filed without asking and how they are told. The head says who (`email`); the key it shares with
-// this service says it is the head.
+// this service says it is the head. The planning service asks too, with the same key, to file the cards a person approved
+// (`plan-beside`, `plan-card`; docs/servers/planning.md).
 import { cardRead } from "./about.mjs";
-import { add } from "./outbox.mjs";
+import { add, idOf } from "./outbox.mjs";
+import { cardLabels, fileBeside, isArea } from "./card-labels.mjs";
 import { unmarked, waiting } from "./queue.mjs";
 import { find } from "./status.mjs";
 
@@ -15,8 +17,15 @@ import { find } from "./status.mjs";
  * @param {(installation: string) => { describeCard: (id: string) => Promise<{ url: string }> }} [deps.tracker]
  * @param {(email: string) => boolean} [deps.administers] - whether this person may see everyone's queue and put anyone's card first.
  */
-export function createHeadApi({ place, store, board, filed, tracker, owner, administers = () => false, now = Date.now }) {
+export function createHeadApi({ place, store, board, filed, tracker, projects = [], owner, administers = () => false, now = Date.now }) {
   const run = (email, card) => find({ board: store.state, email, owner, card, now: now() });
+
+  /** The delegated card of this person's own that new cards are filed next to, by its identifier. */
+  const besideOf = (email, beside) => {
+    const wanted = typeof beside === "string" ? beside.trim().toLowerCase() : "";
+    const who = email?.toLowerCase();
+    return Object.values(store.state.cards).find((card) => wanted && (card.identifier ?? card.id).toLowerCase() === wanted && who && (card.person ?? owner)?.toLowerCase() === who);
+  };
 
   /**
    * The `[key, card]` this person may act on, by its identifier or the key the queue names it by. Two trackers may use one identifier: the
@@ -78,6 +87,36 @@ export function createHeadApi({ place, store, board, filed, tracker, owner, admi
       return [200, url?.startsWith("https://") ? { url } : {}];
     },
     filed: ({ email }) => [200, filed.of(email)],
+    /** Before a plan is put to its person: the card is theirs, and each new one would get an area where the team names them. */
+    async "plan-beside"({ email, beside, cards }) {
+      const found = besideOf(email, beside);
+      if (!found) return [404, { error: "no such card of yours" }];
+      try {
+        const source = await tracker(found.installation).readSource(found.id);
+        const areas = source.teamLabels.filter(isArea);
+        const project = projects.find(({ id }) => id === found.project);
+        // Refused now, with the names: after the yes there is nobody to ask.
+        if (areas.length && !(Array.isArray(cards) ? cards : []).every((card) => cardLabels(source, project, card ?? {}).some(isArea)))
+          return [422, { error: `Name in each card's \`area\` one of the team's area labels: ${areas.map((label) => label.name).join(", ")}.` }];
+        return [200, {}];
+      } catch (error) {
+        return [502, { error: error.message }];
+      }
+    },
+    /** One card of an approved plan. `key` names it for good: asked again after a lost answer, the tracker answers the card it made. */
+    async "plan-card"({ email, beside, key, title, description, kind, area }) {
+      const found = besideOf(email, beside);
+      if (!found) return [404, { error: "no such card of yours" }];
+      if (typeof key !== "string" || !/^plan-[0-9a-f]{16}\/\d{1,3}$/.test(key) || typeof title !== "string" || !title.trim()) return [400, { error: "a key and a title are required" }];
+      const project = projects.find(({ id }) => id === found.project);
+      const card = { title: title.slice(0, 200), description: String(description ?? "").slice(0, 4000), kind, area };
+      try {
+        const made = await fileBeside(tracker(found.installation), project, found.id, idOf(key), card);
+        return [200, { identifier: made.identifier }];
+      } catch (error) {
+        return [error.kind === "permanent" ? 422 : 502, { error: error.message }];
+      }
+    },
     dismiss: ({ email, id }) => (filed.dismiss(email, id), [200, filed.of(email)]),
     digest: ({ email, on, zone }) => (filed.digest(email, on, zone), [200, filed.of(email)]),
   };

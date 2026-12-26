@@ -3,7 +3,13 @@
  * already scoped to that person by the caller; anything it does not give back resolves to nothing, never to an error that would say
  * whether it exists.
  */
-import { Constants, ContentTypes, isSafeKey, readPointer } from 'librechat-data-provider';
+import {
+  Constants,
+  ContentTypes,
+  isSafeKey,
+  readPointer,
+  isCodeReaderCall,
+} from 'librechat-data-provider';
 import type { SurfaceRef } from 'librechat-data-provider';
 
 export interface SurfaceMessage {
@@ -113,8 +119,13 @@ async function contentOf(sources: SurfaceSources): Promise<{
         continue;
       }
       extras.set(data.id, [...(extras.get(data.id) ?? []), data.value]);
-      /** The structured content stands in only where the call's text is not data itself; a surface never does. */
-      if (data.standsIn && typeof results.get(data.id) === 'string') {
+      /** The structured content stands in only where the call's text is not data itself; a surface never does. The code reader's
+       *  is the list of files behind the links of an answer, not its result. */
+      if (
+        data.standsIn &&
+        typeof results.get(data.id) === 'string' &&
+        !isCodeReaderCall(names.get(data.id))
+      ) {
         results.set(data.id, data.value);
       }
     }

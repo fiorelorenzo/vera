@@ -1,0 +1,144 @@
+// The planning tools of a voice. Who is calling (the person, the voice and the project of the chat) comes only from the
+// head's signed identity header, the chat from the call's own metadata, never from an argument.
+import { CARD_KINDS } from "../code/card-labels.mjs";
+import { LIMITS, PlanError, viewOf } from "./plan.mjs";
+
+const ok = (value) => ({ isError: false, text: JSON.stringify(value, null, 2) });
+const fail = (text) => ({ isError: true, text });
+const schema = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
+
+const PLAN = { type: "string", description: "A plan's id. Leave it out in the chat the plan was started in." };
+const SOURCE = {
+  type: "object",
+  description: "Code at a commit ({ repository, commit, path, line }), a web address ({ url }) or a project page ({ page }).",
+  properties: { repository: { type: "string" }, commit: { type: "string" }, path: { type: "string" }, line: { type: "integer" }, url: { type: "string" }, page: { type: "string" } },
+  additionalProperties: false,
+};
+
+/** The document a proposal is drawn with: its cards as a table. */
+export function proposalSurface(proposal, strings) {
+  const components = [
+    { id: "root", component: "Column", children: ["title", "cards", "note"] },
+    { id: "title", component: "Text", text: proposal.title },
+    { id: "cards", component: "vera.Table", columns: [{ key: "n", label: "#" }, { key: "card", label: strings.cardColumn }], rows: { "@path": "/cards" } },
+    { id: "note", component: "Text", variant: "caption", text: strings.proposalNote },
+  ];
+  return {
+    title: proposal.title,
+    messages: [
+      { version: "1.0", createSurface: { surfaceId: "plan", catalogId: "vera:catalog/v1", dataModel: { cards: proposal.cards.map((card, i) => ({ n: String(i + 1), card: card.title })) } } },
+      { version: "1.0", updateComponents: { surfaceId: "plan", components } },
+    ],
+  };
+}
+
+/**
+ * @param {object} deps
+ * @param {ReturnType<import("./plans.mjs").createPlans>} deps.plans
+ * @param {(headers: object) => { ok: boolean, caller?: object, reason?: string }} deps.authorize
+ * @param {boolean} deps.filing - whether this installation can file a proposal's cards
+ * @param {object} deps.strings - `chatStrings(...).planning`
+ */
+export function createTools({ plans, authorize, filing, strings }) {
+  const told = (plan, caller, say) => ok({ say, plan: viewOf(plan, caller.userId) });
+
+  const tools = [
+    {
+      name: "plan_start",
+      description:
+        "Start a plan for work the person wants done, in a chat of a project: use it before reading code or asking, whenever the work is more than one answer. The plan keeps what you find, the questions and their answers for days, and goes on by itself in this chat when the person answers, so nothing is lost when they close it. Answers the chat's plan if there is one already.",
+      inputSchema: schema({ title: { type: "string", description: "What is being planned, a few words in the person's language." }, goal: { type: "string", description: "What they want, as they said it." } }, ["title"]),
+      run: async (args, caller, conversationId) => told(await plans.start(caller, args, conversationId), caller, "Record what you find with plan_note and ask with plan_ask. The skill planning-a-piece-of-work says how to plan: load it if you have not."),
+    },
+    {
+      name: "plan_note",
+      description: "Record what you found for the plan, each claim with where it comes from and whether you verified it there. Also marks that you are drawing (stage) or takes back questions you no longer need answered (withdraw).",
+      inputSchema: schema({
+        plan: PLAN,
+        findings: { type: "array", items: schema({ claim: { type: "string" }, sources: { type: "array", items: SOURCE }, verified: { type: "boolean", description: "True only when you read it in the source you name." } }, ["claim"]) },
+        stage: { type: "string", enum: ["reading", "drawing"] },
+        withdraw: { type: "array", items: { type: "string" }, description: "Ids of open questions, such as q1." },
+      }),
+      run: async (args, caller, conversationId) => told(await plans.note(caller, args, conversationId), caller, "Recorded."),
+    },
+    {
+      name: "plan_ask",
+      description: `Ask the person what changes the work, at most ${LIMITS.openQuestions} at once, each with your recommendation where it has options. The questions stay until answered, in this chat, in Approvals and on their phone, and a picture to approve is an artifact with questions published from this chat. End your turn after asking: you are started again here with the answers, so never wait or ask again.`,
+      inputSchema: schema(
+        {
+          plan: PLAN,
+          questions: {
+            type: "array",
+            items: schema(
+              {
+                text: { type: "string" },
+                options: { type: "array", items: { type: "string" }, description: `From 2 to ${LIMITS.options} short choices; leave out for an answer in words.` },
+                recommended: { type: "string", description: "The option you recommend, as written in options." },
+                optional: { type: "boolean", description: "True when you can decide yourself if they skip it." },
+              },
+              ["text"],
+            ),
+          },
+        },
+        ["questions"],
+      ),
+      run: async (args, caller, conversationId) => told(await plans.ask(caller, args, conversationId), caller, "Asked. End your turn now, saying in one line what you asked and why."),
+    },
+    {
+      name: "plan_status",
+      description: "Where the plan stands: stage, what it waits for, findings, questions with their answers and the proposal. Outside the plan's chat, lists the plans of this project; to go on with one of the person's here, name it to plan_note.",
+      inputSchema: schema({ plan: PLAN }),
+      annotations: { readOnlyHint: true },
+      run: async (args, caller, conversationId) => ok(await plans.status(caller, args, conversationId)),
+    },
+    ...(filing
+      ? [
+          {
+            name: "plan_propose",
+            description: "Propose the plan's cards to the person, who answers yes or no before anything is written. They take the team and project of the delegated card `beside`. Write their titles and descriptions in the language of that card and its board, whatever language the chat is in.",
+            inputSchema: schema(
+              {
+                plan: PLAN,
+                title: { type: "string", description: "What the cards are for." },
+                beside: { type: "string", description: "One of the person's delegated cards, like APP-12." },
+                cards: {
+                  type: "array",
+                  items: schema(
+                    {
+                      title: { type: "string" },
+                      description: { type: "string" },
+                      kind: { type: "string", enum: CARD_KINDS },
+                      area: { type: "string", description: "The team's area label for the part of the product. Left out, the areas of `beside`." },
+                    },
+                    ["title", "description", "kind"],
+                  ),
+                },
+              },
+              ["beside", "cards"],
+            ),
+            run: async (args, caller, conversationId) => {
+              const plan = await plans.propose(caller, args, conversationId);
+              return { ...told(plan, caller, "The plan is put to the person as a question. Nothing is in the tracker until they say yes; do not ask them again."), surface: proposalSurface(plan.proposal, strings) };
+            },
+          },
+        ]
+      : []),
+  ];
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+
+  return {
+    definitions: tools.map(({ run: _run, ...definition }) => definition),
+    async call(name, args, ctx) {
+      const tool = byName.get(name);
+      if (!tool) return fail(`unknown tool: ${String(name).slice(0, 64)}`);
+      const who = authorize(ctx?.headers ?? {});
+      if (!who.ok) return fail(who.reason);
+      try {
+        return await tool.run(args && typeof args === "object" ? args : {}, who.caller, ctx?.conversationId ?? null);
+      } catch (error) {
+        if (error instanceof PlanError) return fail(error.message);
+        return fail("internal error");
+      }
+    },
+  };
+}

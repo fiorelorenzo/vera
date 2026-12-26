@@ -9,7 +9,7 @@
 import { lookup } from "node:dns/promises";
 import { BlockedTargetError, parseTarget, resolvePublic } from "../websearch/url-guard.mjs";
 import { parse as parseYaml } from "yaml";
-import { OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF, parseTenantText } from "../../tenant/tenant.mjs";
+import { OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF, codeReaderServer, isCodeReaderService, parseTenantText } from "../../tenant/tenant.mjs";
 import { FILES_CREDENTIAL_REFS, fileCredentialRefs } from "../../tenant/file-storage.mjs";
 import { KIND_SPEC, credentialOf } from "../../providers/model-providers.mjs";
 import { contrastRatio } from "../../render/brand/contrast.mjs";
@@ -55,7 +55,7 @@ export const NEW_REF = /^CONN_[A-Z0-9_]{1,50}$/;
 const CREDENTIAL_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /** What the install itself reads from a credential file, so the head can neither replace nor rename it. */
-const FIXED_REFS = ["SETTINGS_API_KEY", "WATCH_API_KEY", "PAGES_API_KEY", "PROJECTS_API_KEY", "CODE_API_KEY", "CODE_READER_API_KEY", "ARTIFACTS_API_KEY", "SKILLS_API_KEY"];
+const FIXED_REFS = ["SETTINGS_API_KEY", "WATCH_API_KEY", "PAGES_API_KEY", "PROJECTS_API_KEY", "PLANNING_API_KEY", "CODE_API_KEY", "CODE_READER_API_KEY", "ARTIFACTS_API_KEY", "SKILLS_API_KEY"];
 
 export { isInstallServer, refsOfServer };
 
@@ -178,6 +178,8 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
   for (const server of after.servers ?? []) {
     const prior = priorServers.get(server.name);
     if (prior && JSON.stringify(prior) === JSON.stringify(server)) continue;
+    // The code reader's entry is the product's own, there because its feature is on and not because anybody added it.
+    if (isCodeReaderService(server) && JSON.stringify(server) === JSON.stringify(codeReaderServer(after))) continue;
     // Which machines receive a connector, and how far it may be opened outside Vera, say nothing of where it is or how it signs in, so they may change on one the head could not add:
     // one on the installation's own address, which reaches no machine until the file names it, web search, or a process.
     const unscoped = ({ machines: _machines, outside: _outside, ...rest }) => JSON.stringify(rest);

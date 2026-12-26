@@ -49,11 +49,34 @@ describe('previewChatShare', () => {
     }
   });
 
+  it('says the chat read project code, and counts no output of those calls', () => {
+    const read = { name: 'repo_read_mcp_code-reader', output: 'code' };
+    const preview = previewChatShare([
+      message({
+        content: [
+          {
+            type: ContentTypes.TOOL_CALL,
+            tool_call: {
+              name: 'subagent',
+              output: 'done',
+              subagent_content: [{ type: ContentTypes.TOOL_CALL, tool_call: read }],
+            },
+          },
+        ],
+      }),
+    ]);
+    expect(preview).toMatchObject({ code: true, toolResults: 1, tools: ['subagent'] });
+    expect(
+      previewChatShare([message({ content: [{ type: ContentTypes.TOOL_CALL, tool_call: read }] })]),
+    ).toMatchObject({ code: true, toolResults: 0, tools: [] });
+  });
+
   it('counts nothing for a chat with no words yet', () => {
     expect(previewChatShare([])).toEqual({
       messages: 0,
       toolResults: 0,
       tools: [],
+      code: false,
       files: 0,
       lines: [],
     });
