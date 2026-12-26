@@ -321,6 +321,12 @@ describe('resolveToolApprovalResume', () => {
         a: { type: 'approve' },
         b: { type: 'reject', reason: expect.stringContaining('did not run') },
       },
+      decisions: [
+        { tool_call_id: 'a', decision: 'approve' },
+        { tool_call_id: 'b', decision: 'reject' },
+      ],
+      approved: ['a'],
+      held: [],
     });
   });
 });

@@ -34,7 +34,7 @@ export type ApprovalQuestion = { title: string; card?: string; answer?: string }
 /**
  * One decision on one paused tool call, or one answered question of Vera Code, which has `question` and, in the place of the
  * conversation, action and call, the id of the gate it was asked through. Never holds the arguments, the edited arguments or a
- * `respond` text: the conversation has the arguments, and this row says who decided what, when.
+ * `respond` text: the conversation has the arguments, and this row says who decided what, when, and in which words.
  */
 export type ApprovalDecision = {
   user: Types.ObjectId;
@@ -54,6 +54,8 @@ export type ApprovalDecision = {
   reason?: string;
   /** Absent on rows recorded before summaries existed, and on calls whose arguments carry no fact. */
   summary?: ApprovalSummary;
+  /** The sentence the person said yes or no to, and the line a done call keeps: names and amounts, never a message or a document. */
+  asked?: { ask: string; done: string };
   question?: ApprovalQuestion;
   decidedAt: Date;
   outcome?: ApprovalOutcome;

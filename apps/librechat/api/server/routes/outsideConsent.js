@@ -87,8 +87,7 @@ router.get(
       person,
       app,
       allowed: true,
-      /* A voice is asked by a program key only, so far: an app is not told it will reach one. */
-      reach: reach.filter((each) => each.kind !== 'voice'),
+      reach,
       previousEnded: endedAt,
       days: durations(config.maxDays, app.known),
     });
@@ -118,6 +117,7 @@ async function accept({ provider, interaction, client }, user, days) {
     clientId: client.clientId,
     name: describeApp(client, params.redirect_uri).name,
     days,
+    pending: true,
   });
   return grantId;
 }
@@ -191,4 +191,16 @@ router.page = [
   },
 ];
 
+/** Express middleware after the screen's own routes: a path that reads as one of the screen's, decoded and with its slashes merged, is 404. */
+function noOtherScreen(req, res, next) {
+  let path = req.path;
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    /* Kept as sent. */
+  }
+  return /^\/+oauth\/+interaction(\/|$)/i.test(path) ? res.status(404).end() : next();
+}
+
 module.exports = router;
+module.exports.noOtherScreen = noOtherScreen;

@@ -189,7 +189,7 @@ describe('createMCPTool: a receipt per approved call (patch 31)', () => {
     const tool = await makeTool('send_gmail_message', 'gws-personal');
 
     await expect(invoke(tool, args, 'toolu_1')).rejects.toThrow(
-      /tool call failed: Request timed out/,
+      /tool call failed: \[may have happened\] Request timed out/,
     );
     await expect(invoke(tool, args, 'toolu_2')).rejects.toThrow(
       /may or may not have gone through.*was not run again/s,
@@ -269,6 +269,28 @@ describe('createMCPTool: a receipt per approved call (patch 31)', () => {
       const models = require('~/models');
       models.recordApprovalDecisions = jest.fn(async () => 1);
       models.settleApprovalOutcome = jest.fn(async () => true);
+    });
+
+    it('keeps a call the server said failed an error, approved or not', async () => {
+      const { markMCPToolResultError } = require('@librechat/api');
+      callTool.mockImplementationOnce(async ({ resultObserver }) => {
+        resultObserver?.({
+          isError: true,
+          content: [{ type: 'text', text: 'The loft is closed.' }],
+        });
+        return markMCPToolResultError(['The loft is closed.', undefined], true);
+      });
+      const tool = await makeTool('send_gmail_message', 'gws-personal');
+      await approve(`send_gmail_message${D}gws-personal`, 'toolu_e1');
+
+      const message = await tool.invoke(args, {
+        configurable: { user, requestBody: { conversationId: 'conv-1' } },
+        metadata: { provider: 'anthropic', thread_id: 'conv-1', run_id: 'run-1' },
+        toolCall: { id: 'toolu_e1', name: tool.name, args },
+      });
+
+      expect(message.status).toBe('error');
+      expect(message.content).toBe('The loft is closed.');
     });
 
     it('tells the model the person approved a call that toolApproval.ask gated', async () => {

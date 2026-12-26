@@ -27,7 +27,6 @@ export const SERVICE_NAME: Record<ServiceId, TranslationKeys> = {
   research: 'com_tenant_settings_services_name_research',
   titles: 'com_tenant_settings_services_name_titles',
   quickPrompts: 'com_tenant_settings_services_name_quickPrompts',
-  cards: 'com_tenant_settings_services_name_cards',
   writing: 'com_tenant_settings_services_name_writing',
   secondRead: 'com_tenant_settings_services_name_secondRead',
   initiative: 'com_tenant_settings_services_name_initiative',
@@ -40,7 +39,6 @@ export const SERVICE_USE: Record<ServiceId | 'summaries', TranslationKeys> = {
   research: 'com_tenant_settings_services_use_research',
   titles: 'com_tenant_settings_services_use_titles',
   quickPrompts: 'com_tenant_settings_services_use_quickPrompts',
-  cards: 'com_tenant_settings_services_use_cards',
   writing: 'com_tenant_settings_services_use_writing',
   secondRead: 'com_tenant_settings_services_use_secondRead',
   initiative: 'com_tenant_settings_services_use_initiative',
@@ -119,7 +117,7 @@ export function defaultModel(
   id: ServiceId,
   jobs: readonly ModelJob[] | undefined,
 ): string | undefined {
-  if (id === 'quickPrompts' || id === 'cards') {
+  if (id === 'quickPrompts') {
     const titles = serviceModel(config, staged, 'titles');
     if (titles !== undefined) return titles;
   }

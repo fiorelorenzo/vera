@@ -27,7 +27,7 @@ function branchOf(messages, leaves) {
   return branch.reverse();
 }
 
-/** The model call, required when a text is first written and not at load, as the card composer does. */
+/** The model call, required when a text is first written and not at load: it reaches the Config service. */
 const completeForPerson = (...args) =>
   require('~/server/services/quickPrompts/model').completeForPerson(...args);
 

@@ -1,6 +1,7 @@
 const express = require('express');
 const { watch: watchConnection } = require('~/server/services/liveConnections');
 const {
+  markUnsent,
   reportLocatorTraversalFailure,
   isEnabled,
   GenerationJobManager,
@@ -46,6 +47,8 @@ const {
   messageUserLimiter,
   loadStreamKeepaliveMs,
 } = require('~/server/middleware');
+const { holdAsked } = require('~/server/services/outside/asks');
+const { holdKey } = require('~/server/services/outside/programKeys');
 const SteerController = require('~/server/controllers/agents/steer');
 const {
   AgentQueuedTurnEnqueueController,
@@ -169,6 +172,8 @@ router.use((req, _res, next) => {
   captureScheduleFireContext(req);
   next();
 });
+/* TENANT: a turn an app's question starts or resumes is narrowed and asks before it writes (`services/outside/asks.js`). */
+router.use('/chat', holdAsked, holdKey);
 // Denials may persist submitted text on chat control routes too. Load policy before
 // any such denial; transformation remains limited to fresh interactive turns.
 const privateTextIngress = createPrivateTextIngress({
@@ -803,13 +808,21 @@ router.post('/chat/abort', chatConfigMiddleware, async (req, res, next) => {
           const abortedAskPayload = abortJobData.pendingAction?.payload;
           const resolvedAskUserQuestions = abortJobData.resolvedAskUserQuestions ?? [];
           const answeredContent = attachAskUserQuestionAnswers(content, resolvedAskUserQuestions);
-          return abortedAskPayload?.type === 'ask_user_question'
-            ? attachAskUserQuestionArgs(
+          if (abortedAskPayload?.type === 'ask_user_question') {
+            return attachAskUserQuestionArgs(
+              answeredContent,
+              Array.isArray(abortedAskPayload.questions)
+                ? { questions: abortedAskPayload.questions }
+                : abortedAskPayload.question,
+              abortedAskPayload.tool_call_id,
+            );
+          }
+          /** TENANT-ONLY: stopped while its messages waited for an answer, so none left. */
+          return abortedAskPayload?.type === 'tool_approval'
+            ? markUnsent(
                 answeredContent,
-                Array.isArray(abortedAskPayload.questions)
-                  ? { questions: abortedAskPayload.questions }
-                  : abortedAskPayload.question,
-                abortedAskPayload.tool_call_id,
+                'the turn was stopped before the question was answered',
+                abortedAskPayload,
               )
             : answeredContent;
         },

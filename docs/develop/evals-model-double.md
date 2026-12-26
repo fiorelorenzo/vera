@@ -56,7 +56,7 @@ Scenarios: `read-note` (mount and one tool call), `write-approval-card` (the car
 runs exactly once), `policy-deny` (an `approval.deny` tool is refused outright), and two known
 gaps below.
 
-`write-composed-card`, `write-composed-decline`, `write-composed-wait` and `write-composed-browser` run the same gated write with the card composer on (the `cards` double of `double/tenant.det.yaml`, answered by `double/fixtures/write-composed.json`): the pending action carries the card at once and the composer's words a moment later, and the driver waits for them before it presses anything (`expect.composed` pins its title and the effects of its buttons, the decline scenario's composer leaving out `approve`, which code adds back), and `viaCard` answers it by pressing the card's button, so the head reads the decision from its stored record. `write-composed-wait` holds the composer's answer back 1.5 seconds (`chaos.latencyMs` in its fixture) and `expect.shownFirst` fails the scenario unless the pause was seen with its card still composing, so it proves on the real head that the card is on screen before the composer answered. `write-composed-browser` drives the voice `driving`, whose server `browser-work` is a Chrome profile to the head (a `browser-*` mount, owned by the run's user, who is the tenant's `access.owner`: a profile is reached by its owner alone) with a gated `click`, so the same card is drawn in the browser band of the thread. The run's user logs in as that owner for this reason.
+`write-asked` runs the same gated write and checks that the pause carries, at once, the sentence it is asked with (`expect.asked`).
 
 `other-voice-reach` asks `chat` to check something only its child's `vault` server reaches: the scripted model hands it to the child only when `chat`'s instructions list what the child reaches, and the child reads it on the first try.
 
@@ -65,9 +65,8 @@ gaps below.
 `present-call-tool` and `present-unmounted-tool` drive the voice `chat`, which sets no `asks` and so has the default: the model presents a surface, the driver presses the button the scenario names (`presses`, answering with the button's id and any values the scenario filled in, and nothing else) and `expect.presented` pins what the pause carried. In the first, the button asks for a gated write: the press resumes the run, the write waits for its own approval card (`cards`) and runs once, so the press was not the approval. In the second the button names a tool the voice does not mount: nothing is shown (`presented: []`) and nothing runs. `present-shown` presents a surface with `wait: false`: the run goes on to its answer with no pause. `present-candidates` lists three candidates with pictures through the double, presents them bound to that result by reference with a choice, and the fixture answers only if the chosen one comes back in the tool's result.
 
 Six more scenarios drive the voice `ops` (servers `mailer`, `openwa` and `receipts`, all in
-`writeTools`) through the two gated-send patches of the fork (`docs/develop/head/approvals.md`, "The message preview
-in the approval panel" and "Third-party writes: a receipt per approved call"). The mail and WhatsApp
-tools carry the names the head keys its message preview by (`send_gmail_message_mcp_mailer`,
+`writeTools`) through the two gated-send patches of the fork (`docs/develop/head/approvals.md`, "The message card" and "Third-party writes: a receipt per approved call"). The mail and WhatsApp
+tools carry the names of real sending tools (`send_gmail_message_mcp_mailer`,
 `MessageSendText_mcp_openwa`), and the three `receipts` tools are plain gated writes whose retries
 the head's receipt record decides on. A scenario's `decisions` may also be
 `{ "decision": "edit", "editedArguments": {...} }`, the Edit decision of the card. They pin what a

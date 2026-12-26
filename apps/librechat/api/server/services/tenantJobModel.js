@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
- * The model of a job made for a person (the text writer, the second read, the card composer, the quick prompts): whether the
+ * The model of a job made for a person (the text writer, the second read, the quick prompts): whether the
  * installation runs it at all, which the host renders as `{ model }`, and the model it runs on for this person, which the Settings
  * service resolves. An installation with no Settings service has no grants to read: the writer and the second read run on the voice's
  * own model or not at all, the others on the installation's.

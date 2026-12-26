@@ -105,6 +105,17 @@ beforeAll(async () => {
   app.use(cookieParser());
   app.use(require('~/server/routes/outside'));
   app.use(express.json());
+  /* As `index.js` mounts it: it drops a body's keys that hold a dot. */
+  app.use((req, _res, next) => {
+    Object.defineProperty(req, 'query', {
+      ...Object.getOwnPropertyDescriptor(req, 'query'),
+      value: req.query,
+      writable: true,
+    });
+    next();
+  });
+  const { createRequestSanitizer } = require('@librechat/api');
+  app.use(createRequestSanitizer(require('express-mongo-sanitize')));
   app.use(express.urlencoded({ extended: false }));
   app.use(passport.initialize());
   passport.use(require('~/strategies/jwtStrategy')());
@@ -337,7 +348,21 @@ describe('with features.outside off', () => {
   it('P1: ends every open access at the head’s start, for good', async () => {
     const { tokens } = await signIn();
     delete process.env.TENANT_OUTSIDE;
+    const armed = jest.spyOn(global, 'setInterval');
+    /* What was issued goes first, whatever fails after. */
+    const broken = jest
+      .spyOn(mongoose.models.TenantOutsideAccess, 'find')
+      .mockImplementationOnce(() => {
+        throw new Error('boom');
+      });
     await outsideAccess().startOutsideSweep();
+    expect(await states().countDocuments()).toBe(0);
+    broken.mockRestore();
+    /* It goes on while the feature is off: a head still on may let an app in meanwhile. */
+    const [again] = armed.mock.calls.at(-1);
+    armed.mockRestore();
+    await again();
+    await new Promise((resolve) => setTimeout(resolve, 200));
     expect((await record()).endedReason).toBe('feature_off');
     expect(await states().countDocuments()).toBe(0);
     tenant();
@@ -805,11 +830,16 @@ describe('the request screen', () => {
     expect(shown.app).toEqual({
       known: false,
       local: false,
-      name: 'Claude Desktop',
+      name: 'Claude Desktop (agenda-rapida.example)',
       publisher: 'agenda-rapida.example',
       host: 'agenda-rapida.example',
     });
     expect(shown.days.default).toBe(1);
+    /* A program on the person's computer is one whatever the scheme of its loopback address. */
+    const { describeApp } = require('~/server/services/outside/apps');
+    for (const back of ['https://127.0.0.1:9/cb', 'https://localhost/cb', 'https://[::1]/cb']) {
+      expect([back, describeApp({ clientId: AGENDA }, back).local]).toEqual([back, true]);
+    }
     const unticked = await decide(visit, request, users.ada, { accept: true, confirmed: false });
     expect(unticked.status).toBe(400);
     expect(await record()).toBeNull();
@@ -817,6 +847,23 @@ describe('the request screen', () => {
     const local = browser();
     const program = await ask(local);
     expect((await (await details(local, program, users.ada)).json()).app.local).toBe(true);
+  });
+
+  it('shows the publisher first in a push of an app Vera does not know, and its own name for one it does', async () => {
+    const { pushName } = require('~/server/services/outside/notices');
+    expect(pushName(AGENDA, 'Claude Desktop (agenda-rapida.example)')).toBe(
+      'agenda-rapida.example (Claude Desktop)',
+    );
+    expect(pushName(CLAUDE_CODE, 'Claude Code')).toBe('Claude Code');
+  });
+
+  it('records no end for an access never announced, its app’s code never made', async () => {
+    const visit = browser();
+    const request = await ask(visit);
+    expect((await decide(visit, request, users.ada, { accept: true })).status).toBe(200);
+    await outsideAccess().endForUser(String(users.ada._id), 'closed');
+    expect((await record()).endedAt).toBeInstanceOf(Date);
+    expect(await audited()).toEqual([]);
   });
 
   it('D1: refuses a length past the administrator’s longest access', async () => {
@@ -1044,5 +1091,201 @@ describe('an access ends', () => {
     const again = await ask(visit);
     const shown = await (await details(visit, again, users.ada)).json();
     expect(new Date(shown.previousEnded).getTime()).toBeLessThanOrEqual(Date.now());
+  });
+});
+
+describe('one app against another, and a token against another door', () => {
+  const tools = async (accessToken) => (await mcp(accessToken)).status;
+
+  it('S1: a code sent many times at once answers one of them at most, and what it gave is dead', async () => {
+    const visit = browser();
+    const request = await ask(visit);
+    const code = (await consent(visit, request, users.ada)).searchParams.get('code');
+
+    const all = await Promise.all(Array.from({ length: 6 }, () => exchange(request, code)));
+
+    const issued = all.filter((each) => each.status === 200);
+    expect(issued.length).toBeLessThanOrEqual(1);
+    for (const each of issued) {
+      expect(await tools(each.body.access_token)).toBe(401);
+      expect((await refresh(request, each.body.refresh_token)).body.error).toBe('invalid_grant');
+    }
+  });
+
+  it('S7: gives another app nothing for a code or a refresh token, and takes no revocation from it', async () => {
+    const visit = browser();
+    const request = await ask(visit);
+    const code = (await consent(visit, request, users.ada)).searchParams.get('code');
+    const taken = await exchange(request, code, { client_id: CLAUDE_WEB });
+    expect(taken.body.error).toBe('invalid_grant');
+
+    const { request: own, tokens } = await signIn();
+    const stolen = await refresh(own, tokens.refresh_token, { client_id: CLAUDE_WEB });
+    expect(stolen.body.error).toBe('invalid_grant');
+    await fetch(`${origin}/oauth/token/revocation`, {
+      method: 'POST',
+      body: new URLSearchParams({ client_id: CLAUDE_WEB, token: tokens.refresh_token }),
+    });
+    expect(await tools(tokens.access_token)).toBe(200);
+    expect((await refresh(own, tokens.refresh_token)).status).toBe(200);
+  });
+
+  it('M2: takes only an access token at /mcp, and that token opens nothing behind the head’s session', async () => {
+    const { tokens } = await signIn(users.ada, { params: { scope: 'openid mcp offline_access' } });
+    for (const other of [tokens.id_token, tokens.refresh_token, bearerOf(users.ada)]) {
+      expect(other).toBeDefined();
+      expect(await tools(other)).toBe(401);
+    }
+
+    const visit = browser();
+    const request = await ask(visit);
+    for (const other of [tokens.access_token, tokens.id_token]) {
+      const screen = await visit(`${request.location}/details`, {
+        headers: { authorization: `Bearer ${other}` },
+      });
+      expect(screen.status).toBe(401);
+    }
+  });
+
+  it('E5: a code, or a yes, still on its way when the person closes the access gives nothing', async () => {
+    const visit = browser();
+    const request = await ask(visit);
+    const code = (await consent(visit, request, users.ada)).searchParams.get('code');
+    await outsideAccess().endForUser(String(users.ada._id), 'closed');
+    expect((await exchange(request, code)).body.error).toBe('invalid_grant');
+
+    const second = browser();
+    const waiting = await ask(second);
+    const decision = await decide(second, waiting, users.ada, { accept: true });
+    const { redirect } = await decision.json();
+    await outsideAccess().endForUser(String(users.ada._id), 'closed');
+    const resumed = await second(redirect);
+    expect(resumed.headers.get('location')).not.toMatch(/[?&]code=/);
+  });
+
+  it('S2: refuses every near miss of an app’s return address, with no redirect', async () => {
+    for (const redirect of [
+      'https://claude.ai/api/mcp/auth_callback/',
+      'https://claude.ai/api/mcp/auth_callback?next=1',
+      'https://claude.ai/api/mcp/x/../auth_callback',
+      'https://claude.ai:443/api/mcp/auth_callback',
+      'https://claude.ai@evil.example/api/mcp/auth_callback',
+      'http://claude.ai/api/mcp/auth_callback',
+      'javascript:alert(1)',
+    ]) {
+      const asked = await ask(browser(), { client: CLAUDE_WEB, redirect });
+      expect([redirect, asked.response.status, asked.location]).toEqual([redirect, 400, null]);
+    }
+    for (const redirect of [
+      'http://127.0.0.2:53999/callback',
+      'http://127.0.0.1:53999/callback',
+      'http://localhost:53999/callback/x',
+      'http://localhost:53999/callback?next=1',
+    ]) {
+      const asked = await ask(browser(), { redirect });
+      expect([redirect, asked.response.status, asked.location]).toEqual([redirect, 400, null]);
+    }
+  });
+
+  it('S8: refuses a description that asks to sign in any other way, and every other grant', async () => {
+    const back = 'https://other.example/back';
+    for (const [name, redirects, extra] of [
+      ['secret', [back], { token_endpoint_auth_method: 'client_secret_basic' }],
+      ['shipped', [back], { client_secret: 'x' }],
+      ['jwt', [back], { token_endpoint_auth_method: 'private_key_jwt', jwks_uri: back }],
+      ['script', [back, 'javascript:alert(1)'], {}],
+      ['implicit', [back], { response_types: ['code id_token token'], grant_types: ['implicit'] }],
+    ]) {
+      const id = `https://other.example/${name}.json`;
+      describeClient(id, name, redirects, extra);
+      const asked = await ask(browser(), { client: id, redirect: back });
+      expect([name, asked.response.status, asked.location]).toEqual([name, 400, null]);
+    }
+
+    for (const grant_type of [
+      'client_credentials',
+      'password',
+      'urn:ietf:params:oauth:grant-type:device_code',
+      'urn:ietf:params:oauth:grant-type:token-exchange',
+      'urn:ietf:params:oauth:grant-type:jwt-bearer',
+    ]) {
+      const issued = await token({
+        grant_type,
+        client_id: CLAUDE_CODE,
+        resource: `${origin}/mcp`,
+        scope: 'mcp',
+      });
+      expect([grant_type, issued.body.error]).toEqual([grant_type, 'unsupported_grant_type']);
+    }
+  });
+});
+
+describe('a request with no scope, or a strange one', () => {
+  const listedFor = async () =>
+    (await outsideAccess().recordsOf(String(users.ada._id), new Date(0))).length;
+
+  it('takes a request that names none for /mcp, and refuses an unknown one before the screen', async () => {
+    for (const scope of ['', 'offline_access']) {
+      const { tokens } = await signIn(users.ada, { params: { scope } });
+      expect([scope, (await mcp(tokens.access_token)).status]).toEqual([scope, 200]);
+    }
+    const strange = await ask(browser(), { params: { scope: 'mcp admin' } });
+    expect([strange.response.status, strange.location]).toEqual([400, null]);
+    const published = await (
+      await fetch(`${origin}/.well-known/oauth-authorization-server/oauth`)
+    ).json();
+    expect(published.scopes_supported).toContain('mcp');
+  });
+
+  it('gives no access, and lists none, until the app’s code is made', async () => {
+    const visit = browser();
+    const request = await ask(visit);
+    const before = await listedFor();
+    const decision = await decide(visit, request, users.ada, { accept: true });
+    expect(decision.status).toBe(200);
+    expect(await listedFor()).toBe(before);
+    await visit((await decision.json()).redirect);
+    expect(await listedFor()).toBe(before + 1);
+  });
+
+  it('refuses a token that is not for /mcp’s scope', async () => {
+    const { tokens } = await signIn();
+    const provider = await require('~/server/services/outside/provider').providerFor(
+      require('~/server/services/outside/config').outsideConfig(),
+    );
+    const token = await provider.AccessToken.find(tokens.access_token);
+    await mongoose.connection
+      .collection('tenantoutsidestates')
+      .updateMany({ _id: /^AccessToken:/ }, [
+        {
+          $set: {
+            payload: {
+              $replaceOne: {
+                input: '$payload',
+                find: `"scope":"${token.scope}"`,
+                replacement: '"scope":"openid"',
+              },
+            },
+          },
+        },
+      ]);
+    expect((await mcp(tokens.access_token)).status).toBe(401);
+  });
+
+  it('answers any other spelling of the request screen’s address with nothing', async () => {
+    const { noOtherScreen } = require('~/server/routes/outsideConsent');
+    const status = (path) => {
+      let code = 'next';
+      noOtherScreen({ path }, { status: (value) => ({ end: () => (code = value) }) }, () => {});
+      return code;
+    };
+    for (const path of [
+      '/oauth/interaction//abc',
+      '/oauth/%69nteraction/abc',
+      '/oauth/interaction/abc/x/y',
+    ]) {
+      expect([path, status(path)]).toEqual([path, 404]);
+    }
+    expect(status('/oauth/success')).toBe('next');
   });
 });

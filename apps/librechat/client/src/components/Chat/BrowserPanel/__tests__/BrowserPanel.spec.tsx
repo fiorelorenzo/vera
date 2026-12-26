@@ -122,13 +122,6 @@ jest.mock('../ScreenView', () => ({
     );
   },
 }));
-jest.mock('~/components/Chat/Asks/AskStack', () => ({
-  __esModule: true,
-  default: ({ scope, focusId }: { scope: unknown; focusId?: string | null }) => (
-    <div data-testid="ask-stack" data-scope={JSON.stringify(scope)} data-focus={focusId ?? ''} />
-  ),
-}));
-
 const mockPictures = new Map<string, string>();
 const mockLiveStream = jest.fn();
 const mockActivityStream = jest.fn();
@@ -985,7 +978,6 @@ describe('the panel: what a person can do', () => {
     );
     expect(screen.getByRole('tab', { name: /^Lavoro/ }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByTestId('screen-view')).toBeNull();
-    expect(screen.getByTestId('ask-stack').getAttribute('data-focus')).toBe('g-9');
     cleanup();
     const dropped = jest.fn();
     renderPanel(
@@ -1159,18 +1151,6 @@ describe('the panel: what a person can do', () => {
     expect(screen.queryByTestId('screen-view')).toBeNull();
     expect(mockScreen).toHaveBeenCalledTimes(1);
   });
-
-  it('hands the question stack the host profile name of the chosen profile', () => {
-    renderPanel(body());
-    expect(JSON.parse(screen.getByTestId('ask-stack').getAttribute('data-scope') ?? '')).toEqual({
-      profile: 'personal',
-    });
-    fireEvent.click(screen.getByRole('tab', { name: /^Riserva/ }));
-    // A profile the host cannot hand off has no host name: the mount's own name stands in.
-    expect(JSON.parse(screen.getByTestId('ask-stack').getAttribute('data-scope') ?? '')).toEqual({
-      profile: 'browser-spare',
-    });
-  });
 });
 
 describe('the panel: near live', () => {
@@ -1254,43 +1234,20 @@ describe('the panel: near live', () => {
 describe('the panel: the question a profile waits on', () => {
   const click = action([{ id: 'call-1', name: 'click_mcp_browser-work', args: {} }]);
 
-  it('shows the confirmation on the profile that asked, and only there, with the red No and the solid Yes', () => {
+  it('says on the profile that asked that a yes waits in the chat, and answers nothing itself', () => {
     renderPanel(body(), { pending: click });
-    // The selected profile is the first one; the question is the second's.
-    expect(screen.queryByTestId('browser-live-asks')).toBeNull();
+    // The selected profile is the first one; the question is the second's: the line leads to it whichever is shown.
+    expect(screen.getByTestId('browser-live-question')).toBeTruthy();
     const waiting = screen.getByRole('tab', { name: /^Lavoro/ });
     expect(within(waiting).getByTestId('browser-live-chip-dot').className).toContain(
       'bg-status-warning',
     );
 
     fireEvent.click(waiting);
-    const band = within(screen.getByTestId('browser-live-asks'));
-    expect(band.getByRole('button', { name: 'Sì, fai clic' }).getAttribute('data-variant')).toBe(
-      'submit',
-    );
-    expect(band.getByRole('button', { name: 'No, lascia stare' }).className).toContain(
-      'border-border-destructive',
-    );
-  });
-
-  it('answers through the same handler as the chat: one decision per call, one submit', () => {
-    renderPanel(body({ initial: { profile: 'browser-work' } }), { pending: click });
-    fireEvent.click(screen.getByRole('button', { name: 'Sì, fai clic' }));
-    expect(mockSubmit).toHaveBeenCalledTimes(1);
-    expect(mockSubmit).toHaveBeenCalledWith('action-1', [
-      { tool_call_id: 'call-1', decision: 'approve' },
-    ]);
-  });
-
-  it('points to the review panel instead of answering when the action holds a call that is not a browser one', () => {
-    renderPanel(body({ initial: { profile: 'browser-work' } }), {
-      pending: action([
-        { id: 'call-1', name: 'click_mcp_browser-work' },
-        { id: 'call-2', name: 'search_mcp_other' },
-      ]),
-    });
-    expect(screen.queryByRole('button', { name: 'Sì, fai clic' })).toBeNull();
-    expect(screen.getByTestId('browser-card-panel-pointer')).toBeTruthy();
+    expect(screen.getByTestId('browser-live-question')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Sì/ })).toBeNull();
+    fireEvent.click(screen.getByTestId('browser-live-question'));
+    expect(mockSubmit).not.toHaveBeenCalled();
   });
 });
 

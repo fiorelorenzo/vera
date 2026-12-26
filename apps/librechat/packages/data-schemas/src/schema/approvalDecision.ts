@@ -36,6 +36,16 @@ const approvalDecisionSchema: Schema<IApprovalDecision> = new Schema<IApprovalDe
     ),
     immutable: true,
   },
+  asked: {
+    type: new Schema(
+      {
+        ask: { type: String, required: true, maxlength: 250 },
+        done: { type: String, required: true, maxlength: 250 },
+      },
+      { _id: false },
+    ),
+    immutable: true,
+  },
   question: {
     type: new Schema(
       {

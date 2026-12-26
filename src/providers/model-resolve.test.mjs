@@ -68,8 +68,8 @@ test("what the person chose wins, then what the administrator chose if they may 
   assert.deepEqual(titles("claude@example.com", { choice: chosen.ref }), chosen);
   assert.deepEqual(titles("claude@example.com", { choice: "chatgpt/gpt-5" }), { job: "titles", ref: "claude/claude-sonnet-5", source: "administrator" });
   assert.deepEqual(titles("chatgpt@example.com"), { job: "titles", ref: "chatgpt/gpt-5-nano", source: "automatic" });
-  // The cards follow a chosen title model.
-  assert.equal(run(doc, "claude@example.com", "cards"), "claude/claude-sonnet-5");
+  // The quick prompts follow a chosen title model.
+  assert.equal(run(doc, "claude@example.com", "quickPrompts"), "claude/claude-sonnet-5");
 });
 
 test("a job nobody may choose for reads no person's choice", () => {
@@ -176,23 +176,23 @@ test("a delegated run keeps its key model for a person who may talk to the voice
 
 test("only the title keeps to the chat's provider: the file's model for it counts there, the person's own choice anywhere", () => {
   const named = { model: "claude/claude-sonnet-5" };
-  const doc = tenant({ models: { services: { titles: named, summaries: named, cards: named } } });
+  const doc = tenant({ models: { services: { titles: named, summaries: named, quickPrompts: named } } });
   const held = modelsHeld(doc, "both@example.com", { accounts: ACCOUNTS });
   const on = (job, options) => resolveModel(doc, job, { held, chat: "chatgpt/gpt-5", ...options });
 
   assert.deepEqual(on("titles"), { job: "titles", ref: "chatgpt/gpt-5-nano", source: "automatic" });
   assert.equal(on("titles", { chat: "claude/claude-opus-5" }).ref, "claude/claude-sonnet-5");
   assert.equal(on("titles", { choice: "claude/claude-sonnet-5" }).ref, "claude/claude-sonnet-5");
-  for (const job of ["summaries", "cards", "quickPrompts"]) assert.equal(on(job).ref, "claude/claude-sonnet-5", job);
+  for (const job of ["summaries", "quickPrompts"]) assert.equal(on(job).ref, "claude/claude-sonnet-5", job);
 });
 
-test("cards and quick prompts of a file that names no model for them stay on the installation's key default, whatever the chat is on", () => {
+test("quick prompts of a file that names no model for them stay on the installation's key default, whatever the chat is on", () => {
   const key = provider("key", "openai", ["gpt-4-nano", "gpt-4"]);
   const plan = provider("plan", "subscription", ["claude-haiku-4"], { service: "claude" });
   const doc = tenant({ providers: [key, plan], voices: [{ id: "chat", softDefault: true, model: "key/gpt-4" }] });
   const held = new Set(["key/gpt-4", "key/gpt-4-nano", "plan/claude-haiku-4"]);
 
-  for (const job of ["cards", "quickPrompts"]) assert.equal(resolveModel(doc, job, { held, chat: "plan/claude-haiku-4" }).ref, "key/gpt-4-nano", job);
+  assert.equal(resolveModel(doc, "quickPrompts", { held, chat: "plan/claude-haiku-4" }).ref, "key/gpt-4-nano");
 });
 
 test("a delegated run and a helper keep the key default of a file that names none, whatever else the person's grants hold", () => {

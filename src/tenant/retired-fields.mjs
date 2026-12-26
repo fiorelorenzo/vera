@@ -83,6 +83,8 @@ export const RETIRED_FIELDS = Object.freeze([
 export const IGNORED_FIELDS = Object.freeze([
   // The translation of a coding agent's reports (LOR-1655): coding left Vera, and nothing translates anything.
   ["models", "services", "translation"],
+  // The model that wrote a paused call's card (LOR-2022): code writes the question, and Settings had written the field.
+  ["models", "services", "cards"],
 ]);
 
 const isContainer = (value) => value !== null && typeof value === "object";

@@ -68,8 +68,6 @@ models:
     language: conversation
   services:
     titles: { model: claude/claude-sonnet-5 }
-    # The card composer; `double/fixtures/write-composed.json` answers it for the two composed-card scenarios.
-    cards: { model: claude/claude-sonnet-5 }
   defaults:
     maxContextTokens: 200000
     maxOutputTokens: 32000

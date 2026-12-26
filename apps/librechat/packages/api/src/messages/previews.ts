@@ -97,6 +97,8 @@ interface StoredToolCall extends ToolCallPreviewMarkers {
   output?: unknown;
   args?: unknown;
   approval?: unknown;
+  /** TENANT-ONLY: the call is a message; its card shows the whole of it. */
+  message?: unknown;
   subagent_content?: unknown;
   subagentAttachmentCalls?: Agents.SubagentAttachmentCall[];
   agentId?: unknown;
@@ -169,8 +171,11 @@ const isSettled = (toolCall: StoredToolCall): boolean => {
   );
 };
 
-/** An unresolved approval anywhere in the parts, including inside nested subagent runs. */
-function hasPendingApproval(parts: unknown[]): boolean {
+/**
+ * Whether a subagent's transcript, nested runs included, holds a call still waiting for a yes or a message (TENANT-ONLY: its
+ * card is drawn from it): such a transcript is sent whole.
+ */
+function mustStayWhole(parts: unknown[]): boolean {
   const stack: unknown[][] = [parts];
   while (stack.length > 0) {
     const current = stack.pop() ?? [];
@@ -179,7 +184,7 @@ function hasPendingApproval(parts: unknown[]): boolean {
         continue;
       }
       const toolCall = part.tool_call;
-      if (toolCall.approval != null && !hasOutput(toolCall)) {
+      if (toolCall.message != null || (toolCall.approval != null && !hasOutput(toolCall))) {
         return true;
       }
       if (Array.isArray(toolCall.subagent_content)) {
@@ -768,6 +773,9 @@ export function previewToolCall<T extends StoredToolCall>(
   if (!isAgentToolCall(toolCall) || !isSettled(toolCall) || !hasIdentity(toolCall)) {
     return toolCall;
   }
+  if (toolCall.message != null) {
+    return toolCall;
+  }
   if (typeof toolCall.name === 'string' && FULL_CONTENT_TOOLS.has(toolCall.name)) {
     return toolCall;
   }
@@ -777,9 +785,7 @@ export function previewToolCall<T extends StoredToolCall>(
   const argsPreview = previewToolCallArgs(toolCall.args, limits.argsChars);
   const subagentContent = toolCall.subagent_content;
   let omitSubagentContent =
-    Array.isArray(subagentContent) &&
-    subagentContent.length > 0 &&
-    !hasPendingApproval(subagentContent);
+    Array.isArray(subagentContent) && subagentContent.length > 0 && !mustStayWhole(subagentContent);
 
   let childCalls: Agents.SubagentAttachmentCall[] | undefined;
   if (omitSubagentContent && attachmentIds != null) {

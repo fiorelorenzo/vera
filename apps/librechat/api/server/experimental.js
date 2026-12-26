@@ -22,6 +22,7 @@ const cookieParser = require('cookie-parser');
 const { logger, runAsSystem } = require('@librechat/data-schemas');
 const mongoSanitize = require('express-mongo-sanitize');
 const {
+  unsentOnExpiry,
   isEnabled,
   issueCsp,
   apiNotFound,
@@ -96,6 +97,8 @@ const { configureSubagentTaskRouting } = require('./services/Endpoints/agents/su
 const { jwtLogin, ldapLogin, passportLogin } = require('~/strategies');
 const { updateInterfacePermissions: updateInterfacePerms } = require('@librechat/api');
 const {
+  getMessages,
+  updateMessage,
   getRoleByName,
   updateAccessPermissions,
   seedDatabase,
@@ -395,7 +398,10 @@ if (cluster.isMaster) {
   // The clustered entrypoint deliberately does not arm the v1 schedule engine,
   // but an already-fired scheduled generation can still reach HITL here. Settle
   // its durable run when the generic approval runtime expires it.
-  GenerationJobManager.setApprovalExpiredHandler(recordExpiredScheduleApproval);
+  /** TENANT-ONLY: an expired question's messages are saved as not sent. */
+  GenerationJobManager.setApprovalExpiredHandler(
+    unsentOnExpiry({ getMessages, updateMessage }, recordExpiredScheduleApproval),
+  );
   GenerationJobManager.setTurnEndedHandler(endBrowserTurn); // TENANT-ONLY
   GenerationJobManager.setAdmissionGuard(agentEventMethods.isAgentTriggerPrincipalActive);
   GenerationJobManager.setTerminalHostActionHandler(

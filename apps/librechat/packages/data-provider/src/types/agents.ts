@@ -9,6 +9,7 @@ import type {
 import type { TPromptGroupSource, NativePromptSelection, LangfusePromptSelection } from '../types';
 import type { TAttachment, TPlugin, AgentProvider, MemoryScope, SkillsScope } from 'src/schemas';
 import type { TTokenUsageEvent, TContextUsageEvent, TPendingSteer } from './runs';
+import type { ApprovalMessage } from '../messageTools';
 import type { StatefulCodeEnvironment } from '../stateful-code';
 import type { SummaryContentPart } from './content';
 import type { TFile } from './files';
@@ -106,6 +107,8 @@ export namespace Agents {
     stepId?: string;
     /** If provided, the output of the tool call */
     output?: string;
+    /** TENANT-ONLY: the call is a message; kept on the saved part so a reload draws it as one (`messageTools.ts`). */
+    message?: ApprovalMessage;
     /** Host-owned durable receipt for a detached ordinary tool result.
      * It lives beside the original call so reload, manual collection, and
      * automatic continuation all arbitrate the same result identity. */
@@ -499,6 +502,8 @@ export namespace Agents {
      * the bytes (the arguments the model wrote carry the path). An entry the head could not read has `error` instead.
      */
     files?: ToolApprovalFile[];
+    /** TENANT-ONLY: present when the call is a message to a person (`messageTools.ts`). */
+    message?: ApprovalMessage;
   }
 
   export interface ToolApprovalFile {
@@ -601,67 +606,20 @@ export namespace Agents {
     | AskUserQuestionInterruptPayload;
 
   /**
-   * What a button of a composed approval card does. A paused call's card carries only these three:
-   * `approve` resumes the call, `decline` and `reply` resume it with `reject` (a `reply` sends its label as the person's note).
+   * TENANT-ONLY. The one sentence a paused call is asked with, written by code from the call (`hitl/question.ts`) and published
+   * with the pause.
    */
-  export type ApprovalCardEffect = 'approve' | 'decline' | 'reply';
-
-  /** One row of a card's facts band, drawn by code from the call's arguments, never written by the composer. */
-  export interface ApprovalCardFact {
-    kind: 'recipient' | 'amount' | 'page' | 'file' | 'field';
-    /** The argument the value came from, shown as the row's label for a `field`. */
-    name?: string;
-    value: string;
-    /** The argument is a secret: the value is a mask, never the secret. */
-    masked?: boolean;
-  }
-
-  export interface ApprovalCardButton {
-    id: string;
-    effect: ApprovalCardEffect;
-    label: string;
-  }
-
-  /**
-   * An approval card the card composer model wrote for one paused tool call. The client reads it from the pending action;
-   * the effects of its buttons are held again, server-only, in {@link ApprovalCardBinding}.
-   */
-  export interface ApprovalCard {
-    id: string;
-    toolCallId: string;
-    /**
-     * `composing`: drawn at once from the call alone, the facts band and the plain yes and no, the composer not yet answered (title and
-     * note empty). `composed`: the composer's title, note and labels are in it. A composer that fails leaves it `composed` with no title, note or model.
-     */
-    status: 'composing' | 'composed';
-    title: string;
-    note: string;
-    facts: ApprovalCardFact[];
-    buttons: ApprovalCardButton[];
-    /** The model reference that wrote the title, note and labels. */
-    model: string;
-  }
-
-  /** Server-only record of a card: what a click on each button means, and the hash of the call it is bound to. */
-  export interface ApprovalCardBinding {
-    cardId: string;
-    toolCallId: string;
-    /** `sha256` of the canonical JSON of the tool's name and arguments, the head's `intent` argument dropped. */
-    argsHash: string;
-    buttons: ApprovalCardButton[];
-  }
-
-  /** The card button a resume names; the decision is read from the stored {@link ApprovalCardBinding}, never from the request. */
-  export interface ApprovalCardClick {
-    id: string;
-    buttonId: string;
-  }
-
-  /** What a second model made of one payment or deletion it was given to re-read: its remark, or that it did not re-read it. */
-  export interface ApprovalSecondRead {
-    state: 'remark' | 'unread';
-    /** Plain text, capped by the server. */
-    text?: string;
+  export interface ApprovalQuestion {
+    /** What happens and to what. */
+    ask: string;
+    /** What matters: how much, until when, who sees it, whether it can be undone. */
+    line: string;
+    /** The words of the yes, after the action. */
+    yes: string;
+    /** The line the decided call keeps after a yes. */
+    done: string;
+    /** The readable facts of its details. */
+    facts: Array<{ label: string; value: string }>;
   }
 
   /**
@@ -729,10 +687,8 @@ export namespace Agents {
      * eligibility against them before remembering a tool.
      */
     toolApprovalAliases?: Array<{ name: string; aliasName: string }>;
-    /** The card the composer model wrote for this pause, when it answered in time. Absent: today's wording. */
-    card?: ApprovalCard;
-    /** Server-only: the effect of each button of `card` and the hash of the call it is bound to. */
-    cardBinding?: ApprovalCardBinding;
+    /** TENANT-ONLY: the sentence each paused call is asked with, by tool call id (`hitl/question.ts`). */
+    questions?: Record<string, ApprovalQuestion>;
     /** Server-only: the deferred tools each subagent had loaded at the pause, by execution id. */
     subagentTools?: Record<string, { agentId?: string; names: string[] }>;
     /** Server-only: the definition id each subagent resumes under, by subagent type. */
@@ -740,12 +696,14 @@ export namespace Agents {
     /** Server-only: what was timed of the answer before the pause. */
     timing?: TurnTiming;
     /**
-     * What a second model made of the payments and deletions of this pause, by tool call id; a call it agrees with is not listed
+     * A second model's warning of a payment or a deletion of this pause, by tool call id: only where something does not add up
      * (TENANT-ONLY, docs/develop/write-approval-gate.md, "A second read of payments and deletions").
      */
-    secondRead?: Record<string, ApprovalSecondRead>;
+    secondRead?: Record<string, string>;
     /** Server-only: the texts written for calls of this run, by tool call id (TENANT-ONLY, docs/develop/head/approvals.md, "Text in your name"). */
     writtenTexts?: Record<string, { model: string | null; fields: Record<string, string> }>;
+    /** Server-only: messages still waiting for the person that this pause does not ask about (TENANT-ONLY, `messageTools.ts`). */
+    heldMessages?: string[];
   }
 
   /** TENANT-ONLY: one model call of an answer, in epoch milliseconds. */
@@ -810,6 +768,8 @@ export namespace Agents {
     responseText?: string;
     reason?: string;
     scope?: DecisionScope;
+    /** On a message that may have left: send it, knowing it may arrive twice. */
+    twice?: boolean;
   }
 
   /** Wire format for an ask-user-question response. */

@@ -46,7 +46,7 @@ const priceOf = (model) => (typeof model.price?.output === "number" ? model.pric
  *   strong   the chat voice: the full model, newest first;
  *   fast     delegated work: the best one below the strongest, when there is one;
  *   capable  research, the learner, memory: the middle one, else the strongest (never the small one while a full one is listed);
- *   cheap    titles, cards, quick prompts: the smallest, cheapest first where the file prices them.
+ *   cheap    titles, quick prompts: the smallest, cheapest first where the file prices them.
  */
 function pick(models, want) {
   const list = models.filter((model) => typeof model?.id === "string");
@@ -119,7 +119,7 @@ const key = (name) => `com_tenant_settings_${name}`;
  *   want       which of the four kinds of model the job takes: `strong`, `fast`, `capable` or `cheap` (`pick`).
  *   fits       whether a provider's model can do the job at all.
  *   configured what the administrator chose for it: `chosen`, else the choice it inherits (`routing.chat` for a voice talked to, the title model
- *              for the cards and quick prompts); undefined when nothing was chosen.
+ *              for the quick prompts); undefined when nothing was chosen.
  *   choosable  `false` where a person's own choice is never read (the initiative engine's job); absent everywhere else.
  *   talked     for a delegated voice, `want` and `configured` of a chat with that voice itself.
  *
@@ -131,14 +131,14 @@ const key = (name) => `com_tenant_settings_${name}`;
  *              does, unless `holder` names the service whose given accounts do.
  *   holder     the service that holds plan accounts for the job (`service:<holder>`).
  *   kinds      the provider kinds whose models it may be given; all when absent.
- *   follows    `titles` for the cards and quick prompts, which a chosen title model writes; `conversation` for summaries, which unset are written
+ *   follows    `titles` for the quick prompts, which a chosen title model writes; `conversation` for summaries, which unset are written
  *              by the model of the conversation itself, and `voice` for scheduled chats, which unset run on their voice's; `fallback` is the chat's.
  *   inactive   the feature that is off and leaves the job with nothing to do.
  *   effort     `{ path, chosen, models }` for a job an agent runs: where the file names how long it thinks, and the model references that have such a setting.
  *   free       the head runs the installation's model for it: on an API key that model needs no grant, like a voice's own (`modelsHeld`).
  *   background nobody waits for it, so it is held while the plan that would pay is nearly used up.
  *   reads      the title: the file's model counts only where it is on the chat's provider.
- *   installed  work the installation's model has always done (a delegated voice, a helper, cards, quick prompts): where the file names
+ *   installed  work the installation's model has always done (a delegated voice, a helper, quick prompts): where the file names
  *              nothing, the default on a key stays.
  *   another    it is never made by the model that made the call (the second read).
  */
@@ -196,7 +196,6 @@ function jobTable(doc) {
   const remembers = doc?.features?.memory === true ? canRemember : ANY;
   jobs.push(
     service("titles", "behind", "cheap", cheap, { pays: "person", free: true, reads: true }),
-    afterTitles("cards", "services_cards_default"),
     afterTitles("quickPrompts", "services_quick_prompts_default"),
     service("summaries", "behind", "strong", chatRef, { follows: "conversation", free: true }),
     service("writing", "behind", "strong", defaultRef(doc, chat, "strong"), { pays: "person" }),

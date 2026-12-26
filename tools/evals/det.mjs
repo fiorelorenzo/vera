@@ -11,8 +11,6 @@
 //   text      the user message; it starts with the `[det:<marker>]` its fixtures match on
 //   decisions one per approval card the turn is expected to raise, in order: `approve`, `reject`,
 //             or `{ "decision": "edit", "editedArguments": {...} }` (Edit in the card, then continue)
-//   viaCard   optional, true: each card is answered by pressing the button of the composed approval card whose effect matches the
-//             scripted decision, posting the card and button instead of a decision of its own, so the head reads the decision from its record
 //   attach    optional, a file the person attaches to the message, as the composer does it: `{ "file": "<name under double/files/>",
 //             "as": "upload" | "text" }` ("upload" is the attach menu's plain entry, the default; "text" is "Upload as Text"), and
 //             `"size": { "width", "height" }` for a picture. The double tells the head's request to the model apart by what it carried
@@ -21,7 +19,7 @@
 //   presses   optional, one entry per surface the voice presents (`present`), in order: the label of the button to press, or
 //             `{ "press": "<label>", "values": { "<input id>": <value> } }` for what the person filled in first. The driver posts the
 //             button's id and those values, which is all a press carries
-//   expect    { cards, mcpCalls, finalTextIncludes }, every key required, and optionally `composed` and `presented`
+//   expect    { cards, mcpCalls, finalTextIncludes }, every key required, and optionally `asked` and `presented`
 //     cards              the cards raised, in order: `[{ tools: [name], subagent: bool }]`
 //     mcpCalls           the `tools/call`s the MCP doubles executed, exactly, in order:
 //                        `[{ server, tool, arguments }]`. An entry may instead be
@@ -29,13 +27,9 @@
 //                        the head issues in one step and may run in either order. That group
 //                        is compared as a multiset (same calls, any order, none missing or
 //                        extra); order between entries, and around a group, still matters.
-//     composed           optional, one entry per card: `{ title, buttons: [effect, ...] }` the composed card must carry once the composer has
-//                        answered (the card is on screen before that, so the driver waits for it; the card composer's words and the effects
-//                        code gave its buttons), or `null` for a card drawn with today's wording
+//     asked              optional, one entry per card: a part of the sentence each of its calls is asked with, as the pause carried it
 //     presented          optional, one entry per surface the voice presented: `{ title, buttons: [label, ...] }` as the pause carried it; `[]`
 //                        when nothing paused. Goes with "presses" (one per entry)
-//     shownFirst         optional, true: the pause was on screen with its card still composing before the composer answered (the card is
-//                        drawn at once from the call, `status: "composing"`); the scenario's composer fixture holds its answer back
 //     finalTextIncludes  a substring of the final reply
 //   knownGap  optional string: the expectation describes the behaviour we want and the head
 //             does not have it yet. The scenario is expected to FAIL; `GAP` is reported while
@@ -80,11 +74,8 @@ export function loadDetScenario(path) {
       if (entry.parallel.some((c) => c === null || typeof c !== "object" || "parallel" in c)) bad('a "parallel" group holds plain calls, not nested groups');
     }
   }
-  if (expect.composed !== undefined) {
-    if (!Array.isArray(expect.composed) || expect.composed.length !== expect.cards.length) bad('"expect.composed" must have one entry per card');
-    for (const entry of expect.composed) {
-      if (entry !== null && (typeof entry?.title !== "string" || !Array.isArray(entry.buttons) || !entry.buttons.every((effect) => typeof effect === "string"))) bad('a "composed" entry is null or { "title": string, "buttons": [effect, ...] }');
-    }
+  if (expect.asked !== undefined && (!Array.isArray(expect.asked) || expect.asked.length !== expect.cards.length || !expect.asked.every((part) => typeof part === "string" && part !== ""))) {
+    bad('"expect.asked" must have one part of a sentence per card');
   }
   const isPress = (press) => (typeof press === "string" ? press !== "" : typeof press?.press === "string" && typeof press.values === "object");
   if (raw.presses !== undefined && (!Array.isArray(raw.presses) || !raw.presses.every(isPress))) bad('"presses" must be an array of button labels, or { "press", "values" }');
@@ -94,8 +85,6 @@ export function loadDetScenario(path) {
       if (typeof entry?.title !== "string" || !Array.isArray(entry.buttons) || !entry.buttons.every((label) => typeof label === "string")) bad('a "presented" entry is { "title": string, "buttons": [label, ...] }');
     }
   } else if (raw.presses !== undefined && raw.presses.length > 0) bad('"presses" goes with "expect.presented"');
-  if (expect.shownFirst !== undefined && (expect.shownFirst !== true || expect.composed === undefined)) bad('"expect.shownFirst" must be true, and goes with "expect.composed"');
-  if (raw.viaCard !== undefined && raw.viaCard !== true) bad('"viaCard" must be true when present');
   if (raw.attach !== undefined) {
     const { file, as = "upload", size, ...rest } = raw.attach ?? {};
     if (typeof file !== "string" || file !== file.split("/").pop() || !(extname(file) in ATTACH_TYPES)) bad(`"attach.file" must be the name of a ${Object.keys(ATTACH_TYPES).join(", ")} file under double/files/`);
@@ -108,7 +97,7 @@ export function loadDetScenario(path) {
   if (typeof expect.finalTextIncludes !== "string" || !expect.finalTextIncludes) bad('"expect.finalTextIncludes" must be a non-empty string');
   if (raw.knownGap !== undefined && (typeof raw.knownGap !== "string" || !raw.knownGap)) bad('"knownGap" must be a non-empty string when present');
   if (raw.decisions.length !== expect.cards.length) bad(`${expect.cards.length} card(s) expected but ${raw.decisions.length} decision(s) scripted`);
-  return { id, voice: raw.voice, text: raw.text, decisions: raw.decisions, presses: raw.presses ?? [], expect, knownGap: raw.knownGap, viaCard: raw.viaCard === true, attach: raw.attach, path };
+  return { id, voice: raw.voice, text: raw.text, decisions: raw.decisions, presses: raw.presses ?? [], expect, knownGap: raw.knownGap, attach: raw.attach, path };
 }
 
 /** Every scenario under `root`, sorted by id; `scenarioId` narrows to one and throws when it
@@ -142,9 +131,8 @@ export async function driveTurn(scenario, { client, transcript, base, fetchFn = 
   const conversationId = sent.conversationId;
   const headers = await client.appHeaders();
   const cards = [];
-  const composed = [];
+  const asked = [];
   const presented = [];
-  let shownFirst = false;
   let answered = null;
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -161,9 +149,6 @@ export async function driveTurn(scenario, { client, transcript, base, fetchFn = 
     const status = await res.json();
     if (!status.active) break;
     const pending = status.status === "requires_action" ? status.pendingAction : null;
-    // A scenario that pins the composed card waits for the composer's words: the pause is on screen at once with the card still composing.
-    const composing = scenario.expect?.composed !== undefined && pending?.card?.status === "composing";
-    if (composing) shownFirst = true;
     const presentedCard = pending?.payload?.type === "ask_user_question" ? presentedCardOf(pending.payload.questions) : null;
     if (pending && pending.actionId !== answered && presentedCard) {
       presented.push({ title: presentedCard.title, buttons: presentedCard.buttons.map((b) => b.label) });
@@ -179,10 +164,10 @@ export async function driveTurn(scenario, { client, transcript, base, fetchFn = 
       });
       if (!resume.ok) throw new Error(`${scenario.id}: resume answered ${resume.status}: ${(await resume.text()).slice(0, 200)}`);
       answered = pending.actionId;
-    } else if (pending && pending.actionId !== answered && !composing) {
+    } else if (pending && pending.actionId !== answered) {
       const requests = pending.payload?.action_requests ?? [];
       cards.push({ tools: requests.map((r) => r.name), subagent: Boolean(pending.payload?.subagent) });
-      composed.push(pending.card ? { title: pending.card.title, buttons: pending.card.buttons.map((b) => b.effect) } : null);
+      asked.push(requests.map((r) => pending.questions?.[r.tool_call_id]?.ask ?? "").join(" "));
       const decision = scenario.decisions[cards.length - 1];
       if (!decision) {
         throw new Error(`${scenario.id}: approval card ${cards.length} (${requests.map((r) => r.name).join(", ")}) appeared but the scenario scripts ${scenario.decisions.length} decision(s)`);
@@ -196,7 +181,6 @@ export async function driveTurn(scenario, { client, transcript, base, fetchFn = 
           agent_id: agentId,
           endpoint: "agents",
           decisions: requests.map((r) => ({ tool_call_id: r.tool_call_id, ...(typeof decision === "string" ? { decision } : decision) })),
-          ...(scenario.viaCard ? { card: cardClick(pending.card, decision) } : {}),
         }),
       });
       if (!resume.ok) throw new Error(`${scenario.id}: resume answered ${resume.status}: ${(await resume.text()).slice(0, 200)}`);
@@ -207,7 +191,7 @@ export async function driveTurn(scenario, { client, transcript, base, fetchFn = 
   }
   const { reply } = await transcript.waitForReply(conversationId, { timeoutMs: 30_000 });
   const { toolCalls, finalText } = transcript.normalize(reply);
-  return { conversationId, cards, composed, presented, shownFirst, toolCalls, finalText };
+  return { conversationId, cards, asked, presented, toolCalls, finalText };
 }
 
 /** Uploads the file a scenario attaches, as the person's own, and returns what the message carries for it. */
@@ -220,15 +204,6 @@ export function presentedCardOf(questions) {
   const choice = Array.isArray(questions) ? questions.find((q) => q?.id === "card" && q.kind === "present") : null;
   if (!choice || !Array.isArray(choice.options)) return null;
   return { title: choice.header ?? "", buttons: choice.options.map((o) => ({ id: o.value, label: o.label })), hasForm: questions.some((q) => q.id === "form") };
-}
-
-/** The card and button a scripted decision presses: `approve` is the card's approve button, `reject` its decline. A scenario that asks for
- * this on a card the head did not compose fails here, naming it. */
-export function cardClick(card, decision) {
-  const effect = decision === "approve" ? "approve" : decision === "reject" ? "decline" : null;
-  const button = card?.buttons?.find((b) => b.effect === effect);
-  if (!button) throw new Error(`the scenario answers through the composed card, but the card has no ${effect ?? "matching"} button (${JSON.stringify(card ?? null)})`);
-  return { id: card.id, buttonId: button.id };
 }
 
 const EXECUTED_CALLS_FAILURE = "executed tool calls:";
@@ -264,14 +239,11 @@ export function checkDet(outcome, mcpCalls, expect) {
   if (!isDeepStrictEqual(outcome.cards, expect.cards)) {
     failures.push(`approval cards: expected ${JSON.stringify(expect.cards)}, saw ${JSON.stringify(outcome.cards)}`);
   }
-  if (expect.composed !== undefined && !isDeepStrictEqual(outcome.composed, expect.composed)) {
-    failures.push(`composed cards: expected ${JSON.stringify(expect.composed)}, saw ${JSON.stringify(outcome.composed)}`);
+  if (expect.asked !== undefined && !expect.asked.every((part, i) => outcome.asked[i]?.includes(part))) {
+    failures.push(`questions: expected them to contain ${JSON.stringify(expect.asked)}, saw ${JSON.stringify(outcome.asked)}`);
   }
   if (expect.presented !== undefined && !isDeepStrictEqual(outcome.presented, expect.presented)) {
     failures.push(`presented cards: expected ${JSON.stringify(expect.presented)}, saw ${JSON.stringify(outcome.presented)}`);
-  }
-  if (expect.shownFirst === true && outcome.shownFirst !== true) {
-    failures.push("the card was never seen composing: the pause was only on screen once the composer had answered");
   }
   const executed = mcpCalls.map(({ server, tool, arguments: args }) => ({ server, tool, arguments: args }));
   if (!sameCalls(executed, expect.mcpCalls)) {

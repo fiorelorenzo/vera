@@ -174,14 +174,14 @@ The pieces are `api/server/services/mcpFileAttachments.js`, one wrapper around t
   together pass 25 MB (Gmail's own cap) refuse the call with a `ConversationFileError` the model reads; nothing is sent without the
   file. The receipt reads that error as a call that did not run, so the next approval can run it.
 - **What the card, the receipt and the ledger see.** The arguments the model wrote: the bytes exist only in the request to the server.
-  The approval panel's mail preview names such an entry by the stored file's name, looked up among the conversation's message files and
-  attachments, with "sent under the name ..." when the model renamed it, and flags an id it cannot name (`ArgumentsPreview.tsx`,
-  `useConversationFileNames`).
+  The message card names such an entry by the stored file's name, looked up among the conversation's message files and
+  attachments, with "Sent under the name ..." when the model renamed it, and marks an id it cannot name as not found
+  (`Messages/Send`, `attachmentsOf`).
 - **How the model learns an id.** From the note on a file a tool fetched (above), and from the files note the head adds under every
   message the person attached files to: one line per file with its name, type and `file_id`, appended to the message's `fileContext`.
 - **Specs.** `mcpFileAttachments.spec.js` (whose file, the shape sent, every refusal, the files note), the outbound cases in
   `MCP.fileLinks.wire.spec.js` (a fetched file sent back to a stub server by its id, a foreign id refused before the server sees the
-  call, a server with no `fileLinks` untouched), the tool-result file case in `BaseClient.test.js` and in `ArgumentsPreview.test.tsx`.
+  call, a server with no `fileLinks` untouched), the tool-result file case in `BaseClient.test.js` and in `Send/__tests__/`.
 - **A merge of upstream must keep** `withConversationFiles` inside `callUpstream`, the `ConversationFileError` name in `provesNotRun`,
   and the files note in `addFileContextToMessage`.
 
@@ -237,7 +237,7 @@ The server that declares `workspaceChatFiles` (the renderer sets it on the serve
 
 The gap: a file in the person's workspace reached Drive, a mail or a page only by passing through the model as base64, which a model cannot copy exactly and which fills its context. The model now names the file by
 path and the head puts the bytes in; the design and the service's side are `docs/develop/servers/workspace.md`, "Handing a file to another tool". The pieces are `packages/api/src/mcp/fileRefs.ts` (the catalog), `api/server/services/mcpWorkspaceFiles.js`
-(the call and the approval card), one wrapper beside `withConversationFiles` in `createToolInstance._call` (`MCP.js`, `withWorkspaceFiles`), one name in `provesNotRun` (`mcpWriteReceipts.js`) and one row in the approval preview (`ArgumentsPreview.tsx`).
+(the call and the approval card), one wrapper beside `withConversationFiles` in `createToolInstance._call` (`MCP.js`, `withWorkspaceFiles`), one name in `provesNotRun` (`mcpWriteReceipts.js`) and one sentence in the question's line (`hitl/question.ts`).
 
 - **The declaration.** A server's `fileRefs` (tenant file, rendered into `mcpServers.<name>.fileRefs`, `BaseOptionsSchema`, not a field of the MCP Builder): `{ tool, argument, shape: base64, sha256?, mimeType? }`.
 - **The catalog.** `formatMCPServerTools` widens each declared argument to `anyOf [<its own schema>, { workspace_path: string }]` and adds a sentence to its description, in `updateMCPServerTools` and in the sign-in catalog (`defer.ts`),
@@ -249,8 +249,8 @@ path and the head puts the bytes in; the design and the service's side are `docs
   in `recordApprovalDecisions`, `takeApprovedFiles` in `_call`) and the bytes read at send time must match it (`expected` of `attachWorkspaceFiles`). The call's digests (`describeWorkspaceFiles`, a stat before the receipt opens) are the receipt's `identityExtra`,
   so a changed file at the same path is a new send. A merge must keep `identityExtra` in `mcpWriteReceipts.js`'s identity (absent, the identity is unchanged).
 - **What the card, the receipt and the ledger see.** The arguments the model wrote (the path). `client.js` asks `describeApprovalFiles` when it builds the pause, which adds `files: [{ argument, path, name, type, sizeBytes, modifiedAt, sha256 }]` (or `error`, or `unverified`) to the
-  request, not to its arguments, so the approval panel (`ArgumentsPreview`, the thread card and the composer panel alike) names the file and its size above the arguments. A pause for a tool with no declaration, or with no path, is unchanged.
+  request, not to its arguments, so the question's line names the file and its size, or says it was not checked (the message card does for a message). A pause for a tool with no declaration, or with no path, is unchanged.
 - **Specs.** `MCP.workspaceFiles.wire.spec.js` (the real `createMCPTool` over a stub Drive server and a stub service: bytes equal by md5, checksum and type, the voice and person signed, every refusal, the model's arguments unchanged, a server with no declaration untouched),
-  `mcpWorkspaceFiles.spec.js` (the card's files), `packages/api/src/mcp/__tests__/fileRefs.spec.ts` (the widened schema through the input check), `specs/mcp.spec.ts`, `ArgumentsPreview.test.tsx`; the service's route is `src/services/workspace/file-http.test.mjs`.
+  `mcpWorkspaceFiles.spec.js` (the card's files), `packages/api/src/mcp/__tests__/fileRefs.spec.ts` (the widened schema through the input check), `specs/mcp.spec.ts`; the service's route is `src/services/workspace/file-http.test.mjs`.
 - **A merge of upstream must keep** `withWorkspaceFiles` inside `callUpstream`, the `WorkspaceFileError` name in `provesNotRun`, the `widenFileRefSchema` call in `formatMCPServerTools`, the `describeApprovalFiles` call in the interrupt handler
   of `AgentClient`, and `fileRefs` in `BaseOptionsSchema` and in `omitServerManagedFields`.

@@ -7,6 +7,7 @@
  */
 const { createHash } = require('node:crypto');
 const mongoose = require('mongoose');
+const { withoutAsked } = require('~/server/services/outside/askedChats');
 const { logger } = require('@librechat/data-schemas');
 const { SourceError, createSession, textOf } = require('./session');
 
@@ -185,12 +186,13 @@ function createReader({ person, contextOf, agents, now }) {
       )
       .limit(MAX_ITEMS)
       .toArray();
+    const chats = await withoutAsked(conversations.map((c) => c.conversationId));
     const messages = await mongoose.connection
       .collection('messages')
       .find(
         {
           user: person.id,
-          conversationId: { $in: conversations.map((c) => c.conversationId) },
+          conversationId: { $in: chats },
           isCreatedByUser: true,
           createdAt: { $gte: since },
         },

@@ -14,6 +14,7 @@ const cookieParser = require('cookie-parser');
 const mongoSanitize = require('express-mongo-sanitize');
 const { logger, runAsSystem } = require('@librechat/data-schemas');
 const {
+  unsentOnExpiry,
   isEnabled,
   issueCsp,
   apiNotFound,
@@ -78,6 +79,8 @@ const {
 } = require('@librechat/api');
 const { connectDb, indexSync } = require('~/db');
 const {
+  getMessages,
+  updateMessage,
   updateAccessPermissions,
   sweepOrphanedPreviews,
   getRoleByName,
@@ -169,7 +172,10 @@ const configureGenerationStreams = () => {
     ...streamServices,
     cleanupOnComplete: !isEnabled(process.env.STREAM_KEEP_COMPLETED_JOBS),
   });
-  GenerationJobManager.setApprovalExpiredHandler(recordExpiredScheduleApproval);
+  /** TENANT-ONLY: an expired question's messages are saved as not sent. */
+  GenerationJobManager.setApprovalExpiredHandler(
+    unsentOnExpiry({ getMessages, updateMessage }, recordExpiredScheduleApproval),
+  );
   GenerationJobManager.setTurnEndedHandler(endBrowserTurn); // TENANT-ONLY
   GenerationJobManager.setAdmissionGuard(agentEventMethods.isAgentTriggerPrincipalActive);
   GenerationJobManager.setTerminalHostActionHandler(
@@ -511,6 +517,8 @@ const startServer = async () => {
    */
   app.get('/oauth/interaction/:uid', routes.outsideConsent.page, sendIndexHtml);
   app.use('/oauth/interaction', routes.outsideConsent);
+  /* TENANT: any other spelling of the request screen's address is nothing, never the app's page without the screen's headers. */
+  app.use(routes.outsideConsent.noOtherScreen);
 
   /* Pre-auth tenant context for unauthenticated routes that need tenant scoping.
    * The reverse proxy / auth gateway sets `X-Tenant-Id` header for multi-tenant deployments. */

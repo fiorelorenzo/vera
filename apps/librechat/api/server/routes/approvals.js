@@ -52,6 +52,7 @@ router.get('/decisions', requireJwtAuth, async (req, res) => {
         withheld: row.withheld ?? null,
         messageId: row.messageId ?? null,
         decidedAt: row.decidedAt.toISOString(),
+        ...(row.asked && { asked: row.asked }),
       })),
     });
   } catch (error) {

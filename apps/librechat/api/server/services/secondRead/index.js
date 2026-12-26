@@ -2,7 +2,7 @@
  * TENANT-ONLY. Never goes upstream: see docs/develop/write-approval-gate.md, "A second read of payments and deletions".
  *
  * The head's half of the second read: which model reads (the `secondRead` job, on where `TENANT_SECOND_READ` names its model), another
- * one than made the call, among the person's, and the one bounded call to it before the card is published. The pure part
+ * one than made the call, among the person's, and the one bounded call to it, asked once the question is on screen. The pure part
  * (which calls pay or delete, the request, what the answer may say) is `packages/api/src/agents/hitl/secondRead.ts`.
  */
 const { logger } = require('@librechat/data-schemas');
@@ -11,7 +11,7 @@ const { jobModel, jobNamed, refOfRun } = require('~/server/services/tenantJobMod
 const { branchOf } = require('~/server/services/textWriter');
 const db = require('~/models');
 
-/** The model call, required when a call is first re-read and not at load, as the card composer does. */
+/** The model call, required when a call is first re-read and not at load: it reaches the Config service. */
 const completeForPerson = (...args) =>
   require('~/server/services/quickPrompts/model').completeForPerson(...args);
 
@@ -27,8 +27,8 @@ const readerFor = ({ user, voice, caller }) =>
   });
 
 /**
- * What a second model made of the payments and deletions of a pause, by tool call id, or undefined when there is nothing to say:
- * no model named for the job, no such call, or a reader that agrees. Never throws, and never holds the pause past its budget.
+ * The warnings a second model has of the payments and deletions of a pause, by tool call id, or undefined when there is nothing to
+ * say: no model named for the job, no such call, or a reader that agrees, fails or is late. Never throws.
  * @param {object} params
  * @param {object} params.payload the interrupt's
  * @param {object} params.user the verified session's user
