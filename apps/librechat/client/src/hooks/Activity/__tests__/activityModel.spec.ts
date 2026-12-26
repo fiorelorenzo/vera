@@ -256,7 +256,7 @@ describe('the step under way', () => {
     expect(working(parts)).toEqual({ browser: 'hover' });
   });
 
-  it('knows no step for a profile the chat did not call', () => {
+  it('gives no step for a profile the chat did not call', () => {
     const fed = { at: 1000, receivedAt: 0, profiles: [profile(900)] };
     expect(working([answer], { feed: fed })).toEqual({ browser: null });
   });
@@ -286,5 +286,43 @@ describe('the step under way', () => {
     expect(ended.working).toEqual({});
     const later = reduceActivity(ended, inputs(parts, { submitting: false, feed: fed(950) }));
     expect(later.working).toEqual({ browser: null });
+  });
+
+  /** The feed still counts the profile's last movement as recent. */
+  const recent = { at: 1000, receivedAt: 0, profiles: [profile(900)] };
+  const click = tool('a', 'click_mcp_browser', { output: 'ok' });
+  const search = tool('w', 'search_mcp_websearch', { output: 'ok' });
+  const ask = { actionId: 'q', payload: { type: 'ask_user_question' } } as never;
+
+  it.each([
+    ['the voice answers', [click, answer], {}],
+    ['it calls something else', [click, search], {}],
+    ['a question waits', [click], { pendingAction: ask }],
+    [
+      'a yes of another tool waits',
+      [click, tool('m', 'send_mcp_mail')],
+      { pendingAction: pending({ id: 'm', name: 'send_mcp_mail' }) },
+    ],
+    [
+      'its helper finished',
+      [tool('s', 'subagent', { output: 'ok', subagent_content: [click] })],
+      {},
+    ],
+  ])('shows nothing for its own last movement once %s', (_when, parts, over) => {
+    expect(working(parts, { feed: recent, ...over })).toEqual({});
+  });
+
+  it('keeps the call still running over a later one that finished', () => {
+    const parts = [
+      tool('a', 'fill_mcp_browser'),
+      tool('b', 'take_snapshot_mcp_browser', { output: 'ok' }),
+    ];
+    expect(working(parts)).toEqual({ browser: 'fill' });
+    const helpers = new Map([
+      [0, [tool('h1', 'click_mcp_browser')]],
+      [1, [tool('h2', 'hover_mcp_browser', { output: 'ok' })]],
+    ]);
+    const two = [tool('s1', 'subagent'), tool('s2', 'subagent', { output: 'ok' })];
+    expect(working(two, { helpers })).toEqual({ browser: 'click' });
   });
 });

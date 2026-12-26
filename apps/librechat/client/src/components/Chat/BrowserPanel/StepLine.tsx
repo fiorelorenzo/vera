@@ -3,15 +3,19 @@
  *
  * The step under way on a driven browser profile, in plain words with the voice's name as subject: a still dot and one
  * sentence per kind of step, under the panel's picture and on the phone strip. Nothing of the page, an address or a typed
- * value can be in it: a sentence is chosen by the kind of step alone (`activityModel`).
+ * value can be in it: a sentence is chosen by the kind of step alone (`activityModel`). A screen reader is told once a turn
+ * that the voice started working (`StepAnnouncer`), never each step.
  */
-import { useContext } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import { Constants } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import type { BrowserVerb } from '~/components/Chat/Messages/Content/ToolResultCards/browserSessions';
 import { useVoiceName } from '~/components/Face/useFace';
 import { ChatContext } from '~/Providers/ChatContext';
+import { useActivity } from '~/hooks/Activity';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
+import { BrowserLiveContext } from './BrowserLiveContext';
 
 const DOING_KEY: Record<BrowserVerb, TranslationKeys> = {
   navigate: 'com_ui_browser_doing_navigate',
@@ -51,12 +55,42 @@ function useSpeaker(): string {
   return useVoiceName({ voiceId: conversation?.spec, agentId: conversation?.agent_id });
 }
 
-/** The sentence of a step; `null`, a step that is not known, says the voice is working there. */
+/** The sentence of a step; `null`, a profile nothing of this chat is on, only says it is in use. */
 function useStepSentence(): (step: BrowserVerb | null) => string {
   const localize = useLocalize();
   const name = useSpeaker();
   return (step) =>
-    localize(step == null ? 'com_ui_browser_doing_here' : DOING_KEY[step], { 0: name });
+    step == null ? localize('com_ui_browser_in_use') : localize(DOING_KEY[step], { 0: name });
+}
+
+function Announcement() {
+  const localize = useLocalize();
+  const name = useSpeaker();
+  const conversationId =
+    useContext(ChatContext)?.conversation?.conversationId ?? Constants.NEW_CONVO;
+  const { turn, submitting, working } = useActivity(conversationId);
+  const started = submitting && Object.values(working).some((step) => step !== null);
+  const key = `${conversationId} ${turn}`;
+  /** The turn whose start was said: the words stay as they are until it ends, so nothing says them twice. */
+  const [said, setSaid] = useState<string | null>(null);
+  useEffect(() => {
+    if (started) {
+      setSaid(key);
+    }
+  }, [started, key]);
+  return (
+    <span aria-live="polite" className="sr-only" data-testid="browser-step-announcer">
+      {submitting && said === key ? localize('com_ui_browser_doing_here', { 0: name }) : ''}
+    </span>
+  );
+}
+
+/**
+ * The live region for the start of the voice's browser work. It is mounted with the chat, empty, so that it is there before
+ * its words: the panel and the strip appear together with the first step, too late to be heard.
+ */
+export function StepAnnouncer() {
+  return useContext(BrowserLiveContext) == null ? null : <Announcement />;
 }
 
 export function StillDot({ tone }: { tone: 'driving' | 'waiting' }) {
@@ -103,26 +137,21 @@ export function StripStepLine({
 
 /**
  * The line under the picture. `step` is `undefined` where no step is under way: the line keeps its height, so nothing
- * around it moves. A step that changes every second is never announced; only that the voice started working is, once.
+ * around it moves.
  */
 export default function StepLine({ step }: { step: BrowserVerb | null | undefined }) {
   const sentence = useStepSentence();
   return (
-    <>
-      <p
-        data-testid="browser-live-step"
-        className="text-text-secondary m-0 flex min-h-8 items-center gap-2 px-3 pt-2 text-xs"
-      >
-        {step !== undefined && (
-          <>
-            <StillDot tone="driving" />
-            <span className="min-w-0 truncate">{sentence(step)}</span>
-          </>
-        )}
-      </p>
-      <span aria-live="polite" className="sr-only">
-        {step === undefined ? '' : sentence(null)}
-      </span>
-    </>
+    <p
+      data-testid="browser-live-step"
+      className="text-text-secondary m-0 flex min-h-8 items-center gap-2 px-3 pt-2 text-xs"
+    >
+      {step !== undefined && (
+        <>
+          <StillDot tone="driving" />
+          <span className="min-w-0 truncate">{sentence(step)}</span>
+        </>
+      )}
+    </p>
   );
 }

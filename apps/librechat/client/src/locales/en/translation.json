@@ -5909,6 +5909,7 @@
   "com_ui_browser_doing_type_text": "{{0}} types some text",
   "com_ui_browser_doing_upload_file": "{{0}} uploads a file",
   "com_ui_browser_doing_wait": "{{0}} waits for the page",
+  "com_ui_browser_in_use": "In use now",
   "com_ui_browser_live_state_waiting": "The assistant is waiting for you",
   "com_ui_browser_live_strip_driving": "The assistant is using the browser. Show it",
   "com_ui_browser_live_strip_waiting": "The assistant is waiting for you in the browser. Show it",

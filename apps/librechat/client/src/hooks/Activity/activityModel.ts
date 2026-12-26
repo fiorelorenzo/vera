@@ -69,9 +69,11 @@ export interface ActivityState {
    */
   touched: readonly string[];
   /**
-   * The profiles a "step under way" line is drawn for, each with the kind of step, or `null` where it is not known (another
-   * chat or a worker drives it). A step of this chat stays until the turn ends or the voice goes on to answer, so the line
-   * does not flicker between two calls; a profile that waits for the person, or that they hold, has none.
+   * The profiles a "step under way" line is drawn for, each with the kind of this chat's step, or `null` where nothing of
+   * this chat is on it and it is in use all the same (another chat, a coding tool, the person). A step stays between two
+   * calls, so the line does not flicker, until the turn ends, the voice answers or calls something else, or its helper
+   * finishes; from then the chat's own last movement shows nothing. A profile that waits for the person, or that they hold,
+   * has none.
    */
   working: Readonly<Record<string, BrowserVerb | null>>;
   /** What the feed said of the chat's own profiles when its last turn ended, so their last moves are not read as someone else's. */
@@ -206,36 +208,41 @@ const textOf = (part: TMessageContentParts): string => {
   return typeof part.text === 'string' ? part.text : (part.text?.value ?? '');
 };
 
-/** The last step the response took on a browser profile. */
+/** The step the response shows for a browser profile: its newest call, or the one still running. */
 interface ChatStep {
   verb: BrowserVerb;
-  /** The voice is still on that profile: its helper still runs, or it has not gone on to write since. */
+  /** The voice, or its helper, is still on that profile. */
   held: boolean;
+  /** The call has no result yet. */
+  running: boolean;
+  /** The call is one of a helper that still runs. */
   helper: boolean;
 }
 
 /**
- * The last step of the response on each browser profile it called, in the order of the first call. A subagent call stands
- * for the calls of its transcript, the live one where the stream holds it, else the one saved on the call.
+ * The step of the response on each browser profile it called, in the order of the first call. A subagent call stands for
+ * the calls of its transcript, the live one where the stream holds it, else the one saved on the call. On one profile a
+ * call still running wins over a later one that finished.
  */
 function chatSteps(
   parts: ActivityInputs['parts'],
   helpers: ActivityInputs['helpers'],
 ): Map<string, ChatStep> {
   const steps = new Map<string, ChatStep>();
-  const walk = (
-    list: ActivityInputs['parts'],
-    live: ActivityInputs['helpers'],
-    running: boolean,
-  ) => {
+  /** The voice went on to something else: only what is still running keeps its step. */
+  const release = () => {
+    for (const step of steps.values()) {
+      step.held = step.running || step.helper;
+    }
+  };
+  /** `helper` is `null` for the message's own parts, else whether the helper whose transcript this is still runs. */
+  const walk = (list: ActivityInputs['parts'], helper: boolean | null) => {
     list.forEach((part, index) => {
       if (part == null) {
         return;
       }
-      if (list === parts && textOf(part) !== '') {
-        for (const step of steps.values()) {
-          step.held = step.helper;
-        }
+      if (helper == null && textOf(part) !== '') {
+        release();
         return;
       }
       if (part.type !== ContentTypes.TOOL_CALL) {
@@ -247,14 +254,25 @@ function chatSteps(
       }
       const step = browserStepOf(call);
       if (step != null) {
-        steps.set(step.server, { verb: step.verb, held: true, helper: running });
+        const running = helper !== false && !call.output;
+        if (running || steps.get(step.server)?.running !== true) {
+          steps.set(step.server, {
+            verb: step.verb,
+            held: helper !== false,
+            running,
+            helper: helper === true,
+          });
+        }
       } else if (call.name === Constants.SUBAGENT) {
         const saved = call.subagent_content as ActivityInputs['parts'] | undefined;
-        walk(live?.get(index) ?? saved ?? [], undefined, running || !call.output);
+        const live = helper == null ? helpers?.get(index) : undefined;
+        walk(live ?? saved ?? [], helper !== false && !call.output);
+      } else if (helper == null) {
+        release();
       }
     });
   };
-  walk(parts, helpers, false);
+  walk(parts, null);
   return steps;
 }
 
@@ -419,8 +437,11 @@ export function activityOf(inputs: ActivityInputs): {
   const held = onTurn ? [...steps].filter(([, step]) => step.held).map(([name]) => name) : [];
   const working: Record<string, BrowserVerb | null> = {};
   for (const name of [...driven, ...held]) {
-    if (!stopped.has(name)) {
-      working[name] = inputs.submitting ? (steps.get(name)?.verb ?? null) : null;
+    const step = steps.get(name);
+    // A released step does not come back because the feed still counts its last movement as recent.
+    const own = step != null && (inputs.pendingAction != null || (inputs.submitting && !step.held));
+    if (!stopped.has(name) && !own) {
+      working[name] = inputs.submitting ? (step?.verb ?? null) : null;
     }
   }
   return {

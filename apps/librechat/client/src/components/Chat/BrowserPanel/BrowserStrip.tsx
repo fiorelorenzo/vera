@@ -56,15 +56,12 @@ export default function BrowserStrip() {
   } else if (tab != null && !isBlankTab(tab)) {
     title = tab.title || host;
   }
-  const attention =
-    strip.kind === 'attention' ||
-    approvals.includes(strip.profile) ||
-    handoffs.includes(strip.profile);
+  const attention = approvals.includes(strip.profile) || handoffs.includes(strip.profile);
   return (
     <button
       type="button"
       data-testid="browser-strip"
-      data-kind={strip.kind}
+      data-kind={attention ? 'attention' : 'driving'}
       aria-label={localize(
         attention ? 'com_ui_browser_live_strip_waiting' : 'com_ui_browser_live_strip_driving',
       )}

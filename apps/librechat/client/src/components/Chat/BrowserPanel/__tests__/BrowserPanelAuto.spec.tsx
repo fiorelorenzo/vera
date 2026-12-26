@@ -22,6 +22,7 @@ import { BrowserLiveProvider } from '../BrowserLiveContext';
 import BrowserPanelAuto from '../BrowserPanelAuto';
 import BrowserPanelBody from '../BrowserPanelBody';
 import BrowserStrip from '../BrowserStrip';
+import { StepAnnouncer } from '../StepLine';
 import { parseLiveState } from '../liveModel';
 
 jest.mock('~/components/Logo/logo', () => ({
@@ -245,6 +246,7 @@ function mount(spec?: string) {
                   <BrowserLiveProvider>
                     <Wiring client={client} jotai={jotai} />
                     <ActivitySync />
+                    <StepAnnouncer />
                     <BrowserPanelAuto />
                     <BrowserStrip />
                     <Host />
@@ -566,10 +568,47 @@ describe('the step under way is said in words, with the voice as its subject', (
     expect(line()).toBe('Vera reads the page');
   });
 
-  it('says only that the voice is working where the step is not known', async () => {
+  it('says only that a browser is in use where nothing of the chat is on it', async () => {
     const view = mount();
     await step(() => controls.person('browser'));
     await step(() => view.refeed(feedOf({ name: 'browser', movedMs: 100 })));
-    expect(line()).toBe('Vera is working here');
+    expect(line()).toBe('In use now');
+    expect(screen.getByTestId('browser-step-announcer').textContent).toBe('');
+  });
+
+  it('says once a turn that the voice started, in a region that was there before its words', async () => {
+    mount('studio');
+    const region = screen.getByTestId('browser-step-announcer');
+    expect(region.textContent).toBe('');
+    await step(() => controls.submitting(true));
+    await step(() => controls.messages([assistant([navigate])]));
+    expect(region.textContent).toBe('Nova is working here');
+    const said: string[] = [];
+    const observer = new MutationObserver(() => said.push(region.textContent ?? ''));
+    observer.observe(region, { childList: true, characterData: true, subtree: true });
+    await step(() => controls.messages([assistant([done(navigate), click])]));
+    fireEvent.click(screen.getByRole('tab', { name: /Work/ }));
+    await step(() => controls.messages([assistant([done(navigate), done(click)], 'Done.')]));
+    await step(() => controls.messages([assistant([done(navigate), done(click), fill])]));
+    expect(said).toEqual([]);
+    expect(screen.getByTestId('browser-step-announcer')).toBe(region);
+    observer.disconnect();
+    await step(() => controls.submitting(false));
+    expect(region.textContent).toBe('');
+  });
+
+  it('turns the strip back to the step once a handoff is given back', async () => {
+    mockPhone = true;
+    const view = mount();
+    const held = feedOf({ name: 'browser', movedMs: 100 });
+    Object.assign(held.state!.profiles[0] as object, { handoff: true, handoffBy: 'other' });
+    await step(() => controls.submitting(true));
+    await step(() => controls.messages([assistant([navigate])]));
+    await step(() => view.refeed(held));
+    const strip = screen.getByTestId('browser-strip');
+    expect(strip.getAttribute('data-kind')).toBe('attention');
+    await step(() => view.refeed(feedOf({ name: 'browser', movedMs: 100 })));
+    expect(strip.getAttribute('data-kind')).toBe('driving');
+    expect(strip.textContent).toContain('Vera opens a page');
   });
 });
