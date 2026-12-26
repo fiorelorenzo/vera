@@ -407,4 +407,52 @@ describe('the check for something new', () => {
       rebase: { tracker: ['chat'] },
     });
   });
+
+  it('gives what a round cited of another voice’s to that voice’s round, of this check or the next', async () => {
+    const { world, after, runRound } = shared();
+    await after(0);
+    give(world, ['m2', 'm1']);
+    runRound.mockImplementation(async (round) =>
+      round.voice.id === 'acme'
+        ? {
+            ended: 'handed_over',
+            handed: [{ voice: 'chat', items: [{ kind: 'mail', id: 'old-1' }] }],
+          }
+        : { ended: 'handed_over' },
+    );
+    await after(HOUR);
+    await after(HOUR);
+    expect(runRound.mock.calls.map(([round]) => [round.voice.id, round.items])).toEqual([
+      ['chat', [{ kind: 'mail', id: 'old-1' }]],
+    ]);
+  });
+
+  it('sorts for a round only the cited items its shared box can describe', async () => {
+    const inbox = (server) => ({ server, kind: 'mail', account: 'acc', head: { tool: 'batch' } });
+    const sortItems = jest.fn(async ({ items }) => ({
+      voices: items.map(() => 'chat'),
+      cost: { calls: 1, promptTokens: 1, completionTokens: 1 },
+    }));
+    const built = setup({
+      fetchSources: async () => [
+        { id: 'chat', sources: [inbox('post')] },
+        { id: 'acme', sources: [inbox('copy')] },
+      ],
+      readerFor: async () => built.read,
+      hasMatters: async (_person, voice) => voice === 'acme',
+      sortItems,
+    });
+    built.read.heads = async (_source, ids) =>
+      new Map(ids.filter((id) => id !== 'foreign').map((id) => [id, { subject: id }]));
+    built.world.items = { post: [], copy: [] };
+    let sorted;
+    built.runRound.mockImplementation(async (round) => {
+      sorted = await round.sortCited([
+        { kind: 'mail', id: 'here' },
+        { kind: 'mail', id: 'foreign' },
+      ]);
+    });
+    await built.after(0);
+    expect(sorted.others).toEqual([{ voice: 'chat', items: [{ kind: 'mail', id: 'here' }] }]);
+  });
 });
