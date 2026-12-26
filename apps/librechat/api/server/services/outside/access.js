@@ -52,6 +52,10 @@ function accessModel() {
       createdAt: { type: Date, default: Date.now },
       expiresAt: { type: Date, required: true },
       endedAt: { type: Date, default: null },
+      /** False between the person's yes and the app's code: an access nobody got is not listed and not told. */
+      issued: { type: Boolean, default: true },
+      /** The Google files this access made: the only existing ones it may change at write (`connectors.js`). */
+      made: { type: [String], default: undefined },
       /** `closed` (by the person), `expired`, `app`, `reuse`, `person_ended`, `not_allowed`, `credentials` or `feature_off`. */
       endedReason: { type: String, default: null },
       /** After an end of `WATCHED_ENDS`: what the app's tokens were stored as, and how often one was presented since. */
@@ -131,7 +135,11 @@ function audit(action, record, actor, metadata) {
 }
 
 /** Writes the record of an access the person just accepted, for `days` days. */
-async function give({ user, grantId, clientId, name, days }) {
+/**
+ * Makes the record of an access. With `pending` the person said yes and the app has no code yet: it is not listed, recorded or
+ * told until `issued`.
+ */
+async function give({ user, grantId, clientId, name, days, pending = false }) {
   const expiresAt = new Date(Date.now() + days * DAY_MS);
   const record = await accessModel().create({
     grantId,
@@ -139,15 +147,35 @@ async function give({ user, grantId, clientId, name, days }) {
     clientId,
     name,
     expiresAt,
+    issued: !pending,
   });
+  if (!pending) {
+    await granted(record, user.email);
+  }
+  return record;
+}
+
+async function granted(record, email) {
   await audit(
     'outside_access.granted',
     record,
-    { type: 'user', id: String(user.id), name: user.email },
-    { days, expiresAt: expiresAt.toISOString() },
+    { type: 'user', id: record.userId, name: email },
+    {
+      days: Math.round((record.expiresAt - record.createdAt) / DAY_MS),
+      expiresAt: record.expiresAt.toISOString(),
+    },
   );
   void tell('connected', record);
-  return record;
+}
+
+/** The app's code is made: a pending access is given, once. */
+async function issued(grantId) {
+  const record = await accessModel()
+    .findOneAndUpdate({ grantId, issued: false }, { $set: { issued: true } }, { new: true })
+    .lean();
+  if (record) {
+    await granted(record, (await getUserById(record.userId, 'email'))?.email);
+  }
 }
 
 /**
@@ -164,7 +192,8 @@ async function end(grantId, reason) {
     )
     .lean();
   await destroyGrant(grantId);
-  if (record) {
+  /* One never announced, its app's code never made, ends without a word as it began. */
+  if (record && record.issued !== false) {
     await audit('outside_access.ended', record, { type: 'system', name: 'vera' }, { reason });
   }
 }
@@ -210,6 +239,16 @@ async function retried(value) {
   }
 }
 
+const madeBy = async (grantId) =>
+  (await accessModel().findOne({ grantId }, 'made').lean())?.made ?? [];
+
+/** Keeps the files an access made; the newest five hundred. */
+async function addMade(grantId, ids) {
+  if (ids.length > 0) {
+    await accessModel().updateOne({ grantId }, { $push: { made: { $each: ids, $slice: -500 } } });
+  }
+}
+
 /** Ends every access of one person: their access to the installation was ended. */
 async function endForUser(userId, reason) {
   const records = await accessModel()
@@ -227,7 +266,11 @@ async function endForUser(userId, reason) {
  */
 async function recordsOf(userId, since) {
   const records = await accessModel()
-    .find({ userId: String(userId), $or: [{ endedAt: null }, { endedAt: { $gte: since } }] })
+    .find({
+      userId: String(userId),
+      issued: { $ne: false },
+      $or: [{ endedAt: null }, { endedAt: { $gte: since } }],
+    })
     .sort({ createdAt: -1 })
     .lean();
   const calls = await callModel().aggregate([
@@ -281,7 +324,7 @@ async function activeAccess(grantId, person, clientId) {
 /** When this person's last access for this app ended, if they gave one before and none holds now; else null. */
 async function lastEnded(userId, clientId) {
   const records = await accessModel()
-    .find({ userId: String(userId), clientId }, 'endedAt expiresAt')
+    .find({ userId: String(userId), clientId, issued: { $ne: false } }, 'endedAt expiresAt')
     .lean();
   const ends = records.map((record) => (record.endedAt ?? record.expiresAt).getTime());
   if (ends.length === 0 || ends.some((at) => at > Date.now())) {
@@ -301,6 +344,15 @@ async function sweep() {
   }
   /* First: nothing below may keep a switch past a lowered limit waiting. */
   await lowerChoices(config);
+  /* A yes whose code was never made: the request is over after ten minutes, and nothing of it stays. */
+  const abandoned = await accessModel()
+    .find({ issued: false, createdAt: { $lt: new Date(Date.now() - 15 * 60 * 1000) } }, 'grantId')
+    .limit(SWEEP_BATCH)
+    .lean();
+  for (const { grantId } of abandoned) {
+    await destroyGrant(grantId);
+    await accessModel().deleteOne({ grantId });
+  }
   const due = await accessModel()
     .find(
       {
@@ -320,13 +372,13 @@ async function sweep() {
   await programKeys.sweep();
 }
 
-/** The feature is off: every open access ends, and nothing issued stays. */
+/** The feature is off: nothing issued stays, and every open access ends. What was issued goes first, whatever fails after. */
 async function endAll() {
+  await forgetIssued({});
   const open = await accessModel().find({ endedAt: null }, 'grantId').lean();
   for (const { grantId } of open) {
     await end(grantId, 'feature_off');
   }
-  await forgetIssued({});
 }
 
 /** Removes everything kept about one person: their accesses, their own switches, all that was issued to them and their calls. */
@@ -348,6 +400,11 @@ let timer = null;
 function startOutsideSweep() {
   const failed = (error) => logger.error(`[outside] the sweep failed: ${error?.message}`);
   if (!process.env.TENANT_OUTSIDE) {
+    /* Kept up while it is off: a head still running with it on may have let an app in since. */
+    if (!timer) {
+      timer = setInterval(() => endAll().catch(failed), SWEEP_EVERY_MS);
+      timer.unref();
+    }
     return endAll().catch(failed);
   }
   if (timer || !outsideConfig()) {
@@ -366,6 +423,9 @@ async function nameOf(grantId) {
 }
 
 module.exports = {
+  issued,
+  addMade,
+  madeBy,
   nameOf,
   mayConnect,
   mayLetIn,

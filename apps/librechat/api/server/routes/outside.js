@@ -105,7 +105,11 @@ async function signedIn(config, header) {
   }
   const provider = await providerFor(config);
   const token = await provider.AccessToken.find(value);
+  const scopes = String(token?.scope ?? '').split(' ');
   if (!token || token.isExpired || token.aud !== config.resource || !token.grantId) {
+    return null;
+  }
+  if (!scopes.includes(SCOPE)) {
     return null;
   }
   if (!(await provider.Grant.find(token.grantId))) {

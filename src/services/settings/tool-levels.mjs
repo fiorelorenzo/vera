@@ -10,7 +10,7 @@
 import { isMessagingServer } from "./servers.mjs";
 import { databaseShape } from "./connector-catalog/database.mjs";
 import { ENTRIES } from "./connector-catalog/entries.mjs";
-import { CATALOG_LEVELS, readsServerFile } from "./connector-catalog/levels.mjs";
+import { CATALOG_LEVELS, readsServerFile, changedGoogleFiles, makesGoogleFile } from "./connector-catalog/levels.mjs";
 import { matchesAsking, toolPatternToRegex } from "../../shared/tool-pattern.mjs";
 
 const array = (value) => (Array.isArray(value) ? value : []);
@@ -71,6 +71,11 @@ export function toolLevel(server, tool, declared = {}, args) {
 }
 
 /** The lowest level at which the tool is listed at all, since some call of it is within it: `toolLevel` still judges each call. */
+/** For a Google connector: the existing files a call changes, and whether it makes a new one. */
+export function googleFiles(server, tool, args) {
+  return entryOf(server)?.id === "google-workspace" ? { changes: changedGoogleFiles(tool, args), makes: makesGoogleFile(tool) } : { changes: [], makes: false };
+}
+
 export function listedFrom(server, tool, declared = {}) {
   const call = CATALOG_LEVELS[entryOf(server)?.id]?.calls;
   return !refused(server, tool) && call && Object.hasOwn(call, tool) ? call[tool].from : toolLevel(server, tool, declared);

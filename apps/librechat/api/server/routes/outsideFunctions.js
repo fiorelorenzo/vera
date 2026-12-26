@@ -6,7 +6,8 @@
  *   GET  /api/tenant/outside/functions   { functions: [{ id, kind, name?, most, level, served, signIn? }] }: what the person has in Vera,
  *                                        the levels of each that something is served at today, so a page offers nothing that does
  *                                        nothing, and `signIn` on a connector they have to sign in to before an app gets anything of it
- *   PUT  /api/tenant/outside/functions   { levels: { "<id>": "<level>" } }: each no further than the administrator's limit
+ *   PUT  /api/tenant/outside/functions   { levels: [{ id, level }] }: each no further than the administrator's limit. A list,
+ *                                        since a connector's name may hold a dot, which the request sanitizer drops from a key
  */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
@@ -74,10 +75,12 @@ router.put(
   '/',
   handled(async (req, res) => {
     const config = outsideConfig();
-    const levels = req.body?.levels;
-    if (levels === null || typeof levels !== 'object' || Array.isArray(levels)) {
+    const list = req.body?.levels;
+    const fits = (each) => typeof each?.id === 'string' && typeof each.level === 'string';
+    if (!Array.isArray(list) || list.length === 0 || !list.every(fits)) {
       return res.status(400).json({ code: 'INVALID_LEVELS' });
     }
+    const levels = Object.fromEntries(list.map(({ id, level }) => [id, level]));
     const chosen = await choose(req.user, config, levels);
     return chosen
       ? res.json({ functions: await shown(req.user, chosen) })
