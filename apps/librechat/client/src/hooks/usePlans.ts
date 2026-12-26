@@ -69,6 +69,10 @@ export interface PlanTarget {
   name?: string;
   url?: string;
   newProject?: boolean;
+  /** Linear's team the cards are made in. */
+  team?: { id: string; name: string };
+  /** What the new cards take from an existing one the voice named. */
+  like?: { key: string; labels: string[]; milestone?: { name: string }; epic?: string };
   cannot: string[];
   blocked?: { code: string; message?: string; max?: number; used?: number; need?: number };
   /** The tracker did not answer: looked at again on the yes. */
@@ -86,7 +90,7 @@ export interface PlanFilingState {
   diff: {
     card: string;
     key: string;
-    what: 'missing' | 'duplicate' | 'differs';
+    what: 'missing' | 'duplicate' | 'copy' | 'differs';
     fields?: string[];
   }[];
   failed?: { code: string; reason: string; step?: string; card?: string };

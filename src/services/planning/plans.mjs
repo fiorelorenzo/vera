@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { plainText } from "../../shared/question.mjs";
 import { PlanError } from "./error.mjs";
+import { UNDO_MS } from "./filing/engine.mjs";
 import { newFiling, updatesOf } from "./filing/index.mjs";
 import { LIMITS, dueToGoOn, findingsOf, isDone, isOpen, isUndoing, newPlanId, questionsOf, turnInput, viewOf } from "./plan.mjs";
 import { editTree, revise, toFile } from "./tree.mjs";
@@ -22,7 +23,9 @@ const RECHECKED = new Set(["sign_in", "access", "denied", "full", "no_issues", "
 const LEASE_LOST = Symbol("lease lost");
 /** The number of cards and updates a yes writes. */
 const writes = (proposal) => toFile(proposal).length + updatesOf(proposal).length;
-const sameTarget = (a, b) => JSON.stringify([a?.tracker, a?.server, a?.id, a?.newProject, a?.cannot, a?.blocked?.code]) === JSON.stringify([b?.tracker, b?.server, b?.id, b?.newProject, b?.cannot, b?.blocked?.code]);
+/** Whether two targets are the same place, taking the same things with them: all a yes is given to. */
+const placeOf = (target) => JSON.stringify([target?.tracker, target?.server, target?.id, target?.newProject, target?.team?.id, target?.repository?.id, target?.like, target?.cannot, target?.blocked?.code]);
+const sameTarget = (a, b) => placeOf(a) === placeOf(b);
 /** How often a plan that waits for its person is checked to still have its project and its chat. */
 const PROBE_MS = 3600_000;
 /** Why a plan stopped that working on it again puts right. */
@@ -636,7 +639,8 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     const filing = plan.proposal?.filing;
     if (!filing || filing.undo) return false;
     if (plan.stage === "filed") return filing.undoUntil > now();
-    return plan.halted === "filing" && (Object.keys(filing.cards).length > 0 || Boolean(filing.page));
+    /* A stopped one for as long, from its last write. */
+    return plan.halted === "filing" && (Object.keys(filing.cards).length > 0 || Boolean(filing.page)) && (filing.writtenAt ?? 0) + UNDO_MS > now();
   };
 
   /** A change to the person's own proposal, on the plan as it is by then: a yes that landed in between closes it. */
@@ -825,6 +829,8 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
             log({ level: "warn", msg: "a plan's tracker was not looked at before a yes", plan: id, error: error.message });
             throw new PlanError("The project's tracker could not be looked at just now: try again.", 502, "unread");
           });
+          /* A yes is given to a destination that was looked at, never to one still to be found out. */
+          if (now_.unchecked) throw new PlanError("The project's tracker could not be looked at just now: try again.", 502, "unread");
           if (!sameTarget(target, now_) || target?.unchecked) {
             const after = await store.change(id, (next) => {
               if (!undecided(next)) return false;

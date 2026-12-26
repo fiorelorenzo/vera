@@ -5,6 +5,8 @@
 import { plainText } from "../../shared/question.mjs";
 import { CARD_KINDS } from "../code/card-labels.mjs";
 import { PlanError } from "./error.mjs";
+import { writable } from "./filing/common.mjs";
+import { UNDO_MS } from "./filing/engine.mjs";
 
 export const TREE = Object.freeze({ cards: 100, milestones: 20, title: 200, body: 4000, estimate: 100, after: 20, leftOut: 30, leftOutText: 300, removed: 100 });
 export const CHOICES = Object.freeze(["update", "link", "create"]);
@@ -86,8 +88,8 @@ export function ordered(proposal) {
   return groups.flatMap((id) => proposal.cards.filter((card) => (card.milestone ?? null) === id));
 }
 
-/** The cards a yes creates: not dropped, and not one the person chose to write into the existing card instead. */
-export const toFile = (proposal) => ordered(proposal).filter((card) => !card.dropped && card.overlaps?.choice !== "update");
+/** The cards a yes creates: not dropped, and not one the person chose to write into the existing card instead, where it may be. */
+export const toFile = (proposal) => ordered(proposal).filter((card) => !card.dropped && !(card.overlaps?.choice === "update" && writable(card.overlaps, proposal.target)));
 
 /**
  * Where a filing stands, as the plan is shown: what was made, what is left, what differs from the plan when read back, why it
@@ -100,14 +102,14 @@ function filingView(proposal) {
   const made = Object.fromEntries(Object.entries(cards).map(([id, { key, url }]) => [id, { key, ...(url ? { url } : {}) }]));
   return {
     target,
-    total: { create: toFile(proposal).length, update: ordered(proposal).filter((card) => !card.dropped && card.overlaps?.choice === "update").length },
+    total: { create: toFile(proposal).length, update: ordered(proposal).filter((card) => !card.dropped && card.overlaps?.choice === "update" && writable(card.overlaps, proposal.target)).length },
     ...(container?.made ? { project: { ...(container.url ? { url: container.url } : {}) } } : {}),
     milestones: Object.values(milestones).filter((each) => each.made).length,
     cards: made,
     updated: Object.fromEntries(Object.entries(updated).map(([id, { key, url, missing }]) => [id, { key, ...(url ? { url } : {}), ...(missing ? { missing } : {}) }])),
     diff,
     ...(failed ? { failed } : {}),
-    ...(finishedAt ? { finishedAt, undoUntil } : {}),
+    ...(finishedAt ? { finishedAt, undoUntil } : failed && filing.writtenAt ? { undoUntil: filing.writtenAt + UNDO_MS } : {}),
     ...(page ? { page: page.path } : {}),
     ...(record ? { page: record } : {}),
     ...(undo ? { undo: { closed: undo.closed, kept: undo.kept ?? [], ...(undo.finishedAt ? { finishedAt: undo.finishedAt } : {}), ...(undo.failed ? { failed: undo.failed } : {}) } } : {}),

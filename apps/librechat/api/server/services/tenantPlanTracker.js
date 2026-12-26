@@ -9,6 +9,7 @@
  * in a chat runs, since the person said yes to the plan it comes from.
  */
 const { resultData, listLinearProjects, findJiraProject } = require('@librechat/api');
+const { createPlanBounds } = require('./tenantPlanBounds');
 
 const ID = /^[0-9a-f]{24}$/;
 const SERVER_NAME = /^[A-Za-z0-9 ._-]{1,100}$/;
@@ -25,18 +26,11 @@ const names = (text) => new Set(text.trim().split(/\s+/));
 /** What a plan reads and writes on each connector, by the vendor's own names. */
 const TOOLS = {
   linear: names(`
-    ListIssues list_issues list_milestones ListIssueLabels list_issue_labels ListProjects ListTeams RetrieveEntities GetCurrentUser
+    ListIssues list_issues list_milestones ListIssueLabels list_issue_labels ListProjects RetrieveEntities GetCurrentUser
     CreateIssue UpdateIssue CreateProject DeleteProject CreateProjectMilestone DeleteProjectMilestone PostComment`),
   jira: names(`
     searchJiraIssuesUsingJql getJiraIssue listJiraIssueComments createJiraIssue editJiraIssue addOrEditJiraIssueComment
     transitionJiraIssue executeRead executeWrite`),
-};
-/** Atlassian reaches its less used operations through a generic pair: only these are run through them. */
-const OPERATIONS = {
-  executeRead: names(
-    'listJiraIssueTransitions listJiraProjectIssueTypesMetadata getJiraIssueTypeMetaWithFields',
-  ),
-  executeWrite: names('createJiraIssueLink'),
 };
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -57,6 +51,7 @@ function parseRequest(body) {
   if (typeof email !== 'string' || email === '') {
     return { error: 'email is required' };
   }
+  const { plan } = body;
   if (op === 'links') {
     return { op, userId, email, project };
   }
@@ -74,13 +69,16 @@ function parseRequest(body) {
     return { op, userId, email, project, action, path, content, base: base ?? null };
   }
   const { server, id, tool, args = {} } = body;
+  if (plan !== undefined && !/^plan-[0-9a-f]{16}$/.test(plan)) {
+    return { error: 'plan is the id of a plan' };
+  }
   if (!SERVER_NAME.test(server ?? '') || !LINK_ID.test(id ?? '') || typeof tool !== 'string') {
     return { error: 'server, id and tool are required' };
   }
   if (!isObject(args)) {
     return { error: 'args is an object' };
   }
-  return { op, userId, email, project, server, id, tool, args };
+  return { op, userId, email, project, server, id, tool, args, plan };
 }
 
 /** What a tool answered, as `{ data }`, or the tracker's own words when it refused. */
@@ -136,6 +134,10 @@ function createPlanTracker(deps) {
   const { fetch: send = fetch, now = Date.now } = deps;
   /** `userId|server|id` -> when the person's own connector last listed it. */
   const seen = new Map();
+  const refused = createPlanBounds({
+    now,
+    dataOf: (raw) => (raw?.isError === true ? null : (answerOf(raw).body.data ?? null)),
+  });
 
   /** The member's own connector lists the owner's linked project: a member is shown and writes only what they reach. */
   async function memberSees(userId, link, tools, call) {
@@ -226,7 +228,7 @@ function createPlanTracker(deps) {
     };
   }
 
-  async function call(context, link, member, { tool, args, project }) {
+  async function call(context, link, member, { tool, args, project, plan }) {
     if (link.kind === 'github') {
       const { status, body } = await deps.githubCall(
         context.req.user,
@@ -259,7 +261,7 @@ function createPlanTracker(deps) {
       }
       return refusal(502, 'error', body?.message ?? 'GitHub did not answer.');
     }
-    if (!TOOLS[link.kind]?.has(tool) || (OPERATIONS[tool] && !OPERATIONS[tool].has(args.name))) {
+    if (!TOOLS[link.kind]?.has(tool)) {
       return refusal(400, 'denied', `a plan does not use ${tool}`);
     }
     try {
@@ -269,6 +271,10 @@ function createPlanTracker(deps) {
       }
       if (!opened.connection.tools.has(tool)) {
         return refusal(400, 'error', `the connector has no tool ${tool}`);
+      }
+      const why = await refused({ userId: context.req.user.id, link, tool, args, plan, call: opened.call });
+      if (why) {
+        return refusal(403, 'denied', why);
       }
       return answerOf(await opened.call(tool, args));
     } catch (error) {
@@ -351,4 +357,4 @@ function createPlanTracker(deps) {
   };
 }
 
-module.exports = { createPlanTracker, parseRequest, TOOLS, OPERATIONS };
+module.exports = { createPlanTracker, parseRequest, TOOLS };

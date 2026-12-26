@@ -27,8 +27,14 @@ const issueOf = (issue) => ({
   user: issue.user?.login ?? null,
   milestone: issue.milestone?.number ?? null,
   labels: (issue.labels ?? []).map((label) => label.name),
+  assignees: (issue.assignees ?? []).map((each) => each.login),
   comments: issue.comments ?? 0,
 });
+
+/** Only what a plan marked as its own is closed: a plan's marker is hidden in the text of what it made. */
+function ownOf(plan, value) {
+  if (!/^plan-[0-9a-f]{16}$/.test(plan ?? "") || !String(value ?? "").includes(`vera:plan ${plan}/`)) throw fail("a plan closes only what it made", "forbidden", 403);
+}
 const milestoneOf = ({ number, title, description, state, html_url: url }) => ({ number, title, description: description ?? "", state, url });
 
 const number = (value) => {
@@ -114,14 +120,18 @@ const TOOLS = {
     });
     return { issue: issueOf(issue) };
   },
-  /** Only the fields given change: a body is replaced only where the plan wrote it. */
+  /** Only the fields given change: a body is never replaced, and only an issue the plan made is closed. */
   async updateIssue({ github, token, repo }, args) {
     const found = await repo();
+    const at = `/repos/${found.full_name}/issues/${number(args.number)}`;
     const change = {};
     if (args.labels) change.labels = args.labels.map((label) => text(label, 100));
     if (args.milestone) change.milestone = number(args.milestone);
-    if (args.state === "closed") Object.assign(change, { state: "closed", state_reason: "not_planned" });
-    const issue = await github.send(token, "PATCH", `/repos/${found.full_name}/issues/${number(args.number)}`, change);
+    if (args.state === "closed") {
+      ownOf(args.plan, (await github.get(token, at)).body);
+      Object.assign(change, { state: "closed", state_reason: "not_planned" });
+    }
+    const issue = await github.send(token, "PATCH", at, change);
     return { issue: issueOf(issue) };
   },
   async comment({ github, token, repo }, args) {
@@ -133,9 +143,17 @@ const TOOLS = {
     const found = await repo();
     return { milestone: milestoneOf(await github.send(token, "POST", `/repos/${found.full_name}/milestones`, { title: text(title, 256), description: text(description, 2000) })) };
   },
+  /** How many issues and pull requests a milestone holds, closed ones too. */
+  async milestone({ github, token, repo }, args) {
+    const found = await repo();
+    const one = await github.get(token, `/repos/${found.full_name}/milestones/${number(args.number)}`);
+    return { issues: (one.open_issues ?? 0) + (one.closed_issues ?? 0) };
+  },
   async closeMilestone({ github, token, repo }, args) {
     const found = await repo();
-    return { milestone: milestoneOf(await github.send(token, "PATCH", `/repos/${found.full_name}/milestones/${number(args.number)}`, { state: "closed" })) };
+    const at = `/repos/${found.full_name}/milestones/${number(args.number)}`;
+    ownOf(args.plan, (await github.get(token, at)).description);
+    return { milestone: milestoneOf(await github.send(token, "PATCH", at, { state: "closed" })) };
   },
   /** Issue `number` waits for the issue of id `blockedBy`. */
   async block({ github, token, repo }, args) {
@@ -170,7 +188,9 @@ export function createGitHubTracker({ accounts, person, records, tools = TOOLS }
     if (!Object.hasOwn(tools, tool)) throw fail(`a plan does not use ${String(tool).slice(0, 40)}`);
     const issues = ISSUES_ID.exec(id ?? "");
     const board = !issues && BOARD_ID.test(id ?? "") ? id : null;
-    const repositoryId = issues ? Number(issues[1]) : board ? theirs.repositories.find((each) => each.state !== "paused")?.repositoryId : undefined;
+    /* A board holds several repositories' issues: the one a call names, if the project still links it, else the first. */
+    const wanted = Number(args?.repository) || null;
+    const repositoryId = issues ? Number(issues[1]) : board ? theirs.repositories.find((each) => each.state !== "paused" && (!wanted || each.repositoryId === wanted))?.repositoryId : undefined;
     if (!issues && !board) throw notFound();
     const account = await accounts.tokenFor(member.userId);
     if (!account) throw fail("Sign in to GitHub first.", "sign_in", 409);

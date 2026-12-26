@@ -41,6 +41,7 @@ const BLOCKED: Record<string, TranslationKeys> = {
   app_read_only: 'com_ui_plan_blocked_app_read_only',
   no_pages: 'com_ui_plan_blocked_no_pages',
   beside: 'com_ui_plan_blocked_beside',
+  moved: 'com_ui_plan_blocked_moved',
 };
 
 const FIELDS: Record<string, TranslationKeys> = {
@@ -50,6 +51,8 @@ const FIELDS: Record<string, TranslationKeys> = {
   milestone: 'com_ui_plan_field_milestone',
   labels: 'com_ui_plan_field_labels',
   dependencies: 'com_ui_plan_field_dependencies',
+  comment: 'com_ui_plan_field_comment',
+  link: 'com_ui_plan_field_link',
 };
 
 const WHY: Record<string, TranslationKeys> = {
@@ -58,6 +61,16 @@ const WHY: Record<string, TranslationKeys> = {
   gone: 'com_ui_plan_why_gone',
   milestone: 'com_ui_plan_why_milestone',
   project: 'com_ui_plan_why_project',
+  assigned: 'com_ui_plan_why_assigned',
+  unsure: 'com_ui_plan_why_unsure',
+  no_cancel: 'com_ui_plan_why_no_cancel',
+};
+
+/** Where a new card starts, so that Vera Code does not take it by itself. */
+const STARTS: Partial<Record<PlanTracker, TranslationKeys>> = {
+  linear: 'com_ui_plan_dest_backlog',
+  jira: 'com_ui_plan_dest_backlog_jira',
+  github: 'com_ui_plan_dest_no_ready',
 };
 
 /** Why nothing can be created there yet, or why it stopped, in the person's words. */
@@ -102,17 +115,49 @@ export function PlanDestination({
     where = localize('com_ui_plan_dest_none');
   } else if (target.tracker === 'github') {
     where = localize('com_ui_plan_dest_issues', { 0: target.name ?? tracker });
-  } else if (target.newProject === true) {
-    where = localize('com_ui_plan_dest_new', { 0: tree.project?.title ?? '', 1: tracker });
   } else {
-    where = localize('com_ui_plan_dest_project', { 0: target.name ?? '', 1: tracker });
+    const name = target.newProject === true ? (tree.project?.title ?? '') : (target.name ?? '');
+    const team = target.team?.name;
+    if (target.newProject === true) {
+      where = localize(team == null ? 'com_ui_plan_dest_new' : 'com_ui_plan_dest_new_team', {
+        0: name,
+        1: tracker,
+        2: team ?? '',
+      });
+    } else {
+      where = localize(
+        team == null ? 'com_ui_plan_dest_project' : 'com_ui_plan_dest_project_team',
+        { 0: name, 1: tracker, 2: team ?? '' },
+      );
+    }
   }
+  const { like } = target;
+  const taken = [
+    ...(like?.labels.length
+      ? [localize('com_ui_plan_like_labels', { 0: like.labels.join(', ') })]
+      : []),
+    ...(like?.milestone != null
+      ? [localize('com_ui_plan_like_milestone', { 0: like.milestone.name })]
+      : []),
+    ...(like?.epic != null ? [localize('com_ui_plan_like_epic', { 0: like.epic })] : []),
+  ];
+  const starts = STARTS[target.tracker];
   return (
     <div className="space-y-1">
       <p className="text-text-secondary flex flex-wrap items-center gap-2 wrap-anywhere">
         {where}
         {marked}
       </p>
+      {like != null && (
+        <p className="text-text-secondary wrap-anywhere">
+          {taken.length > 0
+            ? localize('com_ui_plan_like', { 0: like.key, 1: taken.join(', ') })
+            : localize('com_ui_plan_like_nothing', { 0: like.key })}
+        </p>
+      )}
+      {starts != null && target.blocked == null && (
+        <p className="text-text-secondary wrap-anywhere">{localize(starts)}</p>
+      )}
       {target.cannot.length > 0 && (
         <ul className="text-text-secondary wrap-anywhere">
           {target.cannot
@@ -251,8 +296,11 @@ function Progress({
             {filing.diff.map((each) => {
               const name = `${each.key} ${titleOf(each.card)}`;
               let words = localize('com_ui_plan_diff_missing', { 0: name });
-              if (each.what === 'duplicate') {
-                words = localize('com_ui_plan_diff_duplicate', { 0: name });
+              if (each.what === 'duplicate' || each.what === 'copy') {
+                words = localize(
+                  each.what === 'copy' ? 'com_ui_plan_diff_copy' : 'com_ui_plan_diff_duplicate',
+                  { 0: name },
+                );
               } else if (each.what === 'differs') {
                 words = localize('com_ui_plan_diff_fields', {
                   0: name,
@@ -295,11 +343,12 @@ export default function PlanFiling({
       card.dropped !== true && filing.cards[card.id] == null && filing.updated[card.id] == null,
   );
   const made = Object.keys(filing.cards).length > 0 || filing.page != null;
-  /* For a day after filing; where it stopped half way, as long as something of it is there. */
+  /* For a day after filing, or after the last write of one that stopped with something there. */
   const undoable =
     plan.mine &&
     undo == null &&
-    (plan.stage === 'filed' ? (filing.undoUntil ?? 0) > Date.now() : stopped && made);
+    (plan.stage === 'filed' || (stopped && made)) &&
+    (filing.undoUntil ?? 0) > Date.now();
   return (
     <div className="space-y-2" data-testid="plan-filing">
       <Progress tree={tree} filing={filing} stopped={stopped} />

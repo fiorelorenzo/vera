@@ -10,6 +10,8 @@ import { createGateBroker } from "../escalation/gate-store.mjs";
 import { createPlans } from "./plans.mjs";
 import { createPlanStore } from "./store.mjs";
 import { artifactsIn } from "./artifacts.mjs";
+import { createBoardReader } from "./board.mjs";
+import { createOverlapCheck } from "./overlap.mjs";
 import { createFiler } from "./filing/index.mjs";
 import { fakeLinear, madeBy } from "./filing/tracker.fixture.mjs";
 
@@ -122,8 +124,8 @@ function memoryHead(clock) {
   return state;
 }
 
-/** `deps` are more of the plan service's own, such as the comparison with the board. */
-export function world(t, deps = {}) {
+/** `deps` are more of the plan service's own, such as the comparison with the board; `board: true` reads the fake tracker's. */
+export function world(t, { board = false, ...deps } = {}) {
   const root = mkdtempSync(join(tmpdir(), "plans-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-02T09:00:00Z") };
@@ -136,6 +138,10 @@ export function world(t, deps = {}) {
   const artifactsDir = join(root, "artifacts");
   const notices = [];
   const tracker = fakeLinear(clock);
+  if (board) {
+    deps.readBoard = createBoardReader({ transport: tracker.transport, now });
+    deps.overlaps = createOverlapCheck({ readBoard: deps.readBoard, complete: async () => ({ content: [{ type: "text", text: "[]" }] }) });
+  }
   const filer = () => createFiler({ transport: tracker.transport, words: (language) => chatStrings(language).planning.filing, domain: "vera.example.test", now });
   const strings = chatStrings("en").planning;
   const service = () => {

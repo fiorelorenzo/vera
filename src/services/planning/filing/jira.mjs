@@ -11,6 +11,10 @@ const MAX_PAGES = 20;
 const KINDS = { bug: ["Bug", "Task"], feature: ["Story", "New Feature", "Task"], improvement: ["Improvement", "Task"], debt: ["Task", "Story"] };
 const POINTS = ["story points", "story point estimate"];
 const KEY = /^[A-Z][A-Z0-9_]{0,31}$/;
+/** A status that says work was not done. */
+const CANCELLED = /cancel|won.?t|declin|reject|annull/i;
+/** The key in an issue's address. */
+const keyIn = (url) => /\/browse\/([A-Z][A-Z0-9_]*-\d+)/.exec(String(url ?? ""))?.[1] ?? null;
 
 const textOf = (value) => (typeof value === "string" ? value : value && typeof value === "object" ? textOfAdf(value) : "");
 const unwrap = (data) => data?.data ?? data;
@@ -50,9 +54,13 @@ export function createJira(context) {
       url: browse(issue.key),
       title: fields.summary ?? "",
       body: textOf(fields.description),
+      createdAt: fields.created ?? null,
       updatedAt: fields.updated ?? null,
+      state: fields.status?.name ?? null,
       open: fields.status?.statusCategory?.key !== "done",
       untouched: (fields.status?.statusCategory?.key ?? "new") === "new",
+      assignee: fields.assignee?.accountId ?? null,
+      related: [...links.map((each) => each.inwardIssue?.key ?? each.outwardIssue?.key), ...listOf(fields.subtasks).map((each) => each.key)].filter(Boolean),
       estimate: typeof points === "number" ? points : null,
       labels: listOf(fields.labels),
       milestone: fields.parent?.key ?? null,
@@ -61,7 +69,9 @@ export function createJira(context) {
     };
   };
 
-  const FIELDS = ["summary", "description", "status", "updated", "labels", "parent", "issuelinks", "comment"];
+  const FIELDS = ["summary", "description", "status", "created", "updated", "assignee", "labels", "parent", "issuelinks", "subtasks", "comment"];
+
+  const transitionsOf = async (key) => listOf((await read("listJiraIssueTransitions", { issueIdOrKey: key })).transitions);
 
   /** The names of the project's issue types, for the one each kind of card and each epic becomes. */
   async function types() {
@@ -101,6 +111,14 @@ export function createJira(context) {
     return { ref: key, key, url: browse(key) };
   };
 
+  /** To the Backlog status where the workflow has one and starts cards elsewhere: a card to do is one Vera Code may take. */
+  async function toBacklog(made) {
+    if (!reads) return made;
+    const backlog = (await transitionsOf(made.ref)).find((each) => /^backlog$/i.test(each.to?.name ?? ""));
+    if (backlog) await call("transitionJiraIssue", { cloudId, issueIdOrKey: made.ref, transitionId: String(backlog.id) });
+    return made;
+  }
+
   const labelsOf = (card) => {
     const area = card.area ? found.boardLabels.find((name) => [`area:${card.area}`, card.area].some((each) => name.toLowerCase() === each.toLowerCase())) : null;
     return [...new Set([...found.besideLabels, ...(area ? [labelName(area)] : [])])];
@@ -117,24 +135,32 @@ export function createJira(context) {
 
   /** The issues of this plan, which its label gathers. */
   async function inPlan() {
-    return (await search(`project = "${link.id}" AND labels = "${planLabel(planId)}" ORDER BY created ASC`, found.estimateField ? [...FIELDS, found.estimateField] : FIELDS)).map(entryOf);
+    /* In any project: one of them may have been moved. */
+    return (await search(`labels = "${planLabel(planId)}" ORDER BY created ASC`, found.estimateField ? [...FIELDS, found.estimateField] : FIELDS)).map(entryOf);
   }
 
   return {
     kind: "jira",
 
-    async inspect({ cards, beside, newProject }) {
+    /**
+     * `beside` is an issue of the linked project whose labels and epic the new ones take, answered as `like` for the person to
+     * read. With `approved`, the target of their yes, that is what is used, not what is there now.
+     */
+    async inspect({ cards, beside, newProject, approved }) {
       if (!KEY.test(link.id) || !cloudId) throw new FilingStop("access", "That is not a Jira project link.");
-      let besideLabels = [];
-      let besideParent = null;
-      if (beside) {
+      const ofProject = (key) => String(key ?? "").startsWith(`${link.id}-`);
+      let like = approved?.like ?? null;
+      if (beside && !approved) {
         const issue = unwrap(await call("getJiraIssue", { cloudId, issueIdOrKey: beside, fields: ["summary", "labels", "parent"] }).catch((error) => {
           if (error.tool) throw new FilingStop("beside", `There is no issue ${short(beside, 40)} on Jira that you can read.`);
           throw error;
         }));
-        besideLabels = listOf(issue.fields?.labels).filter((label) => !label.startsWith("vera-"));
-        besideParent = issue.fields?.parent?.fields?.issuetype?.hierarchyLevel === 1 ? issue.fields.parent.key : null;
+        if (!ofProject(issue.key)) throw new FilingStop("beside", `${short(beside, 40)} is not an issue of the linked Jira project: leave beside out, or name one of that project.`);
+        const epic = issue.fields?.parent?.fields?.issuetype?.hierarchyLevel === 1 && ofProject(issue.fields.parent.key) ? issue.fields.parent.key : null;
+        like = { key: issue.key, labels: listOf(issue.fields?.labels).filter((label) => !label.startsWith("vera-")), ...(epic ? { epic } : {}) };
       }
+      const besideLabels = like?.labels ?? [];
+      const besideParent = like?.epic ?? null;
       const all = await types();
       const hasEpic = !all || all.some((type) => type.name.toLowerCase() === "epic");
       found = { types: all, besideLabels, besideParent, boardLabels: context.boardLabels ?? [], newProject };
@@ -146,7 +172,7 @@ export function createJira(context) {
       if (newProject) cannot.push(found.milestones || !hasEpic ? "no_new_project" : "project_epic");
       if (!found.estimateField && cards.some((card) => card.estimate != null)) cannot.push("estimates");
       if (!linksAllowed && cards.some((card) => card.after.length || card.overlaps?.choice === "link")) cannot.push("dependencies");
-      return { cannot, estimates: Boolean(found.estimateField), destination: { name: link.name, url: link.url } };
+      return { cannot, estimates: Boolean(found.estimateField), destination: { name: link.name, url: link.url }, ...(like ? { like } : {}) };
     },
 
     capabilities: () => ({ estimates: Boolean(found.estimateField), dependencies: linksAllowed, relations: linksAllowed, milestones: found.milestones }),
@@ -169,14 +195,16 @@ export function createJira(context) {
       const names = KINDS[card.kind] ?? KINDS.feature;
       const issueType = typeFor(names) ?? names.at(-1);
       const parent = milestone ?? container?.ref ?? found.besideParent;
-      return create({
-        issueType,
-        title: card.title,
-        body,
-        labels: labelsOf(card),
-        parent,
-        extra: found.estimateField && card.estimate != null ? { [found.estimateField]: card.estimate } : null,
-      });
+      return toBacklog(
+        await create({
+          issueType,
+          title: card.title,
+          body,
+          labels: labelsOf(card),
+          parent,
+          extra: found.estimateField && card.estimate != null ? { [found.estimateField]: card.estimate } : null,
+        }),
+      );
     },
 
     async depend(made, on) {
@@ -188,11 +216,11 @@ export function createJira(context) {
     },
 
     async other(overlap) {
-      const data = unwrap(await call("getJiraIssue", { cloudId, issueIdOrKey: overlap.id, fields: found.estimateField ? [...FIELDS, found.estimateField] : FIELDS }).catch((error) => {
+      const data = unwrap(await call("getJiraIssue", { cloudId, issueIdOrKey: overlap.cardId, fields: found.estimateField ? [...FIELDS, found.estimateField] : FIELDS }).catch((error) => {
         if (error.tool) return null;
         throw error;
       }));
-      if (!data?.key) return null;
+      if (!data?.key || data.key !== keyIn(overlap.url)) return null;
       const entry = entryOf(data);
       const comments = unwrap(await call("listJiraIssueComments", { cloudId, issueIdOrKey: entry.ref, maxResults: PAGE }));
       return { ...entry, comments: listOf(comments.comments ?? comments).map((comment) => textOf(comment.body)) };
@@ -216,22 +244,30 @@ export function createJira(context) {
       await call("addOrEditJiraIssueComment", { cloudId, issueIdOrKey: other.ref, commentBody: text });
     },
 
-    /** Moves the issue to a done status, one that says it was not done where the workflow has it. */
+    /**
+     * Moves the issue to a status that says it was not done, and answers false where the workflow has none: it is never marked
+     * done for work nobody did.
+     */
     async close(entry) {
-      if (!reads) throw new FilingStop("denied", "The issue's transitions cannot be read.");
-      const data = await read("listJiraIssueTransitions", { issueIdOrKey: entry.ref });
-      const done = listOf(data.transitions ?? data).filter((each) => each.to?.statusCategory?.key === "done");
-      const transition = done.find((each) => /cancel|won.?t|declin|reject|annull/i.test(`${each.name} ${each.to?.name}`)) ?? done[0];
-      if (!transition) throw new FilingStop("denied", "The workflow has no way to close the issue.");
+      if (!reads) return false;
+      const transition = (await transitionsOf(entry.ref)).find((each) => each.to?.statusCategory?.key === "done" && CANCELLED.test(`${each.name} ${each.to?.name}`));
+      if (!transition) return false;
       await call("transitionJiraIssue", { cloudId, issueIdOrKey: entry.ref, transitionId: String(transition.id) });
+      return true;
+    },
+
+    /** Whether an epic holds nothing but what this plan made. */
+    async empty(_kind, made, { names }) {
+      const children = await search(`parent = "${made.ref}" ORDER BY created ASC`, ["summary"]);
+      return children.length < MAX_PAGES * PAGE && children.every((issue) => names.has(issue.key));
     },
 
     async closeMilestone(milestone) {
-      await this.close({ ref: milestone.ref });
+      return this.close({ ref: milestone.ref });
     },
 
     async closeContainer(container) {
-      await this.close({ ref: container.ref });
+      return this.close({ ref: container.ref });
     },
   };
 }

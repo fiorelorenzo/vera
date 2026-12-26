@@ -3,7 +3,7 @@
 // the plan is proposed and again before anything is written.
 import { detectLanguage } from "../../code/language.mjs";
 import { ordered, toFile } from "../tree.mjs";
-import { FilingStop, short } from "./common.mjs";
+import { FilingStop, short, writable } from "./common.mjs";
 import { fileCards, undoCards, UNDO_MS } from "./engine.mjs";
 import { createGitHub } from "./github.mjs";
 import { createJira } from "./jira.mjs";
@@ -15,13 +15,14 @@ const ADAPTERS = { linear: createLinear, jira: createJira, github: createGitHub 
 const RANK = { linear: 0, jira: 1, github: 2 };
 const rank = (link) => RANK[link.kind] * 2 + (link.id.startsWith("PVT_") ? 1 : 0);
 
-export const updatesOf = (tree) => ordered(tree).filter((card) => !card.dropped && card.overlaps?.choice === "update");
+/** The cards a yes writes into an existing one instead of creating: only one it may write on. */
+export const updatesOf = (tree) => ordered(tree).filter((card) => !card.dropped && card.overlaps?.choice === "update" && writable(card.overlaps, tree.target));
 
 /** The language the cards are written in: what Vera writes beside them is in it too. */
 const languageOf = (tree) => detectLanguage(tree.cards.map((card) => `${card.title}\n${card.body}`).join("\n")) ?? "en";
 
 /** A new filing of a plan, before anything is made. */
-export const newFiling = (target, now) => ({ target, startedAt: now, cards: {}, milestones: {}, updated: {}, deps: {}, linked: {}, diff: [] });
+export const newFiling = (target, now) => ({ target, startedAt: now, writtenAt: now, cards: {}, milestones: {}, updated: {}, deps: {}, linked: {}, baselines: {}, diff: [] });
 
 /** The blocking code for a call the head did not let through. */
 const codeOf = (state) => ({ needs_sign_in: "sign_in", no_access: "access", denied: "denied" })[state];
@@ -53,7 +54,7 @@ export function createFiler({ transport, readBoard = null, words, domain, now = 
       words: words(languageOf(tree)),
       link,
       boardLabels,
-      call: (tool, args) => transport.call({ identity, project: plan.project, link, tool, args }),
+      call: (tool, args) => transport.call({ identity, project: plan.project, link, tool, args, plan: plan.id }),
     };
   }
 
@@ -79,7 +80,9 @@ export function createFiler({ transport, readBoard = null, words, domain, now = 
   return {
     /**
      * Where a yes would put this plan, and what cannot be held or done there: `{ tracker, server?, id?, name?, url?, newProject?,
-     * cannot, blocked?, unchecked? }`. Throws a `FilingStop` for what the voice can put right (`beside`, `area`).
+     * team?, repository?, like?, cannot, blocked?, unchecked? }`. A yes is given to it, and filing writes nowhere else: `team`
+     * is Linear's, `repository` GitHub's, `like` what is taken from the card `beside` names. Throws a `FilingStop` for what the
+     * voice can put right (`beside`, `area`).
      */
     async inspect(plan, tree, wanted) {
       const links = await transport.links({ identity: identityOf(plan), project: plan.project });
@@ -88,13 +91,17 @@ export function createFiler({ transport, readBoard = null, words, domain, now = 
       const target = { tracker: link.kind, server: link.server, id: link.id, ...(link.name ? { name: link.name } : {}), ...(link.url ? { url: link.url } : {}), newProject: tree.project?.new === true, cannot: [] };
       if (link.state !== "ok") return { ...target, blocked: { code: codeOf(link.state) ?? "tracker" } };
       const adapter = ADAPTERS[link.kind](await contextOf(plan, tree, link));
-      const cards = [...toFile(tree), ...updatesOf(tree)];
+      const cards = ordered(tree).filter((card) => !card.dropped);
+      const need = cards.filter((card) => !(card.overlaps?.choice === "update" && card.overlaps.server === link.server && card.overlaps.cardId)).length;
       try {
-        const report = await adapter.inspect({ cards, beside: tree.beside, newProject: target.newProject, need: toFile(tree).length });
+        const report = await adapter.inspect({ cards, beside: tree.beside, newProject: target.newProject, need });
         return {
           ...target,
           name: report.destination.name ?? target.name,
           ...(report.destination.url ? { url: report.destination.url } : {}),
+          ...(report.team ? { team: report.team } : {}),
+          ...(report.repository ? { repository: report.repository } : {}),
+          ...(report.like ? { like: report.like } : {}),
           cannot: report.cannot,
           ...(report.full ? { blocked: { code: "full", ...report.full } } : {}),
         };
@@ -130,7 +137,7 @@ export function createFiler({ transport, readBoard = null, words, domain, now = 
       const adapter = ADAPTERS[link.kind](context);
       const cards = toFile(tree);
       const updates = updatesOf(tree);
-      const report = await adapter.inspect({ cards: [...cards, ...updates], beside: tree.beside, newProject: target.newProject, need: cards.filter((card) => !state().cards[card.id]).length });
+      const report = await adapter.inspect({ cards: [...cards, ...updates], approved: target, newProject: target.newProject, need: cards.filter((card) => !state().cards[card.id]).length });
       if (report.full) throw new FilingStop("full", `The workspace holds ${report.full.used} of ${report.full.max} issues and the plan adds ${report.full.need}.`, { full: report.full });
       if (report.rate) throw new FilingStop("rate", "The tracker asks to wait.", { resetAt: report.rate.resetAt });
       await fileCards({ adapter, context, cards, updates, state, save, alive, now });
@@ -163,7 +170,8 @@ export function createFiler({ transport, readBoard = null, words, domain, now = 
       const tree = plan.proposal;
       const context = await contextOf(plan, tree, link);
       const adapter = ADAPTERS[link.kind](context);
-      await adapter.inspect({ cards: [], beside: tree.beside, newProject: filing.target.newProject, need: 0 });
+      /* Taking back needs no team: the linked project may have changed teams since. */
+      await adapter.inspect({ cards: [], approved: { ...filing.target, team: undefined }, newProject: filing.target.newProject, need: 0 });
       await undoCards({ adapter, context, cards: toFile(tree), state, save, alive });
     },
   };

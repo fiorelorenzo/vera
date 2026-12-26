@@ -6,6 +6,7 @@ import test from "node:test";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { createGitHubTracker } from "../settings/github-tracker.mjs";
 import { createFiler, newFiling } from "./filing/index.mjs";
+import { guarded } from "./filing/tracker.fixture.mjs";
 import { TransportError } from "./transport.mjs";
 
 const PROJECT = "1".repeat(24);
@@ -17,7 +18,7 @@ const TREE = {
   cards: [
     { id: "c1", milestone: "m1", title: "Start a return", body: "From the order.", kind: "feature", estimate: 3, after: [] },
     { id: "c2", milestone: "m1", title: "Refund it", body: "When it arrives.", kind: "bug", after: ["c1"] },
-    { id: "c3", milestone: null, title: "Show returns", body: "At the till.", kind: "feature", after: [], overlaps: { id: "#1", title: "List returns", url: "https://github.com/acme/shop/issues/1", choice: "link" } },
+    { id: "c3", milestone: null, title: "Show returns", body: "At the till.", kind: "feature", after: [], overlaps: { id: "#1", title: "List returns", url: "https://github.com/acme/shop/issues/1", choice: "link", tracker: "github", server: "github", container: "acme/shop", cardId: "1" } },
   ],
   leftOut: [],
 };
@@ -141,9 +142,9 @@ test("an App that may only read issues is said before the yes", async () => {
 });
 
 function fakeJira({ links = true, points = true } = {}) {
-  const state = { issues: [], links: [], calls: [] };
+  const state = { issues: [], links: [], calls: [], transitions: [] };
   const issue = (fields) => {
-    const made = { key: `SHOP-${state.issues.length + 1}`, fields: { updated: new Date().toISOString(), status: { statusCategory: { key: "new" } }, comment: [], labels: [], ...fields } };
+    const made = { key: `SHOP-${state.issues.length + 1}`, fields: { created: new Date().toISOString(), updated: new Date().toISOString(), status: { name: "To Do", statusCategory: { key: "new" } }, comment: [], labels: [], ...fields } };
     state.issues.push(made);
     return made;
   };
@@ -151,13 +152,19 @@ function fakeJira({ links = true, points = true } = {}) {
     listJiraProjectIssueTypesMetadata: () => ({ issueTypes: ["Epic", "Story", "Task", "Bug"].map((name, index) => ({ id: String(index + 1), name })) }),
     getJiraIssueTypeMetaWithFields: () => ({ fields: [{ fieldId: "summary", name: "Summary" }, ...(points ? [{ fieldId: "customfield_1", name: "Story Points" }] : [])] }),
     createJiraIssueLink: ({ linkType, inwardIssue, outwardIssue }) => (state.links.push([linkType, inwardIssue, outwardIssue]), {}),
+    listJiraIssueTransitions: () => ({ transitions: state.transitions }),
   };
   const tools = {
     executeRead: ({ name, inputs }) => operations[name](inputs),
     executeWrite: ({ name, inputs }) => operations[name](inputs),
+    transitionJiraIssue: ({ issueIdOrKey, transitionId }) => {
+      state.issues.find((each) => each.key === issueIdOrKey).fields.status = state.transitions.find((each) => each.id === transitionId).to;
+      return {};
+    },
     searchJiraIssuesUsingJql: ({ jql }) => {
-      const label = /labels = "([^"]+)"/.exec(jql)[1];
-      const found = state.issues.filter((each) => each.fields.labels.includes(label));
+      const label = /labels = "([^"]+)"/.exec(jql)?.[1];
+      const parent = /parent = "([^"]+)"/.exec(jql)?.[1];
+      const found = state.issues.filter((each) => (label ? each.fields.labels.includes(label) : each.fields.parent?.key === parent));
       return {
         issues: found.map((each) => ({
           ...structuredClone(each),
@@ -172,9 +179,14 @@ function fakeJira({ links = true, points = true } = {}) {
     },
     getJiraIssue: ({ issueIdOrKey }) => structuredClone(state.issues.find((each) => each.key === issueIdOrKey) ?? {}),
   };
+  const bounds = guarded();
   const transport = {
     links: async () => [{ server: "atlassian", kind: "jira", id: "SHOP", name: "Shop", site: "cloud-1", url: "https://acme.atlassian.net/browse/SHOP", state: "ok", tools: links ? Object.keys(tools) : Object.keys(tools).filter((name) => name !== "executeWrite") }],
-    call: async ({ tool, args }) => (state.calls.push(tool), tools[tool](args)),
+    call: async (input) => {
+      await bounds(input, (name, more) => tools[name](more));
+      state.calls.push(input.tool);
+      return tools[input.tool](input.args);
+    },
     page: noPages,
   };
   return { state, transport };
@@ -195,6 +207,22 @@ test("a plan is filed on Jira with each milestone as an epic, points and Blocks 
   assert.deepEqual(plan.proposal.filing.diff, []);
   await file(transport, JIRA_TREE);
   assert.equal(state.issues.length, 3, "found again by its label and marker");
+});
+
+test("a Jira card goes to the backlog, and taking back never marks one done where nothing cancels it", async () => {
+  const { state, transport } = fakeJira();
+  state.transitions = [
+    { id: "11", name: "Backlog", to: { name: "Backlog", statusCategory: { key: "new" } } },
+    { id: "31", name: "Done", to: { name: "Done", statusCategory: { key: "done" } } },
+  ];
+  const { plan } = await file(transport, JIRA_TREE);
+  const [, first, second] = state.issues;
+  assert.deepEqual([first.fields.status.name, second.fields.status.name], ["Backlog", "Backlog"]);
+  plan.proposal.filing.undo = { closed: [] };
+  const filer = createFiler({ transport, words: (language) => chatStrings(language).planning.filing, domain: "vera.example.test" });
+  await filer.undo(plan, { state: () => plan.proposal.filing, save: async (apply) => apply(plan.proposal.filing, plan.proposal), alive: async () => {} });
+  assert.deepEqual([first.fields.status.name, second.fields.status.name], ["Backlog", "Backlog"]);
+  assert.deepEqual(plan.proposal.filing.undo.kept.map((each) => each.why), ["no_cancel", "no_cancel", "milestone"]);
 });
 
 test("where Jira refuses links or has no points field, the card says them", async () => {

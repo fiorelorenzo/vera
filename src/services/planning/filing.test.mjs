@@ -22,6 +22,8 @@ async function proposed(it, input = THIRTY) {
 }
 const approve = async (it, id) => it.plans.approve(ADA, id, { version: (await it.plans.one(ADA, id)).proposal.version });
 const issueById = (it, key) => it.tracker.issues.find((each) => each.id === key);
+/** The installation in miniature, comparing a proposal with the fake tracker's board. */
+const setup = (t) => world(t, { board: true });
 
 /** What the tracker must hold once the thirty are filed, however the filing went. */
 async function assertThirty(it, id) {
@@ -41,6 +43,7 @@ async function assertThirty(it, id) {
     const issue = made.get(`${id}/${each}`);
     const n = Number(each.slice(1));
     assert.equal(issue.title, `Step ${n} of the returns`);
+    assert.equal(issue.statusType, "backlog", "never to do: Vera Code would take it");
     assert.equal(issue.estimate, 3);
     assert.equal(issue.projectMilestone.id, it.tracker.milestones[Math.ceil(n / 10) - 1].id);
     if (n > 1) {
@@ -54,7 +57,7 @@ async function assertThirty(it, id) {
 }
 
 test("thirty cards with dependencies are filed after one yes, read back, and match", async (t) => {
-  const it = world(t);
+  const it = setup(t);
   const id = await proposed(it);
   const before = (await it.plans.one(ADA, id)).proposal;
   assert.deepEqual([before.target.tracker, before.target.newProject, before.target.cannot], ["linear", true, []]);
@@ -72,12 +75,12 @@ const STEPS = [
   ["the fields of an existing card", (tool, args) => tool === "UpdateIssue" && args.estimate !== undefined],
   ["a dependency", (tool, args) => tool === "UpdateIssue" && args.issueRelations?.[0]?.isBlockedBy !== undefined],
   ["a link", (tool, args) => tool === "UpdateIssue" && args.issueRelations?.[0]?.isRelatedTo !== undefined],
-  ["the read back", (tool, args) => tool === "ListIssues" && args.view.type === "Project" && args.filter && args.orderBy === "createdAt"],
+  ["the read back", (tool, args) => tool === "ListIssues" && args.view.type === "All" && args.orderBy === "createdAt"],
 ];
 
 for (const [name, at] of STEPS) {
   test(`a process that dies right after ${name} leaves no double, and another finishes it`, async (t) => {
-    const it = world(t);
+    const it = setup(t);
     const id = await proposed(it);
     await approve(it, id);
     let seen = 0;
@@ -98,7 +101,7 @@ for (const [name, at] of STEPS) {
 }
 
 test("two yeses at once, from two processes, file each card once", async (t) => {
-  const it = world(t);
+  const it = setup(t);
   const id = await proposed(it);
   const version = (await it.plans.one(ADA, id)).proposal.version;
   const first = it.plans;
@@ -111,7 +114,7 @@ test("two yeses at once, from two processes, file each card once", async (t) => 
 });
 
 test("a tracker that answers after the time is up makes no second card", async (t) => {
-  const it = world(t);
+  const it = setup(t);
   const id = await proposed(it);
   await approve(it, id);
   let lost = false;
@@ -126,7 +129,7 @@ test("a tracker that answers after the time is up makes no second card", async (
 });
 
 test("a card that lands after it was made again is closed at the read back", async (t) => {
-  const it = world(t);
+  const it = setup(t);
   const id = await proposed(it);
   await approve(it, id);
   let late = null;
@@ -152,7 +155,7 @@ test("a card that lands after it was made again is closed at the read back", asy
 });
 
 test("a person who loses access half way stops where they are, and goes on from there once it is back", async (t) => {
-  const it = world(t);
+  const it = setup(t);
   const id = await proposed(it);
   await approve(it, id);
   let cards = 0;
@@ -172,7 +175,7 @@ test("a person who loses access half way stops where they are, and goes on from 
   await it.settle();
   await assertThirty(it, id);
 
-  const gone = world(t);
+  const gone = setup(t);
   const other = await proposed(gone);
   await approve(gone, other);
   let made = 0;
@@ -186,7 +189,7 @@ test("a person who loses access half way stops where they are, and goes on from 
 });
 
 test("taking a filing back cancels what nobody touched and lists the rest", async (t) => {
-  const it = world(t);
+  const it = setup(t);
   const id = await proposed(it, { ...THIRTY, cards: THIRTY.cards.slice(0, 5) });
   await approve(it, id);
   await it.settle();
@@ -202,7 +205,7 @@ test("taking a filing back cancels what nobody touched and lists the rest", asyn
   assert.deepEqual([...it.made.keys()], [`${id}/c2`], "only the card somebody started stays open");
   await assert.rejects(it.plans.undo(ADA, id), { status: 409 });
 
-  const clean = world(t);
+  const clean = setup(t);
   const whole = await proposed(clean, { ...THIRTY, cards: THIRTY.cards.slice(0, 5) });
   await approve(clean, whole);
   await clean.settle();
@@ -210,7 +213,7 @@ test("taking a filing back cancels what nobody touched and lists the rest", asyn
   await clean.settle();
   assert.deepEqual([clean.made.size, clean.tracker.milestones.length, clean.tracker.projects.length], [0, 0, 1]);
 
-  const late = world(t);
+  const late = setup(t);
   const old = await proposed(late);
   await approve(late, old);
   await late.settle();
@@ -219,7 +222,7 @@ test("taking a filing back cancels what nobody touched and lists the rest", asyn
 });
 
 test("a filing stopped half way can be taken back, and a card somebody rewrote stays", async (t) => {
-  const it = world(t);
+  const it = setup(t);
   const id = await proposed(it, { ...THIRTY, cards: THIRTY.cards.slice(0, 5) });
   await approve(it, id);
   let cards = 0;
@@ -236,8 +239,150 @@ test("a filing stopped half way can be taken back, and a card somebody rewrote s
   assert.deepEqual([...it.made.keys()], [`${id}/c1`]);
 });
 
+test("a yes writes only where the tree says, and takes from another card only what it showed", async (t) => {
+  const it = setup(t);
+  it.tracker.labels.push({ id: "l-shop", name: "area:shop", group: null });
+  const other = it.tracker.issues.find((each) => each.identifier === "OPS-3");
+  other.project = { id: "proj-9" };
+  const id = (await it.plans.start(ADA, { title: "Returns" }, CHAT)).id;
+  const input = { ...THIRTY, project: { title: "Shop", new: false }, cards: [card(1, { area: "shop" })] };
+  await assert.rejects(it.plans.propose(ADA, { ...input, beside: "OPS-3" }, CHAT), /not a card of the linked/);
+  const beside = it.tracker.issues.find((each) => each.identifier === "APP-1");
+  beside.labels = [{ id: "l-shop", name: "area:shop" }];
+  await it.plans.propose(ADA, { ...input, beside: "APP-1" }, CHAT);
+  const { target } = (await it.plans.one(ADA, id)).proposal;
+  assert.deepEqual([target.team, target.like], [{ id: "team-1", name: "App" }, { key: "APP-1", labels: ["area:shop"] }]);
+  beside.labels = [{ id: "l-bug", name: "bug" }];
+  beside.project = { id: "proj-9" };
+  await approve(it, id);
+  await it.settle();
+  const made = it.made.get(`${id}/c1`);
+  assert.equal(made.project.id, "proj-1");
+  assert.deepEqual(made.labels.map((label) => label.name).sort(), ["area:shop", "feature"], "as shown, not as the card is by now");
+});
+
+test("a card is written into or linked to only one read from the board of the project it goes to, at its own address", async (t) => {
+  const it = setup(t);
+  const elsewhere = { ...OVERLAP, url: "https://linear.app/other/issue/APP-7" };
+  const id = await proposed(it, { ...THIRTY, cards: [card(1, { overlaps: { ...elsewhere, choice: "update" } }), card(2, { overlaps: { ...elsewhere, choice: "link" } })] });
+  const before = it.tracker.issues.find((each) => each.identifier === "APP-7");
+  await approve(it, id);
+  await it.settle();
+  assert.deepEqual([...it.made.keys()], [`${id}/c1`, `${id}/c2`], "shown, and created all the same");
+  assert.deepEqual([before.comments, before.relations], [[], []]);
+});
+
+/** Five cards, stopped before the fourth. */
+async function stoppedHalfWay(t) {
+  const it = setup(t);
+  const id = await proposed(it, { ...THIRTY, cards: THIRTY.cards.slice(0, 5) });
+  await approve(it, id);
+  let cards = 0;
+  it.tracker.breaks = (tool) => (tool === "CreateIssue" && ++cards === 4 ? { before: Object.assign(new Error("Not now."), { tool: true }) } : undefined);
+  await it.settle();
+  return { it, id };
+}
+
+test("taking back a filing that stopped keeps what somebody picked up or changed since, and lapses a day after its last write", async (t) => {
+  const { it, id } = await stoppedHalfWay(t);
+  const [first, second, third] = [1, 2, 3].map((n) => it.made.get(`${id}/c${n}`));
+  it.clock.at += HOUR;
+  Object.assign(issueById(it, first.id), { assignee: { id: "user-9" } });
+  Object.assign(issueById(it, second.id), { priority: 1, updatedAt: new Date(it.clock.at).toISOString() });
+  await it.plans.undo(ADA, id);
+  await it.settle();
+  const { undo } = (await it.plans.one(ADA, id)).proposal.filing;
+  assert.deepEqual(undo.kept.slice(0, 2), [{ key: first.identifier, why: "assigned" }, { key: second.identifier, why: "changed" }]);
+  assert.deepEqual(undo.closed, [third.identifier]);
+
+  const old = await stoppedHalfWay(t);
+  old.it.clock.at += 25 * HOUR;
+  await assert.rejects(old.it.plans.undo(ADA, old.id), { status: 409 });
+});
+
+test("a card made before the process died, with no baseline, is never taken back", async (t) => {
+  const it = setup(t);
+  const id = await proposed(it, { ...THIRTY, cards: THIRTY.cards.slice(0, 3) });
+  await approve(it, id);
+  let died;
+  const dead = new Promise((resolve) => (died = resolve));
+  it.tracker.breaks = (tool, args) => (tool === "CreateIssue" && args.title.startsWith("Step 2 ") ? { hang: died } : undefined);
+  await it.plans.tick();
+  await dead;
+  it.restart();
+  it.tracker.breaks = null;
+  it.clock.at += HOUR;
+  await it.settle();
+  await it.plans.undo(ADA, id);
+  await it.settle();
+  const { proposal } = await it.plans.one(ADA, id);
+  const unsure = proposal.filing.undo.kept.filter((each) => each.why === "unsure").map((each) => each.key);
+  assert.deepEqual(unsure, [it.made.get(`${id}/c1`).identifier, it.made.get(`${id}/c2`).identifier]);
+  assert.equal(proposal.filing.undo.closed.length, 1, "the one this run made");
+});
+
+test("a project or milestone that holds anything else is left, however old what it holds is", async (t) => {
+  const it = setup(t);
+  const id = await proposed(it, { ...THIRTY, cards: THIRTY.cards.slice(0, 3) });
+  await approve(it, id);
+  await it.settle();
+  const [project] = it.tracker.projects.slice(1);
+  const [milestone] = it.tracker.milestones;
+  const old = it.tracker.issues.find((each) => each.identifier === "APP-1");
+  Object.assign(old, { project: { id: project.id }, projectMilestone: { id: milestone.id } });
+  await it.plans.undo(ADA, id);
+  await it.settle();
+  const { undo } = (await it.plans.one(ADA, id)).proposal.filing;
+  assert.deepEqual(undo.kept, [{ key: "Phase 1", why: "milestone" }, { key: "Returns", why: "project" }]);
+  assert.deepEqual([it.tracker.projects.length, it.tracker.milestones.length, undo.closed.length], [2, 1, 3]);
+});
+
+test("a copy of a filed card that somebody started is left, not closed as a double", async (t) => {
+  const { it, id } = await stoppedHalfWay(t);
+  const first = it.made.get(`${id}/c1`);
+  const copy = it.linear.issue({ title: first.title, description: first.description, project: first.project, statusType: "started", assignee: { id: "user-9" } });
+  it.tracker.breaks = null;
+  await it.plans.retry(ADA, id);
+  await it.settle();
+  const { proposal, stage } = await it.plans.one(ADA, id);
+  assert.equal(stage, "filed");
+  assert.equal(issueById(it, copy.id).statusType, "started");
+  assert.deepEqual(proposal.filing.diff.map(({ card: of, what }) => [of, what]), [["c1", "copy"]]);
+});
+
+test("what was written into an existing card is read back", async (t) => {
+  const it = setup(t);
+  const id = await proposed(it, { ...THIRTY, cards: [card(1, { overlaps: { ...OVERLAP, choice: "update" } })] });
+  await approve(it, id);
+  const existing = it.tracker.issues.find((each) => each.identifier === "APP-7");
+  it.tracker.breaks = (tool, args) => {
+    if (tool === "ListIssues" && args.orderBy === "createdAt") existing.comments = [];
+    return undefined;
+  };
+  await it.settle();
+  const { proposal } = await it.plans.one(ADA, id);
+  assert.deepEqual(proposal.filing.diff, [{ card: "c1", key: "APP-7", what: "differs", fields: ["comment"] }]);
+});
+
+test("a card moved to another project just before a crash is found, not made again", async (t) => {
+  const it = setup(t);
+  const id = await proposed(it, { ...THIRTY, cards: THIRTY.cards.slice(0, 3) });
+  await approve(it, id);
+  let died;
+  const dead = new Promise((resolve) => (died = resolve));
+  it.tracker.breaks = (tool, args) => (tool === "CreateIssue" && args.title.startsWith("Step 2 ") ? { hang: died } : undefined);
+  await it.plans.tick();
+  await dead;
+  it.made.get(`${id}/c2`).project = { id: "proj-9" };
+  it.restart();
+  it.tracker.breaks = null;
+  it.clock.at += HOUR;
+  await it.settle();
+  assert.equal(it.tracker.issues.filter((each) => each.title.startsWith("Step 2 ")).length, 1);
+});
+
 test("with no tracker linked the plan becomes a page of the project, which can be taken back", async (t) => {
-  const it = world(t);
+  const it = setup(t);
   it.tracker.links = false;
   const id = await proposed(it, { ...THIRTY, cards: THIRTY.cards.slice(0, 3) });
   assert.equal((await it.plans.one(ADA, id)).proposal.target.tracker, "pages");
@@ -254,7 +399,7 @@ test("with no tracker linked the plan becomes a page of the project, which can b
 });
 
 test("a tracker's limit on open issues is said before the yes, and checked again when it is given", async (t) => {
-  const it = world(t);
+  const it = setup(t);
   it.tracker.subscription = "free";
   for (let n = 0; n < 240; n += 1) it.linear.issue({ title: `Old ${n}`, project: null });
   const id = await proposed(it);
@@ -269,7 +414,7 @@ test("a tracker's limit on open issues is said before the yes, and checked again
 });
 
 test("what a tracker cannot hold is said on the tree before the yes", async (t) => {
-  const it = world(t);
+  const it = setup(t);
   it.tracker.estimateScale = "notUsed";
   const id = await proposed(it, { ...THIRTY, cards: THIRTY.cards.slice(0, 2) });
   assert.deepEqual((await it.plans.one(ADA, id)).proposal.target.cannot, ["estimates"]);

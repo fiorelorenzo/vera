@@ -1,6 +1,19 @@
 // A Linear workspace in memory, answering the connector's tools the way their schemas describe them, behind the transport the
-// planning service speaks. A test breaks it where it likes: before a call reaches the tracker, or after it did.
+// planning service speaks and the head's own bounds on what a plan may ask. A test breaks it where it likes: before a call
+// reaches the tracker, or after it did.
+import { createRequire } from "node:module";
 import { TransportError } from "../transport.mjs";
+
+const { createPlanBounds } = createRequire(import.meta.url)("../../../../apps/librechat/api/server/services/tenantPlanBounds.js");
+
+/** The head's bounds over a double's tools: `check(input, call)` throws what the head would answer. */
+export function guarded() {
+  const refused = createPlanBounds({ dataOf: (data) => data });
+  return async ({ identity, link, tool, args, plan }, call) => {
+    const why = await refused({ userId: identity.userId, link, tool, args, plan, call: async (name, input) => call(name, input) });
+    if (why) throw new TransportError(why, { state: "denied" });
+  };
+}
 
 export function fakeLinear(clock) {
   const state = {
@@ -40,6 +53,10 @@ export function fakeLinear(clock) {
 
   const found = (type, key) => {
     if (type === "Issue") return state.issues.find((each) => each.id === key || each.identifier === key);
+    if (type === "ProjectMilestone") {
+      const milestone = state.milestones.find((each) => each.id === key);
+      return milestone && { ...milestone, project: { id: milestone.project } };
+    }
     if (type === "Project") {
       const project = state.projects.find((each) => each.id === key);
       return project && { ...project, milestones: state.milestones.filter((each) => each.project === key) };
@@ -52,19 +69,25 @@ export function fakeLinear(clock) {
     RetrieveEntities: ({ entities }) => ({ entities: entities.map(({ type, id: key }) => structuredClone(found(type, key))).filter(Boolean) }),
     ListIssueLabels: () => ({ issueLabels: structuredClone(state.labels), page: { hasMore: false } }),
     GetCurrentUser: () => ({ organization: { subscription: { plan: state.subscription } } }),
-    ListIssues({ view, filter, limit = 25, skip = 0 }) {
+    ListIssues({ view, filter, archiveMode, limit = 25, skip = 0 }) {
       const since = filter?.createdAt?.$after ?? "";
-      const all = state.issues.filter((each) => !each.archived && (view.type !== "Project" || each.project?.id === view.projectId) && each.createdAt >= since);
+      const inView = (each) =>
+        (view.type !== "Project" || each.project?.id === view.projectId) && (view.type !== "ProjectMilestone" || each.projectMilestone?.id === view.projectMilestoneId);
+      const all = state.issues.filter((each) => (archiveMode === "all" || !each.archived) && inView(each) && each.createdAt >= since);
       return { issues: structuredClone(all.slice(skip, skip + limit)), page: { hasMore: skip + limit < all.length } };
     },
-    CreateIssue: ({ title, description, team, project, milestone, estimate, labels = [] }) =>
-      structuredClone(issue({ title, description, team, project: project ?? null, projectMilestone: milestone ?? null, estimate: estimate?.points ?? null, labels: labels.map(({ id: key }) => state.labels.find((each) => each.id === key)) })),
+    /* A card with no state named starts where the team starts its own: to do. */
+    CreateIssue: ({ title, description, team, project, milestone, estimate, state: startsIn, labels = [] }) =>
+      structuredClone(issue({ title, description, team, statusType: startsIn?.type ?? "unstarted", project: project ?? null, projectMilestone: milestone ?? null, estimate: estimate?.points ?? null, labels: labels.map(({ id: key }) => state.labels.find((each) => each.id === key)) })),
     UpdateIssue({ issue: { id: key }, issueRelations = [], state: moved, estimate, milestone, labels = [] }) {
       const each = found("Issue", key);
       for (const relation of issueRelations) {
         const [[how, other]] = Object.entries(relation);
         const relationType = how === "isBlockedBy" ? "blockedBy" : "related";
-        if (!each.relations.some((held) => held.relationType === relationType && held.issue.id === other)) each.relations.push({ relationType, issue: { id: other } });
+        if (each.relations.some((held) => held.relationType === relationType && held.issue.id === other)) continue;
+        each.relations.push({ relationType, issue: { id: other } });
+        /* Linear shows a relation on both cards. */
+        found("Issue", other)?.relations.push({ relationType: how === "isBlockedBy" ? "blocks" : "related", direction: "outgoing", issue: { id: each.id } });
       }
       if (moved) each.statusType = moved.type;
       if (estimate) each.estimate = estimate.points;
@@ -100,6 +123,7 @@ export function fakeLinear(clock) {
     },
   };
 
+  const bounds = guarded();
   const refuse = () => {
     if (state.access !== "ok") throw new TransportError("Sign in to the connector again.", { state: state.access });
   };
@@ -109,8 +133,10 @@ export function fakeLinear(clock) {
       if (!state.links) return [];
       return [{ server: "linear", kind: "linear", id: "proj-1", name: "Shop", url: "https://linear.app/acme/project/shop", state: state.access === "ok" ? "ok" : state.access, tools: Object.keys(tools) }];
     },
-    async call({ tool, args }) {
+    async call(input) {
+      const { tool, args } = input;
       refuse();
+      await bounds(input, (name, more) => tools[name](more));
       state.calls.push(tool);
       const broken = state.breaks?.(tool, args);
       if (broken?.before) throw broken.before;

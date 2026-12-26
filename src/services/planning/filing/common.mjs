@@ -37,6 +37,17 @@ export const sameTitle = (a, b) => short(a, 500) === short(b, 500);
 /** `items` whose `name` matches, whatever its case. */
 export const byName = (items, name) => items.find((item) => short(item.name).toLowerCase() === short(name).toLowerCase());
 
+/** Where a tracker writes a plan's cards: Linear's project, Jira's project key, the GitHub repository (also behind a board). */
+export const containerOf = (target) => (target?.tracker === "github" ? target.repository?.name : target?.id);
+
+/**
+ * Whether a yes may write on the card a proposed one overlaps: only one the service read from the board of the very place the
+ * plan goes to, which `overlap.mjs` marks with its tracker, container and the tracker's own id. Anything else is shown only.
+ */
+export const writable = (overlap, target) =>
+  Boolean(overlap?.cardId && target && overlap.tracker === target.tracker && overlap.server === target.server) &&
+  String(overlap.container).toLowerCase() === String(containerOf(target)).toLowerCase();
+
 /** A stop the plan cannot pass by itself: `code` says what its person does about it. */
 export class FilingStop extends Error {
   constructor(code, message, extra = {}) {

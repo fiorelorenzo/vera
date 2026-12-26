@@ -48,8 +48,11 @@ export function createTransport({ url, key, fetch: send = fetch }) {
   return {
     /** The tracker projects the project links, as this person reaches them: `[{ server, kind, id, name, url?, site?, state, tools? }]`. */
     links: async ({ identity, project }) => (await post(identity, { op: "links", project })).links,
-    /** One tool of one link's connector (GitHub: one of the Settings service's), answered parsed. */
-    call: async ({ identity, project, link, tool, args = {} }) => (await post(identity, { op: "call", project, server: link.server, id: link.id, tool, args })).data,
+    /**
+     * One tool of one link's connector (GitHub: one of the Settings service's), answered parsed. A write names its `plan`: the
+     * head lets through only what that plan makes in the linked project.
+     */
+    call: async ({ identity, project, link, tool, args = {}, plan }) => (await post(identity, { op: "call", project, server: link.server, id: link.id, tool, args, ...(plan ? { plan } : {}) })).data,
     /**
      * A page of the project, for a plan with no tracker: `read` answers `{ version, text }` or null, `write` `{ version }`
      * (`base` null writes a new page only), `remove` deletes it at `base`.

@@ -8,7 +8,8 @@ import { byName, footer, listOf, markedIds, markerOf, short, FilingStop } from "
 export const FREE_ISSUES = 250;
 const PAGE = 50;
 const MAX_PAGES = 20;
-const DAY_MS = 86_400_000;
+/** How far Linear's clock may be from this one. */
+const CLOCK_MS = 600_000;
 
 const entitiesOf = (data) => (listOf(data?.entities).length ? listOf(data.entities) : listOf(data?.results).length ? listOf(data.results) : listOf(data).length ? listOf(data) : data ? [data] : []).map((each) => each?.entity ?? each);
 const madeOf = (data, kind) => data?.[kind] ?? data?.entity ?? data;
@@ -21,7 +22,10 @@ const blocksThis = (relation) => {
   return /blocked_?by/.test(type) || !String(relation.direction ?? "").toLowerCase().startsWith("out");
 };
 
-const ISSUE_SELECT = { identifier: true, title: true, url: true, description: true, updatedAt: true, statusType: true, estimate: true, labels: true, projectMilestone: true, relations: true, comments: { select: { body: true }, limit: 10 } };
+const ISSUE_SELECT = { identifier: true, title: true, url: true, description: true, createdAt: true, updatedAt: true, statusType: true, estimate: true, assignee: true, delegate: true, project: true, labels: true, projectMilestone: true, relations: true, comments: { select: { body: true }, limit: 10 } };
+
+/** The identifier in an issue's address, which stays when its title, and so the rest of it, changes. */
+const identifierIn = (url) => /\/issue\/([^/?#]+)/.exec(String(url ?? ""))?.[1]?.toUpperCase() ?? null;
 
 /** An issue as the engine reads it. `deps`: the ids of the issues that block it. */
 const entryOf = (issue) => ({
@@ -30,9 +34,15 @@ const entryOf = (issue) => ({
   url: issue.url ?? null,
   title: issue.title ?? "",
   body: issue.description ?? "",
+  createdAt: issue.createdAt ?? null,
   updatedAt: issue.updatedAt ?? null,
+  state: issue.statusType ?? null,
   open: !["completed", "canceled", "duplicate"].includes(issue.statusType),
   untouched: ["triage", "backlog", "unstarted", undefined, null].includes(issue.statusType),
+  assignee: issue.assignee?.id ?? (nameOf(issue.assignee) || null),
+  delegate: issue.delegate?.id ?? (nameOf(issue.delegate) || null),
+  container: issue.project?.id ?? null,
+  related: listOf(issue.relations).map((relation) => relation.issue?.id).filter(Boolean),
   estimate: issue.estimate == null || issue.estimate === "" ? null : Number(issue.estimate),
   labels: listOf(issue.labels).map(nameOf),
   milestone: issue.projectMilestone?.id ?? null,
@@ -88,31 +98,41 @@ export function createLinear(context) {
   return {
     kind: "linear",
 
-    async inspect({ cards, beside, newProject, need }) {
+    /**
+     * `beside` is a card of the linked project whose team, labels and milestone the new ones take: what is taken is answered
+     * as `like`, for the person to read. With `approved`, the target of their yes, that is what is used, not what is there now.
+     */
+    async inspect({ cards, beside, newProject, need, approved }) {
       const cannot = [];
-      let besideIssue = null;
-      if (beside) {
-        besideIssue = await retrieve("Issue", beside, { identifier: true, team: true, project: true, labels: true, projectMilestone: true });
-        if (!besideIssue) throw new FilingStop("beside", `There is no card ${short(beside, 40)} on Linear that you can read.`);
-      }
       const project = await retrieve("Project", link.id, { name: true, url: true, teams: true, milestones: { select: { name: true, description: true } } });
       if (!project) throw new FilingStop("access", "Your Linear does not show the linked project.");
-      const teamId = besideIssue?.team?.id ?? listOf(project.teams)[0]?.id;
-      if (!teamId) throw new FilingStop("access", "The linked Linear project has no team you can see.");
+      let besideIssue = null;
+      if (beside && !approved) {
+        besideIssue = await retrieve("Issue", beside, { identifier: true, team: true, project: true, labels: true, projectMilestone: true });
+        if (!besideIssue) throw new FilingStop("beside", `There is no card ${short(beside, 40)} on Linear that you can read.`);
+        if (besideIssue.project?.id !== link.id) throw new FilingStop("beside", `${short(beside, 40)} is not a card of the linked Linear project: leave beside out, or name one of that project.`);
+      }
+      const teams = listOf(project.teams);
+      const teamId = approved?.team?.id ?? besideIssue?.team?.id ?? teams[0]?.id;
+      if (!teamId || !teams.some((each) => each.id === teamId)) {
+        throw new FilingStop(approved ? "moved" : "access", approved ? "The linked project is no longer in the team you said yes to." : "The linked Linear project has no team you can see.");
+      }
       const [team, labels] = await Promise.all([retrieve("Team", teamId, { name: true, estimateScale: true }), teamLabels(teamId)]);
       const estimates = team?.estimateScale?.type !== "notUsed";
       if (!estimates && cards.some((card) => card.estimate != null)) cannot.push("estimates");
-      const besideNames = new Set(listOf(besideIssue?.labels).map(nameOf));
-      found = {
-        teamId,
-        estimates,
-        teamLabels: labels,
-        besideLabels: labels.filter((label) => besideNames.has(label.name)),
-        besideProject: besideIssue?.project?.id ?? null,
-        besideMilestone: besideIssue?.projectMilestone?.id ?? null,
-        project,
-        newProject,
-      };
+      const names = new Set(approved ? (approved.like?.labels ?? []) : listOf(besideIssue?.labels).map(nameOf));
+      const besideLabels = labels.filter((label) => names.has(label.name));
+      /* A new project has none of the other's milestones. */
+      const under = approved ? approved.like?.milestone : newProject ? null : besideIssue?.projectMilestone;
+      found = { teamId, estimates, teamLabels: labels, besideLabels, besideMilestone: under?.id ?? null, project, newProject };
+      const like = approved
+        ? approved.like
+        : besideIssue && {
+            key: besideIssue.identifier ?? beside,
+            /* Only what a new card gets from it: its repository's and area's labels (`card-labels.mjs`). */
+            labels: besideLabels.filter((label) => label.group?.toLowerCase() === "repo" || isArea(label)).map((label) => label.name),
+            ...(under?.id ? { milestone: { id: under.id, name: short(under.name, 200) } } : {}),
+          };
       const areas = labels.filter(isArea);
       const without = areas.length ? cards.filter((card) => card.overlaps?.choice !== "update" && !labelsOf(card).some(isArea)) : [];
       if (without.length) throw new FilingStop("area", `Name in each card's \`area\` one of the team's area labels: ${areas.map((label) => label.name).join(", ")}.`);
@@ -121,6 +141,8 @@ export function createLinear(context) {
         cannot,
         estimates,
         destination: newProject ? { name: tree.project.title } : { name: project.name ?? link.name, url: project.url ?? link.url },
+        team: { id: teamId, name: short(team?.name, 200) || teamId },
+        ...(like ? { like } : {}),
         ...(full && full.used + full.need > full.max ? { full } : {}),
       };
     },
@@ -128,9 +150,9 @@ export function createLinear(context) {
     capabilities: () => ({ estimates: found.estimates, dependencies: true, relations: true, milestones: true }),
     labelNames: (card) => labelsOf(card).map((label) => label.name),
 
-    /** The project the cards go in: the linked one, the one beside the card, or a new one found by its marker or made. */
+    /** The project the cards go in: the linked one, or a new one found by its marker or made. */
     async container() {
-      if (!found.newProject) return { ref: found.besideProject ?? link.id, url: found.project.url ?? link.url ?? null, made: false };
+      if (!found.newProject) return { ref: link.id, url: found.project.url ?? link.url ?? null, made: false };
       const marker = markerOf(planId);
       const recent = await call("ListProjects", { view: { type: "Team", teamId: found.teamId }, orderBy: "createdAt", orderDirection: "DESC", limit: PAGE, select: { name: true, description: true, url: true } });
       const known = listOf(recent.projects ?? recent.items ?? recent).find((project) => String(project.description ?? "").includes(marker));
@@ -152,10 +174,10 @@ export function createLinear(context) {
       return { ref: made.id, made: true };
     },
 
-    /** The issues of this plan already there, made since filing began. */
-    async list(container, since) {
-      const items = await issues({ type: "Project", projectId: container.ref }, {
-        filter: { createdAt: { $after: new Date(since - DAY_MS).toISOString().slice(0, 10) } },
+    /** The issues made since filing began, wherever they are by now: a card of this plan may have been moved. */
+    async list(_container, since) {
+      const items = await issues({ type: "All" }, {
+        filter: { createdAt: { $after: new Date(since - CLOCK_MS).toISOString() } },
         orderBy: "createdAt",
         orderDirection: "ASC",
         select: ISSUE_SELECT,
@@ -170,8 +192,10 @@ export function createLinear(context) {
         description: body,
         team: { id: found.teamId },
         project: { id: container.ref },
-        ...(milestone ? { milestone: { id: milestone } } : found.besideMilestone && !found.newProject ? { milestone: { id: found.besideMilestone } } : {}),
+        ...(milestone ? { milestone: { id: milestone } } : found.besideMilestone ? { milestone: { id: found.besideMilestone } } : {}),
         ...(found.estimates && card.estimate != null ? { estimate: { points: card.estimate } } : {}),
+        /* The backlog, whatever state the team starts cards in: a card to do is one Vera Code may take by itself. */
+        state: { type: "backlog" },
         ...(labels.length ? { labels: labels.map(({ id }) => ({ id })) } : {}),
       });
       const made = madeOf(data, "issue");
@@ -187,10 +211,10 @@ export function createLinear(context) {
       await call("UpdateIssue", { issue: { id: made.ref }, issueRelations: [{ isRelatedTo: other.ref }] });
     },
 
-    /** An existing card the plan touches, by its identifier. */
+    /** An existing card the plan writes on: Linear's own id for it, at the address the person saw. */
     async other(overlap) {
-      const issue = await retrieve("Issue", overlap.id, ISSUE_SELECT);
-      return issue ? entryOf(issue) : null;
+      const issue = await retrieve("Issue", overlap.cardId, ISSUE_SELECT);
+      return issue && identifierIn(issue.url) === identifierIn(overlap.url) ? entryOf(issue) : null;
     },
 
     /** The fields of the plan an existing card lacks, and the estimate the plan gives; never its title or text. */
@@ -211,6 +235,16 @@ export function createLinear(context) {
 
     async close(entry) {
       await call("UpdateIssue", { issue: { id: entry.ref }, state: { type: "canceled" } });
+    },
+
+    /** Whether a project or milestone holds nothing but what this plan made: every issue of it is asked for, archived too. */
+    async empty(kind, made, { names, milestones = [] }) {
+      const view = kind === "project" ? { type: "Project", projectId: made.ref } : { type: "ProjectMilestone", projectMilestoneId: made.ref };
+      const items = await issues(view, { archiveMode: "all", select: { identifier: true } });
+      if (items.length >= MAX_PAGES * PAGE || items.some((issue) => !names.has(issue.id) && !names.has(issue.identifier))) return false;
+      if (kind !== "project") return true;
+      const project = await retrieve("Project", made.ref, { milestones: { select: { name: true } } });
+      return listOf(project?.milestones).every((milestone) => milestones.includes(milestone.id));
     },
 
     async closeMilestone(milestone) {

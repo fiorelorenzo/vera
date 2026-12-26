@@ -16,6 +16,29 @@ const LINK = { server: 'linear-acme', kind: 'linear', id: 'p1', name: 'Rollout' 
 
 const answer = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }] });
 
+const PLAN = 'plan-0123456789abcdef';
+/** The linked project `p1` with its team, and what else a person's Linear holds. */
+const WORKSPACE = {
+  Project: {
+    p1: { id: 'p1', teams: [{ id: 't1' }], description: '' },
+    p9: { id: 'p9', description: 'Payroll' },
+    made: { id: 'made', description: `https://vera.example.test#${PLAN}/plan` },
+  },
+  Issue: {
+    theirs: { id: 'theirs', project: { id: 'p1' }, description: 'Words.' },
+    far: { id: 'far', project: { id: 'p9' }, description: 'Words.' },
+    ours: { id: 'ours', project: { id: 'p1' }, description: `#${PLAN}/c1` },
+  },
+  ProjectMilestone: { m9: { id: 'm9', project: { id: 'p1' }, description: 'Theirs' } },
+};
+const CARD = {
+  title: 'Start a return',
+  description: `#${PLAN}/c1`,
+  team: { id: 't1' },
+  project: { id: 'p1' },
+  state: { type: 'backlog' },
+};
+
 function tracker({ ended = false, denied = [], reply = answer({ issues: [] }) } = {}) {
   const calls = jest.fn(async () => reply);
   const handle = createPlanTracker({
@@ -31,10 +54,23 @@ function tracker({ ended = false, denied = [], reply = answer({ issues: [] }) } 
         : { user: ADA, access: 'viewer', trackerLinks: undefined },
     trackerServers: () => new Map([['linear-acme', { kind: 'linear' }]]),
     connectionOf: async () => ({
-      tools: new Set(['ListIssues', 'CreateIssue', 'DeleteIssue', 'executeWrite']),
+      tools: new Set([
+        'ListIssues',
+        'CreateIssue',
+        'UpdateIssue',
+        'PostComment',
+        'DeleteProject',
+        'DeleteProjectMilestone',
+        'DeleteIssue',
+        'executeWrite',
+      ]),
       call: async (tool, args) => {
         if (denied.includes(tool)) {
           throw Object.assign(new Error(`${tool} is not allowed`), { state: 'denied' });
+        }
+        if (tool === 'RetrieveEntities') {
+          const [{ type, id }] = args.entities;
+          return answer({ entities: [WORKSPACE[type]?.[id]].filter(Boolean) });
         }
         return calls(tool, args);
       },
@@ -49,7 +85,15 @@ function tracker({ ended = false, denied = [], reply = answer({ issues: [] }) } 
   const ask = (body) =>
     handle(parseRequest({ userId: ADA, email: EMAILS[ADA], project: PROJECT, ...body }));
   const use = (tool, more = {}) =>
-    ask({ op: 'call', server: 'linear-acme', id: 'p1', tool, args: {}, ...more });
+    ask({
+      op: 'call',
+      server: 'linear-acme',
+      id: 'p1',
+      tool,
+      plan: PLAN,
+      args: tool === 'CreateIssue' ? CARD : { view: { type: 'Project', projectId: 'p1' } },
+      ...more,
+    });
   return { ask, use, calls };
 }
 
@@ -57,7 +101,11 @@ beforeEach(() => mockList.mockReset());
 
 it('lists the linked trackers with the tools a plan may use, the denied one left out', async () => {
   const { body } = await tracker({ denied: ['CreateIssue'] }).ask({ op: 'links' });
-  expect(body.links).toEqual([{ ...LINK, state: 'ok', tools: ['ListIssues'] }]);
+  expect(body.links[0].tools).toEqual(
+    expect.arrayContaining(['ListIssues', 'UpdateIssue', 'PostComment']),
+  );
+  expect(body.links[0].tools).not.toContain('CreateIssue');
+  expect(body.links[0].tools).not.toContain('DeleteIssue');
 });
 
 it('answers nobody whose address is not theirs or whose access ended', async () => {
@@ -82,6 +130,38 @@ it('a member writes only on a project their own connector lists', async () => {
   expect(it_.calls).not.toHaveBeenCalled();
   mockList.mockResolvedValue([{ id: 'p1' }]);
   expect((await it_.use('CreateIssue', { userId: BO, email: EMAILS[BO] })).status).toBe(200);
+});
+
+it('binds what is written to the linked project and to what the plan made', async () => {
+  const it_ = tracker({ reply: answer({}) });
+  const status = async (tool, args) => (await it_.use(tool, { args })).status;
+  const elsewhere = [
+    ['CreateIssue', { ...CARD, project: { id: 'p9' } }],
+    ['CreateIssue', { ...CARD, state: { type: 'unstarted' } }],
+    ['CreateIssue', { ...CARD, delegate: { id: 'agent' } }],
+    ['UpdateIssue', { issue: { id: 'far' }, estimate: { points: 1 } }],
+    ['UpdateIssue', { issue: { id: 'theirs' }, description: 'Replaced.' }],
+    ['UpdateIssue', { issue: { id: 'theirs' }, state: { type: 'canceled' } }],
+    ['UpdateIssue', { issue: { id: 'ours' }, issueRelations: [{ isRelatedTo: 'far' }] }],
+    ['PostComment', { body: 'x', target: { type: 'Issue', id: 'far' } }],
+    ['DeleteProject', { project: { id: 'p1' } }],
+    ['DeleteProject', { project: { id: 'p9' } }],
+    ['DeleteProjectMilestone', { projectMilestone: { id: 'm9' } }],
+    ['ListIssues', { view: { type: 'Project', projectId: 'p9' } }],
+    ['ListIssues', { view: { type: 'All' } }],
+  ];
+  for (const [tool, args] of elsewhere) {
+    expect([tool, args, await status(tool, args)]).toEqual([tool, args, 403]);
+  }
+  expect(it_.calls).not.toHaveBeenCalled();
+  expect(await status('CreateIssue', CARD)).toBe(200);
+  expect(await status('UpdateIssue', { issue: { id: 'ours' }, state: { type: 'canceled' } })).toBe(
+    200,
+  );
+  expect(await status('PostComment', { body: 'x', target: { type: 'Issue', id: 'theirs' } })).toBe(
+    200,
+  );
+  expect(await status('DeleteProject', { project: { id: 'made' } })).toBe(200);
 });
 
 it('says why a call did not get through', async () => {
@@ -112,7 +192,7 @@ it('runs Atlassian’s generic pair only for the operations a plan uses', async 
     }),
     isGuest: () => false,
   });
-  const run = (name) =>
+  const run = (name, inputs = { linkType: 'Blocks', inwardIssue: 'SHOP-1', outwardIssue: 'SHOP-2' }) =>
     jira(
       parseRequest({
         op: 'call',
@@ -122,9 +202,12 @@ it('runs Atlassian’s generic pair only for the operations a plan uses', async 
         server: 'atl',
         id: 'SHOP',
         tool: 'executeWrite',
-        args: { name },
+        plan: PLAN,
+        args: { name, cloudId: undefined, inputs },
       }),
     );
   expect((await run('deleteJiraIssue')).body.state).toBe('denied');
   expect((await run('createJiraIssueLink')).status).toBe(200);
+  const across = { linkType: 'Blocks', inwardIssue: 'SHOP-1', outwardIssue: 'PAY-2' };
+  expect((await run('createJiraIssueLink', across)).body.state).toBe('denied');
 });
