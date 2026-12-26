@@ -45,7 +45,7 @@ const updateOf = ({ set, unset, insert }: MatterWrite) => ({
   ...(insert ? { $setOnInsert: insert } : {}),
 });
 
-/** TENANT-ONLY (docs/head/new-chat.md, "Matters"). Every query carries the person. */
+/** TENANT-ONLY (docs/develop/head/new-chat.md, "Matters"). Every query carries the person. */
 export function createMatterMethods(mongoose: typeof import('mongoose')): MatterMethods {
   const matters = () => mongoose.models.Matter as Model<IMatter>;
   const owned = (user: string) => {

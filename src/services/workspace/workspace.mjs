@@ -1,4 +1,4 @@
-// The workspace store: one private file area per person, one folder per voice inside it (docs/servers/workspace.md).
+// The workspace store: one private file area per person, one folder per voice inside it (docs/develop/servers/workspace.md).
 //
 //   <dir>/people/u-<user id>/files/<voice>/...     what the voice's tools, and the person on the Files page, see
 //   <dir>/people/u-<user id>/trash/<voice>/<id>/   a deleted or overwritten item (`item`) and where it came from (`meta.json`)

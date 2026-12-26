@@ -1,4 +1,4 @@
-// The cards the chat draws for Vera Code (docs/servers/code.md, "In the chat"), in Vera's card language: what `code_status` and `code_run` show
+// The cards the chat draws for Vera Code (docs/develop/servers/code.md), in Vera's card language: what `code_status` and `code_run` show
 // beside the words the model reads. A server's surface only shows: its buttons open the pull request and nothing answers or starts anything.
 // Every value comes from the service's board, and the text a run wrote is drawn as text.
 

@@ -38,7 +38,7 @@ const REFUSED_HELP: Record<string, TranslationKeys> = {
 const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolean }) => {
   const localize = useLocalize();
   const { user, logout } = useAuthContext();
-  /** In a tenant, deleting an account erases the person everywhere (`docs/multi-user.md`, "Erasing a person"). */
+  /** In a tenant, deleting an account erases the person everywhere (`docs/administer/multi-user.md`, "Erasing a person"). */
   const erasure = useSelfErasure(!disabled).data;
   const erases = erasure?.erases === true;
   const refused = erasure?.allowed === false;

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. A composed approval card wired to the head's approval machinery: it declares its call to the batch the way
  * the review panel's card does, records the decision a pressed button maps to, and submits with the pressed button's name so the
- * server reads the decision from its own stored record (docs/write-approval-gate.md, rule 3). The facts band is the card's own; the
+ * server reads the decision from its own stored record (docs/develop/write-approval-gate.md, rule 3). The facts band is the card's own; the
  * call's arguments, drawn by the review panel's preview, sit behind "Show the arguments". A message is the exception: its draft is
  * what the card shows, open and editable where the gate allows it, and an edited one is sent as the edit it is, not as the button.
  */

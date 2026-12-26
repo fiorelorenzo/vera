@@ -193,7 +193,7 @@ const CREDENTIAL_FILES = {
   [OIDC_SESSION_SECRET_REF]: { file: "openid-session-secret.secret", recipe: "hex32" },
 };
 
-/** The master secret of the browser containers: a file under the credential root that is NOT a `credentials:` entry (docs/servers/browser-container.md). */
+/** The master secret of the browser containers: a file under the credential root that is NOT a `credentials:` entry (docs/develop/servers/browser-container.md). */
 export const BROWSER_MASTER_FILE = "browser-master";
 
 // The one provider a new installation declares; more are added from Settings. `bedrock` is a name the head keeps for its own endpoint.
@@ -364,7 +364,7 @@ function authBlock(auth) {
 }
 
 // The tools of Hindsight a voice keeps, by mount: the reads, and the three that change memory (`retain`, `update_memory`, `invalidate_memory`). The rest of its
-// 39 tools are definitions paid for on every message of a conversation that has the server attached (docs/servers/hindsight.md).
+// 39 tools are definitions paid for on every message of a conversation that has the server attached (docs/develop/servers/hindsight.md).
 const MEMORY_KEEP_TOOLS = ["recall", "reflect", "list_tags", "list_memories", "get_memory", "retain", "update_memory", "invalidate_memory"];
 const memoryKeep = () => Object.fromEntries(["memory", "team-memory"].map((server) => [server, MEMORY_KEEP_TOOLS.map((tool) => `${tool}_mcp_${server}`)]));
 
@@ -372,7 +372,7 @@ const memoryKeep = () => Object.fromEntries(["memory", "team-memory"].map((serve
  * The two memory servers of a tenant with memory: the person's own archive (one bank per person: the owner's is `<id>-owner`, anyone else's `<id>-owner-<user key>`)
  * and the installation's group archive (`<id>-team`, written only through the head's approval card). The owner's name is not the tenant's id on purpose: the
  * loader refuses a group bank named like a personal one or starting with its name and a hyphen, and `<id>-team` would start with `<id>-`. Both go through the memory gate, which holds Hindsight's key and binds a caller
- * to one bank (docs/servers/hindsight.md).
+ * to one bank (docs/develop/servers/hindsight.md).
  */
 function memoryServers(id) {
   const gate = (bank) => ({

@@ -69,7 +69,7 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
     },
     /**
      * TENANT-ONLY: the GitHub repositories the project links, read by every member's chats in it. Written only by the Settings
-     * service, which checks who may (docs/servers/code-access.md): no update of the head carries it.
+     * service, which checks who may (docs/develop/servers/code-access.md): no update of the head carries it.
      */
     repositories: {
       type: [

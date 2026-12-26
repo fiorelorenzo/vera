@@ -1,4 +1,4 @@
-// The HTTP server of Vera Code's service (docs/servers/code.md). It binds the loopback and nothing else: what reaches it from
+// The HTTP server of Vera Code's service (docs/develop/servers/code.md). It binds the loopback and nothing else: what reaches it from
 // outside comes through the installation's own proxy, which passes on the webhook's one path alone.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";

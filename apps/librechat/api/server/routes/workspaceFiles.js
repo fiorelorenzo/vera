@@ -16,7 +16,7 @@ const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
 
 /**
- * Product patch: the Files page's data (docs/head/files.md, "The Files page").
+ * Product patch: the Files page's data (docs/develop/head/files.md, "The Files page").
  *
  *   GET  /list?path=          a folder's entries; no path is the top, one folder per voice
  *   GET  /file?path=          one file's bytes, as an attachment (the page draws its preview from a blob)

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The movement every card shares (docs/decisions.md, cards): it grows in where nothing else brings it in, and when
+ * TENANT-ONLY. The movement every card shares (docs/develop/decisions.md, cards): it grows in where nothing else brings it in, and when
  * its state changes (answered, declined, expired, folded to its line) the height glides from what it was to what it is, so what
  * is below slides instead of jumping. After a change, and only then, the state's icon and the folded line draw in
  * (`group-data-[changed]/card`). Nothing moves under `prefers-reduced-motion`, and no state is told by movement alone.

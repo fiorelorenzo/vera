@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * The cast: every character is data on the one rig, keyed by its id (`../ids.js`), with its kind. Its disc (`bg`), the `accent`
  * its props wear and every colour of its drawing are here; `look.js` changes clothes, accessory and glasses for one voice.

@@ -6,7 +6,7 @@
 //   trim      the tenant without the services the proof does not use, Vera Code still off, committed
 //   off       an installation with Vera Code off has no trace of it
 //   enable    Vera Code turned on in the tenant file, with the credentials it names, committed
-//   connect   the workspace's app connected, as docs/servers/code.md says
+//   connect   the workspace's app connected, as docs/develop/servers/code.md says
 //   story     the road: delegate, pair a machine, run, deliver, ask, kill, stop, park, spread over two machines
 //   board     the cards of the service's state, as one line of JSON (to compare a restore with)
 //

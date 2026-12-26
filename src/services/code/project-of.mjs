@@ -1,4 +1,4 @@
-// Which project a card is, where several work the cards of one team and each names a label (docs/servers/code.md, "Which project a card is").
+// Which project a card is, where several work the cards of one team and each names a label (docs/develop/servers/code.md, "Which project a card is").
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 /** `wanted` is a label's name, or `group/name` for one of a group. */
 export const labelIs = ({ name, group }, wanted) => same(name, wanted) || Boolean(group && same(`${group}/${name}`, wanted));

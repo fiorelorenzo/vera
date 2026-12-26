@@ -308,7 +308,7 @@ describe('redactForComposer and buildFacts', () => {
 
   it('documents its limit: a secret in free text with no key name and no known shape reaches the composer', () => {
     // Masking is heuristic (by key name and by value shape, `isSecretValue`), so a passphrase that is just words, said in a free
-    // text argument, is neither recognised nor masked. The composer sees it; the PR and docs/write-approval-gate.md say so.
+    // text argument, is neither recognised nor masked. The composer sees it; the PR and docs/develop/write-approval-gate.md say so.
     const phrase = 'correct horse battery staple';
     const request = composerRequest({
       toolName: 'post_mcp_site',

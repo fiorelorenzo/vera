@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * What the Settings area knows of a voice's face, read from the tenant file with what is staged in it, so a change shows before it
  * is saved: whether faces are on, which voice is the main one, what each voice wears and how it is named in the person's words.

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * What a guest session may reach: a list of what it may, and 403 for every other request. Never a list of what it may not:
  * the head's route surface is mostly upstream's and grows with every merge, so a route nobody thought about is refused by

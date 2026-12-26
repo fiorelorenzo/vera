@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/projects.md, "Writes to a shared project".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/projects.md, "Writes to a shared project".
  *
  * A voice in a shared project may use the person's own memory and mail, and what it writes into a page is read by everyone the
  * project is shared with. So a write there stops on an approval card that shows the text; the same write in a project nobody else

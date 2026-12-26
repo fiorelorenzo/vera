@@ -43,7 +43,7 @@ export function acmeAddressProblem(addresses) {
 // How the head is reached from outside the box. `acme`: the proxy gets a certificate from Let's
 // Encrypt for `domain` (ports 80 and 443 reachable from the internet). `internal`: the proxy
 // issues a certificate from its own private CA, for a LAN, a lab or a test; clients must trust
-// that CA (`docs/install.md`). `private`: the proxy listens with plain HTTP on one private address the operator names, for a load balancer (which holds the certificate) or a private
+// that CA (`docs/self-host/install.md`). `private`: the proxy listens with plain HTTP on one private address the operator names, for a load balancer (which holds the certificate) or a private
 // network, and answers only the proxies the operator lists, whose forwarded headers it believes. `none`: no proxy, the head stays on `127.0.0.1:3080` and the operator brings
 // their own.
 export const IngressSchema = z

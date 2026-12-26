@@ -1,8 +1,8 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The Usage area's data shapes and pure rules: the answers of `GET /api/tenant/usage` and
- * `.../usage/windows` (`docs/usage.md`), the period a person picks, how a window's use becomes a state, and how money and
+ * `.../usage/windows` (`docs/develop/usage.md`), the period a person picks, how a window's use becomes a state, and how money and
  * tokens are written. The ledger stores US dollars: they are written with the locale's own number format and never converted.
  */
 import { formatAgo, formatWhen } from '~/utils/format';

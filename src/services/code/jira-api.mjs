@@ -1,5 +1,5 @@
 // One request to Jira Cloud's REST API, and what its failures mean to the service. A service account's scoped API token is good only through
-// `api.atlassian.com/ex/jira/<cloudId>`, sent as a bearer (docs/servers/code.md, "Cards of Jira").
+// `api.atlassian.com/ex/jira/<cloudId>`, sent as a bearer (docs/develop/servers/code.md, "Cards of Jira").
 import { TrackerError } from "./tracker.mjs";
 
 const TIMEOUT_MS = 15_000;

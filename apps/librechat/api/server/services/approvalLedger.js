@@ -3,7 +3,7 @@ const { Constants, APPROVED_IN_CHAT_MARK } = require('librechat-data-provider');
 const db = require('~/models');
 
 /**
- * Product patch: the ledger of chat approval decisions (docs/head/approval-ledger.md, "The approval ledger").
+ * Product patch: the ledger of chat approval decisions (docs/develop/head/approval-ledger.md, "The approval ledger").
  *
  * Two writers, one row per decision on one paused tool call:
  *  - `recordApprovalDecisions`, at the resume route once the person's decision has been claimed:
@@ -422,7 +422,7 @@ async function recordAnsweredQuestion({ userId, gateId, asked }) {
 }
 
 /**
- * One page of the ledger for the approval ledger page (docs/head/approval-ledger.md, "The approval ledger page").
+ * One page of the ledger for the approval ledger page (docs/develop/head/approval-ledger.md, "The approval ledger page").
  *
  * A person sees their own decisions; `canReadAll` (the audit log capability, checked by the
  * route) widens that to every decision the tenant context lets through, never to another

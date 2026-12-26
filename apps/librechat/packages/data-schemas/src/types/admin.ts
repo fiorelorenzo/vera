@@ -1314,7 +1314,7 @@ export const AUDIT_ACTIONS = [
   'skill_credential.deleted',
   'passkey.registered',
   'passkey.removed',
-  /** TENANT-ONLY: an app outside Vera given access by a person, and that access ended (docs/outside-doors.md). */
+  /** TENANT-ONLY: an app outside Vera given access by a person, and that access ended (docs/develop/outside-doors.md). */
   'outside_access.granted',
   'outside_access.ended',
   /** TENANT-ONLY: the levels of what a person opened to apps changed; target `{ type: 'outside_function', id: <userId> }`. */

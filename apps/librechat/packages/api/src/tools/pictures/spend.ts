@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. One ledger row per picture, so the person's usage and the budget guard see it (`docs/usage.md`). A picture is counted as
+ * TENANT-ONLY. One ledger row per picture, so the person's usage and the budget guard see it (`docs/develop/usage.md`). A picture is counted as
  * one output unit whose price is the route's, in credits (a US dollar is 1,000,000): the row is priced by that and by no token table.
  * A plan's picture is recorded as `subscription`: what it would have cost, not billed.
  */

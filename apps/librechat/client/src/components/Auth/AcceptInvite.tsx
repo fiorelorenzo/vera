@@ -9,11 +9,11 @@ import useLang from '~/hooks/useLang';
 import { formatDay } from '~/utils/format';
 
 /**
- * TENANT-ONLY (`docs/multi-user.md`, "Adding a person with a link"). The page behind an invite or reset link an administrator made:
+ * TENANT-ONLY (`docs/administer/multi-user.md`, "Adding a person with a link"). The page behind an invite or reset link an administrator made:
  * `/invite#<token>`. The token is in the fragment, so it never reaches a server, a proxy or a referrer; the page reads it, asks
  * the head who the link is for, and posts the token with the password in a body. One page for both: an invite makes the account
  * (and signs the person in, landing them in the app), a reset changes the password and sends them to sign in. Under Google
- * sign-in there is no password: the page says who to sign in as and goes to Google. A guest's link (`docs/multi-user.md`, "Guests") is the third kind: the person is from
+ * sign-in there is no password: the page says who to sign in as and goes to Google. A guest's link (`docs/administer/multi-user.md`, "Guests") is the third kind: the person is from
  * outside the installation, so there is no company sign-in for them whatever the installation uses: the page sets the password of the account the invitation made, says when
  * it ends, and lands them on the guest page.
  */

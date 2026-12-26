@@ -2,7 +2,7 @@
 // project tag, type, day and vector, and the nearest ones to a new memory through Hindsight's own vector index. Never a memory's text, context or entities: no query here names them.
 import { connectPostgres, literal } from "./pg.mjs";
 
-/** The account pg0 makes in Hindsight's image, reachable only on that container's loopback (docs/servers/hindsight.md). */
+/** The account pg0 makes in Hindsight's image, reachable only on that container's loopback (docs/develop/servers/hindsight.md). */
 const ACCOUNT = { host: "127.0.0.1", port: 5432, user: "hindsight", password: "hindsight", database: "hindsight" };
 
 /** The kinds of memory, in the order their number stands for. Hindsight keeps one vector index per kind and bank. */

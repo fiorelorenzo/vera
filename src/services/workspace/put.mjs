@@ -1,5 +1,5 @@
 // `POST /v1/put`: where the head puts a file of the conversation (one the person uploaded in the chat) into the calling voice's folder
-// (docs/servers/workspace.md, "Files between the chat and the workspace"; the head's side is `api/server/services/mcpWorkspaceChat.js`).
+// (docs/develop/servers/workspace.md, "Files between the chat and the workspace"; the head's side is `api/server/services/mcpWorkspaceChat.js`).
 //
 //   POST /v1/put?path=<relative path>[&overwrite=1]     the raw bytes as the body; answers { ok, path, size, type, sha256, previousVersion? }
 //

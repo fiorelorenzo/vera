@@ -1,6 +1,6 @@
 /**
  * What an `open` effect may open, and the tools that pause a run to ask the person: the rules the server and the head share for a card
- * a model writes (docs/write-approval-gate.md, "Cards a model composes").
+ * a model writes (docs/develop/write-approval-gate.md, "Cards a model composes").
  */
 import { PRESENT_TOOL_NAME } from './a2ui/present';
 

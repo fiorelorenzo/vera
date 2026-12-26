@@ -15,7 +15,7 @@
 //
 // `refreshCompressedSiblings` is not optional: the built `index.html.br`/
 // `index.html.gz` next to it are what a real browser actually receives (`Accept-Encoding: br`),
-// and without this the patch above never reaches one - `docs/overlay.md`'s own screenshot
+// and without this the patch above never reaches one - `docs/develop/overlay.md`'s own screenshot
 // verification is what caught it.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

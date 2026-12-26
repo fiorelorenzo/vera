@@ -20,7 +20,7 @@
     "tool-cost": "node src/shared/tool-cost.mjs",
     "eval:det": "node tools/evals/run-det.mjs",
     "proof:oidc": "node tools/oidc-proof.mjs",
-    "check": "find src guard connect runner tools deploy -name '*.mjs' -not -path '*/node_modules/*' -not -path '*/deploy/overlay/build/*' -print0 | xargs -0 -n1 -P8 node --check && node src/render/i18n-parity.mjs && node src/services/skills/lint-trees.mjs && node tools/settings-restart-classes.mjs",
+    "check": "find src guard connect runner tools deploy -name '*.mjs' -not -path '*/node_modules/*' -not -path '*/deploy/overlay/build/*' -print0 | xargs -0 -n1 -P8 node --check && node src/render/i18n-parity.mjs && node src/services/skills/lint-trees.mjs && node tools/settings-restart-classes.mjs && node deploy/ci/docs-check.mjs",
     "test": "node --import ./deploy/test-sandbox/setup.mjs --test \"src/**/*.test.mjs\" \"guard/**/*.test.mjs\" \"connect/**/*.test.mjs\" \"runner/**/*.test.mjs\" \"tools/**/*.test.mjs\" \"sidecars/**/*.test.mjs\" \"deploy/**/*.test.mjs\""
   },
   "dependencies": {

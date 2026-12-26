@@ -1,5 +1,5 @@
 // What the code proof changes in the installer's tenant: first it takes out the services the proof does not use (Vera Code still off), then it turns
-// Vera Code on as docs/servers/code.md says to. Pure functions on a `yaml` document.
+// Vera Code on as docs/develop/servers/code.md says to. Pure functions on a `yaml` document.
 import { trimTenant } from "../sync-proof/tenant-edit.mjs";
 
 /** Off for the proof. Settings (the person's model grants) and the escalation service (the questions) are what Vera Code asks for. */

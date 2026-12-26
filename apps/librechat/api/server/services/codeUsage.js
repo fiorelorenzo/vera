@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/code.md, "Model calls".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/code.md, "Model calls".
  *
  * What a model answer says it used, read while it is streamed through: Anthropic Messages and OpenAI Responses, as server-sent events or
  * as one JSON body. `write` takes the bytes as they pass, `usage` answers what has been seen. A stream cut before its last usage event is

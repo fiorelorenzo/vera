@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. A plan's proposal as the tree the person edits and approves (docs/servers/planning.md), the same in the plan's
+ * TENANT-ONLY. A plan's proposal as the tree the person edits and approves (docs/develop/servers/planning.md), the same in the plan's
  * chat, on the project's page and in Approvals. Its person drops, edits and moves cards and asks for changes; other members
  * read it. It says where the cards go and what that tracker cannot hold; one button says how many, and approves the version
  * the person has looked at: one that changed under them is pointed at first. What a redo changed since they last looked is

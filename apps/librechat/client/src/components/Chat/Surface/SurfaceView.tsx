@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. A surface of the card language (docs/decisions.md, "Cards and questions share one declarative language") drawn on the
+ * TENANT-ONLY. A surface of the card language (docs/develop/decisions.md, "Cards and questions share one declarative language") drawn on the
  * card frame. The document is validated here whatever validated it before: a surface the validator refuses draws its text fallback.
  * Every string goes to React as a child, a button does only what the closed action list says, and no remote address is loaded by
  * the browser from a surface. A surface with references asks the head for their values, which are the signed-in person's own.

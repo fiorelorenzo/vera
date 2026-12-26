@@ -3,7 +3,7 @@
 //
 // Two ways to run git, because the two repositories are not equally trusted. `git` runs where the runner is, for what touches no file a run
 // could write (the clone, asking the remote). `inspect` reads a checkout a run has written, whose configuration may name programs for git to
-// run, so for a real run it is git in a container (`docs/servers/run-container.md`); there is no default.
+// run, so for a real run it is git in a container (`docs/develop/servers/run-container.md`); there is no default.
 import { execFile } from "node:child_process";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";

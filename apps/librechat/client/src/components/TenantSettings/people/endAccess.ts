@@ -5,7 +5,7 @@ import type { TranslationKeys } from '~/hooks';
 import type { RestartClass } from '../reach';
 
 /**
- * Ending a person's access completely (`docs/multi-user.md`, "Ending a person's access"): the head locks the person out at once (their open
+ * Ending a person's access completely (`docs/administer/multi-user.md`, "Ending a person's access"): the head locks the person out at once (their open
  * tab is refused at its next request, no sign-in works), then asks the Settings service to take the address out of the rosters, which is
  * the change History shows. An action with its own confirmation, not a staged change.
  */

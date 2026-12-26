@@ -225,7 +225,7 @@ export const errorStatus = (error: unknown): number | undefined =>
 export const errorCode = (error: unknown): string | undefined =>
   (error as { response?: { data?: { code?: string } } } | null)?.response?.data?.code;
 
-/** What a model test answers (`docs/servers/settings.md`): always 200 for a test that ran, whatever its result. */
+/** What a model test answers (`docs/develop/servers/settings.md`): always 200 for a test that ran, whatever its result. */
 export type ModelTest = {
   ok: boolean;
   latencyMs?: number;

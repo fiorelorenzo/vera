@@ -1447,7 +1447,7 @@ function resolveSummarizationProvider(
       if (typeof resolvedApiKey === 'string') {
         clientOverrides.apiKey = resolvedApiKey;
       }
-      /** TENANT-ONLY: a Claude plan is a custom endpoint speaking Anthropic; its calls carry the person's prefix in `model` (docs/head/settings.md, "The subscription prefix"). */
+      /** TENANT-ONLY: a Claude plan is a custom endpoint speaking Anthropic; its calls carry the person's prefix in `model` (docs/develop/head/settings.md, "The subscription prefix"). */
       const anthropicClientOptions = (llmConfigOverrides as { clientOptions?: { fetch?: unknown } })
         .clientOptions;
       const prefixedFetch = subscriptionFetch({
@@ -1501,7 +1501,7 @@ function resolveSummarizationProvider(
       clientOverrides.apiKey = resolvedApiKey;
     }
     if (configOptions) {
-      /** TENANT-ONLY: a subscription model's calls carry the person's prefix in `model` (docs/head/settings.md, "The subscription prefix"). */
+      /** TENANT-ONLY: a subscription model's calls carry the person's prefix in `model` (docs/develop/head/settings.md, "The subscription prefix"). */
       const prefixedFetch = subscriptionFetch({
         endpoint: rawProvider,
         user: headerContext.user,
@@ -2636,7 +2636,7 @@ export async function createRun({
     toolName: string;
     failed: boolean;
   }) => void | Promise<void>;
-  /** TENANT-ONLY: writes the texts that leave in the person's name (docs/head/approvals.md, "Text in your name"). */
+  /** TENANT-ONLY: writes the texts that leave in the person's name (docs/develop/head/approvals.md, "Text in your name"). */
   textWriter?: TextWriter;
   /** TENANT-ONLY: the calls the person changed on their card, on the resume that runs them (`editedCalls`). */
   edited?: ReadonlyMap<string, EditedCall>;
@@ -2967,7 +2967,7 @@ export async function createRun({
      * field). Everywhere else (OpenAI-compatible + Responses controllers with no
      * resume surface, a child of a run that cannot wait, admin-disabled) it is
      * stripped fail-closed with no replacement. A child's interrupt is the parent's
-     * pause (its checkpoints are saved, docs/head/approvals.md), and the SDK takes
+     * pause (its checkpoints are saved, docs/develop/head/approvals.md), and the SDK takes
      * the ask tool off a background child, which has nobody to stop.
      */
     let tools = agent.tools;

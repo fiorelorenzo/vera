@@ -1,4 +1,4 @@
-// Memories that contradict a person's rules or skills (decided 2026-12-19, docs/decisions.md, "Memory and skills"). A memory can say the opposite of an always-on rule or of a skill, and the
+// Memories that contradict a person's rules or skills (decided 2026-12-19, docs/develop/decisions.md, "Memory and skills"). A memory can say the opposite of an always-on rule or of a skill, and the
 // voice that loads both follows one alone. After the memory-against-memory step (`conflicts.mjs`) the cleanup compares each archive's memories with the text that reaches it:
 //
 //   - a person's archive with their always-on rules (`rules/*.md` and each machine's notes) and the skills of their library: a contradiction with a rule opens ONE proposal to change that

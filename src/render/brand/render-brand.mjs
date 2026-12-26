@@ -101,7 +101,7 @@ export function renderBrand(tenant, { buildDir, outDir } = {}) {
   const writeManifest = (path, manifest) => writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
 
   /* Android paints the installed PWA's status/navigation bars from the manifest, never from
-     the page's own CSS (`docs/fork.md`'s composer-clearance neighbour, same investigation) -
+     the page's own CSS (`docs/develop/fork.md`'s composer-clearance neighbour, same investigation) -
      the dark manifest exists for every tenant, byte-identical to the light one when
      `themeColorDark`/`backgroundColorDark` are unset, so the client's `<link rel="manifest">`
      swap (`ChatForm`'s sibling patch on `product`) always has a real file to point at and

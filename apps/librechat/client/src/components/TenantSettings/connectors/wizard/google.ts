@@ -5,7 +5,7 @@ import { answerOnly } from '../../useSecretCall';
 import { settings } from './api';
 
 /**
- * What the Google account wizard asks of the Settings service (`docs/servers/settings.md`). The service owns every rule; the head
+ * What the Google account wizard asks of the Settings service (`docs/develop/servers/settings.md`). The service owns every rule; the head
  * draws what it answers. The client file Google gives is the one secret here: it goes in the body of one PUT and nowhere else.
  */
 const KEY = ['tenant-settings', 'google-accounts'] as const;

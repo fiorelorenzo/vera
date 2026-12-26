@@ -3,7 +3,7 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 
 /**
- * Erasing a person (`docs/multi-user.md`, "Erasing a person"): what the head answers, and the calls the account screen and the People
+ * Erasing a person (`docs/administer/multi-user.md`, "Erasing a person"): what the head answers, and the calls the account screen and the People
  * view make. The job runs on the server and goes on by itself; a record names nobody, only an opaque id.
  */
 export type StoreState = 'pending' | 'done' | 'nothing' | 'failed' | 'kept';

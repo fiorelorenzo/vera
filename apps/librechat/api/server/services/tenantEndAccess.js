@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Ending a person's access").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Ending a person's access").
  *
  * What the head does when an administrator ends a person's access (`routes/tenantPeople.js`, `POST /end-access`). Taking an address out
  * of every role is not that: the person falls to the built-in member role and keeps a session for as long as a refresh token lives. Ending

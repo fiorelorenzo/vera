@@ -2,10 +2,10 @@
 // `node deploy/overlay/build.mjs --tenant <id> [--base <image>] [--tag <tag>] [--repo <path>]
 // [--platform <arch|both>] [--push [--registry <prefix>]] [--state-dir <dir>] [--dry-run]`:
 // renders one tenant's brand into `deploy/overlay/build/` (gitignored), then builds the overlay
-// image on top of the fork's own base (`docs/fork.md`: the fork holds code, this holds brand and
+// image on top of the fork's own base (`docs/develop/fork.md`: the fork holds code, this holds brand and
 // config, the tenant file holds the values). Never shells out to `docker build` for the fork
 // itself - that is the base's own multi-minute step (`deploy/fork/base-image.mjs`; its registry
-// publishing is not wired yet: `--base` names a locally built tag, `docs/fork.md`) - only for
+// publishing is not wired yet: `--base` names a locally built tag, `docs/develop/fork.md`) - only for
 // this thin layer on top of an image.
 //
 // `--platform` routes the build through `docker buildx build`: one arch builds and
@@ -120,7 +120,7 @@ export function registryPrefix(flags, env = process.env) {
 
 /** The registry form of a local tag: swap the repository, keep the tag. Overlay tags always
  * carry exactly one colon after the repo (`vera-librechat:<base>-<tenant>.<m>`,
- * `docs/overlay.md`), so the pushed name keeps the same base+tenant+sequence convention. */
+ * `docs/develop/overlay.md`), so the pushed name keeps the same base+tenant+sequence convention. */
 export function registryRef(pushedRepo, localTag) {
   return `${pushedRepo}:${localTag.slice(localTag.lastIndexOf(":") + 1)}`;
 }
@@ -131,7 +131,7 @@ export function registryRef(pushedRepo, localTag) {
  * (`localhost:5999/librechat:<tag>`, the shape this file's tests push to) still yields the tag
  * and not `5999/librechat:<tag>`. A `@sha256:` digest ref is not a supported `--base` shape.
  * A CI runner's depth-one checkout of THIS repo cannot date the source for `forkBaseTag`
- * (`docs/fork.md`), so CI passes the full `--base` ref and the name is read back out of it. */
+ * (`docs/develop/fork.md`), so CI passes the full `--base` ref and the name is read back out of it. */
 export function tagOfRef(ref) {
   return ref.slice(ref.lastIndexOf(":") + 1);
 }
@@ -222,7 +222,7 @@ async function main(argv) {
   // The box's install settings (`<config home>/install.env`): VERA_REGISTRY, the tenants root.
   loadInstallEnv();
   const args = parseArgs(argv);
-  // docs/cli.md's "Resolving a tenant": VERA_TENANT_DIR overrides the directory entirely,
+  // docs/operate/cli.md's "Resolving a tenant": VERA_TENANT_DIR overrides the directory entirely,
   // else the tenant is `<VERA_TENANTS_ROOT>/<id>`, the same convention tenant-resolve.mjs and
   // sync-agents.mjs use (and what build.mjs's own tests point at a fixture directory with).
   const tenantDir = tenantDirFor(args.tenant);

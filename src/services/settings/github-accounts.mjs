@@ -1,4 +1,4 @@
-// People's sign-ins to the installation's GitHub App, and the making of that App from a manifest (docs/servers/code-access.md).
+// People's sign-ins to the installation's GitHub App, and the making of that App from a manifest (docs/develop/servers/code-access.md).
 //
 // A person's user token is sealed with the vault's key and kept in the head's database (`veragithubaccounts`, one document per
 // person), so it is in the backup and more than one process can use it. A sign-in or a manifest in progress is a document of

@@ -3,7 +3,7 @@ import type { Agents } from 'librechat-data-provider';
 import { argumentsObject } from './card';
 
 /**
- * The summary the approval ledger keeps for a decision (docs/head/approval-ledger.md). Drawn by code from the same facts the card's
+ * The summary the approval ledger keeps for a decision (docs/develop/head/approval-ledger.md). Drawn by code from the same facts the card's
  * band shows, by argument name, and only the closed fields of `ApprovalSummary`: how many recipients and their domains, an amount, a
  * page's host, a file's name and size. A field that is not one of those (a message body, a subject, document text) is never read, so it
  * cannot reach the ledger however the model words it.

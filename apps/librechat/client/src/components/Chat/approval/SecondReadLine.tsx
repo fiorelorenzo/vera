@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The one line a second model leaves on the card of a payment or a deletion (docs/write-approval-gate.md, "A second read
+ * TENANT-ONLY. The one line a second model leaves on the card of a payment or a deletion (docs/develop/write-approval-gate.md, "A second read
  * of payments and deletions"): its remark, or that it did not re-read it. Nothing where it agrees, and for every other call. The
  * remark is text and is drawn as text; the card's buttons are the same with or without it.
  */

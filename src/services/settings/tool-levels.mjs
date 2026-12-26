@@ -1,4 +1,4 @@
-// Which level of access from outside each tool of a connector belongs to (`../../tenant/outside.mjs`, docs/outside-doors.md): `read`, `write`,
+// Which level of access from outside each tool of a connector belongs to (`../../tenant/outside.mjs`, docs/develop/outside-doors.md): `read`, `write`,
 // `send`, `never` or `unknown`. A tool is offered to an outside tool when its level is at most the one the connector is open at; `never` and
 // `unknown` are offered to nobody. What the catalog says of a connector it knows comes first (`connector-catalog/levels.mjs`, and the entry's
 // `readTools`); a tenant file can only add reads and refusals, since `writeTools` says that a tool asks in the chat, not how far it reaches.

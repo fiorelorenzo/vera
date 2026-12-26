@@ -5,7 +5,7 @@
 // The installer runs in a container on the host's network (`deploy/install/install.sh`), so the engine's own answers (`docker info`: architecture, memory, CPUs) and the reach probes are the
 // host's. The one thing it cannot see is the disk under Docker's root: `install.sh` reads that on the host and hands it over as `VERA_DOCKER_ROOT_FREE_KB`.
 //
-// The figures are estimates, written down here and in `docs/install.md` ("What you need"): memory is the page's own (4 GB for the head, its database and `minimal`, 4 more for Hindsight,
+// The figures are estimates, written down here and in `docs/self-host/install.md` ("What you need"): memory is the page's own (4 GB for the head, its database and `minimal`, 4 more for Hindsight,
 // about 2 more each for a browser and a sandbox run), disk is the images of the 2026-12-21 measurements of a release's pulled images (uncompressed) plus Hindsight's volume and a margin.
 import { statfsSync } from "node:fs";
 import { dirname } from "node:path";

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Sign-in".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "Sign-in".
  *
  * The authorization server apps sign in through: `oidc-provider` (pinned exactly, its support for Client ID Metadata Documents is
  * experimental), with the head's own sign-in in front of it. It has no login, no session and no user store of its own.

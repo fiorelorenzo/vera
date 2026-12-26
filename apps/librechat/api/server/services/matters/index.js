@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Matters").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Matters").
  *
  * A record of everything Vera noticed for a person, so a refused or settled matter does not come back as new. The collection
  * and its queries are `createMatterMethods` of data-schemas; this file is the lifecycle.

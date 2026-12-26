@@ -1,5 +1,5 @@
 # Weekly version updates, grouped so that one week is one pull request per ecosystem, and a small open-PR limit. `apps/librechat` is not listed: its dependencies follow the
-# upstream release it is merged from (`docs/fork.md`), not Dependabot.
+# upstream release it is merged from (`docs/develop/fork.md`), not Dependabot.
 version: 2
 updates:
   - package-ecosystem: github-actions

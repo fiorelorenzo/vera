@@ -4,7 +4,7 @@ import { logger } from '@librechat/data-schemas';
 import { personKeyOfUser } from '~/skills/deployment';
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * Each person's always-on rules. The renderer (`src/render/render-prompt.mjs`) wraps BLOCK 1's body (the rules) and BLOCK 2's body
  * (who the assistant works for) in marker lines; before the instructions of a run are resolved, the signed-in person's own files of

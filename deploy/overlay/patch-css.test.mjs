@@ -1,5 +1,5 @@
 // exercises `patch-css.mjs` against a fixture shaped like the real built CSS
-// (`html{}`, `.dark{}`, `.gizmo{}`, `.gizmo.dark{}`, `docs/overlay.md`'s spike), not the
+// (`html{}`, `.dark{}`, `.gizmo{}`, `.gizmo.dark{}`, `docs/develop/overlay.md`'s spike), not the
 // megabyte-sized real one, so a plausible bug (wrong selector boundary, wrong triple, wrong
 // file picked) fails fast without a docker pull.
 import { test } from "node:test";

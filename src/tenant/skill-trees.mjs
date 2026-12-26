@@ -6,7 +6,7 @@
 //   head/     procedures only the head's voices follow
 //
 // Who loads what: the head mounts `shared` and `head` next to the installation's learned skills
-// (which stay in their own per-installation git repo, `docs/skills.md`); a person's machines get
+// (which stay in their own per-installation git repo, `docs/develop/skills.md`); a person's machines get
 // `shared` through the library bundle. A skill names its tree in
 // `metadata.audience` (the lint checks it equals the directory) and may narrow the head's voices
 // with `metadata.voices`; absent, every voice the tenant lets see product skills does.

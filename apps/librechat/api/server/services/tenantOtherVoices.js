@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * What a voice that hands work over is told about the voices it may hand it to: the connectors each one reaches. The subagent tool
  * lists only names and descriptions, and a voice answered that it could not read a mailbox another voice reads. It is composed for

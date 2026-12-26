@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * One drawing per body kind (a person, and each family of creature), and the bust: the hair behind, the clothes, the head.
  */

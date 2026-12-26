@@ -1,6 +1,6 @@
 /**
  * The surface an MCP server puts in a tool result: the message list in `_meta["org.a2ui/ui"].messages`, or a resource of the A2UI
- * media type, with the result's text as what is drawn when the list cannot be (docs/decisions.md, "Cards and questions share one
+ * media type, with the result's text as what is drawn when the list cannot be (docs/develop/decisions.md, "Cards and questions share one
  * declarative language"). The server is not trusted: the list is read with the validator, and a surface that binds to a reference is
  * refused, since a server could use one to put another tool's data on a button that opens its own address. So are fields and the
  * browser card (`onlyShows`).

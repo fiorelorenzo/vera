@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Quick prompts").
  *
  * The one small document a person's quick prompts live in: collection `quickprompts`, one row per person, written by the
  * job and by the person's own "Clear suggestions", read by the new chat screen. Native collections, not a mongoose model of the

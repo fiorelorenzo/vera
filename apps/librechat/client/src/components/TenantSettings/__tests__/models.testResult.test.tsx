@@ -22,7 +22,7 @@ jest.mock('~/hooks', () => {
 });
 jest.mock('../useTenantSettings', () => ({ problemText: () => '', useTestModel: () => ({}) }));
 
-// The codes `POST /models/test` answers with (docs/servers/settings.md): each one has a label in both languages.
+// The codes `POST /models/test` answers with (docs/develop/servers/settings.md): each one has a label in both languages.
 const SERVICE_CODES = [
   'no_key',
   'bad_key',

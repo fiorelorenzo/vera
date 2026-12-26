@@ -1,4 +1,4 @@
-// The ready cards Vera takes by herself, where a project says `takeReady` (docs/servers/code.md, "Ready cards"). A look reads each tracker's
+// The ready cards Vera takes by herself, where a project says `takeReady` (docs/develop/servers/code.md, "Ready cards"). A look reads each tracker's
 // open cards in their first ready state in one batch and keeps the best of them in the queue, as if the installation's person had delegated
 // them. Nothing is written on a card until a machine takes it. A card Vera is done with is held back until it is seen out of that state or
 // delegated, so none is taken twice by itself; before she takes one, its tracker's history says whether she already had it there.

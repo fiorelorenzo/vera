@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * The faces that follow the activity store: the empty page's, the answer's, a running chat's row and the working row's words.
  * They are their own module, loaded on demand by `VoiceAvatar` and the working row: the activity store reaches the run-panel

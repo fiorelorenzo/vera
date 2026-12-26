@@ -1,4 +1,4 @@
-// A throwaway OpenID Connect provider for the company sign-in proof (`tools/oidc-proof.mjs`, docs/sign-in.md, "Proving it"): the authorization code flow
+// A throwaway OpenID Connect provider for the company sign-in proof (`tools/oidc-proof.mjs`, docs/administer/sign-in.md, "Proving it"): the authorization code flow
 // of a confidential client and nothing else. Node's own modules only, so the base image's node runs it with no install (`tools/oidc/serve.mjs`).
 //
 // It is not a provider to configure and it keeps no state worth the name. A person's "login page" is one query parameter: the authorization request

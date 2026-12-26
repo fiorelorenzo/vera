@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * "My usage" in the person's own Account settings, beside the ChatGPT plan block: how close their own plans and
  * allowance are to their limits, and their own rows of the ledger. Every person has it. The head returns nobody else's rows and

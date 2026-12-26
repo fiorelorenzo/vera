@@ -22,7 +22,7 @@ function usage() {
     "       veractl vault status --tenant <id> [--json]\n" +
     "       veractl vault rekey --tenant <id> [--drop-old] [--json]\n" +
     "       veractl vault drop-old-keys --tenant <id>\n" +
-    "       veractl auth sync-account|link-accounts|bind-owner --tenant <id> [--dry-run]   (company sign-in: docs/tenants.md)\n" +
+    "       veractl auth sync-account|link-accounts|bind-owner --tenant <id> [--dry-run]   (company sign-in: docs/self-host/tenants.md)\n" +
     "       veractl backup|restore ...   (their own options: veractl backup --help)\n" +
     "       veractl version|update|rollback ...   (their own options: veractl update --help)"
   );

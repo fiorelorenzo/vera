@@ -1,4 +1,4 @@
-// How a delegated issue reaches Vera Code (docs/servers/code.md, "Issues of GitHub"): the webhook of the installation's GitHub App, in the events
+// How a delegated issue reaches Vera Code (docs/develop/servers/code.md, "Issues of GitHub"): the webhook of the installation's GitHub App, in the events
 // `linear-intake.mjs` handles. The label `vera` delegates, taking it off takes the work back, and a closed or transferred issue ends it. The title and
 // body a run reads are the ones of the delegation: whoever may not delegate and edits them stops the run.
 import { createHmac, timingSafeEqual } from "node:crypto";

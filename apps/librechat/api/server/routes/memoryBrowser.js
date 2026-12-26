@@ -48,7 +48,7 @@ const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
 
 /**
- * Product patch: the read-only memory view's data (docs/head/memory.md, "The memory page").
+ * Product patch: the read-only memory view's data (docs/develop/head/memory.md, "The memory page").
  *
  * Nothing but `GET` is registered here, with `POST /cleanup` (it starts a cleanup run), `POST /items/:id/remove` and `POST /items/:id/restore` (the memory
  * gate's invalidation of one memory, `memoryRemoval.js`) and the pause's, so any other verb falls through to the app's 404. The bank
@@ -407,7 +407,7 @@ router.get('/cleanup', requireJwtAuth, requireSection('memory'), cleanup('GET'))
 router.post('/cleanup', requireJwtAuth, requireSection('memory'), cleanup('POST'));
 
 /**
- * The Maintenance tab's questions (docs/head/memory.md, "The Maintenance tab"): the memories of an archive that cannot both hold, with the
+ * The Maintenance tab's questions (docs/develop/head/memory.md, "The Maintenance tab"): the memories of an archive that cannot both hold, with the
  * answers that say what happens, and what the cleanup settled by itself this week with an undo per item. The memory gate holds them
  * (`services/memoryQuestions.js`); the bank is the session's, the group archive's only for an administrator (403 `MEMORY_QUESTIONS_FORBIDDEN`
  * for anyone else), and who answers is the session's, never a field of the request. A code on failure, never the gate's words.

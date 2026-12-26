@@ -1,4 +1,4 @@
-// What `veractl doctor` and the installation's own check ask Vera Code's service (docs/servers/code.md, "When something stops"): one row for the
+// What `veractl doctor` and the installation's own check ask Vera Code's service (docs/develop/servers/code.md, "When something stops"): one row for the
 // service, one for each tracker's app and one for each runner, each failure saying what to do about it. No row with `features.code` off.
 
 const TIMEOUT_MS = 5000;

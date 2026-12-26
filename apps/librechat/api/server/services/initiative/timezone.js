@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * The time zone the person's browser sends with a message and the language they read the page in are kept on their record when
  * they change, so the start of their day is theirs and what is written for them is in their language. Nothing waits on the write.

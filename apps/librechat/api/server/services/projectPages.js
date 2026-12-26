@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The api's half of the project pages: asks the projects service for the block a project chat carries, as the signed-in person
  * through the voice of the agent, under the service's bearer (`PROJECTS_API_KEY`). The caller (`@librechat/api`, `projects/pages.ts`)

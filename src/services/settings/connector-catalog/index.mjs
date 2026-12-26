@@ -60,7 +60,7 @@ function sameAuth(entryAuth, auth) {
 /** What a hosted entry's server carries beyond the fields of the others. */
 const HOSTED_FIELDS = new Set(["fileLinks", "fileRefs", "hosted"]);
 /**
- * The one `fileRefs` entry a hosted Google account may carry (docs/servers/gws.md, "A workspace file in Drive"): `create_drive_file` takes a file of the voice's workspace folder
+ * The one `fileRefs` entry a hosted Google account may carry (docs/develop/servers/gws.md, "A workspace file in Drive"): `create_drive_file` takes a file of the voice's workspace folder
  * in `base64_content`, with its checksum and media type in the two arguments the tool has for them. An administrator writes it in the tenant file where `features.workspace` is on.
  */
 export const GOOGLE_DRIVE_FILE_REF = Object.freeze({ tool: "create_drive_file", argument: "base64_content", shape: "base64", sha256: "base64_sha256", mimeType: "content_mime_type" });

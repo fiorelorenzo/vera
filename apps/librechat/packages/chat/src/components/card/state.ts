@@ -1,5 +1,5 @@
 /**
- * The states every action card is in, whatever it asks (docs/decisions.md, the action card rows): `waiting` is the
+ * The states every action card is in, whatever it asks (docs/develop/decisions.md, the action card rows): `waiting` is the
  * only one that asks for anything; `working` is an answer in flight; the other four say what became of it. One list, so a gate, a password
  * request, a question, a task's question, an artifact's questions and an approval all say the same thing in the same colour.
  */

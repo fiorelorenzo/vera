@@ -100,7 +100,7 @@ export const INSTALL_USAGE = `usage: veractl install [options]
   --head-image <ref>         the head's base image to pull (default: the one in install.env)
   --root <dir>               where the box keeps its files (default /srv/vera)
   --yes                      never ask: fail on a missing answer
-  --embedding-model <dir>    memory's embedding model from local files, for a host with no internet (docs/install.md)
+  --embedding-model <dir>    memory's embedding model from local files, for a host with no internet (docs/self-host/install.md)
   --no-memory                the preset with memory off: no Hindsight and no memory gate
   --skip-up                  write the tenant and the credentials, start nothing
   --dry-run                  print the steps, change nothing

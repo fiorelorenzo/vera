@@ -24,7 +24,7 @@ const ERROR_KEYS = {
 } as const;
 
 /**
- * Guests from outside the installation, in a share dialog (`docs/multi-user.md`, "Guests"): the person's own guests to add with one press, and a form to invite a new one by
+ * Guests from outside the installation, in a share dialog (`docs/administer/multi-user.md`, "Guests"): the person's own guests to add with one press, and a form to invite a new one by
  * address for a number of days. Offered only to a person whose role holds `sharing.guests` (the head says so in its startup configuration); the head decides at every call.
  * `kind` is what is being shared, so the guest's scope notes it. A new guest comes with a single-use link that sets its password, shown once with a Copy button.
  */

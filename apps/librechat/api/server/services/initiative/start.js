@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * Wires the check to the head's own parts and arms it once the server listens, where there is a Settings service to ask.
  * Whether it does anything is asked at every tick, so switching the rounds on needs no restart.

@@ -1,5 +1,5 @@
 /**
- * Every route the booted head registers, walked as a guest (docs/multi-user.md, "Guests"): the head's route surface is mostly
+ * Every route the booted head registers, walked as a guest (docs/administer/multi-user.md, "Guests"): the head's route surface is mostly
  * upstream's, so the guarantee is that a route NOBODY listed is refused, not that someone remembered to refuse each one. The routes
  * come from the Express routers the real `server/index.js` builds (their paths are recorded as they are registered, since a router
  * keeps no path of its own), and each is requested with a guest's bearer token.
