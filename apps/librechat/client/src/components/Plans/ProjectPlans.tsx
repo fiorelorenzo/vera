@@ -1,19 +1,20 @@
 /**
- * TENANT-ONLY. The plans of a project on its page: every member reads them, what each rests on and what was answered; the
- * person who started one also opens its chat, answers its questions there or in the rows here, tries again and drops it.
- * A project with no plan shows nothing.
+ * TENANT-ONLY. The plans of a project on its page: every member reads them, what each rests on, what was answered and what
+ * it proposes; the person who started one also opens its chat, answers its questions there or in the rows here, edits and
+ * approves the proposal, tries again and drops it. A project with no plan shows nothing.
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@librechat/client';
 import { ChevronDown } from 'lucide-react';
-import type { Plan, PlanSource } from '~/hooks/usePlans';
+import type { Plan, PlanAct, PlanSource } from '~/hooks/usePlans';
 import RowList from '~/components/Chat/Initiative/RowList';
-import { planOf, useQuestionRows } from '~/components/Chat/Asks/questionRows';
+import { isProposal, planOf, useQuestionRows } from '~/components/Chat/Asks/questionRows';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
-import { isPlanDone, usePlans } from '~/hooks/usePlans';
+import { isPlanDone, isProposalAwaited, usePlans } from '~/hooks/usePlans';
 import { useLocalize } from '~/hooks';
 import PlanHeader from './PlanHeader';
+import PlanTree from './PlanTree';
 import { cn } from '~/utils';
 
 const sourceWords = (source: PlanSource) =>
@@ -24,21 +25,21 @@ const sourceWords = (source: PlanSource) =>
 const linkClasses =
   'text-text-primary rounded-sm text-sm font-medium underline underline-offset-4 focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none';
 
-function PlanCard({
-  plan,
-  act,
-}: {
-  plan: Plan;
-  act: (planId: string, action: 'retry' | 'drop') => Promise<void>;
-}) {
+function PlanCard({ plan, act }: { plan: Plan; act: PlanAct }) {
   const localize = useLocalize();
   const [open, setOpen] = useState(false);
   const { asks, answerGate } = useTenantAsks();
   const rows = useQuestionRows(
-    asks.filter((ask) => planOf(ask)?.id === plan.id),
+    asks.filter((ask) => planOf(ask)?.id === plan.id && !isProposal(ask)),
     answerGate,
   );
   const answered = plan.questions.filter((question) => question.answer != null || question.skipped);
+  /* A proposal that is the person's move shows without asking for it, and stays on screen once it has. */
+  const awaited = isProposalAwaited(plan);
+  const [shown, setShown] = useState(awaited);
+  if (awaited && !shown) {
+    setShown(true);
+  }
   return (
     <li className="border-border-light rounded-xl border px-3 py-2">
       <PlanHeader plan={plan} act={act}>
@@ -63,6 +64,11 @@ function PlanCard({
             rows={rows.map((row) => ({ ...row, voice: undefined, note: undefined }))}
             label={localize('com_ui_waiting_title')}
           />
+        </div>
+      )}
+      {plan.proposal != null && (shown || open) && (
+        <div className="mt-2">
+          <PlanTree plan={plan} act={act} />
         </div>
       )}
       {open && (
@@ -108,21 +114,6 @@ function PlanCard({
               ))}
             </dl>
           )}
-          {plan.proposal != null && (
-            <div>
-              <h3 className="text-text-secondary text-xs font-medium">{plan.proposal.title}</h3>
-              <ol className="list-decimal pl-5">
-                {plan.proposal.cards.map((card, index) => (
-                  <li key={index} className="text-text-primary [overflow-wrap:anywhere]">
-                    {card.title}
-                    {card.created != null && (
-                      <span className="text-text-secondary"> {card.created}</span>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
           {plan.mine && (
             <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
               {plan.conversationId != null && (
@@ -130,16 +121,19 @@ function PlanCard({
                   {localize('com_ui_plan_open_chat')}
                 </Link>
               )}
-              {!isPlanDone(plan) && plan.waitsFor?.kind !== 'filing' && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void act(plan.id, 'drop').catch(() => undefined)}
-                >
-                  {localize('com_ui_plan_drop')}
-                </Button>
-              )}
+              {/* A proposal not yet approved is dropped from its tree. */}
+              {!isPlanDone(plan) &&
+                plan.waitsFor?.kind !== 'filing' &&
+                (plan.proposal == null || plan.proposal.decision != null) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void act(plan.id, 'drop').catch(() => undefined)}
+                  >
+                    {localize('com_ui_plan_drop')}
+                  </Button>
+                )}
             </p>
           )}
         </div>

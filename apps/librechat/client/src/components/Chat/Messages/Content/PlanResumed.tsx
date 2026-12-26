@@ -21,7 +21,9 @@ export default function PlanResumed({ resumed }: { resumed: Resumed }) {
             <ListChecks className="size-4" />
           </SystemEventIcon>
         }
-        label={localize('com_ui_plan_resumed', { 0: resumed.title })}
+        label={localize(resumed.change ? 'com_ui_plan_resumed_change' : 'com_ui_plan_resumed', {
+          0: resumed.title,
+        })}
       />
     </div>
   );

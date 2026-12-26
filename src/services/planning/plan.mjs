@@ -2,10 +2,11 @@
 // its content, when an answer makes it go on, what the turn that goes on is told, and what each person sees of it. Pure.
 import { randomBytes } from "node:crypto";
 import { plainText } from "../../shared/question.mjs";
-import { CARD_KINDS } from "../code/card-labels.mjs";
+import { PlanError } from "./error.mjs";
+import { proposalView } from "./tree.mjs";
 
 export const STAGES = Object.freeze(["reading", "asking", "drawing", "proposed", "filing", "filed", "dropped"]);
-export const LIMITS = Object.freeze({ title: 200, goal: 2000, claim: 600, findings: 100, sources: 8, questions: 24, openQuestions: 6, question: 500, options: 6, option: 80, answer: 600, cards: 20, cardTitle: 200, description: 4000, input: 16_000 });
+export const LIMITS = Object.freeze({ title: 200, goal: 2000, claim: 600, findings: 100, sources: 8, questions: 24, openQuestions: 6, question: 500, options: 6, option: 80, answer: 600, request: 1000, requests: 50, input: 16_000 });
 /** How long after the last answer a plan waits for the questions the person may skip before it goes on without them. */
 export const OPTIONAL_GRACE_MS = 5 * 60_000;
 
@@ -13,15 +14,6 @@ export const OPTIONAL_GRACE_MS = 5 * 60_000;
 export const PLAN_HEADER = "Your plan goes on: the person answered. Carry on from what is below, without asking again what is answered.";
 
 export const newPlanId = () => `plan-${randomBytes(8).toString("hex")}`;
-
-/** A refused operation: `say` is told to the voice or the person, `status` is what the HTTP API answers. */
-export class PlanError extends Error {
-  constructor(say, status = 400) {
-    super(say);
-    this.name = "PlanError";
-    this.status = status;
-  }
-}
 
 const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 const line = (value, max) => plainText(value, max) ?? "";
@@ -64,19 +56,6 @@ export function questionsOf(given) {
   });
 }
 
-export function cardsOf(given) {
-  const cards = (Array.isArray(given) ? given : [])
-    .map((card) => ({
-      title: line(card?.title, LIMITS.cardTitle),
-      description: text(card?.description, LIMITS.description),
-      kind: CARD_KINDS.includes(card?.kind) ? card.kind : undefined,
-      area: line(card?.area, 60) || undefined,
-    }))
-    .filter((card) => card.title);
-  if (!cards.length || cards.length > LIMITS.cards) throw new PlanError(`A plan proposes from 1 to ${LIMITS.cards} cards, each with a title.`);
-  return cards;
-}
-
 export const isOpen = (question) => question.answer === undefined && !question.skipped && !question.withdrawn;
 export const isDone = (plan) => plan.stage === "filed" || plan.stage === "dropped";
 
@@ -86,7 +65,8 @@ function waitsFor(plan) {
   if (plan.halted) return { kind: "stopped", reason: plan.halted };
   if (plan.wake?.state === "failed") return { kind: "stopped", reason: plan.wake.reason };
   if (plan.proposal?.decision === "create") return { kind: "filing" };
-  if (plan.proposal && !plan.proposal.decision) return { kind: "approval" };
+  // A change the person asked for is being made: the proposal is theirs to approve again once it is.
+  if (plan.proposal && !plan.proposal.decision) return plan.wake || untold(plan).some((each) => each.request) ? { kind: "turn" } : { kind: "approval" };
   const open = plan.questions.filter(isOpen);
   const drawn = open.filter((question) => question.artifact);
   if (drawn.length) return { kind: "drawing", count: drawn.length };
@@ -109,8 +89,11 @@ export function settle(plan) {
   return plan;
 }
 
-/** What the person said that the voice has not been told: an answer, or that they skip a question. */
-const untold = (plan) => plan.questions.filter((question) => question.answeredAt !== undefined && question.told === undefined);
+/** What the person said that the voice has not been told: an answer, that they skip a question, or a change they ask of the proposal. */
+const untold = (plan) => [
+  ...plan.questions.filter((question) => question.answeredAt !== undefined && question.told === undefined),
+  ...(plan.requests ?? []).filter((request) => request.told === undefined).map((request) => ({ answeredAt: request.at, request: true })),
+];
 
 /**
  * Whether the answers in hand make the plan go on now: there is something the voice has not been told, nothing that must be
@@ -138,14 +121,19 @@ const sourceWords = (source) => (source.url ?? source.page ?? `${source.reposito
  */
 export function turnInput(plan, round) {
   const news = plan.questions.filter((question) => question.told === round && question.answer !== undefined);
+  const requests = (plan.requests ?? []).filter((request) => request.told === round);
   // The head starts the turn only in a chat that is still in `project`.
-  const head = [PLAN_HEADER, JSON.stringify({ kind: "plan_resumed", plan: plan.id, project: plan.project, round, title: plan.title, answers: news.length })];
+  const head = [PLAN_HEADER, JSON.stringify({ kind: "plan_resumed", plan: plan.id, project: plan.project, round, title: plan.title, answers: news.length, changes: requests.length })];
+  const card = (id) => plan.proposal?.cards.find((each) => each.id === id);
   const rest = [
     "",
     `Plan ${plan.id}: ${plan.title}`,
     plan.goal ? `Goal: ${plan.goal}` : null,
-    "New answers from the person:",
-    ...news.map((question) => `- ${question.text} => ${question.answer}`),
+    ...list(
+      "The person asks to change the proposal. Read it with plan_status, then redo only what they ask with plan_propose, by id; what they edited stays theirs:",
+      requests.map((request) => `- ${request.card ? `[${request.card}${card(request.card) ? ` "${card(request.card).title}"` : ""}] ` : ""}${request.text}`),
+    ),
+    ...list("New answers from the person:", news.map((question) => `- ${question.text} => ${question.answer}`)),
     ...list("Answered earlier:", plan.questions.filter((question) => question.answer !== undefined && question.told !== round).map((question) => `- ${question.text} => ${question.answer}`)),
     ...list("Skipped by the person (decide yourself and say what you decided):", plan.questions.filter((question) => question.skipped).map((question) => `- ${question.text}`)),
     ...list("The drawing closed before the person answered these (publish it again if you still need them):", plan.questions.filter((question) => question.lapsed && question.told === round).map((question) => `- ${question.text}`)),
@@ -158,8 +146,11 @@ export function turnInput(plan, round) {
 
 const list = (title, lines) => (lines.length ? [title, ...lines] : []);
 
-/** The plan as a person of its project sees it. Only its owner is told where its chat and drawings are. */
-export function viewOf(plan, userId) {
+/**
+ * The plan as a person of its project sees it. Only its owner is told where its chat and drawings are, and what they asked
+ * to change. `bodies`: for a voice, the cards whose bodies go with it.
+ */
+export function viewOf(plan, userId, { bodies } = {}) {
   const mine = plan.by === userId;
   return {
     id: plan.id,
@@ -173,8 +164,15 @@ export function viewOf(plan, userId) {
     questions: plan.questions
       .filter((question) => !question.withdrawn)
       .map(({ id, text: asked, options, recommended, optional, answer, skipped, where }) => ({ id, text: asked, options, ...(recommended ? { recommended } : {}), optional, ...(answer === undefined ? {} : { answer }), ...(skipped ? { skipped } : {}), ...(where ? { where } : {}) })),
-    proposal: plan.proposal ? { title: plan.proposal.title, cards: plan.proposal.cards.map(({ title }, index) => ({ title, ...(plan.proposal.created?.[index] ? { created: plan.proposal.created[index] } : {}) })), ...(plan.proposal.decision ? { decision: plan.proposal.decision } : {}) } : null,
-    ...(mine ? { conversationId: plan.conversationId, drawings: plan.drawings, ...(plan.voice ? { voice: plan.voice } : {}) } : {}),
+    proposal: proposalView(plan.proposal, { bodies }),
+    ...(mine
+      ? {
+          conversationId: plan.conversationId,
+          drawings: plan.drawings,
+          ...(plan.voice ? { voice: plan.voice } : {}),
+          requests: (plan.requests ?? []).map(({ id, text: asked, card, told }) => ({ id, text: asked, ...(card ? { card } : {}), ...(told === undefined ? {} : { sent: true }) })),
+        }
+      : {}),
     revision: plan.revision,
     createdAt: new Date(plan.createdAt).toISOString(),
     updatedAt: new Date(plan.updatedAt).toISOString(),
