@@ -125,3 +125,24 @@ export const CATALOG_MESSAGES = {
     },
   }),
 };
+
+/**
+ * Where a channel says who an address is, for the card (`messageDirectory`): reads of the connector's own, as the person. `$to`
+ * is the recipient and `$from` the account of the call. Slack's and mail's reads answer in prose or addresses that already say
+ * the name, so they have none; a name a read of the answer's own gave still shows.
+ */
+export const CATALOG_DIRECTORIES = {
+  whatsapp: {
+    // `name` is what the person saved, `pushName` what the other side calls themselves.
+    people: [
+      { tool: "GroupFindOne", arguments: { sessionId: "$from", groupId: "$to" }, name: ["name"], ending: "@g.us" },
+      { tool: "ContactFindOne", arguments: { sessionId: "$from", contactId: "$to" }, name: ["name"], alias: ["pushName"] },
+    ],
+    // A session's `name` is its slug, never a person's: the profile's name is `pushName`.
+    accounts: { tool: "SessionFindAll", arguments: {}, name: ["pushName"] },
+  },
+  telegram: {
+    people: [{ tool: "get_chat", arguments: { chat_id: "$to", account: "$from" }, name: ["name", "title"] }],
+    accounts: { tool: "get_me", arguments: { account: "$from" }, name: ["name"] },
+  },
+};

@@ -6,6 +6,7 @@ Start with [AGENTS.md](../../AGENTS.md) (what the repository is, its layout, the
 
 - [Architecture](architecture.md)
 - [Decisions](decisions.md)
+- [Evals: what a page reading must still answer](evals-browser-reading.md)
 - [Evals: the model double](evals-model-double.md)
 - [Evals: replaying past plans](evals-planning-replay.md)
 - [The LibreChat fork](fork.md)
@@ -53,7 +54,9 @@ One page per part of an installation: where it runs, what it is given, how to ch
 - [Reading a project's code](servers/code-access.md)
 - [The code reader](servers/code-reader.md)
 - [Vera Code](servers/code.md)
+- [The desktop container](servers/desktop-container.md)
 - [File storage: S3 and Azure Blob](servers/file-storage.md)
+- [The connect service](servers/connect.md)
 - [Google Workspace (gws)](servers/gws.md)
 - [A voice's screen handoff](servers/handoff.md)
 - [Memory: Hindsight and the memory gate](servers/hindsight.md)

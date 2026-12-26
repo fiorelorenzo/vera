@@ -36,7 +36,7 @@ import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } fro
 import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
 import { entryOf } from "../services/settings/tool-levels.mjs";
-import { CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
+import { CATALOG_DIRECTORIES, CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
 import { QUESTIONS, scopeQuestions } from "../services/settings/connector-catalog/questions.mjs";
 import { chatPolicy } from "../services/settings/connector-catalog/chat.mjs";
 
@@ -228,9 +228,23 @@ function buildServerEntry(server, tenant) {
     entry.requiresOAuth = false;
     entry.headers = { [server.auth.header]: `${server.auth.scheme} \${${server.auth.ref}}` };
   } else if (server.auth.kind === "oauth") {
-    const { authorizationUrl, tokenUrl, clientIdRef, clientSecretRef, scope, redirectUri, tokenExchangeMethod } = server.auth;
+    const { authorizationUrl, tokenUrl, clientIdRef, clientSecretRef, scope, redirectUri, tokenExchangeMethod, connect } = server.auth;
     const hasExplicitClient = Boolean(authorizationUrl || tokenUrl || clientIdRef || clientSecretRef);
-    if (hasExplicitClient) {
+    if (connect) {
+      // Vera's app: the head holds no secret. The client id and the three addresses name the connect service, so a sign-in stored under another client or
+      // another service reads as stale and is made again.
+      const base = tenant.connect.url.replace(/\/+$/, "");
+      entry.requiresOAuth = true;
+      entry.oauth = {
+        authorization_url: `${base}/start`,
+        token_url: `${base}/v1/token`,
+        revocation_endpoint: `${base}/v1/revoke`,
+        client_id: `vera-connect:${connect}`,
+        connect_url: base,
+        connect_provider: connect,
+        ...(scope ? { scope } : {}),
+      };
+    } else if (hasExplicitClient) {
       // LibreChat's own OAuth (a registered client, not Dynamic Client Registration):
       // `requiresOAuth` is asserted explicitly rather than left to auto-detect.
       entry.requiresOAuth = true;
@@ -309,6 +323,8 @@ function buildServerEntry(server, tenant) {
   // step's messages first and in order, and draws their card from this.
   const messageTools = CATALOG_MESSAGES[entryOf(server)?.id];
   if (messageTools) entry.messageTools = messageTools;
+  const messageDirectory = CATALOG_DIRECTORIES[entryOf(server)?.id];
+  if (messageDirectory) entry.messageDirectory = messageDirectory;
   // The workspace server's two chat-file tools are carried out by the head (`BaseOptionsSchema.workspaceChatFiles`, `api/server/services/mcpWorkspaceChat.js`).
   if (server.name === "workspace") entry.workspaceChatFiles = true;
   entry.timeout = server.timeout;

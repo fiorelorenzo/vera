@@ -1102,6 +1102,18 @@ describe('S3 CRUD', () => {
       expect(deleteRagFile).toHaveBeenCalledWith({ userId: 'user123', file: mockFile });
     });
 
+    it('deletes a file stored before its record had a tenant', async () => {
+      const mockFile = {
+        filepath: 'https://bucket.s3.amazonaws.com/images/user123/file.jpg',
+        file_id: 'file123',
+        user: 'user123',
+        tenantId: 'tenantA',
+      } as TFile;
+
+      const { deleteFileFromS3 } = await import('../crud');
+      await expect(deleteFileFromS3(mockReq, mockFile)).resolves.toBeUndefined();
+    });
+
     it('rejects tenant-prefixed keys when the file record lacks tenantId', async () => {
       const mockFile = {
         filepath: 'https://bucket.s3.amazonaws.com/t/tenantA/images/user123/file.jpg',

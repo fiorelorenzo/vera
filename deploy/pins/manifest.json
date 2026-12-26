@@ -77,9 +77,34 @@
       "source": { "kind": "floating-tag" },
       "image": { "ref": "node", "tag": "26-bookworm-slim" },
       "changelog": "https://hub.docker.com/_/node/tags?name=26-bookworm-slim",
-      "notes": "The base of the browser image, which also runs the egress sidecar. The tag does not move: its digest does.",
+      "notes": "The base of the browser image, which also runs the egress sidecar, and where the desktop image takes its `node` binary from. The tag does not move: its digest does.",
       "sites": [
-        { "file": "deploy/browser-container/Dockerfile", "pattern": "^FROM node:26-bookworm-slim@sha256:(?<digest>[0-9a-f]{64})$" }
+        { "file": "deploy/browser-container/Dockerfile", "pattern": "^FROM node:26-bookworm-slim@sha256:(?<digest>[0-9a-f]{64})$" },
+        { "file": "deploy/desktop-container/Dockerfile", "pattern": "^FROM node:26-bookworm-slim@sha256:(?<digest>[0-9a-f]{64}) AS node$" }
+      ]
+    },
+    "ubuntu-noble": {
+      "scope": "deploy",
+      "source": { "kind": "floating-tag" },
+      "image": { "ref": "ubuntu", "tag": "24.04" },
+      "changelog": "https://hub.docker.com/_/ubuntu/tags?name=24.04",
+      "notes": "The base of the desktop image, whose packages (LibreOffice among them) come from this release's repository. The tag does not move: its digest does. A new Ubuntu release is a change of the tag by hand, with the image's test run against it.",
+      "sites": [
+        { "file": "deploy/desktop-container/Dockerfile", "pattern": "^FROM ubuntu:24\\.04@sha256:(?<digest>[0-9a-f]{64}) AS base$" }
+      ]
+    },
+    "noca": {
+      "scope": "deploy",
+      "source": { "kind": "github-tag", "repo": "NVIDIA/NOCA", "tagPrefix": "v" },
+      "hashes": { "sha256": { "url": "https://github.com/NVIDIA/NOCA/archive/{commit}.tar.gz" } },
+      "changelog": "https://github.com/NVIDIA/NOCA/compare/v{from}...v{version}",
+      "notes": "The desktop controller inside the desktop image, built from the source of the tag's commit (the image's tag names the version). Read the diff of `controllers/computer_controller`: the front's closed list (`deploy/desktop-container/front.mjs`) and the environment it is started with must still hold. When its `requirements.txt` changed, copy it into `deploy/desktop-container/requirements.in` and write `requirements.lock` again with the command in that file. Then run the image's test (`VERA_TEST_DESKTOP_IMAGE`).",
+      "sites": [
+        { "file": "deploy/desktop-container/Dockerfile", "pattern": "^ARG NOCA_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/desktop-container/Dockerfile", "pattern": "^ARG NOCA_COMMIT=(?<commit>[0-9a-f]{40})$" },
+        { "file": "deploy/desktop-container/Dockerfile", "pattern": "^ARG NOCA_SHA256=(?<sha256>[0-9a-f]{64})$" },
+        { "file": "deploy/desktop-container/Dockerfile", "pattern": "vera-desktop:noca(?<version>[0-9.]+)" },
+        { "file": "docs/develop/servers/desktop-container.md", "pattern": "vera-desktop:noca(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)" }
       ]
     },
     "caddy": {

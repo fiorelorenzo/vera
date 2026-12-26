@@ -2209,6 +2209,48 @@ describe('User parameter passing tests', () => {
       );
     });
 
+    it('keeps a refusal whose digest holds 401 as it was written, not as an authentication failure', async () => {
+      const mockUser = { id: 'digest-user', role: 'USER' };
+      const mockRes = { write: jest.fn(), flush: jest.fn() };
+      const { getRoleByName } = require('~/models');
+      getRoleByName.mockResolvedValue({
+        permissions: { [PermissionTypes.MCP_SERVERS]: { [Permissions.USE]: true } },
+      });
+      const refusal =
+        '"a.pdf" changed after the approval card showed it (sha256 30b758401511, the file is now 4013ab03c9de), so nothing was sent.';
+      mockGetMCPManager.mockReturnValue({
+        callTool: jest.fn().mockRejectedValue(new Error(refusal)),
+      });
+
+      const mcpTool = await createMCPTool({
+        res: mockRes,
+        user: mockUser,
+        config: { requiresOAuth: false },
+        toolKey: `test-tool${D}test-server`,
+        provider: 'openai',
+        userMCPAuthMap: {},
+        availableTools: {
+          [`test-tool${D}test-server`]: {
+            function: {
+              description: 'Cached tool',
+              parameters: { type: 'object', properties: {} },
+            },
+          },
+        },
+      });
+
+      await expect(
+        mcpTool.invoke(
+          {},
+          {
+            configurable: { user: mockUser },
+            metadata: { provider: 'openai', thread_id: 'thread-1', run_id: 'run-1' },
+            toolCall: {},
+          },
+        ),
+      ).rejects.toThrow(`[MCP][test-server][test-tool] tool call failed: ${refusal}`);
+    });
+
     it('preserves OpenIDReauthRequiredError through the OAuth error classification', async () => {
       const { OpenIDReauthRequiredError } = require('@librechat/api');
       const mockUser = { id: 'reauth-user', role: 'USER' };

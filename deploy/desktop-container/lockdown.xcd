@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The settings of LibreOffice in a desktop container. Every one is final (oor:finalized): a user profile or a document cannot change it. -->
+<oor:data xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:oor="http://openoffice.org/2001/registry">
+  <dependency file="main"/>
+  <oor:component-data oor:name="Common" oor:package="org.openoffice.Office">
+    <node oor:name="Security">
+      <node oor:name="Scripting">
+        <!-- No macro or script of any language runs, whatever the document or where it came from. -->
+        <prop oor:name="DisableMacrosExecution" oor:finalized="true"><value>true</value></prop>
+        <prop oor:name="MacroSecurityLevel" oor:finalized="true"><value>3</value></prop>
+        <prop oor:name="SecureURL" oor:finalized="true"><value/></prop>
+        <!-- No embedded object is activated and no DDE link is followed. -->
+        <prop oor:name="DisableActiveContent" oor:finalized="true"><value>true</value></prop>
+        <!-- Linked content of a document from outside a trusted location (none is) is not loaded. -->
+        <prop oor:name="BlockUntrustedRefererLinks" oor:finalized="true"><value>true</value></prop>
+      </node>
+    </node>
+    <node oor:name="Misc">
+      <prop oor:name="FirstRun" oor:finalized="true"><value>false</value></prop>
+      <prop oor:name="ShowTipOfTheDay" oor:finalized="true"><value>false</value></prop>
+      <!-- A `.~lock` file a stopped desktop left beside the document is not asked about ("document in use"): the document is this desktop's alone. -->
+      <prop oor:name="UseDocumentOOoLockFile" oor:finalized="true"><value>false</value></prop>
+    </node>
+  </oor:component-data>
+  <oor:component-data oor:name="Impress" oor:package="org.openoffice.Office">
+    <node oor:name="Misc">
+      <node oor:name="NewDoc">
+        <!-- A new presentation opens empty, not on the template chooser. -->
+        <prop oor:name="AutoPilot" oor:finalized="true"><value>false</value></prop>
+      </node>
+      <node oor:name="Start">
+        <!-- The presentation remote control listens on the network; a desktop's one listener is its front. -->
+        <prop oor:name="EnableSdremote" oor:finalized="true"><value>false</value></prop>
+      </node>
+    </node>
+  </oor:component-data>
+  <oor:component-data oor:name="Calc" oor:package="org.openoffice.Office">
+    <node oor:name="Content">
+      <node oor:name="Update">
+        <!-- 1: never update linked cells, and do not ask. -->
+        <prop oor:name="Link" oor:finalized="true"><value>1</value></prop>
+      </node>
+    </node>
+  </oor:component-data>
+  <oor:component-data oor:name="Writer" oor:package="org.openoffice.Office">
+    <node oor:name="Content">
+      <node oor:name="Update">
+        <!-- 0: never update links, and do not ask. -->
+        <prop oor:name="Link" oor:finalized="true"><value>0</value></prop>
+      </node>
+    </node>
+  </oor:component-data>
+</oor:data>

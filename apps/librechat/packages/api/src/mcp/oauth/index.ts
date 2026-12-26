@@ -1,5 +1,7 @@
 export * from './types';
 export * from './handler';
+export { setConnectSigner } from './connect';
+export type { ConnectApp, ConnectSigner } from './connect';
 export * from './tokens';
 export * from './detectOAuth';
 export * from './methods';

@@ -62,6 +62,7 @@ const {
   getMCPUserConnectionPoolKey,
   bindScheduledMCPInvocation,
   ScheduledMCPPolicyError,
+  isMCPAuthorizationFailure,
 } = require('@librechat/api');
 const {
   Time,
@@ -1735,11 +1736,7 @@ function createToolInstance({
       }
 
       /** OAuth error, provide a helpful message */
-      const isOAuthError =
-        error.message?.includes('401') ||
-        error.message?.includes('OAuth') ||
-        error.message?.includes('authentication') ||
-        error.message?.includes('Non-200 status code (401)');
+      const isOAuthError = isMCPAuthorizationFailure(error);
       const isOAuthFlowSignal =
         error.message === 'OAuth flow initiated - return early' ||
         error.message === 'Pending OAuth flow reused - return early';

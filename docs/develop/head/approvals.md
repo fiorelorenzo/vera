@@ -163,9 +163,15 @@ All `TENANT-ONLY`, in `client/src/components/Chat/Messages/Send/`. The decisions
 ("A message Vera proposes is one card"); which calls are messages and how they leave is the head's side.
 
 - **What it draws from.** A paused call that is a message carries `message` on its request and on its saved part: the channel's
-  label, the argument names of the recipient, text, subject, files, sender, reply and format, what may be edited, the names a
-  read gave the addresses, and why it did not leave. `model.ts` reads a call through that and nothing else; no list of channels or
+  label, the argument names of the recipient, text, subject, files, sender, reply and format, what may be edited, who the
+  addresses are, and why it did not leave. `model.ts` reads a call through that and nothing else; no list of channels or
   tools lives in the client. The logo is the connector's, a neutral mark where it has none.
+- **Who it is for, and from** (`agents/messages/directory.ts`). The head reads it once per call, before the pause or the saved
+  part says it, with no model asked: the names this answer's own reads of the same connector gave, else the connector's lookup
+  (`messageDirectory`, from `CATALOG_DIRECTORIES` beside the message tools: a contact, a group, a chat, run as the person). Only a name the person saved heads the card: a number they have not saved reads "Not in your contacts", with what its
+  owner calls themselves under it. The person's own number reads "You". A lookup that does not answer claims none of this,
+  and one of a tool the voice lacks or the tenant denies is not made; all of a pause's reads share one 3 s deadline. The sender (`account`) is said only when the person has more than one account of the
+  channel, by its readable name or number, never by an id.
 - **What may have left** (`message.unknown`) is in no plain send and no typed go-ahead: its own button, which says it may arrive twice, posts `twice`. `fields.at` and `fields.details` are always drawn, read only. A message that comes back answered shows its arguments as answered, never the older draft.
 - **A question already closed** (a 409: answered or expired, maybe on another device) never reads as nothing sent: the card
   says to check the chat (the sent mail, for a mail) and typed words are ordinary again, and no draft of this device is shown as

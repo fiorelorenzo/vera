@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { messageToolSchema } from './messageTools';
+import { messageDirectorySchema, messageToolSchema } from './messageTools';
 import { TokenExchangeMethodEnum } from './types/agents';
 import { extractEnvVariable } from './utils';
 
@@ -19,9 +19,28 @@ const validateOAuthClientCredentials = (
     client_secret?: string;
     authorization_url?: string;
     token_url?: string;
+    connect_url?: string;
+    connect_provider?: string;
   },
   ctx: z.RefinementCtx,
 ): void => {
+  if (
+    (oauth.connect_url || oauth.connect_provider) &&
+    (!oauth.connect_url ||
+      !oauth.connect_provider ||
+      oauth.client_secret ||
+      !oauth.client_id ||
+      !oauth.authorization_url ||
+      !oauth.token_url)
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['connect_url'],
+      message:
+        'OAuth connect_url takes connect_provider, client_id, authorization_url and token_url and no client_secret',
+    });
+  }
+
   if (oauth.client_secret && !oauth.client_id) {
     ctx.addIssue({
       code: 'custom',
@@ -56,6 +75,13 @@ const OAuthOptionsBaseSchema = z.object({
   client_id: z.string().optional(),
   /** OAuth client secret (requires explicit authorization and token endpoints) */
   client_secret: z.string().optional(),
+  /**
+   * TENANT-ONLY: sign in with Vera's own app at `connect_provider`, held by the connect service at `connect_url`,
+   * which trades the code, renews and revokes (docs/develop/servers/connect.md). Only from trusted/admin
+   * configuration.
+   */
+  connect_url: z.string().url().optional(),
+  connect_provider: z.string().min(1).optional(),
   /**
    * Masked preview of `client_secret`, set by the admin config API when it stores the secret
    * encrypted. Read-only: writes to it are rejected, and it never reaches end users.
@@ -186,6 +212,9 @@ const UserOAuthOptionsSchema = OAuthOptionsBaseSchema.omit({
     audience: z.never().optional(),
     forward_audience_on_refresh: z.never().optional(),
     send_resource_parameter: z.never().optional(),
+    /** A server a person adds must never receive tokens of Vera's app. */
+    connect_url: z.never().optional(),
+    connect_provider: z.never().optional(),
   })
   .superRefine(validateOAuthClientCredentials);
 
@@ -385,6 +414,8 @@ const BaseOptionsSchema = z.object({
    * what (`messageTools.ts`). Written by the renderer from the connector catalog. A tool left out is judged by its schema.
    */
   messageTools: z.record(z.string(), messageToolSchema).optional(),
+  /** TENANT-ONLY: where the server says the names a message card shows. */
+  messageDirectory: messageDirectorySchema.optional(),
   /**
    * Product patch: this is the workspace server, whose `workspace_save_attachment` and `workspace_send_to_chat` tools the head
    * carries out itself, since only it reaches the conversation's file store (`api/server/services/mcpWorkspaceChat.js`).
@@ -690,6 +721,7 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     sequential: true,
     inlineFiles: true,
     messageTools: true,
+    messageDirectory: true,
     workspaceChatFiles: true,
     requiresOAuth: true,
     oauthPrompt: true,

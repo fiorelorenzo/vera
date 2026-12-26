@@ -108,6 +108,7 @@ src/
     watch/          watches a URL or price and alerts once per change; `features.watch`, off by default (docs/develop/servers/watch.md)
     code/           Vera Code's service: the one holder of the trackers' tokens, the claims and the queue of delegated cards; `features.code`, off by default (docs/develop/servers/code.md)
     code-reader/    a read-only copy of each repository a project links, brought to the branch's head and read from git's objects, the MCP tools a chat reads it with and the readers that answer a broad question about it; with `features.codeChecks` also `repo_check`, a command on a throwaway copy in the workspace's sandbox; `features.codeReader`, off by default (docs/develop/servers/code-reader.md)
+    connect/        a hosted Vera's one return address: finishes every tenant's sign-ins with Vera's own apps, holds their client secrets and no token; no service of an installation at home, so not in the compose file (docs/develop/servers/connect.md)
     pages/          saves drafts and documents with version-checked writes: a stale `baseRevision` is refused, never merged over; `features.pages`, off by default (docs/develop/servers/pages.md)
     projects/       the pages of each project, one local git repository each, with version-checked writes and undo, answered to the signed-in person alone; `features.projects`, off by default (docs/develop/servers/projects.md)
     planning/       plans of a project that last for days: findings, questions and their answers, drawings and a proposal, in the head's database; an answer starts the plan's next turn in its chat once, and a yes files the proposal on the project's tracker as its person; `features.planning`, off by default (docs/develop/servers/planning.md)
@@ -137,6 +138,7 @@ deploy/
   overlay/        brand assets stamped onto the fork image, per tenant
   install/        the installer (`install.sh`), the services image's Dockerfile, the release scripts and the install proofs
   browser-container/ the browser container's image
+  desktop-container/ a LibreOffice desktop with NOCA's desktop controller behind a front of its own, experimental: nothing starts it yet (docs/develop/servers/desktop-container.md)
   sandbox/        the sandbox image a workspace run starts from (`Dockerfile`, `sandbox-entry`, `egress-forward.mjs`)
   runner/         the image a delegated run executes in, carrying the pinned omp, its two postures and `matrix/matrix.mjs`, which runs each kind of check in both
                   (docs/develop/servers/run-container.md)

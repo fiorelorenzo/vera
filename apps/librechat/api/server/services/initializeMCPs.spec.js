@@ -94,6 +94,7 @@ jest.mock('~/models', () => ({
 }));
 
 jest.mock('@librechat/api', () => ({
+  setConnectSigner: jest.fn(),
   createMCPAppBindingCodec: jest.fn(() => mockAppBindingCodec),
   get createMCPPolicyResolver() {
     return mockCreateMCPPolicyResolver;
