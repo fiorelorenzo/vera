@@ -27,7 +27,7 @@ export class DockerError extends Error {
  */
 export function sandboxRuntime(client) {
   return defineRuntime(
-    { job: true, sweep: true, outbound: ["proxy"] },
+    { job: true, sweep: true, outbound: ["proxy"], takes: ["image", "command", "mounts", "limits", "secrets", "offline"], limits: ["memory", "cpus", "pids", "output"], secrets: [SANDBOX_LEASE_TOKEN_ENV] },
     {
       create: ({ owner, image, command, mounts, limits, outbound, secrets, offline = false }) =>
         client.create(

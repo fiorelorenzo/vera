@@ -74,7 +74,7 @@ export function engineRuntime({ engine = "docker", env: hostEnv, stateDir, sessi
   }
 
   return defineRuntime(
-    { attach: true, sweep: true, outbound: ["open"] },
+    { attach: true, sweep: true, outbound: ["open"], takes: ["image", "command", "env", "secrets", "cwd", "stdin", "nested", "mounts", "limits"], limits: ["memory", "pids"] },
     {
       forget,
       create({ image, command, env = {}, secrets = {}, cwd, stdin = false, nested = false, mounts = [], limits, outbound }) {

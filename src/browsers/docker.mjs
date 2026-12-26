@@ -277,7 +277,7 @@ export function createDocker({ exec = defaultExec } = {}) {
  * The Docker adapter of the runtime interface (`runner/runtime.mjs`) for a browser: a long-lived container on an internal network with no route
  * out, an egress sidecar that is its one way out and publishes its port, and volumes that outlive both. A spec's `name` is the profile; a
  * handle, or `{ owner, name }`, names an instance. `create` makes what it stands on, `start` makes or starts the containers, one made for
- * another spec replaced.
+ * another spec replaced, and any disk that is not there yet.
  *
  * @param {{ docker?: ReturnType<typeof createDocker>, prefix: string, ociRuntime?: string }} options
  */
@@ -366,7 +366,7 @@ export function browserRuntime({ docker = createDocker(), prefix, ociRuntime }) 
   };
 
   return defineRuntime(
-    { service: true, suspend: true, disks: true, port: true, outbound: ["allow"] },
+    { service: true, suspend: true, disks: true, port: true, outbound: ["allow"], takes: ["name", "image", "limits", "env", "secrets", "disks"], limits: ["memory", "pids", "cpus"], secrets: ["BROWSER_TOKEN"] },
     {
       disks,
 
@@ -385,9 +385,6 @@ export function browserRuntime({ docker = createDocker(), prefix, ociRuntime }) 
         await owned(names.container);
         await owned(names.proxy);
         await ensureNetwork(names.network, labels);
-        for (const { disk } of spec.disks) {
-          if ((await docker.volumeLabels(names[`${disk}Volume`])) === null) await disks.create(spec, disk);
-        }
         return { id: names.container, owner: spec.owner, name: spec.name, spec, names, labels, imageId };
       },
 
@@ -411,6 +408,10 @@ export function browserRuntime({ docker = createDocker(), prefix, ociRuntime }) 
         // keeps the address it resolved for its proxy, so the browser is recreated with it. The
         // volumes are not touched.
         if (proxy.replaced) await docker.remove(names.container);
+        // Only once the door is up: a sidecar that fails to start leaves no empty, unmarked volume where a made profile's was removed meanwhile.
+        for (const { disk } of spec.disks) {
+          if ((await docker.volumeLabels(names[`${disk}Volume`])) === null) await disks.create(spec, disk);
+        }
         await ensureContainer(names.container, withSpec(runArgs, wanted), wanted, { token });
       },
 

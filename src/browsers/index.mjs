@@ -44,7 +44,6 @@ const cdpUrlOf = (port) => `http://127.0.0.1:${port}`;
  * @param {() => string} deps.masterSecret - read lazily, on `up`/`token`, so a tenant that has
  *   not provisioned the file yet can still be loaded and listed.
  * @param {ReturnType<typeof import("./docker.mjs").createDocker>} [deps.docker] - what the Docker adapter is made with
- * @param {ReturnType<typeof browserRuntime>} [deps.runtime] - where the browsers run (`runner/runtime.mjs`)
  * @param {typeof fetch} [deps.fetchImpl]
  * @param {(ms: number) => Promise<void>} [deps.sleep]
  * @param {number} [deps.startTimeoutMs]
@@ -58,13 +57,14 @@ export function createBrowserProfiles({
   config,
   masterSecret,
   docker,
-  runtime = browserRuntime({ docker, prefix: config.prefix, ociRuntime: config.runtime }),
   fetchImpl = fetch,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   startTimeoutMs = START_TIMEOUT_MS,
   now = Date.now,
   madeViaBroker = null,
 }) {
+  // Where the browsers run (`runner/runtime.mjs`).
+  const runtime = browserRuntime({ docker, prefix: config.prefix, ociRuntime: config.runtime });
   const profileNames = Object.keys(config.voices);
   const made = createdOf(config);
   // A browser belongs to a voice of the tenant, not to a person.

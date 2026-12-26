@@ -72,6 +72,20 @@ export function conformance(title, setup, { skip = false, timeout = 180_000 } = 
       assert.deepEqual(await h.instances(), []);
     });
 
+    test("what the adapter would drop is refused: a field, a limit or a secret it does not take", async (t) => {
+      const h = await open(t);
+      const spec = h.spec("exit");
+      const { takes, limits, secrets } = h.runtime.can;
+      const fields = ["name", "command", "env", "cwd", "stdin", "nested", "offline", "mounts", "disks", "gpu"].filter((field) => !takes.includes(field));
+      const refused = [
+        ...fields.map((field) => ({ ...spec, [field]: true })),
+        ...["cpus", "output", "gpus"].filter((limit) => !limits.includes(limit)).map((limit) => ({ ...spec, limits: { ...spec.limits, [limit]: 1 } })),
+        ...(secrets ? [{ ...spec, secrets: { ...spec.secrets, ANOTHER: "x" } }] : []),
+      ];
+      for (const bad of refused) await assert.rejects(async () => h.runtime.create(bad), /takes no/);
+      assert.deepEqual(await h.instances(), []);
+    });
+
     test("with no way out asked nothing outside is reached, and the limits are the engine's", async (t) => {
       const h = await open(t);
       const { handle } = await running(h);
