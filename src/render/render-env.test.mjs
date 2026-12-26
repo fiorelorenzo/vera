@@ -902,6 +902,8 @@ test("TENANT_OUTSIDE is rendered only with features.outside, with the levels and
   for (const server of tenant.servers) {
     if (server.owner !== undefined || ["memory", "dispatch", "watch", "browser"].includes(server.name)) assert.ok(!listed.includes(server.name), server.name);
   }
+  // A person's browser is theirs, and still no connector an app is offered.
+  for (const name of ["memory", "dispatch", "watch", "browser", "browser-studio"]) assert.ok(outside.never.includes(name), name);
 });
 
 test("TENANT_ACCESS is rendered for every tenant, carrying no secret, and TENANT_MULTI_USER is not rendered at all", () => {

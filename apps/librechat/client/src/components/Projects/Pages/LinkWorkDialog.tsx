@@ -9,7 +9,7 @@ import {
   Spinner,
   useToastContext,
 } from '@librechat/client';
-import { useLinkTrackerProject, useTrackerProjectsQuery } from '~/data-provider';
+import { useLinkTrackerProject, useTrackerProjectsQuery, useGithubSignIn } from '~/data-provider';
 import type { ProjectWork } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
@@ -36,7 +36,13 @@ export default function LinkWorkDialog({
   const isJira = connector?.kind === 'jira';
   const choices = useTrackerProjectsQuery(projectId, connector?.server ?? '', open && !isJira);
   const link = useLinkTrackerProject(projectId);
+  const signIn = useGithubSignIn();
   const id = chosen.trim();
+  /** GitHub is read with the person's own sign-in, which they may not have made yet. */
+  const mustSignIn =
+    connector?.kind === 'github' &&
+    (choices.error as { response?: { data?: { code?: string } } } | null)?.response?.data?.code ===
+      'sign_in';
 
   const submit = () => {
     if (!connector || !id) {
@@ -83,6 +89,17 @@ export default function LinkWorkDialog({
     );
   } else if (choices.isLoading) {
     field = <Spinner className="size-5" />;
+  } else if (mustSignIn) {
+    field = (
+      <Button
+        type="button"
+        variant="outline"
+        disabled={signIn.isLoading}
+        onClick={() => signIn.mutate(`/projects/${projectId}`)}
+      >
+        {localize('com_ui_project_code_sign_in')}
+      </Button>
+    );
   } else if (choices.isError) {
     field = (
       <p className="text-text-secondary text-sm">

@@ -15,10 +15,11 @@ const {
   fetchInitiativeSources,
 } = require('~/server/services/tenantChoices');
 const { initiativeFor } = require('.');
+const { triage } = require('./triage');
 const { ofRounds } = require('./feed');
 const { createInitiativeCheck } = require('./check');
 const { createReader } = require('./sources');
-const { runRound, runLastPass } = require('./round');
+const { modelFor, runRound, runLastPass } = require('./round');
 const { localTime, zoneOf } = require('./timezone');
 
 const ACTIVE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -66,6 +67,25 @@ async function hasMatters(person, voice, day, zone) {
   );
 }
 
+/** The voice of each new item of a box these voices read (`triage.js`), on the round's own model, booked like a round's call. */
+async function sortItems({ person, ref, voices, items }) {
+  const { getAppConfig } = require('~/server/services/Config/app');
+  const { startVoice } = require('~/server/services/tenantVoices');
+  const { modelSpecs } = await getAppConfig({ baseOnly: true });
+  const described = voices.map((id) => {
+    const spec = (modelSpecs?.list ?? []).find((entry) => entry.name === id);
+    return { id, label: spec?.label, description: spec?.description };
+  });
+  /** The general voice: the one the person's new chats start on, where it reads the box. */
+  const root = startVoice(person, modelSpecs);
+  return triage({
+    items,
+    voices: described,
+    general: voices.includes(root) ? root : voices[0],
+    model: () => modelFor({ person, ref }, []),
+  });
+}
+
 const contextOf = (user) => require('~/server/services/machineConnectors').contextOf(user);
 
 async function readerFor(person, now) {
@@ -90,6 +110,7 @@ function startInitiativeCheck() {
       initiativeFor,
       zoneOf,
       readerFor,
+      sortItems,
       hasMatters,
       runLastPass: (pass) => runLastPass(pass, { zoneOf, languageOf, loadPerson }),
       runRound: async (round) =>

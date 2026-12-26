@@ -8,63 +8,7 @@ import { State } from './blocks';
 import { useCodeWrite } from './useCodeAdmin';
 import type { CodeChecks } from './useCodeAdmin';
 import type { CodeConfig } from './model';
-
-/** The App the runs clone and push with: its id and the `.pem` file GitHub gave, tried on GitHub before they are saved. */
-function AppForm({ onJob, onDone }: { onJob: (id: string) => void; onDone: () => void }) {
-  const localize = useLocalize();
-  const [appId, setAppId] = useState('');
-  const [privateKey, setPrivateKey] = useState('');
-  const save = useCodeWrite<{ appId: string; privateKey: string }>('github-app', onJob);
-  return (
-    <form
-      className="flex flex-col gap-3 py-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save.mutate({ appId, privateKey }, { onSuccess: onDone });
-      }}
-    >
-      <p className="text-text-secondary text-xs">
-        {localize('com_tenant_settings_code_app_permissions')}
-      </p>
-      <label className="grid gap-1.5 text-sm font-medium md:grid-cols-[14rem_1fr] md:items-center md:gap-3">
-        {localize('com_tenant_settings_code_app_id')}
-        <Input
-          inputMode="numeric"
-          className="h-11"
-          value={appId}
-          onChange={(event) => setAppId(event.target.value)}
-        />
-      </label>
-      <label className="grid gap-1.5 text-sm font-medium md:grid-cols-[14rem_1fr] md:items-center md:gap-3">
-        {localize('com_tenant_settings_code_app_key')}
-        <input
-          type="file"
-          accept=".pem"
-          className="min-h-11 text-sm"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) void file.text().then(setPrivateKey);
-          }}
-        />
-      </label>
-      {save.error ? (
-        <Callout tone="error" icon>
-          {problemText(save.error)}
-        </Callout>
-      ) : null}
-      <div className="flex justify-end">
-        <Button
-          type="submit"
-          variant="submit"
-          className="min-h-11"
-          disabled={save.isLoading || appId.trim() === '' || privateKey === ''}
-        >
-          {localize('com_tenant_settings_code_app_save')}
-        </Button>
-      </div>
-    </form>
-  );
-}
+import GitHubApp from './GitHubApp';
 
 function TokenForm({ project, onJob }: { project: string; onJob: (id: string) => void }) {
   const localize = useLocalize();
@@ -125,63 +69,23 @@ const TOKEN_PROBLEMS: Record<string, TranslationKeys> = {
   token_missing: 'com_tenant_settings_code_token_missing',
 };
 
-const APP_STATE: Record<'ok' | 'app_refused' | 'unreachable', TranslationKeys> = {
-  ok: 'com_tenant_settings_code_app_ok',
-  app_refused: 'com_tenant_settings_code_app_refused',
-  unreachable: 'com_tenant_settings_code_unreachable',
-};
-
 /** The two identities on GitHub: the App the runs work with, and each project's token that checks, merges and releases. */
 export default function GitHubSetup({
   draft,
   checks,
+  reading,
   onJob,
 }: {
   draft: CodeConfig;
+  reading: boolean;
   checks: CodeChecks | undefined;
   onJob: (id: string) => void;
 }) {
   const localize = useLocalize();
-  const [changing, setChanging] = useState(false);
-  const app = checks?.github.app;
   const projects = draft.projects ?? [];
-  const has = Boolean(draft.githubApp);
   return (
     <>
-      <Block
-        title={localize('com_tenant_settings_code_github_app')}
-        help={localize('com_tenant_settings_code_github_app_help')}
-      >
-        <div className={card}>
-          {has ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <span className="text-sm">
-                {localize('com_tenant_settings_code_app_number', {
-                  id: String(draft.githubApp?.appId ?? ''),
-                })}
-              </span>
-              <span className="flex flex-wrap items-center gap-2">
-                {app ? (
-                  <State ok={app.ok}>
-                    {localize(APP_STATE[app.ok ? 'ok' : (app.problem ?? 'unreachable')])}
-                  </State>
-                ) : null}
-                <Button
-                  variant="outline"
-                  className="min-h-11"
-                  aria-expanded={changing}
-                  onClick={() => setChanging(!changing)}
-                >
-                  {localize(
-                    changing ? 'com_tenant_settings_code_close' : 'com_tenant_settings_code_change',
-                  )}
-                </Button>
-              </span>
-            </div>
-          ) : null}
-          {!has || changing ? <AppForm onJob={onJob} onDone={() => setChanging(false)} /> : null}
-        </div>
-      </Block>
+      <GitHubApp app={draft.githubApp} checks={checks} forRuns reading={reading} onJob={onJob} />
       {projects.length > 0 ? (
         <Block
           title={localize('com_tenant_settings_code_delivery_title')}

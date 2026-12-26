@@ -64,8 +64,7 @@ The agent API and the channel routes are upstream's. The agent API comes under t
 
 - A machine key has no end date (LOR-1846).
 - An artifact ticket is not bound to a person, and a public artifact link and a watch outlive Remove access ([multi-user.md](multi-user.md), "Ending a person's access").
-- No single page lists what can enter (LOR-1844).
-- A chat link ends `sharing.expiryDays` after it was made or updated (30 unless the tenant sets it), and its owner can renew it or, where signed-in people alone open it, remove that end. A new public artifact link ends after 90 days unless removed ([artifacts.md](servers/artifacts.md)); one made before has no end of its own (LOR-1844).
+- A chat link ends `sharing.expiryDays` after it was made or updated (30 unless the tenant sets it), and its owner can renew it or, where signed-in people alone open it, remove that end. A new public artifact link ends after 90 days unless removed ([artifacts.md](servers/artifacts.md)); one made before has no end of its own until its owner sets one.
 - The agent API takes keys that may never expire and are under none of the rules below (LOR-1839, LOR-1846).
 
 ## Outside apps at `/mcp`, and keys for programs
@@ -79,11 +78,11 @@ Browsers, lent keys, rules and skills synced to disk, notifications and question
 | # | The head refuses | Test (card) |
 | --- | --- | --- |
 | P1 | apps and program keys altogether while `features.outside` is off: `/mcp`, the authorization endpoints and their metadata answer 404. Turned off, every access given ends for good at the head's start, which applying the change brings. Paired machines go on | `routes/__tests__/outside.spec.js`, "P1: answers 404 ...", "P1: ends every open access ..."; `index.spec.js`; `src/services/settings/fields.test.mjs`, "what an app may be let into reaches the head ..." |
-| P2 | a function past the administrator's limit or the person's level, at once for every tool already in, machines included | apps: `routes/__tests__/outsideServe.spec.js`, "P2: opens nothing ...", "takes a function away at the next call ..."; machines: LOR-1839, LOR-1844 |
+| P2 | a function past the administrator's limit or the person's level, at once for every tool already in, machines included | apps: `routes/__tests__/outsideServe.spec.js`, "P2: opens nothing ...", "takes a function away at the next call ..."; machines: LOR-1839 |
 | P3 | a person whose role may not let apps in, and a guest (403 from the guest gate, which the request screen says), at consent and at every call. Taking `outside.connect` away ends the person's accesses for good: a role given back gives none back | `routes/__tests__/outside.spec.js`, "P3: a person whose role may not ...", "P3: a guest is refused ...", "P3: at once when ...", "P3: at the head's next start ..."; a program key is LOR-1846 |
 | P4 | anything gained from the update itself. A function a machine reaches that day is **as today**: each machine paired before keeps exactly what it had, and no app, program key or later machine gets anything from it | LOR-1839 |
 | P5 | going back to "as today" once a function was set to closed, read, write or send | LOR-1839 |
-| P6 | giving anybody anything by raising a limit: only the person's own switch adds. A choice past a lowered limit is lowered to it, at the head's start and once a minute, and does not come back when the limit is raised | `routes/__tests__/outsideServe.spec.js`, "P6: sets nothing past ...", "P6: brings no choice back ..."; LOR-1839, LOR-1844 |
+| P6 | giving anybody anything by raising a limit: only the person's own switch adds. A choice past a lowered limit is lowered to it, at the head's start and once a minute, and does not come back when the limit is raised | `routes/__tests__/outsideServe.spec.js`, "P6: sets nothing past ...", "P6: brings no choice back ..."; LOR-1839 |
 | P7 | giving an app or a program a connector's credential, a key's value, or one of the things only a machine does | LOR-1841, LOR-1842 |
 
 ### Sign-in (the authorization server)
@@ -119,23 +118,42 @@ What `/mcp` answers once signed in is the next section.
 
 ### What `/mcp` serves
 
-The tools of an app are the open functions of its person (`services/outside/functions.js`), worked out again at every request from the administrator's limit, the person's choice (`tenantoutsidechoices`) and what the person may do at that moment. Every one only reads, and says so (`readOnlyHint`). There are no resources and no prompts. A function the installation does not run lists nothing. Connectors and voices are not served yet (LOR-1842, LOR-1848).
+The tools of an app are the open functions of its person (`services/outside/functions.js`), worked out again at every request from the administrator's limit, the person's choice (`tenantoutsidechoices`) and what the person may do at that moment. Every one only reads, and says so (`readOnlyHint`). There are no resources and no prompts. A function the installation does not run lists nothing. Voices are not served yet (LOR-1848).
 
 | Function | Tools | Asked of | With |
 | --- | --- | --- | --- |
 | Memory | `recall` | the memory gate, as the machine relay does: the person's bank, and the team's shared one where there is one | the gate's key; the bank filled by the head |
 | Skills | `list_skills`, `get_skill`, `get_rules` | the skills service's routes for the person's own library | the person's signed identity |
 | Projects | `list_projects`, `list_project_pages`, `read_project_page`, `search_project_pages` | the projects service's own tools of those names | the person's signed identity, naming a program and no voice: every project the person can read |
+| Connectors | each read tool of each connector the person opened, as `<connector>__<tool>` | the connector, over the head's own connection as the person, the call path of a paired machine's relay | the person's own credential for it, which never leaves the head |
+
+#### Connectors
+
+A connector is served to an app where the administrator set its level (`servers[].outside`, or `outside.personalConnectors` for one a person added), the person opened it, and a voice of theirs mounts it (or the file gives it a level and no voice mounts it). A connector somebody else owns, the installation's own services, the browsers and every database connector are never offered, and are not among the switches. The Settings service says which connectors those are and the level of each tool (`GET /v1/outside/connectors`, `POST /v1/outside/levels`), so an installation without Settings serves none.
+
+Listed are the tools whose level is read (`tool-levels.mjs`; a tool nobody classified is offered to nobody), that a voice of the person holds, that the tool policy neither denies nor would ask about, and that the tool watch does not hold as new since somebody last looked. A call is judged again on its arguments, by level and by policy. A tool that answers a link to a file on the installation is offered to nobody (every tool in a server's `fileLinkTools`, the Google Workspace server's attachment and download tools, a mail read with `full`): the proxy serves such a link to whoever holds it, with no sign-in. The watch knows a tool by its name: a maker that changes a tool's description or schema and keeps the name is not noticed (M8, partly).
+
+A name is `<connector>__<tool>`; one past 52 characters, or that would be spelt otherwise or be ambiguous, is cut and ends in a digest of both, so no two tools share a name and none shares one with Vera's own. Past 100 connector tools they are not listed one by one: `find_connector_tools` searches them and `use_connector_tool` calls one by name, judged and recorded as that tool.
+
+A connector's answer is untrusted: marked so, its text cut at 40,000 characters, pictures and files left out, and taken out of it: the secrets of the person's connection (configured headers, env and client secret, the address's user, password and query, the values they filled in, their sign-in's tokens), what else is shaped like a credential, and any link under the server's `fileLinks`. When a connector fails, the app is told that it did, never in the connector's words. A description is cut at 1,000 characters and named as the connector's.
+
+On the person's page each connector they reach has its own switch, at closed or read; one the administrator keeps closed says so, and one they have to sign in to says that and leads to their connections (`signIn` in `GET /api/tenant/outside/functions`, read from the connection's status without connecting).
+
+A paired machine is not touched by any of this: it keeps what it had ("as today"), by `servers[].machines` and its own switches. Left for a later card: moving machines to the same switch per connector once a level is set, and the machine choice leaving the connector editor.
 
 The library's skills are the person's own: the team's and the product's skills that a paired machine also receives are not listed. A page's last author is left out of an answer.
 
 An answer is JSON that says it is data kept in Vera and no instruction, beside the data, cut to some tens of thousands of characters. A failure says only that Vera could not read it: nothing an upstream said, no address and no path of the installation. A request is one message of at most 64 KB, and one access makes at most 300 in ten minutes. Every call of a tool leaves a row (`TenantOutsideCall`: person, app, access, tool, function, `ok`, `error` or `refused`, time; never an argument or an answer) for ninety days; a name that is no tool is kept as `unknown`, and erasing a person removes their rows.
 
-The person's switches are set at `PUT /api/tenant/outside/functions`, behind their session, never past the administrator's limit; each is set on its own, and every change is in the audit log (`outside_function.changed`, the functions and their levels), the head's own lowering included. The page that shows them is LOR-1844.
+The person's switches are set at `PUT /api/tenant/outside/functions`, behind their session, never past the administrator's limit; each is set on its own, and every change is in the audit log (`outside_function.changed`, the functions and their levels), the head's own lowering included. The page that shows them is in the next section.
 
 Reading starts nothing: the projects service never gives a project its first pages for a program outside (`outside-app`). A failure, listing included, says one plain sentence. Calls refused with 401 are limited by address, 300 in ten minutes; an app with a token is not held up by them.
 
 The protocol is `@modelcontextprotocol/server`, pinned exactly: the revision of 28 July 2026, with its tool list marked not to be cached, and statelessly the revisions of 2025 for a client that opens with `initialize`.
+
+### Who is in
+
+With `features.outside` on, a person's settings have the page "Who can get in" (`client/src/components/WhoIsIn`), which the request screen links to. It sets the switches, offering only the levels something is served at (`served`, from `routes/outsideFunctions.js`) and naming the apps that get a function at once before it is opened to them. It lists what is in by kind: the apps (`GET /api/tenant/outside/apps`, `routes/outsideApps.js`, with each one's last call), the agent API keys, the person's machines, their shared chat links, public page links and guests, each read and closed by its own route, and what ended in the last thirty days where a record of it remains (ended chat links are not listed, a deleted key or link leaves no record, and ended guests are listed to administrators only). A role never hides what is the person's own: listing and closing their apps, keys, machines and public links needs no section and no permission, and a kind that cannot be read is named on the page, which then never says that nobody is in. "Close everything" cancels the pairing tickets and approved pairings, reads the lists again, closes all of them, the agent API keys included, reads once more, and names what is still open or could not be read. Every one is refused at its next request. Nothing is closed by an update. Specs: `routes/__tests__/outsideApps.spec.js`, `apiKeys.spec.js`, `machines.spec.js`, "closing what is yours", `publishedArtifactShare.spec.js`, "is listed and turned off by its owner without the artifacts section ...", and `client/src/components/WhoIsIn/__tests__`.
 
 ### The MCP endpoint
 
@@ -145,10 +163,10 @@ The protocol is `@modelcontextprotocol/server`, pinned exactly: the revision of 
 | M2 | an expired, revoked or foreign token, and a token whose audience is not `/mcp` of this installation; it never passes a token it received to anything | "Token Passthrough", "Token Handling" | `routes/__tests__/outside.spec.js`, "M2: refuses a token that expired ...", "M1, M3: ..."; each upstream is asked with its own key (`routes/__tests__/outsideServe.spec.js`, "M6: recalls ...", "reads the person's library ..."); connectors are LOR-1842 |
 | M3 | an `Origin` header that is not allowed (DNS rebinding) | Streamable HTTP transport | `routes/__tests__/outside.spec.js`, "M1, M3: ... refuses a foreign Origin" |
 | M4 | a tool of a function that is not open to this person: not listed, and refused when called by name; checked at every call against the role, the sections, the limit, the person's level and the connector tool's state | rules P2, P3 | `routes/__tests__/outsideServe.spec.js`, "M4: lists nothing ...", "gives an app the functions ...", "takes a function away ..."; a connector tool's state is LOR-1842 |
-| M5 | a tool above the function's level: not listed, and refused by name; where one tool does both (an event with or without guests), the call's arguments decide | | LOR-1842, LOR-1843 |
+| M5 | a tool above the function's level: not listed, and refused by name; where one tool does both (an event with or without guests), the call's arguments decide | | `routes/__tests__/outsideServe.spec.js`, "M5, W2: lists the read tools ...", "M5: judges a call again ..."; writes and sends are LOR-1843 |
 | M6 | an argument that names a person, an archive or a path: the head fills them from the token | design; OWASP MCP02 | `routes/__tests__/outsideServe.spec.js`, "M6: recalls from the person's own bank ...", "M6, M7: takes no archive ..." |
 | M7 | answering with an address, a path or a host name of the installation, a credential or a key's value | design rule | `routes/__tests__/outsideServe.spec.js`, "M6, M7: takes no archive ..."; connectors are LOR-1842 |
-| M8 | a connector tool whose name, description or schema changed since it was accepted: it leaves the list until the administrator accepts it again | OWASP MCP03 | LOR-1842 |
+| M8 | a connector tool whose name, description or schema changed since it was accepted: it leaves the list until the administrator accepts it again | OWASP MCP03 | `routes/__tests__/outsideServe.spec.js`, "M8: leaves out a tool nobody looked at ..." (new and renamed tools; a changed description or schema under the same name is not noticed yet) |
 | M9 | a handle (a run, a draft, a page) that was made for another person, whatever the token says | "State Handle Hijacking" | `routes/__tests__/outsideServe.spec.js`, "says a project the person cannot reach ..."; `src/services/projects/projects.test.mjs`; runs and drafts are LOR-1848 |
 
 ### Which level a tool belongs to
@@ -162,8 +180,8 @@ No question is asked before a write or a send, so these rules are what stands in
 | # | The head refuses | Test (card) |
 | --- | --- | --- |
 | W1 | a write under a level below write, and a send under a level below send: turning on write never turns on send | LOR-1843 |
-| W2 | a connector tool the catalog does not classify, at any level | LOR-1842 |
-| W3 | a payment, and a deletion that cannot be undone, at any level | LOR-1842 |
+| W2 | a connector tool the catalog does not classify, at any level | `routes/__tests__/outsideServe.spec.js`, "M5, W2: lists the read tools ..."; `src/services/settings/machine-connectors-http.test.mjs` |
+| W3 | a payment, and a deletion that cannot be undone, at any level | only read tools are served; `src/services/settings/tool-levels.test.mjs` judges them `never`; LOR-1843 |
 | W4 | a write or a send by a voice asked from outside that goes further than the levels open | LOR-1848 |
 | R1 | a call with no record (person, tool, function, outcome, time; never contents), so every write and send is there under the tool's name | `routes/__tests__/outsideServe.spec.js`, "R1: keeps who, which access ..."; writes and sends are LOR-1843 |
 | R2 | calls past the per-tool and per-person limits of rate, size and time, without slowing the chat | calls per access and their size: `routes/__tests__/outsideServe.spec.js`, "R2: slows one access ...", "takes one message a request ..."; per tool and per person: LOR-1845 |
@@ -177,8 +195,8 @@ A paired machine on a function still "as today" keeps what it had, sending inclu
 | D1 | an app's access or a program key past its date (90 days at most) | `routes/__tests__/outside.spec.js`, "D1: refuses a length past ...", "D1: on its day ...", "D1: past a longest access lowered since ..."; a program key is LOR-1846 |
 | D2 | a program key made before these rules, from the update on | LOR-1846 |
 | D3 | a machine key that was not used until its end date; a machine in use renews it and notices nothing | LOR-1846 |
-| D4 | a shared link past its end: a chat link after `sharing.expiryDays`, a public artifact link made after the update after 90 days. Its owner can remove the end, except on a chat anyone can open. A link made before keeps the lifetime it was made with | LOR-1844 |
-| D5 | the next request of the one tool a person closed, and a stream of its in progress within a bound; their other tools go on | LOR-1844 |
+| D4 | a shared link past its end: a chat link after `sharing.expiryDays`, a public artifact link made after the update after 90 days. Its owner can remove the end, except on a chat anyone can open. A link made before keeps the lifetime it was made with | `routes/__tests__/share.spec.js`, "gives the link the installation lifetime ...", "cannot be removed from a link anyone can open ..."; `src/services/artifacts/multiuser.test.mjs`, "a public link ends 90 days after it is made ..." |
+| D5 | the next request of the one tool a person closed, and a stream of its in progress within a bound; their other tools go on | `routes/__tests__/outsideApps.spec.js`, "D5: closing one ...", "closes all of one person’s at once ..."; `/mcp` holds no stream past a request |
 
 ### Keys for programs
 

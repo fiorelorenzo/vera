@@ -36,7 +36,7 @@ The archive stays one per person and recall stays unfiltered. What a project cha
 
 ## The voices' tools
 
-On `/mcp`, mounted like any server (`voices[].servers`): `list_projects`, `list_project_pages`, `read_project_page`, `search_project_pages` (a plain scan of the text pages, no index), `write_project_page`, `add_project_note` and `propose_brief_change`. None needs an approval card in a project of one person, since every write is a commit in their history and can be undone; in a shared one the three writes ask (below). A voice never writes `brief.md`: it proposes a whole new brief with the reason, and it changes only when the person accepts it on the project page, under their name; a brief changed in between is not written over.
+On `/mcp`, mounted like any server (`voices[].servers`): `list_projects`, `list_project_pages`, `read_project_page`, `search_project_pages` (a plain scan of the text pages, no index), `write_project_page`, `add_project_note`, `propose_brief_change` and `project_repositories` (the linked repositories of the chat's project with their latest commit, `docs/servers/code-access.md`). None needs an approval card in a project of one person, since every write is a commit in their history and can be undone; in a shared one the three writes ask (below). A voice never writes `brief.md`: it proposes a whole new brief with the reason, and it changes only when the person accepts it on the project page, under their name; a brief changed in between is not written over.
 
 The person, the voice and the project of the chat come from the head's signed identity, never from an argument. In a project chat the tools act on that project: a read may name another one the voice reaches, a write may not. A client voice reaches the projects bound to it (the project's Voice field) and the project of its chat when that one is bound to none; the chat voice reaches all of the person's. In a project chat the voice's project tools are loaded from the first turn; elsewhere they wait behind tool search unless the voice lists them as eager. An agent of a paired machine has no voice: the identity names the machine instead, it reaches every project of its person, and what it writes carries the machine's name. A call that names neither is refused.
 
@@ -58,6 +58,12 @@ Fifteen minutes after a project chat's last message, the service reads what the 
 A project links tracker projects: Linear projects, or Jira projects by their key, on the person's own tracker connectors (the vendors' own MCP servers, `mcp.linear.app` and `mcp.atlassian.com`). "Open work" on the project page lists, for each link, the items that are not closed and, for Linear, the latest project update; Jira has no project update. The head reads them with the connector's own read tools as the signed-in person, on every load, and keeps none of it: an issue closed in the tracker is gone at the next reload, and nothing is copied into a page. A person whose role does not reach a link's connector, or who has not signed in to it, is told so for that link. A read that an administrator's approval policy denies is not made.
 
 The links are part of the project's record, so only a person changes them (`/api/tenant/project-work/`, `routes/tenantProjectWork.js`; the reading is `@librechat/api`'s `projects/work.ts`). A project chat's block names the linked tracker projects, so a voice that holds the connector reads them live with its own tools when asked where the work stands.
+
+GitHub issues of a repository, or a Projects board, link the same way where the installation has a GitHub App people sign in to: they are read with each person's own sign-in instead of a connector (`docs/servers/code-access.md`, "GitHub as a tracker").
+
+## Code
+
+A project can also link GitHub repositories. Its page shows them with branch, folder and the date of their last commit, or why one is paused; the first is linked from the project's menu, and a project that links none shows nothing of them. A project chat's block names them, and every member's chats in the project may read them (`docs/servers/code-access.md`).
 
 ## The project page
 

@@ -1283,6 +1283,10 @@ const FeaturesSchema = z
     // credentials, of the claims and of the queue of delegated cards. Default false; off, the compose project has
     // no trace of it. Its settings are the `code:` block.
     code: z.boolean().default(false),
+    // `code-reader` service, a read-only copy of each repository a project links, for its chats to read (`src/services/code-reader`,
+    // docs/servers/code-reader.md). Default false. Needs `settings`, which holds the GitHub access, and the `CODE_READER_API_KEY`
+    // credential (the reader's bearer). Its limits are the `codeReader:` block.
+    codeReader: z.boolean().default(false),
     // Apps and programs outside Vera may be let in (docs/outside-doors.md). Default false; paired machines are not touched by it. What may be
     // opened is the `outside:` block, `servers[].outside` and `voices[].outside`.
     outside: z.boolean().default(false),
@@ -1299,6 +1303,23 @@ const OutsideSchema = z
     personalConnectors: z.enum(LEVELS).optional(),
   })
   .strict();
+
+// The code reader's own settings (`features.codeReader`, docs/servers/code-reader.md). Every field has a default.
+export const DEFAULT_CODE_READER_PORT = 8337;
+const CodeReaderSchema = z
+  .object({
+    port: z.number().int().min(1024).max(65535).optional(),
+    diskGiB: z.number().int().min(1).max(2000).default(20),
+    repositoryGiB: z.number().int().min(1).max(500).default(4),
+    keepDays: z.number().int().min(1).max(3650).default(30),
+  })
+  .strict();
+
+/** The `codeReader:` block as the reader's copies take it (`services/code-reader/copies.mjs`). */
+export function codeReaderLimits(tenant) {
+  const { diskGiB, repositoryGiB, keepDays } = tenant.codeReader;
+  return { totalBytes: diskGiB * 1024 ** 3, repositoryBytes: repositoryGiB * 1024 ** 3, idleMs: keepDays * 24 * 3600_000 };
+}
 
 // Vera Code's own settings (`features.code`, docs/servers/code.md). Every field has a default.
 export const DEFAULT_CODE_PORT = 8329;
@@ -1473,9 +1494,15 @@ const CodeSchema = z
     installations: z.array(CodeInstallationSchema).default([]),
     projects: z.array(CodeProjectSchema).default([]),
     agent: z.record(z.string(), z.unknown()).default({}),
-    // The GitHub App runs clone and push with (`github-app.mjs`): its id, and the name in `credentials` of its private key, which only the code
-    // service is given. A run is given tokens of it for one repository; a project's own `credential`, which delivers, never reaches a run.
-    githubApp: z.object({ appId: z.union([z.number().int().positive(), nonEmpty()]), privateKey: nonEmpty() }).strict().optional(),
+    // The installation's GitHub App (`github-app.mjs`): its id, and the name in `credentials` of its private key, which only the code and the
+    // Settings services are given. A run is given tokens of it for one repository; a project's own `credential`, which delivers, never reaches a
+    // run. It also reads the repositories a project links, with or without Vera Code, once it has the two values a person signs in to it with
+    // (`clientId`, and `clientSecret` as a name in `credentials`; docs/servers/code-access.md). `slug` is its name in github.com/apps/<slug>.
+    githubApp: z
+      .object({ appId: z.union([z.number().int().positive(), nonEmpty()]), privateKey: nonEmpty(), slug: nonEmpty().optional(), clientId: nonEmpty().optional(), clientSecret: nonEmpty().optional() })
+      .strict()
+      .refine((app) => Boolean(app.clientId) === Boolean(app.clientSecret), { message: "set clientId and clientSecret together", path: ["clientSecret"] })
+      .optional(),
     // Run images other than the release's (an installation made from a checkout has no release to name one).
     image: nonEmpty().optional(),
     imageChrome: nonEmpty().optional(),
@@ -2436,6 +2463,8 @@ export const TenantSchema = z
     browserPanel: BrowserPanelSchema.prefault({}),
     // Vera Code's settings; read only where `features.code` is on, defaults otherwise.
     code: CodeSchema.prefault({}),
+    // The code reader's settings; read only where `features.codeReader` is on.
+    codeReader: CodeReaderSchema.prefault({}),
     // The quick prompts' settings; read only where `features.quickPrompts` is on, defaults otherwise.
     quickPrompts: QuickPromptsSchema.prefault({}),
     // Read only with `features.initiative`.
@@ -2879,12 +2908,21 @@ export const TenantSchema = z
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "projects" must use header auth with ref PROJECTS_API_KEY and healthcheck tool list_projects, so doctor can prove it with a real call' });
       }
     }
+    if (tenant.features.codeReader) {
+      if (!credentialRefs.has("CODE_READER_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.codeReader requires the credential "CODE_READER_API_KEY" (the bearer token of the code reader)' });
+      if (!tenant.features.settings) ctx.addIssue({ code: "custom", path: ["features", "codeReader"], message: "features.codeReader requires features.settings, which holds the access to GitHub" });
+    }
     // The chat's `code_status` is Vera Code's own server, and optional: with no `code` server entry no voice has the tool.
     const code = tenant.features.code && tenant.servers.find(isCodeService);
     if (code) {
       const port = tenant.code.port ?? DEFAULT_CODE_PORT;
       if (!credentialRefs.has("CODE_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'the server "code" requires the credential "CODE_API_KEY" (the bearer token of its code_status tool)' });
       if (loopbackServerPort(code) !== port || code.healthcheck?.tool !== "code_status") ctx.addIssue({ code: "custom", path: ["servers"], message: `server "code" must be streamable-http on http://127.0.0.1:${port}/mcp with healthcheck tool code_status, the code service's own address` });
+    }
+    // The GitHub App is used with Vera Code off too (reading linked repositories), so what it names is checked either way.
+    for (const field of ["privateKey", "clientSecret"]) {
+      const ref = tenant.code.githubApp?.[field];
+      if (ref && !credentialRefs.has(ref)) ctx.addIssue({ code: "custom", path: ["code", "githubApp", field], message: `the GitHub App names the credential "${ref}", which \`credentials\` does not have` });
     }
     // Vera Code: each tracker installation names a token of `credentials`, under an id of its own.
     if (tenant.features.code) {
@@ -2898,7 +2936,6 @@ export const TenantSchema = z
         }
       });
       const { githubApp } = tenant.code;
-      if (githubApp && !credentialRefs.has(githubApp.privateKey)) ctx.addIssue({ code: "custom", path: ["code", "githubApp", "privateKey"], message: `the runs' GitHub App names the credential "${githubApp.privateKey}", which \`credentials\` does not have` });
       // The same file under either name would hand a run what the service merges with.
       const fileOf = (ref) => JSON.stringify(tenant.credentials[ref] ?? ref);
       const projects = new Set();

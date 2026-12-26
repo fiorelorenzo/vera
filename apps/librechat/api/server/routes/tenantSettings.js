@@ -70,7 +70,7 @@ const ROUTES = [
   ['GET', /^\/tools$/],
   // How people sign in, and the owner's test of it (the answer of the provider comes back on the sign-in's own callback, `tenantSignInTest.js`, not here).
   // Setting up Vera Code (`code-setup.mjs`): an administrator's, judged by the service.
-  ['POST', /^\/code\/(?:linear|github-app|voices)$/],
+  ['POST', /^\/code\/(?:linear|github-app|github-sign-in|reading|voices)$/],
   ['POST', /^\/code\/projects\/[a-z0-9][a-z0-9-]{0,40}\/token$/],
   ['GET', /^\/sign-in$/],
   ['POST', /^\/sign-in\/test$/],

@@ -10,6 +10,7 @@ const { identityHeaders } = require('~/server/services/tenantIdentity');
 const tenantAccess = require('~/server/services/tenantAccess');
 const { fetchAgain } = require('~/server/services/relayPipe');
 const { projectsService } = require('~/server/services/projectPages');
+const { Problem } = require('./problem');
 
 const TIMEOUT_MS = 20_000;
 /** The most read of an upstream's answer. */
@@ -24,9 +25,6 @@ const MAX_DESCRIPTION = 400;
 const TELLING_TAG = /^(?:client|project|role):|^lesson$/;
 /** What the projects service is told the call comes from: a program of the person's, never a voice. */
 const PROJECTS_CALLER = 'outside-app';
-
-/** A refusal the app is told in words. */
-class Problem extends Error {}
 
 const unavailable = () => new Problem('Vera could not read that now. Try again later.');
 
@@ -411,4 +409,4 @@ function argumentProblem({ properties, required }, args) {
   return null;
 }
 
-module.exports = { BY_NAME, Problem, toolsFor, argumentProblem };
+module.exports = { BY_NAME, toolsFor, argumentProblem };

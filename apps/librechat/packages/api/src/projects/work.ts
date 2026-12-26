@@ -7,6 +7,7 @@
  * connection lists is used.
  */
 
+/** The trackers read through their own connector here. A `github` link is read by the Settings service (`routes/tenantProjectWork.js`). */
 export type TrackerKind = 'linear' | 'jira';
 
 /** A tracker project a Vera project links: `server` is the connector, `id` the Linear project id or the Jira project key. */

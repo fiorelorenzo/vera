@@ -508,6 +508,7 @@ One Compose service per service of the product, behind a Compose profile of the 
 | `websearch` | page reading, and a search for a voice whose model cannot search the web itself |
 | `skills`, `watch`, `pages`, `routine-notify`, `artifacts` | the learning loop, URL and price watches, saved documents, notices of scheduled chats, the artifacts service |
 | `projects` | the pages of each project (`features.projects`, `docs/servers/projects.md`) |
+| `code-reader` | read-only copies of the repositories projects link, on a volume of its own that no backup carries (`features.codeReader`, `docs/servers/code-reader.md`) |
 | `workspace`, `docker-guard-sandbox` | every person's files and the code a voice runs on them, and the only Docker that service may call: one container of the sandbox image per run (`docs/servers/workspace.md`) |
 | `sandbox-egress` | the way out of a run: one proxy per person on a Unix socket, public addresses only, which adds the keys a person's sandbox holds to the requests to their hosts; it listens on no port (`docs/servers/workspace.md`, "Network") |
 | `settings`, `docker-guard-settings`, `secrets-broker` | the Settings area's apply path and the only Docker it may call; the one reader of a machine key's value |

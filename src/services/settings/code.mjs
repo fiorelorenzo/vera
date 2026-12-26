@@ -36,6 +36,7 @@ export const codeRefsOf = (config) =>
     ...(config.code?.installations ?? []).flatMap((installation) => appCredentials(installation?.app ?? {})),
     ...(config.code?.projects ?? []).map((project) => project?.credential),
     config.code?.githubApp?.privateKey,
+    config.code?.githubApp?.clientSecret,
   ].filter((ref) => typeof ref === "string");
 
 /**

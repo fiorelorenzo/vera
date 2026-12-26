@@ -7,7 +7,7 @@
  * when and, once over, when and why. It is what the request screen reads to say an earlier access ended, and what every use of a
  * token is checked against, together with the person as they are at that moment. Giving and ending are both in the head's audit log.
  *
- * An access ends when its day passes or it is older than the longest access of this moment (at its next use, or at the sweep once a
+ * An access ends when the person closes it, when its day passes or it is older than the longest access of this moment (at its next use, or at the sweep once a
  * minute), when the person's access to the installation is ended or they may no longer let apps in (for good: a role given back
  * gives no access back), when their password is set again (the same cut-off that retires their sessions), when the app gives its
  * token back, when a refresh token is used twice and, at the head's start, when the feature was turned off. A ban stops its tokens
@@ -46,7 +46,7 @@ function accessModel() {
       createdAt: { type: Date, default: Date.now },
       expiresAt: { type: Date, required: true },
       endedAt: { type: Date, default: null },
-      /** `expired`, `app`, `reuse`, `person_ended`, `not_allowed`, `credentials` or `feature_off`. */
+      /** `closed` (by the person), `expired`, `app`, `reuse`, `person_ended`, `not_allowed`, `credentials` or `feature_off`. */
       endedReason: { type: String, default: null },
     },
     { versionKey: false },
@@ -166,6 +166,31 @@ async function endForUser(userId, reason) {
   return records.length;
 }
 
+/**
+ * A person's accesses that are open or ended since `since`, newest first, each with when a tool of it was last called (null when
+ * none was, or the calls are older than they are kept). One past its day and not swept yet is answered as ended then.
+ */
+async function recordsOf(userId, since) {
+  const records = await accessModel()
+    .find({ userId: String(userId), $or: [{ endedAt: null }, { endedAt: { $gte: since } }] })
+    .sort({ createdAt: -1 })
+    .lean();
+  const calls = await callModel().aggregate([
+    { $match: { userId: String(userId), grantId: { $in: records.map(({ grantId }) => grantId) } } },
+    { $group: { _id: '$grantId', at: { $max: '$at' } } },
+  ]);
+  const lastUsed = new Map(calls.map(({ _id, at }) => [_id, at]));
+  return records.map((record) => {
+    const past = record.endedAt == null && record.expiresAt.getTime() <= Date.now();
+    return {
+      ...record,
+      endedAt: past ? record.expiresAt : record.endedAt,
+      endedReason: past ? 'expired' : record.endedReason,
+      lastUsedAt: lastUsed.get(record.grantId) ?? null,
+    };
+  });
+}
+
 /** An access made before this moment is past the longest access there is now, whatever day it was given until. */
 const oldestAllowed = (config) => new Date(Date.now() - config.maxDays * DAY_MS);
 
@@ -219,6 +244,8 @@ async function sweep() {
   if (!config) {
     return;
   }
+  /* First: nothing below may keep a switch past a lowered limit waiting. */
+  await lowerChoices(config);
   const due = await accessModel()
     .find(
       {
@@ -235,7 +262,6 @@ async function sweep() {
   for (const userId of await accessModel().distinct('userId', { endedAt: null })) {
     await endIfNoLongerAllowed(userId, await getUserById(userId, PERSON_FIELDS));
   }
-  await lowerChoices(config);
 }
 
 /** The feature is off: every open access ends, and nothing issued stays. */
@@ -284,6 +310,7 @@ module.exports = {
   endForUser,
   activeAccess,
   lastEnded,
+  recordsOf,
   sweep,
   eraseUser,
   startOutsideSweep,

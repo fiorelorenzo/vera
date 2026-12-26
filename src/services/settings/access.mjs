@@ -39,7 +39,9 @@ export async function loadAccess({ tenantFile, identityKey }) {
       const checked = scope.callerFromHeaders(headers, { tenant: tenant ?? {}, key, aud });
       if (!checked.ok) return checked;
       if (!checked.caller.email) return { ok: false, status: 401, reason: "the identity has no email" };
-      return { ok: true, caller: { email: checked.caller.email, userId: checked.caller.userId ?? undefined } };
+      // The voice, the project of the chat and a paired machine, when the identity names them: the repositories are reached by them (`repositories.mjs`).
+      const { voice, project, machine } = checked.caller;
+      return { ok: true, caller: { email: checked.caller.email, userId: checked.caller.userId ?? undefined, ...(voice ? { voice } : {}), ...(project ? { project } : {}), ...(machine ? { machine } : {}) } };
     },
   };
 }

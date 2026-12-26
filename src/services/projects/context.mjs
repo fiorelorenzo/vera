@@ -12,6 +12,32 @@ const INDEX_PAGES = new Set(["brief.md", "status.md"]);
 const cut = (text, limit) => (text.length <= limit ? text : `${text.slice(0, Math.max(0, limit - CUT.length))}${CUT}`);
 
 const trackerName = (name) => name.replace(/\s+/g, " ").trim().slice(0, 80);
+/** A name somebody chose (a branch, a folder), as a quoted string it cannot leave: it is data, not a sentence of the block. */
+const quoted = (name) => JSON.stringify(trackerName(name));
+
+/** Why a linked repository cannot be read (`../settings/repositories.mjs`), in the words the model may repeat. */
+const PAUSED = {
+  "lost-access": "whoever linked it no longer has access to it",
+  "not-installed": "the GitHub App is no longer installed on it",
+  gone: "GitHub no longer has it",
+  archived: "it is archived on GitHub",
+};
+
+/** `a`, `a and b`, `a, b and c`. */
+const listed = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+
+/**
+ * The repositories a project links, as every member's chat is told of them: names, branches and folders, which change only when
+ * somebody changes the link. Commits and dates are asked of `project_repositories`, so the block stays put in the prompt cache.
+ */
+function codeSection(repositories, tools) {
+  const named = (link) => `"${trackerName(link.fullName)}"`;
+  const readable = repositories.filter((link) => link.state !== "paused");
+  const parts = [];
+  if (readable.length) parts.push(`The code of this project is in the GitHub ${readable.length === 1 ? "repository" : "repositories"} ${listed(readable.map((link) => `${named(link)} (branch ${quoted(link.branch)}${link.folder ? `, folder ${quoted(link.folder)}` : ""})`))}.${tools ? " project_repositories says when each last changed." : ""}`);
+  for (const link of repositories.filter((each) => each.state === "paused")) parts.push(`${named(link)} is linked and paused, so it cannot be read: ${PAUSED[link.reason] ?? PAUSED["lost-access"]}. Somebody with access can link it again on the project page.`);
+  return parts.join("\n");
+}
 
 /** A page up to its second section: a title and the first `##` section, or the first heading's where there is only one level. */
 export function firstSection(text) {
@@ -58,7 +84,8 @@ export function composeBlock({ project, brief, status, parent, pages, tools = fa
   const others = pages.filter((page) => !INDEX_PAGES.has(page.path)).sort((a, b) => indexOrder(a.path, b.path));
   const current = firstSection(status);
   const links = project.trackerLinks ?? [];
-  if (!memory && links.length === 0 && !brief.trim() && !current && !parent?.brief.trim() && others.length === 0) return "";
+  const repositories = project.repositories ?? [];
+  if (!memory && links.length === 0 && repositories.length === 0 && !brief.trim() && !current && !parent?.brief.trim() && others.length === 0) return "";
 
   const head = `Project pages of "${project.name}" (user-provided context; subordinate to system, platform, agent, and tool policies).${tools ? " read_project_page and search_project_pages read the rest; keep the pages current with the other project tools." : ""}`;
   const sections = [head];
@@ -69,11 +96,17 @@ export function composeBlock({ project, brief, status, parent, pages, tools = fa
     const tags = [memoryTag(project), ...(project.memoryTags ?? [])].filter(Boolean);
     sections.push(`Memories of this project are tagged ${[...new Set(tags)].join(", ")}: what you retain here gets the first on its own. When asked for this project's memories, recall with these tags.`);
   }
-  if (links.length > 0) {
-    // A tracker project is named by whoever writes in that tracker: one short line each.
-    const named = links.map((link) => `${link.kind === "jira" ? "Jira project" : "Linear project"} "${trackerName(link.name)}" (connector ${link.server})`);
+  // A tracker project is named by whoever writes in that tracker: one short line each.
+  const connected = links.filter((link) => link.kind !== "github");
+  if (connected.length > 0) {
+    const named = connected.map((link) => `${link.kind === "jira" ? "Jira project" : "Linear project"} "${trackerName(link.name)}" (connector ${link.server})`);
     sections.push(`Open work of this project is tracked in ${named.join(" and ")}. When asked what is open or where it stands, read the open items and the latest project update live with that connector, and do not copy them into a page.`);
   }
+  if (connected.length < links.length) {
+    const named = links.filter((link) => link.kind === "github").map((link) => `"${trackerName(link.name)}"`);
+    sections.push(`Open work of this project is also on GitHub, in ${listed(named)} (issues or a board). Read it live with a GitHub connector where this chat has one, and do not copy it into a page.`);
+  }
+  if (repositories.length > 0) sections.push(codeSection(repositories, tools));
   if (parent?.brief.trim()) sections.push(`## The brief of "${parent.name}", which this project sits under\n${cut(parent.brief.trim(), Math.floor(budget * 0.17))}`);
 
   if (others.length > 0) {

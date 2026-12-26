@@ -95,7 +95,6 @@ jest.mock('~/components/Chat/Initiative/Initiative', () => () => null);
 jest.mock('~/components/Chat/Initiative/HeldMatters', () => () => null);
 jest.mock('~/components/Chat/Initiative/matterRows', () => ({
   useMatters: () => mockMatters,
-  aboutTitles: () => 'Call at eleven',
   useOpenMatter: () => {},
 }));
 jest.mock('~/components/Endpoints/ConvoIcon', () => () => <span data-testid="convo-icon" />);
@@ -191,12 +190,12 @@ describe("Vera's opening line", () => {
     mockRoot = undefined;
   });
 
-  it("takes the root voice's heading, with what it speaks of under it", () => {
+  it("takes the root voice's heading, with nothing under it", () => {
     mockRoot = 'agent-1';
     mockMatters = { line: { text: 'You are in two places at eleven.', about: ['a'] } };
     renderLanding();
     expect(screen.getByText('You are in two places at eleven.')).toBeInTheDocument();
-    expect(screen.getByText('com_ui_matter_line_about')).toBeInTheDocument();
+    expect(screen.queryByText(/com_ui_matter/)).not.toBeInTheDocument();
     expect(screen.queryByText('Portal Remote Agent')).not.toBeInTheDocument();
   });
 
@@ -274,7 +273,7 @@ describe('Landing face', () => {
     mockFaceOnLanding = true;
     const { container } = renderLanding();
     expect(screen.getByTestId('landing-face')).toBeInTheDocument();
-    expect(container.querySelector('.size-32')).not.toBeNull();
+    expect(container.querySelector('[class*="size-(--landing-face)"]')).not.toBeNull();
     expect(container.querySelector('.md\\:flex-row')).toBeNull();
   });
 
@@ -282,7 +281,7 @@ describe('Landing face', () => {
     const { container } = renderLanding();
     expect(screen.queryByTestId('landing-face')).not.toBeInTheDocument();
     expect(screen.getByTestId('convo-icon')).toBeInTheDocument();
-    expect(container.querySelector('.size-32')).toBeNull();
+    expect(container.querySelector('[class*="size-(--landing-face)"]')).toBeNull();
   });
 
   it('never replaces the temporary chat glyph', () => {

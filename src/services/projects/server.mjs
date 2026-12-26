@@ -23,7 +23,7 @@ import { createPass, PASS_DEFAULTS } from "./pass.mjs";
 import { createProjects } from "./projects.mjs";
 import { createProposals } from "./proposals.mjs";
 import { createRecords } from "./records.mjs";
-import { createStore } from "./store.mjs";
+import { createStore, ProjectError } from "./store.mjs";
 import { createTools } from "./tools.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
 import { eraseProjectsPerson, projectsRemaining } from "./erase.mjs";
@@ -87,7 +87,17 @@ if (tenant()?.models?.services?.skills?.model) {
 } else {
   log({ level: "warn", msg: "no learner model is set (models.services.skills.model): quiet project chats are not read and no page updates are proposed" });
 }
-const tools = createTools({ projects, authorize: access.authorize });
+// The Settings service holds the GitHub App: it says which of the project's linked repositories can be read now, and their last
+// commit, to this service's bearer and the call's own identity.
+async function repositories(headers, project) {
+  const current = tenant();
+  if (!current?.features.settings) return [];
+  const base = (current.settings.url ?? `http://127.0.0.1:${current.settings.port}`).replace(/\/+$/, "");
+  const res = await fetch(`${base}/v1/repositories?project=${project}`, { headers: { authorization: `Bearer ${token}`, "x-vera-identity": headers["x-vera-identity"] }, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+  if (!res?.ok) throw new ProjectError("invalid", "the project's repositories could not be read just now");
+  return (await res.json()).repositories;
+}
+const tools = createTools({ projects, authorize: access.authorize, repositories });
 const chatsOf = async (userId) => (await (await mongo.db()).collection("conversations").find({ user: userId }, { projection: { conversationId: 1 } }).toArray()).map((chat) => chat.conversationId);
 const erasureDeps = { records, store, proposals, pass, chatsOf };
 const erase = createErasureRoute({ tenant, log, erased, erase: (person) => eraseProjectsPerson(erasureDeps, person), remaining: (person) => projectsRemaining(erasureDeps, person) });
