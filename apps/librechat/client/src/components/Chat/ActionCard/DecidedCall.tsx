@@ -1,6 +1,6 @@
 /**
  * TENANT-ONLY. The line a call the person decided on a card keeps in the thread, live and after a reload, read from the stored
- * decision (the approval ledger) and the call itself. It opens to what the card held: the message as sent or the arguments, what
+ * decision (the approval ledger) and the call itself. It opens to what the card held: the arguments, what
  * was pressed, by whom and when. Nothing here decides anything.
  */
 import { memo, useId, useMemo } from 'react';
@@ -12,19 +12,13 @@ import { buildApprovalPreview, parseToolName } from '@librechat/chat';
 import { useToolContentPending, useToolContentRequest } from '@librechat/chat/react';
 import { CardFolded, CardFrame } from '@librechat/chat/components';
 import type { CardState } from '@librechat/chat/components';
-import {
-  ArgumentsPreview,
-  parseMessagePreview,
-  readsAsMessage,
-} from '~/components/Chat/approval/ArgumentsPreview';
+import { ArgumentsPreview } from '~/components/Chat/approval/ArgumentsPreview';
 import { decisionOf, useStoredDecisions } from './decisions';
 import { toolStepLabel } from '~/utils/toolSteps';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { useMessageContext } from '~/Providers/MessageContext';
 import { formatDay, formatTime } from '~/utils';
-
-const MAX_NAMED = 2;
 
 const DECIDED_KEY: Record<StoredDecision['decision'], TranslationKeys> = {
   approve: 'com_ui_decided_approved',
@@ -59,22 +53,6 @@ function ranWith(
   return Object.fromEntries(
     Object.entries({ ...written, ...changed }).filter(([, value]) => value !== null),
   );
-}
-
-function recipients(
-  request: { name: string; arguments: Record<string, unknown> },
-  kind: Parameters<typeof parseMessagePreview>[0],
-): string {
-  const model = parseMessagePreview(kind, request.arguments, request.name);
-  if (model == null) {
-    return '';
-  }
-  if (model.kind !== 'email') {
-    return model.chatId;
-  }
-  const all = [...model.to, ...model.cc, ...model.bcc].map((mailbox) => mailbox.address);
-  const rest = all.length - MAX_NAMED;
-  return `${all.slice(0, MAX_NAMED).join(', ')}${rest > 0 ? `, +${rest}` : ''}`;
 }
 
 /**
@@ -133,10 +111,6 @@ function DecidedRecord({
     i18n.language,
     parsed.mcpServer,
   );
-  const outcome = readsAsMessage(request, preview)
-    ? recipients(request, preview.kind as Parameters<typeof parseMessagePreview>[0])
-    : '';
-
   let state: CardState = row.decision === 'reject' ? 'declined' : 'done';
   let chip = localize(DECIDED_KEY[row.decision]);
   /** An approved call that did not surely run never wears the done tick. */
@@ -161,7 +135,6 @@ function DecidedRecord({
       <CardFolded
         title={title}
         state={state}
-        outcome={outcome}
         stamp={`${chip} · ${formatTime(decidedAt, i18n.language)}`}
       >
         <p className="text-text-secondary text-xs" data-testid="decided-call-by">

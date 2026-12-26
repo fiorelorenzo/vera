@@ -1,0 +1,385 @@
+/**
+ * TENANT-ONLY. One message as it will look: a bubble written in place, or a mail's formatted body; what goes with it (files, the
+ * message it answers), an arrow that sends it alone, and what became of it.
+ */
+import { memo, useContext, useId, useMemo, useState } from 'react';
+import { ArrowUp, Check, Clock, Paperclip, TriangleAlert } from 'lucide-react';
+import TextareaAutosize from 'react-textarea-autosize';
+import { Button } from '@librechat/client';
+import { attachmentsOf, canEdit, emptiable, isHtml, subjectOf, textOf } from './model';
+import { MailFrame, mailDocument } from './formatted';
+import { visible } from './addresses';
+import type { SendItem } from './model';
+import { ChatContext } from '~/Providers/ChatContext';
+import { useLocalize } from '~/hooks';
+import { cn } from '~/utils';
+
+/** Rows of a text before the rest waits behind "Show all". */
+const CLAMPED_ROWS = 10;
+const CLAMPED_CHARS = 600;
+
+const BUBBLE =
+  'w-full min-w-0 rounded-2xl rounded-br-sm bg-status-success-subtle px-3.5 py-2.5 text-base leading-6 text-text-primary [overflow-wrap:anywhere] md:text-sm';
+const FIELD_FOCUS =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring-primary';
+const QUIET_BUTTON = 'min-h-11';
+
+/** The names of the files this conversation holds, by id: what an attachment written as `{ "file_id": ... }` will be sent as. */
+function useConversationFileNames(item: SendItem): ReadonlyMap<string, string> {
+  const chat = useContext(ChatContext);
+  const names = new Map<string, string>();
+  if (!(item.message.fields.attachments ?? []).some((arg) => item.args[arg] != null)) {
+    return names;
+  }
+  for (const message of chat?.getMessages?.() ?? []) {
+    for (const file of [...(message.files ?? []), ...(message.attachments ?? [])]) {
+      const record = file as { file_id?: unknown; filename?: unknown };
+      if (typeof record.file_id === 'string' && typeof record.filename === 'string') {
+        names.set(record.file_id, record.filename);
+      }
+    }
+  }
+  return names;
+}
+
+const sizeOf = (bytes: number): string =>
+  bytes >= 1_000_000
+    ? `${(bytes / 1_000_000).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1000))} KB`;
+
+/** A mail's formatted body, with every address a link would open and a way to change its words. */
+function MailBody({
+  text,
+  editable,
+  label,
+  keepsBreaks,
+  onChange,
+}: {
+  text: string;
+  editable: boolean;
+  label: string;
+  /** A message that is not a mail keeps its own line breaks. */
+  keepsBreaks: boolean;
+  onChange: (value: string) => void;
+}) {
+  const localize = useLocalize();
+  const bodyId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const image = localize('com_ui_message_html_image');
+  const hidden = localize('com_ui_message_html_hidden');
+  const mail = useMemo(
+    () => mailDocument(text, { image, hidden }, visible, keepsBreaks),
+    [text, image, hidden, keepsBreaks],
+  );
+  const long = text.length > CLAMPED_CHARS;
+  const asSource = editing || mail == null;
+  return (
+    <div className="border-border-medium bg-surface-primary min-w-0 flex-1 rounded-xl border p-1">
+      {asSource ? (
+        <TextareaAutosize
+          aria-label={label}
+          value={text}
+          readOnly={!editable}
+          maxRows={CLAMPED_ROWS * 2}
+          onChange={(event) => onChange(event.target.value)}
+          className={cn(
+            'text-text-primary w-full resize-none rounded-lg bg-transparent px-2.5 py-2 font-mono text-base leading-6 md:text-xs',
+            FIELD_FOCUS,
+          )}
+        />
+      ) : (
+        <div id={bodyId} className={cn('min-w-0', !expanded && long && 'max-h-60 overflow-hidden')}>
+          <MailFrame srcDoc={mail.srcDoc} title={label} />
+        </div>
+      )}
+      {!asSource && mail.hidden && (
+        <p className="text-text-secondary flex items-start gap-1.5 px-2.5 py-1 text-xs">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          {localize('com_ui_message_html_hidden_note')}
+        </p>
+      )}
+      {!asSource && mail.links.length > 0 && (
+        <ul className="text-text-secondary space-y-0.5 px-2.5 py-1 text-xs [overflow-wrap:anywhere]">
+          {mail.links.map((link, index) => (
+            <li key={`${link.href}-${index}`}>{`${visible(link.text)} → ${link.href}`}</li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-1">
+        {!asSource && long && (
+          <Button
+            type="button"
+            variant="quiet"
+            size="sm"
+            className={QUIET_BUTTON}
+            aria-expanded={expanded}
+            aria-controls={bodyId}
+            onClick={() => setExpanded((open) => !open)}
+          >
+            {localize(expanded ? 'com_ui_message_show_less' : 'com_ui_message_show_all')}
+          </Button>
+        )}
+        {editable && mail != null && (
+          <Button
+            type="button"
+            variant="quiet"
+            size="sm"
+            className={QUIET_BUTTON}
+            onClick={() => setEditing((open) => !open)}
+          >
+            {localize(editing ? 'com_ui_message_edit_done' : 'com_ui_message_edit')}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A plain text, written in place while it waits; a long one shows its first rows. */
+function TextBody({
+  text,
+  editable,
+  label,
+  dimmed,
+  onChange,
+  onEmptied,
+}: {
+  text: string;
+  editable: boolean;
+  label: string;
+  dimmed: boolean;
+  onChange: (value: string) => void;
+  onEmptied?: () => void;
+}) {
+  const localize = useLocalize();
+  const bodyId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const long = text.length > CLAMPED_CHARS || text.split('\n').length > CLAMPED_ROWS;
+  return (
+    <div className="min-w-0 flex-1">
+      {editable ? (
+        <TextareaAutosize
+          id={bodyId}
+          aria-label={label}
+          value={text}
+          maxRows={long && !expanded ? CLAMPED_ROWS : undefined}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={(event) => {
+            if (event.currentTarget.value.trim() === '') {
+              onEmptied?.();
+            }
+          }}
+          className={cn(BUBBLE, FIELD_FOCUS, 'block min-h-11 resize-none')}
+        />
+      ) : (
+        <p
+          id={bodyId}
+          className={cn(
+            BUBBLE,
+            'whitespace-pre-wrap',
+            long && !expanded && 'line-clamp-10',
+            dimmed && 'opacity-75',
+          )}
+        >
+          {text}
+        </p>
+      )}
+      {long && (
+        <Button
+          type="button"
+          variant="quiet"
+          size="sm"
+          className={QUIET_BUTTON}
+          aria-expanded={expanded}
+          aria-controls={bodyId}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          {localize(expanded ? 'com_ui_message_show_less' : 'com_ui_message_show_all')}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export interface MessageItemProps {
+  item: SendItem;
+  /** Its place in the card, from 1. */
+  position: number;
+  /** More than one message in the card: each gets its own arrow and its own place in line. */
+  several: boolean;
+  /** Its subject is not the card's heading, so it is drawn with the message. */
+  ownSubject: boolean;
+  /** Nothing can be pressed: another decision is on its way, or the card only records. */
+  locked: boolean;
+  onEdit: (item: SendItem, arg: string, value: string) => void;
+  onRemove: (item: SendItem) => void;
+  onSend: (item: SendItem) => void;
+}
+
+function MessageItem({
+  item,
+  position,
+  several,
+  ownSubject,
+  locked,
+  onEdit,
+  onRemove,
+  onSend,
+}: MessageItemProps) {
+  const localize = useLocalize();
+  const { status, message } = item;
+  const textArg = message.fields.text;
+  const subjectArg = message.fields.subject;
+  const text = textOf(item);
+  const subject = subjectOf(item);
+  const known = useConversationFileNames(item);
+  const files = attachmentsOf(item, localize('com_ui_message_attachment_unnamed'), known);
+  const editable = !locked && canEdit(item, textArg);
+  const label = localize('com_ui_send_card_message', { 0: position });
+  const gone = status === 'dropped';
+
+  let body: React.ReactNode = null;
+  if (textArg == null) {
+    body = <p className={cn(BUBBLE, 'flex-1 italic')}>{localize('com_ui_send_card_forward')}</p>;
+  } else if (isHtml(item)) {
+    body = (
+      <MailBody
+        text={text}
+        editable={editable}
+        label={label}
+        keepsBreaks={subjectArg == null}
+        onChange={(value) => onEdit(item, textArg, value)}
+      />
+    );
+  } else {
+    body = (
+      <TextBody
+        text={text}
+        editable={editable}
+        label={label}
+        dimmed={status === 'sending' || status === 'sent'}
+        onChange={(value) => onEdit(item, textArg, value)}
+        onEmptied={several && emptiable(item) ? () => onRemove(item) : undefined}
+      />
+    );
+  }
+
+  let failure: string | undefined;
+  if (status === 'failed' || (status === 'waiting' && message.failed != null)) {
+    failure =
+      message.failed == null
+        ? localize('com_ui_send_card_not_sent')
+        : localize('com_ui_send_card_failed', { 0: visible(message.failed).slice(0, 300) });
+  }
+  let note: string | undefined;
+  if (status === 'not_sent' || (status === 'waiting' && message.stopped === true)) {
+    note = localize('com_ui_send_card_stopped');
+  } else if (status === 'unknown') {
+    note = localize('com_ui_send_card_unknown');
+  } else if (gone) {
+    note = localize('com_ui_send_card_not_sent');
+  }
+
+  let mark: React.ReactNode = null;
+  let said: string | undefined;
+  if (status === 'sending') {
+    mark = <Clock aria-hidden="true" className="text-text-secondary size-5" />;
+    said = localize('com_ui_send_card_sending');
+  } else if (status === 'sent') {
+    mark = <Check aria-hidden="true" className="text-status-success size-5" />;
+    said = localize('com_ui_send_card_sent');
+  }
+
+  return (
+    <li className="min-w-0" data-testid="send-message" data-status={status}>
+      {ownSubject && subject != null && (
+        <>
+          {!locked && subjectArg != null && canEdit(item, subjectArg) ? (
+            <input
+              aria-label={localize('com_ui_send_card_subject_of', { 0: position })}
+              value={subject}
+              onChange={(event) => onEdit(item, subjectArg, event.target.value)}
+              className={cn(
+                'text-text-primary mb-1 min-h-11 w-full rounded-md bg-transparent text-base font-semibold md:text-sm',
+                FIELD_FOCUS,
+              )}
+            />
+          ) : (
+            <p className="text-text-primary mb-1 text-sm font-semibold [overflow-wrap:anywhere]">
+              {visible(subject)}
+            </p>
+          )}
+        </>
+      )}
+      <div className={cn('flex items-center gap-1', gone && 'line-through opacity-60')}>
+        {body}
+        {several && (
+          <span className="flex size-11 shrink-0 items-center justify-center">
+            {status === 'waiting' ? (
+              <Button
+                type="button"
+                variant="quiet"
+                size="icon"
+                className="size-11"
+                aria-label={localize('com_ui_send_card_arrow', { 0: position })}
+                disabled={locked || !item.answerable || (textArg != null && text.trim() === '')}
+                onClick={() => onSend(item)}
+              >
+                <ArrowUp aria-hidden="true" className="size-5" />
+              </Button>
+            ) : (
+              mark
+            )}
+          </span>
+        )}
+      </div>
+      {files.length > 0 && (
+        <ul
+          className="mt-1.5 flex flex-wrap gap-1.5"
+          aria-label={localize('com_ui_message_attachments')}
+        >
+          {files.map((file, index) => (
+            <li
+              key={`${file.name}-${index}`}
+              className="border-border-medium text-text-primary flex min-w-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs"
+            >
+              <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {file.missing === true
+                  ? localize('com_ui_send_card_file_missing', { 0: file.name })
+                  : file.name}
+                {file.as != null && (
+                  <span className="text-text-secondary block">
+                    {localize('com_ui_send_card_file_as', { 0: file.as })}
+                  </span>
+                )}
+                {file.from != null && (
+                  <span className="text-text-secondary block">{file.from}</span>
+                )}
+              </span>
+              {file.bytes != null && (
+                <span className="text-text-secondary shrink-0">{sizeOf(file.bytes)}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {message.fields.reply != null && item.args[message.fields.reply] != null && (
+        <p className="text-text-secondary mt-1 text-xs">{localize('com_ui_send_card_reply')}</p>
+      )}
+      {failure != null && (
+        <p role="alert" className="text-status-error mt-1 flex items-start gap-1.5 text-sm">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{failure}</span>
+        </p>
+      )}
+      {note != null && <p className="text-text-secondary mt-1 text-sm">{note}</p>}
+      {said != null && (
+        <p className={cn('text-text-secondary mt-1 text-sm', several && 'sr-only')}>{said}</p>
+      )}
+    </li>
+  );
+}
+
+export default memo(MessageItem);

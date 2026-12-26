@@ -18,8 +18,6 @@ jest.mock('~/components/Chat/approval/ArgumentsPreview', () => ({
   ArgumentsPreview: ({ request }: { request: { arguments: unknown } }) => (
     <pre data-testid="sent">{JSON.stringify(request.arguments)}</pre>
   ),
-  readsAsMessage: () => false,
-  parseMessagePreview: () => null,
 }));
 
 const mockDecisions = jest.fn();

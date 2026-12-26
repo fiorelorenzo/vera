@@ -1,9 +1,9 @@
 /**
- * TENANT-ONLY. A message's text as its recipient will see it, on the card that approves the send. The words are a model's, so
- * nothing of them runs, fetches or hides: HTML is rebuilt from an allow-list into a sandboxed frame with no network, a link is
- * drawn without its address and every address is listed, and a chat's markers become elements, never markup.
+ * TENANT-ONLY. A formatted body as its recipient will see it, on the card that sends it. The words are a model's, so nothing
+ * of them runs, fetches or hides: HTML is rebuilt from an allow-list into a sandboxed frame with no network, and a link is
+ * drawn without its address, which the card lists.
  */
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 
 /** Elements kept as they are; any other is replaced by its children. */
 const KEPT: Readonly<Record<string, true>> = Object.fromEntries(
@@ -244,85 +244,4 @@ export function MailFrame({ srcDoc, title }: { srcDoc: string; title: string }) 
       }}
     />
   );
-}
-
-export type ChatDialect = 'whatsapp' | 'slack' | 'telegram-md';
-
-/** A marker counts where it does not sit inside a word, as the chat apps read it; `within` is what it may reach across. */
-const marked = (marker: string, within = '[\\s\\S]'): string => {
-  /** The character itself, without the escape, for the two classes. */
-  const char = marker.slice(-1);
-  return `(?<![\\w${char}])${marker}(?=\\S)(${within}*?\\S)${marker}(?![\\w${char}])`;
-};
-
-type Mark = 'code' | 'strong' | 'em' | 's' | 'link' | 'url';
-
-/** An address is left as written: its underscores and stars mark nothing. It comes first, with the code spans. */
-const VERBATIM: Array<[Mark, string]> = [
-  ['url', '(https?:\\/\\/[^\\s<>]+)'],
-  ['code', '```([\\s\\S]+?)```'],
-  ['code', '`([^`\\n]+)`'],
-];
-const MARKDOWN_LINK: [Mark, string] = ['link', '\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)'];
-
-const DIALECTS: Readonly<Record<ChatDialect, Array<[Mark, string]>>> = {
-  /** WhatsApp's emphasis ends with its line. */
-  whatsapp: [
-    ...VERBATIM,
-    ['strong', marked('\\*', '[^\\n]')],
-    ['em', marked('_', '[^\\n]')],
-    ['s', marked('~', '[^\\n]')],
-  ],
-  slack: [
-    ...VERBATIM,
-    MARKDOWN_LINK,
-    ['strong', marked('\\*\\*')],
-    ['strong', marked('__')],
-    ['s', marked('~~')],
-    ['em', marked('\\*')],
-    ['em', marked('_')],
-  ],
-  'telegram-md': [
-    ...VERBATIM,
-    MARKDOWN_LINK,
-    ['strong', marked('\\*\\*')],
-    ['em', marked('__')],
-    ['s', marked('~~')],
-  ],
-};
-
-export function formatChat(text: string, dialect: ChatDialect): React.ReactNode {
-  const rules = DIALECTS[dialect];
-  const pattern = new RegExp(rules.map(([, source]) => `(?:${source})`).join('|'), 'g');
-  const out: React.ReactNode[] = [];
-  let last = 0;
-  for (const match of text.matchAll(pattern)) {
-    let group = 1;
-    const [mark] = rules.find(([name]) => {
-      const found = match[group] !== undefined;
-      if (!found) group += name === 'link' ? 2 : 1;
-      return found;
-    }) as [Mark, string];
-    const inner = match[group];
-    out.push(text.slice(last, match.index));
-    if (mark === 'url') {
-      out.push(inner);
-    } else if (mark === 'code') {
-      out.push(<code className="font-mono">{inner}</code>);
-    } else if (mark === 'link') {
-      out.push(
-        <>
-          <span className="underline">{formatChat(inner, dialect)}</span>
-          {` (${match[group + 1]})`}
-        </>,
-      );
-    } else {
-      const Tag = mark;
-      out.push(<Tag>{formatChat(inner, dialect)}</Tag>);
-    }
-    last = match.index + match[0].length;
-  }
-  if (out.length === 0) return text;
-  out.push(text.slice(last));
-  return out.map((node, index) => <Fragment key={index}>{node}</Fragment>);
 }

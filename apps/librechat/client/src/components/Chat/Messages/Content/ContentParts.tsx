@@ -34,6 +34,9 @@ import type { ReasoningDisclosures, ToolDisclosures, NestedCall } from '@librech
 import type { ActivityPhaseSegment } from '@librechat/chat';
 import type { ReactNode, ReactElement } from 'react';
 import { keepsOwnLine, useStoredDecisions } from '~/components/Chat/ActionCard/decisions';
+import { isSendPart, sendCallsIn } from '~/components/Chat/Messages/Send/model';
+import MessageSends, { LooseSends } from '~/components/Chat/Messages/Send/MessageSends';
+import type { SendCall } from '~/components/Chat/Messages/Send/model';
 import type { ToolCallGroupExpansionState } from './ToolCallGroup';
 import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
 import {
@@ -70,6 +73,8 @@ import Part from './Part';
 
 /** An empty TEXT part — the placeholder some endpoints seed in
  * `initialResponse.content` before the model produces anything. */
+const NO_PARTS: TMessageContentParts[] = [];
+
 const isEmptyTextPart = (part: TMessageContentParts | undefined): boolean => {
   if (part == null || part.type !== ContentTypes.TEXT) {
     return false;
@@ -977,10 +982,31 @@ const ContentPartsBody = memo(function ContentPartsBody({
         lastProseIndex = Math.max(lastProseIndex, group.part.idx);
       }
     }
-    return groups.flatMap((group) => {
+    /** TENANT-ONLY: messages next to each other are one card, and so are the ones a subagent made, under its row. */
+    let run: SendCall[] = [];
+    const cardOf = (calls: SendCall[]) => (
+      <MessageSends
+        key={`sends-${calls[0].id}`}
+        calls={calls}
+        messageId={messageId}
+        live={effectiveIsSubmitting}
+      />
+    );
+    const endRun = (nodes: ReactElement[]) => {
+      if (run.length > 0) {
+        nodes.push(cardOf(run));
+        run = [];
+      }
+    };
+    const rendered = groups.flatMap((group) => {
       const first = group.type === 'single' ? group.part : group.parts[0];
       const firstIdx = first?.idx ?? -1;
       const nodes: ReactElement[] = [];
+      if (group.type === 'single' && isSendPart(group.part.part)) {
+        run.push(...sendCallsIn(group.part.part));
+        return nodes;
+      }
+      endRun(nodes);
       const attribution = renderResumeAttribution(
         firstIdx,
         first ? getPartKeyIndex(first.part, first.idx) : firstIdx,
@@ -991,6 +1017,10 @@ const ContentPartsBody = memo(function ContentPartsBody({
       if (group.type === 'single') {
         const { part, idx } = group.part;
         nodes.push(renderPart(part, idx, idx === lastContentIdx));
+        const delegated = sendCallsIn(part);
+        if (delegated.length > 0) {
+          nodes.push(cardOf(delegated));
+        }
         return nodes;
       }
       const { groupId } = group;
@@ -1025,6 +1055,8 @@ const ContentPartsBody = memo(function ContentPartsBody({
       );
       return nodes;
     });
+    endRun(rendered);
+    return rendered;
   };
 
   const hasParallelContent = hasParallelLanes(content, messageLaneGroups);
@@ -1696,6 +1728,19 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                 </MCPAppSuppressionContext.Provider>
               )}
             </SubagentAttachmentsContext.Provider>
+            {/* TENANT-ONLY: the message card for calls no part holds, and for every call where columns draw the parts. */}
+            {!props.edit && (
+              <LooseSends
+                content={
+                  hasParallelLanes(props.content, props.laneGroups)
+                    ? NO_PARTS
+                    : (props.content ?? NO_PARTS)
+                }
+                messageId={messageId}
+                isLatest={props.isLatestMessage === true}
+                live={props.isLatestMessage === true && props.isSubmitting === true}
+              />
+            )}
           </ToolDisclosureContext.Provider>
         </ReasoningDisclosureContext.Provider>
       </MediaContext.Provider>

@@ -26,6 +26,7 @@ import type { Agents } from 'librechat-data-provider';
 import type { KeyboardEvent } from 'react';
 import type { TranslationKeys } from '~/hooks';
 import { approvalWording, fileApprovalWording } from '~/components/Chat/approval/wording';
+import { isSendPause } from '~/components/Chat/Messages/Send/pause';
 import { ArgumentsPreview } from '~/components/Chat/approval/ArgumentsPreview';
 import SecondReadLine from '~/components/Chat/approval/SecondReadLine';
 import {
@@ -455,12 +456,7 @@ export default function ToolApproval({
       <SecondReadLine actionId={actionId} toolCallId={toolCallId} />
       {descriptionNode}
       {inlineRequest != null && inlinePreview != null && (
-        <ArgumentsPreview
-          request={inlineRequest}
-          preview={inlinePreview}
-          actionId={actionId}
-          editable={allowedDecisions.includes('edit')}
-        />
+        <ArgumentsPreview request={inlineRequest} preview={inlinePreview} actionId={actionId} />
       )}
       {!argumentsShown && (
         <div
@@ -640,6 +636,11 @@ export function ThreadToolApproval(props: React.ComponentProps<typeof ToolApprov
     useContext(ChatContext)?.conversation?.conversationId ?? Constants.NEW_CONVO;
   const ownedByCard = useAtomValue(browserBandIdsFamily(conversationId));
   const composed = useComposedCard(props.toolCallId);
+  const pendingAction = useAtomValue(pendingApprovalActionFamily(conversationId));
+  /** A message is answered on the message card, which the thread draws in place of the step. */
+  if (isSendPause(pendingAction)) {
+    return null;
+  }
   if (ownedByCard.includes(props.toolCallId)) {
     return null;
   }

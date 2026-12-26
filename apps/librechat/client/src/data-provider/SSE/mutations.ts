@@ -80,8 +80,12 @@ const buildResumeBase = (fields: ResumeAgentFields) => ({
 export interface SubmitToolApprovalParams extends ResumeAgentFields {
   /** Identifies the paused action; the server 409s a stale/mismatched id. */
   actionId: string;
-  /** One entry per paused tool_call_id — the server 400s a partial batch. */
+  /** One entry per paused tool_call_id — the server 400s a batch that leaves any out without `partial`. */
   decisions: Agents.ToolApprovalResolution[];
+  /** Some of a message pause's calls are left out: they go on waiting and come back in a new pause. */
+  partial?: true;
+  /** What the person wrote while a message card waited: the head judges whether it is a go-ahead. */
+  typed?: string;
   /** The pressed button of a composed approval card; the server reads its decision from the stored card, not from `decisions`. */
   card?: Agents.ApprovalCardClick;
 }
@@ -94,11 +98,13 @@ export interface SubmitToolApprovalParams extends ResumeAgentFields {
 export const submitToolApproval = async (
   params: SubmitToolApprovalParams,
 ): Promise<ResumeResponse> => {
-  const { actionId, decisions, card, ...fields } = params;
+  const { actionId, decisions, card, partial, typed, ...fields } = params;
   return postGenerationRequest<ResumeResponse>(`${apiBaseUrl()}/api/agents/chat/resume`, {
     ...buildResumeBase(fields),
     actionId,
     decisions,
+    ...(partial != null && { partial }),
+    ...(typed != null && { typed }),
     ...(card != null && { card }),
   });
 };

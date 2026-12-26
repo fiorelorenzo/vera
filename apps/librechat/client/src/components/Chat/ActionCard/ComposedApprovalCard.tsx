@@ -11,7 +11,7 @@ import { Constants } from 'librechat-data-provider';
 import { buildApprovalPreview, parseArguments, resolveEffectiveArguments } from '@librechat/chat';
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import type { Agents } from 'librechat-data-provider';
-import { ArgumentsPreview, readsAsMessage } from '~/components/Chat/approval/ArgumentsPreview';
+import { ArgumentsPreview } from '~/components/Chat/approval/ArgumentsPreview';
 import { approvalWording, fileApprovalWording } from '~/components/Chat/approval/wording';
 import SecondReadLine from '~/components/Chat/approval/SecondReadLine';
 import ToolIcon, { getToolIconType } from '~/components/Chat/Messages/Content/ToolOutput/ToolIcon';
@@ -103,15 +103,6 @@ export default function ComposedApprovalCard({
     () => (request != null ? buildApprovalPreview(request) : null),
     [request],
   );
-  const isMessage = useMemo(
-    () => request != null && preview != null && readsAsMessage(request, preview),
-    [request, preview],
-  );
-  const editable =
-    pendingAction?.payload.type === 'tool_approval' &&
-    pendingAction.payload.review_configs
-      .find((entry) => entry.tool_call_id === toolCallId)
-      ?.allowed_decisions.includes('edit') === true;
   const toolName = request?.name ?? '';
   const serverId = serverIdOf(toolName);
   const logo = (
@@ -181,18 +172,8 @@ export default function ComposedApprovalCard({
       compact={compact}
       wording={wording}
       notice={<SecondReadLine actionId={actionId} toolCallId={toolCallId} className="mt-3" />}
-      draft={
-        isMessage && request != null && preview != null ? (
-          <ArgumentsPreview
-            request={request}
-            preview={preview}
-            actionId={actionId}
-            editable={editable}
-          />
-        ) : undefined
-      }
       details={
-        !isMessage && request != null && preview != null ? (
+        request != null && preview != null ? (
           <ArgumentsPreview request={request} preview={preview} actionId={actionId} />
         ) : undefined
       }

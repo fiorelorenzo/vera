@@ -66,6 +66,7 @@ import {
   PendingToolApprovalPanel,
   ApprovalPointerLine,
 } from '~/components/Chat/approval/Review';
+import { useTypedSend } from '~/components/Chat/Messages/Send/useTypedSend';
 import { onGreetingSettled, canClaimWelcomeFocus, isTouchFirst } from '../welcome';
 import useDiscardPastedFiles from '~/hooks/Files/useDiscardPastedFiles';
 import useComposerRestore from '~/hooks/Input/useComposerRestore';
@@ -497,6 +498,18 @@ const ChatForm = memo(function ChatForm({
     [hasPromptsAccess, slashCommandEnabled, atCommandEnabled, attachTarget.canAttach],
   );
   const { submitText: submitAnswerText } = answerMode;
+  /** While a message card waits, what is written goes to it: the head judges a go-ahead. */
+  const typedSend = useTypedSend(conversationId);
+  const sendTyped = useCallback(
+    (text: string) =>
+      files.size === 0 &&
+      typedSend(text, () => {
+        if (methods.getValues('text') === '') {
+          methods.setValue('text', text);
+        }
+      }),
+    [files.size, methods, typedSend],
+  );
   const dictationAnswerModeActive = answerMode.composerAnswers;
   const speechDisabled =
     !speechSettingsInitialized ||
@@ -512,9 +525,13 @@ const ChatForm = memo(function ChatForm({
       if (dictationAnswerModeActive && submitAnswerText(props.text)) {
         return;
       }
+      if (sendTyped(props.text)) {
+        methods.reset();
+        return;
+      }
       return submitMessage({ text: props.text });
     },
-    [dictationAnswerModeActive, submitAnswerText, submitMessage],
+    [dictationAnswerModeActive, submitAnswerText, sendTyped, methods, submitMessage],
   );
   const dictation = useDictation({
     ask: dictationAsk,
@@ -667,25 +684,32 @@ const ChatForm = memo(function ChatForm({
    *  queued follow-up about to start), then an ordinary send: the same route
    *  for typed, dictated, and shortcut-bound submissions. */
   const submitComposerText = useCallback(
-    (data: { text: string }): false | void =>
-      !target.ready || routePending
-        ? false
-        : submitFromComposer(
-            {
-              answerMode,
-              steering,
-              submitMessage: (message) => {
-                const result = submitMessage(message);
-                if (result !== false) {
-                  clearAllDrafts(getPendingDraftId(index));
-                }
-                return result;
-              },
-              reset: () => methods.reset(),
-            },
-            data,
-          ),
-    [answerMode, steering, submitMessage, methods, index, target.ready, routePending],
+    (data: { text: string }): false | void => {
+      if (!target.ready || routePending) {
+        return false;
+      }
+      if (!answerMode.active && sendTyped(data.text)) {
+        methods.reset();
+        clearAllDrafts(getPendingDraftId(index));
+        return;
+      }
+      return submitFromComposer(
+        {
+          answerMode,
+          steering,
+          submitMessage: (message) => {
+            const result = submitMessage(message);
+            if (result !== false) {
+              clearAllDrafts(getPendingDraftId(index));
+            }
+            return result;
+          },
+          reset: () => methods.reset(),
+        },
+        data,
+      );
+    },
+    [answerMode, steering, submitMessage, sendTyped, methods, index, target.ready, routePending],
   );
 
   return (

@@ -63,8 +63,6 @@ const KIND_LABELS: Record<ReturnType<typeof buildApprovalPreview>['kind'], strin
   create: 'com_ui_proposed_contents',
   edit: 'com_ui_proposed_replacements',
   generic: 'com_ui_proposed_arguments',
-  email: 'com_ui_message_preview',
-  whatsapp: 'com_ui_message_preview',
   message: 'com_ui_message_preview',
 };
 
@@ -83,8 +81,6 @@ function previewTitle(
       ? localize('com_ui_review_edit_file', { 0: preview.target })
       : localize('com_ui_review_edit_file_generic');
   }
-  if (preview.kind === 'email') return localize('com_ui_review_send_email');
-  if (preview.kind === 'whatsapp') return localize('com_ui_review_send_whatsapp');
   if (preview.kind === 'message') return localize('com_ui_review_send_message');
   return preview.toolName;
 }
