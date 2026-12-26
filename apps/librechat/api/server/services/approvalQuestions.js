@@ -7,7 +7,7 @@
  */
 const { logger } = require('@librechat/data-schemas');
 const { normalizeServerName } = require('librechat-data-provider');
-const { describeQuestions, whatWasRead } = require('@librechat/api');
+const { describeQuestions, scriptRequests, whatWasRead } = require('@librechat/api');
 const { branchOf } = require('~/server/services/textWriter');
 const db = require('~/models');
 
@@ -54,6 +54,13 @@ async function questionsFor({
         return [];
       }),
   ]);
+  const policy = appConfig?.endpoints?.agents?.toolApproval;
+  /** The client a tool's code calls, as the rules that read it name it (`wix.request`). */
+  const clientOf = (toolName) =>
+    [...(policy?.chat?.readCalls ?? []), ...(policy?.readCalls ?? [])]
+      .filter((rule) => rule.tools.includes(toolName))
+      .flatMap((rule) => rule.when ?? [])
+      .find((condition) => condition.script != null)?.script.client;
   const titles = new Map(
     Object.entries(configs ?? {}).map(([name, config]) => [
       normalizeServerName(name),
@@ -63,8 +70,12 @@ async function questionsFor({
   return describeQuestions(payload, {
     language,
     guardAsk,
-    questions: appConfig?.endpoints?.agents?.toolApproval?.questions,
+    questions: policy?.questions,
     serverTitle: (server) => titles.get(server),
+    scriptRequests: (toolName, code) => {
+      const client = clientOf(toolName);
+      return client == null ? null : scriptRequests(code, client);
+    },
     reads: () =>
       whatWasRead([...branchOf(stored ?? [], leaves), ...turn()]).read.map(({ answer }) => answer),
   });

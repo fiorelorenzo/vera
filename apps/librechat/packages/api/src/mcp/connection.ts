@@ -53,6 +53,7 @@ import { createSSRFSafeUndiciConnect, isSSRFTarget, resolveHostnameSSRF } from '
 import { projectMCPAppRuntimeTarget, type MCPAppRuntimeTarget } from './apps/binding';
 import { assertToolApprovalTransportEpoch } from '~/tools/approval';
 import { reserveMCPToolsChangedRevision } from './toolsChanged';
+import { recordToolHints } from '~/agents/hitl/hints';
 import { runOutsideTracing } from '~/utils/tracing';
 import { MCPRequestQuiescedError } from './request';
 import { isOwnedAbortError } from '~/utils/errors';
@@ -3126,13 +3127,16 @@ export class MCPConnection extends EventEmitter {
     signal?: AbortSignal,
   ): Promise<MCPListToolsResult> {
     try {
-      return await this.withRequestSignal(signal, (requestSignal) =>
+      const page = await this.withRequestSignal(signal, (requestSignal) =>
         this.client.listTools(cursor != null ? { cursor } : undefined, {
           timeout: timeoutMs,
           maxTotalTimeout: timeoutMs,
           signal: requestSignal,
         }),
       );
+      /** TENANT-ONLY: the approval policy reads what a believed server says of its tools (`agents/hitl/hints.ts`). */
+      recordToolHints(this.serverName, this.url, page.tools);
+      return page;
     } catch (error) {
       this.emitError(error, 'Failed to fetch tools');
       throw error;
