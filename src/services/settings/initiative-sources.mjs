@@ -114,7 +114,7 @@ function reachedVoices(tenant, email) {
  * The catalog names the ones it knows; a remote server that takes no sign-in can hold nothing of anybody's.
  */
 const isPublicService = (server, tenant) =>
-  catalogEntry(server, tenant)?.publicService === true || (server.auth?.kind === "none" && !isOwnService(server) && !isLocalService(server));
+  catalogEntry(server, tenant)?.publicService === true || (server.auth?.kind === "none" && server.hosted === undefined && !isOwnService(server) && !isLocalService(server));
 
 /** A server whose tools a round may be offered: no memory (recall is its own, tagged), no web, no browser and no public service. */
 const readable = (tenant) => (server) => server.memory === undefined && server.name !== WEB && !isBrowserMount(server.name) && !isPublicService(server, tenant);

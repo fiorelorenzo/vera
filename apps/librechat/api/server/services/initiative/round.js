@@ -227,6 +227,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
             contextOf,
             fetchReads: fetchInitiativeReads,
             now: at.getTime(),
+            news: round.news,
           }),
         modelFor: metered,
         knownMatters,

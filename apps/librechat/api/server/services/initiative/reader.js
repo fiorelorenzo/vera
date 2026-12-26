@@ -417,16 +417,23 @@ async function readRound(round, deps) {
         return `error: the record does not have the shape: ${record.error.issues.map((issue) => `${issue.path.join('.')} ${issue.code}`).join('; ')}`;
       }
       const problem = recordProblem(record.data, toolbox, known);
-      if (problem || closing || asked || !toolbox.opensMail) {
+      if (problem || closing || asked) {
         return problem ?? { done: record.data };
       }
-      const closed = unopened(record.data.matters);
-      if (closed.length === 0) {
+      const closed = toolbox.opensMail ? unopened(record.data.matters) : [];
+      /** A round started by one item that hands over without having looked at it has not done what it was for. */
+      const missed =
+        items?.length === 1 && !toolbox.lookedAt(items[0].id) && !toolbox.hasRead(items[0].id)
+          ? items
+          : [];
+      if (closed.length === 0 && missed.length === 0) {
         return { done: record.data };
       }
       asked = true;
       held = record.data;
-      return `error: you have not opened these mails: ${closed.slice(0, MAX_TO_OPEN).join(', ')}. Read them, several at once, then hand over again; where one cannot be read, say why in its matter.`;
+      return closed.length > 0
+        ? `error: you have not opened these mails: ${closed.slice(0, MAX_TO_OPEN).join(', ')}. Read them, several at once, then hand over again; where one cannot be read, say why in its matter.`
+        : `error: you have not looked at the one new item (${ownItems(missed)}). Read it, then hand over again.`;
     },
     maxSteps: MAX_STEPS,
     maxTokens: MAX_TOKENS,
