@@ -2805,7 +2805,8 @@ export const TenantSchema = z
         }
       }
       for (const name of [...Object.keys(voice.deny), ...Object.keys(voice.keep)]) {
-        if (!serverNames.has(name)) {
+        // The code reader is mounted after this check (`mountCodeReader`): a voice may narrow it all the same.
+        if (!serverNames.has(name) && !(name === "code-reader" && tenant.features.codeReader)) {
           ctx.addIssue({
             code: "custom",
             path: ["voices", index],

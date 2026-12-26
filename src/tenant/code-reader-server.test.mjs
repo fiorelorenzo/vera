@@ -67,3 +67,18 @@ test("a file that declares the server says itself who gets it, and a connector o
   assert.equal(serviceGate(server), null);
   assert.equal(identityServers(theirs)["code-reader"], undefined);
 });
+
+test("a voice may narrow the mounted reader by deny and keep, and only while the reading is on", () => {
+  const narrowed = tenant((file) => {
+    file.voices[0].deny = { ...file.voices[0].deny, "code-reader": ["repo_history"] };
+  });
+  assert.deepEqual(narrowed.voices[0].deny["code-reader"], ["repo_history"]);
+  assert.throws(
+    () =>
+      tenant((file) => {
+        file.features.codeReader = false;
+        file.voices[0].deny = { ...file.voices[0].deny, "code-reader": ["repo_history"] };
+      }),
+    /names undefined server "code-reader"/,
+  );
+});
