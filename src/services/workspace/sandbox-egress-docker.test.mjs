@@ -142,7 +142,8 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     const url = `https://registry.vera.test:${registry.address().port}/left-pad`;
     const content = Buffer.from("from the copy\n");
     const fill = async (work) => writeFileSync(join(work, "tree.tar"), Buffer.concat([tarHeader({ name: Buffer.from("app/note.txt"), size: content.length, mode: 0o644, type: "0" }), content, tarPadding(content.length), TAR_END]), { mode: 0o644 });
-    const command = `cat note.txt; curl -sS ${url}; echo; curl -sS -o /dev/null -w 'put %{http_code}\\n' -X PUT -d x ${url}; curl -sS -o /dev/null -w 'web %{http_code}\\n' http://public.example.test:${web.address().port}/; { env | grep -c VERA_ || true; } | sed 's/^/keys /'; test ! -e /work/tree.tar && echo 'archive gone' || true`;
+    // The copy's folder is the container's (uid 1000, the service's own in an installation): opened so a test run as another uid can remove it.
+    const command = `cat note.txt; curl -sS ${url}; echo; curl -sS -o /dev/null -w 'put %{http_code}\\n' -X PUT -d x ${url}; curl -sS -o /dev/null -w 'web %{http_code}\\n' http://public.example.test:${web.address().port}/; { env | grep -c VERA_ || true; } | sed 's/^/keys /'; test ! -e /work/tree.tar && echo 'archive gone' || true; chmod 777 .`;
     const seen = hits.web.length;
     const out = await sandbox.check({ ...A, project: "a".repeat(24) }, { command, folder: "app" }, fill);
     assert.equal(out.ok, true, out.error);

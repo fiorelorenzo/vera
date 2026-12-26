@@ -6,6 +6,7 @@
 import { useTranslation } from 'react-i18next';
 import type { CodeCheck } from '~/utils/codeCalls';
 import type { TranslationKeys } from '~/hooks';
+import { formatWhen } from '~/utils/format';
 import { useLocalize } from '~/hooks';
 
 const REASONS: Record<string, TranslationKeys> = {
@@ -25,7 +26,7 @@ const REASONS: Record<string, TranslationKeys> = {
 export default function CheckOutput({ check }: { check: CodeCheck }) {
   const localize = useLocalize();
   const { i18n } = useTranslation();
-  const when = new Date(check.at);
+  const when = formatWhen(check.at, i18n.language);
   const reason = check.reason ? REASONS[check.reason.kind] : undefined;
   return (
     <div
@@ -37,16 +38,9 @@ export default function CheckOutput({ check }: { check: CodeCheck }) {
       </code>
       <p className="text-text-secondary mt-0.5 text-xs [overflow-wrap:anywhere]">
         {`${check.repository}@${check.commit.slice(0, 7)} · `}
-        {!Number.isNaN(when.getTime()) && (
+        {when !== '' && (
           <>
-            <time dateTime={check.at}>
-              {when.toLocaleString(i18n.language, {
-                day: 'numeric',
-                month: 'short',
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </time>
+            <time dateTime={check.at}>{when}</time>
             {' · '}
           </>
         )}
