@@ -381,7 +381,10 @@ describe('the erasure job', () => {
   it('keeps saying what a part keeps, though a later run of it erases something else', async () => {
     answers = {
       settings: [
-        { roster: { state: 'kept', detail: 'not_revoked', count: 1 }, records: { state: 'failed' } },
+        {
+          roster: { state: 'kept', detail: 'not_revoked', count: 1 },
+          records: { state: 'failed' },
+        },
         { roster: { state: 'done', count: 2 }, records: { state: 'done' } },
       ],
     };
