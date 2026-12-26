@@ -8,6 +8,7 @@
 const http = require('http');
 
 jest.mock('@librechat/data-schemas', () => ({
+  getTenantId: () => undefined,
   logger: { debug: jest.fn(), error: jest.fn(), info: jest.fn(), warn: jest.fn() },
 }));
 
