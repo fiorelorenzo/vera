@@ -145,9 +145,13 @@ const byKey = (req) =>
 
 /**
  * The key a request is made with or for: the one presented; that of the response a worker runs in the background; that of the
- * event a delivery carries. Null when a person's own session asks.
+ * event a delivery carries. The access of an app whose question the turn is (`asks.js`) is held the same way. Null when a
+ * person's own session asks.
  */
 function keyOf(req) {
+  if (req._outsideAsk) {
+    return req._outsideAsk;
+  }
   if (byKey(req)) {
     return req.apiKeyId;
   }

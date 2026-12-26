@@ -87,8 +87,7 @@ router.get(
       person,
       app,
       allowed: true,
-      /* A voice is asked by a program key only, so far: an app is not told it will reach one. */
-      reach: reach.filter((each) => each.kind !== 'voice'),
+      reach,
       previousEnded: endedAt,
       days: durations(config.maxDays, app.known),
     });

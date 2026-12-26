@@ -63,6 +63,7 @@ const {
   moderateText,
 } = require('~/server/middleware');
 const { forkConversation, duplicateConversation } = require('~/server/utils/import/fork');
+const { followCopy } = require('~/server/services/outside/asks');
 const { storage, importFileFilter } = require('~/server/routes/files/multer');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { overrideRefusal } = require('~/server/services/tenantModel');
@@ -865,6 +866,8 @@ router.post('/fork', forkIpLimiter, forkUserLimiter, configMiddleware, async (re
         : { legacyPii: req.config.messageFilter.pii }),
     });
 
+    /* TENANT: a fork of a chat an app asked in keeps its mark (`services/outside/asks.js`). */
+    await followCopy(req.user.id, conversationId, result?.conversation?.conversationId);
     res.json(withToolCallPreviews(req, result));
   } catch (error) {
     if (isContentFilterError(error)) {
@@ -898,6 +901,7 @@ router.post(
           ? {}
           : { legacyPii: req.config.messageFilter.pii }),
       });
+      await followCopy(req.user.id, conversationId, result?.conversation?.conversationId);
       res.status(201).json(withToolCallPreviews(req, result));
     } catch (error) {
       if (isContentFilterError(error)) {

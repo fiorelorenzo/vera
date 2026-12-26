@@ -28,8 +28,8 @@ export const STORES = [
   {
     id: "account", by: "head", how: "erase", byAddress: true,
     holds: "the account, password hash, sessions (company sign-in's too), passkeys, API keys of their own, stored connector tokens, per-person settings, bans, the addresses they had, the apps they let in from outside with their choices and the record of their calls, the devices they signed in from and what was mailed to them",
-    models: ["User", "Session", "Passkey", "Token", "Key", "PluginAuth", "AgentApiKey", "RefreshTokenBridge", "HookSettings", "Config", "TenantInvited", "TenantAccessEnded", "TenantAddressChange", "VeraSession", "TenantOutsideAccess", "TenantOutsideChoice", "TenantOutsideState", "TenantOutsideCall", "TenantProgramKey", "TenantSignInDevice", "TenantMailSend"],
-    collections: ["mcp_authorization_fence_retries", "logs", "tenantaddresses"],
+    models: ["User", "Session", "Passkey", "Token", "Key", "PluginAuth", "AgentApiKey", "RefreshTokenBridge", "HookSettings", "Config", "TenantInvited", "TenantAccessEnded", "TenantAddressChange", "VeraSession", "TenantOutsideAccess", "TenantOutsideChoice", "TenantOutsideState", "TenantOutsideCall", "TenantOutsideAsk", "TenantProgramKey", "TenantSignInDevice", "TenantMailSend"],
+    collections: ["tenantoutsideasks", "mcp_authorization_fence_retries", "logs", "tenantaddresses"],
     services: ["mongodb"], backup: ["head"],
   },
   {

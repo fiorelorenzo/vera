@@ -132,7 +132,7 @@ describe('who is in', () => {
     expect(within(row('Calendar') as HTMLElement).queryByRole('link')).toBeNull();
   });
 
-  it('says of a program key which voices it asks, and that it was made before the rules', async () => {
+  it('says of a program key and of an app which voices they ask, and that a key was made before the rules', async () => {
     serve({
       ...answers(),
       '/tenant/outside/functions': {
@@ -155,8 +155,7 @@ describe('who is in', () => {
     expect(screen.getByText('Stopped script').closest('li')).toHaveTextContent(
       'Closed: made before the access rules. Make a new one.',
     );
-    /* Apps cannot ask a voice yet, so none is said to reach one. */
-    expect(screen.getByTestId('who-app-g1')).toHaveTextContent('Nothing for now');
+    expect(screen.getByTestId('who-app-g1')).toHaveTextContent('Asking Nora');
   });
 
   it('says which kind could not be read instead of leaving it out', async () => {
