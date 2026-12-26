@@ -53,7 +53,7 @@ export interface IInitiativeBrief {
   groups: Array<{ keys: string[]; note: string }>;
   line: { text: string; keys: string[] } | null;
   /** What it marked as unable to wait; `private` words stay off a locked screen. */
-  urgent?: Array<{ key: string; private: boolean }>;
+  urgent?: Array<{ key: string; private: boolean; at?: Date }>;
 }
 
 /** Where Vera's check stands for one person. */
@@ -69,6 +69,8 @@ export interface IInitiativeCheck {
   pending?: IInitiativePending[];
   /** For the person's eyes only: no round is given it. */
   brief?: IInitiativeBrief;
+  /** When the person last read the new chat's list. */
+  listedAt?: Date;
   /** The matters pushed to the person's devices, by the deadline they had; `seen` ones were on the screen and not sent. */
   pushed?: Array<{ key: string; deadline: Date; at: Date; seen?: boolean }>;
   tenantId?: string;

@@ -23,7 +23,7 @@ const { askedRefs } = require('~/server/services/initiative/asked');
 const { initiativeOn, personWants } = require('~/server/services/initiative');
 const { MORNING_HOUR, localTime, zoneOf } = require('~/server/services/initiative/timezone');
 const { answerMatter } = require('~/server/services/matters');
-const { getUserById, updateUser } = require('~/models');
+const { getUserById, updateUser, saveInitiativeCheck } = require('~/models');
 
 const router = express.Router();
 
@@ -69,15 +69,16 @@ router.get('/matters', async (req, res) => {
     const labels = Object.fromEntries(
       (appConfig?.modelSpecs?.list ?? []).map((spec) => [spec.name, spec.label]),
     );
-    return res.json(
-      await feedFor({
-        userId: req.user.id,
-        voices: voices.map((voice) => voice.id),
-        labels,
-        asked: await askedRefs(req.user),
-        zone: await zoneOf(req.user),
-      }),
-    );
+    const feed = await feedFor({
+      userId: req.user.id,
+      voices: voices.map((voice) => voice.id),
+      labels,
+      asked: await askedRefs(req.user),
+      zone: await zoneOf(req.user),
+    });
+    /** What it holds has now been on their screen: nothing marked before this is pushed (`services/initiative/urgent.js`). */
+    await saveInitiativeCheck(req.user.id, { listedAt: new Date() });
+    return res.json(feed);
   } catch (error) {
     logger.error(`[tenant/initiative] the matters could not be read: ${error?.message ?? error}`);
     return res.status(500).json({ error: 'could not read the matters' });

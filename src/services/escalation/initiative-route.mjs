@@ -1,7 +1,7 @@
 // A matter of Vera's rounds that cannot wait (LOR-1820): the head decides which one and when
 // (`api/server/services/initiative/urgent.js` in the fork), and this words it and pushes it to all the person's devices at once.
-// To who is in Vera now (the presence routing) nothing is sent and the answer says `seen`: the matter is on their new chat screen,
-// and a delayed second wave could not tell the head whether it left. A hidden one says only that there is something.
+// To who is in Vera now (the presence routing) nothing is sent and the answer says `waiting`: the head asks again at its next
+// check, since a delayed second wave could not tell it whether it left. A hidden one says only that there is something.
 import { matterPath } from "../../shared/push-path.mjs";
 import { matterTag } from "../../shared/push-tags.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
@@ -23,7 +23,7 @@ export function createInitiativeRoute({ push, looking, locale }) {
     }
     const words = notificationsIn(language || locale()).urgent({ title: hidden ? null : title, deadline: at, timeZone, locale: language || locale() });
     const to = { userId: caller.userId };
-    if (looking(to)) return { ok: true, seen: true };
+    if (looking(to)) return { ok: false, waiting: true, reason: "they are in Vera" };
     // Awaited: the head counts a push only once a device took it, and tries again what none did.
     const { sent } = await push({ ...words, path: matterPath(voice, key), tag: matterTag(key) }, to);
     return sent > 0 ? { ok: true } : { ok: false, reason: "no device took it" };

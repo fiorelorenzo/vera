@@ -5,7 +5,8 @@
  * model that marks too much changes nothing: only a matter whose deadline is within a day, never one that rests on chats
  * alone (a chat pushes by itself) or that already asks the person, at most two a day, once a matter unless its deadline moves to
  * another day and then not the same day, and nothing at night where the person is. What night holds back, and what no device
- * took, is looked at again at the next check. What the person has on the screen is marked seen and counts for nothing.
+ * took, is looked at again at the next check, and so is what was not sent because they were in Vera. Once they have read the new
+ * chat's list since the mark, the matter is marked seen, is not sent and counts for nothing.
  */
 const { logger } = require('@librechat/data-schemas');
 const { openMatters } = require('./feed');
@@ -30,7 +31,7 @@ const KEPT = 100;
  * @param {(person: object) => Promise<boolean>} deps.wants the person's own switch
  * @param {(person: object) => Promise<string>} deps.rootVoice the voice whose matters are the person's own
  * @param {(person: object) => Promise<string>} deps.languageOf
- * @param {(person: object, matter: object) => Promise<{ status: number, body: { ok?: boolean, seen?: boolean } | null }>} deps.report to the service that pushes
+ * @param {(person: object, matter: object) => Promise<{ status: number, body: { ok?: boolean, waiting?: boolean } | null }>} deps.report to the service that pushes
  * @param {number} [args.now]
  * @returns {Promise<number>} how many were pushed
  */
@@ -48,9 +49,6 @@ async function pushUrgent({ person, voices, now = Date.now() }, deps) {
   const pushed = [...(found.pushed ?? [])];
   const today = pushed.filter((one) => localTime(zone, one.at).day === local.day);
   let left = MAX_A_DAY - today.filter((one) => !one.seen).length;
-  if (left <= 0) {
-    return 0;
-  }
   const { open } = await openMatters(person.id, voices, await deps.askedRefs(person));
   /** Once for each day a matter is due, and once a day whatever it is due. */
   const dayOf = (key, deadline) => `${key}|${localTime(zone, deadline).day}`;
@@ -75,9 +73,30 @@ async function pushUrgent({ person, voices, now = Date.now() }, deps) {
   const root = await deps.rootVoice(person);
   const language = await deps.languageOf(person);
   let sent = 0;
+  const remember = async (row, seen) => {
+    pushed.push({
+      key: row.key,
+      deadline: row.deadline,
+      at: new Date(now),
+      ...(seen ? { seen } : {}),
+    });
+    await deps.remember(person.id, pushed.slice(-KEPT));
+  };
+  /** Whether they read the new chat's list, which holds it, after it was marked or last told. */
+  const listed = (key) => {
+    const since = Math.max(
+      new Date(marks.get(key).at ?? now).getTime(),
+      ...pushed.filter((one) => one.key === key).map((one) => new Date(one.at).getTime()),
+    );
+    return found.listedAt != null && new Date(found.listedAt).getTime() > since;
+  };
   for (const row of due) {
+    if (listed(row.key)) {
+      await remember(row, true);
+      continue;
+    }
     if (left <= 0) {
-      break;
+      continue;
     }
     /**
      * A voice that works for someone else, words not for a locked screen, or a title with what a hostile mail would want the
@@ -87,7 +106,6 @@ async function pushUrgent({ person, voices, now = Date.now() }, deps) {
       row.voice !== root ||
       marks.get(row.key).private !== false ||
       sentence(row.title, row.title.length) === null;
-    let seen = false;
     try {
       const answer = await deps.report(person, {
         key: row.key,
@@ -97,26 +115,21 @@ async function pushUrgent({ person, voices, now = Date.now() }, deps) {
         timeZone: zone,
         language,
       });
+      /** They are in Vera: the next check asks again. */
+      if (answer?.body?.waiting === true) {
+        continue;
+      }
       if (answer?.body?.ok !== true) {
         throw new Error(answer?.body?.reason ?? `refused with ${answer?.status}`);
       }
-      seen = answer.body.seen === true;
     } catch (error) {
       /** Not remembered, so the next check tries again. */
       logger.warn(`[initiative] ${person.id}: what cannot wait was not pushed (${error?.message})`);
       continue;
     }
-    pushed.push({
-      key: row.key,
-      deadline: row.deadline,
-      at: new Date(now),
-      ...(seen ? { seen } : {}),
-    });
-    await deps.remember(person.id, pushed.slice(-KEPT));
-    if (!seen) {
-      left -= 1;
-      sent += 1;
-    }
+    await remember(row);
+    left -= 1;
+    sent += 1;
   }
   return sent;
 }

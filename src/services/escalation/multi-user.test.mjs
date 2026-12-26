@@ -346,3 +346,14 @@ test("HTTP /initiative/urgent: a person with no browser capability is answered, 
   assert.equal((await post("/initiative/urgent", body, { who: USERS.carol })).status, 200);
   assert.equal((await post("/initiative/urgent", body, {})).status, 401, "nobody");
 });
+
+for (const [path, body] of [
+  ["/connection/sign-in", { server: "post", name: "Post", state: "ended" }],
+  ["/connection/outside", { kind: "connected", name: "An app", id: "app-1" }],
+]) {
+  test(`HTTP ${path}: a person with no browser capability is told about their own account`, async () => {
+    const out = await post(path, body, { who: USERS.carol });
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    assert.equal((await post(path, body, {})).status, 401, "nobody");
+  });
+}

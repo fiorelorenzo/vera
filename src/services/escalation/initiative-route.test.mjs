@@ -35,6 +35,6 @@ test("ok only when a device took it, and nothing is sent to who is in Vera now",
   const sent = [];
   const route = (looking, took) => createInitiativeRoute({ push: async (message) => (sent.push(message), { sent: took }), looking: () => looking, locale: () => "en" });
   assert.deepEqual(await route(false, 0).urgent({ ...matter, title: "x" }, { userId: "alice" }), { ok: false, reason: "no device took it" });
-  assert.deepEqual(await route(true, 1).urgent({ ...matter, title: "x" }, { userId: "alice" }), { ok: true, seen: true });
+  assert.deepEqual(await route(true, 1).urgent({ ...matter, title: "x" }, { userId: "alice" }), { ok: false, waiting: true, reason: "they are in Vera" });
   assert.equal(sent.length, 1);
 });

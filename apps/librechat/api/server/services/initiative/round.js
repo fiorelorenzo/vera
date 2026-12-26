@@ -320,12 +320,13 @@ async function runLastPass({ person, ref, voices }, { zoneOf, languageOf, loadPe
     const held = (record?.brief?.urgent ?? []).filter(
       ({ key }) => waiting.has(key) && !marked.has(key) && !done.has(key),
     );
-    if (held.length > 0) {
-      brief.urgent = [
-        ...(brief.urgent ?? []),
-        ...held.map(({ key, private: hidden }) => ({ key, private: hidden })),
-      ];
-    }
+    /** Each mark keeps when it was first given: a list read since then has shown it. */
+    const since = new Map((record?.brief?.urgent ?? []).map(({ key, at }) => [key, at]));
+    brief.urgent = [...(brief.urgent ?? []), ...held].map(({ key, private: hidden }) => ({
+      key,
+      private: hidden,
+      at: since.get(key) ?? brief.at,
+    }));
     await db.saveInitiativeCheck(person.id, { brief });
   }
 }

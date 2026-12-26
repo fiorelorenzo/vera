@@ -304,7 +304,9 @@ describe('the last pass', () => {
     answer({ order: [1], line: null, urgent: [{ matter: 1 }, { matter: 9, private: false }] });
     await pass();
     const { brief } = await mongoose.models.InitiativeCheck.findOne({ user: 'alice' }).lean();
-    expect(brief.urgent).toEqual([{ key: expect.stringMatching(/^[0-9a-f]{64}$/), private: true }]);
+    expect(brief.urgent).toEqual([
+      { key: expect.stringMatching(/^[0-9a-f]{64}$/), private: true, at: expect.any(Date) },
+    ]);
   });
 
   it('keeps a mark not pushed yet when the next pass does not give it again', async () => {

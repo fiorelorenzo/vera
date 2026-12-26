@@ -30,6 +30,7 @@ export interface InitiativeCheckMethods {
       day?: string;
       brief?: IInitiativeBrief;
       pushed?: IInitiativeCheck['pushed'];
+      listedAt?: Date;
     },
   ) => Promise<void>;
   addInitiativeRound: (user: string, round: IInitiativeRound) => Promise<void>;

@@ -610,8 +610,8 @@ const server = createServer(async (req, res) => {
       return;
     }
     // Several users: the head also names whose question this is, signed (`x-vera-identity`, aud `escalation`).
-    // A push of the person's own rounds asks no capability: whoever has rounds has it, a browser or not.
-    const open = req.url.startsWith("/chat-") || req.url === "/initiative/urgent";
+    // A notice to the person about their own chats, accounts or rounds asks no capability: whoever has them is told, a browser or not.
+    const open = ["/chat-", "/connection/", "/initiative/"].some((prefix) => req.url.startsWith(prefix));
     const checked = authorizeHead(req.headers, open ? undefined : "browser.use");
     if (!checked.ok) return refuse(checked.status, checked.reason);
     res.writeHead(200, { "content-type": "application/json" });

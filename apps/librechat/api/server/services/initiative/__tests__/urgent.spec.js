@@ -116,14 +116,26 @@ describe('what cannot wait', () => {
     expect(await at(EVENING)).toBe(1);
   });
 
-  it('counts nothing for what is on the screen, and does not push it later', async () => {
-    const report = jest.fn(async () => ({ status: 200, body: { ok: true, seen: true } }));
-    const rows = ['a', 'b', 'c'].map((letter) => row(letter, CONVERSION));
-    const { at, record } = setup(rows, rows, { report });
+  it('tries again while they are in Vera, and pushes it once they are not', async () => {
+    const report = jest
+      .fn()
+      .mockResolvedValueOnce({ status: 200, body: { ok: false, waiting: true } })
+      .mockResolvedValue({ status: 200, body: { ok: true } });
+    const { at, record } = setup([row('a', CONVERSION)], undefined, { report });
     expect(await at(EVENING)).toBe(0);
-    expect(record.pushed.map((one) => one.seen)).toEqual([true, true, true]);
-    expect(await at(EVENING + 60_000)).toBe(0);
-    expect(report).toHaveBeenCalledTimes(3);
+    expect(record.pushed).toEqual([]);
+    expect(await at(EVENING + 60_000)).toBe(1);
+  });
+
+  it('marks seen, and sends nothing of, what the new chat list showed them after the mark', async () => {
+    const rows = ['a', 'b'].map((letter) => row(letter, CONVERSION));
+    rows[0].mark = { at: new Date(EVENING - 60_000) };
+    rows[1].mark = { at: new Date(EVENING + 1) };
+    const { at, record, sent } = setup(rows);
+    record.listedAt = new Date(EVENING - 30_000);
+    expect(await at(EVENING + 2)).toBe(1);
+    expect(sent.map((one) => one.title)).toEqual(['Matter b']);
+    expect(record.pushed.filter((one) => one.seen).map((one) => one.key)).toEqual([key('a')]);
   });
 
   it('pushes a matter again only when its deadline moves to another day, once a day at most', async () => {
