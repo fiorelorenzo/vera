@@ -12,7 +12,14 @@ import type { Node, TemplateLiteral } from 'acorn';
  * a value), any name not declared in the script (`fetch`, `eval`, `Function`, `globalThis`, `this`, `import`), and any use of
  * the client other than the request call with a literal `method` and `url`.
  */
-export type ScriptRequest = { method: string; url: string };
+export type ScriptRequest = {
+  method: string;
+  url: string;
+  /** Made inside a loop or a function of the script, so possibly more than once. */
+  repeated?: true;
+  /** The name or title the request's body is written with, where it is written out. */
+  title?: string;
+};
 
 /** What a `${...}` of a URL becomes: a character no rule's host or path accepts, so only a query string can hold one. */
 const PART = '\u0001';
@@ -211,10 +218,36 @@ function urlText(node: AnyNode): string {
   return parts.join(PART);
 }
 
+const TITLE_KEYS = new Set(['name', 'title', 'subject']);
+
+/** The first name or title written out in a request's body. */
+function titleIn(node: AnyNode): string | undefined {
+  if (node.type === 'ObjectExpression') {
+    for (const property of node.properties as AnyNode[]) {
+      const key = property.key as AnyNode | undefined;
+      const value = property.value as AnyNode | undefined;
+      if (key == null || value == null) {
+        continue;
+      }
+      if (
+        TITLE_KEYS.has(String(key.type === 'Identifier' ? key.name : key.value)) &&
+        value.type === 'Literal' &&
+        typeof value.value === 'string'
+      ) {
+        return value.value;
+      }
+    }
+  }
+  return children(node).map(titleIn).find(Boolean);
+}
+
 function reader(object: string, method: string) {
   const requests: ScriptRequest[] = [];
   /* The lexical scopes around the node being read, innermost last: a name is the script's own only where one of them declares it. */
   const scopes: ReadonlySet<string>[] = [];
+  /* The script is one function: a request deeper in functions or in a loop may be made again. */
+  let functions = 0;
+  let loops = 0;
   const own = (name: string): boolean => scopes.some((scope) => scope.has(name));
   const within = (names: ReadonlySet<string>, read: () => void): void => {
     scopes.push(names);
@@ -245,7 +278,14 @@ function reader(object: string, method: string) {
     if (verb?.type !== 'Literal' || typeof verb.value !== 'string' || url == null) {
       refuse();
     }
-    requests.push({ method: String(verb?.value), url: urlText(url as AnyNode) });
+    const body = found.get('body');
+    const title = body == null ? undefined : titleIn(body);
+    requests.push({
+      method: String(verb?.value),
+      url: urlText(url as AnyNode),
+      ...((loops > 0 || functions > 1) && { repeated: true }),
+      ...(title != null && { title }),
+    });
   };
 
   const member = (node: AnyNode): void => {
@@ -300,6 +340,16 @@ function reader(object: string, method: string) {
   };
 
   function walk(node: AnyNode): void {
+    const loop = node.type.startsWith('For') || node.type.endsWith('WhileStatement');
+    const fn = node.type.includes('Function');
+    loops += loop ? 1 : 0;
+    functions += fn ? 1 : 0;
+    read(node);
+    loops -= loop ? 1 : 0;
+    functions -= fn ? 1 : 0;
+  }
+
+  function read(node: AnyNode): void {
     switch (node.type) {
       case 'Literal':
         return;

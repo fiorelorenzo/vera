@@ -19,13 +19,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button } from '@librechat/client';
-import {
-  CardButton,
-  CardFacts,
-  CardFailure,
-  CardFrame,
-  CardStatus,
-} from '@librechat/chat/components';
+import { CardButton, CardFailure, CardFrame, CardStatus } from '@librechat/chat/components';
 import type { CardState } from '@librechat/chat/components';
 import { Eye, EyeOff, X } from 'lucide-react';
 import type { TranslationKeys } from '~/hooks';
@@ -320,48 +314,39 @@ export default function SecretAsk({
               onToggle={() => setDetailed((value) => !value)}
               testId="ask-secret-details"
             >
-              <CardFacts
-                facts={[
-                  {
-                    key: 'site',
-                    label: localize('com_ui_ask_site'),
-                    testId: 'ask-secret-site',
-                    value: (
-                      <>
-                        <span className="font-semibold">{ask.host}</span>
-                        <span className="text-text-secondary mt-0.5 block text-xs font-normal">
-                          {ask.origin}
-                        </span>
-                      </>
-                    ),
-                  },
-                  { key: 'profile', label: localize('com_ui_ask_profile'), value: ask.profile },
-                  {
-                    key: 'asker',
-                    label: localize('com_ui_ask_asked_by'),
-                    value: localize(ASKER_KEY[ask.initiator] ?? ASKER_KEY.person),
-                  },
-                  ...(ask.title !== ''
-                    ? [{ key: 'page', label: localize('com_ui_ask_page'), value: ask.title }]
-                    : []),
-                  {
-                    key: 'words',
-                    label: localize('com_ui_ask_asked_for'),
-                    testId: 'ask-secret-model-words',
-                    value: (
-                      <>
-                        <span className="font-normal italic">{ask.label}</span>
-                        {ask.reason !== '' && (
-                          <span className="mt-0.5 block font-normal italic">{ask.reason}</span>
-                        )}
-                        <span className="text-text-secondary mt-0.5 block text-xs font-normal not-italic">
-                          {localize('com_ui_ask_model_words')}
-                        </span>
-                      </>
-                    ),
-                  },
-                ]}
-              />
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 gap-y-1 text-sm">
+                <dt className="text-text-secondary">{localize('com_ui_ask_site')}</dt>
+                <dd
+                  className="text-text-primary [overflow-wrap:anywhere]"
+                  data-testid="ask-secret-site"
+                >
+                  <span className="font-semibold">{ask.host}</span>
+                  <span className="text-text-secondary block text-xs">{ask.origin}</span>
+                </dd>
+                <dt className="text-text-secondary">{localize('com_ui_ask_profile')}</dt>
+                <dd className="text-text-primary">{ask.profile}</dd>
+                <dt className="text-text-secondary">{localize('com_ui_ask_asked_by')}</dt>
+                <dd className="text-text-primary">
+                  {localize(ASKER_KEY[ask.initiator] ?? ASKER_KEY.person)}
+                </dd>
+                {ask.title !== '' && (
+                  <>
+                    <dt className="text-text-secondary">{localize('com_ui_ask_page')}</dt>
+                    <dd className="text-text-primary [overflow-wrap:anywhere]">{ask.title}</dd>
+                  </>
+                )}
+                <dt className="text-text-secondary">{localize('com_ui_ask_asked_for')}</dt>
+                <dd
+                  className="text-text-primary [overflow-wrap:anywhere]"
+                  data-testid="ask-secret-model-words"
+                >
+                  <span className="italic">{ask.label}</span>
+                  {ask.reason !== '' && <span className="block italic">{ask.reason}</span>}
+                  <span className="text-text-secondary block text-xs">
+                    {localize('com_ui_ask_model_words')}
+                  </span>
+                </dd>
+              </dl>
             </Details>
           </div>
           <div

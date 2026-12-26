@@ -2369,7 +2369,6 @@
   "com_ui_message_html_image": "immagine",
   "com_ui_message_show_all": "Mostra tutto",
   "com_ui_message_show_less": "Mostra meno",
-  "com_ui_message_body_cut": "Testo lungo: mostrati i primi {{0}} caratteri.",
   "com_ui_run_step_again": "Esegui di nuovo il passaggio",
   "com_ui_run_step_again_request": "La domanda su cui eri in attesa è andata persa. Esegui di nuovo quel passaggio, senza ripetere quello che è già stato fatto.",
   "com_ui_surface_attachments": "Allegati",

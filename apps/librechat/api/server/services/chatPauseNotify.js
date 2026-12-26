@@ -60,12 +60,32 @@ const waitingCalls = (pendingAction) => {
   return [payload?.tool_call_id ?? actionId];
 };
 
-/** What an approval is of: the sentence the person is asked with, else the tool by its name. */
+/** Who a message is going to, on which channel: what its card shows first. */
+const messageOf = ({ message, arguments: held }) => {
+  let args = held;
+  if (typeof held === 'string') {
+    try {
+      args = JSON.parse(held);
+    } catch {
+      args = {};
+    }
+  }
+  const to = message.fields.to
+    .flatMap((field) => args?.[field] ?? [])
+    .filter((each) => typeof each === 'string' && each !== '')
+    .map((each) => message.names?.[each] ?? each);
+  return to.length > 0 ? `${message.label}: ${to.join(', ')}` : message.label;
+};
+
+/** What an approval is of: the sentence the person is asked with, a message's recipient, else the tool by its name. */
 const approvalOf = (pendingAction) => {
   const [first] = pendingAction.payload.action_requests ?? [];
   const asked = pendingAction.questions?.[first?.tool_call_id]?.ask;
   if (asked) {
     return asked;
+  }
+  if (first?.message) {
+    return messageOf(first);
   }
   const [tool, server] = (first?.name ?? '').split('_mcp_');
   return `${tool.replaceAll('_', ' ')}${server ? ` (${server})` : ''}`;

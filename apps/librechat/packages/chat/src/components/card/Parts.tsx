@@ -232,7 +232,13 @@ export function CardFolded({
           state !== 'done' && state !== 'failed' && 'text-text-secondary',
         )}
       />
-      <span className="text-text-primary min-w-0 flex-1 truncate text-sm font-medium">
+      <span
+        className={cn(
+          'text-text-primary min-w-0 flex-1 text-sm font-medium',
+          /* A call that failed is named whole: its stamp takes the room a short line would need. */
+          state === 'failed' ? '[overflow-wrap:anywhere]' : 'truncate',
+        )}
+      >
         {title}
         {outcome != null && outcome !== '' && (
           <span className="text-text-secondary font-normal" data-testid="action-card-outcome">

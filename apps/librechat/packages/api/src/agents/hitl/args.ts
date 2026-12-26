@@ -47,13 +47,13 @@ function looksLikeCardNumber(value: string): boolean {
   return false;
 }
 
+/** A key, a token written out or a card number: a secret whatever holds it. */
+export const isCredential = (value: string): boolean =>
+  CREDENTIAL.some((pattern) => pattern.test(value)) || looksLikeCardNumber(value);
+
 /** Whether a string value is itself a secret, whatever its key. */
 export function isSecretValue(value: string): boolean {
-  return (
-    CREDENTIAL.some((pattern) => pattern.test(value)) ||
-    LONG_RUN.some((pattern) => pattern.test(value)) ||
-    looksLikeCardNumber(value)
-  );
+  return isCredential(value) || LONG_RUN.some((pattern) => pattern.test(value));
 }
 
 /** The arguments as an object: the interrupt carries them parsed or as a JSON string. */

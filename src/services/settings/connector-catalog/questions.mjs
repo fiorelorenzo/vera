@@ -65,6 +65,9 @@ const PRODUCT = [
     ["Cancello per sempre un controllo?", ["Non ti avviserà più."], "Cancella", "Controllo cancellato"],
     ["Delete a watch for good?", ["It will not alert you again."], "Delete", "Deleted a watch"]),
   question({ tool: ["manage_voice_skill"], when: { action: "^revert$" } },
+    ["Riporto indietro un cambio alla skill \"{commit:skill}\"?", ["Torna com'era prima di quel cambio.", "Si può rifare."], "Riporta indietro", "Annullato un cambio a \"{commit:skill}\""],
+    ["Undo a change to the skill \"{commit:skill}\"?", ["It goes back to how it was before it.", "It can be done again."], "Undo change", "Undid a change to \"{commit:skill}\""]),
+  question({ tool: ["manage_voice_skill"], when: { action: "^revert$" } },
     ["Riporto indietro un cambio alle tue skill?", ["Tornano com'erano prima di quel cambio.", "Si può rifare."], "Riporta indietro", "Cambio alle skill annullato"],
     ["Undo a change to your skills?", ["They go back to how they were before it.", "It can be done again."], "Undo change", "Undid a change to your skills"]),
   question({ tool: ["manage_voice_skill"], when: { agents: "^true$" } },
@@ -187,8 +190,8 @@ const LINEAR = [
     ["Cancello un commento di Linear?", ["Non si può annullare."], "Cancella il commento", "Commento cancellato"],
     ["Delete a Linear comment?", ["This cannot be undone."], "Delete comment", "Deleted a comment"]),
   question({ tool: ["DeleteProject", "DeleteInitiative", "DeleteDocument"] },
-    ["Cancello \"{id|project|initiative|document:name}\" da Linear?", ["{toolTitle}.", "Con quello che contiene."], "Cancella", "Cancellato \"{id|project|initiative|document:name}\""],
-    ["Delete \"{id|project|initiative|document:name}\" from Linear?", ["{toolTitle}.", "With what it holds."], "Delete", "Deleted \"{id|project|initiative|document:name}\""]),
+    ["Cancello \"{id|project|initiative|document:name}\" da Linear?", ["Con quello che contiene."], "Cancella", "Cancellato \"{id|project|initiative|document:name}\""],
+    ["Delete \"{id|project|initiative|document:name}\" from Linear?", ["With what it holds."], "Delete", "Deleted \"{id|project|initiative|document:name}\""]),
   question({ tool: ["ShareDocument"] },
     ["Condivido il documento \"{id|document:name}\" con altri?", ["Chi riceve l'accesso lo vede subito."], "Condividi", "Documento \"{id|document:name}\" condiviso"],
     ["Share the document \"{id|document:name}\" with others?", ["Whoever gets access sees it at once."], "Share", "Shared \"{id|document:name}\""]),
@@ -207,7 +210,13 @@ const MESSAGING = [
   question({ tool: ["LabelDelete"] },
     ["Cancello l'etichetta \"{id|labelId:name}\" di WhatsApp?", ["Le chat restano, perdono l'etichetta."], "Cancella l'etichetta", "Cancellata l'etichetta \"{id|labelId:name}\""],
     ["Delete the WhatsApp label \"{id|labelId:name}\"?", ["The chats stay and lose the label."], "Delete label", "Deleted the label \"{id|labelId:name}\""]),
-  question({ tool: ["MessageDelete", "delete_message", "delete_messages"] },
+  question({ tool: ["delete_messages"] },
+    ["Cancello {message_ids:count} messaggi dalla chat \"{chat_id:name}\"?", ["Non si può annullare."], "Cancella i messaggi", "Cancellati {message_ids:count} messaggi"],
+    ["Delete {message_ids:count} messages from the chat \"{chat_id:name}\"?", ["This cannot be undone."], "Delete messages", "Deleted {message_ids:count} messages"]),
+  question({ tool: ["delete_messages"] },
+    ["Cancello più messaggi da {server}?", ["Non si può annullare."], "Cancella i messaggi", "Messaggi cancellati"],
+    ["Delete several messages from {server}?", ["This cannot be undone."], "Delete messages", "Deleted messages"]),
+  question({ tool: ["MessageDelete", "delete_message"] },
     ["Cancello un messaggio da {server}?", ["Non si può annullare."], "Cancella il messaggio", "Messaggio cancellato"],
     ["Delete a message from {server}?", ["This cannot be undone."], "Delete message", "Deleted a message"]),
   question({ tool: ["delete_chat_history", "ChatDelete", "delete_chat"] },
@@ -245,18 +254,30 @@ const STRIPE = [
   question(stripe({ "stripe_api_operation_id|operation_id": "Refund" }),
     [`Rimborso ${STRIPE_AMOUNT} con Stripe?`, ["Il rimborso non si annulla."], `Rimborsa ${STRIPE_AMOUNT}`, `Rimborsati ${STRIPE_AMOUNT}`],
     [`Refund ${STRIPE_AMOUNT} with Stripe?`, ["A refund cannot be undone."], `Refund ${STRIPE_AMOUNT}`, `Refunded ${STRIPE_AMOUNT}`]),
-  question(stripe({ "stripe_api_operation_id|operation_id": "Refund" }),
+  question(stripe({ "stripe_api_operation_id|operation_id": "Refund", "parameters.amount": "." }),
+    ["Faccio un rimborso parziale con Stripe?", ["Importo indicato: {parameters.amount}, nell'unità minima della valuta (i centesimi, per l'euro).", "Il rimborso non si annulla."], "Rimborsa", "Rimborso fatto"],
+    ["Make a partial refund with Stripe?", ["Amount given: {parameters.amount}, in the smallest unit of the currency (cents, for the euro).", "A refund cannot be undone."], "Refund", "Refunded"]),
+  question(stripe({ "stripe_api_operation_id|operation_id": "Refund", "parameters.amount": "^$" }),
     ["Faccio un rimborso con Stripe?", ["L'importo non è indicato: di solito è tutto il pagamento.", "Il rimborso non si annulla."], "Rimborsa", "Rimborso fatto"],
     ["Make a refund with Stripe?", ["No amount is given: usually the whole payment.", "A refund cannot be undone."], "Refund", "Refunded"]),
   question(stripe({ "stripe_api_operation_id|operation_id": "Payout|Transfer" }),
     [`Mando ${STRIPE_AMOUNT} fuori dal saldo Stripe?`, ["Verso il conto indicato nei Dettagli."], `Manda ${STRIPE_AMOUNT}`, `Mandati ${STRIPE_AMOUNT}`],
     [`Send ${STRIPE_AMOUNT} out of your Stripe balance?`, ["To the account under Details."], `Send ${STRIPE_AMOUNT}`, `Sent ${STRIPE_AMOUNT}`]),
   question(stripe({ "stripe_api_operation_id|operation_id": "^Delete" }),
-    ["Cancello qualcosa dal tuo Stripe?", ["{stripe_api_operation_id|operation_id}.", "Non si può annullare."], "Cancella", "Cancellato su Stripe"],
-    ["Delete something from your Stripe?", ["{stripe_api_operation_id|operation_id}.", "This cannot be undone."], "Delete", "Deleted on Stripe"]),
+    ["Cancello qualcosa dal tuo Stripe?", ["Non si può annullare."], "Cancella", "Cancellato su Stripe"],
+    ["Delete something from your Stripe?", ["This cannot be undone."], "Delete", "Deleted on Stripe"]),
   question(stripe(),
-    ["Cambio qualcosa nel tuo Stripe, dove ci sono soldi e clienti?", ["{stripe_api_operation_id|operation_id}."], "Procedi", "Stripe cambiato"],
-    ["Change something in your Stripe, where money and customers are?", ["{stripe_api_operation_id|operation_id}."], "Go ahead", "Changed Stripe"]),
+    ["Cambio qualcosa nel tuo Stripe, dove ci sono soldi e clienti?", ["La chiamata è nei Dettagli."], "Procedi", "Stripe cambiato"],
+    ["Change something in your Stripe, where money and customers are?", ["The call is under Details."], "Go ahead", "Changed Stripe"]),
+];
+
+/** A write of a site that names what the call or the chat holds of it: the verb, where, what matters, the button and the fold. */
+const SITE_NAMED = [
+  ["publish", ["Pubblico", "sul sito", "Lo vede chi apre il sito.", "Pubblica", "Pubblicato sul sito"], ["Publish", "on the site", "Visitors of the site see it.", "Publish", "Published on the site"]],
+  ["send", ["Spedisco", "dal sito", "Arriva ai destinatari e non si ritira.", "Spedisci", "Spedito dal sito"], ["Send", "from the site", "It reaches the recipients and cannot be taken back.", "Send", "Sent from the site"]],
+  ["delete", ["Cancello", "dal sito", "Non so se si può recuperare.", "Cancella", "Cancellato dal sito"], ["Delete", "from the site", "I do not know whether it can be recovered.", "Delete", "Deleted from the site"]],
+  ["create", ["Aggiungo", "al sito", "Se è pubblicato, si vede subito.", "Aggiungi", "Aggiunto al sito"], ["Add", "to the site", "If it is published, it shows at once.", "Add", "Added to the site"]],
+  ["change", ["Modifico", "sul sito", "Se è pubblicato, si vede subito.", "Modifica", "Modificato sul sito"], ["Change", "on the site", "If it is published, it shows at once.", "Change", "Changed on the site"]],
 ];
 
 const WIX = [
@@ -272,6 +293,10 @@ const WIX = [
   question(wix({ "request.action": "^publish$", "request.segment": "site-publisher|site" }),
     ["Pubblico il sito?", ["Le modifiche diventano visibili a tutti."], "Pubblica il sito", "Sito pubblicato"],
     ["Publish the site?", ["The changes become visible to everyone."], "Publish site", "Published the site"]),
+  ...SITE_NAMED.map(([action, it, en]) =>
+    question(wix({ "request.action": `^${action}$` }),
+      [`${it[0]} {request.resource} "{request.title|request.id:name}" ${it[1]}?`, ["Sito \"{siteId:name}\".", it[2]], it[3], it[4]],
+      [`${en[0]} {request.resource} "{request.title|request.id:name}" ${en[1]}?`, ["Site \"{siteId:name}\".", en[2]], en[3], en[4]])),
   question(wix({ "request.action": "^publish$" }),
     ["Pubblico {request.resource} sul sito?", ["Lo vede chi apre il sito.", "Sito \"{siteId:name}\"."], "Pubblica", "Pubblicato sul sito"],
     ["Publish {request.resource} on the site?", ["Visitors of the site see it.", "Site \"{siteId:name}\"."], "Publish", "Published on the site"]),
@@ -331,8 +356,8 @@ const BROWSER = [
     ["Cambio soldi o coordinate bancarie su {host}?", ["Premo \"{label}\"."], "Conferma", "Confermato su {host}"],
     ["Change money or bank details on {host}?", ["I press \"{label}\"."], "Confirm", "Confirmed on {host}"]),
   question(browser({ class: "^moneyActionPage$" }),
-    ["Premo \"{label}\" su {host}?", ["È una pagina di pagamenti o conti.", "{amount}."], "{label:short}", "Premuto \"{label}\" su {host}"],
-    ["Press \"{label}\" on {host}?", ["It is a page of payments or accounts.", "{amount}."], "{label:short}", "Pressed \"{label}\" on {host}"]),
+    ["Premo \"{label}\" su {host}?", ["È una pagina di pagamenti o conti.", "{amount}."], "Premi", "Premuto \"{label}\" su {host}"],
+    ["Press \"{label}\" on {host}?", ["It is a page of payments or accounts.", "{amount}."], "Press", "Pressed \"{label}\" on {host}"]),
   question(browser({ class: "^deletion$", context: "(svuot|empty)[^?!]{0,30}(cestino|trash|bin)" }),
     ["Svuoto il cestino di {host}?", ["{context}.", "Di solito non si può annullare."], "Svuota", "Svuotato il cestino di {host}"],
     ["Empty the trash of {host}?", ["{context}.", "This usually cannot be undone."], "Empty trash", "Emptied the trash of {host}"]),
@@ -374,6 +399,38 @@ const BROWSER = [
     ["Faccio un'azione delicata su una pagina del browser?", ["Guarda la pagina prima di dire sì."], "Procedi", "Azione fatta nel browser"],
     ["Do something sensitive on a browser page?", ["Look at the page before you say yes."], "Go ahead", "Done in the browser"]),
 ];
+
+/** The same nouns where the call touches more than one. */
+const RESOURCES_MANY = {
+  products: ["più prodotti", "several products"],
+  inventory: ["le giacenze di più prodotti", "the stock of several products"],
+  collections: ["più collezioni", "several collections"],
+  categories: ["più categorie", "several categories"],
+  posts: ["più articoli del blog", "several blog posts"],
+  "draft-posts": ["più articoli del blog", "several blog posts"],
+  tags: ["più tag", "several tags"],
+  contacts: ["più contatti", "several contacts"],
+  bookings: ["più prenotazioni", "several bookings"],
+  services: ["più servizi", "several services"],
+  orders: ["più ordini", "several orders"],
+  payments: ["più pagamenti", "several payments"],
+  refunds: ["più rimborsi", "several refunds"],
+  coupons: ["più coupon", "several coupons"],
+  members: ["più iscritti", "several members"],
+  events: ["più eventi", "several events"],
+  forms: ["più moduli", "several forms"],
+  submissions: ["più risposte ai moduli", "several form submissions"],
+  domains: ["più domini", "several domains"],
+  campaigns: ["più campagne email", "several email campaigns"],
+  files: ["più file", "several files"],
+  media: ["più file", "several files"],
+  pages: ["più pagine", "several pages"],
+  redirects: ["più reindirizzamenti", "several redirects"],
+  items: ["più elementi", "several items"],
+  plans: ["più piani", "several plans"],
+  invoices: ["più fatture", "several invoices"],
+  discounts: ["più sconti", "several discounts"],
+};
 
 /** The noun a REST path names, with its article, by the path's last word. */
 const RESOURCES = {
@@ -462,6 +519,31 @@ const LABELS = {
 
 const table = (rows) => Object.fromEntries(Object.entries(rows).map(([key, [it, en]]) => [key, { it, en }]));
 
+/** The connectors whose tools a group of entries words: a tool of the same name on another server is not theirs. */
+const of = (connectors, entries) => entries.map((entry) => ({ ...entry, connectors }));
+
+/** The product's own tools, by the server that holds each. */
+const OWN = { close_artifact: "artifacts", page_delete: "pages", manage_voice_skill: "skills", delete_skill: "skills", write_skill: "skills", edit_skill: "skills", propose_rule_change: "skills" };
+/** Tools of no server: the head's own. */
+const BUILTIN = ["execute_code", "bash_tool", "run_tools_with_code", "run_tools_with_bash", "create_file", "edit_file"];
+
+const ownServer = (entry) => {
+  if (entry.server !== undefined) return entry;
+  if (BUILTIN.includes(entry.tool[0])) return { ...entry, server: "" };
+  return OWN[entry.tool[0]] ? { ...entry, server: OWN[entry.tool[0]] } : entry;
+};
+
+/**
+ * The questions of one installation: each entry of a connector is repeated for the server names it is mounted under, and dropped
+ * where it is not. `mounted` is `[{ name, connector }]`.
+ */
+export function scopeQuestions(questions, mounted) {
+  const templates = questions.templates.flatMap(({ connectors, ...entry }) =>
+    connectors === undefined ? [entry] : mounted.filter(({ connector }) => connectors.includes(connector)).map(({ name }) => ({ ...entry, server: name })),
+  );
+  return { ...questions, templates };
+}
+
 function deepFreeze(value) {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
     Object.freeze(value);
@@ -472,8 +554,19 @@ function deepFreeze(value) {
 
 /** `endpoints.agents.toolApproval.questions`, as the head reads it. */
 export const QUESTIONS = deepFreeze({
-  templates: [...FILES, ...PRODUCT, ...GOOGLE, ...LINEAR, ...MESSAGING, ...DATABASE, ...STRIPE, ...WIX, ...BROWSER],
+  templates: [
+    ...FILES.map(ownServer),
+    ...PRODUCT.map(ownServer),
+    ...of(["google-workspace"], GOOGLE),
+    ...of(["linear", "atlassian"], LINEAR),
+    ...of(["whatsapp", "telegram"], MESSAGING),
+    ...of(["supabase", "neon", "postgres"], DATABASE),
+    ...of(["stripe"], STRIPE),
+    ...of(["wix"], WIX),
+    ...BROWSER,
+  ],
   resources: table(RESOURCES),
+  resourcesMany: table(RESOURCES_MANY),
   words: table(WORDS),
   labels: table(LABELS),
 });

@@ -1546,6 +1546,8 @@ export const toolApprovalQuestionsSchema = z.object({
   templates: z.array(toolApprovalQuestionSchema).max(512),
   /** The noun a REST path names, by its last word. */
   resources: localizedWordSchema.optional(),
+  /** The same nouns for more than one of them. */
+  resourcesMany: localizedWordSchema.optional(),
   /** How a value of an argument is said. */
   words: localizedWordSchema.optional(),
   /** The names of arguments in a question's details. */
