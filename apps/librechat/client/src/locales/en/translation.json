@@ -674,6 +674,8 @@
   "com_ui_send_card_none_sent_all": "Not sent",
   "com_ui_send_card_kept_single": "the text stays here",
   "com_ui_send_card_left_out_single": "1 not sent",
+  "com_ui_send_card_warn_unnamed_chat": "I cannot say which channel this is",
+  "com_ui_send_card_warn_unnamed_person": "I cannot say who this is",
   "com_ui_message_html_hidden": "hidden in the mail",
   "com_ui_message_html_hidden_note": "Parts of this message are hidden by its own styles. They are shown here and marked.",
   "com_ui_picture_sites": "Sites whose pictures are always shown",

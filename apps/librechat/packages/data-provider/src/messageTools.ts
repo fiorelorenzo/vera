@@ -76,6 +76,18 @@ export const messageDirectorySchema = z
     people: z.array(messageLookupSchema).optional(),
     /** The accounts the server holds: the sender's name and the person's own number. */
     accounts: messageLookupSchema.optional(),
+    /** Where a read that answers in prose writes a name beside its exact id: groups `name` and `id`, on one record. */
+    lines: z
+      .array(
+        z
+          .object({
+            /** The reads it is trusted in, by the end of their names. */
+            tools: z.array(z.string().min(1).max(64)).min(1),
+            pattern: z.string().min(1).max(300),
+          })
+          .strict(),
+      )
+      .optional(),
     /** The number behind an id that hides it. */
     numbers: messageLookupSchema.optional(),
     /** The shapes of the channel's ids, which are never shown to a person; the first that fits says what one stands for. */

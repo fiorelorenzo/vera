@@ -522,10 +522,21 @@ describe('who a card names', () => {
     ['100000000000001-1@g.us', { kind: 'group' as const, members: 12 }, 'Group, 12 people'],
     ['C0000000001', { kind: 'group' as const }, 'Group'],
     ['U0000000001', { kind: 'person' as const }, 'Pigeon post contact'],
-  ])('says words and never the id %s', (id, kind, words) => {
-    const header = to(id, { ids: { [id]: kind } });
-    expect(header).toHaveTextContent(words);
+  ])('says words for %s, and cautions with the id when nothing names it', (id, kind, words) => {
+    expect(to(id, { ids: { [id]: kind } })).toHaveTextContent(words);
+    expect(screen.getByTestId('send-warning')).toHaveTextContent(
+      kind.kind === 'group'
+        ? `I cannot say which channel this is${id}`
+        : `I cannot say who this is${id}`,
+    );
+  });
+
+  test('shows no id once a name says where it goes', () => {
+    const id = 'C0000000001';
+    const header = to(id, { names: { [id]: '#general' }, ids: { [id]: { kind: 'group' } } });
+    expect(header).toHaveTextContent('#general');
     expect(header).not.toHaveTextContent(id);
+    expect(screen.queryByTestId('send-warning')).not.toBeInTheDocument();
   });
 
   test('shows the number the head read behind an id', () => {

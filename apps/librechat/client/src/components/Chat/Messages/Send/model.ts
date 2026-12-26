@@ -547,12 +547,21 @@ export type Warning =
   | { kind: 'mismatch'; value: string }
   | { kind: 'characters'; value: string }
   | { kind: 'hidden' }
-  | { kind: 'chosen' };
+  | { kind: 'chosen' }
+  /** Nothing names where it goes: the id is shown after all, so a yes is never blind. */
+  | { kind: 'unnamed_chat'; value: string }
+  | { kind: 'unnamed_person'; value: string };
 
 /** What is unusual about a group, said in a line each: the card is what protects the person. */
 export function warningsOf(group: SendGroup): Warning[] {
   const { to, cc, bcc } = group.recipients;
   const warnings: Warning[] = [];
+  for (const { id, name, self, raw } of to) {
+    if (id != null && name == null && !self && raw != null) {
+      const kind = id.kind === 'group' ? 'unnamed_chat' : 'unnamed_person';
+      warnings.push({ kind, value: visible(raw) });
+    }
+  }
   if (to.length === 0) {
     warnings.push({ kind: 'chosen' });
   }

@@ -24,6 +24,8 @@ const WARNING_KEY: Record<Warning['kind'], TranslationKeys> = {
   characters: 'com_ui_send_card_warn_characters',
   hidden: 'com_ui_send_card_warn_invisible',
   chosen: 'com_ui_send_card_warn_chosen',
+  unnamed_chat: 'com_ui_send_card_warn_unnamed_chat',
+  unnamed_person: 'com_ui_send_card_warn_unnamed_person',
 };
 
 /** The channel's mark: the connector's own logo, a neutral one where there is none. */
@@ -189,6 +191,9 @@ export default function GroupHeader({ group, locked, onEdit }: GroupHeaderProps)
             {localize(WARNING_KEY[warning.kind], {
               0: 'value' in warning ? warning.value : '',
             })}
+            {(warning.kind === 'unnamed_chat' || warning.kind === 'unnamed_person') && (
+              <span className="text-text-secondary block text-2xs">{warning.value}</span>
+            )}
           </span>
         </p>
       ))}

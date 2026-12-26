@@ -8,7 +8,7 @@ Un messaggio che Vera vuole mandare da un account collegato compare come scheda,
 
 ![Due mail in attesa di partire](../img/messages.it.png)
 
-- Sopra ogni messaggio c'è chi lo riceve; una mail mostra anche l'oggetto. Controlla dove va: prima il nome e sotto il numero o l'indirizzo, il tuo numero si legge **Tu**, e un numero che non hai salvato dice **Non è nei tuoi contatti**, con sotto il nome che si è dato. Un gruppo dice **Gruppo**, e un contatto WhatsApp con il numero nascosto lo dice; non vedi mai un codice tecnico. **Da** compare solo se hai più di un account di quel tipo.
+- Sopra ogni messaggio c'è chi lo riceve; una mail mostra anche l'oggetto. Controlla dove va: prima il nome e sotto il numero o l'indirizzo, il tuo numero si legge **Tu**, e un numero che non hai salvato dice **Non è nei tuoi contatti**, con sotto il nome che si è dato. Un gruppo dice **Gruppo**, e un contatto WhatsApp con il numero nascosto lo dice; un codice tecnico compare solo, sotto un avviso, quando nulla dice dove va il messaggio. **Da** compare solo se hai più di un account di quel tipo.
 - Cambia il testo o l'oggetto sul posto. Svuota un messaggio per toglierlo.
 - Premi **Invia**, **Invia entrambi** o **Invia tutti e 3** (il pulsante li conta). La freccia accanto a un messaggio manda solo quello. **Lascia perdere** non manda nulla.
 - Oppure scrivi solo "manda" in chat. Qualsiasi altra cosa è un messaggio normale: Vera risponde e i messaggi restano in attesa. Se le chiedi una modifica, un nuovo messaggio alle stesse persone prende il posto di quello vecchio.

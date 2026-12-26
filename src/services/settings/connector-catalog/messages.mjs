@@ -157,6 +157,13 @@ export const CATALOG_DIRECTORIES = {
     ],
   },
   slack: {
+    // Slack's reads answer in prose. Each line is anchored at its start, since a quoted message opens with `> `.
+    lines: [
+      { tools: ["search_public", "search_public_and_private", "read_channel", "read_thread"], pattern: "^Channel: (?<name>#[^\\n()]+?) \\((?:ID: )?(?<id>[CG][A-Z0-9]{7,})\\)" },
+      { tools: ["search_public", "search_public_and_private", "read_channel", "read_thread"], pattern: "^(?:From: |=== Message from )(?<name>[^<>()\\n]+?) (?:<[^<>\\n]*> )?\\((?:ID: )?(?<id>[UW][A-Z0-9]{7,})\\)" },
+      { tools: ["search_users"], pattern: "^\\d+\\. (?<name>[^\\n]+?) - (?<id>[UW][A-Z0-9]{7,}) - " },
+      { tools: ["search_channels"], pattern: "^Name: (?<name>#[^\\n]+)\\n(?:(?!Name:|###|---)[^\\n]*\\n)*?Permalink: \\[link\\]\\(https://[^/\\s)]+/archives/(?<id>[CG][A-Z0-9]{7,})\\)" },
+    ],
     ids: [
       { pattern: "^[CG][A-Z0-9]{7,}$", kind: "group" },
       { pattern: "^[UWDB][A-Z0-9]{7,}$", kind: "person" },

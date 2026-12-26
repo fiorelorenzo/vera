@@ -1929,6 +1929,8 @@
   "com_ui_send_card_none_sent_all": "Non inviati",
   "com_ui_send_card_kept_single": "il testo resta qui",
   "com_ui_send_card_left_out_single": "1 non inviato",
+  "com_ui_send_card_warn_unnamed_chat": "Non so dire quale canale sia",
+  "com_ui_send_card_warn_unnamed_person": "Non so dire chi sia",
   "com_ui_message_html_hidden": "nascosto nella mail",
   "com_ui_message_html_hidden_note": "Parti di questo messaggio sono nascoste dai suoi stili. Qui sono mostrate e segnalate.",
   "com_ui_open_source": "Apri la fonte",

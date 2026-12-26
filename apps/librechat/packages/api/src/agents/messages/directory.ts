@@ -157,24 +157,63 @@ function serverOf(
 const channelOf = (server: DirectoryServer | undefined): string | undefined =>
   Object.values(server?.messageTools ?? {})[0]?.channel;
 
+/** The words of a result: the strings inside it when it is wrapped in JSON. */
+function proseIn(output: string): string[] {
+  const value = jsonIn(output);
+  const inside = recordsOf(value).flatMap((record) =>
+    Object.values(record).filter((entry): entry is string => typeof entry === 'string'),
+  );
+  return inside.length > 0 ? inside : [output];
+}
+
+/** Names a prose read writes beside an exact id; an id it calls two things is called neither. */
+function collectLines(
+  output: string,
+  tool: string,
+  lines: NonNullable<MessageDirectory['lines']>,
+  wanted: Set<string>,
+  said: Map<string, Set<string>>,
+): void {
+  const trusted = lines.filter(({ tools }) => tools.some((each) => tool.endsWith(each)));
+  if (trusted.length === 0) {
+    return;
+  }
+  for (const text of proseIn(output)) {
+    for (const { pattern } of trusted) {
+      for (const { groups } of text.matchAll(new RegExp(pattern, 'gm'))) {
+        const { id = '', name = '' } = groups ?? {};
+        const read = wanted.has(id) ? nameIn({ name }, ['name'], id) : undefined;
+        if (read != null) {
+          said.set(id, (said.get(id) ?? new Set<string>()).add(read));
+        }
+      }
+    }
+  }
+}
+
 /** The names of what this answer's own reads of the same connector say. */
 function namesRead(
   toolName: string,
   wanted: Set<string>,
   calls: readonly AnswerCall[],
+  lines: NonNullable<MessageDirectory['lines']>,
 ): Record<string, string> {
   const server = splitToolName(toolName).slice(-1)[0]?.server;
   const names: Record<string, string> = {};
   if (wanted.size === 0 || server == null) {
     return names;
   }
+  const said = new Map<string, Set<string>>();
   for (const { output, name } of calls) {
-    if (
-      typeof output === 'string' &&
-      output.length <= MAX_READ &&
-      splitToolName(name ?? '').some((split) => split.server === server)
-    ) {
+    const read = splitToolName(name ?? '').find((split) => split.server === server);
+    if (typeof output === 'string' && output.length <= MAX_READ && read != null) {
       collectNames(jsonIn(output), wanted, names);
+      collectLines(output, read.tool, lines, wanted, said);
+    }
+  }
+  for (const [id, found] of said) {
+    if (found.size === 1) {
+      names[id] ??= [...found][0];
     }
   }
   return names;
@@ -255,7 +294,7 @@ export async function namesOf({
       ...others.filter((value) => kindOf(value) != null || PHONE_CHAT.test(value)),
     ]),
   ];
-  const fromReads = namesRead(toolName, new Set(wanted), calls);
+  const fromReads = namesRead(toolName, new Set(wanted), calls, lookups?.lines ?? []);
   const mount = toolName.slice(toolName.lastIndexOf(Constants.mcp_delimiter));
 
   const ask = async (lookup: MessageLookup, to?: string): Promise<unknown> => {
