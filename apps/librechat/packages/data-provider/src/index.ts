@@ -128,5 +128,6 @@ export * from './types/channelFeedback';
 export * from './types/channelRuns';
 
 export * from './codeSetup';
+export * from './codeReader';
 /* The card language: the A2UI subset a voice, a server or a service describes a surface with. */
 export * from './a2ui';

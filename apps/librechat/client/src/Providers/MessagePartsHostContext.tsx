@@ -45,6 +45,7 @@ import {
 import { AppToolIcon, AppToolResultCards, RootVoiceWorkingRow } from './hostSlots';
 import { VoiceAvatar } from '~/components/Face';
 import { toolStepLabel, toolStepSentence } from '~/utils/toolSteps';
+import { codeCallSentence } from '~/utils/codeCalls';
 import { getToolCallAttachments } from '~/components/Chat/Messages/Content/toolCallAttachment';
 import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
 import ToolCallInfo from '~/components/Chat/Messages/Content/ToolCallInfo';
@@ -168,6 +169,8 @@ function useAppToolCallChrome(): ToolCallChrome {
         toolStepLabel(toolName, (key) => localize(key as TranslationKeys), language, serverName),
       toolStepSentence: (toolName, serverName) =>
         toolStepSentence(toolName, (key) => localize(key as TranslationKeys), language, serverName),
+      toolCallSentence: (toolName, serverName, args) =>
+        codeCallSentence(toolName, serverName, args, (key, values) => localize(key, values)),
       bindMCPOAuth,
       bindActionOAuth,
       openUrl: openInNewTab,

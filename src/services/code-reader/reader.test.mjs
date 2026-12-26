@@ -601,7 +601,8 @@ describe("a hostile repository", () => {
     assert.match(none.leftOut.join(), /stopped before the whole tree/);
     const many = await r.reader.search({ ...ada, query: "x" });
     assert.equal(many.matches.length, 200);
-    assert.equal((await r.reader.tree(ada)).entries.length, 10);
+    // Ten folders and what each holds: a third level would be a thousand lines, so it is not shown.
+    assert.equal((await r.reader.tree(ada)).entries.length, 110);
     assert.ok(Date.now() - started < 30_000);
   });
 });
