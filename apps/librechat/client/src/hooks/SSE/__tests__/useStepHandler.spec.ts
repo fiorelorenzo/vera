@@ -34,6 +34,7 @@ import type {
 import type { ActiveSubagentPanel } from '@librechat/chat/react';
 import type { PtcTrace, PtcTraceEntry } from '~/common';
 import { ptcTraceByToolCallId, ptcTraceKey, PTC_TRACE_MAX_ENTRIES } from '~/hooks/SSE/ptc';
+import { toolProgressByToolCallId } from '~/hooks/SSE/toolProgress';
 import { sandboxStartingByToolCallId } from '~/hooks/SSE/sandbox';
 import { IsolatedAtomStore } from 'test/harness';
 
@@ -4829,6 +4830,38 @@ describe('useStepHandler', () => {
       const response = currentMessages.find((m) => !m.isCreatedByUser);
       expect(response?.content?.[2]).toMatchObject({ [ContentTypes.TEXT]: 'streamed' });
       expect(response?.content).toHaveLength(3);
+    });
+  });
+
+  describe('the progress of a running call', () => {
+    it('keeps the latest message under the response that made the call', () => {
+      const store = createStore();
+      const { result } = renderHook(() => useStepHandler(createHookParams()), {
+        wrapper: ({ children }: { children: React.ReactNode }) =>
+          React.createElement(
+            RecoilRoot,
+            null,
+            React.createElement(JotaiProvider, { store }, children),
+          ),
+      });
+      const submission = createSubmission();
+      const say = (message: string) =>
+        act(() => {
+          result.current.stepHandler(
+            {
+              event: StepEvents.ON_TOOL_PROGRESS,
+              data: { tool_call_id: 'call_0', message, runId: 'response-msg-1' },
+            },
+            submission,
+          );
+        });
+      const read = () =>
+        store.get(toolProgressByToolCallId(ptcTraceKey('response-msg-1', 'call_0')));
+      say('first');
+      say('second');
+      expect(read()).toBe('second');
+      act(() => result.current.resetPtcAtoms());
+      expect(read()).toBe('');
     });
   });
 

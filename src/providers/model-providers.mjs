@@ -173,6 +173,8 @@ export const PICTURE_TOOL_KEY = "generate_picture";
 export const WEB_SEARCH_TOOL_KEY = "web_search_mcp_websearch";
 /** The agent tool key of the websearch server's `web_research` tool. */
 export const WEB_RESEARCH_TOOL_KEY = "web_research_mcp_websearch";
+/** The agent tool key of the code reader's `repo_research` tool: the same research job as `web_research`, on a project's code. */
+export const REPO_RESEARCH_TOOL_KEY = "repo_research_mcp_code-reader";
 
 /**
  * The tools an agent is created with: the mounted ones, `ask_user_question` for a voice that may ask and show cards (`voices[].asks`, resolved against
@@ -186,9 +188,10 @@ export const agentToolKeys = (voice, mounted) => {
 /**
  * `keys`, the tool keys a voice mounts, without the websearch `web_search` tool where the voice is not offered it (`webSearchToolOffered`), and without `web_research`
  * where the tenant has no research model that can search (every voice that mounts the server is otherwise offered it, whatever its own model: the run uses the research model).
+ * The code reader's `repo_research` runs as the same job, so it goes with it.
  */
 export const offeredToolKeys = (tenant, voice, keys) =>
-  keys.filter((key) => (key === WEB_SEARCH_TOOL_KEY ? webSearchToolOffered(tenant, voice) : key === WEB_RESEARCH_TOOL_KEY ? researchCanSearch(tenant) : true));
+  keys.filter((key) => (key === WEB_SEARCH_TOOL_KEY ? webSearchToolOffered(tenant, voice) : key === WEB_RESEARCH_TOOL_KEY || key === REPO_RESEARCH_TOOL_KEY ? researchCanSearch(tenant) : true));
 
 /** The built-in LibreChat endpoints the tenant's providers render, in provider order, each once. */
 export function nativeEndpoints(tenant) {

@@ -20,7 +20,7 @@ import { createServer as createHttpServer } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { TLSSocket } from "node:tls";
 import { timingSafeEqual } from "node:crypto";
-import { createEgressProxy } from "../../deploy/browser-container/egress-proxy.mjs";
+import { answerHeaders, createEgressProxy, plainlyFramed } from "../../deploy/browser-container/egress-proxy.mjs";
 import { Denied } from "./egress-leases.mjs";
 
 // `expect` too: the body is piped as it arrives, and an `Expect: 100-continue` would make the upstream wait for a handshake this proxy has already had with the run.
@@ -126,12 +126,15 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
   /** What each decrypted connection is for: the host CONNECT named and the keys that go on its requests. */
   const terminated = new WeakMap();
   const open = new Set();
-  const inner = createHttpServer(guarded(async (req, res) => {
+  const inner = createHttpServer({ insecureHTTPParser: false }, guarded(async (req, res) => {
     const target = terminated.get(req.socket);
     if (!target) return void refuse(res, 400, "no host");
     const { host, port, bindings: toAdd } = target;
+    if (!plainlyFramed(req)) return void refuse(res, 400, "the request's length is not plainly said");
     const headers = { ...req.headers };
     for (const name of HOP_BY_HOP) delete headers[name];
+    // The body goes on framed as the run framed it: without this a GET's chunks would be written raw, and read upstream as the next request.
+    if (req.headers["transfer-encoding"] !== undefined) headers["transfer-encoding"] = "chunked";
     // What the run wrote under a name the proxy sets is not sent: the key is the proxy's, never a second one beside it.
     for (const binding of toAdd) delete headers[binding.header.toLowerCase()];
     try {
@@ -154,8 +157,10 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
     // The upstream is asked for the host CONNECT named, whatever the request's own Host said.
     headers.host = port === 443 ? host : `${host}:${port}`;
     const path = String(req.url ?? "/").startsWith("/") ? req.url : "/";
-    const out = httpsRequest({ host: verdict.address, port, servername: host, method: req.method, path, headers, setHost: false, timeout: connectTimeoutMs, ...upstreamTls }, (up) => {
-      res.writeHead(up.statusCode ?? 502, up.headers);
+    // A connection of its own for each request (`agent: false`): every person's proxy is in this process, and a pooled connection would put one
+    // person's request, with their key on it, after whatever another's left there.
+    const out = httpsRequest({ host: verdict.address, port, servername: host, method: req.method, path, headers, setHost: false, agent: false, timeout: connectTimeoutMs, ...upstreamTls }, (up) => {
+      res.writeHead(up.statusCode ?? 502, answerHeaders(up.headers));
       up.pipe(res);
     });
     out.on("timeout", () => out.destroy(new Error("upstream timeout")));

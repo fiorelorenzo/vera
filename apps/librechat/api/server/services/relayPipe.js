@@ -7,7 +7,8 @@ const { logger } = require('@librechat/data-schemas');
  *
  * What the relay that takes a key and no session uses (`routes/machinesRemote.js`): the request goes to
  * one upstream as bytes, and the answer comes back as it arrives, an event stream included. The caller builds the upstream headers
- * itself, so nothing of the incoming request travels unless it put it there.
+ * itself, so nothing of the incoming request travels unless it put it there. Every request goes on a connection of its own, its body
+ * framed as it came: the relay is everyone's, and on a shared connection one person's unfinished request would take in the next one's.
  */
 
 const UPSTREAM_TIMEOUT_MS = 300_000;
@@ -80,6 +81,11 @@ function pipeToUpstream({
   if (maxBytes !== undefined && Number(req.headers['content-length']) > maxBytes) {
     return tooLarge();
   }
+  /** The body's length is read one way only: a plain `chunked` or `Content-Length`. The parser already refuses both at once. */
+  const coding = req.headers['transfer-encoding'];
+  if (coding !== undefined && coding.trim().toLowerCase() !== 'chunked') {
+    return res.status(400).json({ code: 'BAD_FRAMING' });
+  }
   const transport = origin.protocol === 'https:' ? https : http;
   let answered = false;
   let cut = false;
@@ -93,7 +99,8 @@ function pipeToUpstream({
         port: origin.port || undefined,
         method: req.method,
         path,
-        headers,
+        headers: coding === undefined ? headers : { ...headers, 'transfer-encoding': 'chunked' },
+        agent: false,
         timeout: UPSTREAM_TIMEOUT_MS,
       },
       (answer) => {

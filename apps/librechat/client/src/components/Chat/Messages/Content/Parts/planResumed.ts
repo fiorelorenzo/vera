@@ -12,6 +12,8 @@ const PLAN_HEADER =
 
 export interface PlanResumed {
   title: string;
+  /** The turn carries only a change the person asked of the proposal, no answer. */
+  change?: boolean;
 }
 
 export function parsePlanResumed(text?: string | null): PlanResumed | null {
@@ -34,5 +36,11 @@ export function parsePlanResumed(text?: string | null): PlanResumed | null {
   ) {
     return null;
   }
-  return { title: payload.title };
+  const change =
+    'changes' in payload &&
+    typeof payload.changes === 'number' &&
+    payload.changes > 0 &&
+    'answers' in payload &&
+    payload.answers === 0;
+  return { title: payload.title, ...(change && { change }) };
 }

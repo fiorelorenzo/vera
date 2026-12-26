@@ -1,5 +1,8 @@
-// What the planning service asks of the two services it works with, both on this machine: the head, to run the turn a
-// plan goes on with, and Vera Code's service, the one holder of the trackers' tokens, to file the cards of a plan.
+// What the planning service asks of the services it works with, all on this machine: the head, to run the turn a
+// plan goes on with; Vera Code's service, the one holder of the trackers' tokens, to file the cards of a plan; and the
+// code reader, for the findings of a research of the project's code.
+import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
+
 const TIMEOUT_MS = 30_000;
 
 const post = (url, key, body) =>
@@ -14,6 +17,20 @@ export function headTurns({ url, key }) {
   };
 }
 
+/**
+ * The code reader's `GET /v1/research/<id>`: the findings of a `repo_research` report, to the person and project it was made for,
+ * or null when it is not kept (any more). No key of the reader is held here: the head's signed identity of the call, forwarded as
+ * it came, is what names whose report may be read.
+ */
+export function codeReports({ url }) {
+  return async (id, identity) => {
+    const answer = await fetch(`${url}/v1/research/${encodeURIComponent(id)}`, { headers: { [IDENTITY_HEADER]: identity }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (answer.status === 404) return null;
+    if (!answer.ok) throw new Error(`the code reader answered ${answer.status}`);
+    return (await answer.json()).findings;
+  };
+}
+
 /** Vera Code's `plan-beside` and `plan-card` (`code/head-api.mjs`). */
 export function codeFiling({ url, key }) {
   return {
@@ -25,12 +42,12 @@ export function codeFiling({ url, key }) {
       if (!answer.ok) throw new Error(`Vera Code answered ${answer.status}`);
       return null;
     },
-    async card(email, beside, name, { title, description, kind, area }) {
-      const answer = await post(`${url}/head/plan-card`, key, { email, beside, key: name, title, description, kind, area });
+    async card(email, beside, name, { title, body: description, estimate, kind, area }) {
+      const answer = await post(`${url}/head/plan-card`, key, { email, beside, key: name, title, description, estimate, kind, area });
       const body = await answer.json().catch(() => ({}));
       if (answer.ok && body.identifier) return body.identifier;
       // What the tracker refuses for good, or a card that is delegated no more, is not tried again by itself.
-      throw Object.assign(new Error(body.error ?? `Vera Code answered ${answer.status}`), { permanent: answer.status === 404 || answer.status === 422 });
+      throw Object.assign(new Error(body.error ?? `Vera Code answered ${answer.status}`), { permanent: answer.status === 404 || answer.status === 422, beside: answer.status === 404 });
     },
   };
 }

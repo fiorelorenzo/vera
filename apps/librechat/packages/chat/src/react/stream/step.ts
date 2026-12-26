@@ -31,6 +31,7 @@ import {
 import { ptcTraceByToolCallId, EMPTY_PTC_TRACE, PTC_TRACE_MAX_ENTRIES, ptcTraceKey } from './ptc';
 import { phaseReceipts, visitPhaseStamps } from './receipt';
 import { sandboxStartingByToolCallId } from './sandbox';
+import { toolProgressByToolCallId } from './toolProgress';
 
 type TUseStepHandler = {
   announcePolite: (options: AnnounceOptions) => void;
@@ -174,6 +175,8 @@ export function useStepHandler({
 
   /** PTC tool call ids with a live trace, so the atoms can be released. */
   const knownPtcAtomKeys = useRef(new Set<string>());
+  /** TENANT-ONLY: the calls with a progress message, released with the traces. */
+  const knownProgressKeys = useRef(new Set<string>());
   const ptcStore = useStore();
 
   /**
@@ -235,6 +238,11 @@ export function useStepHandler({
       ptcTraceByToolCallId.remove(atomKey);
     }
     knownPtcAtomKeys.current.clear();
+    for (const atomKey of knownProgressKeys.current) {
+      ptcStore.set(toolProgressByToolCallId(atomKey), '');
+      toolProgressByToolCallId.remove(atomKey);
+    }
+    knownProgressKeys.current.clear();
   }, [ptcStore]);
 
   /**
@@ -326,6 +334,15 @@ export function useStepHandler({
           case 'ptc':
             applyPtcToolCall(effect.event, effect.parentMessageId);
             break;
+          case 'tool-progress': {
+            if (!effect.parentMessageId) {
+              break;
+            }
+            const progressKey = ptcTraceKey(effect.parentMessageId, effect.event.tool_call_id);
+            knownProgressKeys.current.add(progressKey);
+            ptcStore.set(toolProgressByToolCallId(progressKey), effect.event.message);
+            break;
+          }
           case 'subagent':
             applySubagentProgress(effect.invocationKey, effect.events);
             break;
@@ -341,6 +358,7 @@ export function useStepHandler({
       clearSandboxStarting,
       onSkillAuthoringComplete,
       applyPtcToolCall,
+      ptcStore,
       applySubagentProgress,
       onSubagentIndexChange,
       scheduleCoalescedMessagesFlush,

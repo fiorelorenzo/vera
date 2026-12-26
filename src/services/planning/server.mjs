@@ -17,7 +17,7 @@ import { clientsDir } from "../../tenant/install.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
-import { DEFAULT_CODE_PORT, DEFAULT_PLANNING_PORT, loadTenant } from "../../tenant/tenant.mjs";
+import { DEFAULT_CODE_PORT, DEFAULT_CODE_READER_PORT, DEFAULT_PLANNING_PORT, loadTenant } from "../../tenant/tenant.mjs";
 import { readCodeKey } from "../code/key.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
 import { leaveNotice } from "../escalation/notices.mjs";
@@ -25,7 +25,7 @@ import { createRecords } from "../projects/records.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createMongo } from "../skills/mongo.mjs";
 import { artifactsIn } from "./artifacts.mjs";
-import { codeFiling, headTurns } from "./clients.mjs";
+import { codeFiling, codeReports, headTurns } from "./clients.mjs";
 import { createHttp } from "./http.mjs";
 import { createPlans } from "./plans.mjs";
 import { createPlanStore } from "./store.mjs";
@@ -85,7 +85,8 @@ setInterval(async () => {
   }
 }, TICK_MS).unref();
 
-const tools = createTools({ plans, authorize: access.authorize, filing: Boolean(filing), strings });
+const reports = tenant.features.codeReader ? codeReports({ url: `http://127.0.0.1:${tenant.codeReader.port ?? DEFAULT_CODE_READER_PORT}` }) : undefined;
+const tools = createTools({ plans, authorize: access.authorize, filing: Boolean(filing), reports });
 // Erasing a person takes their plans and the questions still out for them; a plan left in the store would ask again.
 const erase = createErasureRoute({
   tenant: () => {
