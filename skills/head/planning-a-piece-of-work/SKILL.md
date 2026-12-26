@@ -42,21 +42,27 @@ The request usually names one case. For each line, state the answer in the propo
 
 ## 5. Propose
 
-One surface (`present`, `wait: true`), short enough for a phone:
-
-- the goal and the end state anyone can observe, in two sentences;
-- where it goes: the project (new or existing), milestones in order, each with what closes it;
-- the cards, a `vera.Table` row each: title, done when, priority, estimate, blocked by, and the existing card it updates or touches;
-- what is verified, what is assumed, what is **left out**, and the card count against the tracker's limit where there is one;
-- buttons `answer`: **Create**, **Change**, **Drop**.
-
 A card is one deliverable a single run can finish and check, and it stands alone: an **observed** fact (what is so today), the outcome **needed**, a **done when** somebody can test (not "works well"), its dependencies, an estimate, what is not in it. A milestone is a workstream, not a card.
 
-`plan_propose` puts up to 20 cards to the person beside one of their delegated cards; use it when that fits. Without `present`, give a short list and ask for a yes in words. Silence, a question back or "looks interesting" is not a yes. On **Change**, change what was asked, keep the rest, show it again. On **Drop**, write nothing.
+In your answer say the goal and the end state anyone can observe, in two sentences, what is verified, what is assumed, and the card count against the tracker's limit where there is one.
+
+**With `plan_propose`** (the plan has its record, and one of the person's delegated cards says which team and project), the proposal is a tree the person reads, edits and approves where the plan is drawn. Do not draw it a second time and do not ask for a yes in words.
+
+- Give the project (new or existing), the milestones in order, and each card with its title, its text (observed, needed, done when), its estimate, what it waits for (`after`), and the existing card it repeats or touches (`overlaps`, with the choice you recommend: update, link or create). Put what is left out in `leftOut`. At most 100 cards and 20 milestones.
+- Each card and milestone has a short id of yours. Keep it: it is how that card is changed.
+- They drop, edit and move cards on the tree, and ask for changes there or in the chat. Read the tree with `plan_status`, naming the cards whose text you need, then call `plan_propose` with only what changes, by id. The rest stays. What they changed is theirs: the answer says what was kept, so do not send it again.
+
+**Without it**, one surface (`present`, `wait: true`), short enough for a phone: the project, the milestones each with what closes it, a `vera.Table` row per card (title, done when, priority, estimate, blocked by, existing card), what is left out, and buttons `answer`: **Create**, **Change**, **Drop**. Without `present`, give a short list and ask for a yes in words. On **Change**, change what was asked, keep the rest, show it again. On **Drop**, write nothing.
+
+Silence, a question back or "looks interesting" is not a yes.
 
 ## 6. Write
 
-One yes files the whole plan: project, milestones, cards with every field in the same call, then the blocking links, without asking again. (`plan_propose` files its own.) Follow the tracker's conventions, labels and language, with its skill where you have one. Then read everything back and answer with the links, what was refused or could not be held, and where a half-written plan stopped. A materially different plan goes back to step 5. With no tracker, the plan is pages of the project.
+One yes files the whole plan, without asking again.
+
+A tree approved from `plan_propose` is filed by the planning service: create none of its cards yourself. It creates the cards only, beside the delegated card, with the tracker's labels and their estimates. It does not yet create the project, the milestones or the blocking links, nor update or link an existing card: say which are still to do, and do them with the tracker's tools when the person asks. `plan_status` says what each card became.
+
+Otherwise write it yourself: project, milestones, cards with every field in the same call, then the blocking links. Follow the tracker's conventions, labels and language, with its skill where you have one. Then read everything back and answer with the links, what was refused or could not be held, and where a half-written plan stopped. A materially different plan goes back to step 5. With no tracker, the plan is pages of the project.
 
 Filing starts no work: asking for a card to be worked is the person's next move.
 
