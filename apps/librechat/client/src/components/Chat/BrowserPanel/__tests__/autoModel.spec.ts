@@ -67,5 +67,4 @@ describe('what the panel is asked to bring forward with two handoffs', () => {
     const asked = ended({ handoffs: ['work'], approvals: ['spare'] });
     expect(wantOf(asked)?.key).toBe('handoff:work');
   });
-;
 });
