@@ -62,9 +62,10 @@ describe('what the panel is asked to bring forward with two handoffs', () => {
     expect(wantOf(two, new Set(['handoff:work']))?.profile).toBe('browser');
   });
 
-  it('an approval outranks both', () => {
-    const asked = ended({ handoffs: ['browser', 'work'], approvals: ['spare'] });
-    expect(wantOf(asked)?.key).toBe('approval:spare');
-    expect(wantOf(asked, new Set(['approval:spare']))).toBeNull();
+  it('asks for nothing on a pending approval, which is answered in the chat; a handoff still asks', () => {
+    expect(wantOf(ended({ approvals: ['spare'] }))).toBeNull();
+    const asked = ended({ handoffs: ['work'], approvals: ['spare'] });
+    expect(wantOf(asked)?.key).toBe('handoff:work');
   });
+;
 });

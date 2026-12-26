@@ -442,22 +442,16 @@ describe('the head closes what it opened the moment the browser work is over', (
 });
 
 describe('the head brings the panel forward for a question', () => {
-  it('opens it on the profile of a pending browser approval, with the line leading to the question', async () => {
+  it('does not open for a pending browser approval: the yes is asked in the chat', async () => {
     mount();
     await step(() => controls.submitting(true));
-    const action = approval('call-2', 'click_mcp_browser-work');
+    await step(() => controls.pending(approval('call-2', 'click_mcp_browser-work')));
     await step(() =>
       controls.messages([
         assistant([{ ...click, name: 'click_mcp_browser-work', server: 'browser-work' }]),
       ]),
     );
-    await step(() => controls.pending(action));
-    expect(readout.panel).toBe('browser');
-    expect(screen.getByTestId('browser-live-question')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /Work/, selected: true })).toBeTruthy();
-    expect(screen.getByTestId('browser-live-state').textContent).toBe(
-      'The assistant is waiting for you',
-    );
+    expect(readout.panel).toBeNull();
   });
 
   it('a person who closed it is not overruled by an approval', async () => {

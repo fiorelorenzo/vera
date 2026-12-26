@@ -5,8 +5,8 @@
  * state. The decision row of 2026-12-01 (`docs/develop/decisions.md`, "Browsers"):
  *
  *   - it opens on the first browser call of a turn, on that profile;
- *   - it comes forward for a pending browser approval or a handoff the person is asked to take, on that profile, with
- *     the question in view;
+ *   - it comes forward for a handoff the person is asked to take, on that profile; a yes is asked in the chat, and no
+ *     approval opens it (decided by the owner, 26 December 2026);
  *   - at the end of the turn it closes at once, unless something still drives a browser (someone other than this chat) or
  *     waits for the person (there is no grace, no countdown and no pin);
  *   - a panel the person opened never closes by itself, and a close the person made during a turn holds until the next one.
@@ -31,42 +31,36 @@ export function baselineOf(state: ActivityState, feed: ActivityFeed | null): Tur
 /** What the activity asks of the panel: which profile, and why. */
 export interface AutoWant {
   profile: string;
-  /** `driving`: the chat made its first call of the turn on it. `attention`: a question waits for the person there. */
+  /** `driving`: the chat made its first call of the turn on it. `attention`: the person is asked to take its screen. */
   kind: 'driving' | 'attention';
-  /** A handoff opens the profile's screen for the person to take; an approval opens the panel on its question. */
+  /** A handoff opens the profile's screen for the person to take. */
   control: boolean;
-  /** What makes two wants the same ask: a question brings the panel forward once, however often it is rendered. */
+  /** What makes two wants the same ask: a handoff brings the panel forward once, however often it is rendered. */
   key: string | null;
 }
 
-/** What the person is asked for now, keyed as {@link wantOf} keys it: an approval outranks a handoff. */
+/** The screens the person is asked to take now, keyed as {@link wantOf} keys them. */
 export function waitingKeys(state: ActivityState): Set<string> {
-  return new Set([
-    ...state.approvals.map((profile) => `approval:${profile}`),
-    ...state.handoffs.map((profile) => `handoff:${profile}`),
-  ]);
+  return new Set(state.handoffs.map((profile) => `handoff:${profile}`));
 }
 
 /**
- * The panel's ask, or `null`. A question outranks a drive, as it does in the activity state. `seen` holds the questions that
- * already brought the panel forward: a second handoff is a new ask of its own, and the first is not asked again when
- * another joins or leaves it. While something waits and all of it was seen, there is nothing to ask.
+ * The panel's ask, or `null`. A yes is asked and answered in the chat, so a pending approval never brings the panel forward;
+ * a handoff does, since the screen is in the panel. `seen` holds the handoffs that already brought it forward: a second one is
+ * a new ask of its own, and the first is not asked again when another joins or leaves it.
  */
 export function wantOf(
   state: ActivityState,
   seen: ReadonlySet<string> = new Set(),
 ): AutoWant | null {
-  const control = state.approvals.length === 0;
-  const waiting = control ? state.handoffs : state.approvals;
-  if (waiting.length > 0) {
-    const kind = control ? 'handoff' : 'approval';
-    const profile = waiting.find((name) => !seen.has(`${kind}:${name}`));
+  if (state.handoffs.length > 0) {
+    const profile = state.handoffs.find((name) => !seen.has(`handoff:${name}`));
     return profile == null
       ? null
-      : { profile, kind: 'attention', control, key: `${kind}:${profile}` };
+      : { profile, kind: 'attention', control: true, key: `handoff:${profile}` };
   }
   const { activity } = state;
-  if (activity.kind === 'browser' && activity.by === 'chat') {
+  if (state.approvals.length === 0 && activity.kind === 'browser' && activity.by === 'chat') {
     return { profile: activity.profile, kind: 'driving', control: false, key: null };
   }
   return null;
