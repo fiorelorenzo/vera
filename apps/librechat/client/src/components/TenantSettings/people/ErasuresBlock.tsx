@@ -13,10 +13,8 @@ import {
 } from '~/components/Erasure/erasure';
 import { Block, Callout, card } from '../ui';
 import { useLocalize } from '~/hooks';
+import { formatDay } from '~/utils/format';
 import { cn } from '~/utils';
-
-const day = (iso: string, language: string) =>
-  new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(new Date(iso));
 
 function Record({ record, language }: { record: ErasureRecord; language: string }) {
   const t = useLocalize();
@@ -32,7 +30,7 @@ function Record({ record, language }: { record: ErasureRecord; language: string 
         <div className="min-w-0 flex-[1_1_14rem]">
           <p className="truncate text-sm font-medium">{record.person}</p>
           <p className="text-text-secondary text-xs">
-            {day(record.startedAt, language)} ·{' '}
+            {formatDay(record.startedAt, language)} ·{' '}
             {t(record.by === 'self' ? 'com_erase_record_self' : 'com_erase_record_member')} ·{' '}
             <span className={cn(failed && 'text-status-error')}>
               {t(ERASURE_STATE_KEY(record.state))}
@@ -127,7 +125,7 @@ export function ErasuresBlock({
             <div className="min-w-0 flex-[1_1_14rem]">
               <p className="truncate text-sm font-medium">{account.email}</p>
               <p className="text-text-secondary text-xs">
-                {t('com_erase_ended', { date: day(account.endedAt, language) })}
+                {t('com_erase_ended', { date: formatDay(account.endedAt, language) })}
               </p>
             </div>
             <Button
