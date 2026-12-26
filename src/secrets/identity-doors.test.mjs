@@ -67,7 +67,7 @@ const jobs = (aud) => async (headers) => {
 /** `[service, door, audience, check]`, and `own`: the job's key that door takes besides the head's. */
 const DOORS = [
   ["artifacts", "tools and pages", "artifacts", viaServiceAccess("artifacts")],
-  ["browser-broker", "the raw door", "escalation", viaAuthorizer("escalation")],
+  ["browser-broker", "the raw door", "browser-broker", viaAuthorizer("browser-broker")],
   ["browser-live", "the panel", "browser-live", viaAuthorizer("browser-live")],
   ["code", "code_status", "code", viaServiceAccess("code")],
   ["code-reader", "tools and refresh", "code-read", viaServiceAccess("code-read")],
@@ -113,6 +113,12 @@ test("every door takes the head's identity and refuses every other", async (t) =
       for (const signer of Object.keys(SIGNERS).filter((name) => name !== "head" && name !== own)) refused[`the ${signer} key, for a person`] = header(signIdentity(good, keys.signer(signer)));
       for (const [what, headers] of Object.entries(refused)) assert.equal(await check(headers), false, what);
     });
+  }
+});
+
+test("the outside doors, which run in the head's own process, are taken as the head by the services they call", async () => {
+  for (const [service, , aud, check] of DOORS.filter(([name, door]) => ["projects", "skills", "memory-gate"].includes(name) && door !== "erasure")) {
+    assert.equal(await check(header(signIdentity({ ...claimsFor(aud), machine: "outside-app" }, keys.head))), true, service);
   }
 });
 

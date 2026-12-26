@@ -144,7 +144,12 @@ describe('tenantIdentity', () => {
       ok: true,
       identity: { tenant: 'acme', signer: 'head' },
     });
-    const later = signIdentity(user, { aud: 'code-read', now: NOW + 3_600_000, env });
-    expect(later.split('.')[0]).toBe('v2');
+    // Long past the time the new services take the old secret, a rollback still finds services that read the value.
+    const later = signIdentity(user, { aud: 'code-read', now: NOW + 40 * 86_400_000, env });
+    expect(later.split('.')[0]).toBe('v1');
+    // The browsers' broker of before knows the raw door as the escalation service's; the one of after reads its own.
+    const raw = signIdentity(user, { aud: 'browser-broker', now: NOW, env });
+    expect(JSON.parse(Buffer.from(raw.split('.')[1], 'base64url').toString()).aud).toBe('escalation');
+    expect(coreVerify(raw, { aud: 'browser-broker', now: NOW }).ok).toBe(true);
   });
 });

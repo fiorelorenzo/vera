@@ -80,9 +80,13 @@ const headKey = (env) =>
     return { key, kid: createHash('sha256').update(spki).digest('hex').slice(0, 16) };
   });
 
-/** Until when (seconds) services of before may have to read what the head signs; 0 when they never do. */
-const oldUntil = (env) =>
-  readOnce(env.VERA_IDENTITY_KEYRING_FILE, (text) => JSON.parse(text).shared?.until ?? 0) ?? 0;
+/**
+ * Whether services of before may still have to read what the head signs: from the update until a newer release is rendered,
+ * however long that is, since a rollback to them can come at any time. How long the new services take the old secret is shorter
+ * (`until`) and is theirs to judge.
+ */
+const oldReaders = (env) =>
+  readOnce(env.VERA_IDENTITY_KEYRING_FILE, (text) => Boolean(JSON.parse(text).shared)) ?? false;
 
 /** The tenant the head signs `user` into: their membership, else the installation's one. */
 const tenantOf = (user, env = process.env) => String(user?.tenantId || env.VERA_TENANT_ID || '');
@@ -158,12 +162,14 @@ function seal(claims, tenant, env) {
   }
   const body = `v2.${b64(JSON.stringify({ kid: signer.kid, tid: tenant, ...claims }))}`;
   const value = `${body}.${b64(sign(null, Buffer.from(body), signer.key))}`;
-  const secret = claims.iat < oldUntil(env) ? sharedSecret(env) : null;
+  const secret = oldReaders(env) ? sharedSecret(env) : null;
   if (!secret) {
     return value;
   }
   const exp = Math.min(claims.exp, claims.iat + MAX_TTL_SEC);
-  const old = `v1.${b64(JSON.stringify({ ...claims, exp, v2: value }))}`;
+  // The browsers' raw door has an audience of its own now; the broker of before knows the escalation service's.
+  const aud = claims.aud === 'browser-broker' ? 'escalation' : claims.aud;
+  const old = `v1.${b64(JSON.stringify({ ...claims, ...(aud ? { aud } : {}), exp, v2: value }))}`;
   const both = `${old}.${b64(createHmac('sha256', secret).update(old).digest())}`;
   return both.length <= OLD_HEADER_BYTES ? both : value;
 }

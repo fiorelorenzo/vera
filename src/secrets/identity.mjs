@@ -24,6 +24,8 @@ import { createHash, createHmac, sign, timingSafeEqual, verify } from "node:cryp
 
 export const IDENTITY_HEADER = "x-vera-identity";
 export const IDENTITY_VERSION = "v2";
+/** What a service that is never given the old secret says of a value of before while an update's window is open: the head has not moved yet. */
+export const UPDATE_RUNNING = "an update is running, try again in a few minutes";
 /** The head signs a fresh value per request; five minutes is the ceiling a verifier accepts for one. */
 export const MAX_TTL_SEC = 300;
 /** The code reader's research runs inside one tool call of at most ten minutes and uses the call's identity to its end: it cannot sign a new one. */
@@ -135,8 +137,9 @@ function checked(claims, { signer, tenant, now, aud }) {
 /**
  * Checks a header value. Returns `{ ok: true, identity: { userId, email, tenant, signer, aud?, exp, ... } }` or `{ ok: false, reason }`.
  * @param {unknown} value the header as received (a repeated header arrives as an array and is refused)
- * @param {{ tenant: string, keys: Map<string, { signer: string, publicKey: import("node:crypto").KeyObject }>, shared: string | null } | null} verifier
- *   what this service checks with (`identity-service.mjs`): the one tenant it serves, the public keys, and the old shared secret while it is still accepted
+ * @param {{ tenant: string, keys: Map<string, { signer: string, publicKey: import("node:crypto").KeyObject }>, shared: string | null, updating?: boolean } | null} verifier
+ *   what this service checks with (`identity-service.mjs`): the one tenant it serves, the public keys, the old shared secret while it is still accepted and
+ *   this service holds it, and whether that window is open (`updating`)
  * @param {{ now?: number, aud?: string | string[], signers?: string[] }} [opts] `aud`: a value that names another audience is refused; `signers`: whose
  *   signature this door takes (`SIGNERS`), the head's alone unless said
  */
@@ -153,7 +156,7 @@ export function verifyIdentity(value, verifier, { now = Date.now(), aud, signers
   if (parts[0] === "v1") {
     // The head of the release of an update carries the new value inside the old one: the new one is what counts.
     if (typeof claims.v2 === "string" && claims.v2.startsWith("v2.")) return verifyIdentity(claims.v2, verifier, { now, aud, signers });
-    if (!verifier.shared) return refuse("bad signature");
+    if (!verifier.shared) return refuse(verifier.updating ? UPDATE_RUNNING : "bad signature");
     const given = Buffer.from(parts[2], "base64url");
     const expected = createHmac("sha256", verifier.shared).update(body).digest();
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return refuse("bad signature");

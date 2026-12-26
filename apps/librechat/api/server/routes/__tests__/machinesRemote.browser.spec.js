@@ -244,7 +244,7 @@ describe('the DevTools endpoints of a profile', () => {
     expect(call.headers['x-vera-machine']).toBe('ada-laptop');
     expect(claimsOf(call.headers['x-vera-identity'])).toMatchObject({
       uid: 'user-ada',
-      aud: 'escalation',
+      aud: 'browser-broker',
     });
     expect(JSON.stringify(call.headers)).not.toContain(ADA_KEY);
   });

@@ -295,6 +295,8 @@ services:
     env_file:
       - ${VERA_STATE:?set by compose.env in the state dir}/secrets.env
     environment:
+      # The file above also carries the head's old identity secret, which this container has no use for.
+      - VERA_IDENTITY_KEY=
       - MEILI_NO_ANALYTICS=true
     volumes:
       - ${VERA_DATA:?set by veractl render}/meilisearch:/meili_data
@@ -356,6 +358,8 @@ services:
     env_file:
       - ${VERA_STATE:?set by compose.env in the state dir}/secrets.env
     environment:
+      # The file above also carries the head's old identity secret, which this container has no use for.
+      - VERA_IDENTITY_KEY=
       - MCP_ENABLE_OAUTH21=true
       - WORKSPACE_MCP_HOST=127.0.0.1
       # 8780, not the image's 8000: 8000 is the conventional dev-port on this box (any stray

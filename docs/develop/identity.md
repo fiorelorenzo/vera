@@ -37,12 +37,14 @@ The keys are not in backups. A restore makes new ones at its render, and the onl
 | `workspace` | nothing | `workspace`, `workspace-files`, `code-read` (checks), `erasure` | keyring, shared secret |
 | `escalation` | nothing | `escalation`, `erasure` | keyring, shared secret |
 | `browser-live` | nothing | `browser-live` | keyring, shared secret |
-| `browser-broker` (runs the browsers) | nothing | `escalation` (raw door) | keyring alone |
+| `browser-broker` (runs the browsers) | nothing | `browser-broker` (the raw door a person's machine drives a browser through, which opens nothing else) | keyring alone |
 | `code-reader` (runs `git` on repositories) | nothing: it forwards the call's own to Settings and the relay | `code-read`, `planning`, `erasure` | keyring alone |
 | the browser guard's shim and hooks, in the head | nothing: they forward the value the head signed for the call (`vera/identity`, `vera/handoff-identity`, the hook context) | nothing | no key |
 | `doctor`, `self-monitor` | `doctor` signs as operator from the config home; the monitor only lists tools | nothing | the config home (`doctor`) |
 | the runner and the `connect` kit, on a person's machine | nothing | nothing | the machine's own key, never an identity |
-| outside-door service (being built) | will need to forward a head-signed value, or a signer entry of its own | | it cannot sign as a person |
+| the outside doors (LOR-1843, being built) | they run in the head's process: signed as the head, naming the machine `outside-app` | nothing | what the head has |
+
+No other container has the old secret: `meilisearch` and `gws` load the head's `secrets.env` with `VERA_IDENTITY_KEY` blanked.
 
 `src/secrets/identity-doors.test.mjs` holds every door in this table to the same list of refusals, and tries everything the code reader and the browsers' broker are given as a signing key.
 
@@ -67,9 +69,9 @@ Releases before this one signed and checked with one shared secret (`v1.<claims>
 2. **Services** restart. They take the old head's values and the new ones.
 3. **Head** restarts. While the window is open it wraps the new value inside one of before, so a service of before still reads it.
 
-Between steps 2 and 3, `code-reader` and `browser-broker` refuse the old head: they are never given the secret. The next release's render closes the window, after which the secret signs nothing anyone takes.
+Between steps 2 and 3, `code-reader` and `browser-broker`, which are never given the secret, refuse the old head and say that an update is running and to try again. The next release's render closes the window: from then the secret signs nothing anyone takes.
 
-**Rollback.** The releases before read `<tenant>.key` and `VERA_IDENTITY_KEY`, both unchanged. Services rolled back first, or the head rolled back first, both keep working. Updating again after a rollback opens the window again.
+**Rollback.** The releases before read `<tenant>.key` and `VERA_IDENTITY_KEY`, both unchanged. `veractl rollback` puts the services back first, and the head of this release goes on wrapping until a newer release is rendered, however long after the update, so they read it (for the browsers' raw door the old-format value names the audience they know, `escalation`). A head rolled back before them is taken by the services of this release inside the 30 days, and refused by them after. Updating again after a rollback opens the window again.
 
 A fresh installation never accepts the shared secret.
 

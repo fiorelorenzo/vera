@@ -49,6 +49,7 @@
 // asks for them; `createBroker` exists so a test can swap in fake profiles and a fake clock and prove the idle-stop and `startedByUs` behaviour without a real Chrome.
 
 import { createServer, request as httpRequest } from "node:http";
+import { UPDATE_RUNNING } from "../../secrets/identity.mjs";
 import { connect as netConnect } from "node:net";
 import { plainlyFramed } from "../../../deploy/browser-container/egress-proxy.mjs";
 import { BROWSER_GATE_KEY_HEADER, browserGateKeyFile, browserGateKeyMatches, defaultStateDir, readBrowserGateKey } from "../../secrets/browser-gate-key.mjs";
@@ -462,7 +463,7 @@ function createRawDoor(broker, logLine, { readKey = null, identity = null, audit
     if (!browserGateKeyMatches(req.headers[BROWSER_GATE_KEY_HEADER], expected)) return { ok: false, status: 401, reason: "the browser broker refused: missing or wrong key" };
     if (!identity || req.headers["x-vera-identity"] === undefined) return { ok: false, status: 401, reason: "the browser broker refused: a signed identity is required" };
     const checked = identity.authorize(req.headers);
-    if (!checked.ok) return { ok: false, status: checked.status === 403 ? 403 : 401, reason: "the browser broker refused: the identity could not be checked" };
+    if (!checked.ok) return { ok: false, status: checked.status === 403 ? 403 : 401, reason: `the browser broker refused: ${checked.reason?.endsWith(UPDATE_RUNNING) ? UPDATE_RUNNING : "the identity could not be checked"}` };
     let target;
     try {
       target = await broker.resolveTarget({ profile });
@@ -738,7 +739,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { createAuthorizer } = await import("../../secrets/identity-service.mjs");
   const { mayUseProfileNamed, profileRecordsFile, readProfileRecords } = await import("./profile-access.mjs");
   const keyFile = process.env.BROWSER_GATE_KEY_FILE ?? browserGateKeyFile(defaultStateDir(tenant.id));
-  const authorize = createAuthorizer({ tenant, tenantId: tenant.id, aud: "escalation" });
+  const authorize = createAuthorizer({ tenant, tenantId: tenant.id, aud: "browser-broker" });
   const { createDecisionLog } = await import("../escalation/decision-log.mjs");
   const deps = {
     readKey: () => readBrowserGateKey(keyFile),

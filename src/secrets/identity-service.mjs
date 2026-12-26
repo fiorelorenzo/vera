@@ -17,7 +17,7 @@ export function readServiceIdentityKey(tenantId, { now = Date.now() } = {}) {
   const ring = readKeyring(process.env[KEYRING_FILE_ENV] ?? keyringFile(tenantId));
   if (!ring) return null;
   const accepted = ring.shared !== null && now / 1000 < ring.shared.until;
-  return { tenant: tenantId, keys: ring.keys, shared: accepted ? readDerivationKey(tenantId) : null };
+  return { tenant: tenantId, keys: ring.keys, shared: accepted ? readDerivationKey(tenantId) : null, updating: accepted };
 }
 
 /** The installation's shared secret, which derives the opaque id of an erased account and a plan account's prefix (`identity-key.mjs`); null without it. */

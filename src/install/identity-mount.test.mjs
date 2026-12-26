@@ -48,3 +48,15 @@ test("every compose service whose code checks an identity is given the public ke
   }
   assert.deepEqual(missing, []);
 });
+
+// The old secret signs a value every service that holds it takes, for as long as an update's window is open.
+test("the old secret reaches the head and the services that check it, and no other container", () => {
+  const holds = Object.entries(compose.services).filter(([name, service]) => {
+    if ((service.volumes ?? []).some((volume) => String(volume).includes("/identity/") && String(volume).includes(".key:"))) return true;
+    const fromFile = (service.env_file ?? []).some((file) => String(file).endsWith("secrets.env"));
+    const environment = Array.isArray(service.environment) ? service.environment : Object.entries(service.environment ?? {}).map(([key, value]) => `${key}=${value}`);
+    return fromFile && !environment.includes("VERA_IDENTITY_KEY=") && name !== "api" && name !== "api-next";
+  }).map(([name]) => name);
+  const verifiers = Object.keys(compose.services).filter((name) => (compose.services[name].volumes ?? []).some((volume) => String(volume).includes(".keyring:")));
+  for (const name of holds) assert.ok(verifiers.includes(name), `${name} holds the old identity secret and checks nothing`);
+});

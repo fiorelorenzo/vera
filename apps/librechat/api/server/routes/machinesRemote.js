@@ -350,7 +350,7 @@ const CODE_DOOR = { door: 'code', optIn: true };
 const BROWSER_METHODS = new Set(['GET', 'PUT', 'POST']);
 const BROWSER_TIMEOUT_MS = 30_000;
 const BROWSER_MAX_BYTES = 8 * 1024 * 1024;
-const BROKER_AUDIENCE = 'escalation';
+const BROKER_AUDIENCE = 'browser-broker';
 const LIVE_AUDIENCE = 'browser-live';
 
 /** `{ profile, rest, query, socket }` for the part of a URL after `/browser`, or null for one that is not on the list. */
