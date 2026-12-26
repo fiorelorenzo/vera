@@ -1,9 +1,11 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { toolApprovalPolicySchema } from 'librechat-data-provider';
 import type { TToolApprovalPolicy } from 'librechat-data-provider';
 import { isChatFree, isChatRead } from './chat';
 import { recordToolHints } from './hints';
+import every from './chatPolicyEvery.fixture.json';
 import chat from './chatPolicy.fixture.json';
 
 /* The policy the product renders for Google, Linear, Jira and Wix (`connector-catalog/chat.test.mjs` keeps it so). */
@@ -21,6 +23,17 @@ const own = {
 };
 
 describe('what a chat runs without a card', () => {
+  /** The head exits at start on a file its schema refuses, so what the product renders for every connector it knows is read here. */
+  it('is a policy the head accepts, whatever connectors the tenant has', () => {
+    const read = toolApprovalPolicySchema.safeParse({
+      enabled: true,
+      mode: 'default',
+      chat: every,
+    });
+    expect(read.error?.issues ?? []).toEqual([]);
+    expect(read.data?.chat).toEqual(every);
+  });
+
   it.each<[string, string, object]>([
     [
       'a text file in one’s own Drive',
