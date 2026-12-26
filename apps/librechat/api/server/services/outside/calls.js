@@ -53,17 +53,22 @@ async function recordCall(row) {
 }
 
 /**
- * Writes the row of a write before it starts, as `unknown`, and answers how to close it. Where the row cannot be written nothing
- * is changed: the failure is the caller's.
+ * Writes the row of a call before it runs, as `unknown`, and answers how to close it and how to say that it changes something.
+ * Where the row cannot be written nothing is read and nothing is changed: the failure is the caller's.
  */
 async function openCall(row) {
   const { _id } = await callModel().create({ ...row, outcome: 'unknown' });
-  return async (end) => {
-    try {
-      await callModel().updateOne({ _id }, end);
-    } catch (error) {
-      logger.error(`[outside] a call could not be recorded: ${error?.name}`);
-    }
+  return {
+    changing: async (change) => {
+      await callModel().updateOne({ _id }, change);
+    },
+    close: async (end) => {
+      try {
+        await callModel().updateOne({ _id }, end);
+      } catch (error) {
+        logger.error(`[outside] a call could not be recorded: ${error?.name}`);
+      }
+    },
   };
 }
 

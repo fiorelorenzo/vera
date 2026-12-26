@@ -30,6 +30,17 @@ beforeAll(async () => {
   app.set('trust proxy', 1);
   app.use(require('~/server/routes/outside'));
   app.use(express.json());
+  /* As `index.js` mounts it: it drops a body's keys that hold a dot. */
+  app.use((req, _res, next) => {
+    Object.defineProperty(req, 'query', {
+      ...Object.getOwnPropertyDescriptor(req, 'query'),
+      value: req.query,
+      writable: true,
+    });
+    next();
+  });
+  const { createRequestSanitizer } = require('@librechat/api');
+  app.use(createRequestSanitizer(require('express-mongo-sanitize')));
   app.use(passport.initialize());
   passport.use(require('~/strategies/jwtStrategy')());
   app.use(require('~/server/middleware/guestSession').guestGate);

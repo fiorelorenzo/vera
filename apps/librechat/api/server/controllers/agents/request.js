@@ -75,6 +75,7 @@ const {
   isTemporaryTurn,
   getPreliminaryResponseMessageId,
 } = require('@librechat/api');
+const programKeys = require('~/server/services/outside/programKeys');
 const { disposeClient } = require('~/server/cleanup');
 const {
   getMCPRequestContext,
@@ -1753,6 +1754,8 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
         userMessage: preliminaryUserMessage,
       },
     });
+    /* TENANT: a run a program key is behind keeps the key past a pause (`services/outside/programKeys.js`). */
+    await programKeys.noteRun(req, conversationId, job.createdAt);
     startupTelemetry?.mark('job_created');
     generationProtocolVersion = negotiateExistingGenerationProtocol(req, job);
     jobCreatedAt = job.createdAt; // Capture creation time to detect job replacement

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CONNECTION_ENV, LAUNCHER } from "../../../deploy/overlay/mcp/postgres-connection.mjs";
 import { ENTRIES } from "./connector-catalog/entries.mjs";
-import { CATALOG_LEVELS, NEVER_ARGUMENTS, SEND_ARGUMENTS, CARD_WRITES } from "./connector-catalog/levels.mjs";
+import { CATALOG_LEVELS, NEVER_ARGUMENTS, SEND_ARGUMENTS, CARD_WRITES, readsServerFile } from "./connector-catalog/levels.mjs";
 import { canSend, listedFrom, toolLevel } from "./tool-levels.mjs";
 
 /** The tool names each vendor's server listed when the levels were written. */
@@ -273,4 +273,17 @@ test("a text that instructs an automation is offered to nobody, and bringing a c
   const linear = { name: "linear", transport: { url: "https://mcp.linear.app/mcp" } };
   for (const tool of ["SaveReviewCriterion", "CreateUserSkill", "UpdateUserSkill", "UpdateRiskAssessment", "CreateAutomation", "EditAutomation"]) assert.equal(toolLevel(linear, tool, {}, {}), "never", tool);
   for (const tool of ["RestoreIssue", "RestoreProject"]) assert.ok(CARD_WRITES.has(tool), tool);
+});
+
+test("judging a megabyte an app chose takes a moment in every pattern", () => {
+  const long = (head, tail = "x") => `${head}${" ".repeat(1_000_000)}${tail}`;
+  const hostile = [long("+"), long(""), long("url"), long("["), long("{"), long("file"), long("-1", "%x")];
+  for (const value of hostile) {
+    const started = Date.now();
+    for (const [tool, call] of Object.entries(CATALOG_LEVELS["google-workspace"].calls)) {
+      call.of({ values: [[value]], content: value, text: value, name: value, description: value, attachments: [value], action: "create", source_format: "csv", mime_type: "text/csv", operations: [value], requests: [value], spreadsheet_id: "s", file_id: "f" }, tool);
+    }
+    readsServerFile({ content: value });
+    assert.ok(Date.now() - started < 3000, `${JSON.stringify(value.slice(0, 5))}: ${Date.now() - started} ms`);
+  }
 });

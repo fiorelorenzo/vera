@@ -102,6 +102,6 @@ test("where Vera takes ready cards by herself, writing a card from outside is a 
       ])
     ).levels;
   assert.deepEqual(await asked({}), ["write", "write", "write"]);
-  assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: false }] } }), ["write", "write", "write"]);
+  assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: false }] } }), ["send", "write", "send"], "a delegated card's words steer a run, taken by herself or not");
   assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: true }] } }), ["send", "write", "send"]);
 });

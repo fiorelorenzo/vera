@@ -146,11 +146,11 @@ function serverFor({ person, grantId, clientId }, config) {
       args = inner;
     }
     /* What this call changes, said by the tool before it does: its row is written then, and closed when the call ends. */
-    const context = { level: null, target: null, app: '', grantId, writing: null, close: null };
+    const context = { level: null, target: null, app: '', grantId, writing: null, row: null };
     const record = async (tool, outcome, { size = 0, function: known } = {}) => {
       const end = { outcome, size, target: context.target?.slice(0, 300) ?? null };
-      if (context.close) {
-        await context.close(end);
+      if (context.row) {
+        await context.row.close(end);
       } else {
         await recordCall({
           userId: person.id,
@@ -191,17 +191,22 @@ function serverFor({ person, grantId, clientId }, config) {
         void tellUnusual(over.by);
         throw Object.assign(new Problem(over.words), { limited: true });
       }
+      await context.row.changing({ level, target: target.slice(0, 300) });
       Object.assign(context, { level, target });
-      context.close = await openCall({
+    };
+    /* A call that cannot be recorded is not made, a read no more than a write. */
+    try {
+      context.row = await openCall({
         userId: person.id,
         grantId,
         clientId,
         tool: name,
         function: tool.function,
-        level,
-        target: target.slice(0, 300),
       });
-    };
+    } catch (error) {
+      logger.error(`[outside] a call could not be recorded: ${error?.name}`);
+      return refusal('Vera could not record this call, so it is not made. Try again later.');
+    }
     try {
       context.app = await access.nameOf(grantId);
       const result = answer(
@@ -210,7 +215,7 @@ function serverFor({ person, grantId, clientId }, config) {
       );
       const size = result.content[0].text.length;
       if (size > LIMITS.answer) {
-        if (context.close) {
+        if (context.level) {
           await record(tool, 'ok');
           return refusal('It was done. The answer is too long to give.');
         }
@@ -226,7 +231,7 @@ function serverFor({ person, grantId, clientId }, config) {
         logger.error(`[outside] ${name} failed: ${cause.code ?? cause.cause?.code ?? cause.name}`);
       }
       /* A write whose end nobody saw, a time out included, may have been done: said as that, never as a failure to retry. */
-      const unsure = context.close !== null && (!(error instanceof Problem) || error.maybeDone);
+      const unsure = context.level !== null && (!(error instanceof Problem) || error.maybeDone);
       if (unsure) {
         await record(tool, 'unknown');
         return refusal(MAYBE_DONE);

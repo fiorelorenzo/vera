@@ -127,7 +127,7 @@ export function useChooseLevel() {
   const client = useQueryClient();
   return useMutation(
     ({ id, level }: { id: string; level: string }) =>
-      request.put(url('/tenant/outside/functions'), { levels: { [id]: level } }) as Promise<{
+      request.put(url('/tenant/outside/functions'), { levels: [{ id, level }] }) as Promise<{
         functions: OutsideFunction[];
       }>,
     { onSuccess: (answer) => client.setQueryData([KEY, 'functions'], answer.functions) },

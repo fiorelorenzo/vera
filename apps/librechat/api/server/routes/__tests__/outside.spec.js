@@ -105,6 +105,17 @@ beforeAll(async () => {
   app.use(cookieParser());
   app.use(require('~/server/routes/outside'));
   app.use(express.json());
+  /* As `index.js` mounts it: it drops a body's keys that hold a dot. */
+  app.use((req, _res, next) => {
+    Object.defineProperty(req, 'query', {
+      ...Object.getOwnPropertyDescriptor(req, 'query'),
+      value: req.query,
+      writable: true,
+    });
+    next();
+  });
+  const { createRequestSanitizer } = require('@librechat/api');
+  app.use(createRequestSanitizer(require('express-mongo-sanitize')));
   app.use(express.urlencoded({ extended: false }));
   app.use(passport.initialize());
   passport.use(require('~/strategies/jwtStrategy')());
@@ -337,7 +348,21 @@ describe('with features.outside off', () => {
   it('P1: ends every open access at the head’s start, for good', async () => {
     const { tokens } = await signIn();
     delete process.env.TENANT_OUTSIDE;
+    const armed = jest.spyOn(global, 'setInterval');
+    /* What was issued goes first, whatever fails after. */
+    const broken = jest
+      .spyOn(mongoose.models.TenantOutsideAccess, 'find')
+      .mockImplementationOnce(() => {
+        throw new Error('boom');
+      });
     await outsideAccess().startOutsideSweep();
+    expect(await states().countDocuments()).toBe(0);
+    broken.mockRestore();
+    /* It goes on while the feature is off: a head still on may let an app in meanwhile. */
+    const [again] = armed.mock.calls.at(-1);
+    armed.mockRestore();
+    await again();
+    await new Promise((resolve) => setTimeout(resolve, 200));
     expect((await record()).endedReason).toBe('feature_off');
     expect(await states().countDocuments()).toBe(0);
     tenant();
@@ -805,11 +830,16 @@ describe('the request screen', () => {
     expect(shown.app).toEqual({
       known: false,
       local: false,
-      name: 'Claude Desktop',
+      name: 'Claude Desktop (agenda-rapida.example)',
       publisher: 'agenda-rapida.example',
       host: 'agenda-rapida.example',
     });
     expect(shown.days.default).toBe(1);
+    /* A program on the person's computer is one whatever the scheme of its loopback address. */
+    const { describeApp } = require('~/server/services/outside/apps');
+    for (const back of ['https://127.0.0.1:9/cb', 'https://localhost/cb', 'https://[::1]/cb']) {
+      expect([back, describeApp({ clientId: AGENDA }, back).local]).toEqual([back, true]);
+    }
     const unticked = await decide(visit, request, users.ada, { accept: true, confirmed: false });
     expect(unticked.status).toBe(400);
     expect(await record()).toBeNull();

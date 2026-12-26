@@ -51,12 +51,15 @@ function cleanName(value) {
 function describeApp(client, redirectUri) {
   const back = new URL(redirectUri);
   const publisher = new URL(client.clientId).host;
-  const local = back.protocol === 'http:';
+  /* Any loopback address is a program on the person's computer, whatever the scheme. */
+  const local = LOOPBACK.has(back.hostname);
   const ours = KNOWN.get(client.clientId);
+  const claim = cleanName(client.clientName);
   return {
     known: ours !== undefined,
     local,
-    name: ours ?? (cleanName(client.clientName) || publisher),
+    /* A name Vera does not know is only the app's claim: it is shown and kept with the address that published it. */
+    name: ours ?? (claim ? `${claim} (${publisher})` : publisher),
     publisher,
     host: local ? null : back.host,
   };

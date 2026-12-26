@@ -787,3 +787,15 @@ test("a verdict that says both can hold is no contradiction, a different context
   assert.equal(checkVerdicts([pair], verdict({})).verdicts.size, 0);
   assert.equal(checkVerdicts([pair], verdict({ bothCanHold: false })).verdicts.size, 1);
 });
+
+test("a memory an app saved settles nothing by itself: the pair is asked to the person", async () => {
+  await withStore(async (store) => {
+    const facts = pairOf(1, { newerOver: { tags: ["app:claude-code"] } });
+    const { callModel } = modelDouble({ "a1>b1": { class: "superseded", reason: "it moved", newerReplaces: true, clearFromText: true } });
+    const bank = fakeBank();
+    const done = await findConflicts(step({ call: bank.call, callModel, facts, store }));
+    assert.equal(done.counts.conflictsSettled, 0);
+    assert.deepEqual(bank.patches(), []);
+    assert.deepEqual(listOpenConflicts(store, "sam").map((record) => record.a.id), ["a1"]);
+  });
+});

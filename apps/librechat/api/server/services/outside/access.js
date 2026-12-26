@@ -52,6 +52,8 @@ function accessModel() {
       createdAt: { type: Date, default: Date.now },
       expiresAt: { type: Date, required: true },
       endedAt: { type: Date, default: null },
+      /** The Google files this access made: the only existing ones it may change at write (`connectors.js`). */
+      made: { type: [String], default: undefined },
       /** `closed` (by the person), `expired`, `app`, `reuse`, `person_ended`, `not_allowed`, `credentials` or `feature_off`. */
       endedReason: { type: String, default: null },
       /** After an end of `WATCHED_ENDS`: what the app's tokens were stored as, and how often one was presented since. */
@@ -210,6 +212,16 @@ async function retried(value) {
   }
 }
 
+const madeBy = async (grantId) =>
+  (await accessModel().findOne({ grantId }, 'made').lean())?.made ?? [];
+
+/** Keeps the files an access made; the newest five hundred. */
+async function addMade(grantId, ids) {
+  if (ids.length > 0) {
+    await accessModel().updateOne({ grantId }, { $push: { made: { $each: ids, $slice: -500 } } });
+  }
+}
+
 /** Ends every access of one person: their access to the installation was ended. */
 async function endForUser(userId, reason) {
   const records = await accessModel()
@@ -320,13 +332,13 @@ async function sweep() {
   await programKeys.sweep();
 }
 
-/** The feature is off: every open access ends, and nothing issued stays. */
+/** The feature is off: nothing issued stays, and every open access ends. What was issued goes first, whatever fails after. */
 async function endAll() {
+  await forgetIssued({});
   const open = await accessModel().find({ endedAt: null }, 'grantId').lean();
   for (const { grantId } of open) {
     await end(grantId, 'feature_off');
   }
-  await forgetIssued({});
 }
 
 /** Removes everything kept about one person: their accesses, their own switches, all that was issued to them and their calls. */
@@ -348,6 +360,11 @@ let timer = null;
 function startOutsideSweep() {
   const failed = (error) => logger.error(`[outside] the sweep failed: ${error?.message}`);
   if (!process.env.TENANT_OUTSIDE) {
+    /* Kept up while it is off: a head still running with it on may have let an app in since. */
+    if (!timer) {
+      timer = setInterval(() => endAll().catch(failed), SWEEP_EVERY_MS);
+      timer.unref();
+    }
     return endAll().catch(failed);
   }
   if (timer || !outsideConfig()) {
@@ -366,6 +383,8 @@ async function nameOf(grantId) {
 }
 
 module.exports = {
+  addMade,
+  madeBy,
   nameOf,
   mayConnect,
   mayLetIn,
