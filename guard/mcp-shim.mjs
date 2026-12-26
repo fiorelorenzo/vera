@@ -1393,6 +1393,8 @@ function heldFacts(id, call, seen) {
 
 function advice(id, call, seen) {
   if (isAction(id, call.tool)) return "It may or may not have happened: read the page before you repeat it. Call again once it is done.";
+  // A page that answers is only slow to be read, and `close_page` would be refused.
+  if (seen?.state === "answers") return "The browser server goes on by itself when it is done: call again in a moment.";
   const free = seen?.state === "crashed" ? "A crashed page does not come back by itself." : "It goes on by itself as soon as the page answers.";
   const page = pageOf(call);
   if (page === undefined) return `${free} The guard cannot tell which tab holds it: the person can answer or close it by taking control in the browser panel.`;
@@ -1446,6 +1448,8 @@ async function closeHeld(id, heldId, pageId, conversation) {
   // Asked last, right before the close: a person may have taken the screen, or a password been asked for, meanwhile.
   if (!(await frameHandoffClear())) return refuse("a person holds the screen, or the service that knows could not be asked.");
   if (framePasswordOpen()) return refuse(`a password is held or being asked for. ${byHand}`);
+  // The held call may have been answered during the checks, and an action queued behind it started.
+  if (stuck()?.id !== heldId) return refuse("the browser server has moved on from the call that held it. Call again in a moment.");
   if (!(await closeTab(page, cdpDoor()))) return toolText(id, `Not closed: the browser did not close the tab. ${byHand}`, true);
   // The held call now errors, and the browser server goes on.
   for (const until = Date.now() + 3000; atChild.has(heldId) && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));

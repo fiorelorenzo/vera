@@ -41,9 +41,10 @@ const PAGES = {
   "/webmail": '<title>Inbox</title><iframe src="/editor"></iframe>',
   "/editor": '<title>Editor</title><input name="subject"><div contenteditable="true"></div>',
   "/signup": '<title>Join</title><input name="email"><textarea name="about"></textarea><textarea readonly>Terms, a long balance of 12 clauses.</textarea>',
-  // Their main thread is taken for good a while after they load, once every tab of the test is open.
-  "/busy-a": "<title>Busy A</title><h1>Busy</h1><script>setTimeout(() => { for (;;) {} }, 4000)</script>",
-  "/busy-b": "<title>Busy B</title><h1>Busy</h1><script>setTimeout(() => { for (;;) {} }, 4000)</script>",
+  // Their main thread is taken a while after they load, once every tab of the test is open, for longer than the test lasts
+  // (and not for good: a Chrome an interrupted run leaves behind stops burning a core).
+  "/busy-a": "<title>Busy A</title><h1>Busy</h1><script>setTimeout(() => { const end = Date.now() + 120_000; while (Date.now() < end) {} }, 4000)</script>",
+  "/busy-b": "<title>Busy B</title><h1>Busy</h1><script>setTimeout(() => { const end = Date.now() + 120_000; while (Date.now() < end) {} }, 4000)</script>",
   "/alert": '<title>Alert</title><h1>Alert</h1><script>setTimeout(() => alert("hello"), 500)</script>',
   // A form that posts itself, and a slow result: busy for some seconds, and then there.
   "/form": '<title>Form</title><form method="post" action="/receipt"><input name="q" value="1"></form><script>setTimeout(() => document.forms[0].submit(), 100)</script>',

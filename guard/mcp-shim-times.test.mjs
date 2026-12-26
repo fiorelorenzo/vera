@@ -23,7 +23,7 @@ const FAKE_BROWSER = `
 import { createInterface } from "node:readline";
 let tail = Promise.resolve();
 const refused = new Set();
-createInterface({ input: process.stdin }).on("line", (l) => {
+createInterface({ input: process.stdin }).on("close", () => process.exit(0)).on("line", (l) => {
   const m = JSON.parse(l);
   if (m.method !== "tools/call") return;
   const a = m.params.arguments ?? {};

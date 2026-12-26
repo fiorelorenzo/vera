@@ -27,7 +27,8 @@ import { existsSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 let tail = Promise.resolve();
 let opened = false;
-createInterface({ input: process.stdin }).on("line", (l) => {
+// Gone with its shim: a held call would otherwise keep this process polling for good.
+createInterface({ input: process.stdin }).on("close", () => process.exit(0)).on("line", (l) => {
   const m = JSON.parse(l);
   if (m.method !== "tools/call") return;
   const a = m.params.arguments ?? {};
@@ -45,7 +46,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
 });
 `;
 
-/** `control` is mutable: `held` refuses every check, `heldAtClose` only the one asked right before a picture or a close. */
+/** `control` is mutable: `held` refuses every check, `heldAtClose` only the one asked right before a picture or a close, and `meanwhile` runs while that one is asked. */
 async function boot(t, { stuck = {}, front = null, control = {}, brokerMs = 0, close = "works", secret = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "shim-unread-"));
   const until = join(dir, "freed");
@@ -62,6 +63,7 @@ async function boot(t, { stuck = {}, front = null, control = {}, brokerMs = 0, c
       if (req.url === "/ensure") await sleep(brokerMs);
       res.writeHead(200, { "content-type": "application/json" });
       if (req.url.endsWith("/control")) {
+        if (parsed.tool === "browser_frame") await control.meanwhile?.();
         const held = control.held || (control.heldAtClose && parsed.tool === "browser_frame");
         return void res.end(JSON.stringify({ allowed: !held, code: "handoff_open", reason: "held" }));
       }
@@ -169,6 +171,36 @@ async function closeHeldTab(s, conversation) {
   await s.send("take_snapshot", { pageId: 2, until: s.until }, conversation).answer();
   return s.send("close_page", { pageId: 2 }, conversation).answer();
 }
+
+test("a close is not carried out once the server has moved on to an action queued behind the held reading", { timeout: 60_000 }, async (t) => {
+  const control = {};
+  const s = await boot(t, { stuck: { PAGE0002: "busy" }, control });
+  await s.openTab();
+  const [reading, clicked] = [join(s.dir, "reading"), join(s.dir, "clicked")];
+  const read = s.send("take_snapshot", { pageId: 2, until: s.until, taken: reading });
+  await s.seen(reading);
+  const click = s.send("click", { pageId: 2, uid: "1", until: join(s.dir, "click-done"), taken: clicked });
+  await s.seen(clicked);
+  await read.answer();
+  // The held reading is answered while the close is being checked, and the click behind it starts.
+  control.meanwhile = async () => {
+    writeFileSync(s.until, "");
+    await sleep(300);
+  };
+  assert.match((await s.send("close_page", { pageId: 2 }).answer()).text, /Not closed: the browser server has moved on/);
+  nothingTouched(s);
+  writeFileSync(join(s.dir, "click-done"), "");
+  await click.answer();
+});
+
+test("a reading that is only slow, on a page that answers, is not told to close the page", { timeout: 60_000 }, async (t) => {
+  const s = await boot(t);
+  await s.openTab();
+  const read = await s.send("take_snapshot", { pageId: 2, until: s.until }).answer();
+  assert.match(read.text, /that page answers/);
+  assert.doesNotMatch(read.text, /close_page/);
+  assert.doesNotMatch((await s.send("list_pages").answer()).text, /close_page/);
+});
 
 test("a tab another chat opened is not closed", { timeout: 60_000 }, async (t) => {
   const s = await boot(t, { stuck: { PAGE0002: "busy" } });
