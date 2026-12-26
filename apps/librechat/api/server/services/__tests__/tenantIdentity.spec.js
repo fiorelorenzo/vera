@@ -149,7 +149,9 @@ describe('tenantIdentity', () => {
     expect(later.split('.')[0]).toBe('v1');
     // The browsers' broker of before knows the raw door as the escalation service's; the one of after reads its own.
     const raw = signIdentity(user, { aud: 'browser-broker', now: NOW, env });
-    expect(JSON.parse(Buffer.from(raw.split('.')[1], 'base64url').toString()).aud).toBe('escalation');
+    expect(JSON.parse(Buffer.from(raw.split('.')[1], 'base64url').toString()).aud).toBe(
+      'escalation',
+    );
     expect(coreVerify(raw, { aud: 'browser-broker', now: NOW }).ok).toBe(true);
   });
 });
