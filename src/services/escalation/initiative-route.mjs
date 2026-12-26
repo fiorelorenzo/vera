@@ -1,6 +1,6 @@
 // A matter of Vera's rounds that cannot wait (LOR-1820): the head decides which one and when
 // (`api/server/services/initiative/urgent.js` in the fork), and this words it and pushes it to all the person's devices at once.
-// To who is in Vera now (`presence.json`) nothing is sent and the answer says `seen`: the matter is on their new chat screen,
+// To who is in Vera now (the presence routing) nothing is sent and the answer says `seen`: the matter is on their new chat screen,
 // and a delayed second wave could not tell the head whether it left. A hidden one says only that there is something.
 import { matterPath } from "../../shared/push-path.mjs";
 import { matterTag } from "../../shared/push-tags.mjs";
