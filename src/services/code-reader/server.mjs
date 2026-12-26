@@ -85,6 +85,8 @@ const server = serveMcp({
   port: PORT,
   token: key(),
   serverName: "code-reader",
+  // The healthcheck of the server entry (`codeReaderServer`), which `doctor` calls.
+  probes: ["repo_tree"],
   tools: tools.definitions,
   call: tools.call,
   http: createHttp({ reader, authorize, log }),

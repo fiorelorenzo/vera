@@ -51,6 +51,18 @@ const TOKEN_REFUSALS = {
  * @param {{ record: (entry: object) => void }} deps.audit
  * @param {typeof fetch} [deps.fetch] - GitHub's, injected by tests.
  */
+/** The `code` server a tenant file carries for the `code_status` tool. */
+export const codeServerEntry = (tenantId, port) => ({
+  name: "code",
+  transport: { kind: "streamable-http", url: `http://127.0.0.1:${port}/mcp` },
+  auth: { kind: "header", header: "Authorization", ref: CODE_TOOLS_REF, scheme: "Bearer" },
+  healthcheck: { tool: "code_status", args: {} },
+  chatMenu: false,
+  timeout: 60000,
+  identity: tenantId,
+  writeTools: [],
+});
+
 export function createCodeSetup({ change, current, can, credentials, audit, fetch: send = fetch }) {
   const refuse = () => new ChangeError("only an administrator sets up Vera Code", { code: "forbidden", status: 403 });
   const administers = (tenant, caller) => ADMIN.every((capability) => can(tenant, caller.email, capability));
@@ -269,16 +281,7 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
         });
         if (wanted.length === 0) return at >= 0 ? [...ops, { op: "unset", path: ["servers", at] }] : ops;
         const port = cur.tenant.code.port ?? DEFAULT_CODE_PORT;
-        const server = {
-          name: "code",
-          transport: { kind: "streamable-http", url: `http://127.0.0.1:${port}/mcp` },
-          auth: { kind: "header", header: "Authorization", ref: CODE_TOOLS_REF, scheme: "Bearer" },
-          healthcheck: { tool: "code_status", args: {} },
-          chatMenu: false,
-          timeout: 60000,
-          identity: cur.tenant.id,
-          writeTools: [],
-        };
+        const server = codeServerEntry(cur.tenant.id, port);
         return [...entry(cur, CODE_TOOLS_REF, "code.token"), ...(at >= 0 ? [] : [cur.config.servers ? { op: "append", path: ["servers"], value: server } : { op: "set", path: ["servers"], value: [server] }]), ...ops];
       });
     },

@@ -91,7 +91,8 @@ const server = serveMcp({
   // The code reader's way in for a project's check: a key of its own, which opens this and nothing else.
   keys: { "/v1/check": () => readServiceKey(join(clientsDir(), tenant.id), CHECK_KEY_FILE) },
   serverName: "workspace",
-  probes: ["workspace_run"],
+  // What `doctor` calls: the healthcheck of the server entry and its sandbox run.
+  probes: ["workspace_list", "workspace_run"],
   tools: tools.definitions,
   call: tools.call,
   erase,
