@@ -11,21 +11,17 @@
  */
 const express = require('express');
 const {
-  trackerKind,
   findJiraProject,
   readTrackerWork,
   listLinearProjects,
   MAX_TRACKER_LINKS,
 } = require('@librechat/api');
 const { logger, getTenantId } = require('@librechat/data-schemas');
-const { Constants } = require('librechat-data-provider');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 const { projectsService } = require('~/server/services/projectPages');
-const { canReachConnector } = require('~/server/services/tenantAccess');
 const { githubAvailable, githubCall } = require('~/server/services/tenantGithubCalls');
-const { approvalOf, connect, invokeTool } = require('~/server/services/tenantMcpCall');
+const { connectionOf, trackerServers } = require('~/server/services/tenantTrackers');
 const { getMCPSetupData } = require('~/server/services/MCP');
-const { getMCPManager } = require('~/config');
 const db = require('~/models');
 
 const router = express.Router();
@@ -33,7 +29,6 @@ const router = express.Router();
 const PROJECT_ID = /^[0-9a-f]{24}$/;
 const SERVER_NAME = /^[A-Za-z0-9 ._-]{1,100}$/;
 const LINK_ID = /^[A-Za-z0-9_-]{1,100}$/;
-const TIMEOUT_MS = 20_000;
 /** The server and kind of a GitHub tracker link. */
 const GITHUB = 'github';
 
@@ -53,47 +48,7 @@ async function trackersOf(req) {
     tenantId: getTenantId(),
     appConfig: req.config,
   });
-  const trackers = new Map();
-  for (const [server, config] of Object.entries(setup.mcpConfig ?? {})) {
-    const kind = trackerKind(config?.url);
-    if (kind && canReachConnector(req.user, server)) {
-      trackers.set(server, { kind, title: config.title || server });
-    }
-  }
-  return { setup, trackers };
-}
-
-/**
- * The person's own connection to a tracker: the names of its tools and a `call` of one of its reads. A read an administrator denied
- * is not made. Throws `{ state }` when the person cannot be connected.
- */
-async function connectionOf(req, setup, server) {
-  const known = await getMCPManager().getServerToolFunctions(req.user.id, server);
-  /** The cached functions are named `<tool>_mcp_<server>`, the server's name normalised. */
-  let names = Object.keys(known ?? {}).map((name) => name.split(Constants.mcp_delimiter)[0]);
-  if (names.length === 0) {
-    const connection = await connect({ req, server, setup });
-    if (connection.state !== 'connected') {
-      throw Object.assign(new Error(connection.reason), { state: connection.state });
-    }
-    names = connection.tools.map((tool) => tool.name);
-  }
-  const decide = approvalOf(req.config?.endpoints?.agents?.toolApproval, server);
-  const config = setup.mcpConfig[server];
-  const call = async (tool, args) => {
-    if ((await decide(tool, args)) === 'deny') {
-      throw new Error(`${tool} is not allowed on ${server}`);
-    }
-    return invokeTool({
-      req: { user: req.user, config: req.config },
-      server,
-      config,
-      tool,
-      args,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-  };
-  return { tools: new Set(names), call };
+  return { setup, trackers: trackerServers(req.user, setup) };
 }
 
 const failure = (error) => (error?.state === 'needs_sign_in' ? 'needs_sign_in' : 'error');

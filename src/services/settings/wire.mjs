@@ -25,6 +25,8 @@ import { catalog } from "./connector-catalog/index.mjs";
 import { challengeCounts, defaultChallengeFile } from "../escalation/challenge-count.mjs";
 import { createGitHubAccounts } from "./github-accounts.mjs";
 import { createRepositories, personIn } from "./repositories.mjs";
+import { createGitHubTracker } from "./github-tracker.mjs";
+import { createRecords } from "../projects/records.mjs";
 import { createMongo } from "../skills/mongo.mjs";
 import { mongoUri } from "../../shared/mongo-uri.mjs";
 import { credentialReader } from "../../secrets/credential-reader.mjs";
@@ -131,5 +133,6 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     },
   };
   const repositories = createRepositories({ tenantNow, credential, mongo, accounts: github, person, reader, audit });
-  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, store, audit, jobs, where, stateRoot };
+  const githubTracker = createGitHubTracker({ accounts: github, person, records: createRecords({ mongo }) });
+  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, githubTracker, store, audit, jobs, where, stateRoot };
 }

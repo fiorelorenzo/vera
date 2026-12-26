@@ -1,6 +1,6 @@
-// GitHub as a signed-in person of an installation's App sees it, and the few calls that read with a token already held: signing in (user
-// authorization with PKCE), renewing and revoking a person's token, reading with any bearer, and turning a manifest's code into an App
-// (docs/servers/code-access.md). Nothing here writes to a repository.
+// GitHub as a signed-in person of an installation's App sees it, and the few calls made with a token already held: signing in (user
+// authorization with PKCE), renewing and revoking a person's token, reading with any bearer, writing as the person for a plan they
+// approved (`settings/github-tracker.mjs`), and turning a manifest's code into an App (docs/servers/code-access.md).
 import { createHash } from "node:crypto";
 import { GITHUB_URL, GitHubError } from "./github.mjs";
 
@@ -16,10 +16,15 @@ export function authorizeUrl({ clientId, redirectUri, state, verifier, web = GIT
   return `${web}/login/oauth/authorize?${query}`;
 }
 
-/** `rateLimited` marks a 403 or 429 that says to wait, which says nothing of who may read what. */
+/** `rateLimited` marks a 403 or 429 that says to wait, which says nothing of who may read what; `resetAt` says until when. */
 const failure = (res, data) => {
   const error = new GitHubError(res.status, `GitHub answered ${res.status}: ${data?.message ?? "no reason"}`);
   error.rateLimited = res.status === 429 || (res.status === 403 && /rate limit|abuse/i.test(data?.message ?? ""));
+  if (error.rateLimited) {
+    const after = Number(res.headers?.get("retry-after"));
+    const reset = Number(res.headers?.get("x-ratelimit-reset"));
+    error.resetAt = after ? Date.now() + after * 1000 : reset ? reset * 1000 : Date.now() + 60_000;
+  }
   return error;
 };
 
@@ -64,6 +69,8 @@ export function createGitHubUser({ fetch: send = fetch, url = GITHUB_URL, web = 
     revoke: ({ clientId, clientSecret, access }) => api(`Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`, "DELETE", `/applications/${encodeURIComponent(clientId)}/grant`, { access_token: access }),
     /** One read with a user's or an installation's token. */
     get: (token, path) => api(`Bearer ${token}`, "GET", path),
+    /** A write with a person's token, which GitHub holds to what both the person and the App may do. */
+    send: (token, method, path, body) => api(`Bearer ${token}`, method, path, body),
     graphql: async (token, query, variables) => {
       const data = await api(`Bearer ${token}`, "POST", "/graphql", { query, variables });
       if (data.errors?.length) {

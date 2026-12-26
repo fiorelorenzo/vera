@@ -443,6 +443,56 @@ router.post('/plan-turn', express.json({ limit: '64kb' }), async (req, res) => {
   }
 });
 
+let planTracker;
+/** Built on first use: it needs the head's MCP connections, which load after the routes. */
+function planTrackerOf() {
+  if (planTracker) {
+    return planTracker;
+  }
+  const { createPlanTracker } = require('~/server/services/tenantPlanTracker');
+  const { connectionOf, trackerServers } = require('~/server/services/tenantTrackers');
+  const { contextOf } = require('~/server/services/machineConnectors');
+  const { githubAvailable, githubCall } = require('~/server/services/tenantGithubCalls');
+  const { projectsService } = require('~/server/services/projectPages');
+  const { identityHeaders } = require('~/server/services/tenantIdentity');
+  const { isGuest } = require('~/server/services/guestRole');
+  planTracker = createPlanTracker({
+    getUser: (id) => db.getUserById(id, 'email role accessEndedAt'),
+    contextOf,
+    getProject: db.getChatProject,
+    trackerServers,
+    connectionOf,
+    githubAvailable,
+    githubCall,
+    projectsService,
+    identityHeaders,
+    isGuest,
+  });
+  return planTracker;
+}
+
+/**
+ * What the planning service reads and writes for a plan as its person: the project's linked trackers and its pages
+ * (`services/tenantPlanTracker.js`).
+ */
+router.post('/plan-tracker', express.json({ limit: '1mb' }), async (req, res) => {
+  if (!fromPlanning(req)) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  const { parseRequest } = require('~/server/services/tenantPlanTracker');
+  const request = parseRequest(req.body);
+  if (request.error) {
+    return res.status(400).json({ error: request.error });
+  }
+  try {
+    const { status, body } = await planTrackerOf()(request);
+    return res.status(status).json(body);
+  } catch (error) {
+    logger.error(`[tenant/plan-tracker] ${error.message}`);
+    return res.status(500).json({ error: 'internal error' });
+  }
+});
+
 router.get('/inbox/stream', requireJwtAuth, (req, res) => {
   const userId = req.user?.id;
 
