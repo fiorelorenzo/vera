@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Button } from '@librechat/client';
 import type { Plan, PlanAct, PlanAction, PlanEdit, PlanTreeData } from '~/hooks/usePlans';
 import type { TranslationKeys } from '~/hooks';
-import { PlanActionError, isPlanDone, usePlans } from '~/hooks/usePlans';
+import { PlanActionError, isChangeNotMade, isPlanDone, usePlans } from '~/hooks/usePlans';
 import { CLOSED, isUnsaved } from './cardView';
 import type { CardView } from './cardView';
 import PlanTreeCard from './PlanTreeCard';
@@ -112,6 +112,10 @@ function Tree({ plan, tree, act }: { plan: Plan; tree: PlanTreeData; act: PlanAc
   const stopped = plan.waitsFor?.kind === 'stopped';
   const stale = askable && looked !== tree.version;
   const pending = (plan.requests ?? []).filter((request) => request.sent !== true);
+  const notMade = isChangeNotMade(plan);
+  /* A chat that is gone would not take another try: the header offers a new one. */
+  const reason = plan.waitsFor?.reason;
+  const retriable = reason !== 'gone' && reason !== 'moved';
   const draft = editable
     ? tree.cards.find((card) => views[card.id] != null && isUnsaved(views[card.id]))
     : undefined;
@@ -224,23 +228,25 @@ function Tree({ plan, tree, act }: { plan: Plan; tree: PlanTreeData; act: PlanAc
         );
       })}
 
-      <div className="border-border-light space-y-1 border-t px-3 py-2 text-xs">
-        <p className="text-text-secondary empty:hidden">
-          {dropped > 0 && `${localize('com_ui_plan_tree_dropped', { 0: String(dropped) })} `}
-          {left > 0 && localize('com_ui_plan_tree_left_alone', { 0: String(left) })}
-        </p>
-        {tree.decision !== 'create' && (
-          <p className="text-text-secondary flex flex-wrap items-center gap-2">
-            {localize(
-              tree.project?.new === true
-                ? 'com_ui_plan_tree_not_yet_project'
-                : 'com_ui_plan_tree_not_yet',
-              { 0: tree.beside },
-            )}
-            {marked(tree.besideChanged)}
+      {(dropped > 0 || left > 0 || tree.decision !== 'create') && (
+        <div className="border-border-light space-y-1 border-t px-3 py-2 text-xs">
+          <p className="text-text-secondary empty:hidden">
+            {dropped > 0 && `${localize('com_ui_plan_tree_dropped', { 0: String(dropped) })} `}
+            {left > 0 && localize('com_ui_plan_tree_left_alone', { 0: String(left) })}
           </p>
-        )}
-      </div>
+          {tree.decision !== 'create' && (
+            <p className="text-text-secondary flex flex-wrap items-center gap-2">
+              {localize(
+                tree.project?.new === true
+                  ? 'com_ui_plan_tree_not_yet_project'
+                  : 'com_ui_plan_tree_not_yet',
+                { 0: tree.beside },
+              )}
+              {marked(tree.besideChanged)}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="border-border-light bg-surface-primary sticky bottom-0 space-y-2 rounded-b-xl border-t px-3 py-2 empty:hidden">
         {pending.length > 0 && (
@@ -255,12 +261,43 @@ function Tree({ plan, tree, act }: { plan: Plan; tree: PlanTreeData; act: PlanAc
             {localize(changing ? 'com_ui_plan_tree_changing' : 'com_ui_plan_tree_stale')}
           </p>
         )}
+        {notMade && (
+          <div className="space-y-2">
+            <p role="status" className="text-text-primary text-sm">
+              {localize('com_ui_plan_tree_not_made')}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {retriable && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11 max-sm:flex-1"
+                  disabled={sending > 0}
+                  onClick={() => void send('retry')}
+                >
+                  {localize('com_ui_plan_try_again')}
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 max-sm:flex-1"
+                disabled={sending > 0}
+                onClick={() => void send('keep')}
+              >
+                {localize('com_ui_plan_tree_leave')}
+              </Button>
+            </div>
+          </div>
+        )}
         {correcting && tree.refused != null && (
           <p role="alert" className="text-status-error text-sm wrap-anywhere">
-            {localize('com_ui_plan_tree_refused', {
-              0: tree.cards.find((card) => card.id === tree.refused?.card)?.title ?? '',
-              1: tree.refused.reason,
-            })}
+            {tree.refused.card == null
+              ? localize('com_ui_plan_tree_refused_beside', { 0: tree.beside })
+              : localize('com_ui_plan_tree_refused', {
+                  0: tree.cards.find((card) => card.id === tree.refused?.card)?.title ?? '',
+                  1: tree.refused.reason,
+                })}
           </p>
         )}
         {tree.decision === 'create' && !stopped && (

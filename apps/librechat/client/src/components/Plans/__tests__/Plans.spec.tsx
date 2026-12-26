@@ -32,6 +32,7 @@ jest.mock('~/components/Chat/Messages/Content/MarkdownLite', () => ({
 jest.mock('~/hooks/usePlans', () => ({
   PlanActionError: class extends Error {},
   isProposalAwaited: () => false,
+  isChangeNotMade: () => false,
   isPlanDone: (plan: Plan) => plan.stage === 'filed' || plan.stage === 'dropped',
   usePlans: () => ({ plans: mockPlans, act: mockAct, refetch: jest.fn(), enabled: true }),
 }));

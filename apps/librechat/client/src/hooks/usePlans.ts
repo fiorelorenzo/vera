@@ -69,8 +69,11 @@ export interface PlanTreeData {
   /** The version the person last looked at. */
   seen: number;
   decision?: 'create' | 'drop';
-  /** The card the tracker refused, with its words: filing waits for it to be corrected or left out. */
-  refused?: { card: string; reason: string };
+  /**
+   * What the tracker refused, with its words: filing waits for it to be put right. No `card` where it is the card to file
+   * beside.
+   */
+  refused?: { card?: string; reason: string };
 }
 
 /** One change of the person to their proposal. */
@@ -113,7 +116,7 @@ export interface Plan {
 
 export type PlanScope = { project: string } | { conversation: string } | { plan: string };
 
-export type PlanAction = 'retry' | 'drop' | 'edit' | 'change' | 'approve' | 'seen';
+export type PlanAction = 'retry' | 'drop' | 'edit' | 'change' | 'keep' | 'approve' | 'seen';
 
 /** Answers the plan as it is afterwards. */
 export type PlanAct = (
@@ -136,13 +139,22 @@ const LIVE_MS = 5000;
 
 export const isPlanDone = (plan: Plan) => plan.stage === 'filed' || plan.stage === 'dropped';
 
+/** Whether a change the person asked of the proposal waits on a plan that has stopped: theirs to try again or take back. */
+export const isChangeNotMade = (plan: Plan) =>
+  plan.mine &&
+  plan.proposal != null &&
+  plan.proposal.decision == null &&
+  plan.waitsFor?.kind === 'stopped' &&
+  plan.requests?.some((request) => request.sent !== true) === true;
+
 /** Whether the plan's proposal is its person's move, or being redone for them. */
 export const isProposalAwaited = (plan: Plan) =>
   plan.mine &&
   plan.proposal != null &&
   (plan.waitsFor?.kind === 'approval' ||
     plan.waitsFor?.kind === 'turn' ||
-    plan.proposal.refused != null);
+    plan.proposal.refused != null ||
+    isChangeNotMade(plan));
 
 export const plansKey = (scope: PlanScope | null) => ['tenantPlans', scope] as const;
 

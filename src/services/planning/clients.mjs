@@ -30,7 +30,7 @@ export function codeFiling({ url, key }) {
       const body = await answer.json().catch(() => ({}));
       if (answer.ok && body.identifier) return body.identifier;
       // What the tracker refuses for good, or a card that is delegated no more, is not tried again by itself.
-      throw Object.assign(new Error(body.error ?? `Vera Code answered ${answer.status}`), { permanent: answer.status === 404 || answer.status === 422 });
+      throw Object.assign(new Error(body.error ?? `Vera Code answered ${answer.status}`), { permanent: answer.status === 404 || answer.status === 422, beside: answer.status === 404 });
     },
   };
 }

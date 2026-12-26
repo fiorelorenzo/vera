@@ -762,3 +762,57 @@ test("a card the tracker refuses is named with its words, corrected or left out,
   assert.deepEqual([...it.made.values()].map((made) => made.title), ["Start a return", "Show returns", "Tell the customer"]);
   assert.equal((await it.store.get(id)).stage, "filed");
 });
+
+test("a change whose turn failed can be taken back, and the version the person saw approved", async (t) => {
+  const it = world(t);
+  const id = await proposed(it);
+  it.head.outcome = { error: true, text: '{"type":"token_balance","balance":0}' };
+  await it.plans.change(ADA, id, { text: "Split the second." });
+  await assert.rejects(it.plans.keep(ADA, id), { code: "changing" }, "not while it is being made");
+  await it.settle();
+  await it.settle();
+  assert.deepEqual((await it.plans.one(ADA, id)).waitsFor, { kind: "stopped", reason: "allowance" });
+  await assert.rejects(it.plans.keep(BO, id), { status: 403 });
+  const kept = await it.plans.keep(ADA, id);
+  assert.deepEqual([kept.waitsFor, kept.requests, kept.proposal.version], [{ kind: "approval" }, [], 1]);
+  await it.plans.approve(ADA, id, { version: 1 });
+  await it.settle();
+  assert.equal(it.made.size, 4);
+  assert.equal(it.head.notes().length, 1, "no other turn is started for it");
+});
+
+test("an old yes taken in on a stopped plan sets it going", async (t) => {
+  const it = world(t);
+  const id = await flat(it, {});
+  const { gateId } = await it.gates.create({ question: "Create these 2 cards?", options: ["Create them", it.strings.drop], userId: ADA.userId, form: { about: { v: 1, kind: "plan", title: "Returns", facts: [{ type: "plan", id, chat: CHAT }], links: [], answers: [] }, plan: { id, question: "proposal" } } });
+  const doc = it.collection.docs.get(id);
+  Object.assign(doc.proposal, { gate: gateId });
+  doc.halted = "gone";
+  await it.gates.resolve({ gateId, resolution: "Create them", answer: { action: "accept", content: { answer: "Create them" } } });
+  await it.settle();
+  assert.equal(it.made.size, 2);
+  assert.equal((await it.store.get(id)).stage, "filed");
+});
+
+test("a refusal of the card to file beside blames no card", async (t) => {
+  const it = world(t);
+  const id = await proposed(it);
+  it.filing.fail = () => Object.assign(new Error("no such card of yours"), { permanent: true, beside: true });
+  await it.plans.approve(ADA, id, { version: 1 });
+  await it.settle();
+  assert.deepEqual((await treeOf(it, id)).refused, { reason: "no such card of yours" });
+});
+
+test("a change not made yet goes with the plan to another chat, and is told there", async (t) => {
+  const it = world(t);
+  const id = await proposed(it);
+  it.head.chats.delete(CHAT);
+  await it.plans.change(ADA, id, { text: "Split the second." });
+  await it.settle();
+  await it.settle();
+  await it.plans.note(ADA, { plan: id, stage: "reading" }, OTHER_CHAT);
+  assert.deepEqual((await it.plans.one(ADA, id)).requests.map((each) => each.sent), [undefined]);
+  await it.settle();
+  await it.settle();
+  assert.match(it.head.notes(OTHER_CHAT)[0].text, /Split the second\./);
+});

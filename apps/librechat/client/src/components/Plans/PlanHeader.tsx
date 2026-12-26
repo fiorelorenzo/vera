@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { ListChecks } from 'lucide-react';
 import { Button } from '@librechat/client';
 import type { Plan, PlanAct, PlanStage } from '~/hooks/usePlans';
+import { isChangeNotMade } from '~/hooks/usePlans';
 import type { TranslationKeys } from '~/hooks';
 import useAskInProject from '~/hooks/useAskInProject';
 import { useLocalize } from '~/hooks';
@@ -134,12 +135,15 @@ export default function PlanHeader({
             {waits}
           </p>
         </div>
-        {/* A card the tracker refused is gone on from its tree, once corrected. */}
-        {stopped != null && !chatLost && plan.proposal?.refused == null && (
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={retry}>
-            {localize('com_ui_plan_try_again')}
-          </Button>
-        )}
+        {/* A refused card and a change that was not made are gone on from in the tree. */}
+        {stopped != null &&
+          !chatLost &&
+          plan.proposal?.refused == null &&
+          !isChangeNotMade(plan) && (
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={retry}>
+              {localize('com_ui_plan_try_again')}
+            </Button>
+          )}
         {children}
       </div>
       {chatLost && (

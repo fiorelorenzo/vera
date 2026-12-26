@@ -221,6 +221,9 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         } else if (gate.options.length === 2 && gate.resolution === gate.options[0] && proposal.version === 1) {
           // The yes of 1.0.0-rc.90's question, which listed the cards it was said to: they are still those.
           proposal.decision = "create";
+          // As a yes on the tree does: what had stopped the plan does not hold the cards back.
+          delete plan.halted;
+          plan.wake = null;
         } else delete proposal.gate;
       }
     }
@@ -426,7 +429,8 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       } catch (error) {
         log({ level: "warn", msg: "a plan's card was not created", plan: plan.id, error: error.message });
         // Said with the tracker's words, so that the person corrects the card or leaves it out.
-        if (error.permanent) return halt(plan.id, "filing", (next) => (next.proposal.refused = { card: card.id, reason: plainText(error.message, 300) ?? "" }));
+        // A refusal of the card to file beside is no fault of the one in hand.
+        if (error.permanent) return halt(plan.id, "filing", (next) => (next.proposal.refused = { ...(error.beside ? {} : { card: card.id }), reason: plainText(error.message, 300) ?? "" }));
         await store.change(plan.id, (next) => {
           next.proposal.tries = (next.proposal.tries ?? 0) + 1;
           next.proposal.notBefore = now() + Math.min(MAX_RETRY_MS, 30_000 * 2 ** next.proposal.tries);
@@ -495,7 +499,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         // The voice works on it here and reads, with what this call gives back, what was answered or closed: no turn is owed for that.
         for (const question of next.questions) if (question.told === undefined && (question.lapsed || (moves && (question.answeredAt !== undefined || question.skipped)))) question.told = next.round;
         if (!moves) return true;
-        for (const request of next.requests ?? []) request.told ??= next.round;
+        // A change asked and not made stays untold: the turn in the new chat carries it.
         next.conversationId = conversationId;
         next.voice = caller.voice ?? next.voice;
         next.wake = null;
@@ -653,6 +657,18 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         if (requests.some((each) => each.told === undefined && each.text === asked && each.card === card?.id)) return false;
         if (requests.length >= LIMITS.requests) throw new PlanError("Too many changes were asked of this plan: say it in its chat.", 409);
         requests.push({ id: `r${requests.length + 1}`, text: asked, ...(card ? { card: card.id } : {}), at: now() });
+        return true;
+      });
+    },
+
+    /** Takes back the changes a stopped plan has not made: the tree stays as its person saw it, theirs to approve. */
+    async keep(caller, id) {
+      return changeOwn(caller, id, undecided, (next) => {
+        const failed = next.wake?.state === "failed";
+        if (!failed && !next.halted) throw new PlanError("A change you asked for is being made.", 409, "changing");
+        next.requests = (next.requests ?? []).filter((each) => each.told !== undefined);
+        // Answers the failed turn carried are still to be told: the plan stays stopped for those.
+        if (failed && !next.questions.some((each) => each.answeredAt !== undefined && each.told === undefined)) next.wake = null;
         return true;
       });
     },

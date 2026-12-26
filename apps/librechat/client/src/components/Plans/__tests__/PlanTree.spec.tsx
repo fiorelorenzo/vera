@@ -15,6 +15,7 @@ jest.mock('~/components/Chat/Messages/Content/MarkdownLite', () => ({
 jest.mock('~/hooks/usePlans', () => ({
   PlanActionError: class extends Error {},
   isPlanDone: (plan: Plan) => plan.stage === 'filed' || plan.stage === 'dropped',
+  isChangeNotMade: jest.requireActual('~/hooks/usePlans').isChangeNotMade,
   usePlans: () => ({ plans: mockWhole }),
 }));
 /** The plan as read by itself, with its cards' texts; none while it is on its way. */
@@ -272,4 +273,23 @@ it('shows the texts of the plan read by itself, and edits none before they are t
   view.rerender(<PlanTree plan={plan({}, bare)} act={act} />);
   expect(screen.getByText('From the order.')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Edit' }).hasAttribute('disabled')).toBe(false);
+});
+
+it('says a change was not made, and offers to try again or to leave the plan as it is', async () => {
+  const stopped = plan({
+    waitsFor: { kind: 'stopped', reason: 'allowance' },
+    requests: [{ id: 'r1', text: 'Split it' }],
+  });
+  const view = render(<PlanTree plan={stopped} act={act} />);
+  expect(screen.getByText('The change was not made.')).toBeTruthy();
+  expect(screen.queryByText('Your change is being made.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(act).toHaveBeenCalledWith(plan().id, 'retry', undefined);
+  const leave = screen.getByRole('button', { name: 'Leave it as it is' });
+  await waitFor(() => expect(leave.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(leave);
+  expect(act).toHaveBeenCalledWith(plan().id, 'keep', undefined);
+  view.rerender(<PlanTree plan={plan()} act={act} />);
+  const create = screen.getByRole('button', { name: 'Create 2 cards beside APP-1' });
+  await waitFor(() => expect(create.hasAttribute('disabled')).toBe(false));
 });
