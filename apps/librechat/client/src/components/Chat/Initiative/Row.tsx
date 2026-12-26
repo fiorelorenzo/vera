@@ -265,17 +265,7 @@ export default function Row({
 
   const content = (
     <>
-      {row.summary != null && (
-        <p
-          className={cn(
-            'text-text-primary text-sm [overflow-wrap:anywhere] whitespace-pre-wrap',
-            /* A sheet scrolls as a whole. */
-            layout !== 'sheet' && 'max-h-48 overflow-y-auto',
-          )}
-        >
-          {row.summary}
-        </p>
-      )}
+      {row.summary != null && <Summary text={row.summary} whole={layout === 'sheet'} />}
       {row.facts.length > 0 && (
         <dl className="mt-2 grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
           {row.facts.map((fact) => (
@@ -540,6 +530,47 @@ export default function Row({
         </div>
       )}
     </div>
+  );
+}
+
+/** A row open in place shows this much of a long text and a press for the rest; a sheet scrolls as a whole. */
+function Summary({ text, whole }: { text: string; whole: boolean }) {
+  const localize = useLocalize();
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [long, setLong] = useState(false);
+  const [all, setAll] = useState(false);
+  const folded = !whole && !all;
+  useLayoutEffect(() => {
+    const paragraph = ref.current;
+    if (paragraph == null || !folded) {
+      return undefined;
+    }
+    const measure = () => setLong(paragraph.scrollHeight > paragraph.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(paragraph);
+    return () => observer.disconnect();
+  }, [text, folded]);
+  return (
+    <>
+      <p
+        ref={ref}
+        className={cn(
+          'text-text-primary text-sm [overflow-wrap:anywhere] whitespace-pre-wrap',
+          folded && 'line-clamp-8',
+        )}
+      >
+        {text}
+      </p>
+      {!whole && long && !all && (
+        <button type="button" className={cn(linkClasses, 'mt-1')} onClick={() => setAll(true)}>
+          {localize('com_ui_show_all')}
+        </button>
+      )}
+    </>
   );
 }
 

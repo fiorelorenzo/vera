@@ -318,6 +318,7 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
           // Their own connectors, so theirs to look at.
           <ChangedTools
             changes={state.toolWatch ?? {}}
+            unreadable={state.toolDigestsUnreadable}
             canDismiss
             titleOf={(name) => {
               const server = servers.find((each) => String(each.name) === name);

@@ -50,7 +50,7 @@ import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { MAX_TOOLS, classifyTools, createDiscover } from "./connector-discover.mjs";
 import { checkProblem, openConnectorChecks, openConnectorPending } from "./connector-checks.mjs";
-import { changesOf, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
+import { acceptDigests, changesOf, digestsUnreadable, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
 import { createLogos } from "../../render/logos.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
@@ -232,6 +232,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         connectorChecks: connectorChecks.read(connectors),
         // What each connector changed since somebody last looked: the rules that match nothing and the tools nobody sorted (`shared/tool-watch.mjs`).
         toolWatch: changesOf(stateDir, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)).map((server) => server.name)),
+        ...(digestsUnreadable(stateDir) ? { toolDigestsUnreadable: true } : {}),
         // How many tools of each connector Vera's own rounds use, and why the rest are skipped.
         toolUse: cur.tenant.features.initiative === true ? toolUse(cur.tenant, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)), readWatch(stateDir)) : {},
         // The servers that are the installation's own services or a person's browser: not connectors, so a role's picker leaves them out.
@@ -258,6 +259,25 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     if (entry === undefined) throw new ChangeError("there is nothing to look at for a connector of that name", { code: "not_found", status: 404 });
     audit.record({ actor: caller, action, target: name.slice(0, 64), outcome: "ok", detail: { rules: before[name].quiet.length, tools: before[name].unclassified.length } });
     return { ok: true };
+  }
+
+  /**
+   * Somebody read what tools of a connector now say of themselves and lets apps outside Vera have them again (`POST
+   * /v1/connectors/<name>/accept`, `{ tools: { name: digest } }`): only the form that was shown is accepted. Who may is as for
+   * `markToolsSeen`, which never does this: it was pressed about other things.
+   */
+  async function acceptTools(caller, name, body) {
+    const action = "connector.tools_accepted";
+    const cur = await current();
+    const server = (cur.tenant?.servers ?? []).find((each) => each.name === name);
+    if (server && isPersonal(server)) savedConnector(caller, cur, name, action);
+    else need(caller, cur.tenant, CAPABILITY.write, action);
+    const tools = body?.tools;
+    if (tools === null || typeof tools !== "object" || Array.isArray(tools)) throw new ChangeError("send the tools to accept", { code: "invalid", status: 400 });
+    const accepted = server ? acceptDigests(stateDir, name, tools) : 0;
+    if (accepted === 0) throw new ChangeError("those tools changed again or are not waiting: look once more", { code: "conflict", status: 409 });
+    audit.record({ actor: caller, action, target: name.slice(0, 64), outcome: "ok", detail: { tools: accepted } });
+    return { ok: true, accepted };
   }
 
   async function schema(caller) {
@@ -695,9 +715,9 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   const logos = createLogos({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
   const browsers = createBrowsers({ file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, challengeCounts, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
   // What a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
-  const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
+  const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), toolDigestsUnreadable: () => digestsUnreadable(stateDir), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
   // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
-  const machineConnectors = createMachineConnectors({ current });
+  const machineConnectors = createMachineConnectors({ current, stateDir });
   const storage = createStorage({ current, need, credentials, audit, ...(storageFetch ? { fetch: storageFetch } : {}) });
   const secrets = createSecrets({ current, can, audit, credentials, change, stateFile: join(scratchDir, "secret-reads.json"), broker, reindex: async () => { const { tenant } = await current(); if (tenant) reconcileIndex({ tenant, env, settingsDir: scratchDir }); }, env });
   const codeSetup = createCodeSetup({ change, current, can, credentials, audit, ...(codeFetch ? { fetch: codeFetch } : {}) });
@@ -1328,5 +1348,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

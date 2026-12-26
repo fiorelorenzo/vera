@@ -57,6 +57,14 @@ async function destroyGrant(grantId) {
   await stateModel().deleteMany({ $or: [{ grantId }, { _id: keyOf('Grant', grantId) }] });
 }
 
+/** The stored names of the tokens of a grant: what an app that was closed may still present. */
+async function tokenKeys(grantId) {
+  const records = await stateModel()
+    .find({ grantId, _id: { $regex: '^(AccessToken|RefreshToken):' } }, '_id')
+    .lean();
+  return records.map(({ _id }) => _id);
+}
+
 /** Drops what was issued and matches `filter` (`{}` for all of it). */
 async function forgetIssued(filter) {
   await stateModel().deleteMany(filter);
@@ -192,4 +200,4 @@ async function loadKeys() {
   return JSON.parse(decryptV3(stored.sealed));
 }
 
-module.exports = { createAdapter, claim, destroyGrant, forgetIssued, loadKeys, keyOf };
+module.exports = { createAdapter, claim, destroyGrant, forgetIssued, loadKeys, keyOf, tokenKeys };
