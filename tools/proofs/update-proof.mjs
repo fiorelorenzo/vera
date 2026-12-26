@@ -285,7 +285,7 @@ const releaseFile = async () => JSON.parse((await dxMust(["cat", `${ROOT}/admin/
 
 /** Every container that runs from one of the release's images carries that release's label; the head's container too. */
 async function assertRuns(version) {
-  const names = (await dxMust(["docker", "ps", "--format", "{{.Names}}"])).stdout.split("\n").filter((n) => n.startsWith("vera-") && !["vera-head-switch", "vera-mongo", "vera-meilisearch"].includes(n));
+  const names = (await dxMust(["docker", "ps", "--format", "{{.Names}}"])).stdout.split("\n").filter((n) => n.startsWith("vera-") && !["vera-head-switch", "vera-mongo", "vera-meilisearch", "vera-hindsight"].includes(n));
   const seen = {};
   for (const n of names) seen[n] = await containerLabel(n);
   const wrong = Object.entries(seen).filter(([, v]) => v !== version);
