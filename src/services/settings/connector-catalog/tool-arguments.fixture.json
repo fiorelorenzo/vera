@@ -1159,10 +1159,6 @@
       "rejected",
       "threadCommentId"
     ],
-    "UpdateRiskAssessment": [
-      "enabled",
-      "instructions"
-    ],
     "UpdateTeamResource": [
       "folder",
       "id",

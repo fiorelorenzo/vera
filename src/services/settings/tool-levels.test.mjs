@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CONNECTION_ENV, LAUNCHER } from "../../../deploy/overlay/mcp/postgres-connection.mjs";
 import { ENTRIES } from "./connector-catalog/entries.mjs";
-import { CATALOG_LEVELS, NEVER_ARGUMENTS, SEND_ARGUMENTS } from "./connector-catalog/levels.mjs";
+import { CATALOG_LEVELS, NEVER_ARGUMENTS, SEND_ARGUMENTS, CARD_WRITES } from "./connector-catalog/levels.mjs";
 import { canSend, listedFrom, toolLevel } from "./tool-levels.mjs";
 
 /** The tool names each vendor's server listed when the levels were written. */
@@ -267,4 +267,10 @@ test("a card is never handed to an agent from outside", () => {
   for (const args of [{ delegate: "vera" }, { delegate: { id: "a1" } }, { title: "x", delegate: "me" }]) {
     for (const tool of ["CreateIssue", "UpdateIssue", "BulkUpdateIssue"]) assert.equal(toolLevel(linear, tool, {}, args), "never", tool);
   }
+});
+
+test("a text that instructs an automation is offered to nobody, and bringing a card back counts as writing one", () => {
+  const linear = { name: "linear", transport: { url: "https://mcp.linear.app/mcp" } };
+  for (const tool of ["SaveReviewCriterion", "CreateUserSkill", "UpdateUserSkill", "UpdateRiskAssessment", "CreateAutomation", "EditAutomation"]) assert.equal(toolLevel(linear, tool, {}, {}), "never", tool);
+  for (const tool of ["RestoreIssue", "RestoreProject"]) assert.ok(CARD_WRITES.has(tool), tool);
 });

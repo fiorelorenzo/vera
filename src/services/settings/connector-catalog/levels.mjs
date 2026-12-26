@@ -225,14 +225,16 @@ const linear = {
     CreateInitiativeView CreateIssueLabel CreateIssueTemplate CreateIssueView CreateProjectLabel CreateProjectMilestone CreateProjectTemplate CreateProjectView
     CreateTeamResource CreateWorkspaceResource DeleteDocument DeleteInitiative DeleteIssue DeleteProject 
     PinDocument PrepareFileUpload RestoreDocument RestoreInitiative RestoreInitiativeLabel RestoreIssue RestoreIssueLabel RestoreProject RestoreProjectLabel RetireInitiativeLabel
-    RetireIssueLabel RetireProjectLabel SaveReviewCriterion SetReminder UpdateAttachment UpdateCustomer UpdateCustomerRequest UpdateCycle UpdateDocument UpdateDocumentTemplate
+    RetireIssueLabel RetireProjectLabel SetReminder UpdateAttachment UpdateCustomer UpdateCustomerRequest UpdateCycle UpdateDocument UpdateDocumentTemplate
     UpdateInboxNotification UpdateInitiative UpdateInitiativeLabel UpdateInitiativeView UpdateIssueLabel UpdateIssueTemplate UpdateIssueView UpdateProject
-    UpdateProjectLabel UpdateProjectMilestone UpdateProjectTemplate UpdateProjectView UpdatePullRequestReviewFinding UpdateRiskAssessment UpdateTeamResource 
+    UpdateProjectLabel UpdateProjectMilestone UpdateProjectTemplate UpdateProjectView UpdatePullRequestReviewFinding UpdateTeamResource 
     UpdateWorkspaceResource UpsertInitiativeUpdateDraft UpsertProjectUpdateDraft`),
   send: names(`
-    CreateUserSkill UpdateUserSkill CreateInitiativeUpdate CreateProject CreateProjectSlackChannel CreateProjectUpdate EditComment EditPullRequestComment PostComment ResolveComment ShareDocument SubmitPullRequestReview
+    CreateInitiativeUpdate CreateProject CreateProjectSlackChannel CreateProjectUpdate EditComment EditPullRequestComment PostComment ResolveComment ShareDocument SubmitPullRequestReview
     SubmitToolFeedback UpdateInitiativeUpdate UpdateProjectUpdate UpdatePullRequest`),
+  // A text that instructs an automation or an agent of the tracker changes what runs without anybody looking: offered to nobody.
   never: names(`
+    CreateUserSkill SaveReviewCriterion UpdateRiskAssessment UpdateUserSkill
     AddTeamMember BulkAddTeamMember CreateAutomation CreateTeam DeleteAttachment DeleteAutomation DeleteComment DeleteCustomer DeleteCustomerRequest DeleteDocumentTemplate DeleteInitiativeLabel DeleteIssueLabel DeleteProjectLabel
     DeleteInitiativeUpdate DeleteInitiativeUpdateDraft DeleteInitiativeView DeleteIssueView DeleteProjectMilestone DeleteProjectUpdate DeleteProjectUpdateDraft DeleteProjectView
     DeletePullRequestComment DeleteReviewCriterion DeleteTeamResource DeleteUserSkill DeleteWorkspaceResource EditAutomation EnablePullRequestAutoMerge MergeInitiativeLabels
@@ -310,7 +312,7 @@ const telegram = {
  */
 export const SEND_ARGUMENTS = Object.freeze({
   "google-workspace": names("attachments base64_content base64_sha256 conference_data conference_id conference_passcode conference_provider conference_uri copy_requires_writer_permission decline_message fileUrl file_url guests_can_invite_others guests_can_modify guests_can_see_other_guests image_uri link_url properties response rsvp_comment writers_can_share"),
-  linear: names("assetUrl assignee attachmentUrl enabled fields formFieldValues formFields instructions lead leadTeam links members owner releases resource sharedWith shouldSyncSlackThread shouldUnsyncSlackThread subscribers synced template threadCommentId url workspace"),
+  linear: names("assetUrl assignee attachmentUrl fields formFieldValues formFields lead leadTeam links members owner releases resource sharedWith shouldSyncSlackThread shouldUnsyncSlackThread subscribers synced template threadCommentId url workspace"),
   atlassian: names("assignToSprint assignee fields inlineFileCollection inlineFileId inlineFileName query sprint update"),
 });
 
@@ -318,7 +320,7 @@ export const SEND_ARGUMENTS = Object.freeze({
 export const NEVER_ARGUMENTS = names("delegate file_path workspace_path");
 
 /** The tools that write or move a tracker's card, which where Vera takes ready cards by herself can start a run. */
-export const CARD_WRITES = new Set(names("CreateIssue UpdateIssue BulkUpdateIssue createJiraIssue editJiraIssue transitionJiraIssue"));
+export const CARD_WRITES = new Set(names("CreateIssue UpdateIssue BulkUpdateIssue createJiraIssue editJiraIssue transitionJiraIssue RestoreIssue RestoreProject"));
 
 /** Whether a call reads a file of the machine its server runs on. */
 export const readsServerFile = (args) => args !== null && typeof args === "object" && readsFile(args);

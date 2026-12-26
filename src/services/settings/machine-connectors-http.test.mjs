@@ -98,9 +98,10 @@ test("where Vera takes ready cards by herself, writing a card from outside is a 
       await createMachineConnectors({ current: async () => ({ tenant: { ...tenant, ...more } }) }).levels({ email: "sam@example.com" }, [
         { connector: "linear", name: "CreateIssue", args: { title: "x" } },
         { connector: "linear", name: "CreateDocument", args: { title: "x" } },
+        { connector: "linear", name: "RestoreIssue", args: { id: "x" } },
       ])
     ).levels;
-  assert.deepEqual(await asked({}), ["write", "write"]);
-  assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: false }] } }), ["write", "write"]);
-  assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: true }] } }), ["send", "write"]);
+  assert.deepEqual(await asked({}), ["write", "write", "write"]);
+  assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: false }] } }), ["write", "write", "write"]);
+  assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: true }] } }), ["send", "write", "send"]);
 });
