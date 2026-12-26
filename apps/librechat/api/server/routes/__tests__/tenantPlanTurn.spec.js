@@ -2,7 +2,7 @@ const express = require('express');
 const request = require('supertest');
 
 /**
- * The turn a plan goes on with (docs/servers/planning.md): the planning service asks as often as it likes, the trigger
+ * The turn a plan goes on with (docs/develop/servers/planning.md): the planning service asks as often as it likes, the trigger
  * service is given one delivery per round, and that delivery runs after whatever the chat is answering. The envelope, its
  * fingerprint and the execution host are the real ones.
  */

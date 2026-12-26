@@ -1,4 +1,4 @@
-// Which card is taken next (docs/servers/code.md, "The order of the queue"): from what the tracker says at the choice, not at the delegation.
+// Which card is taken next (docs/develop/servers/code.md, "The order of the queue"): from what the tracker says at the choice, not at the delegation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";

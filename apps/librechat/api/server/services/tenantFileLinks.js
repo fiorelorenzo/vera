@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/file-storage.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/file-storage.md.
  *
  * With the files in an S3 bucket (`fileStrategy: s3`), the `filepath` the head stores in a message's `files` and `attachments` is a presigned URL that
  * lives `S3_URL_EXPIRY_SECONDS`. The head re-signs it for the file list, a person's avatar and an agent's avatar, and nowhere else, so a picture a tool made

@@ -1,4 +1,4 @@
-// Whether a release is up (docs/servers/code.md, "Verification"): first the end of what the trigger started on GitHub, then the project's
+// Whether a release is up (docs/develop/servers/code.md, "Verification"): first the end of what the trigger started on GitHub, then the project's
 // address. The address is read by the web reader's own fetch, so it is held to the same policy as `web_fetch` and a watch: public addresses
 // only, judged on the one the socket connects to, every redirect judged again, time and size bounded. Nothing of what the page says is kept:
 // a sentence here carries the address, a status and fixed words.

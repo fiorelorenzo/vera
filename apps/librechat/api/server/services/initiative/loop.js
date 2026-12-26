@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * The tool loop both halves of a round run: the model is called with a list of tools the code built, until one of them ends
  * the run or a limit does.

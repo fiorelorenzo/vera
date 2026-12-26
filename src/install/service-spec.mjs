@@ -62,14 +62,14 @@ export const SERVICES = {
     args: () => ["--port", String(backendPortOf("pages"))],
     env: (v, home) => ({ PAGES_TOKEN_FILE: v.pagesTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/pages`, ...TMP(v, home) }),
   },
-  // The pages of each project (docs/servers/projects.md): the repositories live under the services' home, so the backup carries them; a project's record is read from the head's database.
+  // The pages of each project (docs/develop/servers/projects.md): the repositories live under the services' home, so the backup carries them; a project's record is read from the head's database.
   projects: {
     image: "services",
     script: "src/services/projects/server.mjs",
     args: (v) => ["--port", String(v.ports.projects)],
     env: (v, home) => ({ PROJECTS_TOKEN_FILE: v.projectsTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/projects`, ...mongoEnv(v), ...TMP(v, home) }),
   },
-  // Plans that last for days (docs/servers/planning.md): kept in the head's database; it reads the questions from the gate store under the services'
+  // Plans that last for days (docs/develop/servers/planning.md): kept in the head's database; it reads the questions from the gate store under the services'
   // home and the drawings from the artifacts directory.
   planning: {
     image: "services",
@@ -77,14 +77,14 @@ export const SERVICES = {
     args: (v) => ["--port", String(v.ports.planning)],
     env: (v, home) => ({ PLANNING_TOKEN_FILE: v.planningTokenFile, ...mongoEnv(v), ...TMP(v, home) }),
   },
-  // The copies of the linked repositories (docs/servers/code-reader.md): on a volume of this service's alone (compose.yml), so no other service reads them and no backup carries them.
+  // The copies of the linked repositories (docs/develop/servers/code-reader.md): on a volume of this service's alone (compose.yml), so no other service reads them and no backup carries them.
   "code-reader": {
     image: "services",
     script: "src/services/code-reader/server.mjs",
     args: (v) => ["--port", String(v.ports.codeReader)],
     env: () => ({ VERA_CODE_COPIES_DIR: "/var/lib/vera/code-reader" }),
   },
-  // A file area per person (docs/servers/workspace.md). The directory is the data directory's `workspace` folder, mounted at the path `VERA_WORKSPACE_DIR` names (compose.yml); a run of its `workspace_run` tool
+  // A file area per person (docs/develop/servers/workspace.md). The directory is the data directory's `workspace` folder, mounted at the path `VERA_WORKSPACE_DIR` names (compose.yml); a run of its `workspace_run` tool
   // starts a container through `docker-guard-sandbox`.
   workspace: {
     image: "services",
@@ -93,7 +93,7 @@ export const SERVICES = {
     env: (v, home) => ({ WORKSPACE_DIR: v.workspaceDir, WORKSPACE_TOKEN_FILE: v.workspaceTokenFile, ...TMP(v, home) }),
     docker: true,
   },
-  // The way out of a workspace run (docs/servers/workspace.md, "Network"): a proxy on a Unix socket for each person whose runs may reach the public internet, which listens on no port. It is on
+  // The way out of a workspace run (docs/develop/servers/workspace.md, "Network"): a proxy on a Unix socket for each person whose runs may reach the public internet, which listens on no port. It is on
   // wherever the workspace is, and shares the directory of its sockets (`VERA_SANDBOX_SOCKETS`, compose.yml) with the workspace service and, as one bind of one person's directory, with a run. It asks
   // the secrets broker (a key of its own) for the keys a person's sandbox holds with `inject`, to add them to the requests to their hosts, and carries a run's lease requests to the broker on a second socket of the person's directory (`lease-relay.mjs`).
   "sandbox-egress": {
@@ -118,7 +118,7 @@ export const SERVICES = {
   // from the tenant here, so a port set in the tenant file reaches it like any other service's; how long a service may idle is `VERA_LAZY_IDLE_MINUTES` (compose.yml).
   activator: { image: "services", script: "src/services/activator/server.mjs", env: (v) => ({ VERA_LAZY_TARGETS: JSON.stringify(lazyTargets(v, enabledServices(v))) }) },
   // The Settings area's apply path. It listens on loopback like every service; the compose service block gives it the daemon's
-  // socket and the product's host copy (docs/architecture.md, "What holds the Docker socket").
+  // socket and the product's host copy (docs/develop/architecture.md, "What holds the Docker socket").
   settings: {
     image: "services",
     script: "src/services/settings/service.mjs",
@@ -133,7 +133,7 @@ export const SERVICES = {
   "memory-gate": { image: "services", script: "src/services/memory-gate/server.mjs", args: (v) => ["--port", String(v.ports.memoryGate)], push: true },
   // It reads the spend ledger and which accounts still exist from the head's database.
   "budget-guard": { image: "services", script: "src/services/budget-guard/budget-guard.mjs", env: mongoEnv, push: true },
-  // Vera Code's service (docs/servers/code.md): loopback only, its claims and queue under the services' home.
+  // Vera Code's service (docs/develop/servers/code.md): loopback only, its claims and queue under the services' home.
   code: { image: "services", script: "src/services/code/server.mjs", args: (v) => ["--port", String(v.ports.code)], env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/code`, ...TMP(v, home) }) },
   // The installation's own check, once a minute. It asks the daemon for the project's containers through a read-only guard of its own (compose.yml), judges them with `doctor`'s
   // rules, probes the connectors that declare a healthcheck, and pushes the owner through the push directory and key the other pushers hold. It runs no coding agent.
@@ -224,7 +224,7 @@ export const SERVICE_CREDENTIALS = {
   "code-reader": (t) => ["CODE_READER_API_KEY", { file: MODEL_RELAY_KEY_FILE }, ...(t.features.codeChecks ? [{ file: CHECK_KEY_FILE }] : [])],
   workspace: (t) => ["WORKSPACE_API_KEY", ...(t.features.codeChecks ? [{ file: CHECK_KEY_FILE }] : [])],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
-  // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
+  // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/develop/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
   // copy when the credential root has one (a devbox's, carried by a move; the owner's own tools hold the same value) and starts with the operator key off, logged, when it has none.
   artifacts: () => ["ARTIFACTS_API_KEY", { file: "artifacts-operator.token" }],
   // The guard reads each plan account's windows through the subscription proxy: its management key, a file the render makes under the credential root.

@@ -14,7 +14,7 @@ const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection, canSee } = require('~/server/services/tenantAccess');
 
 /**
- * Product patch: who an artifact is shared with (docs/head/artifacts.md, "The artifacts page").
+ * Product patch: who an artifact is shared with (docs/develop/head/artifacts.md, "The artifacts page").
  *
  * Another router of its own, like the answers' (the page's read router stays `GET` only and its spec says so). Session-bound, and
  * the owner's alone: an artifact that is not theirs is "not found", one that is only shared with them a 403.

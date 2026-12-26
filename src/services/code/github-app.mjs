@@ -1,7 +1,7 @@
 // The identity a run works GitHub with: a GitHub App of the owner's, whose private key only the code service reads. Each lease mints a token for
 // one repository, with the permissions that lease needs and no other, which GitHub ends after an hour. The delivery credential that merges and
 // releases is a different identity and never leaves the service, so the rulesets of the repository can stop this App where the run must not
-// write (docs/servers/code.md, "What a run is given").
+// write (docs/develop/servers/code.md, "What a run is given").
 import { sign } from "node:crypto";
 import { GITHUB_URL, GitHubError } from "./github.mjs";
 

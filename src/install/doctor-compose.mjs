@@ -199,7 +199,7 @@ export async function checkAppsHost(tenant, { probeFn = localTlsProbe, publicFn 
   // `internal` signs its own certificate, which only the proxy on this machine can be asked with.
   const ask = kind === "internal" ? probeFn : publicFn;
   const page = await ask(apps.host, { path: SANDBOX_PATH });
-  const off = (why) => ({ status: "warn", reason: `${apps.host} ${why}: the views of MCP Apps will not open. ${kind === "acme" ? "Point its DNS record at this machine, as the domain's" : "Check its DNS record, certificate and route"} (docs/install.md, "The name MCP Apps are served from")` });
+  const off = (why) => ({ status: "warn", reason: `${apps.host} ${why}: the views of MCP Apps will not open. ${kind === "acme" ? "Point its DNS record at this machine, as the domain's" : "Check its DNS record, certificate and route"} (docs/self-host/install.md, "The name MCP Apps are served from")` });
   if (page.error) return off(`is not served (${page.error})`);
   if (page.status !== 200) return off(`is not served (${SANDBOX_PATH} answered ${page.status})`);
   if (!page.body.includes("window.__MCP_SANDBOX_CSP_APPLIED = true")) return off("serves the wrong page");

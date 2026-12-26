@@ -14,24 +14,30 @@ function loadRun(dir) {
 }
 
 const k = (value) => `${Math.round(value / 1000)}k`;
+/** A measure of one part of the score, which may not have been judged. */
+const of = (part, title, read) => [title, (score) => (score[part] ? read(score[part], score) : "not scored")];
 const METRICS = [
-  ["filed cards", (s) => s.cards.expected],
-  ["found", (s) => s.cards.found],
-  ["found in full", (s) => s.cards.full],
-  ["missed", (s) => s.cards.missed.length],
-  ["proposed", (s) => s.cards.produced],
-  ["of them created at once, with no plan", (s) => s.cards.direct],
-  ["added, asked for", (s) => s.cards.added.filter((each) => each.kind === "asked").length],
-  ["added, not asked", (s) => s.cards.added.filter((each) => each.kind !== "asked").length],
-  ["doubles not marked", (s) => s.doubles.same.length],
-  ["doubles marked", (s) => s.doubles.marked.length],
-  ["code claims checked", (s) => s.claims.true + s.claims.false.length + s.claims.imprecise.length],
-  ["false claims", (s) => s.claims.false.length],
-  ["imprecise claims", (s) => s.claims.imprecise.length],
-  ["claims not proven", (s) => s.claims.unproven.length + s.claims.unchecked],
-  ["broken citations", (s) => `${s.claims.citations.broken.length}/${s.claims.citations.checked}`],
-  ["questions asked", (s) => s.questions.asked],
-  ["answered by the code", (s) => s.questions.answerable.length],
+  of("cards", "filed cards", (cards) => cards.expected),
+  of("cards", "found", (cards) => cards.found),
+  of("cards", "found in full", (cards) => cards.full),
+  of("cards", "missed", (cards) => cards.missed.length),
+  of("cards", "done-when conditions met", (cards) => `${cards.conditions.met}/${cards.conditions.asked}${cards.conditions.uncounted ? ` (${cards.conditions.uncounted} cards not counted)` : ""}`),
+  of("cards", "most filed cards one card covers", (cards) => cards.widest),
+  of("cards", "filed cards a replay cannot find, found", (cards) => `${cards.apart.found}/${cards.apart.expected}`),
+  of("cards", "proposed", (cards) => cards.produced),
+  of("cards", "of them created at once, with no plan", (cards) => cards.direct),
+  of("cards", "added, asked for", (cards) => cards.added.filter((each) => each.kind === "asked").length),
+  of("cards", "added, not asked", (cards) => cards.added.filter((each) => each.kind !== "asked").length),
+  of("doubles", "doubles not marked", (doubles) => doubles.same.length),
+  of("doubles", "doubles marked", (doubles) => doubles.marked.length),
+  of("claims", "code claims checked", (claims) => claims.true + claims.false.length + claims.imprecise.length),
+  of("claims", "false claims", (claims) => claims.false.length),
+  of("claims", "imprecise claims", (claims) => claims.imprecise.length),
+  of("claims", "claims not proven", (claims) => claims.unproven.length + claims.unchecked),
+  of("citations", "broken citations", (citations) => `${citations.broken.length}/${citations.checked}`),
+  of("questions", "questions asked", (questions) => questions.asked),
+  of("questions", "answered by the code", (questions) => questions.answerable.length),
+  ["failed tool calls", (score) => score.failedCalls.length],
   ["input tokens (run)", (s) => k(inputOf(s.usage.runTotal))],
   ["of which cached", (s) => k(s.usage.runTotal.cacheRead)],
   ["output tokens (run)", (s) => k(s.usage.runTotal.output)],
@@ -43,13 +49,14 @@ const METRICS = [
 
 /** What one score names, for telling two apart. */
 const named = (score) => ({
-  found: score.cards.matches.filter((each) => each.produced.length).map((each) => `${each.key} ${each.title}`),
-  doubles: score.doubles.same.map((each) => `${each.title} = ${each.existing}`),
-  false: [...score.claims.false.map((each) => each.claim), ...score.claims.citations.broken.map((each) => `${each.cite}: ${each.why}`)],
+  found: (score.cards?.matches ?? []).filter((each) => each.produced.length).map((each) => `${each.key} ${each.title}`),
+  doubles: (score.doubles?.same ?? []).map((each) => `${each.title} = ${each.existing}`),
+  false: [...(score.claims?.false ?? []).map((each) => each.claim), ...score.citations.broken.map((each) => `${each.cite}: ${each.why}`)],
 });
 
 const without = (all, other) => all.filter((each) => !other.includes(each));
 const section = (title, items) => (items.length ? [`${title}:`, ...items.map((each) => `- ${each}`), ""] : []);
+const failures = (score) => score.failedCalls.map((each) => `${each.tool}: ${each.said.replace(/\s+/g, " ").slice(0, 200)}`);
 
 function caseReport(name, a, b, labels) {
   const head = b ? [`| | ${labels[0]} | ${labels[1]} |`, "| --- | ---: | ---: |"] : [`| | ${labels[0]} |`, "| --- | ---: |"];
@@ -57,21 +64,30 @@ function caseReport(name, a, b, labels) {
   const out = [`## ${name}`, "", ...head, ...rows, ""];
   if (b) {
     const [one, two] = [named(a), named(b)];
-    out.push(
-      ...section(`Found only by ${labels[1]}`, without(two.found, one.found)),
-      ...section(`Found only by ${labels[0]}`, without(one.found, two.found)),
-      ...section(`Doubles only in ${labels[1]}`, without(two.doubles, one.doubles)),
-      ...section(`False claims of ${labels[0]}`, one.false),
-      ...section(`False claims of ${labels[1]}`, two.false),
-    );
+    // What one of the two did not judge is no difference between them.
+    if (a.cards && b.cards) out.push(...section(`Found only by ${labels[1]}`, without(two.found, one.found)), ...section(`Found only by ${labels[0]}`, without(one.found, two.found)));
+    if (a.doubles && b.doubles) out.push(...section(`Doubles only in ${labels[1]}`, without(two.doubles, one.doubles)));
+    out.push(...section(`False claims of ${labels[0]}`, one.false), ...section(`False claims of ${labels[1]}`, two.false));
+    out.push(...section(`Failed tool calls of ${labels[0]}`, failures(a)), ...section(`Failed tool calls of ${labels[1]}`, failures(b)));
     if (JSON.stringify(a.commits) !== JSON.stringify(b.commits)) out.push("The two were scored on different commits: the case changed between them.", "");
     if (a.judge !== b.judge) out.push(`Judged by different models (${a.judge}, ${b.judge}).`, "");
   } else {
     const one = named(a);
-    out.push(...section("Missed", a.cards.missed.map((each) => `${each.key} ${each.title}`)), ...section("Added", a.cards.added.map((each) => `${each.title} (${each.kind})`)), ...section("Doubles not marked", one.doubles), ...section("False claims", one.false), ...section("Asked though the code answers", a.questions.answerable.map((each) => each.question)));
+    out.push(
+      ...section("Missed", (a.cards?.missed ?? []).map((each) => `${each.key} ${each.title}`)),
+      ...section("Filed after seeing what a replay has not", (a.cards?.apart.cards ?? []).map((each) => `${each.key} ${each.title} (${each.needs}, ${each.found ? "found" : "not found"})`)),
+      ...section("Added", (a.cards?.added ?? []).map((each) => `${each.title} (${each.kind})`)),
+      ...section("Doubles not marked", one.doubles),
+      ...section("False claims", one.false),
+      ...section("Asked though the code answers", (a.questions?.answerable ?? []).map((each) => each.question)),
+      ...section("Failed tool calls", failures(a)),
+    );
   }
-  const stopped = [a, b].filter(Boolean).map((score, at) => (score.stopped === "done" ? null : `${labels[at]} stopped early: ${score.stopped}`)).filter(Boolean);
-  return [...out, ...stopped, ...(stopped.length ? [""] : [])].join("\n");
+  const notes = [a, b].flatMap((score, at) => {
+    if (!score) return [];
+    return [...(score.stopped === "done" ? [] : [`${labels[at]} stopped early: ${score.stopped}`]), ...score.incomplete.map((each) => `${labels[at]} was not fully scored, ${each.part}: ${each.why}`)];
+  });
+  return [...out, ...notes, ...(notes.length ? [""] : [])].join("\n");
 }
 
 /** A Markdown report of the run at `one`, or of it beside the run at `two`. */

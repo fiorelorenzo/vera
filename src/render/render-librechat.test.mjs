@@ -300,16 +300,16 @@ test("writeTools render the confirmation block for a one-server tenant", () => {
   assert.match(rendered.endpoints.agents.toolApproval.reason, /write action/);
 });
 
-test("every server gets a one-line doc comment pointing at docs/servers/<name>.md, and a memory server at docs/servers/hindsight.md whatever its name", () => {
+test("every server gets a one-line doc comment pointing at docs/develop/servers/<name>.md, and a memory server at docs/develop/servers/hindsight.md whatever its name", () => {
   const text = renderLibrechat(fixtureTenant());
   for (const server of liveServers(fixtureTenant())) {
-    assert.match(text, new RegExp(`# see docs/servers/${server.memory ? "hindsight" : server.name}\\.md`), `server "${server.name}"`);
+    assert.match(text, new RegExp(`# see docs/develop/servers/${server.memory ? "hindsight" : server.name}\\.md`), `server "${server.name}"`);
   }
 });
 
 test("corpusDocsDir overrides where the doc comment points", () => {
-  const text = renderLibrechat(fixtureTenant(), { corpusDocsDir: "tenant/docs/servers" });
-  assert.match(text, /# see tenant\/docs\/servers\/hindsight\.md/);
+  const text = renderLibrechat(fixtureTenant(), { corpusDocsDir: "tenant/docs/develop/servers" });
+  assert.match(text, /# see tenant\/docs\/develop\/servers\/hindsight\.md/);
 });
 
 test("a header-auth server's Authorization value carries the credential ref, never a value", () => {

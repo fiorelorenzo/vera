@@ -1,4 +1,4 @@
-// The memory gate (docs/decisions.md): a loopback proxy between every agent and Hindsight.
+// The memory gate (docs/develop/decisions.md): a loopback proxy between every agent and Hindsight.
 //
 // It holds the real Hindsight key and no caller ever does. A caller is bound to ONE bank:
 //   - the head presents `Authorization: Bearer <head key>` and the bank is the one in the URL (the head fills it per signed-in

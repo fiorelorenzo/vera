@@ -18,7 +18,7 @@
 // claim, and no more: a JavaScript string cannot be zeroed, so the copies made on the way (the
 // request body chunks and the string parsed out of them, the claim's string, the JSON response
 // to the shim) live until the garbage collector takes them, and a core dump of this process
-// during those few minutes would hold the value (docs/servers/browser.md).
+// during those few minutes would hold the value (docs/develop/servers/browser.md).
 //
 // The request is bound, at creation, to the page ORIGIN (scheme, host, port) the field was on, to
 // the browser profile (the CDP port, from which the service knows the profile's name), to the run

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * When the administrators are told (`spend.alerts`): the shares of a limit window at which the host's guard sends one
  * notification per window. One to four thresholds in percent, each higher than the one before. A bad list is explained in place

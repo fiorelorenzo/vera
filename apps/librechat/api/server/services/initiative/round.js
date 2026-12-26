@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * One round of one voice for one person: it records that it was asked, runs the reader (`reader.js`) with the voice's own
  * connectors, memory tags and matters, and has the maker (`maker.js`) prepare what the reader found worth preparing, on the

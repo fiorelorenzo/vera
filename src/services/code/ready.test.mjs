@@ -1,4 +1,4 @@
-// The ready cards Vera takes by herself (docs/servers/code.md, "Ready cards"): the real service on a tracker double, one machine.
+// The ready cards Vera takes by herself (docs/develop/servers/code.md, "Ready cards"): the real service on a tracker double, one machine.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";

@@ -3,7 +3,7 @@ const request = require('supertest');
 
 /**
  * An announcement that dispatch posts from inside a turn must land after that turn's
- * answer, never as its sibling (docs/head/notifications.md, "The out-of-band message channel").
+ * answer, never as its sibling (docs/develop/head/notifications.md, "The out-of-band message channel").
  */
 
 const USER = 'user-1';

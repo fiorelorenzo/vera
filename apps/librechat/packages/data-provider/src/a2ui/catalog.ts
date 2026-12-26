@@ -1,5 +1,5 @@
 /**
- * The card language (docs/decisions.md, "Cards and questions share one declarative language"): the subset of A2UI v1.0 the head draws,
+ * The card language (docs/develop/decisions.md, "Cards and questions share one declarative language"): the subset of A2UI v1.0 the head draws,
  * pinned to the commit in `vendor/UPSTREAM.json`. Thirteen components of the basic catalog and Vera's own under one Vera catalog id;
  * a name, a property or a version outside these tables makes the whole surface invalid, and the head then draws its text fallback.
  */

@@ -874,7 +874,7 @@ async function reconnectServer({
  * @param {number} [params.jobCreatedAt] - The generation epoch that owns emitted events.
  * @param {import('@librechat/api').ParsedServerConfig} [params.config]
  * @param {import('@librechat/api').RequestBody} [params.requestBody]
- * @param {string} [params.agentId] - TENANT-ONLY: the agent whose tool this is; sent to a loopback server as `_meta` (docs/head/mcp-calls.md, "Which voice is calling a memory server").
+ * @param {string} [params.agentId] - TENANT-ONLY: the agent whose tool this is; sent to a loopback server as `_meta` (docs/develop/head/mcp-calls.md, "Which voice is calling a memory server").
  * @param {import('@librechat/api').RequestScopedMCPConnectionStore} [params.requestScopedConnections]
  * @param {Record<string, Record<string, string>>} [params.userMCPAuthMap]
  * @param {import('@librechat/api').UpstreamTokenProvider} [params.upstreamTokenProvider] - Live upstream-token closure for OBO, built at the request boundary.
@@ -1033,7 +1033,7 @@ async function createMCPToolsImpl({
  * @param {Providers | EModelEndpoint} params.provider - The provider for the tool.
  * @param {LCAvailableTools} [params.availableTools]
  * @param {import('@librechat/api').RequestBody} [params.requestBody]
- * @param {string} [params.agentId] - TENANT-ONLY: the agent whose tool this is; sent to a loopback server as `_meta` (docs/head/mcp-calls.md, "Which voice is calling a memory server").
+ * @param {string} [params.agentId] - TENANT-ONLY: the agent whose tool this is; sent to a loopback server as `_meta` (docs/develop/head/mcp-calls.md, "Which voice is calling a memory server").
  * @param {import('@librechat/api').RequestScopedMCPConnectionStore} [params.requestScopedConnections]
  * @param {Record<string, Record<string, string>>} [params.userMCPAuthMap]
  * @param {import('@librechat/api').ParsedServerConfig} [params.config]
@@ -1400,7 +1400,7 @@ function createToolInstance({
         config?.configurable?.userMCPAuthMap?.[`${Constants.mcp_prefix}${serverName}`];
 
       /**
-       * Product patch: a gated write that already ran must not run twice (docs/head/approvals.md, "Third-party
+       * Product patch: a gated write that already ran must not run twice (docs/develop/head/approvals.md, "Third-party
        * writes: a receipt per approved call"). Only tools `toolApproval` would ask about are
        * receipted; every other call passes through unchanged.
        */
@@ -1415,7 +1415,7 @@ function createToolInstance({
         toolCallId: config?.toolCall?.id,
       });
       /**
-       * Product patch (docs/head/tool-files.md, "A workspace file handed to a tool"): the files the call names are digested now, so the receipt's
+       * Product patch (docs/develop/head/tool-files.md, "A workspace file handed to a tool"): the files the call names are digested now, so the receipt's
        * identity includes the bytes (a changed file at the same path is a new send, never a replay), and the send is held to the digest the card showed.
        */
       const workspaceRefs = fileRefsFor(capturedServerConfig, serverToolName);
@@ -1478,7 +1478,7 @@ function createToolInstance({
       /**
        * Product patch: a server that declares `fileLinks` takes a file of the conversation
        * back as `attachments: [{ "file_id": ... }]`; the bytes go in only here, so the approval card,
-       * the receipt and the ledger keep the arguments the model wrote (docs/head/tool-files.md, "A file of the
+       * the receipt and the ledger keep the arguments the model wrote (docs/develop/head/tool-files.md, "A file of the
        * conversation sent by a tool"). A refusal is tracked as a call that did not run.
        */
       const filePlan = fileLinkPlan(capturedServerConfig);
@@ -1499,7 +1499,7 @@ function createToolInstance({
       /**
        * Product patch: a server that declares `fileRefs` takes a file of the calling voice's workspace folder in the
        * arguments it names, written `{ "workspace_path": ... }`; the bytes go in here too and nowhere else
-       * (docs/head/tool-files.md, "A workspace file handed to a tool"). A refusal is tracked as a call that did not run.
+       * (docs/develop/head/tool-files.md, "A workspace file handed to a tool"). A refusal is tracked as a call that did not run.
        */
       const withWorkspaceFiles = async (args) =>
         workspaceRefs
@@ -1516,7 +1516,7 @@ function createToolInstance({
           : args;
       /**
        * Product patch: the workspace server's two tools that move a file between the conversation and the voice's folder are carried
-       * out here, since only the head reaches the file store (docs/head/tool-files.md, "Files between the chat and the workspace").
+       * out here, since only the head reaches the file store (docs/develop/head/tool-files.md, "Files between the chat and the workspace").
        * The service never sees the call. A refusal is tracked as a call that did not run.
        */
       const chatTool = workspaceChatTool(capturedServerConfig, serverToolName);
@@ -1620,7 +1620,7 @@ function createToolInstance({
       /**
        * Product patch: a server that declares `fileLinks` hands files back by a link only it
        * can open. Turn each into a file of the conversation and take the link out of the result
-       * (docs/head/tool-files.md, "A file a tool hands back by link"). A server that declares nothing, a replay
+       * (docs/develop/head/tool-files.md, "A file a tool hands back by link"). A server that declares nothing, a replay
        * and a result with no such link pass through unchanged.
        */
       const fileLinks = receipt.replay == null ? filePlan : null;
@@ -1640,7 +1640,7 @@ function createToolInstance({
       /**
        * Product patch: a server that declares `inlineFiles` (a hosted WhatsApp gateway)
        * carries a message's media as base64 inside the result. Turn each into a file of the
-       * conversation and take the base64 out (docs/head/tool-files.md, "A file a tool carries inline").
+       * conversation and take the base64 out (docs/develop/head/tool-files.md, "A file a tool carries inline").
        */
       const inlineAnswer =
         receipt.replay == null && capturedServerConfig?.inlineFiles === true

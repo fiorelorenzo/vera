@@ -1,5 +1,5 @@
-// The Google accounts an installation hosts, added from Settings (docs/servers/settings.md, "A Google account from the catalog"). One account is a server of the tenant file that says
-// `hosted: { kind: google-workspace }`, served by the `gws-accounts` container (docs/servers/gws.md, "Several accounts"): its own process, its own loopback port, pinned to one Google
+// The Google accounts an installation hosts, added from Settings (docs/develop/servers/settings.md, "A Google account from the catalog"). One account is a server of the tenant file that says
+// `hosted: { kind: google-workspace }`, served by the `gws-accounts` container (docs/develop/servers/gws.md, "Several accounts"): its own process, its own loopback port, pinned to one Google
 // account, signing in with the Google OAuth client of that account (a Desktop app the person makes in their own Google Cloud project).
 //
 // The connector wizard adds the server with an ordinary change (the catalog's `google-workspace` entry); this file is the three things a change cannot do:

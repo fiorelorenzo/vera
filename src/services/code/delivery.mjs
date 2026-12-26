@@ -1,4 +1,4 @@
-// What happens to a card whose handoff passed (docs/servers/code.md, "Delivery"): merge, preview and production, each `auto`, `ask` or `never`
+// What happens to a card whose handoff passed (docs/develop/servers/code.md, "Delivery"): merge, preview and production, each `auto`, `ask` or `never`
 // as the project says, done by the service with the project's token. Every step is written down before the next, and every action can be
 // repeated: a restart half way finishes the delivery and merges, tags or dispatches nothing twice. A step the project verifies is followed to
 // its end (`verify.mjs`), and a release that fails gets its revert opened, merged only on a yes.

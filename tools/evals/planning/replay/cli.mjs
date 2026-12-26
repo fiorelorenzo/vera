@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The planning replay (docs/evals-planning-replay.md). Cases and runs hold what a person said and filed, so they live outside
+// The planning replay (docs/develop/evals-planning-replay.md). Cases and runs hold what a person said and filed, so they live outside
 // the repository: a case is named by its directory, or by `PLAN_REPLAY_CASES` and its name.
 //
 //   node tools/evals/planning/replay/cli.mjs run <case> --out <run dir> [--model m] [--judge m] [--no-score]
@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { loadCase } from "./case.mjs";
+import { loadCase, privateDir } from "./case.mjs";
 import { gatewayModel, inputOf, sumUsage } from "./model.mjs";
 import { report } from "./report.mjs";
 import { runReplay } from "./run.mjs";
@@ -45,9 +45,16 @@ if (command === "report") {
   process.stdout.write(report(...rest.map((dir) => resolve(dir))));
 } else if (command === "run" || command === "score") {
   if (rest.length !== 1 || !values.out) fail(USAGE);
+  for (const name of ["max-input", "max-judge-input"]) if (!(Number(values[name]) > 0 && Number.isFinite(Number(values[name])))) fail(`--${name} is a number of tokens, such as 2000000: not ${values[name]}`);
+  let out;
+  try {
+    out = privateDir(values.out);
+  } catch (error) {
+    fail(error.message);
+  }
   const named = process.env.PLAN_REPLAY_CASES ? join(process.env.PLAN_REPLAY_CASES, rest[0]) : rest[0];
   const spec = loadCase(existsSync(join(rest[0], "case.json")) ? rest[0] : named);
-  const dir = join(resolve(values.out), spec.id);
+  const dir = join(out, spec.id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const models = Object.fromEntries(
     Object.entries({ planner: values.model, research: values.research, overlap: values.overlap, owner: values.owner, judge: values.judge }).filter(([, value]) => value),
@@ -72,7 +79,8 @@ if (command === "report") {
     try {
       const run = await runReplay({ spec, model, log });
       writeFileSync(join(dir, "run.json"), `${JSON.stringify(run, null, 2)}\n`, { mode: 0o600 });
-      console.log(`run: ${run.stopped}, ${run.plan?.proposal?.cards.length ?? 0} cards proposed, ${run.direct.length} created at once, ${run.questions.length} questions, ${(run.ms / 60_000).toFixed(1)} minutes`);
+      console.log(`run: ${run.stopped}${run.error ? ` (${run.error})` : ""}, ${run.plan?.proposal?.cards.length ?? 0} cards proposed, ${run.direct.length} created at once, ${run.questions.length} questions, ${(run.ms / 60_000).toFixed(1)} minutes`);
+      if (run.stopped === "error") process.exitCode = 1;
       summary("run", run.usage);
     } finally {
       model.close();
@@ -85,7 +93,7 @@ if (command === "report") {
       const score = await scoreRun({ spec, run, model });
       writeFileSync(join(dir, "score.json"), `${JSON.stringify(score, null, 2)}\n`, { mode: 0o600 });
       summary("judge", model.usage);
-      process.stdout.write(report(resolve(values.out), undefined, ["this run"]));
+      process.stdout.write(report(out, undefined, ["this run"]));
     } finally {
       model.close();
     }

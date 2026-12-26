@@ -1,4 +1,4 @@
-// What Vera's own check asks the connectors of each voice (docs/head/new-chat.md, "Initiative"): "what is there now", with tools that
+// What Vera's own check asks the connectors of each voice (docs/develop/head/new-chat.md, "Initiative"): "what is there now", with tools that
 // only read, for the head to compare with what it saw before. A probe belongs to a kind of connector (a catalog entry), never to a server's
 // name, so any installation's mail, calendar or tracker is covered once it is one the catalog knows.
 //

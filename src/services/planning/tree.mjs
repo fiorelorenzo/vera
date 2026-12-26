@@ -1,4 +1,4 @@
-// The proposal of a plan (docs/servers/planning.md, "A proposal"): a tree of milestones and cards under stable ids. The voice
+// The proposal of a plan (docs/develop/servers/planning.md, "A proposal"): a tree of milestones and cards under stable ids. The voice
 // writes it and redoes parts of it, the person edits it. What the person changed is theirs: a redo leaves it. Every change
 // makes a new `version`, which is what a yes names, and stamps what the voice added or changed with it, so that the person is
 // shown what moved since they last looked. Pure.

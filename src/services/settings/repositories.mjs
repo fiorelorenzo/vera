@@ -1,4 +1,4 @@
-// The GitHub repositories a project links, who may link and read them, and the read token for one (docs/servers/code-access.md). Linking
+// The GitHub repositories a project links, who may link and read them, and the read token for one (docs/develop/servers/code-access.md). Linking
 // opens a repository's code to the project: only who can read it on GitHub links it, and from then on every member's chats in that
 // project read it, with or without a GitHub account of their own. The link pauses when who made it loses access on GitHub or leaves the
 // installation, until somebody with access links it again. The person, the voice and the project of a chat come from the head's signed

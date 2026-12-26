@@ -1,4 +1,4 @@
-// A project's check (`repo_check`, docs/servers/code-reader.md, "Running a check"). The code reader runs nothing: it sends the archive of one
+// A project's check (`repo_check`, docs/develop/servers/code-reader.md, "Running a check"). The code reader runs nothing: it sends the archive of one
 // commit and the command to the workspace service, whose sandbox runs them (`workspace/check.mjs`), and words what came back.
 import { request } from "node:http";
 import { once } from "node:events";

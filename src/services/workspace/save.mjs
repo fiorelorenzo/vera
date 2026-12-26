@@ -1,4 +1,4 @@
-// `POST /v1/save`: where a browser mount puts a file into the calling voice's folder (docs/servers/workspace.md, "Files from a browser").
+// `POST /v1/save`: where a browser mount puts a file into the calling voice's folder (docs/develop/servers/workspace.md, "Files from a browser").
 //
 // The file's bytes never pass through a model: the browser guard (`guard/workspace-tools.mjs`) fetches or prints them from the person's own Chrome
 // profile and sends them here, and its tool answers with the path, size, type and hash only. This route is the one door for that, on the same loopback port

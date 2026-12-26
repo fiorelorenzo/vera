@@ -1,6 +1,6 @@
 /**
  * TENANT-ONLY: whose a memory archive is, as an address, for the memory gate, which names the person a call on their archive is paid by
- * (`src/services/memory-gate/payer.mjs`, docs/servers/hindsight.md, "Who pays for memory work"). No session: the gate presents the key the head
+ * (`src/services/memory-gate/payer.mjs`, docs/develop/servers/hindsight.md, "Who pays for memory work"). No session: the gate presents the key the head
  * already holds for it (`MEMORY_GATE_KEY`). Answers `{ person: { userId, email } }`, one person and nothing else of theirs, never a list;
  * `{ person: null }` for an account that is gone or a guest's (for whom nothing is spent). Never a 404, so that a gate asking a head that has no
  * such route yet (an update in progress) does not read its answer as "gone". Must never reach a pr/* branch.

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Ending a person's access").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Ending a person's access").
  *
  * The long-lived connections a person holds open (the inbox stream, an agent stream, the screen bridge). A connection authenticated once, when it was
  * opened, so ending the person's access has to close it: `closeUser(userId)` runs every close function registered for them. Per process, like the

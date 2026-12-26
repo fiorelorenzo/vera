@@ -16,7 +16,7 @@
 // section, so it is written by `sectionPermissions` and not listed in `sectionBits`. The head's ADMIN document gets the same bits (`adminPermissions`): an administrator holds every capability.
 //
 // Only the sections the head has a permission bit for appear in `sectionBits`; `files`, `connections`, `artifacts` and
-// `approvals` have none (our own page routes and the rail answer for them, `docs/multi-user.md`). Pure: no I/O.
+// `approvals` have none (our own page routes and the rail answer for them, `docs/administer/multi-user.md`). Pure: no I/O.
 import { SECTIONS, agentMode, holdsWeb } from "./capabilities.mjs";
 
 /** The bits a person always needs to talk to the voices: every voice is an agent, and its tools are MCP tools. */

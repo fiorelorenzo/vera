@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * What a source holds now, as hashes of its items: a connector asked as the person, over their own MCP connections, with a
  * tool that only reads (the Settings service names it), and the person's own chats with a voice. No text of an item leaves this

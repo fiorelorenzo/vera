@@ -488,7 +488,7 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
    * @param {Array<{name: string, description?: string, input_schema?: object}>} [request.tools]
    * @param {string} [request.toolChoice] - the name of one of `tools` the model must call: the answer is that call's arguments, never prose.
    *   A Claude plan's proxy puts its own Claude Code system prompt in front of ours, so an instruction in `system` alone can be answered
-   *   as a chat turn; a forced tool call cannot (`docs/servers/subscription-proxy.md`, "Titles, cloaking and the date"). A model that
+   *   as a chat turn; a forced tool call cannot (`docs/operate/subscription-proxy.md`, "Titles, cloaking and the date"). A model that
    *   refuses a forced call (`REFUSES_FORCED_TOOL`) is asked for it in the last user turn with the choice left automatic, asked once more
    *   when it answers without it, and then the call throws: an answer without the tool is never returned as if it were empty.
    * @param {number} [request.maxTokens]

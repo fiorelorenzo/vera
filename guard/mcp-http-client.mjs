@@ -30,7 +30,7 @@ if (!BASE || !TOKEN) {
 // timeout, is what the caller sees.
 const HTTP_TIMEOUT_MS = Number(process.env.BROWSER_HTTP_TIMEOUT_MS ?? 330_000);
 
-// The instance is stopped by default and the broker starts it (docs/servers/browser-container.md).
+// The instance is stopped by default and the broker starts it (docs/develop/servers/browser-container.md).
 // The shim asks the broker before every tools/call; the handshake and the tool listing are
 // not tools/calls and reach this client first, so a refused connection here asks the broker
 // the same question the shim asks, once, and then retries once.

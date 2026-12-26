@@ -2,7 +2,7 @@
  * TENANT-ONLY. Never goes upstream.
  *
  * The Settings area's server half: a proxy to the host's Settings service (`TENANT_SETTINGS_URL`, loopback,
- * `docs/servers/settings.md`). The head holds no capability logic and writes no host file: it says WHO is asking, with the
+ * `docs/develop/servers/settings.md`). The head holds no capability logic and writes no host file: it says WHO is asking, with the
  * signed identity of the signed-in person (`tenantIdentity.js`, audience `settings`), and the service decides what that
  * person may see and change. Every endpoint is behind the deployment's own session auth (`requireJwtAuth`) and answers 404
  * unless `TENANT_SETTINGS_URL` and `TENANT_SETTINGS_API_KEY` are both set, read per request.
@@ -16,7 +16,7 @@
  * The one thing the head adds to a request is `x-vera-files`, how many files each store holds (`tenantFileCounts.js`), which the service cannot count and
  * needs before it lets where they are kept change.
  *
- * What is proxied (the exact shapes are `ROUTES` below; `docs/servers/settings.md`, "API", has what each does): the state, schema,
+ * What is proxied (the exact shapes are `ROUTES` below; `docs/develop/servers/settings.md`, "API", has what each does): the state, schema,
  * tools, a prompt or legal file and a brand image (reads); how people sign in and the owner's test of it; changes, undo, history, the audit trail and jobs (with a job's retry);
  * credentials (set, remove); the browser profiles and their cookie import; the connector and model
  * tests, the model refresh, plan list and catalog; the connector wizards' catalog of supported connectors, probe by address, default proposal for a

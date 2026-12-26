@@ -4,7 +4,7 @@ const { identityHeaders } = require('~/server/services/tenantIdentity');
 
 /**
  * Product patch: tells the browser guard what the person answered in a browser card
- * (docs/head/browser.md, "The browser card").
+ * (docs/develop/head/browser.md, "The browser card").
  *
  * A browser confirmation is answered in the chat through the head's own tool approval. The guard
  * (the escalation service) lets the held call through exactly once only if it hears the answer, bound

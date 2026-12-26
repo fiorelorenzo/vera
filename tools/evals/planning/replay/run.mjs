@@ -22,7 +22,7 @@ function systemPrompt(spec) {
 }
 
 const OWNER_SYSTEM = `You stand in for the person who asked, answering their assistant. You know only the numbered facts below: what the person said at the time when asked.
-A fact covers a question when it says what the person wants about the thing asked, whatever words or options the question uses. Read every fact against every question first. When one covers it, answer in the person's language with what the fact says, naming the option that says the same or saying that none does, and give its id: never pick an option the fact contradicts. When no fact covers it, say you have no preference and to do what is recommended, with "fact": null. Never add a requirement and never volunteer a fact nobody asked about.
+A fact covers a question when it says what the person wants about the thing asked, whatever words or options the question uses. A question that names no subject of its own ("anything else?", "what else bothers you?") is covered by no fact. Read every fact against every question first. When one covers it, answer in the person's language with what the fact says, naming the option that says the same or saying that none does, and give its id: never pick an option the fact contradicts. When no fact covers it, say you have no preference and to do what is recommended, with "fact": null. Never add a requirement and never volunteer a fact nobody asked about.
 You are given the questions put to you as records (answer each by its id) and the assistant's last message. In that message, find the other questions that ask you for information or for a decision that changes the plan. An invitation to approve, file, edit or look at the proposal is not a question: leave it out.
 Answer with JSON only: {"records":[{"id":"q1","answer":"...","fact":"f1"}],"message":[{"question":"...","answer":"...","fact":null}]}. "fact" is the id of the fact the answer comes from, or null.`;
 
@@ -48,6 +48,7 @@ export async function runReplay({ spec, model, limits: given, log = () => {} }) 
     const calls = {};
     const failed = [];
     let stopped = "done";
+    let failure = null;
 
     const say = (content) => {
       messages.push({ role: "user", content });
@@ -123,9 +124,10 @@ export async function runReplay({ spec, model, limits: given, log = () => {} }) 
         say(next);
       }
     } catch (error) {
-      if (!(error instanceof ReplayBudgetError)) throw error;
-      stopped = "budget";
-      log({ type: "stopped", reason: error.message });
+      // What was planned and spent until here is kept, whatever stopped it.
+      stopped = error instanceof ReplayBudgetError ? "budget" : "error";
+      failure = error.message.slice(0, 600);
+      log({ type: "stopped", reason: failure });
     }
 
     const plan = await env.plan();
@@ -136,6 +138,7 @@ export async function runReplay({ spec, model, limits: given, log = () => {} }) 
       startedAt: new Date(started).toISOString(),
       ms: Date.now() - started,
       stopped,
+      ...(failure ? { error: failure } : {}),
       unsent: later.length,
       turns,
       questions,

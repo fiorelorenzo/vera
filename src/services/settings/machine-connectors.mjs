@@ -4,7 +4,7 @@
 //
 //   GET /v1/machine/connectors?machineId=   { connectors: [{ name, voices: [{ id, label, client, deny, keep }] }] }
 //
-// An app outside Vera (`/mcp`, docs/outside-doors.md) asks the same of the person it signed in as, with no machine:
+// An app outside Vera (`/mcp`, docs/develop/outside-doors.md) asks the same of the person it signed in as, with no machine:
 //
 //   GET  /v1/outside/connectors   the same shape, whatever a connector's machine scope says, and never a database connector
 //   POST /v1/outside/levels       { tools: [{ connector, name, annotations?, args? }] } -> { levels }: each tool's level of access

@@ -1,5 +1,5 @@
 /**
- * Files between the chat and the workspace, on a real MCP wire (docs/head/tool-files.md, "Files between the chat and the workspace"). A stub Streamable HTTP
+ * Files between the chat and the workspace, on a real MCP wire (docs/develop/head/tool-files.md, "Files between the chat and the workspace"). A stub Streamable HTTP
  * server stands in for the workspace service's MCP endpoint and counts the calls it gets (the head carries both tools out itself, so it must get none); a
  * second stub stands in for its `/v1/put` and `/v1/file` routes. The tools are the real `createMCPTool` instances called through the real
  * `MCPManager.callTool` and a real `MCPConnection`. The scenario is the card's: the person uploads a CSV, the voice saves it into its folder, changes it, and

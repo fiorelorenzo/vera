@@ -1,4 +1,4 @@
-// What may be opened outside Vera (`features.outside`, docs/outside-doors.md): the levels of a function, each holding the ones before it.
+// What may be opened outside Vera (`features.outside`, docs/develop/outside-doors.md): the levels of a function, each holding the ones before it.
 // `write` creates and changes what is the person's; `send` is what reaches another person and cannot be taken back, so turning on write never
 // turns on send. A function whose level is not set is "as today": each paired machine keeps what it had, and nothing else receives it. Once
 // set it is never unset again (`src/services/settings/outside.mjs`).

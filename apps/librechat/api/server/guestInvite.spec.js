@@ -1,5 +1,5 @@
 /**
- * A guest from outside the installation, end to end on the booted head (docs/multi-user.md, "Guests"): invited for one day from a share dialog's route, it sets
+ * A guest from outside the installation, end to end on the booted head (docs/administer/multi-user.md, "Guests"): invited for one day from a share dialog's route, it sets
  * its password with the link, signs in where company sign-in has turned passwords off, reads the chat that was shared with it and nothing of anyone else's, and the
  * day after is refused, with its sessions and grants gone. The head, its routes and its database are the real ones; only the clock is moved, by writing the day
  * the guest ends into the past (a token's own lifetime is minutes, so moving the process clock would end the session for another reason).

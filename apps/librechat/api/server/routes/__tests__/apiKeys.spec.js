@@ -1,6 +1,6 @@
 /**
  * The agent API's key routes: making and reading a key needs the permission, listing and deleting one's own does not, so a key
- * made before the permission was taken away can always be found and closed (docs/outside-doors.md, "Who is in").
+ * made before the permission was taken away can always be found and closed (docs/develop/outside-doors.md, "Who is in").
  */
 const express = require('express');
 const request = require('supertest');

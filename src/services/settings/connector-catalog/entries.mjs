@@ -459,7 +459,7 @@ const entries = [
     sources: ["https://context7.com/docs/resources/all-clients"],
   },
   {
-    // The one entry that is not a vendor's server. It is a container of the installation itself (`hosted: { kind: google-workspace }`, docs/servers/gws.md, "Several accounts"): the Google
+    // The one entry that is not a vendor's server. It is a container of the installation itself (`hosted: { kind: google-workspace }`, docs/develop/servers/gws.md, "Several accounts"): the Google
     // Workspace MCP server pinned to one Google account, which signs in with a Google OAuth client the person makes (a Desktop app, whose redirect is a `localhost` address any port of which Google
     // accepts). Several accounts are several runs of the wizard, each its own server, port (`ports`) and client file. `readTools` are the tools of workspace-mcp 1.28.0 that only read, read from
     // its own `core/tool_tiers.yaml`; every other tool of the server (send, create, manage, share, import, update) asks first.
@@ -556,7 +556,7 @@ const entries = [
     ],
   },
   {
-    // WhatsApp is a person's own account, run by the installation's OpenWA container (`hosted: { kind: openwa }`, docs/servers/openwa.md): one session of the one container for each person, reached with an
+    // WhatsApp is a person's own account, run by the installation's OpenWA container (`hosted: { kind: openwa }`, docs/develop/servers/openwa.md): one session of the one container for each person, reached with an
     // operator key limited to that session. The person links their own phone from the Connections page (a QR code, or a number and a code), so there is nothing to type here and nothing to make first.
     // `readTools` are the 12 tools of OpenWA's MCP endpoint that only read (the same set the owner's own voice kept before this was a catalog entry); every send, reply, forward and reaction, and every other tool, asks first.
     id: "whatsapp",
@@ -591,7 +591,7 @@ const entries = [
     sources: ["https://github.com/rmyndharis/OpenWA", "https://github.com/rmyndharis/OpenWA/blob/main/docs/24-mcp-integration.md"],
   },
   {
-    // Telegram is a person's own account too (`hosted: { kind: telegram }`, docs/servers/telegram.md): a user session of their own in the one telegram-mcp container, signed in from the Connections page with
+    // Telegram is a person's own account too (`hosted: { kind: telegram }`, docs/develop/servers/telegram.md): a user session of their own in the one telegram-mcp container, signed in from the Connections page with
     // their phone number, the code Telegram sends and, where they have one, the two-step password. The Telegram application it signs in through (an API id and hash from my.telegram.org/apps) is the
     // installation's, entered once by an administrator. The server registers upstream's read-only tools and four sends only (`TELEGRAM_EXPOSED_TOOLS`); `readTools` are the 14 that only read, and the sends ask first.
     id: "telegram",

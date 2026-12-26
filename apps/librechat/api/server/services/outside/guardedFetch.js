@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, rule S8.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, rule S8.
  *
  * The only way the sign-in for apps fetches anything. Anybody can ask to come in, so the address of an app's description is chosen by
  * a stranger and no list of hosts stands behind this: what protects the installation is here.

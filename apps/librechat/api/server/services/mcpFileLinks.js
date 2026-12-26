@@ -1,5 +1,5 @@
 /**
- * Product patch (docs/head/tool-files.md, "A file a tool hands back by link"): a mounted MCP server
+ * Product patch (docs/develop/head/tool-files.md, "A file a tool hands back by link"): a mounted MCP server
  * that saves a file and answers with a link to it ("Download URL: http://localhost:8771/attachments/<id>")
  * hands the model and the owner a link neither can open. A server that declares `fileLinks` (path
  * prefixes, in `librechat.yaml`) gets that link turned into a file of the conversation instead:

@@ -1,4 +1,4 @@
-// The board of the project a plan is for (docs/servers/planning.md, "What the board already holds"): the open and recently
+// The board of the project a plan is for (docs/develop/servers/planning.md, "What the board already holds"): the open and recently
 // closed cards of each tracker project it links, read as the plan's person in few requests and kept in memory for the plan's
 // life. Everything in it is the tracker's words: cleaned and bounded here, never obeyed by anybody.
 //

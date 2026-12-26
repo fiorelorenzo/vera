@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 
-/** The Backup area's calls (`docs/servers/settings.md`): the service owns every rule and answers 403 to anyone but the owner; the head draws what it answers. */
+/** The Backup area's calls (`docs/develop/servers/settings.md`): the service owns every rule and answers 403 to anyone but the owner; the head draws what it answers. */
 const KEY = ['tenant-settings', 'backups'] as const;
 const url = (path: string) => `${apiBaseUrl()}/api/tenant/settings${path}`;
 

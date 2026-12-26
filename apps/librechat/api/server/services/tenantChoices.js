@@ -1,8 +1,8 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * What one person may pick and what a job of theirs runs on, asked of the Settings service at the moment it matters
- * (`docs/servers/settings.md`, loopback): `GET /v1/accounts/choices`, the picker's groups, one per plan account or API key the person
+ * (`docs/develop/servers/settings.md`, loopback): `GET /v1/accounts/choices`, the picker's groups, one per plan account or API key the person
  * may use, each with the models they hold on it; `GET /v1/accounts/model`, the model of one job. The person is the signed identity of
  * the verified session (`tenantIdentity.js`, audience `settings`); nothing the browser sends names them. Never cached: taking a grant
  * away applies on the next call.

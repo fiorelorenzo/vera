@@ -1,6 +1,6 @@
 // The mechanical half of `skills/head/planning-a-piece-of-work`: its planning tools exist, the head can load what it names,
 // and the invented requests the replay reads are well formed. Whether a plan is good is a model's judgement, which the
-// model double cannot make (docs/evals-model-double.md): `requests.json` holds what a real one is judged on.
+// model double cannot make (docs/develop/evals-model-double.md): `requests.json` holds what a real one is judged on.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

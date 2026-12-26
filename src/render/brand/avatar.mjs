@@ -1,6 +1,6 @@
 // The mark generator: one construction for every voice and for the tenant's own
 // mark, so a new voice gets an avatar from the tenant file and no designer
-// (`docs/decisions.md`, row of 2026-09-17, construction B). A
+// (`docs/develop/decisions.md`, row of 2026-09-17, construction B). A
 // spec is `{ kind: "glyph" | "logo" | "initial", glyph?, logo?, letter?, hue }` (the shape
 // `src/tenant/tenant.mjs` validates for `brand.mark` and `voices[].avatar`, plus `letter`
 // and the loaded logo markup/raster that `render-avatars.mjs` attaches before calling in
@@ -16,7 +16,7 @@ const CHECK_PATH = "M17 20 L30.5 46 L47 16";
 const CHECK_WIDTH = 8.4;
 const CHECK_SCALE = 0.86;
 const RING_WIDTH = 1.5;
-// The 40-of-64 safe zone a logo or a letter is fitted into, centred (`docs/decisions.md`):
+// The 40-of-64 safe zone a logo or a letter is fitted into, centred (`docs/develop/decisions.md`):
 // inset 12 on every side of the 64 grid.
 const SAFE = { x: 12, y: 12, w: 40, h: 40 };
 // The disc variant: LibreChat crops every agent avatar to a circle, so the tile the

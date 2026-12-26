@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/planning.md in the Vera repo.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/planning.md in the Vera repo.
  *
  * The turn the head starts by itself when a plan's questions were answered arrives as a user message whose text the model
  * reads: one fixed English line, one JSON line, then what was found and answered. The chat draws it as a system line,

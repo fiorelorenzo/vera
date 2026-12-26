@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * What a voice is told about the services its signed-in person reaches. A voice's instructions describe the
  * services the OWNER mounted on it, while the head offers the model only the connectors the person's role reaches

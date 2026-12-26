@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 
-/** The last result of the installation's own check (`docs/servers/settings.md`, `GET /v1/health`): read only, asked again every minute, the way the check runs. */
+/** The last result of the installation's own check (`docs/develop/servers/settings.md`, `GET /v1/health`): read only, asked again every minute, the way the check runs. */
 const KEY = ['tenant-settings', 'health'] as const;
 
 export type HealthCheck = {

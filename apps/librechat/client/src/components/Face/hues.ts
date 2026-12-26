@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * What each colour of a voice paints: the disc, the accent, the clothes and their shade. A plain module, so the Settings area can
  * show a colour's swatch without loading the drawing (`rig/`), which paints with the same values.

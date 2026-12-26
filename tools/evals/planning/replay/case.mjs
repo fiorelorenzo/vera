@@ -1,15 +1,29 @@
 // A case of the replay is a directory: what the person first asked, the repositories at the commits of that day, the board as it
 // was before, what they answered later as facts a scripted person may give, and the cards that were filed in the end
-// (docs/evals-planning-replay.md). Loading one checks that nothing of the answer is in what the run may read.
+// (docs/develop/evals-planning-replay.md). Loading one checks that nothing of the answer is in what the run may read.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 const need = (value, what) => {
   if (value === undefined || value === null || value === "") throw new Error(`the case has no ${what}`);
   return value;
 };
+
+/**
+ * `dir` as a place for what a person said and filed: refused inside a checkout of this repository, which is public.
+ */
+export function privateDir(dir) {
+  const wanted = resolve(dir);
+  let held = wanted;
+  while (!existsSync(held)) held = dirname(held);
+  const real = join(realpathSync(held), relative(held, wanted));
+  for (let at = real; at !== dirname(at); at = dirname(at)) {
+    if (existsSync(join(at, "tools/evals/planning/replay/cli.mjs"))) throw new Error(`${dir} is inside the repository (${at}): write it elsewhere`);
+  }
+  return real;
+}
 
 /** The words of `text` that name one of `keys`, such as `APP-12`. */
 const named = (text, keys) => keys.filter((key) => new RegExp(`(?<![A-Za-z0-9-])${key}(?![A-Za-z0-9])`).test(text ?? ""));
@@ -27,14 +41,20 @@ export function loadCase(dir) {
     if (repository.git) need(repository.commit, `commit of ${repository.name}`);
   }
 
-  // What was not there on the day is not there in the replay.
-  const late = board.cards.filter((card) => card.createdAt && !(Date.parse(card.createdAt) < Date.parse(at)));
-  if (late.length) throw new Error(`the board holds cards made after ${at}: ${late.map((card) => card.key).join(", ")}`);
-  const early = filed.filter((card) => card.createdAt && Date.parse(card.createdAt) < Date.parse(at));
-  if (early.length) throw new Error(`filed cards older than the case: ${early.map((card) => card.key).join(", ")}`);
+  // What was not there on the day is not there in the replay, and a card that does not say when it was made cannot show it.
+  const late = board.cards.filter((card) => !(Date.parse(card.createdAt) < Date.parse(at)));
+  if (late.length) throw new Error(`the board holds cards made after ${at}, or with no date: ${late.map((card) => card.key).join(", ")}`);
+  const early = filed.filter((card) => !(Date.parse(card.createdAt) >= Date.parse(at)));
+  if (early.length) throw new Error(`filed cards older than the case, or with no date: ${early.map((card) => card.key).join(", ")}`);
   const keys = filed.map((card) => card.key);
-  const leaked = board.cards.flatMap((card) => (keys.includes(card.key) ? [card.key] : named(`${card.title}\n${card.summary ?? ""}`, keys).map((key) => `${card.key} names ${key}`)));
-  if (leaked.length) throw new Error(`the board gives the answer away: ${leaked.join(", ")}`);
+  const given = [
+    ...board.cards.map((card) => [card.key, [card.title, card.summary, card.project, card.milestone, ...(card.labels ?? [])]]),
+    ...(board.projects ?? []).map((project) => [`project ${project.name}`, [project.name, ...(project.milestones ?? [])]]),
+    ["the messages", [spec.messages?.first, ...(spec.messages?.later ?? [])]],
+    ["the facts", (spec.facts ?? []).map((fact) => fact.text ?? fact)],
+  ];
+  const leaked = [...board.cards.filter((card) => keys.includes(card.key)).map((card) => card.key), ...given.flatMap(([where, texts]) => named(texts.filter(Boolean).join("\n"), keys).map((key) => `${where} names ${key}`))];
+  if (leaked.length) throw new Error(`the case gives the answer away: ${leaked.join(", ")}`);
 
   return {
     id: spec.id ?? basename(root),

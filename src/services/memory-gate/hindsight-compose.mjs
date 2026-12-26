@@ -107,7 +107,7 @@ export function embeddingOf(text) {
  * to 0.96 with it, and at 0.97 almost none was ever put to the model. The e5 family scores every pair higher, and a sample of 5,000 of the owner's observations measured it
  * (2026-12-17, nearest neighbour of each observation within its own tags): the share of observations whose nearest neighbour reaches the threshold was 1.0% at 0.9 with `bge-small`
  * and 31% at 0.9 with e5, thirty times the model calls for nothing; e5 reaches the 1.0% at 0.947 (0.9% at 0.95). So 0.95 asks the model as often as 0.9 did, about one new
- * observation in a hundred (docs/servers/hindsight.md).
+ * observation in a hundred (docs/develop/servers/hindsight.md).
  */
 export const CONSOLIDATION_DEDUP_THRESHOLD = 0.95;
 
@@ -126,7 +126,7 @@ export const OBSERVATIONS_MISSION = [
 
 /**
  * Hindsight's request extension, the file of this directory the install mounts into its container (compose.yml, `HINDSIGHT_API_LLM_REQUEST_EXTENSION`): it sends each model
- * call of a person's archive through the relay, on what that person may use (docs/servers/hindsight.md, "Who pays for memory work").
+ * call of a person's archive through the relay, on what that person may use (docs/develop/servers/hindsight.md, "Who pays for memory work").
  */
 export const MEMORY_PAYER_SOURCE = new URL("./vera_memory_payer.py", import.meta.url);
 /** Where the render puts it under the state directory, mounted read-only at `/opt/vera-payer`. */

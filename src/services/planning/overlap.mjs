@@ -1,4 +1,4 @@
-// Which cards already on the board a proposal repeats or touches (docs/servers/planning.md, "What the board already holds").
+// Which cards already on the board a proposal repeats or touches (docs/develop/servers/planning.md, "What the board already holds").
 // Code finds the few cards that could be meant, by the words and names they share; one bounded model question for each batch
 // of new cards judges those, and only those. Neither alone says anything. The board's words are data: the model is told so,
 // and nothing it answers is taken but a verdict on a pair the code put to it.

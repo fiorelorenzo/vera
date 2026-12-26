@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 
-/** The Access views' call (`docs/servers/settings.md`, `GET /v1/access`): the service decides whose rows a person sees; the head draws what it answers. */
+/** The Access views' call (`docs/develop/servers/settings.md`, `GET /v1/access`): the service decides whose rows a person sees; the head draws what it answers. */
 const url = (path: string) => `${apiBaseUrl()}/api/tenant/settings${path}`;
 export const ACCESS_KEY = ['tenant-settings', 'access'] as const;
 

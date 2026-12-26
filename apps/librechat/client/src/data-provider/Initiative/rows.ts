@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. The rows of the new chat screen: what waits for the signed-in person and what was done for them. Each source maps
  * what it has to `InitiativeRow`; the list that draws them knows none of them. Today: every question that belongs to no chat, the
- * matters of Vera's rounds and the cards Vera Code filed (docs/head/new-chat.md, "Rows of what waits").
+ * matters of Vera's rounds and the cards Vera Code filed (docs/develop/head/new-chat.md, "Rows of what waits").
  */
 import type { InitiativeRow } from '~/components/Chat/Initiative/types';
 import { useQuestionRows } from '~/components/Chat/Asks/questionRows';

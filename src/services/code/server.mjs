@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Vera Code's service (docs/servers/code.md): the one holder of the trackers' tokens, the claims and the queue of delegated cards.
+// Vera Code's service (docs/develop/servers/code.md): the one holder of the trackers' tokens, the claims and the queue of delegated cards.
 // Usage: node server.mjs [--port 8329]
 //
 // State is files under `VERA_STATE_DIR` (default `~/.local/state/vera/code`), which the installation's backup carries.

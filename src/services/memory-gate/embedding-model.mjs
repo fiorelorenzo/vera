@@ -1,4 +1,4 @@
-// Hindsight's embedding model brought from local files, for a host that cannot reach huggingface.co (`veractl install --embedding-model <dir>`, docs/install.md).
+// Hindsight's embedding model brought from local files, for a host that cannot reach huggingface.co (`veractl install --embedding-model <dir>`, docs/self-host/install.md).
 //
 // The files are checked against the checksums below, then copied into the Hugging Face cache of Hindsight's data volume (`HF_HOME`), where Hindsight's own download would
 // have put them; a marker in the state directory makes every render set `HF_HUB_OFFLINE`, so that Hindsight reads that cache and asks no network. Without it
@@ -36,7 +36,7 @@ export async function verifyEmbeddingModel(dir, files = EMBEDDING_FILES) {
     if (!existsSync(path)) wrong.push(`${name} is missing`);
     else if ((await sha256(path)) !== expected) wrong.push(`${name} has another checksum`);
   }
-  if (wrong.length) throw new Error(`--embedding-model ${dir}: ${wrong.join(", ")}. It takes the files of ${EMBEDDINGS.modelId} at revision ${EMBEDDING_REVISION} (docs/install.md, "A host with no internet")`);
+  if (wrong.length) throw new Error(`--embedding-model ${dir}: ${wrong.join(", ")}. It takes the files of ${EMBEDDINGS.modelId} at revision ${EMBEDDING_REVISION} (docs/self-host/install.md, "A host with no internet")`);
 }
 
 /**

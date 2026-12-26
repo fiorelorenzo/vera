@@ -878,7 +878,7 @@ function operatorsMutateDocument(
 }
 
 /**
- * Product patch (docs/fork.md): how many versions an agent keeps, newest last. Upstream keeps every one inside the agent's own document, and a
+ * Product patch (docs/develop/fork.md): how many versions an agent keeps, newest last. Upstream keeps every one inside the agent's own document, and a
  * voice's agent is written by every sync with its whole prompt and tool list (90 KB each): after 185 of them the document passed MongoDB's
  * 16 MB, and from then on no sync, settings change or update could be applied. The write that lands trims an older, longer history too.
  */

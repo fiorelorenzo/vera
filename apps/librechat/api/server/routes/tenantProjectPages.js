@@ -2,7 +2,7 @@
  * TENANT-ONLY. Never goes upstream.
  *
  * The project page's pages, server half: a proxy to the host's projects service (`TENANT_PROJECTS_URL`, loopback,
- * `docs/servers/projects.md`), which owns each project's repository and decides what a person reaches. The head says WHO is asking
+ * `docs/develop/servers/projects.md`), which owns each project's repository and decides what a person reaches. The head says WHO is asking
  * with the signed identity of the signed-in person (audience `projects`, no voice: the page is the person's), and nothing else.
  * Behind `requireJwtAuth`; answers 404 unless `TENANT_PROJECTS_URL` and `PROJECTS_API_KEY` are both set, read per request.
  *

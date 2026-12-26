@@ -1,5 +1,5 @@
 // The artifacts published from a chat, as a plan reads them: the store the artifacts service writes, read and never
-// written (docs/servers/artifacts.md). Manifests are written whole, so a half-written one is never seen.
+// written (docs/develop/servers/artifacts.md). Manifests are written whole, so a half-written one is never seen.
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 

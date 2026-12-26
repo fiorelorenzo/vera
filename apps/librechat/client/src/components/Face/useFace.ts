@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * What a surface needs to decide about a voice's face: whether this person sees faces, which voice an avatar is, what that voice
  * looks like, and the line the root voice says for an expression. Faces are shown only when both switches are on: the tenant's

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Who is in".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "Who is in".
  *
  * A person's page of what can enter from outside: the functions they opened, and everything that is in, by kind, each closed in one
  * press or all together.

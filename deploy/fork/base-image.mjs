@@ -12,7 +12,7 @@
 //     unless `--no-release-tag` (CI's depth-one checkout cannot date the source).
 //
 // `--ensure` builds only when no image tagged `src-<tree12>` carries that tree in its label: the
-// 7-minute `npm ci` plus `npm run frontend` build (docs/fork.md) is then paid once per source
+// 7-minute `npm ci` plus `npm run frontend` build (docs/develop/fork.md) is then paid once per source
 // and never for a change that does not touch `apps/librechat`. `--prune` removes `src-*` tags of
 // images older than a week. A working copy that differs from HEAD under `apps/librechat` is
 // refused, because the label would then name a tree the image was not built from. It also fails

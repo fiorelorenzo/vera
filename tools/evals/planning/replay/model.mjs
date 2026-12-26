@@ -14,6 +14,8 @@ const MODELS = Object.freeze({
 });
 
 const RETRIES = 4;
+/** A call that has not answered by then never will: the run stops and says so. */
+const ANSWER_MS = 10 * 60_000;
 const RETRIED = new Set([408, 429, 500, 502, 503, 504, 529]);
 
 export class ReplayBudgetError extends Error {
@@ -79,7 +81,7 @@ export function createModel({ send, models, prices = new Map(), maxInputTokens =
 /** The Messages endpoint at `url`, as the model double serves it. */
 export function httpSend(url) {
   return async (body) => {
-    const res = await fetch(`${url}/v1/messages`, { method: "POST", headers: { "content-type": "application/json", "x-api-key": "double", "anthropic-version": "2023-06-01" }, body: JSON.stringify(body) });
+    const res = await fetch(`${url}/v1/messages`, { method: "POST", headers: { "content-type": "application/json", "x-api-key": "double", "anthropic-version": "2023-06-01" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ANSWER_MS) });
     return { status: res.status, body: await res.json().catch(() => ({})) };
   };
 }
@@ -95,7 +97,7 @@ function ompPrices(command) {
 }
 
 /** `omp auth-gateway stdio`: JSON lines in, JSON lines out, one process for the whole run. */
-export function gatewayModel({ models, maxInputTokens, command = "omp" } = {}) {
+export function gatewayModel({ models, maxInputTokens, command = "omp", answerMs = ANSWER_MS } = {}) {
   const child = spawn(command, ["auth-gateway", "stdio"], { stdio: ["pipe", "pipe", "ignore"] });
   const waiting = new Map();
   let next = 0;
@@ -121,8 +123,18 @@ export function gatewayModel({ models, maxInputTokens, command = "omp" } = {}) {
     new Promise((resolve, reject) => {
       if (gone) return reject(gone);
       next += 1;
-      waiting.set(next, { resolve, reject });
-      child.stdin.write(`${JSON.stringify({ id: next, path: "/v1/messages", body })}\n`);
+      const id = next;
+      // Also what a line that does not parse comes to.
+      const late = setTimeout(() => {
+        waiting.delete(id);
+        reject(new Error(`the model gateway did not answer within ${Math.ceil(answerMs / 1000)} seconds`));
+      }, answerMs);
+      const settled = (settle) => (value) => {
+        clearTimeout(late);
+        settle(value);
+      };
+      waiting.set(id, { resolve: settled(resolve), reject: settled(reject) });
+      child.stdin.write(`${JSON.stringify({ id, path: "/v1/messages", body })}\n`);
     });
   return createModel({ send, models, maxInputTokens, prices: ompPrices(command), close: () => child.stdin.end() });
 }

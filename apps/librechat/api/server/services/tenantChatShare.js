@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Chats shared with colleagues").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Chats shared with colleagues").
  *
  * Who a chat may be shared with. A shared link is read only and reaches the people and roles of this installation: its own accounts and the
  * head roles `sync-roles` keeps, never a group, a directory such as Entra, a link anyone can open, or (later) a guest. Two places enforce it, because

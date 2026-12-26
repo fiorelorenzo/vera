@@ -14,7 +14,7 @@ const EXPIRED = "expired";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-// What a question is about, beside its plain text (docs/servers/code.md, "What a question carries"). The gate store takes only a valid one, and
+// What a question is about, beside its plain text (docs/develop/servers/code.md, "What a question carries"). The gate store takes only a valid one, and
 // the head is given only a valid one.
 
 export const ABOUT_VERSION = 1;

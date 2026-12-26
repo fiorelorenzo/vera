@@ -1,4 +1,4 @@
-// The second name of an installation: the origin an MCP App's sandbox page is served from, apart from the head's (`docs/decisions.md`, "An App's view gets
+// The second name of an installation: the origin an MCP App's sandbox page is served from, apart from the head's (`docs/develop/decisions.md`, "An App's view gets
 // its own name under the head's"). One place says which name it is and whether the head turns MCP Apps on; the proxy, the head's two rendered files and
 // `doctor` ask it.
 import { isIP } from "node:net";

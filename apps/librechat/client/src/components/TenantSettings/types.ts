@@ -2,7 +2,7 @@ import type { ToolChange } from './connectors/ChangedTools';
 import type { ConnectorToolUse } from './connectors/ToolUse';
 import type { BrowsersAnswer } from './useBrowsers';
 
-/** What the Settings service answers (`docs/servers/settings.md`); the head draws it and decides nothing. */
+/** What the Settings service answers (`docs/develop/servers/settings.md`); the head draws it and decides nothing. */
 export type Path = Array<string | number>;
 export type Localized = { en?: string; it?: string };
 
@@ -187,7 +187,7 @@ export type ModelCatalogRetired = {
   uses: ModelCatalogUse[];
 };
 
-/** `modelCatalog` of the state, and the `catalog` of a refresh or a catalog action (`docs/servers/settings.md`). */
+/** `modelCatalog` of the state, and the `catalog` of a refresh or a catalog action (`docs/develop/servers/settings.md`). */
 export type ModelCatalog = {
   providers: ModelCatalogProvider[];
   /** The enabled models the provider stopped listing: the warning list. */

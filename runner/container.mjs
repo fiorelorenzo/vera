@@ -1,4 +1,4 @@
-// A run's container (docs/servers/run-container.md): every omp of the run, and every git that reads a checkout the run could write, is started
+// A run's container (docs/develop/servers/run-container.md): every omp of the run, and every git that reads a checkout the run could write, is started
 // in the runner image with the run's directories mounted at the same path as outside and nothing of the machine beside them. The runner stays
 // outside, drives omp over the engine client's stdin and stdout, and removes what it started by name and by the run's label.
 import { execFile, execFileSync } from "node:child_process";

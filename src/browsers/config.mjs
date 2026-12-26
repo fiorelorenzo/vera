@@ -10,7 +10,7 @@
 // because `veractl render env` copies every `credentials:` entry into the head container's
 // `secrets.env`, and a master that derives every voice's bearer must never be there: a voice
 // that could read it could open every sibling's browser, which is the exact gap OpenBot's
-// supervisor has and OpenDots patches (docs/servers/browser-container.md).
+// supervisor has and OpenDots patches (docs/develop/servers/browser-container.md).
 import { z } from "zod";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { profileOfMount } from "../services/browser-broker/profile-mount.mjs";
@@ -59,7 +59,7 @@ const VoiceBrowserSchema = z
     // The hosts this voice's browser may reach, and nothing else: default deny. A bare
     // host allows ports 80 and 443; `host:port` allows exactly that port; `*.suffix` allows any
     // subdomain but not the apex. Enforced at the network level by the egress sidecar, not by a
-    // setting the browser could ignore (docs/servers/browser-container.md).
+    // setting the browser could ignore (docs/develop/servers/browser-container.md).
     egress: egressSpec,
   })
   .strict();

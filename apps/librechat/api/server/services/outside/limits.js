@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, rule R2.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, rule R2.
  *
  * What one person's apps may take of Vera: calls of one tool and of all of them in ten minutes, characters answered in the same
  * time and in one answer, calls in progress at once and the time of one. One app gets at most half of each total, so that it
