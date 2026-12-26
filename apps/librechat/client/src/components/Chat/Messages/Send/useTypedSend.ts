@@ -32,7 +32,10 @@ export function useTypedSend(
         args: {},
         message: request.message,
       }));
-      const items = itemsOf(calls, pendingAction, store.get(sendMemoryFamily(key)), true);
+      /* What is written never sends one that may have left: it is left out, and goes on waiting. */
+      const items = itemsOf(calls, pendingAction, store.get(sendMemoryFamily(key)), true).filter(
+        (item) => item.message.unknown == null || item.draft?.removed === true,
+      );
       return post(
         pendingAction,
         items.map((item) => ({ item })),

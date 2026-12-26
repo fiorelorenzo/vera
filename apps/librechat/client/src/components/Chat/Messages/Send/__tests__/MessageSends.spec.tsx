@@ -8,7 +8,7 @@ import { Provider as JotaiProvider, createStore } from 'jotai';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import type { Agents, ApprovalMessage } from 'librechat-data-provider';
-import MessageSends from '../MessageSends';
+import MessageSends, { LooseSends } from '../MessageSends';
 import { useTypedSend } from '../useTypedSend';
 import type { SendCall } from '../model';
 
@@ -250,5 +250,140 @@ describe('the message card', () => {
     expect(taken).toBe(true);
     expect(posted()).toMatchObject({ typed: 'manda' });
     expect(posted().decisions).toHaveLength(3);
+  });
+
+  test('one that may have left is in no plain send and goes only by the button that says it may arrive twice', () => {
+    const lost: ApprovalMessage = { ...PIGEON, unknown: 'the loft did not answer' };
+    const action = pause([three[0], three[1]], 'action-2');
+    (action.payload as Agents.ToolApprovalInterruptPayload).action_requests[0].message = lost;
+    draw([three[0], three[1]], action);
+    expect(screen.getByTestId('send-card')).toHaveTextContent('It may have left. Check the chat');
+    expect(screen.queryByRole('button', { name: 'Send only message 1' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('send-all'));
+    expect(posted()).toMatchObject({
+      partial: true,
+      decisions: [{ tool_call_id: 'b', decision: 'approve' }],
+    });
+    expect(posted().decisions).toHaveLength(1);
+  });
+
+  test('the second try says so to the head', () => {
+    const lost: ApprovalMessage = { ...PIGEON, unknown: 'no answer' };
+    draw([three[0]], pause([three[0]], 'action-2', lost));
+    expect(screen.queryByTestId('send-all')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send again, it may arrive twice' }));
+    expect(posted().decisions).toEqual([{ tool_call_id: 'a', decision: 'approve', twice: true }]);
+  });
+
+  test('a written go-ahead leaves out the one that may have left', () => {
+    const store = createStore();
+    const action = pause([three[0], three[1]], 'action-2');
+    (action.payload as Agents.ToolApprovalInterruptPayload).action_requests[0].message = {
+      ...PIGEON,
+      unknown: 'no answer',
+    };
+    store.set(pendingApprovalActionFamily('new'), action);
+    const { result } = renderHook(() => useTypedSend('new'), {
+      wrapper: ({ children }) => <JotaiProvider store={store}>{children}</JotaiProvider>,
+    });
+    act(() => {
+      result.current('manda', jest.fn());
+    });
+    expect(posted()).toMatchObject({
+      partial: true,
+      decisions: [{ tool_call_id: 'b', decision: 'approve' }],
+    });
+    expect(posted().decisions).toHaveLength(1);
+  });
+
+  test('shows everything else that leaves, and when a scheduled one does', () => {
+    const scheduled: ApprovalMessage = {
+      ...PIGEON,
+      fields: {
+        to: ['loft'],
+        text: 'note',
+        at: 'post_at',
+        details: ['reply_all', 'mentions', 'silent'],
+        hidden: ['retryKey'],
+      },
+    };
+    const at = new Date(2026, 11, 28, 9, 30).getTime() / 1000;
+    const calls = [
+      call('a', 'one', {
+        args: {
+          loft: 'loft-7',
+          note: 'one',
+          post_at: at,
+          reply_all: true,
+          mentions: ['ada', 'bo'],
+          retryKey: 'k-123',
+        },
+        message: scheduled,
+      }),
+    ];
+    draw(calls, pause(calls, 'action-1', scheduled));
+    const card = screen.getByTestId('send-card');
+    expect(screen.getByTestId('send-at')).toHaveTextContent('09:30');
+    expect(card).toHaveTextContent('Reply all:Yes');
+    expect(card).toHaveTextContent('Mentions:ada, bo');
+    expect(card).not.toHaveTextContent('Silent');
+    expect(card).not.toHaveTextContent('k-123');
+  });
+
+  test('one that comes back after a failure shows what was sent, not the older draft', () => {
+    mockMutate.mockImplementation((_body, callbacks) => callbacks.onSuccess());
+    const { store } = draw([three[0]], pause([three[0]]));
+    fireEvent.change(screen.getByLabelText('Message 1'), { target: { value: 'uno' } });
+    fireEvent.click(screen.getByTestId('send-all'));
+    const back = call('a', 'uno', { message: { ...PIGEON, failed: 'the loft is shut' } });
+    act(() => {
+      store.set(
+        pendingApprovalActionFamily('new'),
+        pause([back], 'action-2', { ...PIGEON, failed: 'the loft is shut' }),
+      );
+    });
+    expect(screen.getByLabelText('Message 1')).toHaveValue('uno');
+    fireEvent.click(screen.getByTestId('send-all'));
+    expect(mockMutate.mock.calls[1][0].decisions).toEqual([
+      { tool_call_id: 'a', decision: 'approve' },
+    ]);
+  });
+});
+
+describe('a delegated voice\'s messages', () => {
+  const nested = (content: unknown[]) => {
+    const store = createStore();
+    store.set(pendingApprovalActionFamily('new'), pause(three));
+    render(
+      <JotaiProvider store={store}>
+        <LooseSends content={content as never} messageId="reply-1" isLatest live />
+      </JotaiProvider>,
+    );
+  };
+
+  test('are drawn from the pause while no part of the reply holds them', () => {
+    nested([]);
+    expect(screen.getAllByTestId('send-card')).toHaveLength(1);
+    expect(screen.getByTestId('send-all')).toHaveTextContent('Send all 3');
+    fireEvent.click(screen.getByTestId('send-all'));
+    expect(posted().decisions).toHaveLength(3);
+  });
+
+  test('are not drawn a second time once the subagent\'s part holds them', () => {
+    nested([
+      {
+        type: 'tool_call',
+        tool_call: {
+          id: 'run',
+          name: 'subagent',
+          subagent_content: three.map((each) => ({
+            type: 'tool_call',
+            tool_call: { id: each.id, name: each.name, args: each.args, message: PIGEON },
+          })),
+        },
+      },
+    ]);
+    expect(screen.queryByTestId('send-card')).not.toBeInTheDocument();
   });
 });

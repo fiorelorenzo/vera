@@ -100,8 +100,10 @@ export default function GroupHeader({ group, locked, onEdit }: GroupHeaderProps)
     />
   );
 
+  const titleIsField =
+    subject != null && subjectArg != null && !locked && canEdit(first, subjectArg);
   let title: React.ReactNode = names === '' ? message.label : names;
-  if (subject != null && subjectArg != null && !locked && canEdit(first, subjectArg)) {
+  if (titleIsField) {
     title = field(subjectArg, localize('com_ui_message_subject'), subject, 'font-semibold');
   } else if (subject != null) {
     title = subject === '' ? localize('com_ui_message_no_subject') : visible(subject);
@@ -129,10 +131,13 @@ export default function GroupHeader({ group, locked, onEdit }: GroupHeaderProps)
 
   return (
     <div
-      className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-2.5 px-3.5 py-3"
+      className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1 px-3.5 py-3"
       data-testid="send-header"
     >
-      <ChannelMark name={first.name} label={message.label} />
+      {/* At the top, level with the first line: a line of words, or the field a subject is written in. */}
+      <span className={cn('flex items-center', titleIsField ? 'h-11' : 'h-6')}>
+        <ChannelMark name={first.name} label={message.label} />
+      </span>
       <div className="min-w-0">
         <div className="text-text-primary text-sm leading-5 font-semibold [overflow-wrap:anywhere]">
           {title}

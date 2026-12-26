@@ -17,6 +17,8 @@ export interface SendAnswer {
   item: SendItem;
   /** Takes the message out: never sent. Else the answer is what the card shows of it. */
   drop?: boolean;
+  /** The person pressed the button that says it may arrive twice: the only way one that may have left goes again. */
+  twice?: boolean;
 }
 
 export function useSendSubmit(
@@ -55,9 +57,15 @@ export function useSendSubmit(
         {
           ...fields,
           actionId,
-          decisions: answers.map(({ item, drop }) =>
-            drop === true ? { tool_call_id: item.id, decision: 'reject' } : decisionFor(item),
-          ),
+          decisions: answers.map(({ item, drop, twice }) => {
+            if (drop === true) {
+              return { tool_call_id: item.id, decision: 'reject' };
+            }
+            const decision = decisionFor(item);
+            return twice === true && decision.decision !== 'reject'
+              ? { ...decision, twice: true }
+              : decision;
+          }),
           ...(answers.length < sendRequests(pendingAction).length && { partial: true }),
           ...(typed != null && { typed }),
         },

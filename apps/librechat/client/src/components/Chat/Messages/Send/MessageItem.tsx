@@ -3,16 +3,26 @@
  * message it answers), an arrow that sends it alone, and what became of it.
  */
 import { memo, useContext, useId, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ArrowUp, Check, Clock, Paperclip, TriangleAlert } from 'lucide-react';
 import TextareaAutosize from 'react-textarea-autosize';
 import { Button } from '@librechat/client';
-import { attachmentsOf, canEdit, emptiable, isHtml, subjectOf, textOf } from './model';
+import {
+  attachmentsOf,
+  canEdit,
+  detailsOf,
+  emptiable,
+  isHtml,
+  scheduledAt,
+  subjectOf,
+  textOf,
+} from './model';
 import { MailFrame, mailDocument } from './formatted';
 import { visible } from './addresses';
 import type { SendItem } from './model';
 import { ChatContext } from '~/Providers/ChatContext';
+import { cn, formatDay, formatTime } from '~/utils';
 import { useLocalize } from '~/hooks';
-import { cn } from '~/utils';
 
 /** Rows of a text before the rest waits behind "Show all". */
 const CLAMPED_ROWS = 10;
@@ -20,6 +30,9 @@ const CLAMPED_CHARS = 600;
 
 const BUBBLE =
   'w-full min-w-0 rounded-2xl rounded-br-sm bg-status-success-subtle px-3.5 py-2.5 text-base leading-6 text-text-primary [overflow-wrap:anywhere] md:text-sm';
+/** A mail's body is a page on a plain ground, not a bubble of a chat. */
+const PAGE =
+  'w-full min-w-0 rounded-xl border border-border-medium bg-surface-primary px-3.5 py-2.5 text-base leading-6 text-text-primary [overflow-wrap:anywhere] md:text-sm';
 const FIELD_FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring-primary';
 const QUIET_BUTTON = 'min-h-11';
@@ -142,6 +155,7 @@ function TextBody({
   editable,
   label,
   dimmed,
+  page,
   onChange,
   onEmptied,
 }: {
@@ -149,6 +163,8 @@ function TextBody({
   editable: boolean;
   label: string;
   dimmed: boolean;
+  /** Drawn as a mail's page. */
+  page: boolean;
   onChange: (value: string) => void;
   onEmptied?: () => void;
 }) {
@@ -156,6 +172,7 @@ function TextBody({
   const bodyId = useId();
   const [expanded, setExpanded] = useState(false);
   const long = text.length > CLAMPED_CHARS || text.split('\n').length > CLAMPED_ROWS;
+  const ground = page ? PAGE : BUBBLE;
   return (
     <div className="min-w-0 flex-1">
       {editable ? (
@@ -170,13 +187,13 @@ function TextBody({
               onEmptied?.();
             }
           }}
-          className={cn(BUBBLE, FIELD_FOCUS, 'block min-h-11 resize-none')}
+          className={cn(ground, FIELD_FOCUS, 'block min-h-11 resize-none')}
         />
       ) : (
         <p
           id={bodyId}
           className={cn(
-            BUBBLE,
+            ground,
             'whitespace-pre-wrap',
             long && !expanded && 'line-clamp-10',
             dimmed && 'opacity-75',
@@ -215,6 +232,8 @@ export interface MessageItemProps {
   onEdit: (item: SendItem, arg: string, value: string) => void;
   onRemove: (item: SendItem) => void;
   onSend: (item: SendItem) => void;
+  /** Send one that may have left, knowing it may arrive twice. */
+  onSendAgain: (item: SendItem) => void;
 }
 
 function MessageItem({
@@ -226,8 +245,10 @@ function MessageItem({
   onEdit,
   onRemove,
   onSend,
+  onSendAgain,
 }: MessageItemProps) {
   const localize = useLocalize();
+  const { i18n } = useTranslation();
   const { status, message } = item;
   const textArg = message.fields.text;
   const subjectArg = message.fields.subject;
@@ -238,10 +259,18 @@ function MessageItem({
   const editable = !locked && canEdit(item, textArg);
   const label = localize('com_ui_send_card_message', { 0: position });
   const gone = status === 'dropped';
+  const mayHaveLeft = status === 'waiting' && message.unknown != null;
+  const blank = textArg != null && text.trim() === '' && emptiable(item);
+  const details = detailsOf(item);
+  const at = scheduledAt(item);
 
   let body: React.ReactNode = null;
   if (textArg == null) {
-    body = <p className={cn(BUBBLE, 'flex-1 italic')}>{localize('com_ui_send_card_forward')}</p>;
+    /* A forward says so; a card of a contact or a template is what its details list. */
+    body =
+      message.fields.reply == null ? null : (
+        <p className={cn(BUBBLE, 'italic')}>{localize('com_ui_send_card_forward')}</p>
+      );
   } else if (isHtml(item)) {
     body = (
       <MailBody
@@ -259,6 +288,7 @@ function MessageItem({
         editable={editable}
         label={label}
         dimmed={status === 'sending' || status === 'sent'}
+        page={subjectArg != null}
         onChange={(value) => onEdit(item, textArg, value)}
         onEmptied={several && emptiable(item) ? () => onRemove(item) : undefined}
       />
@@ -275,7 +305,7 @@ function MessageItem({
   let note: string | undefined;
   if (status === 'not_sent' || (status === 'waiting' && message.stopped === true)) {
     note = localize('com_ui_send_card_stopped');
-  } else if (status === 'unknown') {
+  } else if (status === 'unknown' || mayHaveLeft) {
     note = localize('com_ui_send_card_unknown');
   } else if (gone) {
     note = localize('com_ui_send_card_not_sent');
@@ -313,17 +343,43 @@ function MessageItem({
         </>
       )}
       <div className={cn('flex items-center gap-1', gone && 'line-through opacity-60')}>
-        {body}
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {body}
+          {at != null && (
+            <p className="text-text-primary text-sm" data-testid="send-at">
+              {localize('com_ui_send_card_at', {
+                0:
+                  typeof at === 'string'
+                    ? at
+                    : `${formatDay(at, i18n.language)}, ${formatTime(at, i18n.language)}`,
+              })}
+            </p>
+          )}
+          {details.length > 0 && (
+            <dl className="text-text-secondary text-xs leading-5 [overflow-wrap:anywhere]">
+              {details.map((detail, index) => (
+                <div key={`${detail.name}-${index}`} className="flex flex-wrap gap-x-1">
+                  <dt>{`${detail.name}:`}</dt>
+                  <dd className="text-text-primary min-w-0 whitespace-pre-wrap">
+                    {typeof detail.value === 'boolean'
+                      ? localize(detail.value ? 'com_ui_yes' : 'com_ui_no')
+                      : detail.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
         {several && (
           <span className="flex size-11 shrink-0 items-center justify-center">
-            {status === 'waiting' ? (
+            {status === 'waiting' && !mayHaveLeft ? (
               <Button
                 type="button"
                 variant="quiet"
                 size="icon"
                 className="size-11"
                 aria-label={localize('com_ui_send_card_arrow', { 0: position })}
-                disabled={locked || !item.answerable || (textArg != null && text.trim() === '')}
+                disabled={locked || !item.answerable || blank}
                 onClick={() => onSend(item)}
               >
                 <ArrowUp aria-hidden="true" className="size-5" />
@@ -354,9 +410,6 @@ function MessageItem({
                     {localize('com_ui_send_card_file_as', { 0: file.as })}
                   </span>
                 )}
-                {file.from != null && (
-                  <span className="text-text-secondary block">{file.from}</span>
-                )}
               </span>
               {file.bytes != null && (
                 <span className="text-text-secondary shrink-0">{sizeOf(file.bytes)}</span>
@@ -365,7 +418,24 @@ function MessageItem({
           ))}
         </ul>
       )}
-      {message.fields.reply != null && item.args[message.fields.reply] != null && (
+      {files
+        .filter((file) => file.from != null)
+        .map((file, index) => (
+          <p
+            key={`${file.from}-${index}`}
+            className="text-text-primary mt-1 flex items-start gap-1.5 text-xs"
+            data-testid="send-warning"
+          >
+            <TriangleAlert
+              aria-hidden="true"
+              className="text-status-warning mt-0.5 size-3.5 shrink-0"
+            />
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {localize('com_ui_send_card_outside', { 0: file.from ?? '' })}
+            </span>
+          </p>
+        ))}
+      {textArg != null && message.fields.reply != null && item.args[message.fields.reply] != null && (
         <p className="text-text-secondary mt-1 text-xs">{localize('com_ui_send_card_reply')}</p>
       )}
       {failure != null && (
@@ -375,6 +445,18 @@ function MessageItem({
         </p>
       )}
       {note != null && <p className="text-text-secondary mt-1 text-sm">{note}</p>}
+      {mayHaveLeft && (
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-1 h-auto min-h-11 whitespace-normal"
+          disabled={locked || !item.answerable || blank}
+          onClick={() => onSendAgain(item)}
+          data-testid="send-again"
+        >
+          {localize('com_ui_send_card_again')}
+        </Button>
+      )}
       {said != null && (
         <p className={cn('text-text-secondary mt-1 text-sm', several && 'sr-only')}>{said}</p>
       )}

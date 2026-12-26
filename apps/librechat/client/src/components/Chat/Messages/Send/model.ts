@@ -66,9 +66,9 @@ export function statusOf({
   }
   if (output != null && output !== '') {
     const state = messageState(output);
-    /* A call a pause held may still carry the last try's failure while the run goes on to ask again. */
+    /* A call a pause held may still carry what became of the last try while the run goes on. */
     const older =
-      live && (posted != null || asked) && (state === 'failed' || state === 'not_sent');
+      live && (posted != null || asked) && state !== 'sent' && state !== 'dropped';
     if (!older) {
       return state;
     }
@@ -326,6 +326,46 @@ export function attachmentsOf(
     }));
 }
 
+export interface Detail {
+  name: string;
+  /** A yes or no is said in the person's words, so it stays a boolean here. */
+  value: string | boolean;
+}
+
+/** `reply_all` and `replyAll` read as words: the head names no argument in the person's language. */
+const words = (arg: string): string => {
+  const spaced = arg.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_+/g, ' ');
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
+};
+
+/** Everything else that leaves or changes who gets it, as the call holds it: shown, never changed here. */
+export function detailsOf(item: SendItem): Detail[] {
+  return (item.message.fields.details ?? []).flatMap((arg) => {
+    const value = shownArgs(item)[arg];
+    if (value == null || value === '' || (Array.isArray(value) && value.length === 0)) {
+      return [];
+    }
+    if (typeof value === 'boolean') {
+      return [{ name: words(arg), value }];
+    }
+    const flat = Array.isArray(value) && value.every((each) => typeof each !== 'object');
+    const said = flat ? value.join(', ') : asText(value) || JSON.stringify(value);
+    return [{ name: words(arg), value: visible(said) }];
+  });
+}
+
+/** When a scheduled message leaves; the argument's own words where they are no time this can read. */
+export function scheduledAt(item: SendItem): Date | string | undefined {
+  const arg = item.message.fields.at;
+  const raw = arg == null ? '' : asText(shownArgs(item)[arg]);
+  if (raw === '') {
+    return undefined;
+  }
+  const seconds = Number(raw);
+  const date = new Date(Number.isFinite(seconds) ? seconds * 1000 : raw);
+  return Number.isNaN(date.getTime()) ? visible(raw) : date;
+}
+
 /** One recipient or conversation's messages, in the order they leave. */
 export interface SendGroup {
   key: string;
@@ -389,7 +429,12 @@ export function warningsOf(group: SendGroup): Warning[] {
 /** Whether emptying the text takes the message out: not one that still carries a file or forwards another. */
 export const emptiable = (item: SendItem): boolean => {
   const arg = textArg(item.message);
-  return arg != null && attachmentsOf(item, '-').length === 0 && item.message.fields.reply !== arg;
+  return (
+    arg != null &&
+    attachmentsOf(item, '-').length === 0 &&
+    detailsOf(item).length === 0 &&
+    item.message.fields.reply !== arg
+  );
 };
 
 /** Whether a waiting message has nothing to send. */

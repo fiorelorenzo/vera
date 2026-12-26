@@ -22,6 +22,8 @@ export interface SendCardProps {
   onRemove: (item: SendItem) => void;
   /** Send these, in the order given. */
   onSend: (items: SendItem[]) => void;
+  /** Send one that may have left, knowing it may arrive twice. */
+  onSendAgain: (item: SendItem) => void;
   /** Take these out: they are never sent. */
   onDiscard: (items: SendItem[]) => void;
 }
@@ -35,6 +37,7 @@ function Groups({
   onEdit,
   onRemove,
   onSend,
+  onSendAgain,
 }: {
   groups: SendGroup[];
   several: boolean;
@@ -42,6 +45,7 @@ function Groups({
   onEdit: SendCardProps['onEdit'];
   onRemove: SendCardProps['onRemove'];
   onSend: (item: SendItem) => void;
+  onSendAgain: (item: SendItem) => void;
 }) {
   let position = 0;
   return groups.map((group, index) => (
@@ -59,6 +63,7 @@ function Groups({
             onEdit={onEdit}
             onRemove={onRemove}
             onSend={onSend}
+            onSendAgain={onSendAgain}
           />
         ))}
       </ol>
@@ -132,7 +137,7 @@ function Fold({ items, titleId }: { items: SendItem[]; titleId: string }) {
       labelledBy={titleId}
       testId="send-card"
       /* The folded line is the whole card: a target of 44 px. */
-      className="px-3.5 py-0 [&_[data-testid=action-card-folded]]:min-h-11"
+      className="[&_[data-testid=action-card-folded]_svg]:text-text-secondary px-3.5 py-0 [&_[data-testid=action-card-folded]]:min-h-11"
     >
       <span id={titleId} className="sr-only">
         {title}
@@ -151,6 +156,7 @@ function Fold({ items, titleId }: { items: SendItem[]; titleId: string }) {
             onEdit={nothing}
             onRemove={nothing}
             onSend={nothing}
+            onSendAgain={nothing}
           />
         </div>
       </CardFolded>
@@ -164,6 +170,7 @@ export default function SendCard({
   onEdit,
   onRemove,
   onSend,
+  onSendAgain,
   onDiscard,
 }: SendCardProps) {
   const localize = useLocalize();
@@ -181,8 +188,10 @@ export default function SendCard({
 
   /** Another decision is on its way, or the pause is not back yet: nothing can be pressed. */
   const locked = sending || waiting.some((item) => !item.answerable);
-  const toSend = waiting.filter((item) => item.draft?.removed !== true && !isBlank(item));
-  const retry = waiting.some(
+  /** One that may have left is in neither: it goes only by its own button, which says so. */
+  const sendable = waiting.filter((item) => item.message.unknown == null);
+  const toSend = sendable.filter((item) => item.draft?.removed !== true && !isBlank(item));
+  const retry = sendable.some(
     (item) => item.message.failed != null || item.message.stopped === true,
   );
   const sentCount = shown.filter((item) => item.status === 'sent').length;
@@ -217,6 +226,7 @@ export default function SendCard({
         onEdit={onEdit}
         onRemove={onRemove}
         onSend={(item) => onSend([item])}
+        onSendAgain={onSendAgain}
       />
       <p role="status" className="sr-only">
         {sending ? localize('com_ui_send_card_progress', { 0: sentCount, 1: shown.length }) : ''}
@@ -231,15 +241,17 @@ export default function SendCard({
         aria-labelledby={titleId}
         className="border-border-light flex flex-wrap gap-2 border-t px-3.5 py-3"
       >
+        {(sendable.length > 0 || sending) && (
         <CardButton
           intent="primary"
           className="min-h-12 flex-1"
           disabled={locked || toSend.length === 0}
-          onClick={() => onSend(waiting)}
+          onClick={() => onSend(sendable)}
           data-testid="send-all"
         >
           {label}
         </CardButton>
+        )}
         {!sending && (
           <CardButton
             intent="secondary"

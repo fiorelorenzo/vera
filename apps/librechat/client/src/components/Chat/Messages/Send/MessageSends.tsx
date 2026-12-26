@@ -16,6 +16,7 @@ import type { SendRequest } from './pause';
 import { sendMemoryFamily } from './memory';
 import type { SendMemory } from './memory';
 import { useSendSubmit } from './useSendSubmit';
+import type { SendAnswer } from './useSendSubmit';
 import { ChatContext } from '~/Providers/ChatContext';
 import { Reveal } from '~/components/Chat/Reveal';
 import SendCard from './SendCard';
@@ -115,24 +116,35 @@ export function AnsweredCard({
   const post = useSendSubmit(conversationId, readFields);
   const [problem, setProblem] = useProblem(pendingAction?.actionId);
 
-  /** A call asked about is remembered: once its pause is answered it is still this card's, on a part or not. */
+  /**
+   * A call asked about is remembered: once its pause is answered it is still this card's, on a part or not. One that comes back
+   * after being answered holds the arguments as answered, so what was written before is no longer laid over them.
+   */
   useLayoutEffect(() => {
     const requests = sendRequests(pendingAction);
     if (requests.length === 0) {
       return;
     }
     setMemory((memory) => {
-      if (requests.every((request) => memory.asked[request.tool_call_id] != null)) {
+      const actionId = pendingAction?.actionId;
+      if (requests.every((each) => memory.asked[each.tool_call_id]?.message === each.message)) {
         return memory;
       }
       const asked = { ...memory.asked };
+      const drafts = { ...memory.drafts };
+      const posted = { ...memory.posted };
       for (const request of requests) {
-        asked[request.tool_call_id] = {
+        const id = request.tool_call_id;
+        asked[id] = {
           ...callOf(request),
           messageId: pendingAction?.responseMessageId ?? messageId,
         };
+        if (posted[id] != null && posted[id] !== actionId) {
+          delete drafts[id];
+          delete posted[id];
+        }
       }
-      return { ...memory, asked };
+      return { asked, drafts, posted };
     });
   }, [pendingAction, setMemory, messageId]);
 
@@ -153,10 +165,25 @@ export function AnsweredCard({
     [setMemory],
   );
 
-  const answer = (answers: Array<{ item: SendItem; drop?: boolean }>) => {
+  const answer = (answers: SendAnswer[]) => {
     setProblem(false);
     post(pendingAction, answers, { onError: () => setProblem(true) });
   };
+
+  /* What was taken out leaves the pause with the first thing sent. */
+  const sendWith = (chosen: SendAnswer[]) =>
+    answer(
+      chosen.concat(
+        items
+          .filter(
+            (item) =>
+              item.answerable &&
+              item.draft?.removed === true &&
+              !chosen.some((each) => each.item === item),
+          )
+          .map((item) => ({ item })),
+      ),
+    );
 
   return (
     <SendCard
@@ -164,13 +191,8 @@ export function AnsweredCard({
       problem={problem}
       onEdit={(item, arg, value) => change(item, { arg, value })}
       onRemove={(item) => change(item, { removed: true })}
-      onSend={(chosen) => {
-        /* What was taken out leaves the pause with the first thing sent. */
-        const removed = items.filter(
-          (item) => item.answerable && item.draft?.removed === true && !chosen.includes(item),
-        );
-        answer(chosen.concat(removed).map((item) => ({ item })));
-      }}
+      onSend={(chosen) => sendWith(chosen.map((item) => ({ item })))}
+      onSendAgain={(item) => sendWith([{ item, twice: true }])}
       onDiscard={(chosen) => answer(chosen.map((item) => ({ item, drop: true })))}
     />
   );
