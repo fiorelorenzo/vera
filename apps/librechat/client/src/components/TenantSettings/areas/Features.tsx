@@ -81,11 +81,15 @@ function InitiativeSettings(p: AreaProps) {
   const dirty = JSON.stringify(['initiative', 'every']) in p.staged.edits;
   return (
     <div className="border-border-light mt-2 border-l pl-3" data-testid="initiative-settings">
-      <SettingRow
-        label={pick(every['x-vera']?.label, p.lang)}
-        labelId="feat-initiative-every-label"
-        dirty={dirty}
-      >
+      <span id="feat-initiative-every-label" className="text-sm font-medium">
+        {pick(every['x-vera']?.label, p.lang)}
+        {dirty ? (
+          <span className="text-text-secondary ml-2 text-xs" aria-hidden="true">
+            *
+          </span>
+        ) : null}
+      </span>
+      <div className="my-1.5">
         <Segmented
           label="feat-initiative-every-label"
           labelledBy="feat-initiative-every-label"
@@ -97,7 +101,7 @@ function InitiativeSettings(p: AreaProps) {
             label: localize(`com_tenant_settings_feat_initiative_${option}` as TranslationKeys),
           }))}
         />
-      </SettingRow>
+      </div>
       <p className="text-text-secondary text-xs">
         {localize('com_tenant_settings_feat_initiative_model')}
       </p>
