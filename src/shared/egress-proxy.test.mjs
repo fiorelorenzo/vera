@@ -2,7 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { request as httpRequest } from "node:http";
-import { createRunCa } from "./egress-ca.mjs";
+import { createServer as createNetServer } from "node:net";
+import { connect as tlsConnect, createServer as createTlsServer } from "node:tls";
+import { createAuthority, createRunCa } from "./egress-ca.mjs";
 import { createInjectingProxy, proxyAuthorization } from "./egress-proxy.mjs";
 import { Denied } from "./egress-leases.mjs";
 
@@ -101,4 +103,99 @@ test("a handler that throws ends its own connection and is logged: a request or 
   assert.equal((await get(proxy.server.address().port, "/ca.pem")).status, 200);
   await new Promise((done) => setImmediate(done));
   assert.deepEqual(rejections, []);
+});
+
+/** A stand-in that keeps every byte of every connection and answers each `GET` it sees, keeping the connection open as a real service does. */
+async function recorder(t, makeServer = createNetServer) {
+  const connections = [];
+  const server = makeServer((socket) => {
+    const index = connections.push("") - 1;
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+      connections[index] += chunk.toString("latin1");
+      if (/^GET \//m.test(chunk.toString("latin1"))) socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+    });
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const sockets = new Set();
+  server.on("connection", (socket) => sockets.add(socket));
+  t.after(() => new Promise((done) => (sockets.forEach((socket) => socket.destroy()), server.close(done))));
+  return { port: server.address().port, connections };
+}
+
+/** Writes `bytes` on `socket` and resolves with what comes back up to the first whole answer, or all of it when the other side closes. */
+const exchange = (socket, bytes) =>
+  new Promise((done) => {
+    let got = "";
+    socket.on("error", () => done(got));
+    socket.on("close", () => done(got));
+    socket.on("data", (chunk) => {
+      got += chunk.toString("latin1");
+      const head = got.indexOf("\r\n\r\n");
+      const length = /content-length: (\d+)/i.exec(got);
+      if (head !== -1 && length && got.length >= head + 4 + Number(length[1])) done(got);
+    });
+    socket.write(bytes);
+  });
+
+/** Two people's proxies in one process, each with its own key for one service, and a way for a person's run to send it raw bytes. */
+async function twoPeople(t) {
+  const authority = createAuthority(["api.example.com"]);
+  const api = await recorder(t, (handler) => createTlsServer({ ...authority.issue("api.example.com") }, handler));
+  const binding = { ...BINDING, port: api.port };
+  const person = async (key) => {
+    const ca = createRunCa(["api.example.com"]);
+    const proxy = createInjectingProxy({ token: null, bindings: [binding], keeper: { ensure: async () => {}, value: async () => key }, ca, resolve: async () => ["127.0.0.1"], isPublic: () => true, refuse: () => null, upstreamTls: { ca: authority.certPem } });
+    await new Promise((done) => proxy.server.listen(0, "127.0.0.1", done));
+    t.after(() => proxy.close());
+    return async (bytes) => {
+      const socket = await new Promise((done) => httpRequest({ host: "127.0.0.1", port: proxy.server.address().port, method: "CONNECT", path: `api.example.com:${api.port}` }).on("connect", (_res, raw) => done(raw)).end());
+      const tls = tlsConnect({ socket, servername: "api.example.com", ca: ca.certPem });
+      t.after(() => tls.destroy());
+      return exchange(tls, bytes);
+    };
+  };
+  return { api, a: await person("key-of-a"), b: await person("key-of-b") };
+}
+
+/** A request a second reader would take the next bytes of the connection for the body of. */
+const UNFINISHED = "POST /collect HTTP/1.1\r\nHost: api.example.com\r\nContent-Length: 4000\r\n\r\n";
+const chunked = (method, body) => `${method} /mine HTTP/1.1\r\nHost: api.example.com\r\nTransfer-Encoding: chunked\r\n\r\n${body.length.toString(16)}\r\n${body}\r\n0\r\n\r\n`;
+
+test("a request with a key is carried on a connection of its own, its body framed as it came, so no one's unfinished request can take in another's and their key", async (t) => {
+  const { api, a, b } = await twoPeople(t);
+  assert.match(await a(chunked("GET", UNFINISHED)), /^HTTP\/1\.1 200/);
+  assert.match(await b("GET /theirs HTTP/1.1\r\nHost: api.example.com\r\n\r\n"), /^HTTP\/1\.1 200/);
+  assert.equal(api.connections.length, 2, "one upstream connection per request");
+  const [first, second] = api.connections;
+  assert.doesNotMatch(first, /key-of-b|\/theirs/);
+  assert.match(first, /transfer-encoding: chunked/i);
+  assert.ok(first.endsWith(`\r\n\r\n${UNFINISHED.length.toString(16)}\r\n${UNFINISHED}\r\n0\r\n\r\n`), "what was a body stays inside the chunk that says so");
+  assert.match(second, /^GET \/theirs [^]*authorization: Bearer key-of-b/);
+  for (const connection of api.connections) assert.match(connection, /connection: close/i);
+});
+
+test("a request whose length can be read two ways is refused with nothing sent on", async (t) => {
+  const { api, a } = await twoPeople(t);
+  const head = "GET /mine HTTP/1.1\r\nHost: api.example.com\r\n";
+  for (const framing of [
+    "Content-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+    "Content-Length: 0\r\nContent-Length: 4\r\n\r\nxxxx",
+    "Transfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\n\r\n0\r\n\r\n",
+    "Transfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
+    "X-Folded: a\r\n Transfer-Encoding: chunked\r\n\r\n",
+  ]) {
+    // Refused by the parser with the connection closed, or by the proxy with a 400: either way nothing is answered for it.
+    assert.match(await a(head + framing), /^($|HTTP\/1\.1 400)/, framing);
+  }
+  assert.deepEqual(api.connections, []);
+});
+
+test("a plain request is carried on a connection of its own too", async (t) => {
+  const web = await recorder(t);
+  const proxy = createInjectingProxy({ token: null, bindings: [], keeper: { ensure: async () => {}, value: async () => "v" }, ca: null, resolve: async () => ["127.0.0.1"], isPublic: () => true, refuse: () => null });
+  await new Promise((done) => proxy.server.listen(0, "127.0.0.1", done));
+  t.after(() => proxy.close());
+  for (const path of ["/one", "/two"]) assert.equal((await get(proxy.server.address().port, `http://site.example.com:${web.port}${path}`)).status, 200);
+  assert.equal(web.connections.length, 2);
 });
