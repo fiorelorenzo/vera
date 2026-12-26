@@ -35,7 +35,7 @@ const CARD_PROPERTIES = {
   milestone: { type: "string", description: "The id of its milestone." },
   before: { type: "string", description: "The id of the card it goes before, to place it among others." },
   title: { type: "string" },
-  body: { type: "string", description: "Markdown: what is observed and where, what is needed, and a done when of separate checks, the missing, off, refused or failing cases among them." },
+  body: { type: "string", description: "What is observed, what is needed and when it is done, in markdown." },
   estimate: { type: ["integer", "null"], description: `Points, from 0 to ${TREE.estimate}.` },
   kind: { type: "string", enum: CARD_KINDS },
   area: { type: "string", description: "The team's area label for the part of the product. Where the board has area labels (`area:*`, plan_board names them), every new card gives one: a proposal with a card that has none is refused." },
@@ -67,7 +67,7 @@ export function createTools({ plans, authorize, reports, board = false }) {
     {
       name: "plan_start",
       description:
-        "Start a plan for work the person wants done, in a chat of a project: use it before reading code or asking, whenever the work is more than one answer. The plan keeps what you find, the questions and their answers for days, and goes on by itself in this chat when the person answers, so nothing is lost when they close it. Answers the chat's plan if there is one already. Cards the person dictates need no plan: read the skill planning-a-piece-of-work before filing them.",
+        "Start a plan for work the person wants done, in a chat of a project: use it before reading code or asking, whenever the work is more than one answer. The plan keeps what you find, the questions and their answers for days, and goes on by itself in this chat when the person answers, so nothing is lost when they close it. Answers the chat's plan if there is one already. Cards the person dictates need no plan: read the skill filing-dictated-cards before filing them.",
       inputSchema: schema({ title: { type: "string", description: "What is being planned, a few words in the person's language." }, goal: { type: "string", description: "What they want, as they said it." } }, ["title"]),
       run: async (args, caller, conversationId) => told(await plans.start(caller, args, conversationId), caller, "Record what you find with plan_note and ask with plan_ask. The skill planning-a-piece-of-work says how to plan: load it if you have not."),
     },

@@ -14,7 +14,7 @@ import { QUOTE_MIN, createEvidence } from "./evidence.mjs";
 
 export const DEFAULT_RESEARCH_LIMITS = Object.freeze({ readers: 3, calls: 6, tokens: 60_000, seconds: 240, usd: 0.5 });
 export const ACTIONS_PER_CALL = 4;
-export const CLAIMS_PER_READER = 16;
+export const CLAIMS_PER_READER = 10;
 const NOT_FOUND_PER_READER = 6;
 export const CLAIM_CHARS = 240;
 const TOPIC_CHARS = 80;
