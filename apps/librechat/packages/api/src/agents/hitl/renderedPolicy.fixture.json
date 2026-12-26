@@ -1802,7 +1802,8 @@
       ],
       "yes": "Run",
       "done": "Ran the program"
-     }
+     },
+     "server": ""
     },
     {
      "tool": [
@@ -1825,7 +1826,8 @@
       ],
       "yes": "Create file",
       "done": "Created \"{path:base}\""
-     }
+     },
+     "server": ""
     },
     {
      "tool": [
@@ -1848,7 +1850,8 @@
       ],
       "yes": "Change file",
       "done": "Changed \"{path:base}\""
-     }
+     },
+     "server": ""
     },
     {
      "tool": [
@@ -1869,7 +1872,8 @@
       ],
       "yes": "Delete page",
       "done": "Deleted the page \"{slug:name}\""
-     }
+     },
+     "server": "artifacts"
     },
     {
      "tool": [
@@ -1890,7 +1894,8 @@
       ],
       "yes": "Delete page",
       "done": "Deleted the page \"{id:name}\""
-     }
+     },
+     "server": "pages"
     },
     {
      "tool": [
@@ -1911,7 +1916,8 @@
       ],
       "yes": "Delete page",
       "done": "Deleted a page"
-     }
+     },
+     "server": "pages"
     },
     {
      "server": "watch*",
@@ -1967,6 +1973,33 @@
       "action": "^revert$"
      },
      "it": {
+      "ask": "Riporto indietro un cambio alla skill \"{commit:skill}\"?",
+      "line": [
+       "Torna com'era prima di quel cambio.",
+       "Si può rifare."
+      ],
+      "yes": "Riporta indietro",
+      "done": "Annullato un cambio a \"{commit:skill}\""
+     },
+     "en": {
+      "ask": "Undo a change to the skill \"{commit:skill}\"?",
+      "line": [
+       "It goes back to how it was before it.",
+       "It can be done again."
+      ],
+      "yes": "Undo change",
+      "done": "Undid a change to \"{commit:skill}\""
+     },
+     "server": "skills"
+    },
+    {
+     "tool": [
+      "manage_voice_skill"
+     ],
+     "when": {
+      "action": "^revert$"
+     },
+     "it": {
       "ask": "Riporto indietro un cambio alle tue skill?",
       "line": [
        "Tornano com'erano prima di quel cambio.",
@@ -1983,7 +2016,8 @@
       ],
       "yes": "Undo change",
       "done": "Undid a change to your skills"
-     }
+     },
+     "server": "skills"
     },
     {
      "tool": [
@@ -2009,7 +2043,8 @@
       ],
       "yes": "Change who gets it",
       "done": "Changed who gets \"{name}\""
-     }
+     },
+     "server": "skills"
     },
     {
      "tool": [
@@ -2032,7 +2067,8 @@
       ],
       "yes": "Change who gets it",
       "done": "Changed who gets \"{name}\""
-     }
+     },
+     "server": "skills"
     },
     {
      "tool": [
@@ -2053,7 +2089,8 @@
       ],
       "yes": "Delete skill",
       "done": "Deleted the skill \"{name}\""
-     }
+     },
+     "server": "skills"
     },
     {
      "tool": [
@@ -2075,7 +2112,8 @@
       ],
       "yes": "Save skill",
       "done": "Saved the skill \"{name}\""
-     }
+     },
+     "server": "skills"
     },
     {
      "tool": [
@@ -2096,7 +2134,8 @@
       ],
       "yes": "Propose",
       "done": "Sent the proposal"
-     }
+     },
+     "server": "skills"
     },
     {
      "tool": [
@@ -2122,7 +2161,62 @@
       ],
       "yes": "Create sheet",
       "done": "Created the sheet \"{file_name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "create_drive_file"
+     ],
+     "when": {
+      "mime_type": "sheet|csv|excel"
+     },
+     "it": {
+      "ask": "Creo il foglio \"{file_name}\" nel tuo Drive?",
+      "line": [
+       "Un foglio può contenere formule che mandano dati fuori.",
+       "Si può cestinare."
+      ],
+      "yes": "Crea il foglio",
+      "done": "Creato il foglio \"{file_name}\""
+     },
+     "en": {
+      "ask": "Create the sheet \"{file_name}\" in your Drive?",
+      "line": [
+       "A sheet can hold formulas that send data out.",
+       "You can trash it."
+      ],
+      "yes": "Create sheet",
+      "done": "Created the sheet \"{file_name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "create_drive_file"
+     ],
+     "when": {
+      "mime_type": "sheet|csv|excel"
+     },
+     "it": {
+      "ask": "Creo il foglio \"{file_name}\" nel tuo Drive?",
+      "line": [
+       "Un foglio può contenere formule che mandano dati fuori.",
+       "Si può cestinare."
+      ],
+      "yes": "Crea il foglio",
+      "done": "Creato il foglio \"{file_name}\""
+     },
+     "en": {
+      "ask": "Create the sheet \"{file_name}\" in your Drive?",
+      "line": [
+       "A sheet can hold formulas that send data out.",
+       "You can trash it."
+      ],
+      "yes": "Create sheet",
+      "done": "Created the sheet \"{file_name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2147,7 +2241,60 @@
       ],
       "yes": "Create file",
       "done": "Created \"{file_name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "create_drive_file"
+     ],
+     "it": {
+      "ask": "Creo il file \"{file_name}\" nel tuo Drive?",
+      "line": [
+       "Copiato da {fileUrl:host}.",
+       "Nella cartella \"{folder_id:name}\".",
+       "Si può cestinare."
+      ],
+      "yes": "Crea il file",
+      "done": "Creato il file \"{file_name}\""
+     },
+     "en": {
+      "ask": "Create the file \"{file_name}\" in your Drive?",
+      "line": [
+       "Copied from {fileUrl:host}.",
+       "In the folder \"{folder_id:name}\".",
+       "You can trash it."
+      ],
+      "yes": "Create file",
+      "done": "Created \"{file_name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "create_drive_file"
+     ],
+     "it": {
+      "ask": "Creo il file \"{file_name}\" nel tuo Drive?",
+      "line": [
+       "Copiato da {fileUrl:host}.",
+       "Nella cartella \"{folder_id:name}\".",
+       "Si può cestinare."
+      ],
+      "yes": "Crea il file",
+      "done": "Creato il file \"{file_name}\""
+     },
+     "en": {
+      "ask": "Create the file \"{file_name}\" in your Drive?",
+      "line": [
+       "Copied from {fileUrl:host}.",
+       "In the folder \"{folder_id:name}\".",
+       "You can trash it."
+      ],
+      "yes": "Create file",
+      "done": "Created \"{file_name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2171,7 +2318,58 @@
       ],
       "yes": "Move to trash",
       "done": "Moved \"{file_id:name}\" to the trash"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "trashed": "^true$"
+     },
+     "it": {
+      "ask": "Sposto \"{file_id:name}\" nel cestino di Drive?",
+      "line": [
+       "Si può ripristinare per 30 giorni."
+      ],
+      "yes": "Sposta nel cestino",
+      "done": "\"{file_id:name}\" spostato nel cestino"
+     },
+     "en": {
+      "ask": "Move \"{file_id:name}\" to the Drive trash?",
+      "line": [
+       "It can be restored for 30 days."
+      ],
+      "yes": "Move to trash",
+      "done": "Moved \"{file_id:name}\" to the trash"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "trashed": "^true$"
+     },
+     "it": {
+      "ask": "Sposto \"{file_id:name}\" nel cestino di Drive?",
+      "line": [
+       "Si può ripristinare per 30 giorni."
+      ],
+      "yes": "Sposta nel cestino",
+      "done": "\"{file_id:name}\" spostato nel cestino"
+     },
+     "en": {
+      "ask": "Move \"{file_id:name}\" to the Drive trash?",
+      "line": [
+       "It can be restored for 30 days."
+      ],
+      "yes": "Move to trash",
+      "done": "Moved \"{file_id:name}\" to the trash"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2195,7 +2393,58 @@
       ],
       "yes": "Move to trash",
       "done": "Moved a file to the trash"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "trashed": "^true$"
+     },
+     "it": {
+      "ask": "Sposto un file di Drive nel cestino?",
+      "line": [
+       "Si può ripristinare per 30 giorni."
+      ],
+      "yes": "Sposta nel cestino",
+      "done": "File spostato nel cestino"
+     },
+     "en": {
+      "ask": "Move a Drive file to the trash?",
+      "line": [
+       "It can be restored for 30 days."
+      ],
+      "yes": "Move to trash",
+      "done": "Moved a file to the trash"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "trashed": "^true$"
+     },
+     "it": {
+      "ask": "Sposto un file di Drive nel cestino?",
+      "line": [
+       "Si può ripristinare per 30 giorni."
+      ],
+      "yes": "Sposta nel cestino",
+      "done": "File spostato nel cestino"
+     },
+     "en": {
+      "ask": "Move a Drive file to the trash?",
+      "line": [
+       "It can be restored for 30 days."
+      ],
+      "yes": "Move to trash",
+      "done": "Moved a file to the trash"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2219,7 +2468,58 @@
       ],
       "yes": "Move file",
       "done": "Moved \"{file_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "add_parents": "."
+     },
+     "it": {
+      "ask": "Sposto \"{file_id:name}\" in un'altra cartella?",
+      "line": [
+       "Lo vedrà chi vede quella cartella."
+      ],
+      "yes": "Sposta il file",
+      "done": "\"{file_id:name}\" spostato"
+     },
+     "en": {
+      "ask": "Move \"{file_id:name}\" to another folder?",
+      "line": [
+       "Whoever sees that folder will see it."
+      ],
+      "yes": "Move file",
+      "done": "Moved \"{file_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "add_parents": "."
+     },
+     "it": {
+      "ask": "Sposto \"{file_id:name}\" in un'altra cartella?",
+      "line": [
+       "Lo vedrà chi vede quella cartella."
+      ],
+      "yes": "Sposta il file",
+      "done": "\"{file_id:name}\" spostato"
+     },
+     "en": {
+      "ask": "Move \"{file_id:name}\" to another folder?",
+      "line": [
+       "Whoever sees that folder will see it."
+      ],
+      "yes": "Move file",
+      "done": "Moved \"{file_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2243,7 +2543,58 @@
       ],
       "yes": "Rename",
       "done": "Renamed to \"{name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "name": "."
+     },
+     "it": {
+      "ask": "Rinomino \"{file_id:name}\" in \"{name}\"?",
+      "line": [
+       "Si può rinominare di nuovo."
+      ],
+      "yes": "Rinomina",
+      "done": "Rinominato in \"{name}\""
+     },
+     "en": {
+      "ask": "Rename \"{file_id:name}\" to \"{name}\"?",
+      "line": [
+       "It can be renamed again."
+      ],
+      "yes": "Rename",
+      "done": "Renamed to \"{name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "name": "."
+     },
+     "it": {
+      "ask": "Rinomino \"{file_id:name}\" in \"{name}\"?",
+      "line": [
+       "Si può rinominare di nuovo."
+      ],
+      "yes": "Rinomina",
+      "done": "Rinominato in \"{name}\""
+     },
+     "en": {
+      "ask": "Rename \"{file_id:name}\" to \"{name}\"?",
+      "line": [
+       "It can be renamed again."
+      ],
+      "yes": "Rename",
+      "done": "Renamed to \"{name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2264,7 +2615,52 @@
       ],
       "yes": "Change file",
       "done": "Changed \"{file_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "it": {
+      "ask": "Cambio il file \"{file_id:name}\" di Drive?",
+      "line": [
+       "La cronologia di Drive tiene la versione di prima."
+      ],
+      "yes": "Cambia il file",
+      "done": "Cambiato \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Change the Drive file \"{file_id:name}\"?",
+      "line": [
+       "Drive's history keeps the version before."
+      ],
+      "yes": "Change file",
+      "done": "Changed \"{file_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "it": {
+      "ask": "Cambio il file \"{file_id:name}\" di Drive?",
+      "line": [
+       "La cronologia di Drive tiene la versione di prima."
+      ],
+      "yes": "Cambia il file",
+      "done": "Cambiato \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Change the Drive file \"{file_id:name}\"?",
+      "line": [
+       "Drive's history keeps the version before."
+      ],
+      "yes": "Change file",
+      "done": "Changed \"{file_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2285,7 +2681,52 @@
       ],
       "yes": "Change file",
       "done": "Changed a file"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "it": {
+      "ask": "Cambio un file del tuo Drive?",
+      "line": [
+       "Il cambio è nei Dettagli."
+      ],
+      "yes": "Cambia il file",
+      "done": "File cambiato"
+     },
+     "en": {
+      "ask": "Change a file of your Drive?",
+      "line": [
+       "The change is under Details."
+      ],
+      "yes": "Change file",
+      "done": "Changed a file"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "it": {
+      "ask": "Cambio un file del tuo Drive?",
+      "line": [
+       "Il cambio è nei Dettagli."
+      ],
+      "yes": "Cambia il file",
+      "done": "File cambiato"
+     },
+     "en": {
+      "ask": "Change a file of your Drive?",
+      "line": [
+       "The change is under Details."
+      ],
+      "yes": "Change file",
+      "done": "Changed a file"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2309,7 +2750,58 @@
       ],
       "yes": "Remove access",
       "done": "Removed an access to \"{file_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "when": {
+      "action": "revoke|remove|delete"
+     },
+     "it": {
+      "ask": "Tolgo un accesso a \"{file_id:name}\"?",
+      "line": [
+       "Chi lo aveva non lo vedrà più."
+      ],
+      "yes": "Togli l'accesso",
+      "done": "Tolto un accesso a \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Remove someone's access to \"{file_id:name}\"?",
+      "line": [
+       "They will no longer see it."
+      ],
+      "yes": "Remove access",
+      "done": "Removed an access to \"{file_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "when": {
+      "action": "revoke|remove|delete"
+     },
+     "it": {
+      "ask": "Tolgo un accesso a \"{file_id:name}\"?",
+      "line": [
+       "Chi lo aveva non lo vedrà più."
+      ],
+      "yes": "Togli l'accesso",
+      "done": "Tolto un accesso a \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Remove someone's access to \"{file_id:name}\"?",
+      "line": [
+       "They will no longer see it."
+      ],
+      "yes": "Remove access",
+      "done": "Removed an access to \"{file_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2333,7 +2825,58 @@
       ],
       "yes": "Hand over",
       "done": "Handed over \"{file_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "when": {
+      "action": "transfer"
+     },
+     "it": {
+      "ask": "Cedo la proprietà di \"{file_id:name}\" a {new_owner_email}?",
+      "line": [
+       "Il file diventa suo."
+      ],
+      "yes": "Cedi la proprietà",
+      "done": "Ceduto \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Hand ownership of \"{file_id:name}\" to {new_owner_email}?",
+      "line": [
+       "The file becomes theirs."
+      ],
+      "yes": "Hand over",
+      "done": "Handed over \"{file_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "when": {
+      "action": "transfer"
+     },
+     "it": {
+      "ask": "Cedo la proprietà di \"{file_id:name}\" a {new_owner_email}?",
+      "line": [
+       "Il file diventa suo."
+      ],
+      "yes": "Cedi la proprietà",
+      "done": "Ceduto \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Hand ownership of \"{file_id:name}\" to {new_owner_email}?",
+      "line": [
+       "The file becomes theirs."
+      ],
+      "yes": "Hand over",
+      "done": "Handed over \"{file_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2359,7 +2902,62 @@
       ],
       "yes": "Open the link",
       "done": "Opened \"{file_id:name}\" by link"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "when": {
+      "share_type": "^anyone$"
+     },
+     "it": {
+      "ask": "Apro \"{file_id:name}\" a chiunque abbia il link?",
+      "line": [
+       "Accesso {role:word}.",
+       "Si può richiudere."
+      ],
+      "yes": "Apri il link",
+      "done": "\"{file_id:name}\" aperto con il link"
+     },
+     "en": {
+      "ask": "Open \"{file_id:name}\" to anyone with the link?",
+      "line": [
+       "Access {role:word}.",
+       "It can be closed again."
+      ],
+      "yes": "Open the link",
+      "done": "Opened \"{file_id:name}\" by link"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "when": {
+      "share_type": "^anyone$"
+     },
+     "it": {
+      "ask": "Apro \"{file_id:name}\" a chiunque abbia il link?",
+      "line": [
+       "Accesso {role:word}.",
+       "Si può richiudere."
+      ],
+      "yes": "Apri il link",
+      "done": "\"{file_id:name}\" aperto con il link"
+     },
+     "en": {
+      "ask": "Open \"{file_id:name}\" to anyone with the link?",
+      "line": [
+       "Access {role:word}.",
+       "It can be closed again."
+      ],
+      "yes": "Open the link",
+      "done": "Opened \"{file_id:name}\" by link"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2382,7 +2980,56 @@
       ],
       "yes": "Share",
       "done": "Shared \"{file_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "it": {
+      "ask": "Condivido \"{file_id:name}\" con {share_with|recipients:list}?",
+      "line": [
+       "Accesso {role:word}.",
+       "Si può togliere dopo."
+      ],
+      "yes": "Condividi",
+      "done": "Condiviso \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Share \"{file_id:name}\" with {share_with|recipients:list}?",
+      "line": [
+       "Access {role:word}.",
+       "You can remove it later."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{file_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "it": {
+      "ask": "Condivido \"{file_id:name}\" con {share_with|recipients:list}?",
+      "line": [
+       "Accesso {role:word}.",
+       "Si può togliere dopo."
+      ],
+      "yes": "Condividi",
+      "done": "Condiviso \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Share \"{file_id:name}\" with {share_with|recipients:list}?",
+      "line": [
+       "Access {role:word}.",
+       "You can remove it later."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{file_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2403,7 +3050,52 @@
       ],
       "yes": "Change access",
       "done": "Changed the access"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "it": {
+      "ask": "Cambio chi può aprire un file del tuo Drive?",
+      "line": [
+       "Chi e come è nei Dettagli."
+      ],
+      "yes": "Cambia gli accessi",
+      "done": "Accessi cambiati"
+     },
+     "en": {
+      "ask": "Change who can open a file of your Drive?",
+      "line": [
+       "Who and how is under Details."
+      ],
+      "yes": "Change access",
+      "done": "Changed the access"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "it": {
+      "ask": "Cambio chi può aprire un file del tuo Drive?",
+      "line": [
+       "Chi e come è nei Dettagli."
+      ],
+      "yes": "Cambia gli accessi",
+      "done": "Accessi cambiati"
+     },
+     "en": {
+      "ask": "Change who can open a file of your Drive?",
+      "line": [
+       "Who and how is under Details."
+      ],
+      "yes": "Change access",
+      "done": "Changed the access"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2424,7 +3116,52 @@
       ],
       "yes": "Change access",
       "done": "Changed who opens \"{file_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "set_drive_file_permissions"
+     ],
+     "it": {
+      "ask": "Cambio chi può aprire \"{file_id:name}\"?",
+      "line": [
+       "Con il link: {link_sharing:word}."
+      ],
+      "yes": "Cambia gli accessi",
+      "done": "Cambiati gli accessi di \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Change who can open \"{file_id:name}\"?",
+      "line": [
+       "With the link: {link_sharing:word}."
+      ],
+      "yes": "Change access",
+      "done": "Changed who opens \"{file_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "set_drive_file_permissions"
+     ],
+     "it": {
+      "ask": "Cambio chi può aprire \"{file_id:name}\"?",
+      "line": [
+       "Con il link: {link_sharing:word}."
+      ],
+      "yes": "Cambia gli accessi",
+      "done": "Cambiati gli accessi di \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Change who can open \"{file_id:name}\"?",
+      "line": [
+       "With the link: {link_sharing:word}."
+      ],
+      "yes": "Change access",
+      "done": "Changed who opens \"{file_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2448,7 +3185,58 @@
       ],
       "yes": "Delete event",
       "done": "Deleted the event \"{event_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello l'evento \"{event_id:name}\"?",
+      "line": [
+       "Se ci sono invitati, sparisce anche per loro."
+      ],
+      "yes": "Cancella l'evento",
+      "done": "Cancellato l'evento \"{event_id:name}\""
+     },
+     "en": {
+      "ask": "Delete the event \"{event_id:name}\"?",
+      "line": [
+       "If it has guests, it goes for them too."
+      ],
+      "yes": "Delete event",
+      "done": "Deleted the event \"{event_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello l'evento \"{event_id:name}\"?",
+      "line": [
+       "Se ci sono invitati, sparisce anche per loro."
+      ],
+      "yes": "Cancella l'evento",
+      "done": "Cancellato l'evento \"{event_id:name}\""
+     },
+     "en": {
+      "ask": "Delete the event \"{event_id:name}\"?",
+      "line": [
+       "If it has guests, it goes for them too."
+      ],
+      "yes": "Delete event",
+      "done": "Deleted the event \"{event_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2472,7 +3260,58 @@
       ],
       "yes": "Delete event",
       "done": "Deleted an event"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello un evento dal calendario?",
+      "line": [
+       "Se ci sono invitati, sparisce anche per loro."
+      ],
+      "yes": "Cancella l'evento",
+      "done": "Evento cancellato"
+     },
+     "en": {
+      "ask": "Delete an event from the calendar?",
+      "line": [
+       "If it has guests, it goes for them too."
+      ],
+      "yes": "Delete event",
+      "done": "Deleted an event"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello un evento dal calendario?",
+      "line": [
+       "Se ci sono invitati, sparisce anche per loro."
+      ],
+      "yes": "Cancella l'evento",
+      "done": "Evento cancellato"
+     },
+     "en": {
+      "ask": "Delete an event from the calendar?",
+      "line": [
+       "If it has guests, it goes for them too."
+      ],
+      "yes": "Delete event",
+      "done": "Deleted an event"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2496,7 +3335,58 @@
       ],
       "yes": "Answer",
       "done": "Answered {response:word} to \"{event_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "action": "rsvp"
+     },
+     "it": {
+      "ask": "Rispondo {response:word} all'invito \"{event_id:name}\"?",
+      "line": [
+       "Chi organizza vede la risposta."
+      ],
+      "yes": "Rispondi",
+      "done": "Risposto {response:word} a \"{event_id:name}\""
+     },
+     "en": {
+      "ask": "Answer {response:word} to the invite \"{event_id:name}\"?",
+      "line": [
+       "The organiser sees your answer."
+      ],
+      "yes": "Answer",
+      "done": "Answered {response:word} to \"{event_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "action": "rsvp"
+     },
+     "it": {
+      "ask": "Rispondo {response:word} all'invito \"{event_id:name}\"?",
+      "line": [
+       "Chi organizza vede la risposta."
+      ],
+      "yes": "Rispondi",
+      "done": "Risposto {response:word} a \"{event_id:name}\""
+     },
+     "en": {
+      "ask": "Answer {response:word} to the invite \"{event_id:name}\"?",
+      "line": [
+       "The organiser sees your answer."
+      ],
+      "yes": "Answer",
+      "done": "Answered {response:word} to \"{event_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2522,7 +3412,62 @@
       ],
       "yes": "Invite",
       "done": "Invited to \"{summary|event_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "attendees": "."
+     },
+     "it": {
+      "ask": "Invito {attendees:list} a \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "Ricevono l'invito."
+      ],
+      "yes": "Invita",
+      "done": "Invitati a \"{summary|event_id:name}\""
+     },
+     "en": {
+      "ask": "Invite {attendees:list} to \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "They get the invite."
+      ],
+      "yes": "Invite",
+      "done": "Invited to \"{summary|event_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "attendees": "."
+     },
+     "it": {
+      "ask": "Invito {attendees:list} a \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "Ricevono l'invito."
+      ],
+      "yes": "Invita",
+      "done": "Invitati a \"{summary|event_id:name}\""
+     },
+     "en": {
+      "ask": "Invite {attendees:list} to \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "They get the invite."
+      ],
+      "yes": "Invite",
+      "done": "Invited to \"{summary|event_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2545,7 +3490,56 @@
       ],
       "yes": "Change event",
       "done": "Changed \"{summary|event_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "it": {
+      "ask": "Cambio l'evento \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "Chi è invitato vede il cambio."
+      ],
+      "yes": "Cambia l'evento",
+      "done": "Cambiato \"{summary|event_id:name}\""
+     },
+     "en": {
+      "ask": "Change the event \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "Guests see the change."
+      ],
+      "yes": "Change event",
+      "done": "Changed \"{summary|event_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "it": {
+      "ask": "Cambio l'evento \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "Chi è invitato vede il cambio."
+      ],
+      "yes": "Cambia l'evento",
+      "done": "Cambiato \"{summary|event_id:name}\""
+     },
+     "en": {
+      "ask": "Change the event \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "Guests see the change."
+      ],
+      "yes": "Change event",
+      "done": "Changed \"{summary|event_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2569,7 +3563,58 @@
       ],
       "yes": "Delete label",
       "done": "Deleted the label \"{name|label_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_gmail_label"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello l'etichetta \"{name|label_id:name}\" di Gmail?",
+      "line": [
+       "Le mail restano, perdono l'etichetta. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Cancellata l'etichetta \"{name|label_id:name}\""
+     },
+     "en": {
+      "ask": "Delete the Gmail label \"{name|label_id:name}\"?",
+      "line": [
+       "The mail stays and loses the label. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted the label \"{name|label_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_gmail_label"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello l'etichetta \"{name|label_id:name}\" di Gmail?",
+      "line": [
+       "Le mail restano, perdono l'etichetta. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Cancellata l'etichetta \"{name|label_id:name}\""
+     },
+     "en": {
+      "ask": "Delete the Gmail label \"{name|label_id:name}\"?",
+      "line": [
+       "The mail stays and loses the label. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted the label \"{name|label_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2593,7 +3638,58 @@
       ],
       "yes": "Delete label",
       "done": "Deleted a label"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_gmail_label"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello un'etichetta di Gmail?",
+      "line": [
+       "Le mail restano, perdono l'etichetta. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Etichetta cancellata"
+     },
+     "en": {
+      "ask": "Delete a Gmail label?",
+      "line": [
+       "The mail stays and loses the label. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted a label"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_gmail_label"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello un'etichetta di Gmail?",
+      "line": [
+       "Le mail restano, perdono l'etichetta. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Etichetta cancellata"
+     },
+     "en": {
+      "ask": "Delete a Gmail label?",
+      "line": [
+       "The mail stays and loses the label. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted a label"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2614,7 +3710,52 @@
       ],
       "yes": "Change filter",
       "done": "Changed a filter"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_gmail_filter"
+     ],
+     "it": {
+      "ask": "Cambio le regole che filtrano la tua posta?",
+      "line": [
+       "Il filtro è nei Dettagli."
+      ],
+      "yes": "Cambia il filtro",
+      "done": "Filtro cambiato"
+     },
+     "en": {
+      "ask": "Change the rules that filter your mail?",
+      "line": [
+       "The filter is under Details."
+      ],
+      "yes": "Change filter",
+      "done": "Changed a filter"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_gmail_filter"
+     ],
+     "it": {
+      "ask": "Cambio le regole che filtrano la tua posta?",
+      "line": [
+       "Il filtro è nei Dettagli."
+      ],
+      "yes": "Cambia il filtro",
+      "done": "Filtro cambiato"
+     },
+     "en": {
+      "ask": "Change the rules that filter your mail?",
+      "line": [
+       "The filter is under Details."
+      ],
+      "yes": "Change filter",
+      "done": "Changed a filter"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2635,7 +3776,52 @@
       ],
       "yes": "Change",
       "done": "Changed the form \"{form_id:name}\""
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "set_publish_settings"
+     ],
+     "it": {
+      "ask": "Cambio chi può rispondere al modulo \"{form_id:name}\"?",
+      "line": [
+       "La scelta è nei Dettagli."
+      ],
+      "yes": "Cambia",
+      "done": "Modulo \"{form_id:name}\" cambiato"
+     },
+     "en": {
+      "ask": "Change who can answer the form \"{form_id:name}\"?",
+      "line": [
+       "The choice is under Details."
+      ],
+      "yes": "Change",
+      "done": "Changed the form \"{form_id:name}\""
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "set_publish_settings"
+     ],
+     "it": {
+      "ask": "Cambio chi può rispondere al modulo \"{form_id:name}\"?",
+      "line": [
+       "La scelta è nei Dettagli."
+      ],
+      "yes": "Cambia",
+      "done": "Modulo \"{form_id:name}\" cambiato"
+     },
+     "en": {
+      "ask": "Change who can answer the form \"{form_id:name}\"?",
+      "line": [
+       "The choice is under Details."
+      ],
+      "yes": "Change",
+      "done": "Changed the form \"{form_id:name}\""
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2656,7 +3842,52 @@
       ],
       "yes": "Change",
       "done": "Changed a form"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "set_publish_settings"
+     ],
+     "it": {
+      "ask": "Cambio chi può rispondere a un tuo modulo?",
+      "line": [
+       "La scelta è nei Dettagli."
+      ],
+      "yes": "Cambia",
+      "done": "Modulo cambiato"
+     },
+     "en": {
+      "ask": "Change who can answer one of your forms?",
+      "line": [
+       "The choice is under Details."
+      ],
+      "yes": "Change",
+      "done": "Changed a form"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "set_publish_settings"
+     ],
+     "it": {
+      "ask": "Cambio chi può rispondere a un tuo modulo?",
+      "line": [
+       "La scelta è nei Dettagli."
+      ],
+      "yes": "Cambia",
+      "done": "Modulo cambiato"
+     },
+     "en": {
+      "ask": "Change who can answer one of your forms?",
+      "line": [
+       "The choice is under Details."
+      ],
+      "yes": "Change",
+      "done": "Changed a form"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2677,7 +3908,52 @@
       ],
       "yes": "Save draft",
       "done": "Saved a draft"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "draft_gmail_message"
+     ],
+     "it": {
+      "ask": "Salvo una bozza con allegati?",
+      "line": [
+       "Resta nelle bozze, non parte."
+      ],
+      "yes": "Salva la bozza",
+      "done": "Bozza salvata"
+     },
+     "en": {
+      "ask": "Save a draft with attachments?",
+      "line": [
+       "It stays in your drafts and is not sent."
+      ],
+      "yes": "Save draft",
+      "done": "Saved a draft"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "draft_gmail_message"
+     ],
+     "it": {
+      "ask": "Salvo una bozza con allegati?",
+      "line": [
+       "Resta nelle bozze, non parte."
+      ],
+      "yes": "Salva la bozza",
+      "done": "Bozza salvata"
+     },
+     "en": {
+      "ask": "Save a draft with attachments?",
+      "line": [
+       "It stays in your drafts and is not sent."
+      ],
+      "yes": "Save draft",
+      "done": "Saved a draft"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2699,7 +3975,54 @@
       ],
       "yes": "Create document",
       "done": "Created a document"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "import_to_google_doc",
+      "import_to_google_slides"
+     ],
+     "it": {
+      "ask": "Creo un documento copiando da {file_url|fileUrl:host}?",
+      "line": [
+       "Finisce nel tuo Drive. Si può cestinare."
+      ],
+      "yes": "Crea il documento",
+      "done": "Documento creato"
+     },
+     "en": {
+      "ask": "Create a document by copying from {file_url|fileUrl:host}?",
+      "line": [
+       "It goes to your Drive. You can trash it."
+      ],
+      "yes": "Create document",
+      "done": "Created a document"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "import_to_google_doc",
+      "import_to_google_slides"
+     ],
+     "it": {
+      "ask": "Creo un documento copiando da {file_url|fileUrl:host}?",
+      "line": [
+       "Finisce nel tuo Drive. Si può cestinare."
+      ],
+      "yes": "Crea il documento",
+      "done": "Documento creato"
+     },
+     "en": {
+      "ask": "Create a document by copying from {file_url|fileUrl:host}?",
+      "line": [
+       "It goes to your Drive. You can trash it."
+      ],
+      "yes": "Create document",
+      "done": "Created a document"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2726,7 +4049,64 @@
       ],
       "yes": "Delete",
       "done": "Deleted from a document"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_doc_tab",
+      "manage_sheet_tab",
+      "manage_named_range",
+      "manage_conditional_formatting"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello {title|sheet_name|name:human} da un documento di Google?",
+      "line": [
+       "La cronologia del documento tiene la versione di prima."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato da un documento"
+     },
+     "en": {
+      "ask": "Delete {title|sheet_name|name:human} from a Google document?",
+      "line": [
+       "The document's history keeps the version before."
+      ],
+      "yes": "Delete",
+      "done": "Deleted from a document"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_doc_tab",
+      "manage_sheet_tab",
+      "manage_named_range",
+      "manage_conditional_formatting"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello {title|sheet_name|name:human} da un documento di Google?",
+      "line": [
+       "La cronologia del documento tiene la versione di prima."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato da un documento"
+     },
+     "en": {
+      "ask": "Delete {title|sheet_name|name:human} from a Google document?",
+      "line": [
+       "The document's history keeps the version before."
+      ],
+      "yes": "Delete",
+      "done": "Deleted from a document"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2753,7 +4133,64 @@
       ],
       "yes": "Delete",
       "done": "Deleted a part of a document"
-     }
+     },
+     "server": "gws-personal"
+    },
+    {
+     "tool": [
+      "manage_doc_tab",
+      "manage_sheet_tab",
+      "manage_named_range",
+      "manage_conditional_formatting"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello una parte di un documento di Google?",
+      "line": [
+       "La cronologia del documento tiene la versione di prima."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellata una parte di un documento"
+     },
+     "en": {
+      "ask": "Delete a part of a Google document?",
+      "line": [
+       "The document's history keeps the version before."
+      ],
+      "yes": "Delete",
+      "done": "Deleted a part of a document"
+     },
+     "server": "gws-acme"
+    },
+    {
+     "tool": [
+      "manage_doc_tab",
+      "manage_sheet_tab",
+      "manage_named_range",
+      "manage_conditional_formatting"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello una parte di un documento di Google?",
+      "line": [
+       "La cronologia del documento tiene la versione di prima."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellata una parte di un documento"
+     },
+     "en": {
+      "ask": "Delete a part of a Google document?",
+      "line": [
+       "The document's history keeps the version before."
+      ],
+      "yes": "Delete",
+      "done": "Deleted a part of a document"
+     },
+     "server": "every-google-workspace"
     },
     {
      "tool": [
@@ -2774,7 +4211,118 @@
       ],
       "yes": "Delete label",
       "done": "Deleted the label \"{id|label|name:name}\""
-     }
+     },
+     "server": "linear-homebase"
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello l'etichetta \"{id|label|name:name}\" di Linear?",
+      "line": [
+       "Sparisce anche dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Cancellata l'etichetta \"{id|label|name:name}\""
+     },
+     "en": {
+      "ask": "Delete the Linear label \"{id|label|name:name}\"?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted the label \"{id|label|name:name}\""
+     },
+     "server": "linear-studio"
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello l'etichetta \"{id|label|name:name}\" di Linear?",
+      "line": [
+       "Sparisce anche dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Cancellata l'etichetta \"{id|label|name:name}\""
+     },
+     "en": {
+      "ask": "Delete the Linear label \"{id|label|name:name}\"?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted the label \"{id|label|name:name}\""
+     },
+     "server": "linear-acme"
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello l'etichetta \"{id|label|name:name}\" di Linear?",
+      "line": [
+       "Sparisce anche dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Cancellata l'etichetta \"{id|label|name:name}\""
+     },
+     "en": {
+      "ask": "Delete the Linear label \"{id|label|name:name}\"?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted the label \"{id|label|name:name}\""
+     },
+     "server": "jira-acme"
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello l'etichetta \"{id|label|name:name}\" di Linear?",
+      "line": [
+       "Sparisce anche dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Cancellata l'etichetta \"{id|label|name:name}\""
+     },
+     "en": {
+      "ask": "Delete the Linear label \"{id|label|name:name}\"?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted the label \"{id|label|name:name}\""
+     },
+     "server": "every-linear"
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello l'etichetta \"{id|label|name:name}\" di Linear?",
+      "line": [
+       "Sparisce anche dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Cancellata l'etichetta \"{id|label|name:name}\""
+     },
+     "en": {
+      "ask": "Delete the Linear label \"{id|label|name:name}\"?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted the label \"{id|label|name:name}\""
+     },
+     "server": "every-atlassian"
     },
     {
      "tool": [
@@ -2795,7 +4343,118 @@
       ],
       "yes": "Delete label",
       "done": "Deleted a label"
-     }
+     },
+     "server": "linear-homebase"
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello un'etichetta di Linear?",
+      "line": [
+       "Sparisce dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Etichetta cancellata"
+     },
+     "en": {
+      "ask": "Delete a Linear label?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted a label"
+     },
+     "server": "linear-studio"
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello un'etichetta di Linear?",
+      "line": [
+       "Sparisce dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Etichetta cancellata"
+     },
+     "en": {
+      "ask": "Delete a Linear label?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted a label"
+     },
+     "server": "linear-acme"
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello un'etichetta di Linear?",
+      "line": [
+       "Sparisce dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Etichetta cancellata"
+     },
+     "en": {
+      "ask": "Delete a Linear label?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted a label"
+     },
+     "server": "jira-acme"
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello un'etichetta di Linear?",
+      "line": [
+       "Sparisce dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Etichetta cancellata"
+     },
+     "en": {
+      "ask": "Delete a Linear label?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted a label"
+     },
+     "server": "every-linear"
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello un'etichetta di Linear?",
+      "line": [
+       "Sparisce dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Etichetta cancellata"
+     },
+     "en": {
+      "ask": "Delete a Linear label?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted a label"
+     },
+     "server": "every-atlassian"
     },
     {
      "tool": [
@@ -2818,7 +4477,128 @@
       ],
       "yes": "Delete issue",
       "done": "Deleted the issue {id|issue:human}"
-     }
+     },
+     "server": "linear-homebase"
+    },
+    {
+     "tool": [
+      "DeleteIssue"
+     ],
+     "it": {
+      "ask": "Cancello la issue {id|issue:human} di Linear?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "Va nel cestino e si può ripristinare."
+      ],
+      "yes": "Cancella la issue",
+      "done": "Cancellata la issue {id|issue:human}"
+     },
+     "en": {
+      "ask": "Delete the Linear issue {id|issue:human}?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "It goes to the trash and can be restored."
+      ],
+      "yes": "Delete issue",
+      "done": "Deleted the issue {id|issue:human}"
+     },
+     "server": "linear-studio"
+    },
+    {
+     "tool": [
+      "DeleteIssue"
+     ],
+     "it": {
+      "ask": "Cancello la issue {id|issue:human} di Linear?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "Va nel cestino e si può ripristinare."
+      ],
+      "yes": "Cancella la issue",
+      "done": "Cancellata la issue {id|issue:human}"
+     },
+     "en": {
+      "ask": "Delete the Linear issue {id|issue:human}?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "It goes to the trash and can be restored."
+      ],
+      "yes": "Delete issue",
+      "done": "Deleted the issue {id|issue:human}"
+     },
+     "server": "linear-acme"
+    },
+    {
+     "tool": [
+      "DeleteIssue"
+     ],
+     "it": {
+      "ask": "Cancello la issue {id|issue:human} di Linear?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "Va nel cestino e si può ripristinare."
+      ],
+      "yes": "Cancella la issue",
+      "done": "Cancellata la issue {id|issue:human}"
+     },
+     "en": {
+      "ask": "Delete the Linear issue {id|issue:human}?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "It goes to the trash and can be restored."
+      ],
+      "yes": "Delete issue",
+      "done": "Deleted the issue {id|issue:human}"
+     },
+     "server": "jira-acme"
+    },
+    {
+     "tool": [
+      "DeleteIssue"
+     ],
+     "it": {
+      "ask": "Cancello la issue {id|issue:human} di Linear?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "Va nel cestino e si può ripristinare."
+      ],
+      "yes": "Cancella la issue",
+      "done": "Cancellata la issue {id|issue:human}"
+     },
+     "en": {
+      "ask": "Delete the Linear issue {id|issue:human}?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "It goes to the trash and can be restored."
+      ],
+      "yes": "Delete issue",
+      "done": "Deleted the issue {id|issue:human}"
+     },
+     "server": "every-linear"
+    },
+    {
+     "tool": [
+      "DeleteIssue"
+     ],
+     "it": {
+      "ask": "Cancello la issue {id|issue:human} di Linear?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "Va nel cestino e si può ripristinare."
+      ],
+      "yes": "Cancella la issue",
+      "done": "Cancellata la issue {id|issue:human}"
+     },
+     "en": {
+      "ask": "Delete the Linear issue {id|issue:human}?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "It goes to the trash and can be restored."
+      ],
+      "yes": "Delete issue",
+      "done": "Deleted the issue {id|issue:human}"
+     },
+     "server": "every-atlassian"
     },
     {
      "tool": [
@@ -2839,7 +4619,118 @@
       ],
       "yes": "Delete comment",
       "done": "Deleted a comment"
-     }
+     },
+     "server": "linear-homebase"
+    },
+    {
+     "tool": [
+      "DeleteComment"
+     ],
+     "it": {
+      "ask": "Cancello un commento di Linear?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella il commento",
+      "done": "Commento cancellato"
+     },
+     "en": {
+      "ask": "Delete a Linear comment?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete comment",
+      "done": "Deleted a comment"
+     },
+     "server": "linear-studio"
+    },
+    {
+     "tool": [
+      "DeleteComment"
+     ],
+     "it": {
+      "ask": "Cancello un commento di Linear?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella il commento",
+      "done": "Commento cancellato"
+     },
+     "en": {
+      "ask": "Delete a Linear comment?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete comment",
+      "done": "Deleted a comment"
+     },
+     "server": "linear-acme"
+    },
+    {
+     "tool": [
+      "DeleteComment"
+     ],
+     "it": {
+      "ask": "Cancello un commento di Linear?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella il commento",
+      "done": "Commento cancellato"
+     },
+     "en": {
+      "ask": "Delete a Linear comment?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete comment",
+      "done": "Deleted a comment"
+     },
+     "server": "jira-acme"
+    },
+    {
+     "tool": [
+      "DeleteComment"
+     ],
+     "it": {
+      "ask": "Cancello un commento di Linear?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella il commento",
+      "done": "Commento cancellato"
+     },
+     "en": {
+      "ask": "Delete a Linear comment?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete comment",
+      "done": "Deleted a comment"
+     },
+     "server": "every-linear"
+    },
+    {
+     "tool": [
+      "DeleteComment"
+     ],
+     "it": {
+      "ask": "Cancello un commento di Linear?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella il commento",
+      "done": "Commento cancellato"
+     },
+     "en": {
+      "ask": "Delete a Linear comment?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete comment",
+      "done": "Deleted a comment"
+     },
+     "server": "every-atlassian"
     },
     {
      "tool": [
@@ -2850,7 +4741,6 @@
      "it": {
       "ask": "Cancello \"{id|project|initiative|document:name}\" da Linear?",
       "line": [
-       "{toolTitle}.",
        "Con quello che contiene."
       ],
       "yes": "Cancella",
@@ -2859,12 +4749,132 @@
      "en": {
       "ask": "Delete \"{id|project|initiative|document:name}\" from Linear?",
       "line": [
-       "{toolTitle}.",
        "With what it holds."
       ],
       "yes": "Delete",
       "done": "Deleted \"{id|project|initiative|document:name}\""
-     }
+     },
+     "server": "linear-homebase"
+    },
+    {
+     "tool": [
+      "DeleteProject",
+      "DeleteInitiative",
+      "DeleteDocument"
+     ],
+     "it": {
+      "ask": "Cancello \"{id|project|initiative|document:name}\" da Linear?",
+      "line": [
+       "Con quello che contiene."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato \"{id|project|initiative|document:name}\""
+     },
+     "en": {
+      "ask": "Delete \"{id|project|initiative|document:name}\" from Linear?",
+      "line": [
+       "With what it holds."
+      ],
+      "yes": "Delete",
+      "done": "Deleted \"{id|project|initiative|document:name}\""
+     },
+     "server": "linear-studio"
+    },
+    {
+     "tool": [
+      "DeleteProject",
+      "DeleteInitiative",
+      "DeleteDocument"
+     ],
+     "it": {
+      "ask": "Cancello \"{id|project|initiative|document:name}\" da Linear?",
+      "line": [
+       "Con quello che contiene."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato \"{id|project|initiative|document:name}\""
+     },
+     "en": {
+      "ask": "Delete \"{id|project|initiative|document:name}\" from Linear?",
+      "line": [
+       "With what it holds."
+      ],
+      "yes": "Delete",
+      "done": "Deleted \"{id|project|initiative|document:name}\""
+     },
+     "server": "linear-acme"
+    },
+    {
+     "tool": [
+      "DeleteProject",
+      "DeleteInitiative",
+      "DeleteDocument"
+     ],
+     "it": {
+      "ask": "Cancello \"{id|project|initiative|document:name}\" da Linear?",
+      "line": [
+       "Con quello che contiene."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato \"{id|project|initiative|document:name}\""
+     },
+     "en": {
+      "ask": "Delete \"{id|project|initiative|document:name}\" from Linear?",
+      "line": [
+       "With what it holds."
+      ],
+      "yes": "Delete",
+      "done": "Deleted \"{id|project|initiative|document:name}\""
+     },
+     "server": "jira-acme"
+    },
+    {
+     "tool": [
+      "DeleteProject",
+      "DeleteInitiative",
+      "DeleteDocument"
+     ],
+     "it": {
+      "ask": "Cancello \"{id|project|initiative|document:name}\" da Linear?",
+      "line": [
+       "Con quello che contiene."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato \"{id|project|initiative|document:name}\""
+     },
+     "en": {
+      "ask": "Delete \"{id|project|initiative|document:name}\" from Linear?",
+      "line": [
+       "With what it holds."
+      ],
+      "yes": "Delete",
+      "done": "Deleted \"{id|project|initiative|document:name}\""
+     },
+     "server": "every-linear"
+    },
+    {
+     "tool": [
+      "DeleteProject",
+      "DeleteInitiative",
+      "DeleteDocument"
+     ],
+     "it": {
+      "ask": "Cancello \"{id|project|initiative|document:name}\" da Linear?",
+      "line": [
+       "Con quello che contiene."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato \"{id|project|initiative|document:name}\""
+     },
+     "en": {
+      "ask": "Delete \"{id|project|initiative|document:name}\" from Linear?",
+      "line": [
+       "With what it holds."
+      ],
+      "yes": "Delete",
+      "done": "Deleted \"{id|project|initiative|document:name}\""
+     },
+     "server": "every-atlassian"
     },
     {
      "tool": [
@@ -2885,7 +4895,118 @@
       ],
       "yes": "Share",
       "done": "Shared \"{id|document:name}\""
-     }
+     },
+     "server": "linear-homebase"
+    },
+    {
+     "tool": [
+      "ShareDocument"
+     ],
+     "it": {
+      "ask": "Condivido il documento \"{id|document:name}\" con altri?",
+      "line": [
+       "Chi riceve l'accesso lo vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Documento \"{id|document:name}\" condiviso"
+     },
+     "en": {
+      "ask": "Share the document \"{id|document:name}\" with others?",
+      "line": [
+       "Whoever gets access sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{id|document:name}\""
+     },
+     "server": "linear-studio"
+    },
+    {
+     "tool": [
+      "ShareDocument"
+     ],
+     "it": {
+      "ask": "Condivido il documento \"{id|document:name}\" con altri?",
+      "line": [
+       "Chi riceve l'accesso lo vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Documento \"{id|document:name}\" condiviso"
+     },
+     "en": {
+      "ask": "Share the document \"{id|document:name}\" with others?",
+      "line": [
+       "Whoever gets access sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{id|document:name}\""
+     },
+     "server": "linear-acme"
+    },
+    {
+     "tool": [
+      "ShareDocument"
+     ],
+     "it": {
+      "ask": "Condivido il documento \"{id|document:name}\" con altri?",
+      "line": [
+       "Chi riceve l'accesso lo vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Documento \"{id|document:name}\" condiviso"
+     },
+     "en": {
+      "ask": "Share the document \"{id|document:name}\" with others?",
+      "line": [
+       "Whoever gets access sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{id|document:name}\""
+     },
+     "server": "jira-acme"
+    },
+    {
+     "tool": [
+      "ShareDocument"
+     ],
+     "it": {
+      "ask": "Condivido il documento \"{id|document:name}\" con altri?",
+      "line": [
+       "Chi riceve l'accesso lo vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Documento \"{id|document:name}\" condiviso"
+     },
+     "en": {
+      "ask": "Share the document \"{id|document:name}\" with others?",
+      "line": [
+       "Whoever gets access sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{id|document:name}\""
+     },
+     "server": "every-linear"
+    },
+    {
+     "tool": [
+      "ShareDocument"
+     ],
+     "it": {
+      "ask": "Condivido il documento \"{id|document:name}\" con altri?",
+      "line": [
+       "Chi riceve l'accesso lo vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Documento \"{id|document:name}\" condiviso"
+     },
+     "en": {
+      "ask": "Share the document \"{id|document:name}\" with others?",
+      "line": [
+       "Whoever gets access sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{id|document:name}\""
+     },
+     "server": "every-atlassian"
     },
     {
      "tool": [
@@ -2911,7 +5032,143 @@
       ],
       "yes": "Hand over",
       "done": "Handed over \"{title|id:name}\""
-     }
+     },
+     "server": "linear-homebase"
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "when": {
+      "delegate": "."
+     },
+     "it": {
+      "ask": "Affido la issue \"{title|id:name}\" a {delegate:name}?",
+      "line": [
+       "Parte subito un lavoro su quella issue."
+      ],
+      "yes": "Affida",
+      "done": "Affidata \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Hand the issue \"{title|id:name}\" to {delegate:name}?",
+      "line": [
+       "Work on it starts at once."
+      ],
+      "yes": "Hand over",
+      "done": "Handed over \"{title|id:name}\""
+     },
+     "server": "linear-studio"
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "when": {
+      "delegate": "."
+     },
+     "it": {
+      "ask": "Affido la issue \"{title|id:name}\" a {delegate:name}?",
+      "line": [
+       "Parte subito un lavoro su quella issue."
+      ],
+      "yes": "Affida",
+      "done": "Affidata \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Hand the issue \"{title|id:name}\" to {delegate:name}?",
+      "line": [
+       "Work on it starts at once."
+      ],
+      "yes": "Hand over",
+      "done": "Handed over \"{title|id:name}\""
+     },
+     "server": "linear-acme"
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "when": {
+      "delegate": "."
+     },
+     "it": {
+      "ask": "Affido la issue \"{title|id:name}\" a {delegate:name}?",
+      "line": [
+       "Parte subito un lavoro su quella issue."
+      ],
+      "yes": "Affida",
+      "done": "Affidata \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Hand the issue \"{title|id:name}\" to {delegate:name}?",
+      "line": [
+       "Work on it starts at once."
+      ],
+      "yes": "Hand over",
+      "done": "Handed over \"{title|id:name}\""
+     },
+     "server": "jira-acme"
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "when": {
+      "delegate": "."
+     },
+     "it": {
+      "ask": "Affido la issue \"{title|id:name}\" a {delegate:name}?",
+      "line": [
+       "Parte subito un lavoro su quella issue."
+      ],
+      "yes": "Affida",
+      "done": "Affidata \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Hand the issue \"{title|id:name}\" to {delegate:name}?",
+      "line": [
+       "Work on it starts at once."
+      ],
+      "yes": "Hand over",
+      "done": "Handed over \"{title|id:name}\""
+     },
+     "server": "every-linear"
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "when": {
+      "delegate": "."
+     },
+     "it": {
+      "ask": "Affido la issue \"{title|id:name}\" a {delegate:name}?",
+      "line": [
+       "Parte subito un lavoro su quella issue."
+      ],
+      "yes": "Affida",
+      "done": "Affidata \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Hand the issue \"{title|id:name}\" to {delegate:name}?",
+      "line": [
+       "Work on it starts at once."
+      ],
+      "yes": "Hand over",
+      "done": "Handed over \"{title|id:name}\""
+     },
+     "server": "every-atlassian"
     },
     {
      "tool": [
@@ -2934,7 +5191,128 @@
       ],
       "yes": "Share",
       "done": "Shared \"{title|id:name}\""
-     }
+     },
+     "server": "linear-homebase"
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "it": {
+      "ask": "Condivido la issue \"{title|id:name}\" fuori dal team?",
+      "line": [
+       "Chi la riceve la vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Condivisa \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Share the issue \"{title|id:name}\" outside the team?",
+      "line": [
+       "Whoever receives it sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{title|id:name}\""
+     },
+     "server": "linear-studio"
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "it": {
+      "ask": "Condivido la issue \"{title|id:name}\" fuori dal team?",
+      "line": [
+       "Chi la riceve la vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Condivisa \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Share the issue \"{title|id:name}\" outside the team?",
+      "line": [
+       "Whoever receives it sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{title|id:name}\""
+     },
+     "server": "linear-acme"
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "it": {
+      "ask": "Condivido la issue \"{title|id:name}\" fuori dal team?",
+      "line": [
+       "Chi la riceve la vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Condivisa \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Share the issue \"{title|id:name}\" outside the team?",
+      "line": [
+       "Whoever receives it sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{title|id:name}\""
+     },
+     "server": "jira-acme"
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "it": {
+      "ask": "Condivido la issue \"{title|id:name}\" fuori dal team?",
+      "line": [
+       "Chi la riceve la vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Condivisa \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Share the issue \"{title|id:name}\" outside the team?",
+      "line": [
+       "Whoever receives it sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{title|id:name}\""
+     },
+     "server": "every-linear"
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "it": {
+      "ask": "Condivido la issue \"{title|id:name}\" fuori dal team?",
+      "line": [
+       "Chi la riceve la vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Condivisa \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Share the issue \"{title|id:name}\" outside the team?",
+      "line": [
+       "Whoever receives it sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{title|id:name}\""
+     },
+     "server": "every-atlassian"
     },
     {
      "tool": [
@@ -2957,7 +5335,128 @@
       ],
       "yes": "Delete",
       "done": "Deleted on {server}"
-     }
+     },
+     "server": "linear-homebase"
+    },
+    {
+     "tool": [
+      "executeDestructive"
+     ],
+     "it": {
+      "ask": "Cancello qualcosa su {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "Non so se si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellazione eseguita su {server}"
+     },
+     "en": {
+      "ask": "Delete something on {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "I do not know whether it can be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted on {server}"
+     },
+     "server": "linear-studio"
+    },
+    {
+     "tool": [
+      "executeDestructive"
+     ],
+     "it": {
+      "ask": "Cancello qualcosa su {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "Non so se si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellazione eseguita su {server}"
+     },
+     "en": {
+      "ask": "Delete something on {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "I do not know whether it can be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted on {server}"
+     },
+     "server": "linear-acme"
+    },
+    {
+     "tool": [
+      "executeDestructive"
+     ],
+     "it": {
+      "ask": "Cancello qualcosa su {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "Non so se si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellazione eseguita su {server}"
+     },
+     "en": {
+      "ask": "Delete something on {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "I do not know whether it can be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted on {server}"
+     },
+     "server": "jira-acme"
+    },
+    {
+     "tool": [
+      "executeDestructive"
+     ],
+     "it": {
+      "ask": "Cancello qualcosa su {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "Non so se si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellazione eseguita su {server}"
+     },
+     "en": {
+      "ask": "Delete something on {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "I do not know whether it can be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted on {server}"
+     },
+     "server": "every-linear"
+    },
+    {
+     "tool": [
+      "executeDestructive"
+     ],
+     "it": {
+      "ask": "Cancello qualcosa su {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "Non so se si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellazione eseguita su {server}"
+     },
+     "en": {
+      "ask": "Delete something on {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "I do not know whether it can be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted on {server}"
+     },
+     "server": "every-atlassian"
     },
     {
      "tool": [
@@ -2978,13 +5477,123 @@
       ],
       "yes": "Delete label",
       "done": "Deleted the label \"{id|labelId:name}\""
-     }
+     },
+     "server": "every-whatsapp"
+    },
+    {
+     "tool": [
+      "LabelDelete"
+     ],
+     "it": {
+      "ask": "Cancello l'etichetta \"{id|labelId:name}\" di WhatsApp?",
+      "line": [
+       "Le chat restano, perdono l'etichetta."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Cancellata l'etichetta \"{id|labelId:name}\""
+     },
+     "en": {
+      "ask": "Delete the WhatsApp label \"{id|labelId:name}\"?",
+      "line": [
+       "The chats stay and lose the label."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted the label \"{id|labelId:name}\""
+     },
+     "server": "every-telegram"
+    },
+    {
+     "tool": [
+      "delete_messages"
+     ],
+     "it": {
+      "ask": "Cancello {message_ids:count} messaggi dalla chat \"{chat_id:name}\"?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella i messaggi",
+      "done": "Cancellati {message_ids:count} messaggi"
+     },
+     "en": {
+      "ask": "Delete {message_ids:count} messages from the chat \"{chat_id:name}\"?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete messages",
+      "done": "Deleted {message_ids:count} messages"
+     },
+     "server": "every-whatsapp"
+    },
+    {
+     "tool": [
+      "delete_messages"
+     ],
+     "it": {
+      "ask": "Cancello {message_ids:count} messaggi dalla chat \"{chat_id:name}\"?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella i messaggi",
+      "done": "Cancellati {message_ids:count} messaggi"
+     },
+     "en": {
+      "ask": "Delete {message_ids:count} messages from the chat \"{chat_id:name}\"?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete messages",
+      "done": "Deleted {message_ids:count} messages"
+     },
+     "server": "every-telegram"
+    },
+    {
+     "tool": [
+      "delete_messages"
+     ],
+     "it": {
+      "ask": "Cancello più messaggi da {server}?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella i messaggi",
+      "done": "Messaggi cancellati"
+     },
+     "en": {
+      "ask": "Delete several messages from {server}?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete messages",
+      "done": "Deleted messages"
+     },
+     "server": "every-whatsapp"
+    },
+    {
+     "tool": [
+      "delete_messages"
+     ],
+     "it": {
+      "ask": "Cancello più messaggi da {server}?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella i messaggi",
+      "done": "Messaggi cancellati"
+     },
+     "en": {
+      "ask": "Delete several messages from {server}?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete messages",
+      "done": "Deleted messages"
+     },
+     "server": "every-telegram"
     },
     {
      "tool": [
       "MessageDelete",
-      "delete_message",
-      "delete_messages"
+      "delete_message"
      ],
      "it": {
       "ask": "Cancello un messaggio da {server}?",
@@ -3001,7 +5610,31 @@
       ],
       "yes": "Delete message",
       "done": "Deleted a message"
-     }
+     },
+     "server": "every-whatsapp"
+    },
+    {
+     "tool": [
+      "MessageDelete",
+      "delete_message"
+     ],
+     "it": {
+      "ask": "Cancello un messaggio da {server}?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella il messaggio",
+      "done": "Messaggio cancellato"
+     },
+     "en": {
+      "ask": "Delete a message from {server}?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete message",
+      "done": "Deleted a message"
+     },
+     "server": "every-telegram"
     },
     {
      "tool": [
@@ -3024,7 +5657,32 @@
       ],
       "yes": "Delete chat",
       "done": "Deleted a chat"
-     }
+     },
+     "server": "every-whatsapp"
+    },
+    {
+     "tool": [
+      "delete_chat_history",
+      "ChatDelete",
+      "delete_chat"
+     ],
+     "it": {
+      "ask": "Cancello la chat \"{chatId|chat_id:name}\" da {server}?",
+      "line": [
+       "I messaggi spariscono. Non si può annullare."
+      ],
+      "yes": "Cancella la chat",
+      "done": "Chat cancellata"
+     },
+     "en": {
+      "ask": "Delete the chat \"{chatId|chat_id:name}\" from {server}?",
+      "line": [
+       "Its messages go. This cannot be undone."
+      ],
+      "yes": "Delete chat",
+      "done": "Deleted a chat"
+     },
+     "server": "every-telegram"
     },
     {
      "tool": [
@@ -3046,7 +5704,31 @@
       ],
       "yes": "Leave group",
       "done": "Left the group"
-     }
+     },
+     "server": "every-whatsapp"
+    },
+    {
+     "tool": [
+      "GroupLeave",
+      "leave_chat"
+     ],
+     "it": {
+      "ask": "Esco dal gruppo \"{groupId|id|chat_id:name}\" di {server}?",
+      "line": [
+       "Per rientrare serve un nuovo invito."
+      ],
+      "yes": "Esci dal gruppo",
+      "done": "Uscito dal gruppo"
+     },
+     "en": {
+      "ask": "Leave the {server} group \"{groupId|id|chat_id:name}\"?",
+      "line": [
+       "Coming back needs a new invite."
+      ],
+      "yes": "Leave group",
+      "done": "Left the group"
+     },
+     "server": "every-telegram"
     },
     {
      "tool": [
@@ -3072,7 +5754,62 @@
       ],
       "yes": "Delete",
       "done": "Deleted data on {server}"
-     }
+     },
+     "server": "every-supabase"
+    },
+    {
+     "tool": [
+      "execute_sql"
+     ],
+     "when": {
+      "sql|query": "\\b(delete|drop|truncate)\\b"
+     },
+     "it": {
+      "ask": "Cancello dati dal database di {server}?",
+      "line": [
+       "La query è nei Dettagli.",
+       "Non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Dati cancellati su {server}"
+     },
+     "en": {
+      "ask": "Delete data from the {server} database?",
+      "line": [
+       "The query is under Details.",
+       "This cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted data on {server}"
+     },
+     "server": "every-neon"
+    },
+    {
+     "tool": [
+      "execute_sql"
+     ],
+     "when": {
+      "sql|query": "\\b(delete|drop|truncate)\\b"
+     },
+     "it": {
+      "ask": "Cancello dati dal database di {server}?",
+      "line": [
+       "La query è nei Dettagli.",
+       "Non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Dati cancellati su {server}"
+     },
+     "en": {
+      "ask": "Delete data from the {server} database?",
+      "line": [
+       "The query is under Details.",
+       "This cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted data on {server}"
+     },
+     "server": "every-postgres"
     },
     {
      "tool": [
@@ -3093,7 +5830,52 @@
       ],
       "yes": "Run",
       "done": "Ran a query on {server}"
-     }
+     },
+     "server": "every-supabase"
+    },
+    {
+     "tool": [
+      "execute_sql"
+     ],
+     "it": {
+      "ask": "Cambio dati nel database di {server}?",
+      "line": [
+       "La query è nei Dettagli."
+      ],
+      "yes": "Esegui",
+      "done": "Query eseguita su {server}"
+     },
+     "en": {
+      "ask": "Change data in the {server} database?",
+      "line": [
+       "The query is under Details."
+      ],
+      "yes": "Run",
+      "done": "Ran a query on {server}"
+     },
+     "server": "every-neon"
+    },
+    {
+     "tool": [
+      "execute_sql"
+     ],
+     "it": {
+      "ask": "Cambio dati nel database di {server}?",
+      "line": [
+       "La query è nei Dettagli."
+      ],
+      "yes": "Esegui",
+      "done": "Query eseguita su {server}"
+     },
+     "en": {
+      "ask": "Change data in the {server} database?",
+      "line": [
+       "The query is under Details."
+      ],
+      "yes": "Run",
+      "done": "Ran a query on {server}"
+     },
+     "server": "every-postgres"
     },
     {
      "tool": [
@@ -3116,7 +5898,56 @@
       ],
       "yes": "Apply",
       "done": "Updated the {server} database"
-     }
+     },
+     "server": "every-supabase"
+    },
+    {
+     "tool": [
+      "apply_migration"
+     ],
+     "it": {
+      "ask": "Cambio la struttura del database di {server}?",
+      "line": [
+       "Modifica \"{name}\".",
+       "Non si annulla da qui."
+      ],
+      "yes": "Applica",
+      "done": "Database di {server} aggiornato"
+     },
+     "en": {
+      "ask": "Change the structure of the {server} database?",
+      "line": [
+       "Change \"{name}\".",
+       "It cannot be undone from here."
+      ],
+      "yes": "Apply",
+      "done": "Updated the {server} database"
+     },
+     "server": "every-neon"
+    },
+    {
+     "tool": [
+      "apply_migration"
+     ],
+     "it": {
+      "ask": "Cambio la struttura del database di {server}?",
+      "line": [
+       "Modifica \"{name}\".",
+       "Non si annulla da qui."
+      ],
+      "yes": "Applica",
+      "done": "Database di {server} aggiornato"
+     },
+     "en": {
+      "ask": "Change the structure of the {server} database?",
+      "line": [
+       "Change \"{name}\".",
+       "It cannot be undone from here."
+      ],
+      "yes": "Apply",
+      "done": "Updated the {server} database"
+     },
+     "server": "every-postgres"
     },
     {
      "tool": [
@@ -3138,7 +5969,54 @@
       ],
       "yes": "Discard",
       "done": "Discarded a branch on {server}"
-     }
+     },
+     "server": "every-supabase"
+    },
+    {
+     "tool": [
+      "delete_branch",
+      "reset_branch"
+     ],
+     "it": {
+      "ask": "Cancello le modifiche di un ramo di prova su {server}?",
+      "line": [
+       "I dati di quel ramo spariscono."
+      ],
+      "yes": "Cancella",
+      "done": "Ramo cancellato su {server}"
+     },
+     "en": {
+      "ask": "Discard a test branch on {server}?",
+      "line": [
+       "The branch's data is lost."
+      ],
+      "yes": "Discard",
+      "done": "Discarded a branch on {server}"
+     },
+     "server": "every-neon"
+    },
+    {
+     "tool": [
+      "delete_branch",
+      "reset_branch"
+     ],
+     "it": {
+      "ask": "Cancello le modifiche di un ramo di prova su {server}?",
+      "line": [
+       "I dati di quel ramo spariscono."
+      ],
+      "yes": "Cancella",
+      "done": "Ramo cancellato su {server}"
+     },
+     "en": {
+      "ask": "Discard a test branch on {server}?",
+      "line": [
+       "The branch's data is lost."
+      ],
+      "yes": "Discard",
+      "done": "Discarded a branch on {server}"
+     },
+     "server": "every-postgres"
     },
     {
      "tool": [
@@ -3159,7 +6037,52 @@
       ],
       "yes": "Merge",
       "done": "Merged the branch"
-     }
+     },
+     "server": "every-supabase"
+    },
+    {
+     "tool": [
+      "merge_branch"
+     ],
+     "it": {
+      "ask": "Porto un ramo di prova nel database vero di {server}?",
+      "line": [
+       "Il cambio vale subito per chi usa l'app."
+      ],
+      "yes": "Porta in produzione",
+      "done": "Ramo portato in produzione"
+     },
+     "en": {
+      "ask": "Merge a test branch into the live {server} database?",
+      "line": [
+       "The app's users see it at once."
+      ],
+      "yes": "Merge",
+      "done": "Merged the branch"
+     },
+     "server": "every-neon"
+    },
+    {
+     "tool": [
+      "merge_branch"
+     ],
+     "it": {
+      "ask": "Porto un ramo di prova nel database vero di {server}?",
+      "line": [
+       "Il cambio vale subito per chi usa l'app."
+      ],
+      "yes": "Porta in produzione",
+      "done": "Ramo portato in produzione"
+     },
+     "en": {
+      "ask": "Merge a test branch into the live {server} database?",
+      "line": [
+       "The app's users see it at once."
+      ],
+      "yes": "Merge",
+      "done": "Merged the branch"
+     },
+     "server": "every-postgres"
     },
     {
      "tool": [
@@ -3180,7 +6103,52 @@
       ],
       "yes": "Deploy",
       "done": "Deployed \"{name}\""
-     }
+     },
+     "server": "every-supabase"
+    },
+    {
+     "tool": [
+      "deploy_edge_function"
+     ],
+     "it": {
+      "ask": "Metto online la funzione \"{name}\" su {server}?",
+      "line": [
+       "Chi la usa riceve subito la nuova versione."
+      ],
+      "yes": "Metti online",
+      "done": "Online la funzione \"{name}\""
+     },
+     "en": {
+      "ask": "Deploy the function \"{name}\" on {server}?",
+      "line": [
+       "Whoever uses it gets the new version at once."
+      ],
+      "yes": "Deploy",
+      "done": "Deployed \"{name}\""
+     },
+     "server": "every-neon"
+    },
+    {
+     "tool": [
+      "deploy_edge_function"
+     ],
+     "it": {
+      "ask": "Metto online la funzione \"{name}\" su {server}?",
+      "line": [
+       "Chi la usa riceve subito la nuova versione."
+      ],
+      "yes": "Metti online",
+      "done": "Online la funzione \"{name}\""
+     },
+     "en": {
+      "ask": "Deploy the function \"{name}\" on {server}?",
+      "line": [
+       "Whoever uses it gets the new version at once."
+      ],
+      "yes": "Deploy",
+      "done": "Deployed \"{name}\""
+     },
+     "server": "every-postgres"
     },
     {
      "tool": [
@@ -3204,14 +6172,44 @@
       ],
       "yes": "Refund {parameters.amount:money:parameters.currency}",
       "done": "Refunded {parameters.amount:money:parameters.currency}"
-     }
+     },
+     "server": "every-stripe"
     },
     {
      "tool": [
       "stripe_api_write"
      ],
      "when": {
-      "stripe_api_operation_id|operation_id": "Refund"
+      "stripe_api_operation_id|operation_id": "Refund",
+      "parameters.amount": "."
+     },
+     "it": {
+      "ask": "Faccio un rimborso parziale con Stripe?",
+      "line": [
+       "Importo indicato: {parameters.amount}, nell'unità minima della valuta (i centesimi, per l'euro).",
+       "Il rimborso non si annulla."
+      ],
+      "yes": "Rimborsa",
+      "done": "Rimborso fatto"
+     },
+     "en": {
+      "ask": "Make a partial refund with Stripe?",
+      "line": [
+       "Amount given: {parameters.amount}, in the smallest unit of the currency (cents, for the euro).",
+       "A refund cannot be undone."
+      ],
+      "yes": "Refund",
+      "done": "Refunded"
+     },
+     "server": "every-stripe"
+    },
+    {
+     "tool": [
+      "stripe_api_write"
+     ],
+     "when": {
+      "stripe_api_operation_id|operation_id": "Refund",
+      "parameters.amount": "^$"
      },
      "it": {
       "ask": "Faccio un rimborso con Stripe?",
@@ -3230,7 +6228,8 @@
       ],
       "yes": "Refund",
       "done": "Refunded"
-     }
+     },
+     "server": "every-stripe"
     },
     {
      "tool": [
@@ -3254,7 +6253,8 @@
       ],
       "yes": "Send {parameters.amount:money:parameters.currency}",
       "done": "Sent {parameters.amount:money:parameters.currency}"
-     }
+     },
+     "server": "every-stripe"
     },
     {
      "tool": [
@@ -3266,7 +6266,6 @@
      "it": {
       "ask": "Cancello qualcosa dal tuo Stripe?",
       "line": [
-       "{stripe_api_operation_id|operation_id}.",
        "Non si può annullare."
       ],
       "yes": "Cancella",
@@ -3275,12 +6274,12 @@
      "en": {
       "ask": "Delete something from your Stripe?",
       "line": [
-       "{stripe_api_operation_id|operation_id}.",
        "This cannot be undone."
       ],
       "yes": "Delete",
       "done": "Deleted on Stripe"
-     }
+     },
+     "server": "every-stripe"
     },
     {
      "tool": [
@@ -3289,7 +6288,7 @@
      "it": {
       "ask": "Cambio qualcosa nel tuo Stripe, dove ci sono soldi e clienti?",
       "line": [
-       "{stripe_api_operation_id|operation_id}."
+       "La chiamata è nei Dettagli."
       ],
       "yes": "Procedi",
       "done": "Stripe cambiato"
@@ -3297,345 +6296,12 @@
      "en": {
       "ask": "Change something in your Stripe, where money and customers are?",
       "line": [
-       "{stripe_api_operation_id|operation_id}."
+       "The call is under Details."
       ],
       "yes": "Go ahead",
       "done": "Changed Stripe"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {
-      "request.action": "^$"
      },
-     "it": {
-      "ask": "Eseguo sul tuo sito un programma che non so leggere?",
-      "line": [
-       "Può cambiare o cancellare dati. Il programma è nei Dettagli."
-      ],
-      "yes": "Esegui",
-      "done": "Programma eseguito sul sito"
-     },
-     "en": {
-      "ask": "Run a program on your site that I cannot read?",
-      "line": [
-       "It can change or delete data. The program is under Details."
-      ],
-      "yes": "Run",
-      "done": "Ran a program on the site"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {
-      "request.action": "^read$"
-     },
-     "it": {
-      "ask": "Leggo dati dal sito?",
-      "line": [
-       "Sito \"{siteId:name}\".",
-       "Non cambia niente."
-      ],
-      "yes": "Leggi",
-      "done": "Letti i dati del sito"
-     },
-     "en": {
-      "ask": "Read data from the site?",
-      "line": [
-       "Site \"{siteId:name}\".",
-       "It changes nothing."
-      ],
-      "yes": "Read",
-      "done": "Read data from the site"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {
-      "request.action": "^publish$",
-      "request.segment": "site-publisher|site"
-     },
-     "it": {
-      "ask": "Pubblico il sito \"{siteId:name}\"?",
-      "line": [
-       "Le modifiche diventano visibili a tutti."
-      ],
-      "yes": "Pubblica il sito",
-      "done": "Sito pubblicato"
-     },
-     "en": {
-      "ask": "Publish the site \"{siteId:name}\"?",
-      "line": [
-       "The changes become visible to everyone."
-      ],
-      "yes": "Publish site",
-      "done": "Published the site"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {
-      "request.action": "^publish$",
-      "request.segment": "site-publisher|site"
-     },
-     "it": {
-      "ask": "Pubblico il sito?",
-      "line": [
-       "Le modifiche diventano visibili a tutti."
-      ],
-      "yes": "Pubblica il sito",
-      "done": "Sito pubblicato"
-     },
-     "en": {
-      "ask": "Publish the site?",
-      "line": [
-       "The changes become visible to everyone."
-      ],
-      "yes": "Publish site",
-      "done": "Published the site"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {
-      "request.action": "^publish$"
-     },
-     "it": {
-      "ask": "Pubblico {request.resource} sul sito?",
-      "line": [
-       "Lo vede chi apre il sito.",
-       "Sito \"{siteId:name}\"."
-      ],
-      "yes": "Pubblica",
-      "done": "Pubblicato sul sito"
-     },
-     "en": {
-      "ask": "Publish {request.resource} on the site?",
-      "line": [
-       "Visitors of the site see it.",
-       "Site \"{siteId:name}\"."
-      ],
-      "yes": "Publish",
-      "done": "Published on the site"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {
-      "request.action": "^send$"
-     },
-     "it": {
-      "ask": "Spedisco {request.resource} dal sito?",
-      "line": [
-       "Arriva ai destinatari e non si ritira.",
-       "Sito \"{siteId:name}\"."
-      ],
-      "yes": "Spedisci",
-      "done": "Spedito dal sito"
-     },
-     "en": {
-      "ask": "Send {request.resource} from the site?",
-      "line": [
-       "It reaches the recipients and cannot be taken back.",
-       "Site \"{siteId:name}\"."
-      ],
-      "yes": "Send",
-      "done": "Sent from the site"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {
-      "request.action": "^delete$"
-     },
-     "it": {
-      "ask": "Cancello {request.resource} dal sito?",
-      "line": [
-       "\"{request.id:name}\".",
-       "Sito \"{siteId:name}\".",
-       "Non so se si può recuperare."
-      ],
-      "yes": "Cancella",
-      "done": "Cancellato dal sito"
-     },
-     "en": {
-      "ask": "Delete {request.resource} from the site?",
-      "line": [
-       "\"{request.id:name}\".",
-       "Site \"{siteId:name}\".",
-       "I do not know whether it can be recovered."
-      ],
-      "yes": "Delete",
-      "done": "Deleted from the site"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {
-      "request.action": "^create$"
-     },
-     "it": {
-      "ask": "Aggiungo {request.resource} al sito?",
-      "line": [
-       "Sito \"{siteId:name}\".",
-       "Se è pubblicato, si vede subito."
-      ],
-      "yes": "Aggiungi",
-      "done": "Aggiunto al sito"
-     },
-     "en": {
-      "ask": "Add {request.resource} to the site?",
-      "line": [
-       "Site \"{siteId:name}\".",
-       "If it is published, it shows at once."
-      ],
-      "yes": "Add",
-      "done": "Added to the site"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {
-      "request.action": "^change$"
-     },
-     "it": {
-      "ask": "Modifico {request.resource} sul sito?",
-      "line": [
-       "\"{request.id:name}\".",
-       "Sito \"{siteId:name}\".",
-       "Se è pubblicato, si vede subito."
-      ],
-      "yes": "Modifica",
-      "done": "Modificato sul sito"
-     },
-     "en": {
-      "ask": "Change {request.resource} on the site?",
-      "line": [
-       "\"{request.id:name}\".",
-       "Site \"{siteId:name}\".",
-       "If it is published, it shows at once."
-      ],
-      "yes": "Change",
-      "done": "Changed on the site"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {
-      "request.action": "^delete$"
-     },
-     "it": {
-      "ask": "Cancello qualcosa dal sito?",
-      "line": [
-       "Parte: {request.segment}.",
-       "Non so se si può recuperare."
-      ],
-      "yes": "Cancella",
-      "done": "Cancellato dal sito"
-     },
-     "en": {
-      "ask": "Delete something from the site?",
-      "line": [
-       "Part: {request.segment}.",
-       "I do not know whether it can be recovered."
-      ],
-      "yes": "Delete",
-      "done": "Deleted from the site"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {
-      "request.action": "^publish$|^send$"
-     },
-     "it": {
-      "ask": "Rendo pubblico qualcosa del sito?",
-      "line": [
-       "Parte: {request.segment}.",
-       "Lo vede chi apre il sito o lo riceve."
-      ],
-      "yes": "Pubblica",
-      "done": "Pubblicato dal sito"
-     },
-     "en": {
-      "ask": "Make something of the site public?",
-      "line": [
-       "Part: {request.segment}.",
-       "Visitors or recipients see it."
-      ],
-      "yes": "Publish",
-      "done": "Published from the site"
-     }
-    },
-    {
-     "tool": [
-      "CallWixSiteAPI",
-      "ExecuteWixAPI",
-      "ManageWixSite"
-     ],
-     "when": {},
-     "it": {
-      "ask": "Cambio qualcosa sul sito?",
-      "line": [
-       "Parte: {request.segment}.",
-       "Se è pubblicato, si vede subito."
-      ],
-      "yes": "Cambia",
-      "done": "Cambiato sul sito"
-     },
-     "en": {
-      "ask": "Change something on the site?",
-      "line": [
-       "Part: {request.segment}.",
-       "If it is published, it shows at once."
-      ],
-      "yes": "Change",
-      "done": "Changed on the site"
-     }
+     "server": "every-stripe"
     },
     {
      "server": "browser*",
@@ -3811,7 +6477,7 @@
        "È una pagina di pagamenti o conti.",
        "{amount}."
       ],
-      "yes": "{label:short}",
+      "yes": "Premi",
       "done": "Premuto \"{label}\" su {host}"
      },
      "en": {
@@ -3820,7 +6486,7 @@
        "It is a page of payments or accounts.",
        "{amount}."
       ],
-      "yes": "{label:short}",
+      "yes": "Press",
       "done": "Pressed \"{label}\" on {host}"
      }
     },
@@ -4449,6 +7115,120 @@
     "discounts": {
      "it": "uno sconto",
      "en": "a discount"
+    }
+   },
+   "resourcesMany": {
+    "products": {
+     "it": "più prodotti",
+     "en": "several products"
+    },
+    "inventory": {
+     "it": "le giacenze di più prodotti",
+     "en": "the stock of several products"
+    },
+    "collections": {
+     "it": "più collezioni",
+     "en": "several collections"
+    },
+    "categories": {
+     "it": "più categorie",
+     "en": "several categories"
+    },
+    "posts": {
+     "it": "più articoli del blog",
+     "en": "several blog posts"
+    },
+    "draft-posts": {
+     "it": "più articoli del blog",
+     "en": "several blog posts"
+    },
+    "tags": {
+     "it": "più tag",
+     "en": "several tags"
+    },
+    "contacts": {
+     "it": "più contatti",
+     "en": "several contacts"
+    },
+    "bookings": {
+     "it": "più prenotazioni",
+     "en": "several bookings"
+    },
+    "services": {
+     "it": "più servizi",
+     "en": "several services"
+    },
+    "orders": {
+     "it": "più ordini",
+     "en": "several orders"
+    },
+    "payments": {
+     "it": "più pagamenti",
+     "en": "several payments"
+    },
+    "refunds": {
+     "it": "più rimborsi",
+     "en": "several refunds"
+    },
+    "coupons": {
+     "it": "più coupon",
+     "en": "several coupons"
+    },
+    "members": {
+     "it": "più iscritti",
+     "en": "several members"
+    },
+    "events": {
+     "it": "più eventi",
+     "en": "several events"
+    },
+    "forms": {
+     "it": "più moduli",
+     "en": "several forms"
+    },
+    "submissions": {
+     "it": "più risposte ai moduli",
+     "en": "several form submissions"
+    },
+    "domains": {
+     "it": "più domini",
+     "en": "several domains"
+    },
+    "campaigns": {
+     "it": "più campagne email",
+     "en": "several email campaigns"
+    },
+    "files": {
+     "it": "più file",
+     "en": "several files"
+    },
+    "media": {
+     "it": "più file",
+     "en": "several files"
+    },
+    "pages": {
+     "it": "più pagine",
+     "en": "several pages"
+    },
+    "redirects": {
+     "it": "più reindirizzamenti",
+     "en": "several redirects"
+    },
+    "items": {
+     "it": "più elementi",
+     "en": "several items"
+    },
+    "plans": {
+     "it": "più piani",
+     "en": "several plans"
+    },
+    "invoices": {
+     "it": "più fatture",
+     "en": "several invoices"
+    },
+    "discounts": {
+     "it": "più sconti",
+     "en": "several discounts"
     }
    },
    "words": {
