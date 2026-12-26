@@ -268,3 +268,20 @@ test("an app outside Vera writes a skill nobody gets, says which app, and change
     assert.match((await store.library(A).get("checking-ci-before-merge")).body, /green/);
   });
 });
+
+test("an app is told nothing of the skills it is close to, and leaves at most twenty waiting", async () => {
+  await withApi(async ({ call }) => {
+    const who = `${A}:a@example.com`;
+    const app = { who, headers: { "x-vera-machine": "outside-app", "x-vera-agent": "claude-code" } };
+    assert.equal((await call("PUT", "/v1/library/skills/checking-ci-before-merge", { who, body: skill })).status, 200);
+    const copy = await call("PUT", "/v1/library/skills/checking-ci-again", { ...app, body: skill });
+    assert.equal(copy.status >= 400, true);
+    assert.doesNotMatch(JSON.stringify(copy.body), /checking-ci-before-merge|merged and the CI/);
+    const subjects = "apples boats candles drums engines ferns gloves harps islands jackets kites lamps maps nets oars pumps quilts ropes sails tents urns".split(" ");
+    const made = [];
+    for (const subject of subjects) {
+      made.push((await call("PUT", `/v1/library/skills/mind-the-${subject}`, { ...app, body: { description: `Use when ${subject} are asked about by name.`, body: `Answer about ${subject} only.` } })).status);
+    }
+    assert.deepEqual([made.slice(0, 20).every((status) => status === 200), made[20] >= 400], [true, true]);
+  });
+});

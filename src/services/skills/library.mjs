@@ -48,6 +48,9 @@ const oneLine = (text) => {
 };
 
 /** A skill an external source put here: its text is the source's, so only the source's own refresh writes it. */
+/** How many skills apps wrote may wait, given to nobody, in one library. */
+const IDLE_APP_SKILLS = 20;
+
 const isVendored = (origin) => typeof origin === "string" && origin.startsWith("vendored:");
 
 /**
@@ -223,10 +226,12 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
      * Refuses a new skill of an automatic writer that repeats skills the person's agents already get, unless the writer says, naming every one of them, that it is a different subject
      * (`distinctFrom`). Returns the flagged names it was told apart from, for the commit to record.
      */
-    function checkDuplicates(skill, distinctFrom) {
+    function checkDuplicates(skill, distinctFrom, actor) {
       if (distinctFrom !== undefined && !(Array.isArray(distinctFrom) && distinctFrom.every((n) => typeof n === "string"))) throw new SkillError("distinct_from must be a list of skill names");
       const flagged = similarTo(skill);
       if (flagged.length === 0) return [];
+      /* An app is told no other skill's name or words: it may not be open to it. */
+      if (isOutside(actor)) throw new SkillError("the skill was refused", ["it is too close to a skill this person already has: ask them"]);
       const told = new Set(distinctFrom ?? []);
       if (flagged.every((s) => told.has(s.name))) return flagged.map((s) => s.name);
       const editable = flagged.filter((s) => s.editable).map((s) => s.name);
@@ -306,7 +311,10 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
         if (!existing && k.names(area).length + 1 > limits.perPerson) {
           throw new SkillError("the library is full", [`this library already has ${k.names(area).length} skills (limit ${limits.perPerson}): delete or merge one before adding another`]);
         }
-        const distinctFrom = !existing && isAgent(actor) ? checkDuplicates(skill, meta.distinctFrom) : [];
+        if (!existing && isOutside(actor) && k.names(area).map((n) => read(n)).filter((other) => other?.origin?.startsWith("app:") && other.audience?.agents === false && other.audience.voices.length === 0).length >= IDLE_APP_SKILLS) {
+          throw new SkillError("the skill was refused", [`${IDLE_APP_SKILLS} skills written by apps are already waiting for this person: ask them to use or delete some`]);
+        }
+        const distinctFrom = !existing && isAgent(actor) ? checkDuplicates(skill, meta.distinctFrom, actor) : [];
 
         const target = k.skillDir(skill.name, area);
         const action = existing ? "update" : "create";

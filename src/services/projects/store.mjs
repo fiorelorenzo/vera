@@ -151,8 +151,8 @@ export function createStore({ root, limits: overrides } = {}) {
   /** `actor`: `{ kind: "person" | "voice" | "machine", email, voice?, machine?, chat? }`. */
   async function commit(id, subject, actor, extra = {}) {
     const email = oneLine(actor.email || "unknown").replace(/[<> ]/g, "");
-    const by = actor.kind === "voice" ? `${actor.voice} for ${email}` : actor.kind === "machine" ? `${actor.machine ?? "machine"} for ${email}` : email;
-    const trailers = Object.entries({ Actor: actor.kind, Voice: actor.voice, Machine: actor.machine, Chat: actor.chat, ...extra })
+    const by = actor.kind === "voice" ? `${actor.voice} for ${email}` : actor.kind === "machine" ? `${actor.app ?? actor.machine ?? "machine"} for ${email}` : email;
+    const trailers = Object.entries({ Actor: actor.kind, Voice: actor.voice, Machine: actor.machine, App: actor.app, Chat: actor.chat, ...extra })
       .filter(([, value]) => value !== undefined && value !== null && value !== "")
       .map(([key, value]) => `${key}: ${oneLine(value)}`)
       .join("\n");
@@ -352,5 +352,10 @@ export function createStore({ root, limits: overrides } = {}) {
     return (await git(id, ["show", "-s", "--format=%(trailers:key=Machine,valueonly)", blamed.slice(0, 40)])).trim();
   }
 
-  return { machineOfLine, limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored, writtenByOthers };
+  /** The machine that created the page at `path` as it is now, or '' for a person's or a voice's. */
+  async function machineOfPage(id, path) {
+    return (await git(id, ["log", "-n1", "--diff-filter=A", "--no-renames", "--format=%(trailers:key=Machine,valueonly)", "HEAD", "--", checkPath(path, limits)])).trim();
+  }
+
+  return { machineOfPage, machineOfLine, limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored, writtenByOthers };
 }

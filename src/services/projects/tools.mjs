@@ -40,7 +40,9 @@ export function createTools({ projects, authorize, repositories = async () => []
     if (!named) throw new ProjectError("invalid", "this chat is in no project: name one with `project` (list_projects)");
     return named;
   };
-  const actorOf = (caller, ctx) => ({ ...(caller.voice ? { kind: "voice", voice: caller.voice } : { kind: "machine", machine: caller.machine }), email: caller.email, ...(ctx?.conversationId ? { chat: ctx.conversationId } : {}) });
+  /* The history names the app an outside write came from: the head says it beside the signed identity. */
+  const appOf = (caller, ctx) => (caller.machine === OUTSIDE_CALLER && /^[a-z0-9-]{1,32}$/.test(ctx?.headers?.["x-vera-app"] ?? "") ? { app: ctx.headers["x-vera-app"] } : {});
+  const actorOf = (caller, ctx) => ({ ...appOf(caller, ctx), ...(caller.voice ? { kind: "voice", voice: caller.voice } : { kind: "machine", machine: caller.machine }), email: caller.email, ...(ctx?.conversationId ? { chat: ctx.conversationId } : {}) });
   /** A page a voice may write: text, and not the brief. */
   /* `status.md` stands in every chat's instructions as `brief.md` does: an app outside Vera writes neither. */
   const writable = (path, caller) => {

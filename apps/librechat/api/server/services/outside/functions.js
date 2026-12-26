@@ -320,7 +320,7 @@ async function idleSkill(person, path) {
 }
 
 /** A new skill goes to the library alone: no voice and no coding agent gets it until the person gives it to them. */
-async function writeSkill(person, { name, description, body, why, distinct_from }, context) {
+async function writeSkill(person, { name, description, body, why }, context) {
   const path = `/skills/${encodeURIComponent(name)}`;
   const existing = await idleSkill(person, path);
   await context.writing('write', `skill:${name}`);
@@ -332,7 +332,6 @@ async function writeSkill(person, { name, description, body, why, distinct_from 
         description,
         body,
         why: whyOf(context, why),
-        ...(distinct_from ? { distinctFrom: distinct_from.split(/[\s,]+/) } : {}),
       },
     }),
   );
@@ -390,11 +389,12 @@ const REFUSED_WRITES = [
   ],
   [/find occurs/, 'The text to find must occur exactly once in the page.'],
   [/status\.md is not written/, 'status.md is not written from outside Vera.'],
+  [/named by a short slug/, 'A new page is named by a short slug, such as drafts/reply.md.'],
   [/shared/, 'This project is shared, so it is not changed from outside Vera.'],
 ];
 
 /** One of the service's tools, as the person: it narrows every call to what they can read, and change. */
-async function projects(person, name, args) {
+async function projects(person, name, args, app) {
   const service = projectsService();
   const identity = identityHeaders(person, { aud: 'projects', machine: PROJECTS_CALLER });
   if (Object.keys(identity).length === 0) {
@@ -408,6 +408,8 @@ async function projects(person, name, args) {
         authorization: `Bearer ${service.token}`,
         'content-type': 'application/json',
         ...identity,
+        /* For the history: which app wrote it. */
+        ...(app ? { 'x-vera-app': appSlug(app) } : {}),
       },
       body: JSON.stringify({
         jsonrpc: '2.0',
@@ -482,13 +484,13 @@ async function searchPages(person, { query, project }) {
 
 async function writePage(person, args, context) {
   await context.writing('write', `page:${args.project}/${args.path}`);
-  const { path, version } = await projects(person, 'write_project_page', args);
+  const { path, version } = await projects(person, 'write_project_page', args, context.app);
   return { path, version };
 }
 
 async function addNote(person, args, context) {
   await context.writing('write', `note:${args.project}`);
-  const answer = await projects(person, 'add_project_note', args);
+  const answer = await projects(person, 'add_project_note', args, context.app);
   context.target = `page:${args.project}/${answer.path}`;
   return { path: answer.path, version: answer.version };
 }
@@ -570,10 +572,6 @@ const TOOLS = [
         description: text('The trigger, one line', 1024),
         body: text('The instructions, in Markdown', 40000),
         why: WHY,
-        distinct_from: text(
-          'Skills a refusal named as alike, when this one is another subject',
-          300,
-        ),
       },
       ['name', 'description', 'body'],
     ),

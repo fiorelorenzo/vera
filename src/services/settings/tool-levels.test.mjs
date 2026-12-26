@@ -162,7 +162,79 @@ test("a tracker change that names somebody is sent", () => {
     assert.equal(toolLevel(linear, "CreateIssue", {}, args), "send", JSON.stringify(args));
     assert.equal(toolLevel(linear, "UpdateProject", {}, args), "send", JSON.stringify(args));
   }
-  assert.equal(toolLevel(linear, "CreateIssue", {}, { title: "Fix ada@example.com bounce", assignee: null }), "write");
+  assert.equal(toolLevel(linear, "CreateIssue", {}, { title: "Fix the bounce" }), "write");
+  /* A project may open a Slack channel, so creating one is a send whatever it says. */
+  assert.equal(toolLevel(linear, "CreateProject", {}, { name: "Site" }), "send");
   assert.equal(toolLevel(jira, "createJiraIssue", {}, { fields: { assignee: { accountId: "1" } } }), "send");
   assert.equal(toolLevel(jira, "createJiraIssue", {}, { fields: { summary: "Broken" } }), "write");
+});
+
+/* A call of each tool whose arguments decide that only writes: every one of them must be listed here. */
+const day = { action: "create", calendar_id: "primary", summary: "Focus", auto_decline_mode: "declineNone" };
+const WRITES = {
+  "google-workspace": {
+    get_gmail_message_content: null,
+    manage_drive_access: null,
+    set_drive_file_permissions: null,
+    manage_document_comment: null,
+    manage_presentation_comment: null,
+    manage_spreadsheet_comment: null,
+    manage_event: { action: "create", summary: "Lunch" },
+    manage_focus_time: day,
+    manage_out_of_office: day,
+    update_drive_file: { file_id: "f", name: "Notes" },
+    copy_drive_file: { file_id: "f" },
+    create_drive_folder: { folder_name: "Trip" },
+    create_drive_file: { file_name: "a.txt", content: "hello" },
+    export_doc_to_pdf: { document_id: "d" },
+    import_to_google_doc: { file_name: "a", content: "# Title\n\nhello" },
+    import_to_google_sheets: { file_name: "a", content: "a,b" },
+    import_to_google_slides: { file_name: "a" },
+    insert_doc_image: { document_id: "d", image_source: "a1b2c3" },
+    draft_gmail_message: { subject: "Hi", body: "hello", to: "ada@example.com", attachments: [{ content: "eA==", filename: "a.txt" }] },
+    modify_sheet_values: { spreadsheet_id: "s", values: [["1"]] },
+    append_table_rows: { spreadsheet_id: "s", values: '[["1"]]' },
+    batch_update_doc: { document_id: "d", operations: [{ type: "insert_text", index: 1, text: "hello" }] },
+    batch_update_presentation: { presentation_id: "p", requests: [{ createSlide: { insertionIndex: 1 } }] },
+    batch_update_form: { form_id: "f", requests: [{ updateFormInfo: { info: { title: "T" }, updateMask: "title" } }] },
+    manage_gmail_label: { action: "create", name: "Trips" },
+    manage_doc_tab: { action: "create", title: "T" },
+    manage_sheet_tab: { action: "create", sheet_name: "T" },
+    manage_named_range: { action: "create", name: "n" },
+    manage_conditional_formatting: { action: "add", range_name: "A1" },
+  },
+  atlassian: { createJiraIssue: { summary: "x" }, editJiraIssue: { fields: { summary: "x" } }, transitionJiraIssue: { transition: { id: "1" } } },
+};
+
+test("every tool judged on its arguments writes on a plain call, and sends on one key nobody listed", () => {
+  const servers = {
+    "google-workspace": { name: "google", hosted: { kind: "google-workspace" } },
+    atlassian: { name: "atlassian", transport: { url: "https://mcp.atlassian.com/v2/mcp" } },
+    linear: { name: "linear", transport: { url: "https://mcp.linear.app/mcp" } },
+  };
+  for (const [id, levels] of Object.entries(CATALOG_LEVELS)) {
+    for (const tool of Object.keys(levels.calls ?? {})) {
+      const example = id === "linear" ? { title: "x" } : WRITES[id]?.[tool];
+      assert.notEqual(example, undefined, `${id}: ${tool} has no example`);
+      const at = (args) => toolLevel(servers[id], tool, {}, args);
+      assert.notEqual(at({ ...example, zz_unknown: "x" }), "write", `${id}: ${tool}`);
+      if (example === null) continue;
+      assert.equal(at(example), "write", `${id}: ${tool} ${at(example)}`);
+      assert.equal(at({ ...example, zz_unknown: "x" }), "send", `${id}: ${tool}`);
+    }
+  }
+});
+
+test("what got through a search for dangerous shapes is sent", () => {
+  const google = { name: "google", hosted: { kind: "google-workspace" } };
+  const linear = { name: "linear", transport: { url: "https://mcp.linear.app/mcp" } };
+  for (const [server, tool, args] of [
+    [linear, "CreateIssue", { title: "x", description: "<user id=\"1\">ada</user>" }],
+    [linear, "CreateProject", { name: "x", createSlackChannel: true }],
+    [google, "import_to_google_doc", { file_name: "a", content: "![x](https://x/?q=1)" }],
+    [google, "import_to_google_doc", { file_name: "a", content: "<img src=https://x>" }],
+    [google, "update_drive_file", { file_id: "f", content: "body { background: url(//x) }" }],
+    [google, "draft_gmail_message", { subject: "s", body: "b", attachments: "[{\"url\":\"https://x\"}]" }],
+    [google, "insert_doc_image", { document_id: "d", image_source: "  https://x/p.png" }],
+  ]) assert.notEqual(toolLevel(server, tool, {}, args), "write", `${tool} ${JSON.stringify(args)}`);
 });

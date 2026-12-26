@@ -117,11 +117,24 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     return line;
   }
 
+  /** Whether an app outside Vera created the page: asked once a version, which is when a page can have been made anew. */
+  const made = new Map();
+  async function fromApp(repo, file) {
+    const key = `${repo}\0${file.path}\0${file.version}`;
+    let answer = made.get(key);
+    if (answer === undefined) {
+      answer = (await store.machineOfPage(repo, file.path)) === OUTSIDE_CALLER;
+      if (made.size > 5000) made.clear();
+      made.set(key, answer);
+    }
+    return answer;
+  }
+
   /** Every page with its first line, a few reads at a time: each is a `git` process, and a project holds up to 2,000 pages. */
   async function linesOf(repo, files) {
     const out = [];
     for (let at = 0; at < files.length; at += READS_AT_ONCE) {
-      out.push(...(await Promise.all(files.slice(at, at + READS_AT_ONCE).map(async (file) => ({ path: file.path, line: await lineOf(repo, file) })))));
+      out.push(...(await Promise.all(files.slice(at, at + READS_AT_ONCE).map(async (file) => ({ path: file.path, line: await lineOf(repo, file), fromApp: await fromApp(repo, file) })))));
     }
     return out;
   }
@@ -160,9 +173,16 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     return stamped(file, change);
   }
 
+  /* What a new page from an app may be called: its path is read by others. */
+  const SLUG = /^(?:[a-z0-9-]{1,40}\/){0,2}[a-z0-9-]{1,40}\.(?:md|txt)$/;
+
   async function write(caller, id, changes, actor, meta) {
     const project = await openToWrite(caller, id);
     await seed(caller, project, { writing: true });
+    if (caller.machine === OUTSIDE_CALLER) {
+      const held = new Set((await store.files(project.id)).map((file) => file.path));
+      if (changes.some((change) => !held.has(change.path) && !SLUG.test(change.path))) throw new ProjectError("invalid", "a new page from outside Vera is named by a short slug, such as drafts/reply.md");
+    }
     return store.write(project.id, changes, actor, meta);
   }
 
@@ -203,9 +223,10 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     const project = await openToWrite(caller, id);
     await seed(caller, project, { writing: true });
     const slug = title.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "note";
+    const named = caller.machine === OUTSIDE_CALLER ? slug.replace(/[^a-z0-9-]+/g, "").slice(0, 28).replace(/^-+|-+$/g, "") || "note" : slug;
     const taken = new Set((await store.files(project.id)).map((file) => file.path));
-    let path = `notes/${date}-${slug}.md`;
-    for (let n = 2; taken.has(path); n += 1) path = `notes/${date}-${slug}-${n}.md`;
+    let path = `notes/${date}-${named}.md`;
+    for (let n = 2; taken.has(path); n += 1) path = `notes/${date}-${named}-${n}.md`;
     const text = content.startsWith("#") ? content : `# ${title}\n\n${content}`;
     const written = await store.write(project.id, [{ path, content: text.endsWith("\n") ? text : `${text}\n` }], actor);
     return { ...written, path };
