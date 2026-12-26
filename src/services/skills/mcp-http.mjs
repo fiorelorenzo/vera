@@ -3,10 +3,12 @@
 // (the request-only services are, `src/install/lazy-services.mjs`) answers the next call of a client that never reconnected: the head's MCP client does not start a new session on a 404. Nothing here knows what a skill is. `GET /status`, when a `status`
 // function is given, answers its result to the same bearer token: it is what `doctor` reads. An `http` handler, when given,
 // serves the paths under `/v1/` (the team skills' API, `team-http.mjs`) behind that same bearer, or behind a key of its own for a path
-// `keys` names, which then opens nothing else.
+// `keys` names, which then opens nothing else. A `signed` handler answers the few requests
+// another service makes with no bearer but an identity the head signed, which the handler checks itself.
 //
-// A call is given a `signal` that ends it: its connection closed before the answer, or, where `callerOf` says who is asking, that caller
-// sent `notifications/cancelled` for it, which is how a chat that is stopped says so to a server that keeps no session.
+// A tool that runs long may say how far it is: a call that carries a progress token is then answered as an event stream (the progress
+// notifications, then the result), and one that never reports is answered as plain JSON as always. With `caller`, a call is aborted when
+// the client says it gave it up (`notifications/cancelled`) or closes the connection; a tool watches `ctx.signal`.
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 
@@ -20,48 +22,27 @@ function safeEqual(a, b) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+const event = (message) => `event: message\ndata: ${JSON.stringify(message)}\n\n`;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * @param {{serverName: string, tools: object[], callerOf?: (headers: Record<string, unknown>) => string | null, call: (name: string, args: object, ctx: {conversationId: string|null, headers: Record<string, unknown>, signal?: AbortSignal}) => Promise<{isError?: boolean, text: string, image?: {data: string, mimeType: string}, surface?: {title?: string, messages: object[]}, structured?: object}>}} handlers
+ * @param {{serverName: string, tools: object[], call: (name: string, args: object, ctx: {conversationId: string|null, headers: Record<string, unknown>, progress?: (message: string) => void, signal?: AbortSignal}) => Promise<{isError?: boolean, text: string, image?: {data: string, mimeType: string}, surface?: {title?: string, messages: object[]}, structured?: object}>}} handlers
  */
-export function createRpcHandler({ serverName, tools, call, callerOf = null }) {
-  /** The calls going now that their caller may cancel: by who asks, their session where the client names one, and the request's id. */
-  const going = new Map();
-  const keyOf = (headers, id) => {
-    const caller = callerOf?.(headers);
-    return caller && (typeof id === "string" || typeof id === "number") ? JSON.stringify([caller, headers["mcp-session-id"] ?? null, id]) : null;
-  };
-  const handle = async (msg, headers = {}, signal) => {
+export function createRpcHandler({ serverName, tools, call }) {
+  const handle = async (msg, headers = {}, { progress, signal } = {}) => {
     const { id, method, params } = msg ?? {};
     if (method === "initialize") {
       return { body: rpcResult(id, { protocolVersion: PROTOCOL_VERSION, capabilities: { tools: {} }, serverInfo: { name: serverName, version: "1.0.0" } }) };
     }
     if (method === "notifications/initialized") return { notification: true };
-    if (method === "notifications/cancelled") {
-      going.get(keyOf(headers, params?.requestId))?.abort();
-      return { notification: true };
-    }
     if (method === "tools/list") return { body: rpcResult(id, { tools }) };
     if (method === "tools/call") {
       // LibreChat tells an MCP server which conversation a call belongs to; anything that is not
       // shaped like its id is treated as absent rather than recorded as a target.
       const claimed = String(params?._meta?.["librechat/conversationId"] ?? "").trim();
       const conversationId = UUID.test(claimed) ? claimed : null;
-      // Two calls under one key (two connections of one person counting from the same number): the first keeps its place and can still be
-      // stopped; the other ends with its own connection.
-      const asked = keyOf(headers, id);
-      const key = asked && !going.has(asked) ? asked : null;
-      const cancel = key ? new AbortController() : null;
-      if (cancel) going.set(key, cancel);
-      const signals = [signal, cancel?.signal].filter(Boolean);
-      let result;
-      try {
-        result = await call(params?.name, params?.arguments ?? {}, { conversationId, headers, ...(signals.length ? { signal: AbortSignal.any(signals) } : {}) });
-      } finally {
-        if (key) going.delete(key);
-      }
-      const { isError, text, image, surface, structured } = result;
+      const { isError, text, image, surface, structured } = await call(params?.name, params?.arguments ?? {}, { conversationId, headers, progress, signal });
       // `image` ({ data: base64, mimeType }) is an MCP image content item after the text, for a tool that shows the model a picture.
       return { body: rpcResult(id, { content: [{ type: "text", text }, ...(image ? [{ type: "image", data: image.data, mimeType: image.mimeType }] : [])], isError: Boolean(isError), ...(surface ? { _meta: { "org.a2ui/ui": surface } } : {}), ...(structured ? { structuredContent: structured } : {}) }) };
     }
@@ -71,8 +52,14 @@ export function createRpcHandler({ serverName, tools, call, callerOf = null }) {
   return handle;
 }
 
-export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys = {}, serverName, tools, call, callerOf, status, http, onListening }) {
-  const rpc = createRpcHandler({ serverName, tools, call, callerOf });
+export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys = {}, serverName, tools, call, status, http, signed, caller, onListening }) {
+  const rpc = createRpcHandler({ serverName, tools, call });
+  /** `<whose>\0<session, where the client names one>\0<request id>` -> what stops it. A request id is one client's, and each person has a client of their own. */
+  const running = new Map();
+  const runKey = (headers, id) => {
+    const whose = caller?.(headers);
+    return whose && (typeof id === "string" || typeof id === "number") ? `${whose}\0${headers["mcp-session-id"] ?? ""}\0${id}` : null;
+  };
   const readBody = (req) =>
     new Promise((resolve, reject) => {
       const chunks = [];
@@ -95,6 +82,7 @@ export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys 
   };
 
   const server = createServer(async (req, res) => {
+    if (signed && (await signed(req, res))) return;
     const isStatus = Boolean(status) && req.method === "GET" && req.url === "/status";
     const isApi = Boolean(http) && String(req.url).startsWith("/v1/");
     if (req.url !== path && !isStatus && !isApi) return json(res, 404, { error: "not found" });
@@ -115,21 +103,49 @@ export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys 
     } catch {
       return json(res, 400, rpcError(null, -32700, "parse error"));
     }
+    if (msg?.method === "notifications/cancelled") {
+      const key = runKey(req.headers, msg.params?.requestId);
+      if (key) running.get(key)?.abort();
+      res.writeHead(202).end();
+      return;
+    }
+
+    let key = null;
+    let stop;
+    let progress;
+    if (msg?.method === "tools/call") {
+      stop = new AbortController();
+      res.on("close", () => {
+        if (!res.writableFinished) stop.abort();
+      });
+      key = runKey(req.headers, msg.id);
+      // Two calls under one id (a second connection of the same person): the first keeps its place, and can still be stopped.
+      if (running.has(key)) key = null;
+      if (key) running.set(key, stop);
+      const progressToken = msg.params?._meta?.progressToken;
+      if (progressToken !== undefined) {
+        let sent = 0;
+        progress = (message) => {
+          if (res.writableEnded || res.destroyed) return;
+          if (!res.headersSent) res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+          res.write(event({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken, progress: (sent += 1), message } }));
+        };
+      }
+    }
+    const answer = (code, body) => (res.headersSent ? res.end(event(body)) : json(res, code, body));
     let outcome;
-    const gone = new AbortController();
-    res.on("close", () => {
-      if (!res.writableFinished) gone.abort();
-    });
     try {
-      outcome = await rpc(msg, req.headers, gone.signal);
+      outcome = await rpc(msg, req.headers, { progress, signal: stop?.signal });
     } catch (err) {
-      return json(res, 500, rpcError(msg?.id ?? null, -32000, String(err?.message ?? err)));
+      return answer(500, rpcError(msg?.id ?? null, -32000, String(err?.message ?? err)));
+    } finally {
+      if (key) running.delete(key);
     }
     if (outcome.notification) {
       res.writeHead(202).end();
       return;
     }
-    json(res, 200, outcome.body);
+    answer(200, outcome.body);
   });
   server.listen(port, host, () => onListening?.(server.address()));
   return server;

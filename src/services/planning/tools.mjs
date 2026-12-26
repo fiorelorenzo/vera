@@ -1,5 +1,6 @@
 // The planning tools of a voice. Who is calling (the person, the voice and the project of the chat) comes only from the
 // head's signed identity header, the chat from the call's own metadata, never from an argument.
+import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
 import { CARD_KINDS } from "../code/card-labels.mjs";
 import { LIMITS, PlanError, viewOf } from "./plan.mjs";
 
@@ -38,8 +39,9 @@ export function proposalSurface(proposal, strings) {
  * @param {(headers: object) => { ok: boolean, caller?: object, reason?: string }} deps.authorize
  * @param {boolean} deps.filing - whether this installation can file a proposal's cards
  * @param {object} deps.strings - `chatStrings(...).planning`
+ * @param {(id: string, identity: string) => Promise<object[] | null>} [deps.reports] - `codeReports`, where the installation reads code
  */
-export function createTools({ plans, authorize, filing, strings }) {
+export function createTools({ plans, authorize, filing, strings, reports }) {
   const told = (plan, caller, say) => ok({ say, plan: viewOf(plan, caller.userId) });
 
   const tools = [
@@ -57,9 +59,16 @@ export function createTools({ plans, authorize, filing, strings }) {
         plan: PLAN,
         findings: { type: "array", items: schema({ claim: { type: "string" }, sources: { type: "array", items: SOURCE }, verified: { type: "boolean", description: "True only when you read it in the source you name." } }, ["claim"]) },
         stage: { type: "string", enum: ["reading", "drawing"] },
+        ...(reports ? { research: { type: "string", description: "The id a repo_research report gave: records its findings with their sources, so do not copy them into findings." } } : {}),
         withdraw: { type: "array", items: { type: "string" }, description: "Ids of open questions, such as q1." },
       }),
-      run: async (args, caller, conversationId) => told(await plans.note(caller, args, conversationId), caller, "Recorded."),
+      run: async (args, caller, conversationId, identity) => {
+        if (!reports || !args.research) return told(await plans.note(caller, args, conversationId), caller, "Recorded.");
+        const found = await reports(String(args.research), identity);
+        if (!found) return fail("That research report is not kept any more (or is of another project): give its points as findings instead.");
+        const findings = [...found, ...(Array.isArray(args.findings) ? args.findings : [])];
+        return told(await plans.note(caller, { ...args, findings }, conversationId), caller, `Recorded, ${found.length} from the research.`);
+      },
     },
     {
       name: "plan_ask",
@@ -134,7 +143,7 @@ export function createTools({ plans, authorize, filing, strings }) {
       const who = authorize(ctx?.headers ?? {});
       if (!who.ok) return fail(who.reason);
       try {
-        return await tool.run(args && typeof args === "object" ? args : {}, who.caller, ctx?.conversationId ?? null);
+        return await tool.run(args && typeof args === "object" ? args : {}, who.caller, ctx?.conversationId ?? null, ctx?.headers?.[IDENTITY_HEADER]);
       } catch (error) {
         if (error instanceof PlanError) return fail(error.message);
         return fail("internal error");

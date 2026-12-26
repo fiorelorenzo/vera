@@ -2,8 +2,9 @@
 
 `features.codeReader`, off by default. A service of its own (`code-reader`, `src/services/code-reader`) that keeps a read-only copy of every
 repository a project links and answers questions about it at a named commit. It needs `features.settings`, which holds the access to GitHub,
-and the credential `CODE_READER_API_KEY`, its bearer. With `features.codeChecks` as well, a chat can also run a command on a throwaway copy
-of a commit ("Running a check" below).
+and the credential `CODE_READER_API_KEY`, its bearer. A broad question can be handed to a few readers that work on it at once
+([Research](#research)). With `features.codeChecks` as well, a chat can also run a command on a throwaway copy of a commit
+("Running a check" below).
 
 ```yaml
 features:
@@ -14,6 +15,12 @@ codeReader:            # every value has a default
   diskGiB: 20          # all the copies together
   repositoryGiB: 4     # one copy
   keepDays: 30         # a copy nobody read for this long is deleted
+  research:            # each reader of one repo_research
+    readers: 3         # at most this many at once (1 to 5)
+    calls: 6           # model calls of a reader
+    tokens: 60000      # input and output of a reader
+    seconds: 240       # how long a reader works (at most 480, under the server entry's timeout)
+    usd: 0.5           # what a reader may cost, at the ledger's prices
   # port: 8337
 ```
 
@@ -26,7 +33,7 @@ The project of a chat is the one in its identity; a request that names another i
 
 ## The tools
 
-A voice reads the code of its chat's project with four tools of the MCP server `code-reader`:
+A voice reads the code of its chat's project with five tools of the MCP server `code-reader`:
 
 | Tool | What it answers |
 | --- | --- |
@@ -34,9 +41,10 @@ A voice reads the code of its chat's project with four tools of the MCP server `
 | `repo_search` | a regular expression or (`literal`) a text, under a folder, a file or a pattern, in every linked repository unless one is named; with `name`, where an identifier is defined and where it is used |
 | `repo_read` | up to 10 files or ranges in one call, each `path`, `path:40` or `path:40-90` |
 | `repo_history` | the commits of the branch or of a file, who last wrote some lines, what a commit changed, what a pull request changes |
+| `repo_research` | a question that takes reading across many files: a few readers at once, and one report with sources ([Research](#research)) |
 
-`repo_tree` is loaded from the start and the other three wait behind `tool_search`, so a voice pays about 400 tokens a turn for the
-reader, and about 1,900 once it has loaded all four (estimated as `src/shared/tool-cost.mjs` does). The sync never fails for the
+`repo_tree` is loaded from the start and the other four wait behind `tool_search`, so a voice pays about 400 tokens a turn for the
+reader, and about 2,700 once it has loaded all five (estimated as `src/shared/tool-cost.mjs` does). The sync never fails for the
 reader's sake (`src/shared/voice-tools.mjs`): a voice whose ceiling has no room for the door keeps it behind `tool_search` too, and
 one that cannot hold even that without losing something it had goes without the reader, which the sync says.
 
@@ -64,6 +72,52 @@ themselves quote from the code does go out, as any of their words. The owner's o
 
 In the text, every line that comes from a repository is behind a line number, a commit id, an indent, a diff mark or `>`, and a name
 or a message that may hold one is made one line.
+
+## Research
+
+`repo_research({ question, context?, repositories?, paths? })` sends a few readers over the code at once (`research.mjs`,
+`research-tool.mjs`) and answers one report. The voice is offered it where it is offered `web_research`: where the tenant has a research
+model (`researchCanSearch`).
+
+**Whose it is.** As [web research](websearch.md#web_research-a-research-run): the research job's model of the person who asked, on their own
+account or key, with the head's signed identity and nothing from an argument. Each model call is a ledger row of theirs, `research`, with
+the chat's project. The reader makes no call to a provider and holds no provider's key: it asks the websearch service's
+[research relay](websearch.md#the-research-relay) for each one.
+
+**The loop.** A first call splits the question into parts, one a reader. Each reader then works in steps: it is shown what its last actions
+answered, records what those lines say, and asks for at most four more actions: a search, a name's definitions and uses, lines of a file, a
+folder. The step a model is asked (words in, JSON found and checked by code, one retry) is the one web research uses
+(`src/shared/research/steps.mjs`). Code holds the task, the actions, the repositories and `paths` that may be read and the commit each is
+read at (its branch's head when the run starts). A reader has no other tool: nothing is written or run, and nothing reaches the network.
+
+**Every claim is checked by code** (`evidence.mjs`) against the lines that reader was actually shown, not the ones a command fetched:
+a claim comes with its lines and a quoted piece of them. It is unmarked, and `verified` in a plan, only when the quote is on the lines the
+reader itself cited and tells something (at least 12 characters with a name that is no keyword). A quote found elsewhere in what was read
+moves the citation there and leaves the claim marked "not checked", as does a quote that is not there or tells nothing; a claim whose
+lines were never read, with its quote nowhere else, is dropped and counted. A checked claim says its quoted text is there, not that the
+sentence is right. The report is written by code, so it holds no point that went through no check, and the words of a model or a
+repository are made inert Markdown (no link, picture, markup or formula). It lists what code searched for and did not find, apart from
+what a reader only says is missing (marked as not checked), what was left out, and the readers, calls, tokens, money and time it took.
+
+**Limits** (`codeReader.research`) are each reader's: model calls, tokens, money and time. At 70% of its tokens or money, or near its time,
+a reader makes a last call to write down what it has. The money is the ledger's price of each call, on a key or on a plan (then what the
+tokens would have cost). A call the head could not price (the row was not written, or the table has no price for the model) counts against
+the limit at the dearest list price (15 and 75 dollars a million tokens in and out), and the report says the cost is not known. One run at
+a time for a person, three on the service; the relay bounds a person's calls and money again on its own side.
+
+**In the chat**, the call's row shows who reads what: the service sends MCP progress notifications, which the head turns into
+`on_tool_progress` events (asked of the code reader alone, `packages/api/src/mcp/progress.ts`), and the finished call draws its report
+folded under it, with each `path:line` opening on GitHub. Stopping the answer stops the run: the head's cancellation aborts the model calls
+in flight. Closing the app does not: the head goes on, and the report is in the chat when it is opened again. A head or service restarted
+in the middle loses the run.
+
+**In a plan**, `plan_note({ research: "<id>" })` records the report's findings with their sources. The planning service fetches them from
+the reader (`GET /v1/research/<id>`) with the identity the head signed for it, so no model copies a commit or a line number. The
+findings are kept in memory for a day, for the person and project they were made for, and answered only while that person may still read
+every repository of the report; a link that is removed takes its reports with it. After a restart the voice gives them itself.
+
+A reader checks again that the person may read a link at least once a minute (signing the call's identity again for itself), so a paused or
+removed link stops being read.
 
 ### Mounting
 
@@ -171,7 +225,10 @@ vera_code-reader-copies` removes what it holds.
   which is read from a pipe: it is in no argument, variable, file or log.
 - Every fetch and read has a time limit and every answer a size limit, so a repository built to unpack into millions of files ends at them.
 - `blame` follows a file to where it came from: a line last written outside the linked folder is shown without who and when.
-- The service has no home, a read-only root and no capability; it is given its own bearer and the key that verifies identities, nothing else.
+- The service has no home, a read-only root and no capability; it is given its own bearer, the key that verifies identities and the key of
+  the websearch service's model relay, which opens one capped, booked model call for a person and nothing else. No provider's key is here.
+- A text that asks a reader to change its task, read elsewhere or call a tool can change nothing but what the reader writes: the task, the
+  actions, the scope and the limits are code, the text is put between marks no file can know, and a claim has to stand on lines that were read.
 
 ## Interface
 
@@ -182,6 +239,7 @@ Loopback, bearer `CODE_READER_API_KEY`:
 | `POST /v1/refresh { project, repository }` | brings the copy to the branch's head; answers `{ commit, at, files, truncated }`. Needs the signed identity of a chat of that project |
 | `POST /v1/forget { project, repository? }` | erases what is held for one link, or for all of a project's |
 | `POST /mcp` | the tools of a voice (above, `repo_check` among them where checks are on), with the same signed identity |
+| `GET /v1/research/<id>` | a report's findings, for the planning service: no bearer, the person's identity signed for audience `planning` |
 | `GET /status` | how many copies, and their size |
 
 `repository` is the link's own id. The reading functions (tree, search, read by lines, usages, log, blame, changes) are `reader.mjs`; the

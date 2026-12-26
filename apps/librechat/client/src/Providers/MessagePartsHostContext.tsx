@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useToastContext } from '@librechat/client';
 import { useTranslation } from 'react-i18next';
-import { dataService } from 'librechat-data-provider';
+import { dataService, isCodeReaderCall } from 'librechat-data-provider';
 import { AnimatedText } from '@librechat/chat/components';
 import { setDefaultMessagePartsHost, pendingSteersByConvoId } from '@librechat/chat/react';
 import {
@@ -46,6 +46,7 @@ import { AppToolIcon, AppToolResultCards, RootVoiceWorkingRow } from './hostSlot
 import { VoiceAvatar } from '~/components/Face';
 import { toolStepLabel, toolStepSentence } from '~/utils/toolSteps';
 import { codeCallSentence } from '~/utils/codeCalls';
+import ResearchProgress from '~/components/Chat/Messages/Content/Parts/ResearchProgress';
 import { getToolCallAttachments } from '~/components/Chat/Messages/Content/toolCallAttachment';
 import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
 import ToolCallInfo from '~/components/Chat/Messages/Content/ToolCallInfo';
@@ -177,6 +178,8 @@ function useAppToolCallChrome(): ToolCallChrome {
           (key, values) => localize(key, values),
           attachments,
         ),
+      renderRunningDetail: ({ name, toolCallId }) =>
+        isCodeReaderCall(name) ? <ResearchProgress toolCallId={toolCallId} /> : null,
       bindMCPOAuth,
       bindActionOAuth,
       openUrl: openInNewTab,

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { checkSandboxCreate, sandboxPolicyFromTenant } from "../../install/docker-guard.mjs";
-import { createRpcHandler, serveMcp } from "../skills/mcp-http.mjs";
+import { serveMcp } from "../skills/mcp-http.mjs";
 import { createCheckRoute } from "../workspace/check.mjs";
 import { createSandbox } from "../workspace/sandbox.mjs";
 import { createWorkspace } from "../workspace/workspace.mjs";
@@ -130,7 +130,7 @@ before(async () => {
   const authorize = (headers) => ({ ok: true, caller: { userId: headers["x-vera-identity"], project: PROJECTS[headers["x-vera-identity"]] } });
   const tools = createTools({ reader: r.reader, authorize, sandbox: client });
   call = (command, person = "ada") => tools.call("repo_check", { command }, { headers: { "x-vera-identity": person }, conversationId: "c1" });
-  readerServer = await listening({ serverName: "code-reader", token: BEARER, tools: tools.definitions, call: tools.call, callerOf: (headers) => authorize(headers).caller.userId });
+  readerServer = await listening({ serverName: "code-reader", token: BEARER, tools: tools.definitions, call: tools.call, caller: (headers) => authorize(headers).caller.userId });
   rpc = (person, message, signal) =>
     fetch(`http://127.0.0.1:${readerServer.address().port}/mcp`, { method: "POST", signal, headers: { authorization: `Bearer ${BEARER}`, "x-vera-identity": person, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", ...message }) });
 });
@@ -270,18 +270,23 @@ test("a stopped chat stops its container, another person's cancel does not, and 
 test("a second call under the same id does not take over the first's cancel, and another session's cancel does not reach it", async () => {
   const signals = [];
   const release = [];
-  const rpc = createRpcHandler({ serverName: "t", tools: [], callerOf: (headers) => headers.who, call: (_name, _args, { signal }) => new Promise((done) => (signals.push(signal), release.push(() => done({ text: "" })))) });
-  const headers = { who: "ada", "mcp-session-id": "one" };
+  const server = serveMcp({ port: 0, token: "t", serverName: "t", tools: [], caller: (headers) => headers.who, call: (_name, _args, { signal }) => new Promise((done) => (signals.push(signal), release.push(() => done({ text: "" })))) });
+  await new Promise((resolve) => server.once("listening", resolve));
+  const post = (session, msg) => fetch(`http://127.0.0.1:${server.address().port}/mcp`, { method: "POST", headers: { authorization: "Bearer t", who: "ada", "mcp-session-id": session }, body: JSON.stringify({ jsonrpc: "2.0", ...msg }) });
   const asked = { id: 7, method: "tools/call", params: { name: "repo_check" } };
-  const calls = [rpc(asked, headers), rpc(asked, headers)];
   const cancel = { method: "notifications/cancelled", params: { requestId: 7 } };
-  await rpc(cancel, { who: "ada", "mcp-session-id": "two" });
+  const calls = [post("one", asked)];
+  await until(() => signals.length === 1);
+  calls.push(post("one", asked));
+  await until(() => signals.length === 2);
+  await post("two", cancel);
   assert.equal(signals[0].aborted, false);
-  await rpc(cancel, headers);
-  assert.equal(signals[0].aborted, true);
-  assert.equal(signals[1]?.aborted ?? false, false);
+  await post("one", cancel);
+  await until(() => signals[0].aborted);
+  assert.equal(signals[1].aborted, false);
   release.forEach((end) => end());
   await Promise.all(calls);
+  server.close();
 });
 
 test("the check route takes its own key alone, that key opens nothing else, and an installation with the feature off runs none", async () => {

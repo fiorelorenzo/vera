@@ -9,6 +9,7 @@ import { bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
 import { CODE_KEY_FILE } from "../services/code/key.mjs";
 import { CHECK_KEY_FILE } from "../shared/code-check.mjs";
+import { MODEL_RELAY_KEY_FILE, RELAY_SPEND_FILE } from "../services/websearch/model-relay.mjs";
 import { isCodeService, appCredentials } from "../tenant/tenant.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "../tenant/hosted-servers.mjs";
 import { SCHEDULES } from "./schedule.mjs";
@@ -45,7 +46,7 @@ export const SERVICES = {
   // checks the Host header of every request against the address its clients use (`BROWSER_LIVE_PORT`), so it is told that one and where to listen.
   "browser-live": { image: "services", script: "src/services/browser-live/live-server.mjs", env: (v) => ({ VERA_TENANT: v.tenant, BROWSER_LIVE_PORT: String(v.ports.live), BROWSER_LIVE_LISTEN_PORT: String(backendPortOf("browser-live")) }) },
   // Runs no omp: a page reader and calls to the model provider of the person who asked, so it needs no coding agent and no agent environment.
-  websearch: { image: "services", script: "src/services/websearch/server.mjs", env: () => ({ WEBSEARCH_PORT: String(backendPortOf("websearch")) }) },
+  websearch: { image: "services", script: "src/services/websearch/server.mjs", env: (v, home) => ({ WEBSEARCH_PORT: String(backendPortOf("websearch")), VERA_RELAY_SPEND_FILE: `${home}/.local/state/${RELAY_SPEND_FILE}` }) },
   skills: { image: "services", script: "src/services/skills/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ...mongoEnv(v), ...TMP(v, home) }) },
   "routine-notify": { image: "services", script: "src/services/routine-notify/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ROUTINE_NOTIFY_USER_ID: v.ownerUserId, ...mongoEnv(v), ...TMP(v, home) }), push: true },
   watch: {
@@ -207,7 +208,7 @@ export const SERVICE_CREDENTIALS = {
   "browser-live": (t) => [masterFile(t)].filter(Boolean),
   // Not the Settings key: a job done for one person asks Settings what that person may run it on with the service's own bearer (`WEBSEARCH_API_KEY`, which Settings accepts on those two reads)
   // and the person's identity as the head signed it, forwarded unchanged.
-  websearch: (t) => ["WEBSEARCH_API_KEY", ...personRefs(t)],
+  websearch: (t) => ["WEBSEARCH_API_KEY", ...personRefs(t), ...(t.features.codeReader ? [{ file: MODEL_RELAY_KEY_FILE }] : [])],
   // Not the Settings key, which would let it sign the owner's identity: the skills service holds no credential of the signed-in person. It asks Settings with its own bearer (`SKILLS_API_KEY`).
   skills: (t) => ["SKILLS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...personRefs(t)],
   watch: (t) => ["WATCH_API_KEY", ...inboxRefs(t)],
@@ -216,9 +217,10 @@ export const SERVICE_CREDENTIALS = {
   projects: (t) => ["PROJECTS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...personRefs(t)],
   // Its own bearer, the database, and, to file the cards of an approved plan, the key the head presents to Vera Code.
   planning: (t) => ["PLANNING_API_KEY", "MONGO_PASSWORD", ...(t.features.code ? [{ file: CODE_KEY_FILE }] : [])],
-  // Its own bearer alone, which the access service also takes from it: no GitHub key and no person's token is ever on its disk.
-  // With checks on it also asks the workspace service to run them, with a key that opens that route and nothing else.
-  "code-reader": (t) => ["CODE_READER_API_KEY", ...(t.features.codeChecks ? [{ file: CHECK_KEY_FILE }] : [])],
+  // Its own bearer, which the access service also takes from it, and the key of the model relay (`repo_research`, websearch/model-relay.mjs):
+  // no GitHub key, no person's token and no provider's key is ever on its disk. With checks on it also asks the workspace service to run them,
+  // with a key that opens that route and nothing else.
+  "code-reader": (t) => ["CODE_READER_API_KEY", { file: MODEL_RELAY_KEY_FILE }, ...(t.features.codeChecks ? [{ file: CHECK_KEY_FILE }] : [])],
   workspace: (t) => ["WORKSPACE_API_KEY", ...(t.features.codeChecks ? [{ file: CHECK_KEY_FILE }] : [])],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
   // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
@@ -297,8 +299,8 @@ export const TENANT_INPUTS = {
   escalation: ["containerBrowser"],
   "browser-broker": ["containerBrowser"],
   "browser-live": ["containerBrowser"],
-  // Its limits, the port of the Settings service it asks for access, and whether it offers checks.
-  "code-reader": ["codeReader", "settings", "features"],
+  // Its limits, the port of the Settings service it asks for access and for a person's model, the language of its reports, and whether it offers checks.
+  "code-reader": ["codeReader", "settings", "locale", "features"],
   settings: ["containerBrowser"],
   "docker-guard": ["containerBrowser"],
   "docker-guard-settings": ["containerBrowser"],
@@ -306,7 +308,7 @@ export const TENANT_INPUTS = {
   workspace: ["workspace", "sandbox"],
   code: ["code"],
   // Which parts it works with (the drawings, Vera Code) and the language of its questions are read once, when it starts.
-  planning: ["features", "code", "artifacts", "locale"],
+  planning: ["features", "code", "codeReader", "artifacts", "locale"],
   "docker-guard-sandbox": ["workspace", "sandbox"],
   // The installation's own names (`domain`, `domainAliases`), which no run reaches, and the registries a check reads are read once, when it starts.
   "sandbox-egress": ["domain", "domainAliases", "workspace"],

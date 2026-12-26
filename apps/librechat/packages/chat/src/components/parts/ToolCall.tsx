@@ -83,6 +83,7 @@ export default function ToolCall({
     connectorTitle,
     toolStepLabel,
     toolCallSentence,
+    renderRunningDetail,
     bindMCPOAuth,
     bindActionOAuth,
     openUrl,
@@ -535,6 +536,7 @@ export default function ToolCall({
           })}
         </div>
       )}
+      {phase === 'running' && renderRunningDetail?.({ name, toolCallId })}
       {renderResultCards({
         name,
         output,

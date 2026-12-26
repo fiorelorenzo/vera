@@ -76,10 +76,10 @@ test("with checks on, the code reader is given the check key and never the works
   const tenant = fullTenant();
   tenant.features.codeChecks = true;
   const files = (service) => credentialEntriesOf(service, tenant).map((entry) => entry.file);
-  assert.deepEqual(files("code-reader"), ["code-check.key", "code-reader.token"]);
+  assert.deepEqual(files("code-reader"), ["code-check.key", "code-reader.token", "model-relay.key"]);
   assert.ok(files("workspace").includes("code-check.key"));
   tenant.features.codeChecks = false;
-  assert.deepEqual(files("code-reader"), ["code-reader.token"]);
+  assert.deepEqual(files("code-reader"), ["code-reader.token", "model-relay.key"]);
 });
 
 test("the budget guard is given the database's password, which it reads the spend ledger and the accounts with", () => {
@@ -282,4 +282,12 @@ test("the escalation service, which counts a profile's bot challenges, and the S
   assert.equal(resolved("escalation"), "/srv/svc/.local/state/agent-escalation/browser-challenges.jsonl");
   assert.equal(resolved("settings"), resolved("escalation"));
   assert.ok(compose.services.settings.volumes.some((v) => String(v).startsWith("${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}:ro")), "Settings reads the services' home, read-only");
+});
+
+test("the code reader is given no provider's key: the websearch service asks the models for it, with a key of their own", () => {
+  const plain = fullTenant();
+  const reading = { ...plain, features: { ...plain.features, codeReader: true }, credentials: { ...plain.credentials, CODE_READER_API_KEY: "code-reader.token" } };
+  assert.deepEqual(credentialFilesOf("code-reader", reading), ["code-reader.token", "model-relay.key"]);
+  assert.ok(credentialFilesOf("websearch", reading).includes("model-relay.key"));
+  assert.ok(!credentialFilesOf("websearch", { ...plain, features: { ...plain.features, codeReader: false } }).includes("model-relay.key"), "with no code reading there is no relay to open");
 });

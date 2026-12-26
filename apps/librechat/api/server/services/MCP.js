@@ -30,6 +30,7 @@ const {
   createMCPAuthStepEmitter,
   createMCPAuthDeltaEmitter,
   createMCPAuthEndEmitter,
+  createToolProgress,
   createOAuthCallback,
   isUserSourced,
   hasCustomUserVars,
@@ -703,6 +704,20 @@ function createOAuthStart({ flowId, flowManager, callback }) {
  */
 function createOAuthEnd(options) {
   return createMCPAuthEndEmitter({ ...options, sendEvent, jobs: GenerationJobManager, logger });
+}
+
+/**
+ * TENANT-ONLY: one `on_tool_progress` of a running call, into the run's stream. Fire and forget: a closed stream drops it, the next
+ * one says the whole state again.
+ */
+function emitToolProgress({ res, streamId, jobCreatedAt, payload }) {
+  if (streamId) {
+    Promise.resolve(
+      GenerationJobManager.emitChunk(streamId, payload, { expectedCreatedAt: jobCreatedAt }),
+    ).catch((error) => logger.debug('[MCP] tool progress dropped', error?.message));
+  } else if (res && !res.writableEnded) {
+    sendEvent(res, payload);
+  }
 }
 
 /**
@@ -1554,6 +1569,13 @@ function createToolInstance({
           toolArguments,
           options: {
             signal: derivedSignal,
+            /** TENANT-ONLY: the code reader says who reads what while a research runs. */
+            onprogress: createToolProgress({
+              serverName,
+              toolCallId: config?.toolCall?.id,
+              runId: config?.metadata?.run_id,
+              emit: (payload) => emitToolProgress({ res, streamId, jobCreatedAt, payload }),
+            }),
           },
           user: effectiveUser,
           requestBody: config?.configurable?.requestBody ?? capturedRequestBody,

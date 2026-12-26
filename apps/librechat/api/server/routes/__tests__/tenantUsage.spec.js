@@ -20,6 +20,12 @@ jest.mock('~/server/middleware', () => ({
 jest.mock('~/models', () => ({
   aggregateUsage: (...args) => mockAggregateUsage(...args),
   spendStructuredTokens: (...args) => mockSpend(...args),
+  /** The price table's answers: dollars per million tokens. */
+  getMultiplier: ({ tokenType, endpointTokenConfig, model }) =>
+    endpointTokenConfig?.[model]?.[tokenType] ?? (tokenType === 'prompt' ? 3 : 15),
+  getCacheMultiplier: ({ cacheType, endpointTokenConfig, model }) =>
+    endpointTokenConfig?.[model]?.[cacheType] ?? null,
+  getValueKey: (model) => (model.startsWith('claude') ? model : undefined),
 }));
 jest.mock('~/server/services/Config/app', () => ({
   getAppConfig: async () => ({
@@ -462,7 +468,7 @@ describe('POST /api/tenant/usage/jobs', () => {
   });
 
   it('writes the person, the job, the model and the account that paid', async () => {
-    expect((await post(row())).status).toBe(204);
+    expect((await post(row())).status).toBe(200);
     expect(mockSpend).toHaveBeenCalledWith(
       expect.objectContaining({
         user: MEMBER.id,
@@ -486,9 +492,21 @@ describe('POST /api/tenant/usage/jobs', () => {
     expect(mockSpend.mock.calls[1][0].endpointTokenConfig).toBeUndefined();
   });
 
+  it('answers what the row cost at the ledger prices, for a job with a limit of money', async () => {
+    const million = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 };
+    /** The provider's price override (2, 9, read 0.2, write 3), else the table's (3, 15, caches as input). */
+    expect((await post(row({ usage: million }))).body.costUsd).toBeCloseTo(14.2);
+    expect((await post(row({ providerId: 'anthropic', usage: million }))).body.costUsd).toBe(24);
+  });
+
+  it('says no cost for a model nothing prices, rather than the default guess', async () => {
+    const res = await post(row({ providerId: 'anthropic', model: 'house-model' }));
+    expect(res.body).toEqual({ costUsd: null });
+  });
+
   it('writes a row of no person with no balance to take from', async () => {
     const res = await post(row({ job: 'memory', userId: undefined }), 'gate-key');
-    expect(res.status).toBe(204);
+    expect(res.status).toBe(200);
     expect(mockSpend.mock.calls[0][0]).toMatchObject({ user: undefined, context: 'memory' });
     expect(mockSpend.mock.calls[0][0].balance).toBeUndefined();
   });

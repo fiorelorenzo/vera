@@ -1,6 +1,6 @@
 import { useId, useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react';
 import { useAtomValue } from 'jotai';
-import { ContentTypes } from 'librechat-data-provider';
+import { ContentTypes, isCodeReaderCall } from 'librechat-data-provider';
 import { Check, ChevronDown, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -54,6 +54,7 @@ import { ToolResultCards, ToolResultCardsHoistedContext } from './ToolResultCard
 import type { ToolResultCardItem } from './ToolResultCards';
 import { BrowserSessionCards } from './ToolResultCards/BrowserSessions';
 import { InlineMark } from '~/components/Loading';
+import ResearchProgress from './Parts/ResearchProgress';
 import { MCPAppViews } from '~/components/MCPUIResource';
 import ResultSurfaces from '~/components/Chat/Surface/ResultSurfaces';
 import { MessageSurfaceContext } from '../ui/surface';
@@ -684,6 +685,19 @@ export default function ActivityPhaseGroup({
   }, [isLive, isExpanded, liveParts]);
   const thoughtPeek =
     streamingThought.trim() !== '' ? <StreamingThoughtPeek text={streamingThought} /> : null;
+  /** TENANT-ONLY: who reads what, for a research still running under a folded live card, which would otherwise hide it for minutes. */
+  const runningResearch = useMemo(() => {
+    for (const part of liveParts ?? []) {
+      if (part?.type !== ContentTypes.TOOL_CALL) {
+        continue;
+      }
+      const call = part[ContentTypes.TOOL_CALL] as { id?: string; name?: string; output?: string };
+      if (isCodeReaderCall(call.name) && !call.output) {
+        return call.id;
+      }
+    }
+    return undefined;
+  }, [liveParts]);
   const cursor =
     showCursor && thoughtPeek == null ? (
       <div className={TOOL_ROW_CLASSES} data-testid="activity-phase-cursor">
@@ -819,6 +833,7 @@ export default function ActivityPhaseGroup({
         </div>
       </div>
       {peek}
+      {!isExpanded && runningResearch != null && <ResearchProgress toolCallId={runningResearch} />}
       <div
         id={panelId}
         style={expandStyle}

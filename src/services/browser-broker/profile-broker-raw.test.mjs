@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request as httpRequest } from "node:http";
+import { connect, createServer as createNetServer } from "node:net";
 import { createBroker, createBrokerHandler, createBrokerUpgrade } from "./profile-broker.mjs";
 
 // The broker's raw door, against a fake front that speaks the contract (`/cdp-raw/...`, bearer auth, WebSocket upgrade whose bytes come back upper-cased).
@@ -226,5 +227,40 @@ test("each WebSocket, /json/new and /json/close is a decision-log row with the p
   } finally {
     await broken.close();
     await front.close();
+  }
+});
+
+test("each JSON call reaches the front on a connection of its own, its body framed as it came, so one caller's unfinished request takes in nothing of another's", async () => {
+  const connections = [];
+  const open = new Set();
+  const front = createNetServer((socket) => {
+    const index = connections.push("") - 1;
+    open.add(socket);
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+      connections[index] += chunk.toString("latin1");
+      if (/^GET \//m.test(chunk.toString("latin1"))) socket.write("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 2\r\n\r\nok");
+    });
+  });
+  await new Promise((r) => front.listen(0, "127.0.0.1", r));
+  const s = await setup({ frontPort: front.address().port });
+  const first = connect(s.port, "127.0.0.1");
+  try {
+    const unfinished = "POST /cdp-raw/json/new HTTP/1.1\r\nHost: x\r\nContent-Length: 4000\r\n\r\n";
+    const chunked = `${unfinished.length.toString(16)}\r\n${unfinished}\r\n0\r\n\r\n`;
+    await new Promise((r) => {
+      first.once("data", r);
+      first.write(`GET /raw/shop/json/list HTTP/1.1\r\nHost: x\r\nx-browser-gate-key: ${KEY}\r\nx-vera-identity: alice\r\nTransfer-Encoding: chunked\r\n\r\n${chunked}`);
+    });
+    assert.equal((await fetch(`${s.base}/raw/shop/json/version`, { headers: ID })).status, 200);
+    assert.equal(connections.length, 2);
+    assert.match(connections[0], /transfer-encoding: chunked/i);
+    assert.ok(connections[0].endsWith(`\r\n\r\n${chunked}`), connections[0]);
+    assert.match(connections[1], /^GET \/cdp-raw\/json\/version /);
+  } finally {
+    first.destroy();
+    await s.close();
+    open.forEach((socket) => socket.destroy());
+    front.close();
   }
 });

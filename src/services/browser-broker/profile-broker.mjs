@@ -50,6 +50,7 @@
 
 import { createServer, request as httpRequest } from "node:http";
 import { connect as netConnect } from "node:net";
+import { plainlyFramed } from "../../../deploy/browser-container/egress-proxy.mjs";
 import { BROWSER_GATE_KEY_HEADER, browserGateKeyFile, browserGateKeyMatches, defaultStateDir, readBrowserGateKey } from "../../secrets/browser-gate-key.mjs";
 import { readAvailableMemoryGB, listPages, closePage } from "./profile-policy.mjs";
 import { browserLifecycleFor } from "../../browsers/for-tenant.mjs";
@@ -508,10 +509,13 @@ function createRawDoor(broker, logLine, { readKey = null, identity = null, audit
       if (tool && !(audit && record(tool, a))) return reply(503, { ok: false, reason: "the browser broker could not write its decision log, so it did nothing" });
       const s = await start(a);
       if (!s.ok) return reply(s.status, { ok: false, reason: s.reason });
+      if (!plainlyFramed(req)) return reply(400, { ok: false, reason: "the browser broker refused: the request's length is not plainly said" });
       const headers = { host: s.front.host, ...(s.authorization ? { authorization: s.authorization } : {}) };
       for (const [k, v] of Object.entries(req.headers)) if (!STRIPPED_REQUEST_HEADERS.has(k)) headers[k] = v;
       if (req.headers["content-length"]) headers["content-length"] = req.headers["content-length"];
-      const up = httpRequest({ host: s.front.hostname, port: s.front.port, method: req.method, path: `/cdp-raw${a.path}${a.search}`, headers, timeout: RAW_JSON_TIMEOUT_MS }, (back) => {
+      // The body goes on framed as it came, on a connection of its own: a GET's chunks written raw on a pooled one would be read as the next request.
+      if (req.headers["transfer-encoding"] !== undefined) headers["transfer-encoding"] = "chunked";
+      const up = httpRequest({ host: s.front.hostname, port: s.front.port, method: req.method, path: `/cdp-raw${a.path}${a.search}`, headers, agent: false, timeout: RAW_JSON_TIMEOUT_MS }, (back) => {
         const chunks = [];
         back.on("data", (c) => chunks.push(c));
         back.on("error", () => reply(502, { ok: false, reason: `the browser broker could not read the front of profile ${a.profile}` }));

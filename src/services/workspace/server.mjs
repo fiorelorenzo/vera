@@ -34,7 +34,7 @@ import { dockerClient, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { controlClient } from "../sandbox-egress/control.mjs";
 import { CHECK_KEY_FILE } from "../../shared/code-check.mjs";
-import { readServiceKey } from "../../shared/service-key.mjs";
+import { readServiceKey } from "../../secrets/service-key.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
 import { SANDBOX_SOCKETS_ENV } from "../../shared/sockets.mjs";
 

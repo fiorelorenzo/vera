@@ -584,6 +584,27 @@ test("a workspace with no Settings service still has the sandbox egress and jobs
   }
 });
 
+test("with code reading on, the key of the model relay is made once and copied to the code reader and the websearch service alone", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-relay-key-"));
+  try {
+    const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, withoutMemory);
+    tenant.features.codeReader = true;
+    tenant.features.settings = true;
+    tenant.credentials.CODE_READER_API_KEY = "code-reader.token";
+    const home = join(dir, "home");
+    const where = { outDir: join(dir, "state"), home, svcHome: join(dir, "services-home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds"), services: ["code-reader", "websearch", "skills"], env: { VERA_CONFIG_HOME: join(home, ".config", "vera") } };
+    renderComposeProfile(tenant, where);
+    const made = readFileSync(join(where.clientsDir, tenant.id, "model-relay.key"), "utf8");
+    assert.match(made, /^[0-9a-f]{64}\n$/);
+    for (const service of ["code-reader", "websearch"]) assert.equal(readFileSync(join(where.outDir, "svc", service, "credentials", tenant.id, "model-relay.key"), "utf8"), made, service);
+    assert.ok(!existsSync(join(where.outDir, "svc", "skills", "credentials", tenant.id, "model-relay.key")));
+    renderComposeProfile(tenant, where);
+    assert.equal(readFileSync(join(where.clientsDir, tenant.id, "model-relay.key"), "utf8"), made);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("Vera Code is in the project only with its flag: a profile, its port, the head's key and its tracker app's credentials; off, the render has no trace of it", () => {
   const block = (t) => {
     Object.assign(t.credentials, { LINEAR_ID: "linear.id", LINEAR_SECRET: "linear.secret", LINEAR_HOOK: "linear.hook" });

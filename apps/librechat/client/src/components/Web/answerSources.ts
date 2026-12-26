@@ -1,7 +1,7 @@
 import { ContentTypes } from 'librechat-data-provider';
+import { getCleanDomain } from '@librechat/chat/components';
 import type { SearchResultData, TMessageContentParts } from 'librechat-data-provider';
 import type * as t from './types';
-import { getCleanDomain } from './SourceHovercard';
 import { STANDALONE_PATTERN } from '~/utils/citations';
 
 /** A citation as the text carries it: the turn of the search, the kind of result and its place in that kind. */

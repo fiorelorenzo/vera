@@ -1,5 +1,5 @@
-// A key two services of an installation share and nothing else holds: a file under the tenant's credential root, made by `render` (0600,
-// never replaced) and copied to the services that are given it. It is no `credentials:` entry, so no tenant file can hand it to anything.
+// A key two parts of one installation share and nothing else accepts: a file under the tenant's credential root, made by `render`
+// (0600, never replaced). Who gets a copy is the service table's (`install/service-spec.mjs`).
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
