@@ -319,7 +319,7 @@ A call is in exactly one phase at a time, so the phases add up to its total:
 | `picture` | the picture for the panel |
 | `own` | a tool the shim answers itself (`request_secret`, `fill_secret`, `keep_page`, the handoff and workspace tools), not split further |
 
-`src/services/escalation/browser-times.mjs` keeps the records in `~/.local/state/agent-escalation/browser-times.jsonl` (0600, beside the decision log, so in the installation's own state), renamed to `.1` at 5 MiB, so two segments are the most there is. A record is a time, the tool's name (a name that is not shaped like one is `other`), `ok`, `failed` or `refused`, the total and the phases in milliseconds: **no address, text, uid, person, conversation or argument**, and the service writes only those fields whatever was posted.
+`src/services/escalation/browser-times.mjs` keeps the records in `~/.local/state/agent-escalation/browser-times.jsonl` (0600, beside the decision log, so in the installation's own state), renamed to `.1` at 5 MiB or 30 days after its first record, so two segments are the most there is and a record is gone within two months of use. A record is a time, the tool's name (a name that is not shaped like one is `other`), `ok`, `failed` or `refused`, the total and the phases in milliseconds: **no address, text, uid, person, conversation or argument**, and the service writes only those fields whatever was posted.
 
 ```sh
 node src/services/escalation/browser-times.mjs [--days 30]

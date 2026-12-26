@@ -66,3 +66,14 @@ test("the file never holds more than two segments, and a full one does not lose 
   assert.ok(statSync(file).size < 700 && statSync(`${file}.1`).size < 700);
   assert.equal(readTimes(file).at(-1).ms, 99);
 });
+
+test("a record is gone within two months of use, also across a restart of the service", (t) => {
+  const file = join(scratch(t), "times.jsonl");
+  const day = (n) => new Date(Date.parse("2026-12-01T00:00:00Z") + n * 24 * 60 * 60 * 1000);
+  // A new log for each record: what it knows of the segment comes from the file.
+  const recordOn = (n) => createTimesLog({ file, now: () => day(n) }).record({ tool: "click", result: "ok", ms: n, phases: {} });
+  for (const n of [0, 29, 30, 59]) recordOn(n);
+  assert.deepEqual(readTimes(file).map((r) => r.ms), [0, 29, 30, 59]);
+  recordOn(60);
+  assert.deepEqual(readTimes(file).map((r) => r.ms), [30, 59, 60]);
+});

@@ -4,8 +4,8 @@
 // The browser shim posts one record per `tools/call` (`guard/call-times.mjs` says what the phases are); this service keeps
 // them in a JSONL file beside the decision log, in the same installation's state, and reads them back. A record is a time, a
 // tool's name, how the call ended and milliseconds. Only those are written, whatever was posted: no address, text, uid,
-// person, conversation or argument. The file is renamed to `.1` when it reaches `MAX_BYTES`, so two segments are the most
-// there is (tens of thousands of calls).
+// person, conversation or argument. The file is renamed to `.1`, over the one before, when it reaches `MAX_BYTES` or its first
+// record is `MAX_AGE_MS` old, so two segments are the most there is: tens of thousands of calls, of the last two months.
 //
 //   node src/services/escalation/browser-times.mjs [--days 30]
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
@@ -15,13 +15,24 @@ import { fileURLToPath } from "node:url";
 import { CALL_PHASES, CALL_RESULTS, toolName } from "../../../guard/call-times.mjs";
 
 const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const defaultTimesFile = () => join(homedir(), ".local/state/agent-escalation/browser-times.jsonl");
 
 const isMs = (n) => Number.isInteger(n) && n >= 0;
 
+/** When the file's first record was written, in ms since the epoch; NaN when that line cannot be read. */
+function startOf(file) {
+  try {
+    return Date.parse(JSON.parse(readFileSync(file, "utf8").split("\n", 1)[0]).ts);
+  } catch {
+    return NaN;
+  }
+}
+
 /** @param {{ file?: string, maxBytes?: number, now?: () => Date, log?: (line: string) => void }} [opts] */
 export function createTimesLog({ file = defaultTimesFile(), maxBytes = MAX_BYTES, now = () => new Date(), log = () => {} } = {}) {
+  let startedAt; // of the current segment, read from it once
   return {
     file,
     /** Writes one record. Never throws: a time that could not be kept costs nothing. @returns {boolean} whether it was written */
@@ -29,10 +40,17 @@ export function createTimesLog({ file = defaultTimesFile(), maxBytes = MAX_BYTES
       const { tool, result, ms, phases } = payload ?? {};
       if (typeof tool !== "string" || !CALL_RESULTS.includes(result) || !isMs(ms)) return false;
       const kept = Object.fromEntries(CALL_PHASES.filter((phase) => isMs(phases?.[phase])).map((phase) => [phase, phases[phase]]));
+      const at = now();
       try {
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-        if (existsSync(file) && statSync(file).size >= maxBytes) renameSync(file, `${file}.1`);
-        appendFileSync(file, `${JSON.stringify({ ts: now().toISOString(), tool: toolName(tool), result, ms, phases: kept })}\n`, { mode: 0o600 });
+        if (existsSync(file)) {
+          startedAt ??= startOf(file);
+          if (statSync(file).size >= maxBytes || at.getTime() - startedAt >= MAX_AGE_MS) {
+            renameSync(file, `${file}.1`);
+            startedAt = undefined;
+          }
+        }
+        appendFileSync(file, `${JSON.stringify({ ts: at.toISOString(), tool: toolName(tool), result, ms, phases: kept })}\n`, { mode: 0o600 });
         return true;
       } catch (err) {
         log(`browser times: not written (${err.message})`);
