@@ -31,7 +31,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { consolidateFacts } from "./consolidate.mjs";
-import { confirmedChecker, findConflicts } from "./conflicts.mjs";
+import { confirmedChecker, findConflicts, appSaved } from "./conflicts.mjs";
 import { recheckOpenRecords } from "./conflict-recheck.mjs";
 import { findLibraryConflicts } from "./library-conflicts.mjs";
 import { reconcileRuleRecords } from "./library-answers.mjs";
@@ -338,7 +338,9 @@ export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, sta
   // The facts the mechanical rules already chose are left out: a copy the next run invalidates is no source for a merge.
   if (callModel && listed) {
     await step("merge", async () => {
-      const done = await consolidateFacts({ call, callModel, facts: listed, skip: planned, isConfirmed, now, log });
+      /* What an app saved is never merged: a merged memory would carry its words as the person's. */
+      const skip = new Set([...planned, ...listed.filter(appSaved).map((fact) => fact.id)]);
+      const done = await consolidateFacts({ call, callModel, facts: listed, skip, isConfirmed, now, log });
       invalidated = done.invalidated;
       mergeConflicts = done.conflicts;
       Object.assign(counts, { merged: done.counts.merged, mergedInto: done.counts.mergedInto, narration: done.counts.narration });
@@ -370,7 +372,8 @@ export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, sta
   if (callModel && conflicts && library && listed) {
     await step("rules and skills", async () => {
       const gone = new Set([...planned, ...invalidated]);
-      const done = await findLibraryConflicts({ callModel, facts: listed.filter((f) => !gone.has(f.id)), store: conflicts, bank, group, library, now, log });
+      /* What an app saved proposes no change to a rule or a skill. */
+      const done = await findLibraryConflicts({ callModel, facts: listed.filter((f) => !gone.has(f.id) && !appSaved(f)), store: conflicts, bank, group, library, now, log });
       Object.assign(counts, done.counts);
       if (done.failures.length > 0) throw new Error(`${done.failures.length} call(s) failed, the first: ${done.failures[0]}`);
     });

@@ -57,11 +57,12 @@ async function readResultLines(store, runs, state, log) {
  * @param {(event: object) => void} [args.log]
  * @param {object} [args.strings]
  * @param {object} [args.words] `notificationsIn(locale)`
+ * @param {Date} [args.since] where a first start begins when it is not now: the service's own start, for a person whose first schedule appeared while it ran.
  * @param {{ unsaved?: object|null }} [args.memory] kept by the caller across polls. When a save
  *   fails after a message went out, the state that already includes it is held here and only the
  *   save is retried, so a full disk costs one duplicate at most, not one per poll.
  */
-export async function tick({ store, send, statePath, now = () => new Date(), log = () => {}, strings, words, memory = {} }) {
+export async function tick({ store, send, statePath, now = () => new Date(), since, log = () => {}, strings, words, memory = {} }) {
   if (memory.unsaved) {
     saveState(statePath, memory.unsaved); // still failing: throws, and nothing is sent
     memory.unsaved = null;
@@ -79,7 +80,7 @@ export async function tick({ store, send, statePath, now = () => new Date(), log
   if (loaded == null) {
     // First start: what already happened is not news. Remember where "now" is and which
     // schedules are already off, and say nothing.
-    saveState(statePath, { ...emptyState(), cursor: now().toISOString(), disabled: disabled.map((s) => s.id) });
+    saveState(statePath, { ...emptyState(), cursor: (since ?? now()).toISOString(), disabled: disabled.map((s) => s.id) });
     log({ level: "info", msg: "first start, nothing replayed", disabled: disabled.length });
     return { sent: 0, failed: null };
   }

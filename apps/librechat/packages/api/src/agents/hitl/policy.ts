@@ -15,7 +15,15 @@ import type {
 } from 'librechat-data-provider';
 import type { ToolPolicyConfig } from '@librechat/agents';
 import type { MCPToolAlias } from '~/tools/classification';
-import { hasAskCallRules, hasReadCallRules, withCallRuleAllows } from './readCalls';
+import {
+  askCallRules,
+  hasAskCallRules,
+  hasReadCallRules,
+  isAskCall,
+  isReadCall,
+  readCallRules,
+  withCallRuleAllows,
+} from './readCalls';
 import { globToRegex, matchesToolWords, toolWords } from './toolWords';
 import { toolWatchAsks } from './watch';
 
@@ -316,6 +324,47 @@ export function isToolDeniedByApprovalPolicy(
   toolName: string,
 ): boolean {
   return isHITLEnabled(policy) && matchesToolApprovalPatterns(policy.deny, toolName);
+}
+
+/**
+ * Whether the policy would pause one call: the SDK's own order (deny, ask, allow, then the mode's fallthrough, which asks unless
+ * bypass or dontAsk). A tool it denies never reaches the call. Any of the spellings in `names` may match, since a pattern can be
+ * written against the pre-strip or the current name of a tool. A tool listed in `readCalls` is paused by its arguments
+ * (`./readCalls`) whatever the lists say: gated unless `args` are one of its reads. One listed in `askCalls` is gated only for a
+ * call whose `args` match one of its rules.
+ */
+export function isCallGated(
+  policy: TToolApprovalPolicy | undefined,
+  names: readonly (string | null | undefined)[],
+  args?: unknown,
+): boolean {
+  if (policy?.enabled !== true) {
+    return false;
+  }
+  const candidates = names.filter(
+    (name): name is string => typeof name === 'string' && name !== '',
+  );
+  const matches = (patterns: readonly string[] | undefined) =>
+    candidates.some((name) => (patterns ?? []).some((pattern) => globToRegex(pattern).test(name)));
+  if (matches(policy.deny)) {
+    return false;
+  }
+  if (matches(policy.ask)) {
+    return true;
+  }
+  const ruled = candidates
+    .map((name) => readCallRules(policy, name))
+    .filter((rules) => rules.length);
+  if (ruled.length > 0) {
+    return ruled.some((rules) => !isReadCall(rules, args));
+  }
+  const askRuled = candidates
+    .map((name) => askCallRules(policy, name))
+    .filter((rules) => rules.length);
+  if (askRuled.length > 0) {
+    return askRuled.some((rules) => isAskCall(rules, args));
+  }
+  return !matches(policy.allow) && policy.mode !== 'bypass' && policy.mode !== 'dontAsk';
 }
 
 /** Static deny, including the unmatched `dontAsk` fallback, cannot be tightened into review. */
@@ -1040,7 +1089,7 @@ export function buildPendingAction(
 
 /**
  * Client-facing projection of a pending action. `projectContextKey`, `requestFingerprint`,
- * `resumeContext`, `codeExecutionBinding`, `cardBinding`, and `toolApprovalAliases` are server-only replay state. `resumeContext`
+ * `resumeContext`, `codeExecutionBinding`, and `toolApprovalAliases` are server-only replay state. `resumeContext`
  * carries resolved model parameters, so every copy that leaves the server (SSE, status,
  * resume state) must go through this. The full record stays in the job store for resume.
  */
@@ -1059,11 +1108,11 @@ export function toClientPendingAction(
     codeExecutionBinding: _codeExecutionBinding,
     toolApprovalBindings: _toolApprovalBindings,
     toolApprovalAliases: _toolApprovalAliases,
-    cardBinding: _cardBinding,
     subagentTools: _subagentTools,
     subagentDefinitions: _subagentDefinitions,
     timing: _timing,
     writtenTexts: _writtenTexts,
+    heldMessages: _heldMessages,
     ...clientSafe
   } = pendingAction;
   return clientSafe;

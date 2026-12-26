@@ -1,3 +1,5 @@
+<!-- reference: English only -->
+
 # A shared account key: mount it read-only
 
 Some hosted MCP servers authenticate with one API key generated once at account level (a

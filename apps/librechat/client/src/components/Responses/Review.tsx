@@ -214,7 +214,6 @@ function Requests({ action }: { action: NonNullable<ResponseReviewView['pendingA
                 : JSON.stringify(request.arguments, null, 2)}
             </pre>
             <ToolApproval
-              surface="page"
               toolCallId={request.tool_call_id}
               args={request.arguments}
               approval={{ ...config, actionId: action.actionId, description: request.description }}

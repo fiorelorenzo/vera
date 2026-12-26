@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLearner } from "./learner.mjs";
+import { findIdleConversations } from "./transcript.mjs";
 import { createStore, learnerActor, personActor } from "./store.mjs";
 
 const VOICES = [
@@ -114,6 +115,21 @@ test("a conversation of a person who is not the owner lands in that person's lib
     assert.deepEqual(r.store.libraryKeys(), [MEMBER]);
     const prompt = r.seen[0].messages[0].content;
     assert.match(prompt, /Voice: Acme \(acme\)/);
+  } finally {
+    r.done();
+  }
+});
+
+test("a chat an outside app's question made is never learned from, asked for or not", async () => {
+  const rows = { conversations: [{ conversationId: "asked", agent_id: "agent-chat", user: OWNER }, { conversationId: "own", agent_id: "agent-chat", user: OWNER }], tenantoutsideasks: [{ conversationId: "asked" }] };
+  const mongo = { db: async () => ({ collection: (name) => ({ find: () => ({ sort: () => ({ toArray: async () => rows[name] }), toArray: async () => rows[name] }) }) }) };
+  const idle = await findIdleConversations({ mongo, agentToVoice: { "agent-chat": "chat" }, idleMs: 0, notBefore: new Date(0) });
+  assert.deepEqual(idle.map((conversation) => conversation.conversationId), ["own"]);
+
+  const r = await rig({ script: [], io: { conversation: async () => ({ agent_id: "agent-chat", user: OWNER, askedByApp: true }) } });
+  try {
+    assert.match((await r.learner.reflect({ conversationId: "asked", force: true })).skipped, /outside app/);
+    assert.equal(r.seen.length, 0);
   } finally {
     r.done();
   }

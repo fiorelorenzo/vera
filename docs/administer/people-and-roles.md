@@ -1,0 +1,30 @@
+# People and roles
+
+Decide who can do what. Open **Settings**, then **People and roles**, under **Administration**. You need the permission to manage users.
+
+## Add a person
+
+1. Press **Add a person**.
+2. Type **Email address**, pick the **Role**, then check the summary.
+3. Press **Add and make a link** and send the link to them yourself (with company sign-in: **Add person**, then tell them to open the sign-in page). Where mail is set up, the link is also mailed.
+
+Saving restarts the assistant for about a minute.
+
+## Roles
+
+- Press **Add a role** to make one. A role holds permissions, **Which voices**, **Which connectors** and **What they see in Vera**.
+- Each person has one role. Anyone in none gets **Everyone else**.
+- **Show the voice picker**: with it off, as it is by default, the role's people see no list of voices and every new chat starts on their default voice.
+
+## Change or end access
+
+On the person's row:
+
+- **Change address**, **Reset password**, **Invite link**.
+- **Remove access**: they are locked out the same day and their data is kept. To delete it, [erase the person](erasing-a-person.md).
+
+**Guests from outside** lists people invited to read what was shared with them: end or extend them there.
+
+## What people may connect
+
+Under **What people may connect**, set for each kind of account **Who can connect it**: **Administrators only** (how a new installation starts), **Everybody**, or some roles. **Give everything to everybody** does it in one press. Administrators always can, and what is already connected stays. Some other permissions include a kind: adding connectors includes Google, WhatsApp, Telegram and the other services, using the browser includes a browser, and changing settings includes all of these. An installation made before these permissions keeps computers, Claude and ChatGPT plans and GitHub open to everybody until you first take one away.

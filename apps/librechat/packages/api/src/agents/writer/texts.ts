@@ -11,6 +11,7 @@ import {
   resolveValue,
   writePointer,
 } from 'librechat-data-provider';
+import type { ApprovalMessage } from 'librechat-data-provider';
 import { ASK_USER_QUESTION_TOOL_NAME } from '../hitl/askUserQuestionTool';
 import { PRESENT_TOOL_NAME } from '../hitl/present';
 
@@ -163,8 +164,15 @@ function splitName(name: string): { tool: string; server: string } | null {
     : { tool: name.slice(0, at), server: name.slice(at + Constants.mcp_delimiter.length) };
 }
 
-/** The pieces of a call's arguments that are text leaving in the person's name; none for a call that writes nothing. */
-export function textSlots(toolName: string, args: Record<string, unknown>): TextSlot[] {
+/**
+ * The pieces of a call's arguments that are text leaving in the person's name; none for a call that writes nothing. A message
+ * says which of its arguments are its text (`../messages`); the table serves what writes without being one.
+ */
+export function textSlots(
+  toolName: string,
+  args: Record<string, unknown>,
+  message?: Pick<ApprovalMessage, 'fields'>,
+): TextSlot[] {
   if (toolName === PRESENT_TOOL_NAME) {
     return draftSlots(args);
   }
@@ -178,7 +186,11 @@ export function textSlots(toolName: string, args: Record<string, unknown>): Text
   if (editsExisting(named.tool, args)) {
     return [];
   }
-  return (TEXT_ARGUMENTS[named.tool] ?? []).flatMap((key) => {
+  const keys =
+    message == null
+      ? (TEXT_ARGUMENTS[named.tool] ?? [])
+      : [message.fields.subject, message.fields.text].filter((key): key is string => key != null);
+  return keys.flatMap((key) => {
     const value = args[key];
     return isText(value) ? [argumentSlot(key, value)] : [];
   });
@@ -373,7 +385,8 @@ export function conversationTexts(
           add(call.output, true);
         }
       } else if (isText(call.output) && readOnCard(call.output)) {
-        texts.drafts.push(...shown(textSlots(call.name, parsed(call.args))));
+        const message = call.message as ApprovalMessage | undefined;
+        texts.drafts.push(...shown(textSlots(call.name, parsed(call.args), message)));
       }
     }
   }

@@ -424,7 +424,7 @@ const ProviderSchema = z
 // The models of the jobs that have one of their own (`SERVICE_IDS`): each is a model reference (`<provider id>/<model id>`), checked against the
 // providers' lists. One with no model runs on Vera's default (`providers/model-jobs.mjs`), which the loader writes in. The accounts that pay for a
 // job whose model is on a `subscription` provider are given to it in Settings (`service:<id>` among an account's holders); a job on an API-key
-// provider pays with that provider's key; titles, cards, quick prompts and summaries are made for one person, whose own plan pays for them.
+// provider pays with that provider's key; titles, quick prompts and summaries are made for one person, whose own plan pays for them.
 const ModelServiceSchema = z.object({ model: nonEmpty().optional() }).strict();
 // The research service also bounds a `web_research` run (`src/services/websearch/research.mjs`, defaults `DEFAULT_LIMITS`): the rounds of search and reading, the pages it may open,
 // the tokens every model call of the run may use together, and the seconds it may take (the `websearch` server entry's `timeout`, in milliseconds, must stay above it).
@@ -441,7 +441,6 @@ const ModelServicesSchema = z
     titles: ModelServiceSchema.optional(),
     // Unset, the title model the file chooses, else the default.
     quickPrompts: ModelServiceSchema.optional(),
-    cards: ModelServiceSchema.optional(),
     // Unset, a conversation is summarised by the model it runs on.
     summaries: ModelServiceSchema.optional(),
     // The text that leaves in a person's name (docs/develop/head/approvals.md, "Text in your name").
@@ -1929,6 +1928,9 @@ const AccessSchema = z
     // the head, an administrator included. `personal`: the roles whose sections hold `agents` also build their own, beside the
     // voices; a synced voice is never editable there.
     agents: z.enum(AGENT_MODES).default("central"),
+    // Set, each kind of one's own account is connected only under its permission (`capabilities.mjs`, `UNGATED_BEFORE`); unset, an installation from before
+    // keeps machines, plan accounts and GitHub everybody's.
+    ownAccounts: z.literal("by-permission").optional(),
     // The built-in member role: everyone signed in who is in no declared role.
     member: MemberAccessSchema.prefault({}),
   })

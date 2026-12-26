@@ -12,6 +12,7 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } f
 import { dirname, join } from "node:path";
 import { configHome } from "../tenant/install.mjs";
 import { SIGNERS, keyIdOf } from "./identity.mjs";
+import { directoryInPlaceOf } from "./key-directory.mjs";
 import { writeFileAtomic } from "./vault.mjs";
 
 export const IDENTITY_KEY_ENV = "VERA_IDENTITY_KEY";
@@ -36,6 +37,11 @@ const readText = (file) => {
   } catch {
     return null;
   }
+};
+
+const refuseDirectory = (file) => {
+  const words = directoryInPlaceOf(file);
+  if (words) throw new Error(words);
 };
 
 /** The shared secret, or null when the file is absent or shorter than 32 characters. */
@@ -67,6 +73,7 @@ function writeOnce(file, text) {
 
 /** The shared secret of `tenantId`, created when absent (and the mode asserted). Never rotates and never overwrites a non-empty file. */
 export function ensureIdentityKey(tenantId, { file = identityKeyFile(tenantId) } = {}) {
+  refuseDirectory(file);
   if (!readIdentityKey(file)) writeOnce(file, `${randomBytes(32).toString("hex")}\n`);
   const key = readIdentityKey(file);
   // A file is there and is not a key (hand-made, truncated): refuse to destroy it.
@@ -123,6 +130,7 @@ export const readKeyring = parsedOnce((text) => {
 export function ensureIdentityKeys(tenantId, { upgraded = false, release = null, now = Date.now(), home = configHome() } = {}) {
   const keys = Object.keys(SIGNERS).map((signer) => {
     const file = signingKeyFile(tenantId, signer, home);
+    refuseDirectory(file);
     if (!readSigningKey(file)) writeOnce(file, generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }));
     const held = readSigningKey(file);
     if (!held) throw new Error(`${file} exists but holds no Ed25519 private key; fix or remove it by hand`);

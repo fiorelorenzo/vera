@@ -8,7 +8,10 @@
 .gitmodules
 .gitleaks.toml
 apps
-docs
+docs/*
+# The guide's pages, which the image turns into the product skills' references.
+!docs/use
+!docs/administer
 node_modules
 **/node_modules
 **/*.test.mjs

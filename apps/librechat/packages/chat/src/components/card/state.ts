@@ -8,7 +8,7 @@ import type { AskAnswerStatus } from '../../react/parts/ask';
 
 export type CardState = 'waiting' | 'working' | 'done' | 'declined' | 'expired' | 'failed';
 
-/** What the card's hairline and fill say, as the person reads it. `plain` says nothing: a card that only shows. */
+/** What the card's hairline and fill say, as the person reads it. `waiting` and `plain` are calm: a question's words ask, not a colour. */
 export type CardTone = 'waiting' | 'done' | 'closed' | 'failed' | 'plain';
 
 export const CARD_TONE: Record<CardState, CardTone> = {
@@ -30,8 +30,8 @@ export const CARD_STATE_ICON: Record<CardState, typeof Clock> = {
 };
 
 export const CARD_CHIP_CLASS: Record<CardState, string> = {
-  waiting: 'bg-status-warning-subtle text-status-warning',
-  working: 'bg-status-warning-subtle text-status-warning',
+  waiting: 'bg-surface-tertiary text-text-secondary',
+  working: 'bg-surface-tertiary text-text-secondary',
   done: 'bg-status-success-subtle text-status-success',
   declined: 'bg-surface-tertiary text-text-secondary',
   expired: 'bg-surface-tertiary text-text-secondary',

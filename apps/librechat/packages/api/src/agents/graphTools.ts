@@ -12,20 +12,25 @@ import { LIST_RUN_FILES_TOOL, PUBLISH_ARTIFACT_TOOL } from './files/runtime';
 type AskToolFactory = (
   heldToolNames: ReadonlySet<string>,
   validationErrors?: Map<string, ToolInputValidationError>,
+  isMessage?: (toolName: string) => boolean,
 ) => GenericTool;
 
 const ASK_TOOLS: Readonly<Record<string, AskToolFactory>> = {
   [ASK_USER_QUESTION_TOOL_NAME]: (_held, errors) =>
     createAskUserQuestionTool(errors) as unknown as GenericTool,
-  [PRESENT_TOOL_NAME]: (held, errors) => createPresentTool(held, errors) as unknown as GenericTool,
+  [PRESENT_TOOL_NAME]: (held, errors, isMessage) =>
+    createPresentTool(held, errors, isMessage) as unknown as GenericTool,
 };
 
 /** The tools that stop the run for the person, for a run that can wait for them. */
 export function createAskGraphTools(
   heldToolNames: ReadonlySet<string>,
   validationErrors?: Map<string, ToolInputValidationError>,
+  isMessage?: (toolName: string) => boolean,
 ): GenericTool[] {
-  return Object.values(ASK_TOOLS).map((create) => create(heldToolNames, validationErrors));
+  return Object.values(ASK_TOOLS).map((create) =>
+    create(heldToolNames, validationErrors, isMessage),
+  );
 }
 
 /** Every name a run may have added: a past call of one stays in the history whatever this run adds. */

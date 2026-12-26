@@ -1,3 +1,5 @@
+<!-- reference: English only -->
+
 # Servers that act as the signed-in person
 
 On a client tenant with several users, "what can this server see" should have a per-person

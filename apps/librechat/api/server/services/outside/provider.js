@@ -14,6 +14,8 @@ const access = require('./access');
 const ACCESS_TOKEN_SECONDS = 10 * 60;
 const CODE_SECONDS = 60;
 const INTERACTION_SECONDS = 10 * 60;
+/** What a request to authorize may name. */
+const SCOPES = new Set([SCOPE, 'openid', 'offline_access']);
 /** A description of an app is a few hundred bytes; a set of its keys, a few KB. */
 const FETCH_LIMITS = {
   'client_id metadata document': 5 * 1024,
@@ -139,6 +141,36 @@ async function buildProvider(
   });
   /** Behind the installation's proxy, which is the one the head trusts. */
   provider.proxy = true;
+
+  provider.use(async (ctx, next) => {
+    if (ctx.path === '/auth') {
+      /* Read from the address alone, so that what a request asks for is judged before anything is made of it. */
+      if (ctx.method !== 'GET') {
+        ctx.status = 405;
+        return;
+      }
+      const asked = String(ctx.query.scope ?? '')
+        .split(' ')
+        .filter(Boolean);
+      if (asked.some((scope) => !SCOPES.has(scope))) {
+        ctx.status = 400;
+        ctx.type = 'text/plain; charset=utf-8';
+        ctx.body = 'This sign-in request was refused: invalid_scope';
+        return;
+      }
+      /* An app need not name a scope (RFC 6749 §3.3): what it is let in for is `/mcp` either way. */
+      ctx.query = { ...ctx.query, scope: [...new Set([...asked, SCOPE])].join(' ') };
+    }
+    await next();
+    if (ctx.body?.scopes_supported && !ctx.body.scopes_supported.includes(SCOPE)) {
+      ctx.body = { ...ctx.body, scopes_supported: [...ctx.body.scopes_supported, SCOPE] };
+    }
+    /* The access is given now that its code is made, never at the person's answer alone. */
+    const grantId = ctx.oidc?.entities?.AuthorizationCode?.grantId;
+    if (grantId && ctx.oidc.route === 'resume') {
+      await access.issued(grantId);
+    }
+  });
 
   /* A refresh token that holds nothing any more may be a closed app's. */
   provider.on('grant.error', (ctx) => {

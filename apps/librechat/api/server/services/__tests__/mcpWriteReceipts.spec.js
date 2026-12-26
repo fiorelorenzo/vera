@@ -399,6 +399,19 @@ describe('createWriteReceipts', () => {
     expect(next.result).toBeDefined();
     expect(tool.runs).toBe(2);
   });
+  it('marks a lost answer as one that may have happened, and runs it again at once only on a press that says so', async () => {
+    const tool = makeTool(async (run) => {
+      if (run === 1) {
+        throw new Error('timed out');
+      }
+      return { content: [{ type: 'text', text: 'sent' }] };
+    });
+    await expect(tool.call(receipts)).rejects.toThrow('[may have happened] timed out');
+    const again = await tool.call(receipts, { again: true }, 'a_new_card');
+
+    expect(again.result).toBeDefined();
+    expect(tool.runs).toBe(2);
+  });
 
   it('refuses a duplicate that arrives while the first is still running', async () => {
     let release;

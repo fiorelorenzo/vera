@@ -11,8 +11,6 @@ let mockAsks: TenantAsk[] = [];
 jest.mock('~/hooks/useTenantAsks', () => ({
   useTenantAsks: () => ({ asks: mockAsks }),
 }));
-let mockBrowserPanel = true;
-jest.mock('~/hooks/useBrowserLive', () => ({ useBrowserPanelEnabled: () => mockBrowserPanel }));
 jest.mock('../AskStack', () => ({
   __esModule: true,
   default: ({ scope }: { scope: string }) => <div data-testid={`stack-${scope}`} />,
@@ -51,7 +49,6 @@ const draw = (started: boolean) =>
 
 beforeEach(() => {
   mockAsks = [];
-  mockBrowserPanel = true;
 });
 
 it('adds one line to a chat that has begun, with how many wait, and opens them in the panel', () => {
@@ -89,19 +86,18 @@ it('counts an older question of Vera Code as one of hers', () => {
 });
 
 it.each([true, false])(
-  'keeps a password request a card where there is no browser panel to show it (chat begun: %s)',
+  'keeps a password request a card above the composer (chat begun: %s)',
   (started) => {
-    mockBrowserPanel = false;
     draw(started);
     expect(screen.getByTestId('stack-passwords')).toBeTruthy();
   },
 );
 
-it('draws nothing above the composer of a new chat, whatever waits: its list has the rows', () => {
+it('draws only the password card above the composer of a new chat: its list has the other rows', () => {
   mockAsks = [gate('a', { about }), gate('machine', { from: 'laptop' }), gate('older')];
   draw(false);
   expect(screen.queryByTestId('stack-unscoped')).toBeNull();
-  expect(screen.queryByTestId('stack-passwords')).toBeNull();
+  expect(screen.getByTestId('stack-passwords')).toBeTruthy();
   expect(screen.queryByRole('status')).toBeNull();
   expect(screen.queryByRole('button')).toBeNull();
 });

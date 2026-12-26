@@ -25,11 +25,15 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { tenantsRoot } from "../../tenant/install.mjs";
 import { PRODUCT_REPO_ROOT, SKILL_TREES, skillTreeDir } from "../../tenant/skill-trees.mjs";
-import { lintSkill } from "./lint.mjs";
+import { GUIDE_SKILLS } from "./guide.mjs";
+import { LIBRARY_LIMITS, lintSkill } from "./lint.mjs";
 import { parseSkillMd } from "./skill-format.mjs";
 
 /** Trees a skill in `tree` may link to with `skill://`. */
-const LINKABLE = { shared: ["shared"], head: ["shared", "head"] };
+const LINKABLE = { shared: ["shared"], head: ["shared", "head"], admin: ["shared", "head", "admin"] };
+
+/** A guide skill's references are the pages of the guide, one per page and language, not a skill's own few. */
+const GUIDE_NAMES = new Set(Object.values(GUIDE_SKILLS).map((skill) => skill.name));
 
 // What makes a skill one installation's own that holds for any installation: a path on a machine, a retired orchestrator.
 // Case-insensitive; each entry is a pattern with the reason shown when it is found.
@@ -148,7 +152,7 @@ export function lintTrees(repoRoot = PRODUCT_REPO_ROOT, { terms = installationTe
       const references = readReferences(dir, label, problems);
       const own = lintSkill(
         { name, description: fm.description, body, voices: meta?.voices, references },
-        { knownVoices: null, requireVoices: false },
+        { knownVoices: null, requireVoices: false, ...(GUIDE_NAMES.has(name) ? { limits: { references: LIBRARY_LIMITS.references * 3 } } : {}) },
       );
       for (const p of own) problems.push(`${label}: ${p}`);
 

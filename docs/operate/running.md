@@ -154,6 +154,16 @@ docker exec -it vera-librechat sh        # the head
 
 `veractl doctor --tenant <id>` proves the stack works: every enabled service is a running container, every header-auth server answers a real `tools/call`, the head answers through the proxy for the tenant's own name. The installer runs it last and fails if it fails. Changing a setting from the head runs `veractl apply`, the same render, sync and `up` the installer uses. To remove an installation: `docker compose ... down -v`, then delete the root.
 
+### A lost identity key
+
+The keys under `<root>/admin/.config/vera/identity/` are what the head and the services know each other by ([identity.md](../develop/identity.md)). Signing in does not depend on them; with one lost or wrong, pages and tools answer that the identity was refused, Settings included. Run, on the machine:
+
+```sh
+docker exec vera-settings node src/cli/bin/veractl.mjs up --tenant <id>
+```
+
+It makes the missing keys, starts again the services that were given one and rolls the head, so nothing else is to be done. If it, or `veractl doctor`, says that a key is a directory, a container was started while the key was missing: remove that directory with the `rmdir` it names, then run the command again. A backup holds only `<id>.key`; a restore makes the others.
+
 ### The installation tells you when a part stops working
 
 With `features.selfMonitor` on (`standard` and `full` turn it on; Settings, Features, "Tell me when something stops working"), the `self-monitor` service runs `veractl self-monitor` once a minute. Each pass asks what `veractl doctor` asks on this profile, with the same functions: every container the features enable is running and not unhealthy, the way in answers, and, every five minutes, every header-key server that declares a `healthcheck` answers a real `tools/call`, which is how a connector whose key expired is seen. On a compose installation it also reads the health of `hindsight-relay` and `memory-gate`.

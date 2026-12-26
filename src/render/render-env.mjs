@@ -28,6 +28,7 @@ import { isOwnService } from "../tenant/service-servers.mjs";
 import { isDatabaseConnector } from "../services/settings/machine-connectors.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
 import { ensureIdentityKey, ensureIdentityKeys, IDENTITY_KEY_ENV } from "../secrets/identity-key.mjs";
+import { NOTICE_KEYS_ENV, ensureNoticeKeys } from "../secrets/notice-key.mjs";
 import { ensureMemoryGateKey, MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
 import { CODE_KEY_ENV, ensureCodeKey } from "../services/code/key.mjs";
 import { hindsightUrlFor } from "../services/memory-gate/hindsight-compose.mjs";
@@ -38,7 +39,7 @@ import { clientsDir as installClientsDir, subscriptionProxyPort } from "../tenan
 import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, serviceModelRef, splitModelRef, subscriptionProviders, effortParameters, supportsEffort } from "../providers/model-providers.mjs";
 import { anyVoiceMakesPictures, pictureRoutes } from "../providers/picture-routes.mjs";
 import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl, sweepRefreshReceipts } from "../providers/subscription-proxy.mjs";
-import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
+import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerAdminSkillDirs, containerSkillDirs } from "../tenant/skill-trees.mjs";
 import { credentialAad, readCredential } from "../secrets/vault.mjs";
 import { BEDROCK_CONFIG_PATH, BEDROCK_PROFILE, bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { FILES_ACCESS_KEY_ENV, FILES_CREDENTIAL_REFS, FILES_SECRET_KEY_ENV, fileStorageOf, azureStorageOf } from "../tenant/file-storage.mjs";
@@ -179,8 +180,6 @@ function blockFlags(tenant) {
     face: tenant.features.face === true,
     // Where a voice makes pictures the head is told its routes; with none switched on it offers no route at all.
     pictures: anyVoiceMakesPictures(tenant),
-    // approval cards are composed only where a model writes them (`models.services.cards`, the loader's default included).
-    cardComposer: serviceModelRef(tenant, "cards") !== undefined,
     // Texts in a person's name are written by their own model where one is named (the loader's default included).
     writer: serviceModelRef(tenant, "writing") !== undefined,
     // Payments and deletions are re-read before their card where a model is named for it (the loader's default included).
@@ -192,6 +191,8 @@ function blockFlags(tenant) {
     mail: tenant.mail !== undefined,
     // The head loads deployment skills when there is any directory to load (the product's trees, the learned ones, or both).
     deploymentSkills: containerSkillDirs(tenant).length > 0,
+    // The product skills the head gives to the owner and administrators alone.
+    adminSkills: containerAdminSkillDirs(tenant).length > 0,
     // Each person's library (the skills service's `people/` directory) is read by the head with the skills feature, and only then.
     skillsLibrary: Boolean(tenant.features?.skills),
     // The head asks the projects service for a project's pages, and offers them on its project pages, with the feature only.
@@ -259,9 +260,6 @@ const pictureRoutesValue = (tenant) => `'${JSON.stringify(pictureRoutes(tenant))
 
 /** `TENANT_QUICK_PROMPTS`: the maximum, the model that writes the prompts and the tenant's fixed ones, as one JSON object in single quotes like `TENANT_TEXTS`. */
 const quickPromptsValue = (tenant) => `'${JSON.stringify({ max: tenant.quickPrompts?.max ?? 4, model: serviceModelRef(tenant, "quickPrompts") ?? null, fallback: tenant.quickPrompts?.fallback ?? [] }).replaceAll("'", "\\u0027")}'`;
-
-/** `TENANT_CARD_COMPOSER`: the model that composes approval cards, `{ model }` as one JSON object in single quotes like `TENANT_TEXTS`. */
-const cardComposerValue = (tenant) => `'${JSON.stringify({ model: serviceModelRef(tenant, "cards") }).replaceAll("'", "\\u0027")}'`;
 
 /**
  * `{ model }`, the model of `models.services.<job>`, for a job made inside a person's turn: it says the head runs it, and the Settings
@@ -433,8 +431,6 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     pictureRoutesJson: pictureRoutesValue(tenant),
     // Only read inside the `quickPrompts` block, which only renders with `features.quickPrompts`.
     quickPromptsJson: quickPromptsValue(tenant),
-    // Only read inside the `cardComposer` block, which renders with a card model (`models.services.cards`).
-    cardComposerJson: cardComposerValue(tenant),
     // Only read inside the `writer` block.
     writerJson: turnJobValue(tenant, "writing"),
     // Only read inside the `secondRead` block.
@@ -449,6 +445,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     browserBrokerUrl: "http://127.0.0.1:8322",
     // Only read inside the `deploymentSkills` block: the loader's directories, in order, joined by `:`.
     deploymentSkillsDir: containerSkillDirs(tenant).join(":"),
+    adminSkillsDir: containerAdminSkillDirs(tenant).join(":"),
     // Only read inside the `skillsLibrary` block: the team's directory, which may be absent, and where the head reaches the skills service's team-skills API.
     teamSkillsDir: TEAM_SKILLS_MOUNT,
     // Only read inside the `skillsLibrary` block: the people directory of the skills service's working copy, and the voice each agent is.
@@ -849,6 +846,8 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   const upgraded = new RegExp(`^${IDENTITY_KEY_ENV}=`, "m").test(before) && !before.includes(IDENTITY_SCHEME_LINE);
   lines.push(`${IDENTITY_KEY_ENV}=${ensureIdentityKey(tenant.id)}`, IDENTITY_SCHEME_LINE);
   ensureIdentityKeys(tenant.id, { upgraded, release: process.env.VERA_SERVICES_IMAGE || null });
+  // The public halves of the keys the services that post notes sign with (`notice-key.mjs`), made here when absent: the head checks a note's token with them.
+  lines.push(`${NOTICE_KEYS_ENV}=${ensureNoticeKeys(tenant.id)}`);
   // The bearer the head's memory mounts present to the memory gate. Made once under the tenant's credential root (`memory-gate.key`,
   // 0600, the gate reads the same file), never rotated by a render. Not in `refs`: it is generated, not declared.
   if (tenant.features.memory) lines.push(`${MEMORY_GATE_KEY_ENV}=${ensureMemoryGateKey(credentialRootFor(tenant, clientsDir))}`);

@@ -1,11 +1,12 @@
-// The product's own skills: two trees under `<repo>/skills`, one per audience, each in
+// The product's own skills: trees under `<repo>/skills`, one per audience, each in
 // the layout the head's deployment-skill loader and every coding agent already read,
 // `<tree>/<name>/SKILL.md` plus optional `references/*.md`.
 //
 //   shared/   procedures the head (Vera's voices) and a person's own machines follow
 //   head/     procedures only the head's voices follow
+//   admin/    procedures the head's voices follow for the owner and administrators only (`DEPLOYMENT_SKILLS_OWNER_DIRS`)
 //
-// Who loads what: the head mounts `shared` and `head` next to the installation's learned skills
+// Who loads what: the head mounts the three next to the installation's learned skills
 // (which stay in their own per-installation git repo, `docs/develop/skills.md`); a person's machines get
 // `shared` through the library bundle. A skill names its tree in
 // `metadata.audience` (the lint checks it equals the directory) and may narrow the head's voices
@@ -20,9 +21,11 @@ import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 import { PEOPLE_DIRNAME } from "./library-layout.mjs";
 
-export const SKILL_TREES = Object.freeze(["shared", "head"]);
+export const SKILL_TREES = Object.freeze(["shared", "head", "admin"]);
 /** The trees the head mounts, in load order: product names win over a learned skill of the same name. */
-export const HEAD_TREES = Object.freeze(["shared", "head"]);
+export const HEAD_TREES = Object.freeze(["shared", "head", "admin"]);
+/** The head's trees only an administrator resolves. */
+export const ADMIN_TREES = Object.freeze(["admin"]);
 /** The trees a person's machines get. */
 export const MACHINE_TREES = Object.freeze(["shared"]);
 
@@ -38,7 +41,7 @@ export function skillTreeDir(tree, repoRoot = PRODUCT_REPO_ROOT) {
   return join(skillTreesRoot(repoRoot), tree);
 }
 
-/** The head's `shared` and `head` directories, in load order, or none when the tenant turns the head's product skills off. */
+/** The head's product directories, in load order, or none when the tenant turns the head's product skills off. */
 export function headTreeDirs(tenant, repoRoot = PRODUCT_REPO_ROOT) {
   return tenant.skillTrees?.head === false ? [] : HEAD_TREES.map((tree) => skillTreeDir(tree, repoRoot));
 }
@@ -122,4 +125,9 @@ export function containerSkillDirs(tenant) {
   const dirs = tenant.skillTrees?.head === false ? [] : HEAD_TREES.map((tree) => `${PRODUCT_SKILLS_MOUNT}/${tree}`);
   if (tenant.features?.skills) dirs.push(TEAM_SKILLS_MOUNT);
   return dirs;
+}
+
+/** Those of `containerSkillDirs` a person resolves only as the owner or an administrator. */
+export function containerAdminSkillDirs(tenant) {
+  return tenant.skillTrees?.head === false ? [] : ADMIN_TREES.map((tree) => `${PRODUCT_SKILLS_MOUNT}/${tree}`);
 }

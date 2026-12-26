@@ -25,6 +25,7 @@
 const { createHash } = require('node:crypto');
 const mongoose = require('mongoose');
 const { CHAT_SOURCE } = require('@librechat/data-schemas');
+const { withoutAsked } = require('~/server/services/outside/askedChats');
 const { NOT_A_NOTE } = require('~/server/services/tenantNotes');
 const { MARK } = require('./compute');
 
@@ -147,8 +148,9 @@ async function topicsOf(db, userId, rootAgentId, now) {
     .sort({ updatedAt: -1 })
     .limit(MAX_CONVERSATION_ROWS)
     .toArray();
+  const own = new Set(await withoutAsked(rows.map((row) => row.conversationId)));
   const groups = new Map();
-  for (const row of rows) {
+  for (const row of rows.filter((each) => own.has(each.conversationId))) {
     const title = clean(row.title, TITLE_CHARS);
     if (DEFAULT_TITLES.has(title.toLowerCase())) {
       continue;

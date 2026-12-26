@@ -74,10 +74,10 @@ describe('the card’s parts', () => {
     const onClick = jest.fn();
     render(
       <>
-        <CardButton intent="approve" onClick={onClick}>
+        <CardButton intent="primary" onClick={onClick}>
           {'Yes'}
         </CardButton>
-        <CardButton intent="decline">{'No'}</CardButton>
+        <CardButton intent="secondary">{'No'}</CardButton>
       </>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Yes' }));

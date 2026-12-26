@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { containerSkillDirs, headSkillScopes, headTreeDirs, productSkillVoices, readProductSkills } from "./skill-trees.mjs";
+import { containerAdminSkillDirs, containerSkillDirs, headSkillScopes, headTreeDirs, productSkillVoices, readProductSkills } from "./skill-trees.mjs";
 import { deploymentSkillId, skillIdsByVoice } from "./skills-scope.mjs";
 
 function write(root, tree, name, { voices, audience = tree } = {}) {
@@ -55,7 +55,7 @@ test("skillTrees.voices narrows who sees product skills at all, and head: false 
   assert.deepEqual(productSkillVoices(tenant()), ["alpha", "beta", "gamma"]);
   assert.deepEqual(headSkillScopes(tenant({ skillTrees: { head: false } }), root), []);
   assert.deepEqual(headTreeDirs(tenant({ skillTrees: { head: false } }), root), []);
-  assert.deepEqual(headTreeDirs(tenant(), root), [join(root, "skills/shared"), join(root, "skills/head")]);
+  assert.deepEqual(headTreeDirs(tenant(), root), [join(root, "skills/shared"), join(root, "skills/head"), join(root, "skills/admin")]);
 }));
 
 test("the product skills' ids land in the same allowlists as learned ones, once each", () => withRoot((root) => {
@@ -70,8 +70,11 @@ test("the product skills' ids land in the same allowlists as learned ones, once 
 }));
 
 test("the head's directory list puts the product's trees, then the team's skills, and never the working copy's top level", () => {
-  assert.deepEqual(containerSkillDirs(tenant()), ["/skills-product/shared", "/skills-product/head"]);
-  assert.deepEqual(containerSkillDirs(tenant({ features: { skills: true } })), ["/skills-product/shared", "/skills-product/head", "/skills/team"]);
+  assert.deepEqual(containerSkillDirs(tenant()), ["/skills-product/shared", "/skills-product/head", "/skills-product/admin"]);
+  assert.deepEqual(containerSkillDirs(tenant({ features: { skills: true } })), ["/skills-product/shared", "/skills-product/head", "/skills-product/admin", "/skills/team"]);
   assert.deepEqual(containerSkillDirs(tenant({ features: { skills: true }, skillTrees: { head: false } })), ["/skills/team"]);
   assert.deepEqual(containerSkillDirs(tenant({ skillTrees: { head: false } })), []);
+  // The administrators' guide is listed apart too, so the head gives it to the owner and administrators alone.
+  assert.deepEqual(containerAdminSkillDirs(tenant()), ["/skills-product/admin"]);
+  assert.deepEqual(containerAdminSkillDirs(tenant({ skillTrees: { head: false } })), []);
 });

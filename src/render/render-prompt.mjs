@@ -43,6 +43,8 @@ import { dewrap } from "./prompt-dewrap.mjs";
 import { PRODUCT_REPO_ROOT, skillTreeDir } from "../tenant/skill-trees.mjs";
 import { featureOf } from "../tenant/tenant.mjs";
 import { matchesAsking } from "../shared/tool-pattern.mjs";
+import { entryOf } from "../services/settings/tool-levels.mjs";
+import { CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
 import { offersHandoff } from "../services/browser-broker/profile-mount.mjs";
 import { textIn } from "./tenant-text.mjs";
 import { mannerOf } from "./personality.mjs";
@@ -229,7 +231,7 @@ surface, not as prose. When you offer options, or show things to compare or look
 \`ask_user_question\`. Neither one approves anything: an action that needs a yes raises its own card
 when you call it. Without them, say in your answer what you need from the person.
 
-A \`vera.MessageDraft\` only shows a text nothing is about to send (a post they will publish
+A \`vera.MessageDraft\` only shows a text nobody will send from here (a post they will publish
 themselves): it has no button and sends nothing.
 `;
 
@@ -249,7 +251,10 @@ const SEND_TOOLS = [
   "MessageReply",
 ];
 
-/** The voice's sending tools that raise an approval card by the tenant's policy (docs/develop/write-approval-gate.md), as words. */
+/**
+ * The voice's sending tools that raise a card, as words: a catalog connector's message tools always ask (`messageTools`), any
+ * other server's by the tenant's policy (docs/develop/write-approval-gate.md).
+ */
 function askingSends(tenant, voice) {
   return tenant.servers
     .filter((server) => voice.servers.includes(server.name))
@@ -258,6 +263,9 @@ function askingSends(tenant, voice) {
         !server.approval.deny.some((pattern) => matchesAsking(pattern, name)) &&
         !(voice.deny[server.name] ?? []).includes(name) &&
         (voice.keep[server.name] === undefined || voice.keep[server.name].includes(`${name}_mcp_${server.name}`));
+      const described = Object.keys(CATALOG_MESSAGES[entryOf(server)?.id] ?? {}).filter(held);
+      if (described.length > 3) return [`every sending tool of \`${server.name}\``];
+      if (described.length > 0) return described.map((name) => `\`${name}\` (${server.name})`);
       /** A server that asks for everything unlisted asks for its sends, whatever they are called. The product's own send nothing. */
       if (server.gateUnclassified) return featureOf(server) === undefined && SEND_TOOLS.some(held) ? [`every sending tool of \`${server.name}\``] : [];
       const rules = [...server.approval.ask, ...server.writeTools];
@@ -271,10 +279,14 @@ function askingSends(tenant, voice) {
 const sendRule = (sends) => `
 
 A message sent with one of these raises its own card, which shows it, lets the person change it and is
-their one yes: ${sends.join(", ")}. Never show such a message first: call the tool. Do not present it, ask
-about it or save it as a draft in their mailbox on the way. The card shows exactly what arrives, so write it
-that way: a mail with bold or a link on a word needs \`body_format: "html"\`. A message through any other
-sending tool raises no card: show its text in your answer and wait for a yes before you call it.
+their one yes: ${sends.join(", ")}. So a message you mean to send IS the call. Never write it in your answer
+as a quoted draft and never ask them to type "send" or "manda": call the tool. Several messages are several
+calls in one step, in the order they should leave: one card holds them all. Call them alone and first:
+whatever you still have to search or read waits for a later step, or the card waits for it too. Do not
+present them, ask about them or save them as drafts in their mailbox on the way. The card shows exactly
+what arrives, so write it that way: a mail with bold or a link on a word needs \`body_format: "html"\`.
+A message through any other sending tool raises no card: show its text in your answer and wait for a yes
+before you call it.
 `;
 
 /** When a voice hands work to a helper of its own, and what the helper is told. A helper is not another voice: `BRIEFING`'s "how is theirs" is not for it. */

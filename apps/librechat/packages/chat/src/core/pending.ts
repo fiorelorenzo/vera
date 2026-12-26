@@ -67,6 +67,8 @@ function tagApprovalOnPart(
       // The interrupt payload is authoritative so the reviewer sees, edits, and
       // approves the same arguments the resumed tool will actually execute.
       args: request.arguments,
+      // TENANT-ONLY: a call that is a message is drawn by the message card from here on.
+      ...(request.message != null && { message: request.message }),
       approval: {
         actionId,
         allowed_decisions: reviewConfig?.allowed_decisions ?? [],
@@ -251,6 +253,18 @@ export function findPendingActionMessageIndex(
     }
   }
   return -1;
+}
+
+/**
+ * TENANT-ONLY. Whether a part is a message to a person, or a run (a subagent's) that made one: the message card stays in sight,
+ * so it never folds into a group of steps.
+ */
+export function holdsMessage(part: TMessageContentParts): boolean {
+  if (part.type !== ContentTypes.TOOL_CALL) {
+    return false;
+  }
+  const toolCall = part[ContentTypes.TOOL_CALL] as ToolCallWithApproval | undefined;
+  return toolCall?.message != null || toolCall?.subagent_content?.some(holdsMessage) === true;
 }
 
 /**

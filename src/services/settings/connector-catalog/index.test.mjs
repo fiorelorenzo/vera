@@ -73,8 +73,12 @@ test("an entry with a tool more or fewer in readTools, an extra write tool or a 
   assert.equal(mine.match(ungated), null);
 });
 
+test("a person's own connector is the entry it was made from: the owner the service stamps changes nothing of it", () => {
+  assert.equal(mine.match(made(OAUTH, { owner: "a@example.com" })), mine.match(made(OAUTH)));
+});
+
 test("a server with a field the wizard does not write is custom", () => {
-  for (const extra of [{ memory: "group" }, { owner: "a@example.com" }, { limit: "careful" }, { serverInstructions: true }, { healthcheck: { tool: "x", args: {} } }, { hosted: { kind: "openwa" } }, { fileLinks: ["/a/"] }]) {
+  for (const extra of [{ memory: "group" }, { limit: "careful" }, { serverInstructions: true }, { healthcheck: { tool: "x", args: {} } }, { hosted: { kind: "openwa" } }, { fileLinks: ["/a/"] }]) {
     assert.equal(mine.match(made(OAUTH, extra)), null, JSON.stringify(extra));
   }
   assert.equal(mine.match(null), null);
@@ -293,7 +297,6 @@ test("a PostgreSQL server that is not exactly the entry's is custom: a hand-writ
     "a write list": { ...base, writeTools: ["execute_sql"] },
     "a signed-in auth": { ...base, auth: { kind: "oauth" } },
     "a healthcheck": { ...base, healthcheck: { tool: "execute_sql", args: {} } },
-    "an owner": { ...base, owner: "a@example.com" },
   })) {
     assert.equal(shipped.match(server), null, what);
   }

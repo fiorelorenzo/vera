@@ -4,7 +4,7 @@ import en from '../../../../client/src/locales/en/translation.json';
 import it from '../../../../client/src/locales/it/translation.json';
 import type { AgentDetail } from '../agents.helpers';
 import { cleanupAgent, selectAgentVoice, uniqueAgentName } from '../agents.helpers';
-import { APPROVAL_TOOL_ID, createApprovalAgent } from '../approvals.helpers';
+import { APPROVAL_TOOL_ID, approvalYes, createApprovalAgent } from '../approvals.helpers';
 import {
   MOCK_ENDPOINTS,
   fetchJson,
@@ -492,51 +492,31 @@ for (const { lang, copy } of LOCALES) {
     test(`${lang}: an approval waiting, then several at once`, async ({ page }) => {
       await openChat(page, agent!, lang);
       await send(page, `E2E_TOOL_APPROVAL:phone-${lang}-${Date.now()}`);
-      const toggle = page.getByTestId('pending-tool-approval-button');
-      await expect(toggle).toBeVisible({ timeout: 30000 });
-      await expectWhole(page, 'an approval in review', copy);
-      await toggle.press('Enter');
-      await expect(page.locator('#pending-tool-approval-panel')).toHaveCount(0);
+      const yes = approvalYes(page);
+      await expect(yes).toBeVisible({ timeout: 30000 });
       await expectWhole(page, 'an approval waiting', copy);
-      await expectWords(page, 'pending-tool-approval-button', copy.com_ui_review_action);
+      await expectWords(page, 'yes-card-no', copy.com_ui_yes_card_no);
 
       await openChat(page, agent!, lang);
       await send(page, `E2E_TOOL_APPROVAL_BATCH:phone-${lang}-${Date.now()}`);
-      await expect(toggle).toBeVisible({ timeout: 30000 });
-      await toggle.press('Enter');
+      await expect(page.getByTestId('yes-card-position')).toBeVisible({ timeout: 30000 });
       await expectWhole(page, 'several approvals waiting', copy);
-      await expectWords(
-        page,
-        'pending-tool-approval-button',
-        copy.com_ui_review_actions.replace('{{0}}', '2'),
-      );
     });
 
-    test(`${lang}: a call in the browser panel, and one beside the approval mode`, async ({
-      page,
-    }) => {
+    test(`${lang}: a call of the browser, and one beside the approval mode`, async ({ page }) => {
       await openChat(page, agent!, lang);
       await reply(page, `phone-browser-${lang}`);
       await pauseOn(page, [{ id: 'call_phone_browser', name: 'click_mcp_browser' }]);
-      const notice = page.getByTestId('pending-browser-approval-notice');
-      await expect(notice).toBeVisible({ timeout: 30000 });
-      await expectWhole(page, 'a call waiting in the browser', copy);
-      await expectWords(
-        page,
-        'pending-browser-approval-notice',
-        copy.com_ui_browser_card_composer_waiting,
-      );
+      await expect(approvalYes(page)).toBeVisible({ timeout: 30000 });
+      await expectWhole(page, 'a call of the browser waiting', copy);
 
       await openChat(page, agent!, lang);
       await reply(page, `phone-mode-${lang}`);
       await mockCodeEnvironment(page, agent!.id);
       await pauseOn(page, [{ id: 'call_phone_write', name: APPROVAL_TOOL_ID }]);
       await expect(page.getByTestId('code-approval-mode')).toBeVisible({ timeout: 30000 });
-      const toggle = page.getByTestId('pending-tool-approval-button');
-      await expect(toggle).toBeVisible({ timeout: 30000 });
-      await toggle.press('Enter');
+      await expect(approvalYes(page)).toBeVisible({ timeout: 30000 });
       await expectWhole(page, 'an approval beside the approval mode', copy);
-      await expectWords(page, 'pending-tool-approval-button', copy.com_ui_review_action);
     });
 
     test(`${lang}: a question with options`, async ({ page }) => {

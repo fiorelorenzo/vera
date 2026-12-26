@@ -7,6 +7,7 @@
 // tells the model the fence is data. Second, the budget favours what the human said and what
 // Vera concluded (the parts a lesson comes from) over raw tool traffic.
 import { randomBytes } from "node:crypto";
+import { askedAmong } from "../../shared/asked-chats.mjs";
 import { userKeyOf } from "../../tenant/memory-bank.mjs";
 
 const clip = (s, n) => {
@@ -124,7 +125,7 @@ export function conversationPersonKey(user) {
 
 /**
  * Conversations that have gone quiet: last activity between `notBefore` and `idleMs` ago, on one
- * of the voice agents, not a temporary chat. The learner decides which are worth a model call. Each carries the person it
+ * of the voice agents, not a temporary chat nor one an outside app's question made. The learner decides which are worth a model call. Each carries the person it
  * belongs to (`key`, the conversation's `user` as `userKeyOf` reads it): what is learned from it is written into that person's library.
  */
 export async function findIdleConversations({ mongo, agentToVoice, idleMs, notBefore }) {
@@ -143,5 +144,6 @@ export async function findIdleConversations({ mongo, agentToVoice, idleMs, notBe
     )
     .sort({ updatedAt: 1 })
     .toArray();
-  return rows.map((r) => ({ conversationId: r.conversationId, agentId: r.agent_id, voice: agentToVoice[r.agent_id], key: conversationPersonKey(r.user), updatedAt: r.updatedAt, title: r.title, chat: r.modelOverride ?? undefined }));
+  const asked = await askedAmong(db, rows.map((r) => r.conversationId));
+  return rows.filter((r) => !asked.has(r.conversationId)).map((r) => ({ conversationId: r.conversationId, agentId: r.agent_id, voice: agentToVoice[r.agent_id], key: conversationPersonKey(r.user), updatedAt: r.updatedAt, title: r.title, chat: r.modelOverride ?? undefined }));
 }

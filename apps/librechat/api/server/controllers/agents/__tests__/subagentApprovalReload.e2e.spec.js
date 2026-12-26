@@ -2,11 +2,11 @@
  * A subagent's paused call stays answerable after a reload, and the approvals log lists it as waiting.
  *
  * A gated tool called INSIDE a subagent pauses the parent's job (the child's graph is part of the parent's run). A person who reloads the
- * conversation while it waits is given, by the status route the client rebuilds from, the pause with the nested call and the card the
- * head drew for it; the Approvals page lists the chat as waiting although nobody has decided the call yet; and the one answer the person
+ * conversation while it waits is given, by the status route the client rebuilds from, the pause with the nested call and the question
+ * the head wrote for it; the Approvals page lists the chat as waiting although nobody has decided the call yet; and the one answer the person
  * gives resumes the child where it stopped and takes the chat off the list. The run is REAL (`createRun`, the SDK's
  * subagent executor, the durable checkpointer, the job manager, the resume controller, the status route and the ledger route); only the chat
- * models and the tool are scripted, and `waitingCardFor` draws the card exactly as the interrupt handler does.
+ * models and the tool are scripted, and `describeQuestions` words the call exactly as the interrupt handler does.
  */
 const express = require('express');
 const request = require('supertest');
@@ -106,6 +106,7 @@ const {
   GenerationJobManager,
   createStreamServices,
   buildPendingAction,
+  describeQuestions,
   getAgentCheckpointer,
   createRun,
   LIBRECHAT_CHECKPOINT_NAMESPACE_KEY,
@@ -113,7 +114,6 @@ const {
   __resetCheckpointerForTests,
 } = require('@librechat/api');
 const ResumeAgentController = require('~/server/controllers/agents/resume');
-const { waitingCardFor } = require('~/server/services/cardComposer');
 const agentsRouter = require('~/server/routes/agents');
 const approvalsRouter = require('~/server/routes/approvals');
 
@@ -355,7 +355,7 @@ describe('a subagent paused on an approval', () => {
     app.use('/api/approvals', approvalsRouter);
     app.use((error, _req, res, _next) => res.status(500).json({ error: error.message }));
 
-    // --- The child gates its call: the parent's job pauses with the card the head draws for it. ---
+    // --- The child gates its call: the parent's job pauses with the question the head writes for it. ---
     const run = await buildRun(conversationId, responseMessageId);
     await run.processStream(
       { messages: [new HumanMessage('delegate to the worker')] },
@@ -378,13 +378,10 @@ describe('a subagent paused on an approval', () => {
       responseMessageId,
       ttlMs: 60_000,
     });
-    const waiting = waitingCardFor({ payload: interrupt.payload, language: 'en' });
-    expect(waiting).not.toBeNull();
-    pendingAction.card = waiting.card;
-    pendingAction.cardBinding = waiting.binding;
+    pendingAction.questions = describeQuestions(interrupt.payload, { language: 'en' });
     expect(await GenerationJobManager.approvals.pause(conversationId, pendingAction)).toBe(true);
 
-    // --- The person reloads: the status route the client rebuilds from still holds the pause, the nested call and its card. ---
+    // --- The person reloads: the status route the client rebuilds from still holds the pause, the nested call and its question. ---
     const status = await request(app).get(`/api/agents/chat/status/${conversationId}`);
     expect(status.status).toBe(200);
     expect(status.body).toMatchObject({ active: true, status: 'requires_action' });
@@ -393,10 +390,7 @@ describe('a subagent paused on an approval', () => {
     expect(shown.payload.action_requests.map((r) => [r.tool_call_id, r.name])).toEqual([
       [CHILD_CALL_ID, GATED_TOOL],
     ]);
-    expect(shown.card).toMatchObject({ toolCallId: CHILD_CALL_ID, status: 'composing' });
-    expect(shown.card.buttons.map((b) => b.effect)).toEqual(['approve', 'decline']);
-    /** What a click on the card means is the server's alone. */
-    expect(shown).not.toHaveProperty('cardBinding');
+    expect(shown.questions[CHILD_CALL_ID].ask).toContain('Call site api');
 
     // --- The Approvals page lists the chat as waiting, by the call it holds; the ledger has nothing decided yet. ---
     const listed = await request(app).get('/api/approvals/waiting');
@@ -406,7 +400,7 @@ describe('a subagent paused on an approval', () => {
     ]);
     expect(JSON.stringify(listed.body)).not.toContain('/pages');
 
-    // --- One answer on that card resumes the child where it stopped; the call is no longer waiting. ---
+    // --- One answer resumes the child where it stopped; the call is no longer waiting. ---
     const answered = await request(app)
       .post('/api/agents/chat/resume')
       .send({
@@ -415,7 +409,6 @@ describe('a subagent paused on an approval', () => {
         agent_id: 'agent-e2e',
         endpoint: 'agents',
         decisions: [{ tool_call_id: CHILD_CALL_ID, decision: 'approve' }],
-        card: { id: shown.card.id, buttonId: shown.card.buttons[0].id },
       });
     expect(answered.status).toBe(200);
     expect(answered.body.status).toBe('resuming');

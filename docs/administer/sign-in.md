@@ -1,3 +1,5 @@
+<!-- reference: English only -->
+
 # Company sign-in
 
 An installation signs its people in in one of two ways, chosen by `auth.kind` ([tenants.md](../self-host/tenants.md), "`auth`"): `email-only`, where an administrator gives each person a link and they choose a password ([multi-user.md](multi-user.md)), or `oidc`, where people sign in through their company's identity provider and have no password in Vera. This page is `oidc`: what it does, how to set each provider up, how to install with it, how to change an installation to it and what it leaves out.

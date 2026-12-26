@@ -18,6 +18,7 @@ import { configHome, subscriptionProxyPort } from "../tenant/install.mjs";
 import { proxyConfig } from "../providers/subscription-proxy.mjs";
 import { MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV, ensureSocketDirs, socketDirsOf } from "../shared/sockets.mjs";
 import { renderCaddyfile } from "./caddy.mjs";
+import { identityStamp } from "./identity-stamp.mjs";
 import { HOSTED_CONTAINERS, INPUT_SERVICES, INPUT_DIGESTS, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
 import { DEFAULT_MONGO_URI, MONGO_USER } from "../shared/mongo-uri.mjs";
 import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, MEMORY_PAYER_DIR, MEMORY_PAYER_FILE, MEMORY_PAYER_SOURCE, hindsightEnv, loopbackPortsOf, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
@@ -69,8 +70,10 @@ export function gwsAccountsDigest(tenant, { clientsDir }) {
  * It names nothing secret (a SHA-256 cut to 16 hex characters). A service carries it as a label (compose.yml), so a credential replaced or a block changed makes the next `up -d` start exactly the
  * services that read it, and a file the service is not given moves nothing of its.
  */
-export function serviceInputsDigest(name, tenant, { clientsDir }) {
+export function serviceInputsDigest(name, tenant, { clientsDir, configDir }) {
   const hash = createHash("sha256");
+  const keys = configDir ? identityStamp(name, tenant.id, configDir) : "";
+  if (keys) hash.update(`identity\0${keys}\0`);
   for (const { file, ref, target } of credentialEntriesOf(name, tenant)) {
     let content;
     try {
@@ -231,7 +234,9 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   const routes = routesDigest(tenant);
   if (routes) lines.push(`${routes.variable}=${routes.digest}`);
   // Vera Code leaves no trace in an installation that does not have it on, not even this line.
-  for (const name of INPUT_SERVICES) if ((name !== "code" || tenant.features.code) && (name !== "projects" || tenant.features.projects) && (name !== "code-reader" || tenant.features.codeReader) && (name !== "planning" || tenant.features.planning)) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir })}`);
+  for (const name of INPUT_SERVICES) if ((name !== "code" || tenant.features.code) && (name !== "projects" || tenant.features.projects) && (name !== "code-reader" || tenant.features.codeReader) && (name !== "planning" || tenant.features.planning)) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir, configDir: configHome(env, home) })}`);
+  // The head has no row among the services: its label carries the key it signs with, so a key made again rolls it (`cli/lib/up.mjs`).
+  lines.push(`${inputsVarOf("api")}=${serviceInputsDigest("api", tenant, { clientsDir, configDir: configHome(env, home) })}`);
   const profiles = [...profilesFor(tenant, values), "head-switch"];
   // The subscription proxy is a third party's container with no `SERVICES` row: `COMPOSE_PROFILES` gets its profile from `features.subscriptionProxy`
   // (`src/cli/lib/render.mjs`), not from here, and its port is what compose.yml interpolates.

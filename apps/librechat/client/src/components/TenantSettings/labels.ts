@@ -147,6 +147,13 @@ export const CAPABILITIES = [
   'sharing.guests',
   'sharing.public',
   'outside.connect',
+  'accounts.google',
+  'accounts.services',
+  'accounts.whatsapp',
+  'accounts.telegram',
+  'accounts.machine',
+  'accounts.plan',
+  'accounts.github',
 ] as const;
 
 /**
@@ -217,6 +224,34 @@ const CAPABILITY_KEYS = {
   'outside.connect': [
     'com_tenant_settings_cap_outside_connect',
     'com_tenant_settings_cap_outside_connect_help',
+  ],
+  'accounts.google': [
+    'com_tenant_settings_cap_accounts_google',
+    'com_tenant_settings_cap_accounts_google_help',
+  ],
+  'accounts.services': [
+    'com_tenant_settings_cap_accounts_services',
+    'com_tenant_settings_cap_accounts_services_help',
+  ],
+  'accounts.whatsapp': [
+    'com_tenant_settings_cap_accounts_whatsapp',
+    'com_tenant_settings_cap_accounts_whatsapp_help',
+  ],
+  'accounts.telegram': [
+    'com_tenant_settings_cap_accounts_telegram',
+    'com_tenant_settings_cap_accounts_telegram_help',
+  ],
+  'accounts.machine': [
+    'com_tenant_settings_cap_accounts_machine',
+    'com_tenant_settings_cap_accounts_machine_help',
+  ],
+  'accounts.plan': [
+    'com_tenant_settings_cap_accounts_plan',
+    'com_tenant_settings_cap_accounts_plan_help',
+  ],
+  'accounts.github': [
+    'com_tenant_settings_cap_accounts_github',
+    'com_tenant_settings_cap_accounts_github_help',
   ],
 } as const satisfies Record<Capability, readonly [TranslationKeys, TranslationKeys]>;
 

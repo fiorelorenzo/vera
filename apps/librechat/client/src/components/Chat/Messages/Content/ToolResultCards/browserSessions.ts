@@ -169,20 +169,6 @@ export interface BrowserFrameRef {
   pageId?: number;
 }
 
-/** A confirmation of this session's profile that the head's tool approval is holding right now. */
-export interface BrowserAsk {
-  /** The tool call's id, equal to the pending action's `tool_call_id`. */
-  id: string;
-  tool: string;
-  host?: string;
-  /** A navigation that names no site (a reload, back or forward, or an address with no http(s) host): asked without one. */
-  neutral?: boolean;
-  /** The label of the element a click acts on, read from the profile's last snapshot: the question names it instead of the site. */
-  element?: string;
-  /** The reason the guard gave, as written. */
-  description?: string;
-}
-
 export interface BrowserSession {
   server: string;
   /** The id of the call the card sits after: the first call of the server in the message. `null` draws no card. */
@@ -199,7 +185,8 @@ export interface BrowserSession {
   closed?: number[];
   /** Newest first: every picture the turn's calls left, at most a few per tab (a frame that does not load falls back to the one before it). */
   frames: BrowserFrameRef[];
-  asks: BrowserAsk[];
+  /** A call of this server waits for the person's yes. */
+  waiting: boolean;
   /** A call of this server has no result yet. */
   running: boolean;
 }
@@ -208,7 +195,7 @@ export interface BrowserSessionOptions {
   /** The message is the one still streaming. */
   isSubmitting: boolean;
   /** The `action_requests` of the live `tool_approval` pending action, when there is one. */
-  pendingRequests?: ReadonlyArray<Pick<Agents.ToolApprovalRequest, 'tool_call_id' | 'description'>>;
+  pendingRequests?: ReadonlyArray<Pick<Agents.ToolApprovalRequest, 'tool_call_id'>>;
 }
 
 export { isBrowserServer };
@@ -272,17 +259,6 @@ export function hostOf(value: unknown): string | undefined {
 function argsRecord(args: unknown): Record<string, unknown> {
   const parsed = typeof args === 'string' ? parseJson(args) : args;
   return isRecord(parsed) ? parsed : {};
-}
-
-const MAX_ELEMENT_LABEL = 80;
-/** `uid=<snapshot>_<node> <role> "<name>"` lines of a `take_snapshot` result, as uid to name. A name that is empty is left out. */
-function snapshotLabels(output: string, into: Map<string, string>): void {
-  for (const line of output.split('\n')) {
-    const match = /^\s*uid=(\d+_\d+) \S+ "([^"]+)"/.exec(line);
-    if (match != null) {
-      into.set(match[1], match[2].trim().slice(0, MAX_ELEMENT_LABEL));
-    }
-  }
 }
 
 function verbOf(tool: string, args: Record<string, unknown>): BrowserVerb {
@@ -427,11 +403,7 @@ export function browserSessions(
   const books = new Map<string, Map<number, BrowserTab>>();
   /** The tab the latest list marks selected, by profile. */
   const selectedTabs = new Map<string, number | undefined>();
-  /** The labels of the elements the profiles' snapshots named, by uid (a uid is `<snapshot>_<node>`, unique per profile). */
-  const labels = new Map<string, Map<string, string>>();
-  const pending = new Map(
-    (pendingRequests ?? []).map((request) => [request.tool_call_id, request] as const),
-  );
+  const pending = new Set((pendingRequests ?? []).map((request) => request.tool_call_id));
   for (const part of content ?? []) {
     if (part == null || part.type !== ContentTypes.TOOL_CALL) {
       continue;
@@ -452,7 +424,7 @@ export function browserSessions(
         steps: [],
         tabs: null,
         frames: [],
-        asks: [],
+        waiting: false,
         running: false,
       };
       sessions.set(mount.server, session);
@@ -467,11 +439,6 @@ export function browserSessions(
      *  block carries the card's own no. */
     const held = hasOutput && NOT_RUN.test(output);
     const parsed = hasOutput ? parseOutput(call, output) : null;
-    if (hasOutput && mount.tool === 'take_snapshot') {
-      const known = labels.get(mount.server) ?? new Map<string, string>();
-      snapshotLabels(output, known);
-      labels.set(mount.server, known);
-    }
     const args = argsRecord(call.args);
     const runStepStatus = call.runStepStatus as Parameters<
       typeof resolveToolCallPhase
@@ -553,33 +520,18 @@ export function browserSessions(
         currentPages.set(mount.server, now);
       }
     }
-    const request = id !== '' && !hasOutput ? pending.get(id) : undefined;
-    /** `held` needs a result and `request` needs none, so at most one of them applies. */
+    const asked = id !== '' && !hasOutput && pending.has(id);
+    /** `held` needs a result and `asked` needs none, so at most one of them applies. */
     let status: BrowserStepStatus = STEP_OF_PHASE[phase];
     if (held) {
       status = output.startsWith(ANSWERED_NO) ? 'answered-no' : 'failed';
-    } else if (request != null) {
+    } else if (asked) {
       status = 'waiting';
     }
     if (status === 'running') {
       session.running = true;
     }
-    if (request != null) {
-      session.asks.push({
-        id,
-        tool: mount.tool,
-        /** The question names the site the call is going to, never the page the profile is on now: a held
-         *  navigation whose target has no host (or a reload) is asked in words that name none. */
-        host: navigates ? target : host,
-        neutral: navigates && target == null,
-        ...(mount.tool === 'click' &&
-        typeof args.uid === 'string' &&
-        labels.get(mount.server)?.get(args.uid)
-          ? { element: labels.get(mount.server)?.get(args.uid) }
-          : {}),
-        description: typeof request.description === 'string' ? request.description : undefined,
-      });
-    }
+    session.waiting ||= asked;
     if (parsed?.frame != null && phase === 'completed') {
       const framed = framePage ?? stepPage;
       session.frames.unshift({
@@ -686,50 +638,15 @@ export function stepsOfTab<T extends Pick<BrowserStep, 'pageId'>>(
   return steps.filter((step) => step.pageId === tab);
 }
 
-/**
- * The steps with what the person answered laid over them: a call the person declined shows as such instead of as
- * the failure the refusal looks like in its result. Only a call that is no longer waiting is changed.
- */
-export function applyAnswers(
-  steps: readonly BrowserStep[],
-  answers: Readonly<Record<string, 'approve' | 'reject'>>,
-): BrowserStep[] {
-  return steps.map((step) =>
-    step.status !== 'waiting' && answers[step.id] === 'reject'
-      ? { ...step, status: 'answered-no' }
-      : step,
-  );
-}
-
 /** The state pill: a question open beats a running call, which beats finished. */
 export function sessionState(
-  session: Pick<BrowserSession, 'asks' | 'running'>,
+  session: Pick<BrowserSession, 'waiting' | 'running'>,
   streaming: boolean,
 ): 'waiting' | 'working' | 'finished' {
-  if (session.asks.length > 0) {
+  if (session.waiting) {
     return 'waiting';
   }
   return session.running || streaming ? 'working' : 'finished';
-}
-
-/**
- * Whether the live pending action is one the cards answer: every request is a call of a browser mount and the
- * review config of each allows both a yes and a no. A single other tool (or a config that holds back either
- * decision) leaves the whole action to the default review UI.
- */
-export function isAllBrowserAction(payload: Agents.ToolApprovalInterruptPayload): boolean {
-  if (payload.action_requests.length === 0) {
-    return false;
-  }
-  const configs = new Map(payload.review_configs.map((config) => [config.tool_call_id, config]));
-  return payload.action_requests.every((request) => {
-    const allowed = configs.get(request.tool_call_id)?.allowed_decisions ?? [];
-    return (
-      browserServerOf(request.name) != null &&
-      allowed.includes('approve') &&
-      allowed.includes('reject')
-    );
-  });
 }
 
 /**

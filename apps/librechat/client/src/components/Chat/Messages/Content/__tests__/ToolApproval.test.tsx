@@ -1,20 +1,13 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
 import { Provider as JotaiProvider, createStore } from 'jotai';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { Constants } from 'librechat-data-provider';
-import {
-  approvalPanelOpenFamily,
-  browserBandIdsFamily,
-  pendingApprovalActionFamily,
-  ChatSurfaceProvider,
-  activeGenerationCreatedAtByConvoId,
-} from '@librechat/chat/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { ChatSurfaceProvider, activeGenerationCreatedAtByConvoId } from '@librechat/chat/react';
 import type { ShortcutBinding } from '@librechat/chat';
 import type { Agents } from 'librechat-data-provider';
 import ApprovalProvider, { ResumeSubmitContext, useApprovalContext } from '../ApprovalContext';
 import { ChatContext } from '~/Providers/ChatContext';
-import ToolApproval, { ThreadToolApproval } from '../ToolApproval';
+import ToolApproval from '../ToolApproval';
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, values?: Record<string | number, string | number>) => {
@@ -33,17 +26,11 @@ jest.mock('~/hooks', () => ({
       com_ui_invalid_json: 'Invalid JSON',
       com_ui_reject_reason_placeholder: 'Reason',
       com_ui_tool_response_placeholder: 'Response',
-      com_ui_approval_review_first: 'Open the review first',
-      com_ui_approval_open_review: 'Open the review',
-      com_ui_approval_write_text: `Questa azione cambia qualcosa in ${values?.[0]}.`,
-      com_ui_approval_group_shared: 'Condiviso con tutti.',
-      com_ui_approval_review_in_composer: 'Review in composer',
     };
     return map[key] ?? key;
   },
 }));
 
-let mockServers: Record<string, { title?: string; groupMemory?: boolean }> | undefined;
 const mockMutate = jest.fn();
 const mockInsertTextAtCursor = jest.fn();
 
@@ -55,7 +42,7 @@ jest.mock('~/utils/textarea', () => ({
 }));
 
 jest.mock('~/data-provider', () => ({
-  useMCPServersQuery: () => ({ data: mockServers }),
+  useMCPServersQuery: () => ({ data: undefined }),
   useSubmitToolApprovalMutation: () => ({ mutate: mockMutate }),
   useSubmitAskAnswerMutation: () => ({ mutate: jest.fn() }),
 }));
@@ -71,36 +58,7 @@ const approval = (
   allowed_decisions: allowed,
 });
 
-const CALL_IDS = ['call-1', 'call-2'];
-
-const pendingAction = (
-  callIds: string[] = CALL_IDS,
-  actionId = 'action-1',
-): Agents.PendingAction => ({
-  actionId,
-  streamId: 'stream-1',
-  conversationId: String(Constants.NEW_CONVO),
-  createdAt: 1000,
-  payload: {
-    type: 'tool_approval',
-    action_requests: callIds.map((id) => ({
-      name: 'send_gmail_message_mcp_gws-personal',
-      tool_call_id: id,
-      arguments: { to: 'ada@example.test' },
-    })),
-    review_configs: [],
-  },
-});
-
-/** The store of a conversation whose approval panel is expanded and draws these calls. */
-const panelStore = ({ open = true, action = pendingAction() } = {}) => {
-  const jotaiStore = createStore();
-  jotaiStore.set(pendingApprovalActionFamily(Constants.NEW_CONVO), action);
-  jotaiStore.set(approvalPanelOpenFamily(Constants.NEW_CONVO), open);
-  return jotaiStore;
-};
-
-const renderCards = (cards: React.ReactNode, jotaiStore = panelStore()) =>
+const renderCards = (cards: React.ReactNode, jotaiStore = createStore()) =>
   render(
     <RecoilRoot>
       <JotaiProvider store={jotaiStore}>
@@ -109,53 +67,6 @@ const renderCards = (cards: React.ReactNode, jotaiStore = panelStore()) =>
     </RecoilRoot>,
   );
 
-describe('ToolApproval wording', () => {
-  const modelText =
-    '`send_gmail_message_mcp_gws-personal` is a write action this tenant requires you to approve';
-  afterEach(() => {
-    mockServers = undefined;
-  });
-
-  test('a gated write on a server with no title reads in the person language, with no tool id', () => {
-    mockServers = { 'gws-personal': {} };
-    const { container } = renderCards(
-      <ToolApproval
-        approval={{ ...approval(), description: modelText }}
-        toolCallId="call-1"
-        toolName="send_gmail_message_mcp_gws-personal"
-        args={{ to: 'ada@example.test' }}
-      />,
-    );
-    expect(container.textContent).toContain('Questa azione cambia qualcosa in gws personal.');
-    expect(container.textContent).not.toMatch(/write action|_mcp_|send_gmail/);
-  });
-
-  test('a server with a title still uses it, and a shared memory says so', () => {
-    mockServers = { 'team-memory': { title: 'Memoria del team', groupMemory: true } };
-    const { container } = renderCards(
-      <ToolApproval
-        approval={{ ...approval(), description: modelText }}
-        toolCallId="call-1"
-        toolName="retain_mcp_team-memory"
-        args={{}}
-      />,
-    );
-    expect(container.textContent).toContain('cambia qualcosa in Memoria del team.');
-    expect(container.textContent).toContain('Condiviso con tutti.');
-  });
-
-  test('a call that is not an MCP write keeps its own description', () => {
-    const { container } = renderCards(
-      <ToolApproval
-        approval={{ ...approval(), description: 'Run it?' }}
-        toolCallId="call-1"
-        toolName="bash_tool"
-        args={{}}
-      />,
-    );
-    expect(container.textContent).toContain('Run it?');
-  });
-});
 function DecisionProbe() {
   const { getDecisions } = useApprovalContext();
   return <output data-testid="decisions">{JSON.stringify(getDecisions('action-1'))}</output>;
@@ -308,14 +219,8 @@ describe('ToolApproval', () => {
                 approval={approval(['edit'])}
                 toolCallId="call-1"
                 args={{ old: true }}
-                surface="page"
               />
-              <ToolApproval
-                approval={approval(['reject'])}
-                toolCallId="call-2"
-                args={{}}
-                surface="page"
-              />
+              <ToolApproval approval={approval(['reject'])} toolCallId="call-2" args={{}} />
             </ResumeSubmitContext.Provider>
           </ApprovalProvider>
         </JotaiProvider>
@@ -352,40 +257,8 @@ describe('ToolApproval', () => {
     expect(mockMutate).not.toHaveBeenCalled();
   });
 
-  test('duplicated review surfaces show and submit the same decision state', () => {
-    renderCards(
-      <>
-        <ToolApproval approval={approval()} toolCallId="call-1" args={{ a: 1 }} />
-        <ToolApproval
-          approval={approval()}
-          toolCallId="call-1"
-          args={{ a: 1 }}
-          surface="composer"
-        />
-      </>,
-    );
-
-    const [timelineApprove, composerApprove] = screen.getAllByRole('button', { name: 'Approve' });
-    const [timelineReject, composerReject] = screen.getAllByRole('button', { name: 'Reject' });
-
-    fireEvent.click(timelineApprove);
-    expect(timelineApprove).toHaveAttribute('aria-pressed', 'true');
-    expect(composerApprove).toHaveAttribute('aria-pressed', 'true');
-
-    fireEvent.click(composerReject);
-    expect(timelineApprove).toHaveAttribute('aria-pressed', 'false');
-    expect(composerApprove).toHaveAttribute('aria-pressed', 'false');
-    expect(timelineReject).toHaveAttribute('aria-pressed', 'true');
-    expect(composerReject).toHaveAttribute('aria-pressed', 'true');
-    const [timelineReason, composerReason] = screen.getAllByRole('textbox', { name: 'Reject' });
-    fireEvent.change(timelineReason, { target: { value: 'not on this machine' } });
-    expect(timelineReason).toHaveValue('not on this machine');
-    expect(composerReason).toHaveValue('not on this machine');
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
-  });
-
   test('restores a selected decision when the card remounts inside the same message', () => {
-    const jotaiStore = panelStore();
+    const jotaiStore = createStore();
     const tree = (key: string) => (
       <RecoilRoot>
         <JotaiProvider store={jotaiStore}>
@@ -403,101 +276,6 @@ describe('ToolApproval', () => {
 
     expect(screen.getByRole('button', { name: 'Approve' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
-  });
-
-  describe('while the composer review panel presents the pending action', () => {
-    const conversationId = 'convo-1';
-    const pendingAction: Agents.PendingAction = {
-      actionId: 'action-1',
-      streamId: 'stream-1',
-      conversationId,
-      createdAt: 1000,
-      payload: {
-        type: 'tool_approval',
-        action_requests: [{ name: 'probe', tool_call_id: 'call-1', arguments: { a: 1 } }],
-        review_configs: [
-          {
-            action_name: 'probe',
-            tool_call_id: 'call-1',
-            allowed_decisions: ['approve', 'reject'],
-          },
-        ],
-      },
-    };
-
-    const renderWithComposer = (open: boolean, extra?: React.ReactNode) => {
-      const store = createStore();
-      store.set(pendingApprovalActionFamily(conversationId), pendingAction);
-      store.set(approvalPanelOpenFamily(conversationId), open);
-      render(
-        <RecoilRoot>
-          <JotaiProvider store={store}>
-            <ChatContext.Provider value={{ conversation: { conversationId } } as never}>
-              <ApprovalProvider pendingAction={pendingAction}>
-                <div data-testid="thread">
-                  <ToolApproval approval={approval()} toolCallId="call-1" args={{ a: 1 }} />
-                </div>
-                <div data-testid="composer">
-                  <ToolApproval
-                    approval={approval()}
-                    toolCallId="call-1"
-                    args={{ a: 1 }}
-                    surface="composer"
-                  />
-                </div>
-                {extra}
-              </ApprovalProvider>
-            </ChatContext.Provider>
-          </JotaiProvider>
-        </RecoilRoot>,
-      );
-      return store;
-    };
-
-    test('the thread card is a record with no decisions or Submit while the panel is open', () => {
-      renderWithComposer(true);
-      const thread = screen.getByTestId('thread');
-
-      expect(thread).toHaveTextContent('Review in composer');
-      expect(thread.querySelectorAll('button')).toHaveLength(0);
-      expect(screen.queryByRole('button', { name: 'Submit' })).not.toBeInTheDocument();
-      expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(1);
-    });
-
-    test('collapsing the panel gives the thread card its controls back, held until the panel shows the call again', () => {
-      const store = renderWithComposer(true);
-
-      act(() => store.set(approvalPanelOpenFamily(conversationId), false));
-
-      const thread = screen.getByTestId('thread');
-      expect(thread).not.toHaveTextContent('Review in composer');
-      expect(within(thread).getByRole('button', { name: 'Approve' })).toBeDisabled();
-      expect(within(thread).getByRole('button', { name: 'Submit' })).toBeDisabled();
-      fireEvent.click(within(thread).getByRole('button', { name: 'Open the review' }));
-      expect(store.get(approvalPanelOpenFamily(conversationId))).toBe(true);
-      expect(thread).toHaveTextContent('Review in composer');
-      expect(
-        within(screen.getByTestId('composer')).queryByRole('button', { name: 'Submit' }),
-      ).not.toBeInTheDocument();
-    });
-
-    test('a thread card for a different action is not a record: it keeps its (held) controls', () => {
-      renderWithComposer(
-        true,
-        <div data-testid="other-action">
-          <ToolApproval
-            approval={{ actionId: 'action-2', allowed_decisions: ['approve'] }}
-            toolCallId="call-9"
-            args={{}}
-          />
-        </div>,
-      );
-
-      const other = screen.getByTestId('other-action');
-      expect(other).not.toHaveTextContent('Review in composer');
-      expect(within(other).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
-      expect(screen.getByTestId('thread')).toHaveTextContent('Review in composer');
-    });
   });
 
   describe('submitting from a decision field', () => {
@@ -541,12 +319,7 @@ describe('ToolApproval', () => {
                 }}
               >
                 <ApprovalProvider>
-                  <ToolApproval
-                    approval={approval(allowed)}
-                    toolCallId="call-1"
-                    args={{ a: 1 }}
-                    surface="page"
-                  />
+                  <ToolApproval approval={approval(allowed)} toolCallId="call-1" args={{ a: 1 }} />
                 </ApprovalProvider>
               </ChatSurfaceProvider>
             </ChatContext.Provider>
@@ -672,182 +445,5 @@ describe('ToolApproval', () => {
       });
       expect(mockMutate).toHaveBeenCalledTimes(1);
     });
-  });
-});
-
-describe('ToolApproval while the panel that shows the arguments is not showing them', () => {
-  const decisionButtons = () =>
-    ['Approve', 'Reject', 'Edit', 'Respond'].map((name) => screen.getByRole('button', { name }));
-
-  test('disables every decision and Submit, says why, and offers the panel', () => {
-    renderCards(
-      <ToolApproval
-        approval={approval(['approve', 'reject', 'edit', 'respond'])}
-        toolCallId="call-1"
-        args={{ a: 1 }}
-      />,
-      panelStore({ open: false }),
-    );
-
-    for (const button of decisionButtons()) {
-      expect(button).toBeDisabled();
-    }
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
-    expect(screen.getByTestId('tool-approval-review-first')).toHaveTextContent(
-      'Open the review first',
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    expect(screen.getByRole('button', { name: 'Approve' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
-  });
-
-  test('"Open the review" expands the panel, which enables the card', () => {
-    const jotaiStore = panelStore({ open: false });
-    renderCards(
-      <ToolApproval approval={approval()} toolCallId="call-1" args={{ a: 1 }} />,
-      jotaiStore,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Open the review' }));
-
-    expect(jotaiStore.get(approvalPanelOpenFamily(Constants.NEW_CONVO))).toBe(true);
-    expect(screen.queryByTestId('tool-approval-review-first')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
-  });
-
-  test('stays held when the panel is open but draws another action or another call', () => {
-    renderCards(
-      <ToolApproval approval={approval()} toolCallId="call-9" args={{ a: 1 }} />,
-      panelStore({ action: pendingAction(['call-1']) }),
-    );
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
-  });
-
-  test('stays held when the panel has no pending action at all', () => {
-    const jotaiStore = createStore();
-    jotaiStore.set(approvalPanelOpenFamily(Constants.NEW_CONVO), true);
-    renderCards(
-      <ToolApproval approval={approval()} toolCallId="call-1" args={{ a: 1 }} />,
-      jotaiStore,
-    );
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
-  });
-
-  test('stays held when the panel draws a different action id than the card', () => {
-    renderCards(
-      <ToolApproval approval={approval()} toolCallId="call-1" args={{ a: 1 }} />,
-      panelStore({ action: pendingAction(CALL_IDS, 'action-2') }),
-    );
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
-  });
-
-  test('a card inside the panel is never held, whatever the stored state', () => {
-    renderCards(
-      <ToolApproval approval={approval()} toolCallId="call-1" args={{ a: 1 }} surface="composer" />,
-      createStore(),
-    );
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
-    expect(screen.queryByTestId('tool-approval-review-first')).toBeNull();
-  });
-
-  test('collapsing the panel after Edit holds the Edit text and Submit, and reopening frees them', () => {
-    const jotaiStore = panelStore();
-    renderCards(
-      <ToolApproval approval={approval(['approve', 'edit'])} toolCallId="call-1" args={{ a: 1 }} />,
-      jotaiStore,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Edit' }), {
-      target: { value: JSON.stringify({ a: 2 }) },
-    });
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
-
-    act(() => jotaiStore.set(approvalPanelOpenFamily(Constants.NEW_CONVO), false));
-
-    expect(screen.getByRole('textbox', { name: 'Edit' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Edit' })).toHaveAttribute('aria-pressed', 'true');
-
-    act(() => jotaiStore.set(approvalPanelOpenFamily(Constants.NEW_CONVO), true));
-
-    expect(screen.getByRole('textbox', { name: 'Edit' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
-  });
-});
-
-describe('ToolApproval in a side-by-side pane (no review panel mounted)', () => {
-  const renderInPane = (index: number, jotaiStore = createStore()) =>
-    render(
-      <RecoilRoot>
-        <JotaiProvider store={jotaiStore}>
-          <ChatContext.Provider value={{ index } as never}>
-            <ApprovalProvider>
-              <ToolApproval approval={approval()} toolCallId="call-1" args={{ a: 1 }} />
-            </ApprovalProvider>
-          </ChatContext.Provider>
-        </JotaiProvider>
-      </RecoilRoot>,
-    );
-
-  test('pane 0 with the panel collapsed is still held until the panel opens', () => {
-    const jotaiStore = panelStore({ open: false });
-    renderInPane(0, jotaiStore);
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
-    expect(screen.getByTestId('tool-approval-review-first')).toBeInTheDocument();
-
-    act(() => jotaiStore.set(approvalPanelOpenFamily(Constants.NEW_CONVO), true));
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
-  });
-
-  test('pane 1 has no panel, so Approve and Reject are live and Submit acts', () => {
-    renderInPane(1);
-    expect(screen.queryByTestId('tool-approval-review-first')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    expect(screen.getByRole('button', { name: 'Approve' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
-  });
-
-  test('pane 1 draws the arguments inline when the pending action holds the call', () => {
-    renderInPane(1, panelStore({ open: false }));
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
-    expect(screen.getByText(/ada@example\.test/)).toBeInTheDocument();
-  });
-});
-
-describe('ThreadToolApproval', () => {
-  it('stands down for a call a browser card is answering, and keeps the card for any other', () => {
-    const jotaiStore = panelStore();
-    jotaiStore.set(browserBandIdsFamily(Constants.NEW_CONVO), ['call-1']);
-    renderCards(
-      <>
-        <ThreadToolApproval approval={approval()} toolCallId="call-1" args={{}} />
-        <ThreadToolApproval approval={approval()} toolCallId="call-2" args={{}} />
-      </>,
-      jotaiStore,
-    );
-    const cards = screen.getAllByTestId('tool-approval');
-    expect(cards.map((card) => card.getAttribute('data-tool-call-id'))).toEqual(['call-2']);
-  });
-
-  it('draws the card again when the browser card lets go of the call', () => {
-    const jotaiStore = panelStore();
-    jotaiStore.set(browserBandIdsFamily(Constants.NEW_CONVO), ['call-1']);
-    renderCards(
-      <ThreadToolApproval approval={approval()} toolCallId="call-1" args={{}} />,
-      jotaiStore,
-    );
-    expect(screen.queryByTestId('tool-approval')).toBeNull();
-    act(() => jotaiStore.set(browserBandIdsFamily(Constants.NEW_CONVO), []));
-    expect(screen.getByTestId('tool-approval')).toBeTruthy();
   });
 });
