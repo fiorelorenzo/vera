@@ -902,3 +902,12 @@ test("a plan takes a research report's findings by its id, so no model copies a 
   assert.equal(gone.isError, true);
   assert.match(gone.text, /not kept any more/);
 });
+
+test("the board of the chat's project is searched with no plan started, and only by who reads the project", async (t) => {
+  const it = world(t, { board: true });
+  const found = await it.plans.board(ADA, {}, "chat-new");
+  assert.ok(Array.isArray(found.cards));
+  assert.deepEqual(await it.plans.status(ADA, {}, "chat-new").then((status) => status.plans ?? []), []);
+  await assert.rejects(it.plans.board(CY, {}, "chat-new"), /no board/);
+  await assert.rejects(it.plans.board({ ...ADA, project: null }, {}, "chat-new"), /no board/);
+});
