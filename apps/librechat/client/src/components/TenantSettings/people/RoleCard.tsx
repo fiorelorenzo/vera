@@ -5,6 +5,7 @@ import type { Staged } from '../ops';
 import type { Path } from '../types';
 import { card, DANGER } from '../ui';
 import { rowAction } from './invites';
+import { MailNote } from './MailNote';
 import { ownerOf } from './ops';
 import type { InviteState, LinkKind } from './invites';
 import { GrantsPicker, SectionsPicker, StoredReach, VoicePickerToggle } from './Pickers';
@@ -152,6 +153,14 @@ export function RoleCard({
               const link = action && action.kind !== 'waiting' ? action : null;
               const known = email.toLowerCase();
               const count = p.memory?.counts[known];
+              /* A new address waits to be confirmed by the link mailed to it. */
+              const confirming = invites?.pending.some(
+                (entry) => entry.kind === 'verify' && entry.email === known,
+              );
+              const mail =
+                action?.pending || action?.kind === 'waiting' || confirming
+                  ? invites?.mail?.last[known]
+                  : undefined;
               return (
                 <li
                   key={email}
@@ -196,6 +205,12 @@ export function RoleCard({
                           })}
                         </span>
                       ) : null}
+                      {confirming ? (
+                        <span className="text-text-secondary block text-xs">
+                          {t('com_tenant_settings_people_member_confirming')}
+                        </span>
+                      ) : null}
+                      <MailNote mail={mail} />
                     </span>
                   </span>
                   <span className="flex flex-wrap items-center gap-2">

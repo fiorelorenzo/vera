@@ -21,7 +21,7 @@ import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
 import { appsSandbox } from "../tenant/apps-host.mjs";
-import { DEFAULT_PLANNING_PORT, DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, PLANNING_CREDENTIAL, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, isProjectsService, loopbackServerPort } from "../tenant/tenant.mjs";
+import { DEFAULT_PLANNING_PORT, DEFAULT_SESSION_DAYS, MAIL_PASSWORD_REF, OIDC_SESSION_SECRET_REF, PLANNING_CREDENTIAL, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, isProjectsService, loopbackServerPort } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { isOwnService } from "../tenant/service-servers.mjs";
@@ -185,6 +185,7 @@ function blockFlags(tenant) {
     delegatedModels: Object.keys(delegatedRuns(tenant)).length > 0,
     helperJobs: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false,
     timezone: tenant.locale.timezone !== undefined,
+    mail: tenant.mail !== undefined,
     // The head loads deployment skills when there is any directory to load (the product's trees, the learned ones, or both).
     deploymentSkills: containerSkillDirs(tenant).length > 0,
     // Each person's library (the skills service's `people/` directory) is read by the head with the skills feature, and only then.
@@ -406,6 +407,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     guestDays: String(tenant.sharing?.guestDays ?? 30),
     guestMaxDays: String(tenant.sharing?.guestMaxDays ?? 90),
     guestsPerPerson: String(tenant.sharing?.guestsPerPerson ?? 10),
+    // Single quoted as `accessJson` is; the block is dropped where there is no `mail`.
+    mailJson: `'${JSON.stringify(tenant.mail ?? {}).replaceAll("'", "\\u0027")}'`,
     // Only read inside the `fileStorage` blocks, which only render with `storage.files.kind: s3`.
     fileBucket: fileStorageOf(tenant)?.bucket ?? "",
     fileRegion: fileStorageOf(tenant)?.region ?? "",
@@ -690,7 +693,8 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   // A key Settings keeps for the store (`FILES_CREDENTIAL_REFS`) is never a line of its own, in use or not.
   for (const ref of Object.values(FILES_CREDENTIAL_REFS)) filesRefs.add(ref);
   const codeRefs = codeServiceRefs(tenant);
-  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef && !filesRefs.has(ref) && !codeRefs.has(ref));
+  // The mail server's password is written apart, in base64: it may hold any character, and compose would read a `$` or a quote of its own in it.
+  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef && !filesRefs.has(ref) && !codeRefs.has(ref) && (ref !== MAIL_PASSWORD_REF || tenant.mail === undefined));
 
   for (const ref of plainRefs) {
     if (!ENV_NAME.test(CREDENTIAL_ENV_ALIASES[ref] ?? ref)) throw new Error(`render-env: the credential name "${ref}" is not a valid environment variable name`);
@@ -739,6 +743,18 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     }
     lines.push(`AZURE_STORAGE_CONNECTION_STRING=${value}`);
     refs.push("AZURE_STORAGE_CONNECTION_STRING");
+  }
+
+  if (tenant.mail?.user !== undefined) {
+    const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[MAIL_PASSWORD_REF]);
+    let value;
+    try {
+      value = readSingleLine(path, tenant.id, MAIL_PASSWORD_REF);
+    } catch (err) {
+      throw new Error(`render-env: credential "${MAIL_PASSWORD_REF}" has no file at ${path} (${err.code ?? err.message})`);
+    }
+    lines.push(`TENANT_MAIL_PASSWORD_B64=${Buffer.from(value, "utf8").toString("base64")}`);
+    refs.push("TENANT_MAIL_PASSWORD_B64");
   }
 
   if (tenant.inbox?.senders?.length) {

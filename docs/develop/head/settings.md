@@ -34,6 +34,8 @@ Tenant-only files; upstream's own pages (skills, prompts, the agents marketplace
 
 ## Invite and reset links: a person is added, and a password reset, with a link
 
+Where mail is configured ([mail.md](../../administer/mail.md)) the head mails them too: `api/server/services/tenantMail.js` (the sender, its limits and `TenantMailSend`, what became of each send), `tenantAccountMail.js` (who gets which mail, and `TenantSignInDevice`), `tenantMailTexts.js`, `tenantMailDns.js`, `routes/tenantMail.js` (the test and the DNS check) and `middleware/tenantMailReset.js` ("Forgot password?"). The head reads the server from `TENANT_MAIL` and its password from `TENANT_MAIL_PASSWORD_B64`. No service sends account mail: one that needs to asks the head. Specs: `tenantMail.spec.js` (against an SMTP server of the spec's own, `api/test/smtpServer.js`) and `routes/__tests__/tenantMail.spec.js`.
+
 No schema of `data-schemas` is added (nothing shared is rebuilt): a link is a record of the existing `Token` collection (types `tenant_invite` and `tenant_reset`, `expiresAt` TTL, the token's SHA-256 in `token`, the role name and the maker in `metadata`), and under company sign-in (`oidc`) the addresses an administrator invited are kept in one small native model, `TenantInvited` (`email`, `expiresAt`, `invitedBy`). Changing a person's address keeps a rename it has begun in another, `TenantAddressChange` (`userId`, `from`, `to`, `by`, `at`; one per account, honoured for 24 hours and only while the account is on `to`, cleared once the file has moved or the old address is restored), so a retry after a timeout finds its own account (`docs/administer/multi-user.md`, "A person's address changes").
 
 | File | What |
