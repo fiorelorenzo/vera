@@ -225,9 +225,23 @@ function buildServerEntry(server, tenant) {
     entry.requiresOAuth = false;
     entry.headers = { [server.auth.header]: `${server.auth.scheme} \${${server.auth.ref}}` };
   } else if (server.auth.kind === "oauth") {
-    const { authorizationUrl, tokenUrl, clientIdRef, clientSecretRef, scope, redirectUri, tokenExchangeMethod } = server.auth;
+    const { authorizationUrl, tokenUrl, clientIdRef, clientSecretRef, scope, redirectUri, tokenExchangeMethod, connect } = server.auth;
     const hasExplicitClient = Boolean(authorizationUrl || tokenUrl || clientIdRef || clientSecretRef);
-    if (hasExplicitClient) {
+    if (connect) {
+      // Vera's app: the head holds no secret. The client id and the three addresses name the connect service, so a sign-in stored under another client or
+      // another service reads as stale and is made again.
+      const base = tenant.connect.url.replace(/\/+$/, "");
+      entry.requiresOAuth = true;
+      entry.oauth = {
+        authorization_url: `${base}/start`,
+        token_url: `${base}/v1/token`,
+        revocation_endpoint: `${base}/v1/revoke`,
+        client_id: `vera-connect:${connect}`,
+        connect_url: base,
+        connect_provider: connect,
+        ...(scope ? { scope } : {}),
+      };
+    } else if (hasExplicitClient) {
       // LibreChat's own OAuth (a registered client, not Dynamic Client Registration):
       // `requiresOAuth` is asserted explicitly rather than left to auto-detect.
       entry.requiresOAuth = true;

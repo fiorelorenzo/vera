@@ -41,6 +41,7 @@ The keys are not in backups. A restore makes new ones at its render, and the onl
 | `code-reader` (runs `git` on repositories) | nothing: it forwards the call's own to Settings and the relay | `code-read`, `planning`, `erasure` | keyring alone |
 | the browser guard's shim and hooks, in the head | nothing: they forward the value the head signed for the call (`vera/identity`, `vera/handoff-identity`, the hook context) | nothing | no key |
 | `doctor`, `self-monitor` | `doctor` signs as operator from the config home; the monitor only lists tools | nothing | the config home (`doctor`) |
+| the [connect service](servers/connect.md) of a hosted Vera, one for every tenant | nothing | `connect`, from the head of the tenant the value names, with that tenant's keys alone (its own test holds the door) | each tenant's keyring |
 | the runner and the `connect` kit, on a person's machine | nothing | nothing | the machine's own key, never an identity |
 | the outside doors (LOR-1843, being built) | they run in the head's process: signed as the head, naming the machine `outside-app` | nothing | what the head has |
 

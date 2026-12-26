@@ -271,6 +271,42 @@ test("a server's writeTools merge into toolApproval.ask with the `_mcp_` suffix 
   assert.match(approval.reason, /\{tool\}/);
 });
 
+// A hosted installation: the server signs in with Vera's app, so the head is given the connect service and no secret; a file that mixes the two does not load.
+test("a server signed in with Vera's app renders the connect service and no client secret, and takes no client of its own", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-librechat-connect-"));
+  const write = (change) => {
+    const file = parseYaml(readFileSync(join(HERE, "..", "tenant", "tenant.homebase.fixture.yaml"), "utf8"));
+    file.servers.push({ name: "crm-acme", transport: { kind: "streamable-http", url: "https://mcp.example.com/mcp" }, auth: { kind: "oauth", connect: "slack", scope: "read" }, chatMenu: false, timeout: 60000, identity: "acme-crm" });
+    change?.(file);
+    writeFileSync(join(dir, "tenant.yaml"), JSON.stringify(file));
+    return loadTenant(dir);
+  };
+  try {
+    const rendered = parseYaml(renderLibrechat(write((file) => (file.connect = { url: "https://connect.example.com/" }))));
+    assert.deepEqual(rendered.mcpServers["crm-acme"].oauth, {
+      authorization_url: "https://connect.example.com/start",
+      token_url: "https://connect.example.com/v1/token",
+      revocation_endpoint: "https://connect.example.com/v1/revoke",
+      client_id: "vera-connect:slack",
+      connect_url: "https://connect.example.com",
+      connect_provider: "slack",
+      scope: "read",
+    });
+    assert.equal(rendered.mcpServers["crm-acme"].requiresOAuth, true);
+    assert.throws(() => write(), /names no connect service/);
+    assert.throws(
+      () =>
+        write((file) => {
+          file.connect = { url: "https://connect.example.com" };
+          file.servers.at(-1).auth.tokenUrl = "https://elsewhere.example.com/token";
+        }),
+      /takes no client of its own \(tokenUrl\)/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // The issue's own acceptance shape: a acme-style tenant (no escalation gate) declaring one
 // write tool per server. The upstream acceptance of this exact block shape, `reason` included,
 // was proven against LibreChat's own `agentsEndpointSchema` in a spike (see the PR

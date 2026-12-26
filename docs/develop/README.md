@@ -52,6 +52,7 @@ One page per part of an installation: where it runs, what it is given, how to ch
 - [The code reader](servers/code-reader.md)
 - [Vera Code](servers/code.md)
 - [File storage: S3 and Azure Blob](servers/file-storage.md)
+- [The connect service](servers/connect.md)
 - [Google Workspace (gws)](servers/gws.md)
 - [A voice's screen handoff](servers/handoff.md)
 - [Memory: Hindsight and the memory gate](servers/hindsight.md)

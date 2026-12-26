@@ -545,6 +545,8 @@ const ServerAuthSchema = z.discriminatedUnion("kind", [
       scope: nonEmpty().optional(),
       redirectUri: z.string().url().optional(),
       tokenExchangeMethod: nonEmpty().optional(),
+      // Vera's own app at this provider, held by the connect service (the tenant's `connect.url`): the client is its, so this takes `scope` and nothing else.
+      connect: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, "a provider's name is letters, digits and . _ -").optional(),
     })
     .strict(),
   z
@@ -2474,6 +2476,20 @@ export const TenantSchema = z
     sandbox: SandboxSchema.prefault({}),
     // What the workspace service's sandbox runs may use (`features.workspace`).
     workspace: WorkspaceSchema.prefault({}),
+    // The connect service of a hosted Vera (docs/develop/servers/connect.md): where the servers that sign in with Vera's app (`auth.connect`) end their sign-ins.
+    // Unset, the default of an installation at home: every server signs in with its own client, directly.
+    connect: z
+      .object({
+        url: z
+          .string()
+          .url()
+          .refine((value) => {
+            const url = new URL(value);
+            return !url.username && !url.search && !url.hash && (url.protocol === "https:" || (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)));
+          }, "connect.url is an https address (http only on loopback) with no credentials, query or fragment"),
+      })
+      .strict()
+      .optional(),
     // How the installation is reached (`ingress`). A tenant file with no `deploy:` block parses as `{}`.
     deploy: DeploySchema.prefault({}),
     // The tokens->userId map render-env.mjs renders for the fork's inbox push route.
@@ -2749,6 +2765,11 @@ export const TenantSchema = z
 
     for (const [index, server] of tenant.servers.entries()) {
       const auth = server.auth;
+      if (auth.kind === "oauth" && auth.connect !== undefined) {
+        const own = ["authorizationUrl", "tokenUrl", "clientIdRef", "clientSecretRef", "redirectUri", "tokenExchangeMethod"].filter((key) => auth[key] !== undefined);
+        if (!tenant.connect) ctx.addIssue({ code: "custom", path: ["servers", index, "auth", "connect"], message: `server "${server.name}" signs in with Vera's app and the tenant names no connect service (\`connect.url\`)` });
+        if (own.length > 0) ctx.addIssue({ code: "custom", path: ["servers", index, "auth"], message: `server "${server.name}" signs in with Vera's app, so it takes no client of its own (${own.join(", ")})` });
+      }
       // `oauth-user` names the SERVER-side Google client, and both refs are required
       // by that arm of the union, so they resolve here exactly like the optional pair on
       // `oauth`: an undefined ref fails the load naming the server, never a container that
