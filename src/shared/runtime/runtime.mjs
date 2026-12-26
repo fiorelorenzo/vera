@@ -1,6 +1,7 @@
 // How a service runs a program over files that somebody else wrote: with an environment it was given whole, secrets that are neither an argument
 // nor a variable, and limits on time and on what comes back. A caller holds this interface and never starts a process itself, so that where the
-// program runs can change without the caller.
+// program runs can change without the caller. It is not an adapter of `runner/runtime.mjs` (containers and the like): a child process has no
+// image, limits or way out of its own.
 //
 // One adapter so far, `createProcessRuntime`: a child process of the service's own container. It confines NOTHING of its own: the program has
 // no limit on memory or processes beyond the container's, reaches whatever network the container reaches (the services run on the host's

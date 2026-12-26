@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, EmptyState } from '@librechat/client';
 import { UsersRound } from 'lucide-react';
 import { Field } from '../Fields';
+import { AccountsBlock } from '../people/AccountsBlock';
 import { nodeAt, serverTitle } from '../labels';
 import { barCount, currentValue } from '../ops';
 import { AddPersonDialog } from '../people/AddPersonDialog';
@@ -203,6 +204,13 @@ export default function People(p: AreaProps) {
       >
         <MemberCard {...cardProps} />
       </Block>
+
+      <AccountsBlock
+        config={config}
+        staged={p.staged}
+        canManage={canManage}
+        onChange={p.onChange}
+      />
 
       {canManage ? (
         <Block

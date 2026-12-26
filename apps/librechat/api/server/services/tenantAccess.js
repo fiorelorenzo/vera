@@ -41,6 +41,13 @@ const CAPABILITIES = Object.freeze([
   'sharing.guests',
   'sharing.public',
   'outside.connect',
+  'accounts.google',
+  'accounts.services',
+  'accounts.whatsapp',
+  'accounts.telegram',
+  'accounts.machine',
+  'accounts.plan',
+  'accounts.github',
 ]);
 /** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`). */
 const IMPLIED = Object.freeze({
@@ -192,6 +199,7 @@ function roleAccess(access, user) {
     return {
       kind: 'custom',
       grants: withImplied(role.grants ?? []),
+      cannotConnect: role.cannotConnect ?? [],
       voices: listOf(role.voices),
       connectors: listOf(role.connectors),
       sections: Array.isArray(role.sections) ? role.sections : null,
@@ -203,6 +211,7 @@ function roleAccess(access, user) {
   return {
     kind: 'member',
     grants: withImplied(member.grants ?? []),
+    cannotConnect: member.cannotConnect ?? [],
     voices: listOf(member.voices),
     connectors: listOf(member.connectors),
     sections: Array.isArray(member.sections) ? member.sections : null,
@@ -248,6 +257,17 @@ function holdsGrant(user, whos) {
   );
   return whos.includes(email) || whos.includes(`role:${role?.name ?? 'member'}`);
 }
+
+/**
+ * The kinds of their own account `user` holds no permission to connect (`ACCOUNT_KINDS` in `src/tenant/capabilities.mjs`), as the host resolved them for their
+ * role: none for an administrator.
+ * @param {{ email?: string } | null | undefined} user the verified session's user
+ * @returns {string[]}
+ */
+const cannotConnect = (user) => accessOf(user).cannotConnect ?? [];
+
+/** Who gives a permission: the installation's owner, who is an administrator. */
+const permissionFrom = () => tenantAccess()?.owner ?? null;
 
 /** Whether `user` holds `capability`. An unknown capability name is a bug and throws. */
 function can(user, capability) {
@@ -693,6 +713,8 @@ module.exports = {
   tenantActive,
   accessOf,
   holdsGrant,
+  cannotConnect,
+  permissionFrom,
   can,
   grantsOf,
   canUseVoice,

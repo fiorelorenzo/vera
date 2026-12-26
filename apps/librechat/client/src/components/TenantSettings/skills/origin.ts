@@ -25,10 +25,14 @@ export function classifySkill(skill: Listed): SkillClass {
   if (skill.source !== 'deployment' && meta.deployment !== true) {
     return { origin: 'personal', group: null };
   }
+  const root = typeof meta.root === 'string' ? meta.root : '';
+  // The product's administrators' tree is `ownerOnly` as well, and is the head's to read.
+  if (root === 'admin') {
+    return { origin: 'product', group: 'head' };
+  }
   if (meta.ownerOnly === true) {
     return { origin: 'learned', group: null };
   }
-  const root = typeof meta.root === 'string' ? meta.root : '';
   if (root === 'team') {
     return { origin: 'team', group: null };
   }

@@ -331,6 +331,8 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     if (!ready) return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(waiting)])) };
     try {
       const done = await eraseConfiguration(person);
+      // Who sent which Google client file (`client-uploads.mjs`), unless the address is still somebody else's.
+      if (!(await namedBySharedAddress(person))) settings.clientUploads?.forgetAddresses(person.addresses);
       results.connectors = outcome(done.connectors);
       results.roster = outcome(done.roster);
     } catch (error) {

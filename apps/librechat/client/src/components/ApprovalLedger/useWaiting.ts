@@ -18,6 +18,8 @@ export interface WaitingChat {
   tools: string[];
   /** The sentence each of those calls is asked with. */
   asks?: string[];
+  /** The outside app whose question this chat is. */
+  app?: string;
   since: string;
 }
 

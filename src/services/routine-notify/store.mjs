@@ -7,6 +7,15 @@ import { firstLineOf, presentsCard, saysSomething } from "./result-line.mjs";
 
 const OUTCOMES = ["success", "error", "requires_action", "interrupted"];
 
+/** The accounts that have a schedule and still have access: who else the notifier runs a pass for. */
+export async function scheduleOwners(mongo) {
+  const db = await mongo.db();
+  const owners = await db.collection("schedules").distinct("user", { deleting: { $ne: true } });
+  if (owners.length === 0) return [];
+  const there = await db.collection("users").find({ _id: { $in: owners }, accessEndedAt: null }, { projection: { _id: 1 } }).toArray();
+  return there.map((user) => String(user._id));
+}
+
 export function createStore({ mongo, ownerUserId }) {
   const owner = new ObjectId(ownerUserId);
   return {

@@ -371,8 +371,15 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.canReachConnector(user('rando@example.com'), 'skills')).toBe(true);
     expect(access.canReachConnector(user('sam@example.com'), 'artifacts')).toBe(false);
     // the first declared role that lists the email wins
+    // The fixture is a file from before: it keeps machines, plans and GitHub everybody's.
     expect(access.accessOf(user('dup@example.com')).grants).toEqual(
-      new Set(['browser.use', 'browsers.add']),
+      new Set([
+        'browser.use',
+        'browsers.add',
+        'accounts.machine',
+        'accounts.plan',
+        'accounts.github',
+      ]),
     );
     expect(access.canUseVoice(user('dup@example.com'), 'other')).toBe(false);
     // a declared role with an empty voices list holds every voice
@@ -574,5 +581,33 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.accessOf(plain).kind).toBe('guest');
     expect(access.isOwner(plain)).toBe(false);
     expect(access.bankOf(plain)).toBeNull();
+  });
+});
+
+describe('cannotConnect', () => {
+  it('answers what the host resolved for the role of the person, and nothing for an administrator', () => {
+    const before = process.env.TENANT_ACCESS;
+    process.env.TENANT_ACCESS = JSON.stringify({
+      owner: 'owner@example.com',
+      roles: [
+        {
+          name: 'team',
+          members: ['sam@example.com'],
+          grants: ['accounts.google'],
+          cannotConnect: ['whatsapp'],
+        },
+      ],
+      member: { grants: [], cannotConnect: ['google', 'whatsapp'] },
+    });
+    let access;
+    jest.isolateModules(() => {
+      access = require('../tenantAccess');
+    });
+    expect(access.cannotConnect({ email: 'sam@example.com' })).toEqual(['whatsapp']);
+    expect(access.cannotConnect({ email: 'lee@example.com' })).toEqual(['google', 'whatsapp']);
+    expect(access.cannotConnect({ email: 'owner@example.com' })).toEqual([]);
+    expect(access.can({ email: 'sam@example.com' }, 'accounts.google')).toBe(true);
+    expect(access.permissionFrom()).toBe('owner@example.com');
+    process.env.TENANT_ACCESS = before;
   });
 });

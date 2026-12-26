@@ -25,7 +25,7 @@ function fixtureTenant() {
 }
 
 /** The generated keys (browser gate, identity) are not credentials this tenant declared; these tests are about the declared ones. */
-const GENERATED_KEYS = ["BROWSER_GATE_KEY=", "VERA_IDENTITY_KEY=", "MEMORY_GATE_KEY="];
+const GENERATED_KEYS = ["BROWSER_GATE_KEY=", "VERA_IDENTITY_KEY=", "VERA_NOTICE_KEYS=", "MEMORY_GATE_KEY="];
 const withoutGateKey = (text) => text.split("\n").filter((line) => !GENERATED_KEYS.some((key) => line.startsWith(key))).join("\n");
 
 /** A scratch directory with credential files laid out the way `renderSecrets` expects. */
@@ -637,14 +637,15 @@ test("renderSecrets reads a plain ref under <clientsDir>/<id>", () => {
 test("DEPLOYMENT_SKILLS_DIR lists the product's trees, then the team's skills, and is absent with neither", () => {
   const base = fixtureTenant();
   const productOnly = renderEnv(base);
-  assert.match(productOnly, /^DEPLOYMENT_SKILLS_DIR=\/skills-product\/shared:\/skills-product\/head$/m);
+  assert.match(productOnly, /^DEPLOYMENT_SKILLS_DIR=\/skills-product\/shared:\/skills-product\/head:\/skills-product\/admin$/m);
+  assert.match(productOnly, /^DEPLOYMENT_SKILLS_OWNER_DIRS=\/skills-product\/admin$/m, "the guide to running the installation is for who runs it");
   assert.match(productOnly, /^DEPLOYMENT_SKILLS_WATCH_INTERVAL_MS=5000$/m);
-  assert.doesNotMatch(productOnly, /DEPLOYMENT_SKILLS_OWNER_DIRS|DEPLOYMENT_SKILLS_OPTIONAL_DIRS|TENANT_SKILLS_URL/);
+  assert.doesNotMatch(productOnly, /DEPLOYMENT_SKILLS_OPTIONAL_DIRS|TENANT_SKILLS_URL/);
   const tenant = fixtureTenant();
   tenant.features = { ...tenant.features, skills: true };
   const both = renderEnv(tenant);
-  assert.match(both, /^DEPLOYMENT_SKILLS_DIR=\/skills-product\/shared:\/skills-product\/head:\/skills\/team$/m);
-  assert.doesNotMatch(both, /DEPLOYMENT_SKILLS_OWNER_DIRS/, "no directory of the working copy is a person's own any more");
+  assert.match(both, /^DEPLOYMENT_SKILLS_DIR=\/skills-product\/shared:\/skills-product\/head:\/skills-product\/admin:\/skills\/team$/m);
+  assert.match(both, /^DEPLOYMENT_SKILLS_OWNER_DIRS=\/skills-product\/admin$/m, "the working copy adds no directory of its own to the administrators' ones");
   assert.match(both, /^DEPLOYMENT_SKILLS_OPTIONAL_DIRS=\/skills\/team$/m, "the head starts before the service has made the team directory");
   assert.match(both, /^TENANT_SKILLS_URL=http:\/\/127\.0\.0\.1:\d+$/m);
   assert.doesNotMatch(both, /\{\{(?!VERA_USER_BANK)/);
@@ -912,7 +913,7 @@ test("TENANT_ACCESS is rendered for every tenant, carrying no secret, and TENANT
   const access = JSON.parse(/^TENANT_ACCESS='(.*)'$/m.exec(team)?.[1]);
   assert.equal(access.owner, "owner@example.com");
   assert.deepEqual(access.roles[0].members, ["sam@example.com"]);
-  assert.deepEqual(access.member.grants, ["browser.use"]);
+  assert.deepEqual(access.member.grants, ["browser.use", "browsers.add", "accounts.machine", "accounts.plan", "accounts.github"], "what the list implies, and what an installation from before keeps everybody's, is resolved for the head");
 });
 
 // With `servers[].scope: user` the memory page's bank is the signed-in user's: the URL carries the placeholder

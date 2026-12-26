@@ -11,11 +11,14 @@ import { ENTER } from '../ui';
 export function Fold({
   title,
   help,
+  value,
   className,
   children,
 }: {
   title: string;
   help?: string;
+  /** What is set now, in words, at the right of the closed row. */
+  value?: string;
   /** Overrides the default top margin, where the fold sits in a stack that spaces itself. */
   className?: string;
   children: ReactNode;
@@ -31,12 +34,15 @@ export function Fold({
         aria-controls={id}
         onClick={() => setOpen(!open)}
       >
-        <span className="min-w-0">
+        <span className="min-w-0 flex-1">
           {title}
           {help ? (
             <span className="text-text-secondary block text-xs font-normal">{help}</span>
           ) : null}
         </span>
+        {value ? (
+          <span className="text-text-secondary max-w-[50%] text-right font-normal">{value}</span>
+        ) : null}
         <ChevronDown
           aria-hidden="true"
           className={cn(

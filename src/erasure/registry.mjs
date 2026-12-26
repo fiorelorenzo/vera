@@ -29,7 +29,7 @@ export const STORES = [
     id: "account", by: "head", how: "erase", byAddress: true,
     holds: "the account, password hash, sessions (company sign-in's too), passkeys, API keys of their own, stored connector tokens, per-person settings, bans, the addresses they had, the apps they let in from outside with their choices and the record of their calls, the devices they signed in from and what was mailed to them",
     models: ["User", "Session", "Passkey", "Token", "Key", "PluginAuth", "AgentApiKey", "RefreshTokenBridge", "HookSettings", "Config", "TenantInvited", "TenantAccessEnded", "TenantAddressChange", "VeraSession", "TenantOutsideAccess", "TenantOutsideChoice", "TenantOutsideState", "TenantOutsideCall", "TenantOutsideAsk", "TenantProgramKey", "TenantProgramRun", "TenantSignInDevice", "TenantMailSend"],
-    collections: ["tenantoutsideasks", "mcp_authorization_fence_retries", "logs", "tenantaddresses"],
+    collections: ["tenantoutsideasks", "tenantoutsideaccesses", "mcp_authorization_fence_retries", "logs", "tenantaddresses"],
     services: ["mongodb"], backup: ["head"],
   },
   {
@@ -96,7 +96,7 @@ export const STORES = [
     backup: ["compose:openwa-data", "compose:telegram-data", "data/gws-accounts", "data/subscription-proxy"],
     collections: ["veragithubaccounts", "veragithubflows"],
   },
-  { id: "connectors", by: "settings", how: "erase", byAddress: true, holds: "their own connectors, voices and machine keys, with their credentials", backup: ["credentials", "credentials-shared"], state: ["secret-index.sealed", "account-preferences.json"] },
+  { id: "connectors", by: "settings", how: "erase", byAddress: true, holds: "their own connectors, voices and machine keys, with their credentials", backup: ["credentials", "credentials-shared"], state: ["secret-index.sealed", "account-preferences.json", "google-client-uploads.json"] },
   { id: "roster", by: "settings", how: "erase", byAddress: true, holds: "their entries in the tenant file: roles, push routing, model grants, key grants, delegations", services: [], backup: ["tenant", "config"] },
   { id: "config-history", by: "settings", how: "keep", holds: "earlier versions of the configuration, which still hold their entries", why: "every administrator's undo and record of changes stays; an undo that would give their access back is refused", backup: ["tenant"] },
   { id: "records", by: "settings", how: "pseudonymise", byAddress: true, holds: "the Settings audit trail and jobs, and the secrets broker's ledger and audit chain", services: ["secrets-broker"], backup: ["state"], why: "an audit record stays usable; a field naming the person becomes an opaque id", state: ["settings", "audit.jsonl", "jobs", "backups.json", "connector-checks.json", "connector-pending.json", "secret-reads.json", "broker", "leases.json"] },

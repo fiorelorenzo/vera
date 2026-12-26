@@ -995,3 +995,25 @@ test("erasing a person removes what only they could use, passes a shared plan to
     await r.done();
   }
 });
+
+test("without the permission for a plan a person signs in again to their own account and to no other", async () => {
+  const r = await rig({ tenant: { ...TENANT, access: { ...TENANT.access, ownAccounts: "by-permission" } } });
+  try {
+    const own = r.proxy.add({ provider: "claude", email: "ann@example.com", note: noted(ANN), prefix: prefixOf(ANN) });
+    const signIn = async (name) => {
+      const started = await r.accounts.startSignIn(ANN, { service: "claude" });
+      await r.accounts.completeSignIn(ANN, { state: started.state, redirectUrl: callbackFor(started.state, name) });
+      return until(async () => {
+        const answer = await r.accounts.signInStatus(ANN, started.state);
+        return answer.status === "wait" ? null : answer;
+      }, "the sign-in to end");
+    };
+    const other = await signIn("second");
+    assert.equal(other.status, "error");
+    assert.match(other.error, /takes a permission/);
+    assert.ok(!r.proxy.credentials.has("claude-second@example.com.json"), "the account the sign-in added is gone");
+    assert.deepEqual(await signIn("ann"), { status: "ok", accountId: own });
+  } finally {
+    await r.done();
+  }
+});

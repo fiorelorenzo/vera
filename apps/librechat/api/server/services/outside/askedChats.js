@@ -19,4 +19,34 @@ async function withoutAsked(conversationIds, connection = mongoose.connection) {
   return conversationIds.filter((id) => !asked.has(id));
 }
 
-module.exports = { withoutAsked };
+/**
+ * The app behind each of the viewer's asked chats among `conversationIds`, by the name its access was let in under: what waits
+ * in one is the app's question, and is said to be where it is answered outside the thread that says it.
+ */
+async function appsOfChats(userId, conversationIds, connection = mongoose.connection) {
+  const asked = await connection
+    .collection('tenantoutsideasks')
+    .find(
+      { userId: String(userId), conversationId: { $in: conversationIds } },
+      { projection: { conversationId: 1, grantId: 1 } },
+    )
+    .toArray();
+  if (asked.length === 0) {
+    return new Map();
+  }
+  const accesses = await connection
+    .collection('tenantoutsideaccesses')
+    .find(
+      { grantId: { $in: asked.map((row) => row.grantId) } },
+      { projection: { grantId: 1, name: 1 } },
+    )
+    .toArray();
+  const names = new Map(accesses.map((access) => [access.grantId, access.name]));
+  return new Map(
+    asked
+      .filter((row) => names.has(row.grantId))
+      .map((row) => [row.conversationId, names.get(row.grantId)]),
+  );
+}
+
+module.exports = { appsOfChats, withoutAsked };

@@ -2,7 +2,7 @@
  * TENANT-ONLY. The messages a paused chat holds, on the Approvals page: the same card as in the thread, answered from here. The
  * chat's run goes on where it paused; its status says what waits and what each call answered.
  */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useAtom } from 'jotai';
 import { Link } from 'react-router-dom';
 import type { TMessageContentParts } from 'librechat-data-provider';
@@ -13,19 +13,28 @@ import { sendCallsIn } from '~/components/Chat/Messages/Send/model';
 import type { SendCall } from '~/components/Chat/Messages/Send/model';
 import { sendRequests } from '~/components/Chat/Messages/Send/pause';
 import { useGetConvoIdQuery, useGetMessagesByConvoId } from '~/data-provider';
+import { useLocalize } from '~/hooks';
 
 export default function WaitingSends({
   conversationId,
   title,
+  app,
   status,
 }: {
   conversationId: string;
   title: string;
+  app: string | undefined;
   status: StreamStatusResponse | undefined;
 }) {
+  const localize = useLocalize();
   const [memory, setMemory] = useAtom(sendMemoryFamily(conversationId));
   const { data: conversation } = useGetConvoIdQuery(conversationId);
   const active = status?.active === true;
+  /** Once answered the chat leaves the waiting list, and the app's name with it: the card goes on saying whose it was. */
+  const [from, setFrom] = useState(app);
+  if (app != null && app !== from) {
+    setFrom(app);
+  }
   /** Once the run is over its status holds no parts: what each call answered is on the saved reply. */
   const { data: messages } = useGetMessagesByConvoId(conversationId, { enabled: !active });
   const pendingAction = status?.pendingAction ?? null;
@@ -79,6 +88,11 @@ export default function WaitingSends({
       >
         {title}
       </Link>
+      {from != null && (
+        <p className="text-text-secondary text-sm [overflow-wrap:anywhere]" data-testid="from-app">
+          {localize('com_ui_waiting_from_app', { 0: from })}
+        </p>
+      )}
       <AnsweredCard
         items={itemsOf(calls, pendingAction, memory, active)}
         conversationId={conversationId}
