@@ -66,7 +66,7 @@ export function createGitHub(context) {
       if (!info.canTriage && tree.milestones.length) cannot.push("milestones");
       if (board && !info.board?.writable) cannot.push("board");
       const areas = labels.filter(isArea);
-      const without = info.canTriage && areas.length ? cards.filter((card) => !labelsOf(card).some(isArea)) : [];
+      const without = info.canTriage && areas.length ? cards.filter((card) => card.overlaps?.choice !== "update" && !labelsOf(card).some(isArea)) : [];
       if (without.length) throw new FilingStop("area", `Name in each card's \`area\` one of the repository's area labels: ${areas.map((label) => label.name).join(", ")}.`);
       return {
         cannot,

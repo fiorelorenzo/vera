@@ -114,18 +114,23 @@ export async function fileCards({ adapter, context, cards, updates, state, save,
   }
 
   for (const card of cards) {
-    if (card.overlaps?.choice !== "link" || !can.relations || state().linked[card.id]) continue;
-    await step("links", card.id, async () => {
+    if (card.overlaps?.choice !== "link" || !can.relations || state().linked[card.id] !== undefined) continue;
+    const linked = await step("links", card.id, async () => {
       const other = await adapter.other(card.overlaps);
       if (other) await adapter.relate(state().cards[card.id], other);
+      return Boolean(other);
     });
-    await save((filing) => (filing.linked[card.id] = true));
+    await save((filing) => (filing.linked[card.id] = linked));
   }
 
   const diff = [];
   const updatedAt = {};
   await step("verify", null, async () => {
     const after = await listed();
+    // An existing card the tracker did not give, as one of another tracker: nothing was written into it or linked to it.
+    for (const card of [...cards, ...updates]) {
+      if (state().updated[card.id]?.missing || state().linked[card.id] === false) diff.push({ card: card.id, key: card.overlaps.id, what: "missing" });
+    }
     for (const card of cards) {
       const made = state().cards[card.id];
       const entries = after.get(card.id) ?? [];

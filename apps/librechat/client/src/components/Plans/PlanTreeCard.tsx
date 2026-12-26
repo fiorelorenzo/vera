@@ -58,6 +58,8 @@ export default function PlanTreeCard({
     .map((id) => tree.cards.find((each) => each.id === id)?.title)
     .filter(Boolean);
   const { overlaps } = card;
+  const filed = tree.filing?.cards[card.id];
+  const updated = tree.filing?.updated[card.id];
   return (
     <li className="border-border-light flex items-start gap-1 border-t py-1 pr-3 pl-1 first:border-t-0">
       {editable ? (
@@ -103,10 +105,15 @@ export default function PlanTreeCard({
             )}
           />
         </button>
-        {(mark != null || after.length > 0 || card.created != null) && (
+        {(mark != null || after.length > 0 || card.created != null || updated != null) && (
           <p className="text-text-secondary flex flex-wrap items-center gap-x-2 gap-y-1 pb-1 text-xs wrap-anywhere">
             {mark != null && <PlanTag mark={mark} />}
-            {card.created != null && <span className="font-medium">{card.created}</span>}
+            {card.created != null && <FiledKey url={filed?.url}>{card.created}</FiledKey>}
+            {updated != null && updated.missing !== true && (
+              <FiledKey url={updated.url}>
+                {localize('com_ui_plan_filing_updated_card', { 0: updated.key })}
+              </FiledKey>
+            )}
             {after.length > 0 && (
               <span>{localize('com_ui_plan_tree_after', { 0: after.join(', ') })}</span>
             )}
@@ -165,6 +172,23 @@ export default function PlanTreeCard({
         )}
       </div>
     </li>
+  );
+}
+
+/** What a card became on the tracker, opening it there where its address is known. */
+function FiledKey({ url, children }: { url?: string; children: React.ReactNode }) {
+  if (url == null) {
+    return <span className="font-medium">{children}</span>;
+  }
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="text-text-primary focus-visible:ring-ring-primary rounded-sm font-medium underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
+    >
+      {children}
+    </a>
   );
 }
 

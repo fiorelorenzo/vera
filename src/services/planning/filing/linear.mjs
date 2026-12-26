@@ -114,7 +114,7 @@ export function createLinear(context) {
         newProject,
       };
       const areas = labels.filter(isArea);
-      const without = areas.length ? cards.filter((card) => !labelsOf(card).some(isArea)) : [];
+      const without = areas.length ? cards.filter((card) => card.overlaps?.choice !== "update" && !labelsOf(card).some(isArea)) : [];
       if (without.length) throw new FilingStop("area", `Name in each card's \`area\` one of the team's area labels: ${areas.map((label) => label.name).join(", ")}.`);
       const full = need > 0 ? await room(need) : null;
       return {

@@ -24,7 +24,7 @@ let mockWhole: Plan[] = [];
 const tree = (over: Partial<PlanTreeData> = {}): PlanTreeData => ({
   version: 1,
   title: 'Returns from the app',
-  beside: 'APP-1',
+  target: { tracker: 'linear', name: 'Shop', cannot: ['estimates'] },
   project: { title: 'Shop', new: false },
   milestones: [{ id: 'm1', title: 'The customer returns' }],
   cards: [
@@ -75,10 +75,69 @@ beforeEach(() => {
   act.mockClear();
 });
 
+it('says where the cards go and what the tracker cannot hold', () => {
+  render(<PlanTree plan={plan()} act={act} />);
+  expect(screen.getByText('Goes in Shop on Linear.')).toBeTruthy();
+  expect(screen.getByText('It holds no points: they are written on each card.')).toBeTruthy();
+});
+
+it('shows what was filed and read back, and offers to take it back', async () => {
+  const [first, second, third] = tree().cards;
+  const filed = tree({
+    decision: 'create',
+    cards: [{ ...first, created: 'APP-2' }, { ...second, created: 'APP-3' }, third],
+    filing: {
+      target: { tracker: 'linear', name: 'Shop', cannot: [] },
+      total: { create: 2, update: 1 },
+      milestones: 1,
+      cards: { c1: { key: 'APP-2', url: 'https://x.example/2' }, c2: { key: 'APP-3' } },
+      updated: { c3: { key: 'APP-7' } },
+      diff: [{ card: 'c2', key: 'APP-3', what: 'differs', fields: ['estimate'] }],
+      finishedAt: 1,
+      undoUntil: Date.now() + 60_000,
+    },
+  });
+  render(<PlanTree plan={plan({ stage: 'filed', waitsFor: null }, filed)} act={act} />);
+  expect(
+    screen.getByText('Cards created: 2, updated: 1, with order and dependencies'),
+  ).toBeTruthy();
+  expect(screen.getByText('APP-3 Refund it: points differ')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'APP-2' }).getAttribute('href')).toBe(
+    'https://x.example/2',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(act).toHaveBeenCalledWith(plan().id, 'undo', undefined));
+});
+
+it('says what stopped a filing and what is still missing', () => {
+  const stopped = tree({
+    decision: 'create',
+    filing: {
+      target: { tracker: 'linear', name: 'Shop', cannot: [] },
+      total: { create: 2, update: 1 },
+      milestones: 1,
+      cards: { c1: { key: 'APP-2' } },
+      updated: {},
+      diff: [],
+      failed: { code: 'sign_in', reason: 'Sign in again.', card: 'c2', step: 'card' },
+    },
+  });
+  render(
+    <PlanTree
+      plan={plan({ stage: 'filing', waitsFor: { kind: 'stopped', reason: 'filing' } }, stopped)}
+      act={act}
+    />,
+  );
+  expect(screen.getByRole('alert').textContent).toContain(
+    'Stopped at Refund it. Sign in to Linear to create them.',
+  );
+  expect(screen.getByRole('alert').textContent).toContain('Still missing: Refund it, List returns');
+});
+
 it('counts the cards a yes creates and approves the version shown', async () => {
   render(<PlanTree plan={plan()} act={act} />);
   /* The one that repeats an existing card is updated, not created. */
-  fireEvent.click(screen.getByRole('button', { name: 'Create 2 cards beside APP-1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 2, update 1' }));
   await waitFor(() => expect(act).toHaveBeenCalledWith(plan().id, 'approve', { version: 1 }));
 });
 
@@ -135,7 +194,7 @@ it('marks what a redo changed and asks for a look before approving it', () => {
   expect(screen.getByText('Removed since you last looked: Refund it')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^Create/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'I have seen the changes' }));
-  expect(screen.getByRole('button', { name: 'Create 2 cards beside APP-1' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create 2 cards' })).toBeTruthy();
 });
 
 it('holds the yes while a change asked for is being made, and says what was asked', () => {
@@ -146,9 +205,9 @@ it('holds the yes while a change asked for is being made, and says what was aske
     />,
   );
   expect(screen.getByText('You asked: Split it')).toBeTruthy();
-  expect(
-    screen.getByRole('button', { name: 'Create 2 cards beside APP-1' }).hasAttribute('disabled'),
-  ).toBe(true);
+  expect(screen.getByRole('button', { name: 'Create 2, update 1' }).hasAttribute('disabled')).toBe(
+    true,
+  );
 });
 
 it('lets a member read the tree and change nothing', () => {
@@ -227,7 +286,7 @@ it('takes no look for granted from an edit that changed nothing', async () => {
 
 it('holds the yes while something typed is not saved or sent', () => {
   render(<PlanTree plan={plan()} act={act} />);
-  const create = () => screen.getByRole('button', { name: 'Create 2 cards beside APP-1' });
+  const create = () => screen.getByRole('button', { name: 'Create 2, update 1' });
   fireEvent.click(screen.getByRole('button', { name: /Start a return/, expanded: false }));
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   expect(create().hasAttribute('disabled')).toBe(false);
@@ -290,6 +349,6 @@ it('says a change was not made, and offers to try again or to leave the plan as 
   fireEvent.click(leave);
   expect(act).toHaveBeenCalledWith(plan().id, 'keep', undefined);
   view.rerender(<PlanTree plan={plan()} act={act} />);
-  const create = screen.getByRole('button', { name: 'Create 2 cards beside APP-1' });
+  const create = screen.getByRole('button', { name: 'Create 2, update 1' });
   await waitFor(() => expect(create.hasAttribute('disabled')).toBe(false));
 });

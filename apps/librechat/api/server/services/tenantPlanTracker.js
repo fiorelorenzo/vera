@@ -33,7 +33,9 @@ const TOOLS = {
 };
 /** Atlassian reaches its less used operations through a generic pair: only these are run through them. */
 const OPERATIONS = {
-  executeRead: names('listJiraIssueTransitions listJiraProjectIssueTypesMetadata getJiraIssueTypeMetaWithFields'),
+  executeRead: names(
+    'listJiraIssueTransitions listJiraProjectIssueTypesMetadata getJiraIssueTypeMetaWithFields',
+  ),
   executeWrite: names('createJiraIssueLink'),
 };
 
@@ -45,7 +47,11 @@ const refusal = (status, state, error, extra) => ({ status, body: { error, state
 /** The planning service's request, or the reason it is refused. */
 function parseRequest(body) {
   const { op, userId, email, project } = body ?? {};
-  if (!['links', 'call', 'page'].includes(op) || !ID.test(userId ?? '') || !ID.test(project ?? '')) {
+  if (
+    !['links', 'call', 'page'].includes(op) ||
+    !ID.test(userId ?? '') ||
+    !ID.test(project ?? '')
+  ) {
     return { error: 'op, userId and project are required' };
   }
   if (typeof email !== 'string' || email === '') {
@@ -222,12 +228,17 @@ function createPlanTracker(deps) {
 
   async function call(context, link, member, { tool, args, project }) {
     if (link.kind === 'github') {
-      const { status, body } = await deps.githubCall(context.req.user, 'POST', '/v1/github/tracker-call', {
-        id: link.id,
-        project,
-        tool,
-        args,
-      });
+      const { status, body } = await deps.githubCall(
+        context.req.user,
+        'POST',
+        '/v1/github/tracker-call',
+        {
+          id: link.id,
+          project,
+          tool,
+          args,
+        },
+      );
       if (status === 200) {
         return { status: 200, body: { data: body } };
       }
@@ -327,7 +338,10 @@ function createPlanTracker(deps) {
     const owned = member ? await deps.getProject(record.user, project) : record;
     const links = owned?.trackerLinks ?? [];
     if (op === 'links') {
-      return { status: 200, body: { links: await Promise.all(links.map((link) => shown(context, link, member))) } };
+      return {
+        status: 200,
+        body: { links: await Promise.all(links.map((link) => shown(context, link, member))) },
+      };
     }
     const link = links.find((each) => each.server === request.server && each.id === request.id);
     if (!link) {
