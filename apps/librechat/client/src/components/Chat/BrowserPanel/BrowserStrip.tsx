@@ -3,23 +3,26 @@
  *
  * On a phone the head never raises the browser sheet by itself (the 2026-12-01 decision row): when the assistant drives a
  * browser, or a question waits there, a strip above the composer says so with the site's logo, the page's title, a small
- * live picture and the V mark drawing, and a tap opens the sheet. The strip is the panel in its small form: the picture
- * stream is open for it as for the panel, and under the same rules (`LiveBrowser`).
+ * live picture and, after a still dot, the step under way in words, and a tap opens the sheet. The strip is the panel in
+ * its small form: the picture stream is open for it as for the panel, and under the same rules (`LiveBrowser`).
  */
-import { useContext } from 'react';
+import { useContext, useId } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useMediaQuery } from '@librechat/client';
+import { Constants } from 'librechat-data-provider';
 import { Logo, useBrowserPalette } from '~/components/Logo';
-import { MarkGlyph } from '~/components/Loading';
 import { useOptionalRightPanel } from '~/components/RightPanel/RightPanelContext';
 import usePresence from '~/components/RightPanel/usePresence';
 import { useLocalize } from '~/hooks';
+import { useActivity } from '~/hooks/Activity';
 import { useBrowserPictures } from '~/hooks/useBrowserLive';
+import { ChatContext } from '~/Providers/ChatContext';
 import { TRANSITION_MS } from '~/components/UnifiedSidebar/constants';
 import { cn } from '~/utils';
 import store from '~/store';
 import { BrowserLiveContext } from './BrowserLiveContext';
 import BlankTabIcon from './BlankTabIcon';
+import { StripStepLine } from './StepLine';
 import { hostOfUrl, isBlankTab, resolveSelection } from './liveModel';
 
 export default function BrowserStrip() {
@@ -38,6 +41,10 @@ export default function BrowserStrip() {
   const profile = resolved?.profile.name === strip?.profile ? resolved?.profile : undefined;
   const tab = profile == null ? undefined : resolved?.tab;
   const pictures = useBrowserPictures(profile?.name ?? null, tab == null ? [] : [tab], wanted);
+  const { working, approvals, handoffs } = useActivity(
+    useContext(ChatContext)?.conversation?.conversationId ?? Constants.NEW_CONVO,
+  );
+  const stepId = useId();
   if (live == null || !mounted || strip == null) {
     return null;
   }
@@ -49,7 +56,10 @@ export default function BrowserStrip() {
   } else if (tab != null && !isBlankTab(tab)) {
     title = tab.title || host;
   }
-  const attention = strip.kind === 'attention';
+  const attention =
+    strip.kind === 'attention' ||
+    approvals.includes(strip.profile) ||
+    handoffs.includes(strip.profile);
   return (
     <button
       type="button"
@@ -58,6 +68,8 @@ export default function BrowserStrip() {
       aria-label={localize(
         attention ? 'com_ui_browser_live_strip_waiting' : 'com_ui_browser_live_strip_driving',
       )}
+      // The name stays one sentence however often the step changes; the step is read with it, not announced.
+      aria-describedby={stepId}
       onClick={() => live.reveal({ profile: strip.profile })}
       className={cn(
         'bg-surface-secondary mx-3 mb-2 flex min-h-11 w-[calc(100%-1.5rem)] items-center gap-2.5 rounded-lg border p-2 text-left text-xs',
@@ -68,7 +80,6 @@ export default function BrowserStrip() {
         shown ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0',
       )}
     >
-      <MarkGlyph className="size-4" still={attention} />
       {tab != null && isBlankTab(tab) ? (
         <BlankTabIcon />
       ) : (
@@ -82,11 +93,7 @@ export default function BrowserStrip() {
       )}
       <span className="min-w-0 flex-1">
         <span className="text-text-primary block truncate font-medium">{title || host}</span>
-        <span className="text-text-secondary block truncate text-[11px]">
-          {localize(
-            attention ? 'com_ui_browser_live_state_waiting' : 'com_ui_browser_live_state_driving',
-          )}
-        </span>
+        <StripStepLine id={stepId} waiting={attention} step={working[strip.profile]} />
       </span>
       {picture != null && (
         <img
