@@ -11,7 +11,7 @@
 //                    read only) and `hidden` (what reaches nobody: a retry key, a draft's id)
 //
 // Every argument of a described tool is named by one of these, held by the tests against the recorded schemas
-// (`message-schemas.fixture.json`): the card shows everything that leaves.
+// (the fixture of `messages.test.mjs`): the card shows everything that leaves.
 //
 // Every tool `levels.mjs` puts at `send` is either described here or named below as no message, which the tests hold: a new one
 // is classified before it can reach a person with a card that does not know what it sends.
