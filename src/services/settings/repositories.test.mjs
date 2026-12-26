@@ -432,6 +432,18 @@ test("erasing says where GitHub did not take the authorisation back, and keeps t
   assert.equal(w.mongo.data.veragithubaccounts.length, 0);
 });
 
+test("a sign-in GitHub did not take back when access ended is still said when the person is erased", async (t) => {
+  const w = await world(t);
+  await w.signIn("bo", 2);
+  w.github.world.revokeStatus = 503;
+  await w.repositories.forgetPerson(PEOPLE.bo.id);
+  assert.equal(w.mongo.data.veragithubaccounts[0].sealed, undefined, "the token is gone");
+
+  w.github.world.revokeStatus = null;
+  assert.deepEqual(await w.repositories.forgetPerson(PEOPLE.bo.id, { erase: true, opaque: "erased-bo" }), { had: true, revoked: false, links: 0 });
+  assert.equal(w.mongo.data.veragithubaccounts.length, 0);
+});
+
 test("the code reader's client says what is missing as its own errors", async (t) => {
   const w = await world(t);
   await w.signIn("ada", 1);

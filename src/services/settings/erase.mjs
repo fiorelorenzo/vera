@@ -325,6 +325,8 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     // The broker counts by forgetting again; one that cannot (its own chain does not verify) has not been verified, and that is something left.
     const broken = broker ? await broker.forget({ addresses: person.addresses, userId: person.userId, opaque: person.opaque }).catch(() => ({ records: 0, entries: 1 })) : { records: 0, entries: 0 };
     return {
+      // Plans are erased from here only where planning is off (`eraseOff`), and are then asked about here too.
+      ...(plans ? { plans: (await plans.find({ by: person.userId }, { all: true })).length } : {}),
       "linked-accounts": homes + teamTokens(person).theirs.length + (await accounts.countPerson(person)) + (repositories ? await repositories.countPerson(person.userId) : 0),
       browsers: await settings.browsers.countPerson(person.addresses),
       connectors: left.ops.length,

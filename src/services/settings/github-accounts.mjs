@@ -136,19 +136,26 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
     return fresh.access;
   }
 
-  /** Signs the person out: the App's authorisation is taken back on GitHub where it can be, and the token is deleted here. */
+  /**
+   * Signs the person out: the App's authorisation is taken back on GitHub where it can be, and the token is deleted here. Where it could not
+   * be taken back, that alone stays written (`unrevoked`), so that erasing the person later says so.
+   */
   async function signOut(userId) {
-    let held = null;
+    const accounts = await collection(ACCOUNTS);
+    if (!(await accounts.findOne({ _id: userId }))) return;
+    let revoked = false;
     try {
-      held = await tokenFor(userId);
+      const held = await tokenFor(userId);
       if (held) {
         const { clientId, clientSecret } = await signInApp();
         await github.revoke({ clientId, clientSecret, access: held.token });
+        revoked = true;
       }
     } catch {
       // The copy here is what a chat could use: it goes whether or not GitHub answered.
     }
-    await forgetAccount(userId);
+    if (revoked) return forgetAccount(userId);
+    await accounts.updateOne({ _id: userId }, { $set: { unrevoked: true }, $unset: { sealed: "", githubId: "", login: "", connectedAt: "" } }, { upsert: true });
   }
 
   return {
@@ -164,7 +171,7 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
       const doc = app?.signIn ? await (await collection(ACCOUNTS)).findOne({ _id: found.userId }) : null;
       return {
         app: app ? { signIn: app.signIn, installUrl: app.slug ? `${GITHUB_WEB}/apps/${app.slug}/installations/new` : null } : null,
-        account: doc ? { login: doc.login } : null,
+        account: doc?.login ? { login: doc.login } : null,
         canSetUp: ADMIN.every((capability) => can(tenant, found.email, capability)),
       };
     },
@@ -186,7 +193,7 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
       const { tenant, clientId, clientSecret } = await signInApp();
       const tokens = await github.exchange({ clientId, clientSecret, code, verifier: flow.verifier, redirectUri: `${publicBase(tenant)}/api/tenant/github/callback` }, now());
       const user = await github.get(tokens.access, "/user");
-      await (await collection(ACCOUNTS)).updateOne({ _id: found.userId }, { $set: { githubId: user.id, login: user.login, sealed: sealed(tenant, found.userId, tokens), connectedAt: new Date(now()) } }, { upsert: true });
+      await (await collection(ACCOUNTS)).updateOne({ _id: found.userId }, { $set: { githubId: user.id, login: user.login, sealed: sealed(tenant, found.userId, tokens), connectedAt: new Date(now()) }, $unset: { unrevoked: "" } }, { upsert: true });
       audit.record({ actor: { email: found.email }, action: "github.sign_in", outcome: "ok", detail: {} });
       return { returnTo: flow.returnTo };
     },

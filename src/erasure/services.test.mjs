@@ -565,6 +565,7 @@ test("settings: with planning switched off their plans are erased from here", as
   const results = await r.erase.erase(ada);
   assert.deepEqual(erased, [ada.userId]);
   assert.deepEqual(results.plans, { state: "done", count: 2 });
+  assert.equal((await r.erase.remaining(ada)).plans, 0);
 });
 
 test("settings: a team Google token file is found by the address its name encodes", async (t) => {
