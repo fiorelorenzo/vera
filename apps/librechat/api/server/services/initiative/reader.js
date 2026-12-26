@@ -23,6 +23,8 @@ const MAX_TOKENS = 100_000;
 /** The longest a round may run. */
 const MAX_MS = 5 * 60 * 1000;
 const HAND_OVER = 'hand_over';
+/** The most unopened mails a round is asked to open at once. */
+const MAX_TO_OPEN = 10;
 
 /** A source kind of the record, and the kind it has in a matter (a chat is `topic`, removed with the chat). */
 const KINDS = {
@@ -377,7 +379,20 @@ async function readRound(round, deps) {
     zone: await deps.zoneOf(person),
     catalog: toolbox.catalog,
   });
-  const outcome = await runLoop({
+  /** Asked once to open what it has not: a mail known by its subject alone says too little to be recorded. */
+  let asked = false;
+  /** What was handed over and sent back for that: kept when no second hand-over comes. */
+  let held = null;
+  const recorded = new Set(known.flatMap((matter) => matter.sources.map(({ ref }) => ref)));
+  const unopened = (matters) => [
+    ...new Set(
+      matters
+        .flatMap((matter) => matter.sources)
+        .filter(({ kind, ref }) => kind === 'mail' && !recorded.has(ref) && !toolbox.lookedAt(ref))
+        .map(({ ref }) => ref),
+    ),
+  ];
+  const reading = runLoop({
     call,
     system,
     data:
@@ -393,7 +408,17 @@ async function readRound(round, deps) {
       if (!record.success) {
         return `error: the record does not have the shape: ${record.error.issues.map((issue) => `${issue.path.join('.')} ${issue.code}`).join('; ')}`;
       }
-      return recordProblem(record.data, toolbox, known) ?? { done: record.data };
+      const problem = recordProblem(record.data, toolbox, known);
+      if (problem || closing || asked || !toolbox.opensMail) {
+        return problem ?? { done: record.data };
+      }
+      const closed = unopened(record.data.matters);
+      if (closed.length === 0) {
+        return { done: record.data };
+      }
+      asked = true;
+      held = record.data;
+      return `error: you have not opened these mails: ${closed.slice(0, MAX_TO_OPEN).join(', ')}. Read them, several at once, then hand over again; where one cannot be read, say why in its matter.`;
     },
     maxSteps: MAX_STEPS,
     maxTokens: MAX_TOKENS,
@@ -402,6 +427,19 @@ async function readRound(round, deps) {
     closeAt,
     signal,
   });
+  let outcome;
+  try {
+    outcome = await reading;
+  } catch (error) {
+    if (!held) {
+      throw error;
+    }
+    outcome = { ended: 'failed' };
+  }
+  if (outcome.ended !== 'done' && held) {
+    const limit = LIMITS.has(outcome.ended) ? outcome.ended : outcome.limit;
+    outcome = { ended: 'done', value: held, ...(limit ? { limit } : {}) };
+  }
   /** Of its own new items, those a round at its limit never looked at: they come back at the next check. */
   const rested = new Set(
     (outcome.value?.matters ?? []).flatMap((m) => m.sources).map((s) => s.ref),
@@ -426,6 +464,24 @@ async function readRound(round, deps) {
   if (!(await deps.mayWrite(person))) {
     return { ended: 'gone', matters: 0, toMake: [] };
   }
+  /** What it cites of a shared box and was never given is sorted before anything is kept. */
+  const mine = new Set((items ?? []).map(({ id }) => id));
+  const settled = new Set([...others.map(({ id }) => id), ...recorded]);
+  /** What another voice of the box already has a matter on is its own: nothing to sort, and no round to queue for it. */
+  const elsewhere = await deps.matters.otherVoicesSources(person.id, voice, shared);
+  const cited = [
+    ...new Map(
+      outcome.value.matters
+        .flatMap((matter) => matter.sources)
+        .filter(
+          ({ kind, ref }) =>
+            !mine.has(ref) && !settled.has(ref) && !elsewhere.has(`${KINDS[kind]}|${ref}`),
+        )
+        .map(({ kind, ref }) => [ref, { kind: KINDS[kind], id: ref }]),
+    ).values(),
+  ];
+  const sorted = round.sortCited && cited.length > 0 ? await round.sortCited(cited) : null;
+  const handed = sorted?.others ?? [];
   const { written, toMake } = await keep(
     person.id,
     voice,
@@ -433,7 +489,7 @@ async function readRound(round, deps) {
     deps.matters,
     toolbox,
     () => deps.mayWrite(person),
-    { others, shared },
+    { others: [...others, ...handed.flatMap((one) => one.items)], shared },
   );
   /** And after the writes, so an account deleted meanwhile keeps nothing. */
   if (await deps.accountGone(person.id)) {
@@ -446,6 +502,8 @@ async function readRound(round, deps) {
     matters: written,
     toMake,
     ...(unseen.length > 0 ? { unseen } : {}),
+    ...(handed.length > 0 ? { handed } : {}),
+    ...(sorted?.cost ? { sorting: sorted.cost } : {}),
   };
 }
 

@@ -547,6 +547,8 @@ const startServer = async () => {
   app.use('/api/tenant/invites', routes.tenantInvites);
   /** TENANT-ONLY: a person's guests from outside the installation: invite one from a share dialog, list and end one's own. */
   app.use('/api/tenant/guests', routes.tenantGuests);
+  /** TENANT-ONLY: what the Email page of Settings asks the head, which alone sends mail (its test, the domain's records). */
+  app.use('/api/tenant/mail', routes.tenantMail);
   /** TENANT-ONLY: the person's switches for what tools outside Vera may reach. */
   app.use('/api/tenant/outside/functions', routes.outsideFunctions);
   /** TENANT-ONLY: the apps a person let in, and closing them. */

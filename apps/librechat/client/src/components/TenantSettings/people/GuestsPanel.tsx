@@ -4,6 +4,7 @@ import { CircleCheck, CircleX, Clock } from 'lucide-react';
 import { Callout } from '../ui';
 import { ExtendGuestDialog, EndGuestDialog } from './GuestDialogs';
 import { useAdminGuests } from './guests';
+import { MailNote } from './MailNote';
 import type { AdminGuest } from './guests';
 import { useLocalize } from '~/hooks';
 import { formatDay } from '~/utils/format';
@@ -87,6 +88,7 @@ export function GuestsPanel({ language }: { language: string }) {
                   <p className="text-text-secondary text-xs">
                     {t(`com_tenant_settings_guests_when_${guest.status}` as never, { date: day })}
                   </p>
+                  <MailNote mail={guest.status === 'active' ? guest.mail : undefined} />
                 </div>
                 <span
                   data-testid={`guest-status-${guest.id}`}

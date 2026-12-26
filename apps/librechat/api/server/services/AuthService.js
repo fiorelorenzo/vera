@@ -687,6 +687,8 @@ const setAuthTokens = async (userId, res, _session = null, req = null) => {
     let refreshToken;
     let refreshTokenExpires;
     const expiresIn = math(process.env.REFRESH_TOKEN_EXPIRY, DEFAULT_REFRESH_TOKEN_EXPIRY);
+    /** TENANT-ONLY: a session that did not exist is a sign-in, and a sign-in from a new device is mailed (`tenantAccountMail.js`). */
+    const signingIn = !_session && req != null;
 
     if (session && session._id && session.expiration != null) {
       refreshTokenExpires = session.expiration.getTime();
@@ -710,6 +712,10 @@ const setAuthTokens = async (userId, res, _session = null, req = null) => {
     });
 
     setCloudFrontAuthCookies(req, res, user, { userId: user?._id ?? userId });
+
+    if (signingIn) {
+      void require('./tenantAccountMail').defaultAccountMail().noticeSignIn(user, req, res);
+    }
 
     return token;
   } catch (error) {

@@ -479,6 +479,27 @@ describe('changing a person’s address', () => {
     expect(await emailOf(stranger)).toBe('susan@example.org');
   });
 
+  it('with mail, leaves the owner’s address to the owner and mails a new address to be confirmed', async () => {
+    const verifyAddress = jest.fn(async () => undefined);
+    const mailed = createChangeAddress({
+      User: models.User,
+      methods,
+      askSettings: (...args) => askSettings(...args),
+      forgetInvites,
+      mailsLinks: () => true,
+      verifyAddress,
+    });
+    await person('owner@example.com');
+    const ask = (who) =>
+      mailed.change({ actor: actor(who), email: 'owner@example.com', newEmail: 'x@example.org' });
+
+    /* Whoever held it could ask for a password link there and sign in as the owner. */
+    expect(await ask('boss@example.com')).toEqual({ ok: false, status: 403, code: 'owner_only' });
+    expect(verifyAddress).not.toHaveBeenCalled();
+    expect(await ask('owner@example.com')).toMatchObject({ ok: true });
+    expect(verifyAddress).toHaveBeenCalledWith('x@example.org');
+  });
+
   it('keeps the owner’s address for an administrator, and anyone else’s for someone who holds as much', async () => {
     await person('owner@example.com');
     await person('boss@example.com');

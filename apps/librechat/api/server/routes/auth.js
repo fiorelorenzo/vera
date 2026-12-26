@@ -11,6 +11,7 @@ const {
   requireTwoFactorSetupAcknowledgementToken,
   requireTwoFactorSetupFinalizationToken,
 } = require('@librechat/api');
+const { tenantMailReset } = require('~/server/middleware/tenantMailReset');
 const {
   resetPasswordRequestController,
   resetPasswordController,
@@ -110,6 +111,8 @@ router.post(
   requirePreAuthTenantContext,
   middleware.resetPasswordLimiter,
   middleware.checkBan,
+  /** TENANT-ONLY: the head's own reset by mail, where mail is configured (`tenantMailReset.js`). */
+  tenantMailReset,
   middleware.validatePasswordReset,
   resetPasswordRequestController,
 );
