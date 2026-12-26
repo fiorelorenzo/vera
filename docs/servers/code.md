@@ -661,6 +661,7 @@ Runs have a GitHub identity of their own, a GitHub App you create and install on
 
 ```yaml
 code:
+  # The same App reads the repositories projects link (docs/servers/code-access.md).
   githubApp: { appId: 123456, privateKey: GITHUB_APP_KEY }
 credentials:
   GITHUB_APP_KEY: github-app.pem

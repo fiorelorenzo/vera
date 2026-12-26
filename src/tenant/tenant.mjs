@@ -1502,9 +1502,15 @@ const CodeSchema = z
     installations: z.array(CodeInstallationSchema).default([]),
     projects: z.array(CodeProjectSchema).default([]),
     agent: z.record(z.string(), z.unknown()).default({}),
-    // The GitHub App runs clone and push with (`github-app.mjs`): its id, and the name in `credentials` of its private key, which only the code
-    // service is given. A run is given tokens of it for one repository; a project's own `credential`, which delivers, never reaches a run.
-    githubApp: z.object({ appId: z.union([z.number().int().positive(), nonEmpty()]), privateKey: nonEmpty() }).strict().optional(),
+    // The installation's GitHub App (`github-app.mjs`): its id, and the name in `credentials` of its private key, which only the code and the
+    // Settings services are given. A run is given tokens of it for one repository; a project's own `credential`, which delivers, never reaches a
+    // run. It also reads the repositories a project links, with or without Vera Code, once it has the two values a person signs in to it with
+    // (`clientId`, and `clientSecret` as a name in `credentials`; docs/servers/code-access.md). `slug` is its name in github.com/apps/<slug>.
+    githubApp: z
+      .object({ appId: z.union([z.number().int().positive(), nonEmpty()]), privateKey: nonEmpty(), slug: nonEmpty().optional(), clientId: nonEmpty().optional(), clientSecret: nonEmpty().optional() })
+      .strict()
+      .refine((app) => Boolean(app.clientId) === Boolean(app.clientSecret), { message: "set clientId and clientSecret together", path: ["clientSecret"] })
+      .optional(),
     // Run images other than the release's (an installation made from a checkout has no release to name one).
     image: nonEmpty().optional(),
     imageChrome: nonEmpty().optional(),
@@ -2934,6 +2940,11 @@ export const TenantSchema = z
       if (!credentialRefs.has("CODE_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'the server "code" requires the credential "CODE_API_KEY" (the bearer token of its code_status tool)' });
       if (loopbackServerPort(code) !== port || code.healthcheck?.tool !== "code_status") ctx.addIssue({ code: "custom", path: ["servers"], message: `server "code" must be streamable-http on http://127.0.0.1:${port}/mcp with healthcheck tool code_status, the code service's own address` });
     }
+    // The GitHub App is used with Vera Code off too (reading linked repositories), so what it names is checked either way.
+    for (const field of ["privateKey", "clientSecret"]) {
+      const ref = tenant.code.githubApp?.[field];
+      if (ref && !credentialRefs.has(ref)) ctx.addIssue({ code: "custom", path: ["code", "githubApp", field], message: `the GitHub App names the credential "${ref}", which \`credentials\` does not have` });
+    }
     // Vera Code: each tracker installation names a token of `credentials`, under an id of its own.
     if (tenant.features.code) {
       const ids = new Set();
@@ -2946,7 +2957,6 @@ export const TenantSchema = z
         }
       });
       const { githubApp } = tenant.code;
-      if (githubApp && !credentialRefs.has(githubApp.privateKey)) ctx.addIssue({ code: "custom", path: ["code", "githubApp", "privateKey"], message: `the runs' GitHub App names the credential "${githubApp.privateKey}", which \`credentials\` does not have` });
       // The same file under either name would hand a run what the service merges with.
       const fileOf = (ref) => JSON.stringify(tenant.credentials[ref] ?? ref);
       const projects = new Set();

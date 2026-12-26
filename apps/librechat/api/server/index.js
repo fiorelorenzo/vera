@@ -576,6 +576,8 @@ const startServer = async () => {
   app.use('/api/tenant/plans', routes.tenantPlans);
   /** TENANT-ONLY: the open work of the tracker projects a project links, read with the person's own connector. */
   app.use('/api/tenant/project-work', routes.tenantProjectWork);
+  /** TENANT-ONLY: GitHub sign-in and the repositories a project links, a proxy to the Settings service (404 unless TENANT_SETTINGS_URL). */
+  app.use('/api/tenant/github', routes.tenantGithub);
   /** TENANT-ONLY: the Skills page's reads and writes in the signed-in person's library besides the skills: rules, notes, proposals, history, undo, audience. */
   app.use('/api/tenant/library', routes.tenantLibrary);
   /** TENANT-ONLY: what was spent and on what, from the spend ledger. */

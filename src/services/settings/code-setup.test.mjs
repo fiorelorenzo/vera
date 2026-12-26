@@ -83,7 +83,7 @@ test("the GitHub App is saved with its PEM only when GitHub takes it", async (t)
   await refused(s.settings.codeSetup.githubApp(ADMIN, { appId: "123", privateKey: "not a key" }), 422, /\.pem/);
   await refused(s.settings.codeSetup.githubApp(EDITOR, { appId: "123", privateKey: PEM }), 403, /administrator/);
   await s.settings.codeSetup.githubApp(ADMIN, { appId: "123", privateKey: PEM.replaceAll("\n", "\r\n") });
-  assert.deepEqual(file(s).code.githubApp, { appId: 123, privateKey: "VERA_CODE_GITHUB_APP_KEY" });
+  assert.deepEqual(file(s).code.githubApp, { appId: 123, privateKey: "VERA_CODE_GITHUB_APP_KEY", slug: "vera" });
   assert.equal(value(s, "VERA_CODE_GITHUB_APP_KEY"), PEM.trimEnd());
   assert.doesNotMatch(trail(s), /PRIVATE KEY/);
 });
@@ -208,4 +208,29 @@ test("a provider of a kind nobody knows is refused as a bad configuration, not a
   const s = await makeSettings({ tenantText: on() });
   t.after(s.cleanup);
   await assert.rejects(s.settings.change(ADMIN, { ops: [{ op: "append", path: ["models", "providers"], value: { id: "odd", kind: "nope", label: "Odd", models: [] } }] }), (error) => error.status >= 400 && error.status < 500);
+});
+
+test("an administrator turns reading the linked code on and off, and the reader's key is made sealed with it", async (t) => {
+  const s = await makeSettings({
+    tenantText: (text) => {
+      const tenant = parse(text);
+      tenant.features.settings = true;
+      tenant.credentials.SETTINGS_API_KEY = "settings.token";
+      return stringify(tenant);
+    },
+  });
+  t.after(s.cleanup);
+  await refused(s.settings.codeSetup.reading(EDITOR, { on: true }), 403, /administrator/);
+  await s.settings.codeSetup.reading(ADMIN, { on: true });
+  assert.equal(file(s).features.codeReader, true);
+  assert.equal(file(s).credentials.CODE_READER_API_KEY, "code-reader.token");
+  const key = value(s, "CODE_READER_API_KEY");
+  assert.ok(key.length >= 32);
+  assert.ok(!readFileSync(join(s.clients, "homebase", "code-reader.token"), "utf8").includes(key));
+  assert.ok(!trail(s).includes(key));
+  await s.settings.codeSetup.reading(ADMIN, { on: false });
+  assert.equal(file(s).features.codeReader, false);
+  // Turned on again, the key the services hold stays the one they hold.
+  await s.settings.codeSetup.reading(ADMIN, { on: true });
+  assert.equal(value(s, "CODE_READER_API_KEY"), key);
 });
