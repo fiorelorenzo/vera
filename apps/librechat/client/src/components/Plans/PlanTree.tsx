@@ -238,11 +238,13 @@ function Tree({ plan, tree, act }: { plan: Plan; tree: PlanTreeData; act: PlanAc
         );
       })}
 
-      {(dropped > 0 || updates > 0 || tree.decision !== 'create') && (
+      {(dropped > 0 || tree.decision !== 'create') && (
         <div className="border-border-light space-y-1 border-t px-3 py-2 text-xs">
           <p className="text-text-secondary empty:hidden">
             {dropped > 0 && `${localize('com_ui_plan_tree_dropped', { 0: String(dropped) })} `}
-            {updates > 0 && localize('com_ui_plan_updates', { 0: String(updates) })}
+            {updates > 0 &&
+              tree.decision !== 'create' &&
+              localize('com_ui_plan_updates', { 0: String(updates) })}
           </p>
           {tree.decision !== 'create' && tree.target != null && (
             <PlanDestination

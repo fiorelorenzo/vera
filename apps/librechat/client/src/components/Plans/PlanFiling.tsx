@@ -74,7 +74,7 @@ function useBlockedWords() {
       return localize('com_ui_plan_blocked_tracker', { 0: at, 1: blocked.message ?? '' });
     }
     return localize(key, {
-      0: blocked.code === 'full' ? (name ?? at) : at,
+      0: at,
       1: String(blocked.max ?? ''),
       2: String(blocked.used ?? ''),
       3: String(blocked.need ?? ''),
