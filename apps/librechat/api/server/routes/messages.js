@@ -57,6 +57,7 @@ const db = require('~/models');
 
 const retentionStore = { stampForcedRetention: db.stampForcedRetention };
 
+const { noteEdits } = require('~/server/services/outside/asks');
 const router = express.Router();
 const filterStoredMessageContent = createContentFilter({
   messageCount: 1,
@@ -92,6 +93,8 @@ const storedMessageMutationMiddleware = [
 ];
 
 router.use(requireJwtAuth);
+/* TENANT: an answer an app asked for is no longer its own once the person changes it (`services/outside/asks.js`). */
+router.use(noteEdits);
 router.post(
   '/:conversationId/owner-text',
   createPrivateTextView({

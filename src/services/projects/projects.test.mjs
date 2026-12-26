@@ -356,14 +356,19 @@ test("a decision stated in a chat is proposed with its sentence to that chat's p
   const projects = createProjects({ store, records: { list: async () => records }, proposals });
   const at = new Date("2026-01-05T10:00:00Z");
   const data = {
-    conversations: [{ conversationId: "c1", chatProjectId: PROJECT, user: "uAda", updatedAt: at }],
+    conversations: [
+      { conversationId: "c1", chatProjectId: PROJECT, user: "uAda", updatedAt: at },
+      /* One an outside app asked in: what it says is not the person's, so nothing is read from it. */
+      { conversationId: "c2", chatProjectId: PROJECT, user: "uAda", updatedAt: at },
+    ],
+    tenantoutsideasks: [{ conversationId: "c2" }],
     messages: [
       { conversationId: "c1", createdAt: at, isCreatedByUser: true, text: "We decided to ship the pilot on Friday.\nAsk Grace." },
       { conversationId: "c1", createdAt: at, isCreatedByUser: false, content: [{ type: "tool_call", tool_call: { output: "SECRET from a mail" } }, { type: "text", text: "Noted." }] },
     ],
   };
   const cursor = (rows) => ({ sort: () => cursor(rows), toArray: async () => rows });
-  const mongo = { db: async () => ({ collection: (name) => ({ find: () => cursor(data[name]) }) }) };
+  const mongo = { db: async () => ({ collection: (name) => ({ find: () => cursor(data[name] ?? []) }) }) };
   const asked = [];
   const complete = async (args) => {
     asked.push(args.messages[0].content);
@@ -400,7 +405,7 @@ test("the pass reads no chat of an erased person, and keeps nothing said by one 
     messages: [{ conversationId: "c1", createdAt: at, isCreatedByUser: true, text: "We decided to ship the pilot on Friday." }],
   };
   const cursor = (rows) => ({ sort: () => cursor(rows), toArray: async () => rows });
-  const mongo = { db: async () => ({ collection: (name) => ({ find: () => cursor(data[name]) }) }) };
+  const mongo = { db: async () => ({ collection: (name) => ({ find: () => cursor(data[name] ?? []) }) }) };
   const erased = new Set(["uAda"]);
   let asked = 0;
   const complete = async () => {
@@ -428,7 +433,7 @@ test("the pass reads only new messages of a chat that comes back, and gives up o
   const messages = [{ createdAt: chat.updatedAt, isCreatedByUser: true, text: "The first thing said." }];
   const filters = [];
   const cursor = (rows) => ({ sort: () => cursor(rows), toArray: async () => rows });
-  const mongo = { db: async () => ({ collection: (name) => ({ find: (filter) => (filters.push(filter), cursor(name === "messages" ? messages : [chat])) }) }) };
+  const mongo = { db: async () => ({ collection: (name) => ({ find: (filter) => (name !== "tenantoutsideasks" && filters.push(filter), cursor(name === "tenantoutsideasks" ? [] : name === "messages" ? messages : [chat])) }) }) };
   const asked = [];
   let broken = false;
   const complete = async (args) => {
@@ -466,7 +471,7 @@ test("notes on a chat whose person cannot pay yet wait, are written once they ca
   const messages = [{ createdAt: chat.updatedAt, isCreatedByUser: true, text: "We decided to ship the pilot on Friday." }];
   const filters = [];
   const cursor = (rows) => ({ sort: () => cursor(rows), toArray: async () => rows });
-  const mongo = { db: async () => ({ collection: (name) => ({ find: (filter) => (filters.push(filter), cursor(name === "messages" ? messages : [chat])) }) }) };
+  const mongo = { db: async () => ({ collection: (name) => ({ find: (filter) => (name !== "tenantoutsideasks" && filters.push(filter), cursor(name === "tenantoutsideasks" ? [] : name === "messages" ? messages : [chat])) }) }) };
   let held = true;
   const asked = [];
   const modelFor = async ({ userId }) => {

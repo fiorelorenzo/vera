@@ -633,6 +633,9 @@ export default function WhoIsInPage() {
           {unread.includes('apps') ? (
             <Callout tone="warn">{localize('com_who_opening_unread')}</Callout>
           ) : null}
+          {opening.fn.kind === 'voice' ? (
+            <Callout tone="warn">{localize('com_who_opening_voice')}</Callout>
+          ) : null}
           {apps.length > 0 ? <p className="text-sm">{localize('com_who_opening_who')}</p> : null}
           <ul className={apps.length > 0 ? card : 'hidden'}>
             {apps.map((each) => (

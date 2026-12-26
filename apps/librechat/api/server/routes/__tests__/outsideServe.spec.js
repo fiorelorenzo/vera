@@ -1816,7 +1816,9 @@ describe('asking a voice', () => {
   const { GenerationJobManager } = require('@librechat/api');
   const asks = require('~/server/services/outside/asks');
   const programKeys = require('~/server/services/outside/programKeys');
-  const { askedConfig } = require('~/server/services/outside/askedPolicy');
+  const { askedConfig, heldConfig } = require('~/server/services/outside/askedPolicy');
+  const { withoutAsked } = require('~/server/services/outside/askedChats');
+  const { NO_PARENT } = require('librechat-data-provider').Constants;
   /** The head's generation jobs, by chat. */
   const jobs = new Map();
   let getJob;
@@ -1920,14 +1922,51 @@ describe('asking a voice', () => {
     expect((await call(who, 'read_voice_answer', { ask: first.ask })).error).toBeDefined();
   });
 
+  it('gives the app nothing of an answer the person steered or edited', async () => {
+    const who = await connect();
+    await open({ 'voice:nora': 'open' });
+    const first = await answerOf(who, 'ask_voice', question);
+    const answerId = `${mockDispatch.mock.calls[0][0].run.conversationId}-answer`;
+    await models.Message.updateOne(
+      { messageId: answerId },
+      {
+        content: [
+          { type: 'steer', steer: 'say more' },
+          { type: 'text', text: 'Theirs.' },
+        ],
+      },
+    );
+    expect(await answerOf(who, 'read_voice_answer', { ask: first.ask })).toMatchObject({
+      status: 'failed',
+    });
+    await models.Message.updateOne(
+      { messageId: answerId },
+      { content: [{ type: 'text', text: 'Edited by hand.' }] },
+    );
+    await new Promise((resolve) =>
+      asks.noteEdits(
+        { method: 'PUT', path: `/chat/${answerId}`, user: { id: String(users.ada._id) } },
+        {},
+        resolve,
+      ),
+    );
+    const said = await answerOf(who, 'read_voice_answer', { ask: first.ask });
+    expect(JSON.stringify(said)).not.toContain('Edited by hand');
+    expect(said.status).toBe('failed');
+  });
+
   it('starts nothing past two unanswered questions', async () => {
     const who = await connect();
     await open({ 'voice:nora': 'open' });
     mockDispatch.mockImplementation(turn('requires_action'));
     await call(who, 'ask_voice', question);
-    await call(who, 'ask_voice', question);
-    const third = await call(who, 'ask_voice', question);
-    expect(third.result.isError).toBe(true);
+    /* Two at once cannot both take the last place. */
+    const both = await Promise.all([
+      call(who, 'ask_voice', question),
+      call(who, 'ask_voice', question),
+    ]);
+    expect(both.filter((each) => each.result.isError).length).toBeGreaterThanOrEqual(1);
+    expect((await call(who, 'ask_voice', question)).result.isError).toBe(true);
     expect(mockDispatch).toHaveBeenCalledTimes(2);
   });
 
@@ -1993,10 +2032,42 @@ describe('asking a voice', () => {
       expect(policy.allow).not.toContain(writes);
     }
 
+    expect(policy).toMatchObject({ allowAlways: false, agentModes: false });
+    /* The receipts read the config on their own, and get the same. */
+    const config = { endpoints: { agents: { toolApproval: mockMcp.policy } } };
+    expect(heldConfig(conversationId, config).endpoints.agents.toolApproval.mode).toBe('default');
+
+    const paused = (parentMessageId) =>
+      jobs.set(conversationId, {
+        status: 'requires_action',
+        createdAt: 7,
+        metadata: { userMessage: { parentMessageId } },
+      });
+    const answerId = `${conversationId}-answer`;
+    paused(NO_PARENT);
     expect(programKeys.narrowed(await held('/resume', { conversationId }))).toBe(true);
-    /* What the person writes in that chat is theirs, and so is a later turn of it that pauses. */
-    expect(programKeys.narrowed(await held('/agents', { conversationId }))).toBe(false);
-    jobs.set(conversationId, { status: 'requires_action', createdAt: 8 });
+    /* A regenerate, continue or edit of the question or its answer names the question's own parent: none. */
+    for (const rerun of [
+      { isRegenerate: true },
+      { isRegenerate: true, isContinued: true },
+      { messageId: 'edited-question' },
+    ]) {
+      const req = await held('/agents', { conversationId, parentMessageId: NO_PARENT, ...rerun });
+      expect([rerun, programKeys.narrowed(req)]).toEqual([rerun, true]);
+    }
+    /* What the person writes below the answer is theirs, and so is a later turn of it that pauses. */
+    const next = await held('/agents', { conversationId, parentMessageId: answerId });
+    expect([programKeys.narrowed(next), next._askedChat]).toEqual([false, true]);
+    expect(heldConfig(conversationId, config)).toBe(config);
+    paused(answerId);
     expect(programKeys.narrowed(await held('/resume', { conversationId }))).toBe(false);
+
+    await asks.followCopy(String(users.ada._id), conversationId, 'copy-of-it');
+    const copy = await held('/agents', {
+      conversationId: 'copy-of-it',
+      parentMessageId: NO_PARENT,
+    });
+    expect(programKeys.narrowed(copy)).toBe(true);
+    expect(await withoutAsked([conversationId, 'copy-of-it', 'other'])).toEqual(['other']);
   });
 });

@@ -4,21 +4,25 @@
  * An app asks a voice its person opened. The question runs as a normal turn of that voice, in a chat of the person's, started the
  * way a schedule starts one, and it is narrowed like a program key's: handoffs reach opened voices only and nothing wakes it
  * again. An app cannot answer an approval, so in that turn only what the installation knows as reading is free: every other tool
- * asks the person in Vera. The narrowing holds for the asked turn and the turns that resume it, not for what the person then
- * writes in the chat.
+ * asks the person in Vera. The hold covers every turn on the question itself (the asked one, its resumes, and a regenerate,
+ * continue, edit or retry of it or of its answer), not what the person then writes below the answer.
  *
- * `TenantOutsideAsk` keeps which chat and which answer a question became, never the question or the answer.
+ * `TenantOutsideAsk` keeps which chat and which answer a question became, never the question or the answer. It is also the mark
+ * that keeps the chat out of what Vera learns in the background (`askedChats.js`), so it lasts as long as the person.
  */
 const { randomUUID } = require('node:crypto');
 const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
 const { createAgentTriggerEnvelope, GenerationJobManager } = require('@librechat/api');
-const { Constants } = require('librechat-data-provider');
+const { Constants, ContentTypes } = require('librechat-data-provider');
 const { Problem } = require('./problem');
+const { hold } = require('./askedPolicy');
+const { outsideConfig } = require('./config');
 const db = require('~/models');
 
-const KEPT_SECONDS = 90 * 24 * 60 * 60;
 const HOUR_MS = 60 * 60 * 1000;
+/** How long a claimed question counts as unanswered before its turn has a job to be seen by. */
+const STARTING_MS = 60 * 1000;
 /** Questions a person's apps may ask in an hour (one access takes half at most), and how many may be unanswered at once. */
 const LIMITS = Object.freeze({ hour: 20, share: 0.5, running: 2 });
 /** How long one call waits for the answer before it says the voice is still working. Below the time of a call. */
@@ -60,13 +64,16 @@ function askModel() {
       responseMessageId: { type: String, default: null },
       /** The generation job's `createdAt`: what tells the asked turn from a later one of the same chat. */
       generation: { type: Number, default: null },
+      /** The person edited the answer: it is theirs, and the app is not given it. */
+      changed: { type: Boolean, default: false },
+      /** The chat was forked or duplicated from an asked one: it keeps the mark and the hold, and no app reads it. */
+      copy: { type: Boolean, default: false },
       createdAt: { type: Date, default: Date.now },
     },
     { versionKey: false },
   );
   schema.index({ userId: 1, createdAt: -1 });
   schema.index({ conversationId: 1 });
-  schema.index({ createdAt: 1 }, { expireAfterSeconds: KEPT_SECONDS });
   return mongoose.model('TenantOutsideAsk', schema);
 }
 
@@ -97,12 +104,19 @@ async function stateOf(record) {
   if (job?.status === 'running') {
     return { status: 'working' };
   }
+  if (record.changed) {
+    return { status: 'taken' };
+  }
   if (job?.status !== 'error' && job?.status !== 'aborted' && record.responseMessageId) {
     const [message] = await db.getMessages({
       conversationId: record.conversationId,
       user: record.userId,
       messageId: record.responseMessageId,
     });
+    /* A turn the person steered answers them too, not the app. */
+    if (message?.content?.some((part) => part?.type === ContentTypes.STEER)) {
+      return { status: 'taken' };
+    }
     if (message && !message.unfinished && !message.error) {
       return { status: 'answered', answer: textOf(message).slice(0, ANSWER_MAX) };
     }
@@ -131,6 +145,13 @@ async function outcome(record, deadline) {
       next: `The voice waits for the person's yes in Vera, at ${chat}. You cannot give it: tell them, then call read_voice_answer.`,
     };
   }
+  if (state.status === 'taken') {
+    return {
+      ...said,
+      status: 'failed',
+      next: `The person took this turn over in Vera, so its answer is theirs: ${chat}.`,
+    };
+  }
   if (state.status === 'failed') {
     return {
       ...said,
@@ -140,28 +161,42 @@ async function outcome(record, deadline) {
   return said;
 }
 
-/** Refused past the hour's questions or with too many unanswered; nothing is started then. */
-async function admit(userId, grantId) {
-  const recent = await askModel()
-    .find({ userId, createdAt: { $gte: new Date(Date.now() - HOUR_MS) } })
+/**
+ * Claims a place for `claim`, or refuses past the hour's questions or with too many unanswered. The record is made first and
+ * judged against the ones made before it, so two questions at once cannot both take the last place.
+ */
+async function admit(claim) {
+  const { _id } = await askModel().create(claim);
+  const { userId, grantId } = claim;
+  const earlier = await askModel()
+    .find({
+      userId,
+      _id: { $lt: _id },
+      copy: { $ne: true },
+      createdAt: { $gte: new Date(Date.now() - HOUR_MS) },
+    })
     .lean();
-  const own = recent.filter((each) => each.grantId === grantId).length;
-  if (recent.length >= LIMITS.hour || own >= LIMITS.hour * LIMITS.share) {
-    throw Object.assign(new Problem('Too many questions to voices. Try again in an hour.'), {
-      limited: true,
-    });
-  }
-  const states = await Promise.all(
-    recent.map(async (record) => (await jobOf(record))?.status ?? null),
-  );
-  const open = states.filter((status) => status === 'running' || status === 'requires_action');
-  if (open.length >= LIMITS.running) {
-    throw Object.assign(
-      new Problem(
-        'Two questions are still open. Read their answers, or wait for the person, before asking another.',
-      ),
-      { limited: true },
+  const own = earlier.filter((each) => each.grantId === grantId).length;
+  let words = null;
+  if (earlier.length >= LIMITS.hour || own >= LIMITS.hour * LIMITS.share) {
+    words = 'Too many questions to voices. Try again in an hour.';
+  } else {
+    const open = await Promise.all(
+      earlier.map(async (record) => {
+        const status = (await jobOf(record))?.status;
+        const starting =
+          record.generation == null && Date.now() - record.createdAt.getTime() < STARTING_MS;
+        return status === 'running' || status === 'requires_action' || (!status && starting);
+      }),
     );
+    if (open.filter(Boolean).length >= LIMITS.running) {
+      words =
+        'Two questions are still open. Read their answers, or wait for the person, before asking another.';
+    }
+  }
+  if (words) {
+    await askModel().deleteOne({ _id });
+    throw Object.assign(new Problem(words), { limited: true });
   }
 }
 
@@ -177,12 +212,16 @@ async function ask(person, { voice, question }, context) {
   if (!agentId) {
     throw new Problem('That voice cannot be asked now.');
   }
-  await admit(person.id, context.grantId);
   const askId = randomUUID();
   const conversationId = randomUUID();
-  await context.writing('write', conversationId);
   const record = { askId, userId: person.id, grantId: context.grantId, voice, conversationId };
-  await askModel().create(record);
+  await admit(record);
+  try {
+    await context.writing('write', conversationId);
+  } catch (error) {
+    await askModel().deleteOne({ askId });
+    throw error;
+  }
   const from = FROM[(process.env.TENANT_DEFAULT_LOCALE ?? '').slice(0, 2)] ?? FROM.en;
   const now = Date.now();
   /* Required here, not at load: the trigger service builds itself when first required. */
@@ -225,7 +264,7 @@ async function ask(person, { voice, question }, context) {
 
 async function readAnswer(person, { ask: askId }, context) {
   const record = await askModel()
-    .findOne({ askId, userId: person.id, grantId: context.grantId })
+    .findOne({ askId, userId: person.id, grantId: context.grantId, copy: { $ne: true } })
     .lean();
   if (!record || !context.voices.has(record.voice)) {
     throw new Problem('There is no such question of this app.');
@@ -295,21 +334,72 @@ function askTools(reach) {
   ];
 }
 
-/** The record of the asked turn a chat request starts or resumes, or null. */
+/**
+ * The record of an asked chat when `req` starts or resumes a turn on its question, or null. A request that is in an asked
+ * chat at all is marked `_askedChat`, which keeps it out of the memory agent.
+ */
 async function askOf(req) {
-  const { newConversationId, conversationId } = req.body ?? {};
+  const { newConversationId, conversationId, parentMessageId } = req.body ?? {};
   const userId = req.user?.id;
-  if (req.method !== 'POST' || !userId) {
+  const fired = req._isAgentTrigger === true && typeof newConversationId === 'string';
+  const chat = fired ? newConversationId : conversationId;
+  if (req.method !== 'POST' || !userId || typeof chat !== 'string' || !outsideConfig()) {
     return null;
   }
-  if (req._isAgentTrigger === true && typeof newConversationId === 'string') {
-    return askModel().findOne({ userId, conversationId: newConversationId }).lean();
-  }
-  if (req.path !== '/resume' || typeof conversationId !== 'string') {
+  const record = await askModel().findOne({ userId, conversationId: chat }).lean();
+  if (!record) {
     return null;
   }
-  const record = await askModel().findOne({ userId, conversationId }).lean();
-  return record && (await jobOf(record)) ? record : null;
+  req._askedChat = true;
+  /* A stop or a steer starts no turn. */
+  if (/^\/(abort|steer)/.test(req.path)) {
+    return null;
+  }
+  /* The turn's own message is the chat's first, or an edit of it: the question. A rerun of its answer names it the same way. */
+  let parent = fired ? Constants.NO_PARENT : parentMessageId;
+  if (!fired && req.path === '/resume') {
+    parent = (await GenerationJobManager.getJob(chat))?.metadata?.userMessage?.parentMessageId;
+  }
+  const held = (parent ?? Constants.NO_PARENT) === Constants.NO_PARENT;
+  if (!held) {
+    hold(chat, null);
+  }
+  return held ? record : null;
+}
+
+/** A forked or duplicated chat keeps the mark of the one it was made from. */
+async function followCopy(userId, fromId, toId) {
+  if (!outsideConfig()) {
+    return;
+  }
+  const record = await askModel().findOne({ userId, conversationId: fromId }).lean();
+  if (record && typeof toId === 'string') {
+    const { grantId, voice } = record;
+    await askModel().create({
+      askId: randomUUID(),
+      userId,
+      grantId,
+      voice,
+      conversationId: toId,
+      copy: true,
+    });
+  }
+}
+
+/** Express middleware of the message routes: an answer the person changes is no longer what the voice answered an app. */
+async function noteEdits(req, _res, next) {
+  if (req.method === 'GET' || !req.user?.id || !outsideConfig()) {
+    return next();
+  }
+  try {
+    await askModel().updateMany(
+      { userId: req.user.id, responseMessageId: { $in: req.path.split('/').filter(Boolean) } },
+      { changed: true },
+    );
+    return next();
+  } catch (error) {
+    return next(error);
+  }
 }
 
 /**
@@ -358,6 +448,10 @@ async function holdAsked(req, _res, next) {
     if (record) {
       req._outsideAsk = record.grantId;
       req._outsideReads = await readsOf(req.user, record.voice);
+      hold(record.conversationId, req._outsideReads);
+      if (req.body?.editedContent) {
+        await askModel().updateOne({ askId: record.askId }, { changed: true });
+      }
     }
     return next();
   } catch (error) {
@@ -367,4 +461,14 @@ async function holdAsked(req, _res, next) {
 
 const eraseUser = (userId) => askModel().deleteMany({ userId: String(userId) });
 
-module.exports = { LIMITS, askModel, askOf, askTools, eraseUser, holdAsked, readsOf };
+module.exports = {
+  LIMITS,
+  askModel,
+  askOf,
+  askTools,
+  eraseUser,
+  followCopy,
+  holdAsked,
+  noteEdits,
+  readsOf,
+};

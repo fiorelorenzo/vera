@@ -4,6 +4,17 @@
  * The tool policy of a turn an app's question started (`asks.js` marks the request with what it may run free): the installation's
  * refusals and asks, and nothing else without a yes. Its own module so the config middleware can apply it to whatever it loads.
  */
+/** The held chats, for a reader that has no request: the write receipts read the config on their own. */
+const held = new Map();
+
+/** Marks `conversationId`'s turn as held with what it may run free, or with null as no longer held. */
+function hold(conversationId, reads) {
+  if (reads) {
+    held.set(conversationId, reads);
+  } else {
+    held.delete(conversationId);
+  }
+}
 function askedConfig(req, config) {
   if (!req._outsideReads) {
     return config;
@@ -24,6 +35,9 @@ function askedConfig(req, config) {
           ...(chat && { chat: reading }),
           enabled: true,
           mode: 'default',
+          /* No yes of an asked turn is remembered, and none remembered before counts. */
+          allowAlways: false,
+          agentModes: false,
           allow: req._outsideReads,
         },
       },
@@ -31,4 +45,8 @@ function askedConfig(req, config) {
   };
 }
 
-module.exports = { askedConfig };
+/** `config` as the turn of `conversationId` under way reads it. */
+const heldConfig = (conversationId, config) =>
+  askedConfig({ _outsideReads: held.get(conversationId) }, config);
+
+module.exports = { askedConfig, heldConfig, hold };
