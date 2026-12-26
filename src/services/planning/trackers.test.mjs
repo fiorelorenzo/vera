@@ -144,7 +144,7 @@ test("an App that may only read issues is said before the yes", async () => {
 function fakeJira({ links = true, points = true } = {}) {
   const state = { issues: [], links: [], calls: [], transitions: [] };
   const issue = (fields) => {
-    const made = { key: `SHOP-${state.issues.length + 1}`, fields: { created: new Date().toISOString(), updated: new Date().toISOString(), status: { name: "To Do", statusCategory: { key: "new" } }, comment: [], labels: [], ...fields } };
+    const made = { key: `SHOP-${state.issues.length + 1}`, fields: { created: new Date().toISOString(), updated: new Date().toISOString(), status: { name: "To Do", statusCategory: { key: "new" } }, comment: [], labels: [], ...(state.assignee ? { assignee: state.assignee } : {}), ...fields } };
     state.issues.push(made);
     return made;
   };
@@ -223,6 +223,37 @@ test("a Jira card goes to the backlog, and taking back never marks one done wher
   await filer.undo(plan, { state: () => plan.proposal.filing, save: async (apply) => apply(plan.proposal.filing, plan.proposal), alive: async () => {} });
   assert.deepEqual([first.fields.status.name, second.fields.status.name], ["Backlog", "Backlog"]);
   assert.deepEqual(plan.proposal.filing.undo.kept.map((each) => each.why), ["no_cancel", "no_cancel", "milestone"]);
+});
+
+test("Jira's epics go to the backlog, one found again included, and its default assignee is nobody's touch", async () => {
+  const { state, transport } = fakeJira();
+  state.assignee = { accountId: "lead" };
+  await file(transport, JIRA_TREE);
+  state.transitions = [
+    { id: "11", name: "Backlog", to: { name: "Backlog", statusCategory: { key: "new" } } },
+    { id: "41", name: "Cancel", to: { name: "Cancelled", statusCategory: { key: "done" } } },
+  ];
+  const { plan } = await file(transport, JIRA_TREE);
+  assert.deepEqual(state.issues.map((each) => each.fields.status.name), ["Backlog", "Backlog", "Backlog"], "found again in To Do, and moved");
+
+  const fresh = fakeJira();
+  fresh.state.assignee = { accountId: "lead" };
+  fresh.state.transitions = state.transitions;
+  const made = await file(fresh.transport, JIRA_TREE);
+  made.plan.proposal.filing.undo = { closed: [] };
+  const filer = createFiler({ transport: fresh.transport, words: (language) => chatStrings(language).planning.filing, domain: "vera.example.test" });
+  await filer.undo(made.plan, { state: () => made.plan.proposal.filing, save: async (apply) => apply(made.plan.proposal.filing, made.plan.proposal), alive: async () => {} });
+  assert.deepEqual(made.plan.proposal.filing.undo.kept, []);
+  assert.equal(plan.proposal.filing.diff.length, 0);
+});
+
+test("a Jira connector that cannot read transitions says on the tree that cards stay where they start", async () => {
+  const { transport } = fakeJira();
+  const links = await transport.links();
+  transport.links = async () => [{ ...links[0], tools: links[0].tools.filter((name) => name !== "executeRead") }];
+  const plan = planOf(JIRA_TREE);
+  const filer = createFiler({ transport, words: (language) => chatStrings(language).planning.filing, domain: "vera.example.test" });
+  assert.ok((await filer.inspect(plan, plan.proposal)).cannot.includes("backlog"));
 });
 
 test("where Jira refuses links or has no points field, the card says them", async () => {

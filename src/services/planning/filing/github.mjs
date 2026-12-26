@@ -138,12 +138,12 @@ export function createGitHub(context) {
         milestone: milestone ?? (found.canTriage ? found.besideMilestone : null),
       });
       const made = { ref: issue.number, key: `#${issue.number}`, url: issue.url, id: issue.id, nodeId: issue.nodeId };
-      await this.onBoard(made);
+      await this.adopt(made);
       return made;
     },
 
     /** Also for one found after a crash: adding an item twice adds nothing. */
-    async onBoard(made) {
+    async adopt(made) {
       if (board && found.board?.writable && made.nodeId) await call("addToBoard", { nodeId: made.nodeId });
     },
 
@@ -191,5 +191,7 @@ export function createGitHub(context) {
     },
 
     async closeContainer() {},
+
+    asMade: (entry) => entry.untouched,
   };
 }

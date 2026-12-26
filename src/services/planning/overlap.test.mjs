@@ -178,3 +178,23 @@ test("the board is searched by words and by key, open or closed", () => {
   assert.deepEqual(searchBoard(BOARD.cards, { keys: ["app-4"] }).cards.map((each) => each.key), ["APP-4"]);
   assert.equal(searchBoard(BOARD.cards, { state: "open" }).total, 3);
 });
+
+test("a card marked by its address shows that card's own name and title, and a pick does not move to another address", () => {
+  const theirs = { id: "APP-1", title: "An old typo", url: "https://tracker.example/APP-9", choice: "update" };
+  const tree = propose(null, { cards: [{ ...given("c1", "Export"), overlaps: theirs }] });
+  const board = { id: "APP-9", title: "Delete the accounts", tracker: "linear", server: "linear", container: "p1", cardId: "uuid-9" };
+  applyOverlaps(tree, { found: new Map(), ids: [], known: new Map([[theirs.url, board]]) });
+  assert.deepEqual([tree.cards[0].overlaps.id, tree.cards[0].overlaps.title], ["APP-9", "Delete the accounts"]);
+
+  editTree(tree, { op: "choice", card: "c1", choice: "link" });
+  const again = revise(tree, { cards: [{ id: "c1", overlaps: { id: "APP-9", title: "Again", url: theirs.url, choice: "update" } }] }, 2).proposal.cards[0].overlaps;
+  assert.deepEqual([again.cardId, again.title, again.choice], ["uuid-9", "Delete the accounts", "link"], "the place stays over a redo");
+  const moved = revise(tree, { cards: [{ id: "c1", overlaps: { id: "APP-9", title: "Another", url: "https://tracker.example/APP-10", choice: "update" } }] }, 2).proposal.cards[0];
+  assert.deepEqual([moved.overlaps.choice, moved.overlaps.cardId, moved.theirs], ["update", undefined, []]);
+});
+
+test("a member is not told the name of a card that was to be linked and was not found", () => {
+  const tree = propose(null, { cards: [{ ...given("c1", "Export"), overlaps: { id: "APP-7", title: "Old", url: "https://tracker.example/APP-7", choice: "link" } }] });
+  tree.filing = { target: { tracker: "linear", cannot: [] }, cards: {}, updated: {}, milestones: {}, diff: [{ card: "c1", key: "APP-7", what: "missing" }] };
+  assert.doesNotMatch(JSON.stringify(proposalView(tree, { mine: false })), /APP-7/);
+});

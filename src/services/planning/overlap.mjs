@@ -333,7 +333,8 @@ export function createOverlapCheck({ readBoard, complete, deadlineMs, readMs = O
     const index = others.length ? indexBoard(board.cards) : null;
     const again = others.filter((card) => candidatesOf(card, index).some((each) => Date.parse(each.card.updatedAt) > since));
     const all = [...cards, ...again];
-    const known = new Map(board.cards.filter((card) => card.url).map((card) => [card.url, placeOf(card)]));
+    // A card marked by its address is that card: its name and title are the board's too, whatever the mark said.
+    const known = new Map(board.cards.filter((card) => card.url).map((card) => [card.url, { id: card.id, title: card.title, ...placeOf(card) }]));
     return { ...(await compare({ board, cards: all, identity })), ids: all.map((card) => card.id), known, unread: board.unread };
   };
 }

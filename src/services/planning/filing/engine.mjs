@@ -10,6 +10,8 @@ export const UNDO_MS = 86_400_000;
 const CLOCK_MS = 300_000;
 
 const kept = ({ ref, key, url, id, nodeId }) => ({ ref, key, url, ...(id === undefined ? {} : { id }), ...(nodeId ? { nodeId } : {}) });
+/** A card this run created keeps whom the tracker gave it to by itself, as a Jira project's default assignee. */
+const createdCard = (made) => ({ ...kept(made), ...(made.created && made.assignee ? { assignee: made.assignee } : {}) });
 const later = (at, than) => Boolean(than) && Date.parse(at) > Date.parse(than);
 const createdSince = (entry, since) => Date.parse(entry.createdAt) >= since - CLOCK_MS;
 
@@ -29,16 +31,16 @@ function oursOf(filing) {
 }
 
 /** Whether somebody else put something on a card: a person, their words, a comment or a link of their own. */
-function theirsOn(planId, entry, card, ours) {
-  if (entry.assignee || entry.delegate) return "assigned";
+function theirsOn(planId, entry, card, ours, made) {
+  if (entry.delegate || (entry.assignee && entry.assignee !== made?.assignee)) return "assigned";
   if (card && (!sameTitle(entry.title, card.title) || !holdsText(entry.body, card.body))) return "changed";
   if (entry.comments ? entry.comments.some((comment) => !comment.includes(planId)) : entry.commentCount > 0) return "changed";
   return (entry.related ?? []).some((name) => !ours.has(name)) ? "changed" : null;
 }
 
 /** Why a card stays when a filing is taken back, or null where nobody has had a hand on it since it was made. */
-function reasonToKeep(planId, entry, baseline, card, ours) {
-  const theirs = theirsOn(planId, entry, card, ours);
+function reasonToKeep(planId, entry, baseline, card, ours, made) {
+  const theirs = theirsOn(planId, entry, card, ours, made);
   if (theirs === "assigned") return theirs;
   if (!baseline) return "unsure";
   if (theirs || baseline.theirs || !entry.untouched || entry.state !== baseline.state || later(entry.updatedAt, baseline.at)) return "changed";
@@ -61,7 +63,8 @@ async function takeBaselines({ adapter, context, cards, state, save }, found, id
     if (!entry) continue;
     entry = await detailed(adapter, entry);
     const card = cards.find((each) => each.id === id);
-    taken[id] = theirsOn(context.planId, entry, card, ours) || !entry.untouched ? { theirs: true } : { at: entry.updatedAt, state: entry.state };
+    /* A baseline is only the state the plan makes a card in: one somebody moved while it was filing is theirs. */
+    taken[id] = theirsOn(context.planId, entry, card, ours, made) || !adapter.asMade(entry) ? { theirs: true } : { at: entry.updatedAt, state: entry.state };
   }
   await save((filing) => Object.assign((filing.baselines ??= {}), taken));
 }
@@ -128,7 +131,7 @@ export async function fileCards(deps) {
     /* What somebody had a hand on since an earlier run is theirs, before this run writes on anything. */
     const moved = Object.entries(state().baselines ?? {}).filter(([id, baseline]) => {
       const entry = found.get(id)?.find((each) => each.ref === state().cards[id]?.ref);
-      return !baseline.theirs && entry && reasonToKeep(planId, entry, baseline, cards.find((card) => card.id === id), oursOf(state()));
+      return !baseline.theirs && entry && reasonToKeep(planId, entry, baseline, cards.find((card) => card.id === id), oursOf(state()), state().cards[id]);
     });
     if (moved.length) await save((filing) => moved.forEach(([id]) => (filing.baselines[id] = { theirs: true })));
     const writingOn = (id) => state().baselines?.[id] && !state().baselines[id].theirs && touched.add(id);
@@ -139,14 +142,14 @@ export async function fileCards(deps) {
         const mine = (found.get(card.id) ?? []).filter((entry) => createdSince(entry, state().startedAt));
         const there = mine.find((entry) => sameTitle(entry.title, card.title)) ?? mine[0];
         if (there) {
-          await adapter.onBoard?.(there);
+          await adapter.adopt?.(there);
           return there;
         }
         touched.add(card.id);
-        return adapter.create(card, { container: state().container, milestone: milestoneOf(card), body: bodyOf(card), marker: markerOf(planId, card.id) });
+        return { ...(await adapter.create(card, { container: state().container, milestone: milestoneOf(card), body: bodyOf(card), marker: markerOf(planId, card.id) })), created: true };
       });
       await wrote((filing, proposal) => {
-        filing.cards[card.id] = kept(made);
+        filing.cards[card.id] = createdCard(made);
         proposal.created[card.id] = made.key;
       });
     }
@@ -206,7 +209,7 @@ export async function fileCards(deps) {
         /* Made twice, as by a call that answered after its time was up: the copy this filing made and nobody touched is closed. */
         for (let extra of entries.filter((each) => each !== entry && each.open && sameTitle(each.title, card.title))) {
           extra = await detailed(adapter, extra);
-          const ourCopy = createdSince(extra, state().startedAt) && extra.untouched && !theirsOn(planId, extra, card, oursOf(state()));
+          const ourCopy = createdSince(extra, state().startedAt) && adapter.asMade(extra) && !theirsOn(planId, extra, card, oursOf(state()), made);
           const closed = ourCopy && (await adapter.close(extra)) !== false;
           diff.push({ card: card.id, key: extra.key, what: closed ? "duplicate" : "copy" });
         }
@@ -287,7 +290,7 @@ export async function undoCards({ adapter, context, cards, state, save, alive })
     else {
       const entry = await detailed(adapter, listed);
       const moved = filing.container && entry.container && entry.container !== filing.container.ref;
-      const why = reasonToKeep(planId, entry, filing.baselines?.[id], cards.find((card) => card.id === id), ours) ?? (moved ? "changed" : null);
+      const why = reasonToKeep(planId, entry, filing.baselines?.[id], cards.find((card) => card.id === id), ours, made) ?? (moved ? "changed" : null);
       if (why) stays.push({ key: made.key, why });
       else {
         await save((next) => (next.undo.closing = made.key));
@@ -299,7 +302,8 @@ export async function undoCards({ adapter, context, cards, state, save, alive })
   }
   for (const made of Object.values(filing.updated)) if (!made.missing) stays.push({ key: made.key, why: "updated" });
 
-  const names = new Set([...ours, ...Object.values(filing.milestones).map((made) => made.ref)]);
+  /* Only what the filing created: a card it wrote on or linked to, moved in since, is somebody's to keep. */
+  const names = new Set([...Object.values(filing.cards).flatMap((made) => [made.ref, made.id]), ...Object.values(filing.milestones).map((made) => made.ref)]);
   for (const [id, made] of Object.entries(filing.milestones)) {
     if (!made.made || !made.ref) continue;
     const title = tree.milestones.find((milestone) => milestone.id === id)?.title ?? id;

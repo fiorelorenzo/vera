@@ -115,8 +115,22 @@ export function createJira(context) {
   async function toBacklog(made) {
     if (!reads) return made;
     const backlog = (await transitionsOf(made.ref)).find((each) => /^backlog$/i.test(each.to?.name ?? ""));
-    if (backlog) await call("transitionJiraIssue", { cloudId, issueIdOrKey: made.ref, transitionId: String(backlog.id) });
+    if (backlog) {
+      await call("transitionJiraIssue", { cloudId, issueIdOrKey: made.ref, transitionId: String(backlog.id) });
+      found.backlog = true;
+    }
     return made;
+  }
+
+  /** Whom the project gave a new issue to by itself. */
+  async function assigneeOf(made) {
+    const data = unwrap(await call("getJiraIssue", { cloudId, issueIdOrKey: made.ref, fields: ["assignee"] }));
+    return { ...made, assignee: data.fields?.assignee?.accountId ?? null };
+  }
+
+  /** One found by its marker, as after a failed move, goes to the backlog if it still stands where the workflow started it. */
+  async function toBacklogAgain(entry) {
+    if (entry.untouched && !/^backlog$/i.test(entry.state ?? "")) await toBacklog(entry);
   }
 
   const labelsOf = (card) => {
@@ -128,8 +142,11 @@ export function createJira(context) {
   async function epic(id, title) {
     const marker = new RegExp(`${markerOf(planId, id)}(?![a-z0-9-])`);
     const known = (await inPlan()).find((entry) => marker.test(entry.body));
-    if (known) return { ref: known.ref, url: known.url, made: true };
-    const made = await create({ issueType: typeFor(["Epic"]), title, body: footer(context, id), labels: [] });
+    if (known) {
+      await toBacklogAgain(known);
+      return { ref: known.ref, url: known.url, made: true };
+    }
+    const made = await toBacklog(await create({ issueType: typeFor(["Epic"]), title, body: footer(context, id), labels: [] }));
     return { ...made, made: true };
   }
 
@@ -172,6 +189,7 @@ export function createJira(context) {
       if (newProject) cannot.push(found.milestones || !hasEpic ? "no_new_project" : "project_epic");
       if (!found.estimateField && cards.some((card) => card.estimate != null)) cannot.push("estimates");
       if (!linksAllowed && cards.some((card) => card.after.length || card.overlaps?.choice === "link")) cannot.push("dependencies");
+      if (!reads) cannot.push("backlog");
       return { cannot, estimates: Boolean(found.estimateField), destination: { name: link.name, url: link.url }, ...(like ? { like } : {}) };
     },
 
@@ -195,17 +213,19 @@ export function createJira(context) {
       const names = KINDS[card.kind] ?? KINDS.feature;
       const issueType = typeFor(names) ?? names.at(-1);
       const parent = milestone ?? container?.ref ?? found.besideParent;
-      return toBacklog(
-        await create({
-          issueType,
-          title: card.title,
-          body,
-          labels: labelsOf(card),
-          parent,
-          extra: found.estimateField && card.estimate != null ? { [found.estimateField]: card.estimate } : null,
-        }),
-      );
+      const made = await create({
+        issueType,
+        title: card.title,
+        body,
+        labels: labelsOf(card),
+        parent,
+        extra: found.estimateField && card.estimate != null ? { [found.estimateField]: card.estimate } : null,
+      });
+      return assigneeOf(await toBacklog(made));
     },
+
+    adopt: toBacklogAgain,
+    asMade: (entry) => (found.backlog ? /^backlog$/i.test(entry.state ?? "") : entry.untouched),
 
     async depend(made, on) {
       for (const other of on) await call("executeWrite", { name: "createJiraIssueLink", cloudId, inputs: { linkType: "Blocks", inwardIssue: other.ref, outwardIssue: made.ref } });

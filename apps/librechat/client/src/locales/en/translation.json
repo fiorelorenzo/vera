@@ -530,6 +530,7 @@
   "com_ui_plan_blocked_no_pages": "Link a tracker to the project: this installation keeps no pages.",
   "com_ui_plan_blocked_sign_in": "Sign in to {{0}} to create them.",
   "com_ui_plan_blocked_tracker": "{{0}} refused: {{1}}",
+  "com_ui_plan_cannot_backlog": "Cards cannot be moved to the backlog: they stay where the workflow starts them.",
   "com_ui_plan_cannot_board": "The cards cannot be added to the board.",
   "com_ui_plan_cannot_dependencies": "Blocking links cannot be made there: they are written on each card.",
   "com_ui_plan_cannot_estimates": "It holds no points: they are written on each card.",

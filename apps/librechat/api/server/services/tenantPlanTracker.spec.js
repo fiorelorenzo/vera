@@ -144,6 +144,8 @@ it('binds what is written to the linked project and to what the plan made', asyn
     ['UpdateIssue', { issue: { id: 'theirs' }, state: { type: 'canceled' } }],
     ['UpdateIssue', { issue: { id: 'ours' }, issueRelations: [{ isRelatedTo: 'far' }] }],
     ['PostComment', { body: 'x', target: { type: 'Issue', id: 'far' } }],
+    ['UpdateIssue', { issue: { id: 'theirs' }, labels: { type: 'remove', ids: [] } }],
+    ['UpdateIssue', { issue: { id: 'theirs' }, issueRelations: { isRelatedTo: 'far' } }],
     ['DeleteProject', { project: { id: 'p1' } }],
     ['DeleteProject', { project: { id: 'p9' } }],
     ['DeleteProjectMilestone', { projectMilestone: { id: 'm9' } }],
@@ -186,7 +188,7 @@ it('runs Atlassian’s generic pair only for the operations a plan uses', async 
     }),
     trackerServers: () => new Map([['atl', { kind: 'jira' }]]),
     connectionOf: async () => ({
-      tools: new Set(['executeWrite']),
+      tools: new Set(['executeWrite', 'editJiraIssue']),
       call: async () => answer({}),
       denied: async () => false,
     }),
@@ -213,4 +215,22 @@ it('runs Atlassian’s generic pair only for the operations a plan uses', async 
   expect((await run('createJiraIssueLink')).status).toBe(200);
   const across = { linkType: 'Blocks', inwardIssue: 'SHOP-1', outwardIssue: 'PAY-2' };
   expect((await run('createJiraIssueLink', across)).body.state).toBe('denied');
+  const edit = (fields) =>
+    jira(
+      parseRequest({
+        op: 'call',
+        userId: ADA,
+        email: EMAILS[ADA],
+        project: PROJECT,
+        server: 'atl',
+        id: 'SHOP',
+        tool: 'editJiraIssue',
+        plan: PLAN,
+        args: { issueIdOrKey: 'SHOP-1', fields },
+      }),
+    );
+  expect((await edit({ labels: ['web'] })).status).toBe(200);
+  expect((await edit({ parent: { key: 'PAY-1' } })).body.state).toBe('denied');
+  expect((await edit({ labels: [`vera-${PLAN}`] })).body.state).toBe('denied');
+  expect((await edit({ labels: 'web' })).body.state).toBe('denied');
 });

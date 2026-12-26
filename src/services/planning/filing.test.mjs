@@ -339,6 +339,23 @@ test("a project or milestone that holds anything else is left, however old what 
   assert.deepEqual([it.tracker.projects.length, it.tracker.milestones.length, undo.closed.length], [2, 1, 3]);
 });
 
+test("a card somebody moves to do while the plan is being filed stays, and so does a milestone a linked card was moved into", async (t) => {
+  const it = setup(t);
+  const id = await proposed(it, { ...THIRTY, cards: [card(1), card(2, { overlaps: { ...OVERLAP, choice: "link" } })] });
+  await approve(it, id);
+  it.tracker.breaks = (tool, args) => {
+    if (tool === "CreateIssue" && args.title.startsWith("Step 2 ")) it.made.get(`${id}/c1`).statusType = "unstarted";
+    return undefined;
+  };
+  await it.settle();
+  it.tracker.issues.find((each) => each.identifier === "APP-7").projectMilestone = { id: it.tracker.milestones[0].id };
+  const moved = it.made.get(`${id}/c1`).identifier;
+  await it.plans.undo(ADA, id);
+  await it.settle();
+  const { kept } = (await it.plans.one(ADA, id)).proposal.filing.undo;
+  assert.deepEqual(kept, [{ key: moved, why: "changed" }, { key: "Phase 1", why: "milestone" }, { key: "Returns", why: "project" }]);
+});
+
 test("a copy of a filed card that somebody started is left, not closed as a double", async (t) => {
   const { it, id } = await stoppedHalfWay(t);
   const first = it.made.get(`${id}/c1`);

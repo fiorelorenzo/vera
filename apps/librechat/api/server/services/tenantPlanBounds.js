@@ -15,6 +15,8 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 const only = (value, keys) =>
   isObject(value) && Object.keys(value).every((key) => keys.includes(key));
 const listOf = (value) => [value, value?.items, value?.nodes].find(Array.isArray) ?? [];
+/** A list argument left out, or really a list: anything else would pass every per-item check unread. */
+const listed = (value) => value === undefined || Array.isArray(value);
 
 /**
  * @param {object} deps
@@ -159,6 +161,8 @@ function createPlanBounds({ dataOf, now = Date.now }) {
         (await issue(args.issue?.id)) &&
         (args.state === undefined ||
           (args.state?.type === 'canceled' && (await ours(args.issue.id)))) &&
+        listed(args.labels) &&
+        listed(args.issueRelations) &&
         listOf(args.labels).every((each) => each.type === 'add') &&
         (args.milestone === undefined || Boolean(await milestone(args.milestone?.id))) &&
         every(
@@ -171,7 +175,8 @@ function createPlanBounds({ dataOf, now = Date.now }) {
       CreateProject: async () =>
         only(args, ['name', 'teams', 'description']) &&
         marked(args.description, 'plan') &&
-        listOf(args.teams).length > 0 &&
+        Array.isArray(args.teams) &&
+        args.teams.length > 0 &&
         every(listOf(args.teams), (team) => ofTeams(team.id)),
       CreateProjectMilestone: async () =>
         only(args, ['name', 'project', 'description']) && project(args.project?.id),
@@ -190,17 +195,24 @@ function createPlanBounds({ dataOf, now = Date.now }) {
   async function jira({ link, tool, args, plan, call }) {
     const inProject = (key) => new RegExp(`^${link.id}-\\d+$`).test(key ?? '');
     const label = PLAN_ID.test(plan ?? '') ? `vera-${plan}` : null;
-    const labelled = async (key) => {
-      if (!label || typeof key !== 'string') {
-        return false;
-      }
+    const labelsOn = async (key) => {
       const data = dataOf(
         await call('getJiraIssue', { cloudId: link.site, issueIdOrKey: key, fields: ['labels'] }),
       );
-      return listOf((data?.data ?? data)?.fields?.labels).includes(label);
+      return listOf((data?.data ?? data)?.fields?.labels);
     };
+    const labelled = async (key) =>
+      Boolean(label) && typeof key === 'string' && (await labelsOn(key)).includes(label);
     /* One of this plan's may have been moved to another project: its label still says whose it is. */
     const reaches = async (key) => inProject(key) || labelled(key);
+    const keepsMarks = async (key, labels) => {
+      const marks = labels.filter((name) => String(name).startsWith('vera-'));
+      if (!marks.length) {
+        return true;
+      }
+      const held = await labelsOn(key);
+      return marks.every((name) => held.includes(name));
+    };
     const points = (fields) =>
       fields === undefined ||
       (isObject(fields) && Object.keys(fields).every((name) => POINTS.has(name.toLowerCase())));
@@ -245,14 +257,19 @@ function createPlanBounds({ dataOf, now = Date.now }) {
         ]) &&
         args.projectKey === link.id &&
         Boolean(label) &&
-        listOf(args.labels).includes(label) &&
+        Array.isArray(args.labels) &&
+        args.labels.includes(label) &&
         (args.parent === undefined || inProject(args.parent)) &&
         points(args.additional_fields),
       editJiraIssue: async () =>
         only(args, ['cloudId', 'issueIdOrKey', 'fields', 'additional_fields']) &&
         (args.fields === undefined || only(args.fields, ['labels', 'parent'])) &&
+        (args.fields?.parent === undefined || inProject(args.fields.parent?.key)) &&
+        listed(args.fields?.labels) &&
         points(args.additional_fields) &&
-        reaches(args.issueIdOrKey),
+        (await reaches(args.issueIdOrKey)) &&
+        /* A plan's label says an issue is the plan's to move: an edit never gives it to one that lacks it. */
+        keepsMarks(args.issueIdOrKey, args.fields?.labels ?? []),
       addOrEditJiraIssueComment: () =>
         only(args, ['cloudId', 'issueIdOrKey', 'commentBody']) && reaches(args.issueIdOrKey),
       /* Only an issue the plan made changes status. */

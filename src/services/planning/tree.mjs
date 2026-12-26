@@ -265,8 +265,9 @@ export function revise(previous, input, now) {
     for (const [name, value] of Object.entries(patch)) {
       if (value === undefined || same(card[name] ?? null, value)) continue;
       // Their choice stands while it is about the same existing card.
-      if (name === "overlaps" && theirs.has("choice") && value?.id === card.overlaps?.id) {
-        const overlaps = { ...value, choice: card.overlaps.choice };
+      if (name === "overlaps" && theirs.has("choice") && value && value.url === card.overlaps?.url) {
+        // What the board said of where that card is stays with it.
+        const overlaps = value.id === card.overlaps.id ? { ...card.overlaps, ...value, ...(card.overlaps.cardId ? { title: card.overlaps.title } : {}), choice: card.overlaps.choice } : { ...value, choice: card.overlaps.choice };
         if (value.choice !== card.overlaps.choice) keep(id, "choice");
         if (!same(card.overlaps, overlaps)) {
           card.overlaps = overlaps;
@@ -279,6 +280,8 @@ export function revise(previous, input, now) {
         keep(id, name === "overlaps" ? "choice" : name);
         continue;
       }
+      // Another card at another address: their pick was about the one it replaces.
+      if (name === "overlaps" && theirs.delete("choice")) card.theirs = [...theirs];
       if (value === null) delete card[name];
       else card[name] = value;
       touched();
@@ -450,7 +453,8 @@ const overlapView = ({ auto: _auto, ...overlaps }, target) => ({ ...overlaps, ..
 /** A filing as somebody who is not the plan's person sees it: nothing of the cards that were on the board already. */
 function shared(proposal, filing) {
   const theirs = new Set(proposal.cards.filter((card) => card.overlaps).map((card) => card.id));
-  const keys = new Set(Object.entries(filing.updated).map(([, each]) => each.key));
+  /* What a card to write on or link to was called, found or not. */
+  const keys = new Set([...Object.values(filing.updated).map((each) => each.key), ...proposal.cards.flatMap((card) => (card.overlaps ? [card.overlaps.id] : []))]);
   const { like: _like, ...target } = filing.target;
   return {
     ...filing,

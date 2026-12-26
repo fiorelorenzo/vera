@@ -233,6 +233,8 @@ export function createLinear(context) {
       await call("PostComment", { body: text, target: { type: "Issue", id: other.ref } });
     },
 
+    asMade: (entry) => entry.state === "backlog",
+
     async close(entry) {
       await call("UpdateIssue", { issue: { id: entry.ref }, state: { type: "canceled" } });
     },

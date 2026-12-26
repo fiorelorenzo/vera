@@ -1799,6 +1799,7 @@
   "com_ui_plan_blocked_no_pages": "Collega un tracker al progetto: questa installazione non tiene pagine.",
   "com_ui_plan_blocked_sign_in": "Accedi a {{0}} per crearle.",
   "com_ui_plan_blocked_tracker": "{{0}} ha rifiutato: {{1}}",
+  "com_ui_plan_cannot_backlog": "Le schede non si possono spostare in backlog: restano dove il flusso le fa partire.",
   "com_ui_plan_cannot_board": "Le schede non possono essere aggiunte alla bacheca.",
   "com_ui_plan_cannot_dependencies": "Lì non si possono creare dipendenze: vengono scritte in ogni scheda.",
   "com_ui_plan_cannot_estimates": "Non ha i punti: vengono scritti in ogni scheda.",

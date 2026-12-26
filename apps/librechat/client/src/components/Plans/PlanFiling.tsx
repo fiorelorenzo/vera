@@ -30,6 +30,7 @@ const CANNOT: Record<string, TranslationKeys> = {
   dependencies: 'com_ui_plan_cannot_dependencies',
   labels: 'com_ui_plan_cannot_labels',
   board: 'com_ui_plan_cannot_board',
+  backlog: 'com_ui_plan_cannot_backlog',
 };
 
 const BLOCKED: Record<string, TranslationKeys> = {
