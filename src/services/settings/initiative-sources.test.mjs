@@ -112,3 +112,11 @@ test("two local servers with the same command and another environment are two ac
   const [a, b] = ask(tenant([{ id: "chat", servers: ["a", "b"] }], hosted)).voices[0].sources.filter((source) => source.kind === "mail");
   assert.notEqual(a.account, b.account);
 });
+
+test("the Jira probe takes the site's cloud id, never a product's id, and asks with the arguments the v2 search has", () => {
+  const jira = { name: "jira", transport: { url: "https://mcp.atlassian.com/v2/mcp" }, auth: { kind: "oauth" }, identity: "acme" };
+  const [probe] = ask(tenant([{ id: "chat", servers: ["jira"] }], [jira])).voices[0].sources;
+  const answer = JSON.stringify({ data: { resources: [{ products: [{ id: "jira" }], cloudId: "5d400393-6bc5-48c4-af18-58916206bbbd" }] } });
+  assert.equal(new RegExp(probe.prepare.pattern).exec(answer)[1], "5d400393-6bc5-48c4-af18-58916206bbbd");
+  assert.deepEqual(Object.keys(probe.tools[0].args), ["cloudId", "jql", "view", "fields"]);
+});

@@ -63,12 +63,24 @@ const whole = (value) => new RegExp(`(?<![\\w-])${escaped(value)}(?![\\w-])`, 'i
 /** An artifact's slug is a plain word: only its own address names it in a text. */
 const addressOf = (slug) => new RegExp(`/artifacts/${escaped(slug)}(?![\\w-])`, 'i');
 
+/** An id that names an item to its own tracker only: a UUID, or a bare number. */
+const OPAQUE = /^(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|\d+)$/i;
+
 /**
  * How a source and a text are told to name what asks the person.
  * @param {Array<{ ref: string, artifact?: true }>} asked
  */
 function matcherOf(asked) {
-  return {
+  const matcher = {
+    /**
+     * Whether a matter on these sources is what already asks: one names it, and every other is the same tracker item's id, as a
+     * notification or a comment gives it.
+     */
+    covers: (sources) =>
+      sources.some((source) => matcher.rests(source)) &&
+      sources.every(
+        (source) => matcher.rests(source) || (source.kind === 'tracker' && OPAQUE.test(source.ref)),
+      ),
     /** A ref as it stands, or as a whole part of an address or id; an artifact by its id or its address alone. */
     rests({ kind, ref }) {
       const value = String(ref).toLowerCase();
@@ -88,6 +100,7 @@ function matcherOf(asked) {
         .map((entry) => entry.ref);
     },
   };
+  return matcher;
 }
 
 module.exports = { askedRefs, matcherOf };
