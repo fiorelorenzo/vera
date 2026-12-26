@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
+import { logger } from '@librechat/data-schemas';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createModels, createMethods, createMCPLastToolListMethods } from '@librechat/data-schemas';
 import type { LCAvailableTools } from './types';
@@ -149,6 +150,44 @@ describe('the list of a service somebody else runs', () => {
     expect(isOfAnotherService(at('https://mcp.example.com/mcp'))).toBe(true);
     expect(isOfAnotherService(at('http://127.0.0.1:8333/mcp'))).toBe(false);
     expect(isOfAnotherService({ command: 'node' } as unknown as ParsedServerConfig)).toBe(false);
+  });
+});
+
+describe('a list that is not found says why', () => {
+  const why = () => {
+    const info = jest.spyOn(logger, 'info').mockImplementation(() => logger);
+    return async (load: Promise<unknown>) => {
+      await load;
+      const said = info.mock.calls.map(([line]) => String(line)).join(' | ');
+      info.mockRestore();
+      return said;
+    };
+  };
+
+  it('nothing kept, a note in its place, another configuration or another sign-in', async () => {
+    const kept = lists();
+    await expect(why()(kept.load(scope))).resolves.toContain('srv.one: none is kept');
+
+    await kept.saveHold({
+      ...scope,
+      hold: { needsSignIn: false, failures: 1, retryAt: 0, expireAt: Date.now() + 60_000 },
+    });
+    await expect(why()(kept.load(scope))).resolves.toContain('a note that it did not answer');
+
+    await kept.save({ ...scope, tools: tools('a') });
+    await expect(why()(kept.load({ ...scope, configGeneration: 'g2' }))).resolves.toMatch(
+      /kept under key [0-9a-f]{8}, looked for under [0-9a-f]{8}/,
+    );
+    await expect(why()(kept.load(scope))).resolves.toBe('');
+
+    const signed = createMCPLastToolLists(
+      createMCPLastToolListMethods(mongoose),
+      () => 'r1',
+      async () => null,
+    );
+    await expect(why()(signed.load({ ...scope, underSignIn: true }))).resolves.toContain(
+      'no sign-in that holds',
+    );
   });
 });
 

@@ -80,6 +80,7 @@ export function deferMCPLastToolListMethods(
     findMCPLastToolList: (...args) => models().findMCPLastToolList(...args),
     saveMCPLastToolList: (...args) => models().saveMCPLastToolList(...args),
     findMCPLastToolListHolders: () => models().findMCPLastToolListHolders(),
+    findMCPKeptRow: (...args) => models().findMCPKeptRow(...args),
     findMCPServerHold: (...args) => models().findMCPServerHold(...args),
     saveMCPServerHold: (...args) => models().saveMCPServerHold(...args),
     deleteMCPServerHold: (...args) => models().deleteMCPServerHold(...args),
@@ -121,6 +122,29 @@ export function createMCPLastToolLists(
       .update(JSON.stringify(['note', configGeneration]))
       .digest('hex');
 
+  /**
+   * One line for a server that had to be connected for want of its list, with what stood in its place: the row is gone or replaced by
+   * the time anybody looks. Digests of the key only, never a tool or a token.
+   */
+  async function sayMissed(scope: MCPLastToolListScope, reason?: string): Promise<void> {
+    try {
+      const row = await methods.findMCPKeptRow(scope);
+      let found = 'none is kept';
+      if (row && !row.list) {
+        found = 'a note that it did not answer is kept instead';
+      } else if (row && row.key !== listKeyOf(scope)) {
+        found = `one is kept under key ${row.key.slice(0, 8)}, looked for under ${listKeyOf(scope).slice(0, 8)}`;
+      } else if (row) {
+        found = 'one is kept under another sign-in';
+      }
+      logger.info(
+        `[MCP] No kept tool list for ${scope.serverName}: ${reason ? `${reason}; ` : ''}${found}`,
+      );
+    } catch (error) {
+      logger.debug('[MCP] Could not say why a kept tool list was not found', error);
+    }
+  }
+
   return {
     async load(scope) {
       const { userId, serverName, underSignIn } = scope;
@@ -128,6 +152,7 @@ export function createMCPLastToolLists(
       if (underSignIn) {
         const held = await signIn?.(userId, serverName);
         if (held == null) {
+          await sayMissed(scope, 'no sign-in that holds');
           await methods.deleteMCPKeptList({ userId, serverName });
           return null;
         }
@@ -138,10 +163,13 @@ export function createMCPLastToolLists(
         listKeyOf(scope),
         credential,
       );
-      /** Read under another sign-in, or under none that is told apart: nobody's now. A list this sign-in wrote under another
-       * configuration (a server whose inspection failed looks re-pointed) stays for when that configuration is back. */
-      if (tools == null && underSignIn) {
-        await methods.deleteMCPKeptList({ userId, serverName }, credential);
+      if (tools == null) {
+        await sayMissed(scope);
+        /** Read under another sign-in, or under none that is told apart: nobody's now. A list this sign-in wrote under another
+         * configuration (a server whose inspection failed looks re-pointed) stays for when that configuration is back. */
+        if (underSignIn) {
+          await methods.deleteMCPKeptList({ userId, serverName }, credential);
+        }
       }
       return tools == null ? null : (JSON.parse(tools) as LCAvailableTools);
     },
