@@ -42,8 +42,8 @@ export interface MCPLastToolListMethods {
   ) => Promise<string | null>;
   /** Removes the row unless it is a list kept under this sign-in. */
   deleteMCPListUnlessUnder: (scope: MCPLastToolListScope, credential: string) => Promise<void>;
-  /** Removes a kept list and never a note. */
-  deleteMCPKeptList: (scope: MCPLastToolListScope) => Promise<void>;
+  /** Removes a kept list, unless it is of the sign-in given, and never a note. */
+  deleteMCPKeptList: (scope: MCPLastToolListScope, unless?: string) => Promise<void>;
   /** Keeps nothing for a person whose access has ended or whose account is gone or being deleted. */
   saveMCPLastToolList: (list: MCPLastToolList) => Promise<void>;
   findMCPLastToolListHolders: () => Promise<MCPLastToolListHolder[]>;
@@ -57,10 +57,13 @@ export interface MCPLastToolListMethods {
   /** Every list of a person, or only those of the named servers. */
   deleteMCPLastToolLists: (userId: string, serverNames?: readonly string[]) => Promise<void>;
   /**
-   * Removes every list that is not of one of these servers under one of these keys. A server stored in the database (one a person
-   * added) is not judged here: its key is known only per turn.
+   * Removes every list that is not of one of these servers under one of these keys, and answers whose they were. A server given
+   * without a key keeps all of its own, and one stored in the database (one a person added) is not judged here: its key is known only
+   * per turn.
    */
-  pruneMCPLastToolLists: (current: Array<{ serverName: string; key: string }>) => Promise<void>;
+  pruneMCPLastToolLists: (
+    current: Array<{ serverName: string; key?: string }>,
+  ) => Promise<string[]>;
 }
 
 type ListDocument = MCPLastToolListScope & { _id: string; key: string } & Partial<
@@ -161,10 +164,11 @@ export function createMCPLastToolListMethods(
         credential: { $ne: credential },
       });
     },
-    async deleteMCPKeptList({ userId, serverName }) {
+    async deleteMCPKeptList({ userId, serverName }, unless) {
       await collection().deleteOne({
         _id: listId(userId, serverName),
         tools: { $exists: true },
+        ...(unless != null && { credential: { $ne: unless } }),
       });
     },
     async findMCPLastToolList({ userId, serverName }, key, credential) {
@@ -217,7 +221,10 @@ export function createMCPLastToolListMethods(
         .collection('mcpservers')
         .distinct('serverName');
       const kept = [...current, ...added.map((serverName) => ({ serverName }))];
-      await collection().deleteMany(kept.length ? { $nor: kept } : {});
+      const stale = kept.length ? { $nor: kept } : {};
+      const names: string[] = await collection().distinct('serverName', stale);
+      await collection().deleteMany(stale);
+      return names;
     },
   };
 }

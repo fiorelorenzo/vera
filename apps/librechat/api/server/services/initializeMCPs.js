@@ -11,9 +11,7 @@ const {
   createMCPAppBindingCodec,
   createMCPPolicyResolver,
   reportStoredMCPTombstones,
-  STANDARD_MCP_CAPABILITY_PROFILE,
-  MCP_APPS_CAPABILITY_PROFILE,
-  getMCPToolCatalogGeneration,
+  keptListServers,
 } = require('@librechat/api');
 const {
   syncStaticTools,
@@ -105,15 +103,12 @@ function withPluginServers(configured) {
  */
 async function pruneKeptToolLists() {
   try {
-    const configs = Object.entries(await getMCPServersRegistry().getAllServerConfigs());
-    await lastToolLists.prune(
-      configs.flatMap(([serverName, config]) =>
-        [STANDARD_MCP_CAPABILITY_PROFILE, MCP_APPS_CAPABILITY_PROFILE].map((profile) => ({
-          serverName,
-          configGeneration: getMCPToolCatalogGeneration(config, profile),
-        })),
-      ),
+    const pruned = await lastToolLists.prune(
+      keptListServers(await getMCPServersRegistry().getAllServerConfigs()),
     );
+    if (pruned.length > 0) {
+      logger.info(`[MCP] Pruned the kept tool lists of ${pruned.join(', ')}`);
+    }
     for (const { userId, serverNames, person } of await lastToolLists.holders()) {
       if (!person) {
         await lastToolLists.remove(userId);
