@@ -645,10 +645,28 @@ describe('guests from outside the installation', () => {
 
     it('lets only one of two administrators extending at once add their days, and leaves the account and the record agreeing', async () => {
       const made = await invite('gwen@outside.test', { days: 30 });
+      /* Both have read the record before either writes: without that the second may read what the first wrote, and then it is a second extension, rightly let in. */
+      const findById = User.findById.bind(User);
+      let arrived = 0;
+      let both;
+      const together = new Promise((resolve) => {
+        both = resolve;
+      });
+      const held = jest.spyOn(User, 'findById').mockImplementation((...args) => ({
+        lean: async () => {
+          arrived += 1;
+          if (arrived === 2) {
+            both();
+          }
+          await together;
+          return findById(...args).lean();
+        },
+      }));
       const [one, two] = await Promise.all([
         guests.extend({ ...admin(), userId: made.guest.id, days: 7 }),
         guests.extend({ ...admin(), userId: made.guest.id, days: 7 }),
       ]);
+      held.mockRestore();
       expect([one.ok, two.ok].sort()).toEqual([false, true]);
       const loser = one.ok ? two : one;
       expect(loser).toMatchObject({ ok: false, status: 409, code: 'changed' });
