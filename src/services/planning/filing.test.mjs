@@ -218,6 +218,24 @@ test("taking a filing back cancels what nobody touched and lists the rest", asyn
   await assert.rejects(late.plans.undo(ADA, old), { status: 409 });
 });
 
+test("a filing stopped half way can be taken back, and a card somebody rewrote stays", async (t) => {
+  const it = world(t);
+  const id = await proposed(it, { ...THIRTY, cards: THIRTY.cards.slice(0, 5) });
+  await approve(it, id);
+  let cards = 0;
+  it.tracker.breaks = (tool) => (tool === "CreateIssue" && ++cards === 4 ? { before: Object.assign(new Error("Not now."), { tool: true }) } : undefined);
+  await it.settle();
+  const rewritten = it.made.get(`${id}/c1`);
+  issueById(it, rewritten.id).description = `Somebody's own words. ${rewritten.description.split("---")[1]}`;
+  await it.plans.undo(ADA, id);
+  await it.settle();
+  const plan = await it.plans.one(ADA, id);
+  assert.equal(plan.stage, "dropped");
+  assert.equal(plan.proposal.filing.undo.closed.length, 2);
+  assert.deepEqual(plan.proposal.filing.undo.kept[0], { key: rewritten.identifier, why: "changed" });
+  assert.deepEqual([...it.made.keys()], [`${id}/c1`]);
+});
+
 test("with no tracker linked the plan becomes a page of the project, which can be taken back", async (t) => {
   const it = world(t);
   it.tracker.links = false;

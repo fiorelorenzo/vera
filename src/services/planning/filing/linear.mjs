@@ -80,7 +80,7 @@ export function createLinear(context) {
   async function room(need) {
     const me = await call("GetCurrentUser", { select: { organization: { select: { subscription: true } } } });
     const plan = String((me.organization ?? me.user?.organization ?? me.viewer?.organization)?.subscription?.plan ?? "").toLowerCase();
-    if (plan !== "free" && plan !== "") return null;
+    if (plan !== "free") return null;
     const used = (await issues({ type: "All" }, { archiveMode: "active", select: { identifier: true } })).length;
     return { max: FREE_ISSUES, used, need };
   }

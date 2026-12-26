@@ -13,7 +13,7 @@ const later = (at, than) => Boolean(than) && Date.parse(at) > Date.parse(than);
 function byCard(planId, entries) {
   const found = new Map();
   for (const entry of entries) {
-    for (const id of markedIds(planId, entry.body)) found.set(id, [...(found.get(id) ?? []), entry]);
+    for (const id of new Set(markedIds(planId, entry.body))) found.set(id, [...(found.get(id) ?? []), entry]);
   }
   return found;
 }
@@ -136,7 +136,7 @@ export async function fileCards({ adapter, context, cards, updates, state, save,
       const entries = after.get(card.id) ?? [];
       let entry = entries.find((each) => each.ref === made.ref);
       // Made twice, as by a call that answered after its time was up: the one not written down is closed.
-      for (const extra of entries.filter((each) => each !== entry && each.open)) {
+      for (const extra of entries.filter((each) => each !== entry && each.open && sameTitle(each.title, card.title))) {
         await adapter.close(extra);
         diff.push({ card: card.id, key: extra.key, what: "duplicate" });
       }
@@ -166,6 +166,13 @@ export async function fileCards({ adapter, context, cards, updates, state, save,
   });
 }
 
+/** Whether somebody worked on a card since: its state, its words, a comment that is not the plan's, or a later change. */
+function touched(planId, entry, made, card) {
+  if (!entry.untouched || later(entry.updatedAt, made.updatedAt)) return true;
+  if (card && (!sameTitle(entry.title, card.title) || !holdsText(entry.body, card.body))) return true;
+  return entry.comments ? entry.comments.some((comment) => !comment.includes(planId)) : entry.commentCount > 0;
+}
+
 /**
  * Takes back what the filing made and nobody touched since: its cards closed, then its milestones and project where nothing
  * else is in them. The rest is listed with why it stays.
@@ -184,7 +191,7 @@ export async function undoCards({ adapter, context, cards, state, save, alive })
     const entry = found.get(id)?.find((each) => each.ref === made.ref);
     if (!entry) stays.push({ key: made.key, why: "gone" });
     else if (state().undo.closing === made.key && !entry.open) closed.add(made.key);
-    else if (!entry.untouched || later(entry.updatedAt, made.updatedAt)) stays.push({ key: made.key, why: "changed" });
+    else if (touched(planId, entry, made, cards.find((card) => card.id === id))) stays.push({ key: made.key, why: "changed" });
     else {
       await save((next) => (next.undo.closing = made.key));
       await adapter.close(entry);
