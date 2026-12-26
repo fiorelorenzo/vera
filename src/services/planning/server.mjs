@@ -35,7 +35,7 @@ import { createTransport } from "./transport.mjs";
 import { createHttp } from "./http.mjs";
 import { createPlans } from "./plans.mjs";
 import { createPlanStore } from "./store.mjs";
-import { createTools } from "./tools.mjs";
+import { TEMPORARY_READS, createTools } from "./tools.mjs";
 
 const TICK_MS = 2000;
 
@@ -121,6 +121,7 @@ const server = serveMcp({
   serverName: "planning",
   tools: tools.definitions,
   call: tools.call,
+  temporaryReads: TEMPORARY_READS,
   http: createHttp({ plans, authorize: access.authorize, log }),
   status: () => ({ error: failing }),
   onListening: (address) => log({ level: "info", msg: "planning server listening", host: address.address, port: address.port }),

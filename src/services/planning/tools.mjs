@@ -10,6 +10,9 @@ const ok = (value) => ({ isError: false, text: JSON.stringify(value, null, 2) })
 const fail = (text) => ({ isError: true, text });
 const schema = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 
+/** The tools a temporary chat may still call (`serveMcp`): every other one would keep something of the chat. */
+export const TEMPORARY_READS = Object.freeze(["plan_status", "plan_board"]);
+
 /** What the voice is told of the comparison with the board, so that it says it and mends the plan. */
 function comparedSay(compared, plan) {
   if (!compared) return "";

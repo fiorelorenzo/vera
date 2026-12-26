@@ -19,6 +19,9 @@
 // A recall (the MCP tool or REST) that does not say `prefer_observations` gets `true`: a raw fact an observation already covers
 // is dropped from the answer, so a model reads one memory where it read the fact and its observation; a caller that sets it keeps its value.
 //
+// A call the head marked as a temporary chat's (`vera/temporary`, `../../shared/temporary-chat.mjs`) may only read: every other tool call, the gate's own two included,
+// is answered here with a refusal the model can repeat, and nothing is forwarded.
+//
 // With the cleanup's conflict records (`conflicts`, `conflicts.mjs`) the gate also marks, in code, every recall result (MCP or REST) whose memory is in an open conflict, with the
 // question and the conflict's id (`conflict-marks.mjs`), and adds two tools to every mount's `tools/list` that it answers itself, never forwarded: `answer_memory_conflict` and
 // `correct_memory` (`gate-tools.mjs`). A call of them goes alone, not in a batch.
@@ -42,6 +45,7 @@ import { PAUSED_MESSAGE } from "./pause.mjs";
 import { hasOpenConflicts, markRecall, markToolResult } from "./conflict-marks.mjs";
 import { DEFAULT_RECALL_BUDGET, askedFor, describeBudget, slimToolResult } from "./recall-answer.mjs";
 import { GATE_TOOLS, GATE_TOOL_NAMES, runGateTool } from "./gate-tools.mjs";
+import { TEMPORARY_REFUSAL, takeTemporary } from "../../shared/temporary-chat.mjs";
 
 const TAG = /^[a-z][a-z0-9-]*:[a-z0-9][a-z0-9._-]*$/;
 const MAX_BODY = 10 * 1024 * 1024;
@@ -216,6 +220,28 @@ function writes(target, method, json) {
 }
 
 const hasToolCall = (json) => messagesOf(json).some((m) => m && typeof m === "object" && m.method === "tools/call");
+
+/**
+ * The answer to a body that would write from a temporary chat, or null when it holds no such write. The head's mark is taken out of every call either way. A batch
+ * that holds one is not run at all.
+ */
+function temporaryAnswer(json) {
+  const refused = new Set();
+  for (const message of messagesOf(json)) {
+    if (!message || typeof message !== "object" || message.method !== "tools/call") continue;
+    if (takeTemporary(message.params) && !READ_TOOL.test(String(message.params.name))) refused.add(message);
+  }
+  if (refused.size === 0) return null;
+  const answers = messagesOf(json)
+    .filter((message) => message && typeof message === "object" && "id" in message)
+    .map((message) =>
+      refused.has(message)
+        ? { jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: TEMPORARY_REFUSAL }], isError: true } }
+        : { jsonrpc: "2.0", id: message.id, error: { code: -32001, message: "memory gate: not run, the batch holds a write of a temporary chat" } },
+    );
+  if (answers.length === 0) return { status: 202, body: {} };
+  return { status: 200, body: Array.isArray(json) ? answers : answers[0] };
+}
 
 /**
  * Hindsight reports some failures (a database error inside `retain`) as an ordinary tool result whose text is JSON
@@ -690,6 +716,8 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
         // A paused archive answers before anything is run, the gate's own tools included: nothing is read, saved or answered while the person has it off.
         const pausedFirst = pauses?.isPaused(target.bank) ? pausedAnswer(target, method, json) : null;
         if (pausedFirst !== null) return reply(res, pausedFirst.status, pausedFirst.body);
+        const temporary = target.kind === "mcp" && method === "POST" ? temporaryAnswer(json) : null;
+        if (temporary !== null) return reply(res, temporary.status, temporary.body);
         if (target.kind === "mcp" && method === "POST" && conflicts) {
           const own = await ownTool(json, target, caller);
           if (own !== null) return reply(res, 200, own);

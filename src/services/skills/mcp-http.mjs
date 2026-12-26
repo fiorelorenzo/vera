@@ -9,8 +9,12 @@
 // A tool that runs long may say how far it is: a call that carries a progress token is then answered as an event stream (the progress
 // notifications, then the result), and one that never reports is answered as plain JSON as always. With `caller`, a call is aborted when
 // the client says it gave it up (`notifications/cancelled`) or closes the connection; a tool watches `ctx.signal`.
+//
+// A service that keeps what a chat says passes `temporaryReads`, the tools a temporary chat may still call: any other call the head marked as a temporary chat's is
+// refused before it runs (`../../shared/temporary-chat.mjs`), a tool added later included.
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { TEMPORARY_REFUSAL, takeTemporary } from "../../shared/temporary-chat.mjs";
 
 const PROTOCOL_VERSION = "2025-06-18";
 const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
@@ -29,7 +33,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * @param {{serverName: string, tools: object[], call: (name: string, args: object, ctx: {conversationId: string|null, headers: Record<string, unknown>, progress?: (message: string) => void, signal?: AbortSignal}) => Promise<{isError?: boolean, text: string, image?: {data: string, mimeType: string}, surface?: {title?: string, messages: object[]}, structured?: object}>}} handlers
  */
-export function createRpcHandler({ serverName, tools, call }) {
+export function createRpcHandler({ serverName, tools, call, temporaryReads }) {
   const handle = async (msg, headers = {}, { progress, signal } = {}) => {
     const { id, method, params } = msg ?? {};
     if (method === "initialize") {
@@ -38,6 +42,9 @@ export function createRpcHandler({ serverName, tools, call }) {
     if (method === "notifications/initialized") return { notification: true };
     if (method === "tools/list") return { body: rpcResult(id, { tools }) };
     if (method === "tools/call") {
+      if (temporaryReads && takeTemporary(params) && !temporaryReads.includes(params?.name)) {
+        return { body: rpcResult(id, { content: [{ type: "text", text: TEMPORARY_REFUSAL }], isError: true }) };
+      }
       // LibreChat tells an MCP server which conversation a call belongs to; anything that is not
       // shaped like its id is treated as absent rather than recorded as a target.
       const claimed = String(params?._meta?.["librechat/conversationId"] ?? "").trim();
@@ -53,8 +60,8 @@ export function createRpcHandler({ serverName, tools, call }) {
 }
 
 /** `erase` is the service's erasure route (`../../erasure/route.mjs`), which is judged by the signed identity alone, so it comes before the bearer. */
-export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys = {}, serverName, tools, call, status, http, erase, signed, caller, onListening }) {
-  const rpc = createRpcHandler({ serverName, tools, call });
+export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys = {}, serverName, tools, call, temporaryReads, status, http, erase, signed, caller, onListening }) {
+  const rpc = createRpcHandler({ serverName, tools, call, temporaryReads });
   /** `<whose>\0<session, where the client names one>\0<request id>` -> what stops it. A request id is one client's, and each person has a client of their own. */
   const running = new Map();
   const runKey = (headers, id) => {

@@ -237,6 +237,7 @@ const {
   markCompactionOutcome,
   resolvePersistableCodeEnvironmentDecision,
   getChatProjectContextKey,
+  isTemporaryChat,
   isTemporaryTurn,
   recordEditedArguments,
   hasEntityEmbeddings,
@@ -3609,7 +3610,8 @@ class AgentClient extends BaseClient {
     const memoryAgentId = getMemoryAgentId(this.options.agent);
     this.processMemory = undefined;
 
-    if (!isMemoryAgentEnabled(memoryConfig)) {
+    /** TENANT-ONLY: a temporary chat reads the memories and extracts none. */
+    if (!isMemoryAgentEnabled(memoryConfig) || isTemporaryChat(this.options.req)) {
       try {
         const { withKeys, withoutKeys } = await getRequestMemories({
           req: this.options.req,

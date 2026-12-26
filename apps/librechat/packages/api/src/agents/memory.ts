@@ -39,6 +39,7 @@ import type { Response as ServerResponse } from 'express';
 import type { LangfuseTraceContext } from '~/langfuse/identity';
 import type { ServerRequest, RunLLMConfig } from '~/types';
 import { resolveConfigHeaders, createSafeUser, getSafeErrorMetadata, writeGuarded } from '~/utils';
+import { isTemporaryChat, TEMPORARY_CHAT_REFUSAL } from '~/conversations/retention';
 import { contentFilterModelBoundBlockResponse } from '~/middleware/contentFilter';
 import { extractMemoryContent } from '~/protection/adapters/submissions';
 import { assertModelBoundContent } from '~/middleware/modelBoundContent';
@@ -661,6 +662,16 @@ export async function buildInlineMemoryTool({
 }): Promise<DynamicStructuredTool | null> {
   if (!agentHasInlineMemoryTools(agent)) {
     return null;
+  }
+
+  /** TENANT-ONLY: in a temporary chat both tools say so and write nothing. */
+  if (isTemporaryChat(req)) {
+    return tool(async () => [TEMPORARY_CHAT_REFUSAL, undefined], {
+      name: toolName,
+      description: TEMPORARY_CHAT_REFUSAL,
+      responseFormat: 'content_and_artifact',
+      schema: z.object({}).passthrough(),
+    });
   }
 
   const memoryConfig = req?.config?.memory;

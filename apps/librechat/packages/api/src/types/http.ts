@@ -23,6 +23,8 @@ export type RequestBody = {
   projectId?: string;
   /** TENANT-ONLY: the chat's project's memory tag, server-assigned the same way. */
   projectTag?: string;
+  /** TENANT-ONLY: whether the chat is temporary, server-assigned the same way. */
+  temporary?: boolean;
   messageId?: string;
   fileTokenLimit?: number;
   conversationId?: string;
