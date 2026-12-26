@@ -98,12 +98,12 @@ export function conformance(title, setup, { skip = false, timeout = 180_000 } = 
       const h = await open(t);
       const { handle } = await running(h);
       await until(() => h.running(handle));
-      // An engine may name one instance in two ways (its id and its name).
-      if (h.runtime.can.sweep) assert.ok((await h.runtime.list()).length > 0);
+      // A sweep lists every instance of the use, other callers' on the same engine included: only this one's place in it is asked.
+      if (h.runtime.can.sweep) assert.ok((await h.runtime.list()).includes(handle));
       await h.runtime.destroy(handle);
       await h.runtime.destroy(handle);
       assert.deepEqual(await h.instances(), []);
-      if (h.runtime.can.sweep) assert.deepEqual(await h.runtime.list(), []);
+      if (h.runtime.can.sweep) assert.ok(!(await h.runtime.list()).includes(handle));
     });
 
     test("a program runs to its end and its exit code and output are the caller's", async (t) => {
