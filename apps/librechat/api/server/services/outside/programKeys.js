@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Keys for programs".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "Keys for programs".
  *
  * A program key is a key of the agent API (`/api/agents/v1`). With `features.outside` on it comes under the rules of everything
  * outside: it has no choices of its own and reaches the voices its person opened, checked at every call; it is made with an end; and

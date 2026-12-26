@@ -21,7 +21,7 @@ function findings(pages, changed = {}) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
   }
-  return checkDocs({ root, facts: { ...facts, ...changed, files: repoFiles(root) } });
+  return checkDocs({ root, facts: { ...facts, pointers: [], ...changed, files: repoFiles(root) } });
 }
 
 const PAGE = [
@@ -77,6 +77,11 @@ test("a service, a variable and a route that are gone are found", () => {
 test("a dead link and a dead anchor are found", () => {
   const page = "# Running\n\n## Backing up\n\n[ok](#backing-up), [no](#restoring), [gone](gone.md) and `[not a link](nowhere.md)`.\n";
   assert.deepEqual(findings(layout(page)), ["docs/operate/running.md:5: dead anchor #restoring", "docs/operate/running.md:5: dead link gone.md"]);
+});
+
+test("code that points at a page which moved is found", () => {
+  const pointers = [{ file: "src/tenant/tenant.mjs", number: 4, to: "docs/running.md" }, { file: "src/tenant/tenant.mjs", number: 5, to: "docs/theirs.md" }];
+  assert.deepEqual(findings(layout(PAGE), { pointers }), ["src/tenant/tenant.mjs:4: no page docs/running.md; it has moved"]);
 });
 
 test("a page outside the five doors, or off its door's page, has no reader", () => {

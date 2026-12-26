@@ -5,6 +5,7 @@
 //   - a setting of `tenant.yaml` (inline `a.b.c`, or a key of a `yaml` block), a `VERA_*` or `TENANT_*` variable, a `veractl`,
 //     `vera` or `pnpm run` command, a compose service or `vera-*` name, an `/api/` or `/v1/` route, or a file of this
 //     repository that the sources no longer have;
+//   - a pointer in the code to a page of `docs/` that has moved;
 //   - a page under `docs/` that has no reader: outside the five folders, or not listed on its folder's `README.md`.
 //
 // Something gone on purpose is marked `<!-- historic -->`, another program's key or file `<!-- external -->`: at the end of a line it covers that line, alone on a line the
@@ -91,12 +92,14 @@ export function collectFacts(root) {
   // prose do not count, or a renamed thing would survive in them.
   const names = new Set();
   const words = new Set();
+  const pointers = [];
   const routes = new Set();
   const mounts = new Set([""]);
   for (const file of files) {
     if (/\.md$|(^|\/)locales\/|package-lock\.json$|pnpm-lock\.yaml$|^docs\/|^deploy\/ci\/docs-/.test(file)) continue;
     if (!/\.(mjs|cjs|js|jsx|ts|tsx|sh|py|ya?ml|json|tmpl|conf|example)$|(^|\/)(Dockerfile[^/]*|Caddyfile|vera-lease|docker-credential-vera-lease|sandbox-entry)$/.test(file)) continue;
     const text = read(file);
+    for (const match of text.matchAll(/(?<![\w-])docs\/[\w/-]+\.md\b/g)) pointers.push({ file, number: text.slice(0, match.index).split("\n").length, to: match[0] });
     for (const [name] of text.matchAll(/\b(?:VERA|TENANT)_[A-Z0-9_]*|\bvera-[a-z0-9]+(?:-[a-z0-9]+)*/g)) names.add(name);
     // A route a test calls may be one that is gone: it must answer 404.
     if (/\.(test|spec)\.[a-z]+$|(^|\/)(__tests__|e2e)\//.test(file)) continue;
@@ -117,6 +120,7 @@ export function collectFacts(root) {
     services,
     names,
     words,
+    pointers,
     routes,
     mounts,
   };
@@ -383,6 +387,13 @@ export function checkDocs({ root, facts }) {
     for (const found of yamlSettings(yaml, facts.settings)) {
       if (!settingExists(found.path)) report(found.number, `tenant.yaml has no setting ${found.path}`);
     }
+  }
+
+  // A comment or a message that sends a person to a page which now sits elsewhere. Only the name of a real page is
+  // held to it: the code also speaks of the `docs/` of other repositories.
+  const pageNames = new Set(pages.filter((page) => page.startsWith("docs/")).map((page) => path.posix.basename(page)));
+  for (const { file, number, to } of facts.pointers) {
+    if (known.has(file) && !known.has(to) && pageNames.has(path.posix.basename(to))) findings.push(`${file}:${number}: no page ${to}; it has moved`);
   }
 
   // A reader for every page.

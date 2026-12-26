@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. A program key under the rules of everything outside (docs/outside-doors.md, "Keys for programs"): the voices its
+ * TENANT-ONLY. A program key under the rules of everything outside (docs/develop/outside-doors.md, "Keys for programs"): the voices its
  * person opened and nothing else, an end, a date for a key made before, one notice, and none of it with the feature off.
  */
 const mongoose = require('mongoose');
