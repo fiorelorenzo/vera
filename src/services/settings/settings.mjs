@@ -69,6 +69,7 @@ import { googleClientFileFor } from "../../tenant/hosted-servers.mjs";
 import { isMessagingServer } from "./servers.mjs";
 import { notEnabled } from "../../shared/not-enabled.mjs";
 import { checkStorageChange, completeStorageOps, createStorage } from "./storage.mjs";
+import { checkMailChange, checkOwnerChange, completeMailOps } from "./mail.mjs";
 
 const MAX_NOTE = 300;
 
@@ -490,6 +491,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       }
     }
     if (!trusted) checkStorageChange({ caller, before: tenantNow, after: verdict.tenant, paths: verdict.paths, creds, read: (ref) => credentials.readValue(tenantNow, ref) });
+    if (!trusted) checkMailChange({ caller, before: tenantNow, paths: verdict.paths, creds });
+    if (!trusted) checkOwnerChange({ caller, before: tenantNow, after: verdict.tenant });
     const caps = new Set(verdict.capabilities);
     if (creds.length > 0 && !verdict.ownKeys) caps.add(CAPABILITY.credentials);
     if (!trusted) for (const cap of caps) need(caller, tenantNow, cap, action);
@@ -675,7 +678,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
           const foreign = refsOfPersonal(cur.config, caller.email, { others: true });
           if (creds.some((c) => foreign.has(c.ref))) throw new ChangeError("that key belongs to another person's own connector: only its owner changes it", { code: "forbidden", status: 403 });
         }
-        const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : completeStorageOps(cur.config, request.ops ?? [], creds);
+        const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : completeMailOps(cur.config, completeStorageOps(cur.config, request.ops ?? [], creds), creds);
         const verdict = await prepareChange({ text: cur.text, ops, afterText: trusted ? request.afterText : undefined, files: request.files ?? [], replacedRefs: creds.filter((c) => c.action === "set").map((c) => c.ref), trusted: trusted || internal !== null, actor: caller.email, personal: personal !== null, authorize: (caps, ownKeys) => authorizeChange(caller, cur.tenant, caps, creds.length > 0 && !ownKeys, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         internal?.guard?.(cur, verdict);
         if (!trusted && !internal) await ownAccountGuard(caller, cur.tenant, verdict.tenant, personal !== null);

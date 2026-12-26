@@ -10,6 +10,7 @@ import {
   Globe,
   History as HistoryIcon,
   KeyRound,
+  Mail as MailIcon,
   Palette,
   HardDrive,
   Plug,
@@ -61,6 +62,7 @@ import Skills from './areas/Skills';
 import Voices from './areas/Voices';
 import Backup from './areas/Backup';
 import Storage from './areas/Storage';
+import Mail from './areas/Mail';
 import Updates from './areas/Updates';
 import SignIn from './areas/SignIn';
 import type { AreaProps } from './areas/types';
@@ -159,6 +161,13 @@ const AREAS: Area[] = [
     title: 'com_tenant_settings_area_login',
     text: 'com_tenant_settings_area_login_text',
     View: SignIn,
+  },
+  {
+    id: 'mail',
+    icon: MailIcon,
+    title: 'com_tenant_settings_area_mail',
+    text: 'com_tenant_settings_area_mail_text',
+    View: Mail,
   },
   {
     id: 'features',
@@ -561,9 +570,10 @@ export default function SettingsView() {
     );
 
   const failure = save.error ?? saveBackup.error;
-  /** A change of file store the service refused, in the person's language. */
-  const storageRefusal = (error: unknown): string | null => {
+  /** A change the service refused, in the person's language, where the page has words of its own for why. */
+  const refusal = (error: unknown): string | null => {
     const code = errorCode(error);
+    if (code === 'owner_change') return localize('com_tenant_settings_owner_refused');
     if (code === 'files_on_host') return localize('com_tenant_settings_storage_refused_host');
     if (code === 'files_in_store') return localize('com_tenant_settings_storage_refused_store');
     return null;
@@ -595,7 +605,7 @@ export default function SettingsView() {
               <p role="alert" className="text-status-error text-sm">
                 {conflict
                   ? localize('com_tenant_settings_conflict')
-                  : (storageRefusal(failure) ?? problemText(failure))}
+                  : (refusal(failure) ?? problemText(failure))}
               </p>
             ) : null}
           </>

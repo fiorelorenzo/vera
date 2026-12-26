@@ -120,6 +120,8 @@ const RULES = [
   // Where the files are kept and the store's key, the installation's owner's alone (`storage.mjs`); how long a signed link lives stays the operator's.
   ["storage", CAPABILITY.write],
   ["storage.files.urlExpirySeconds", null],
+  // The server account mail goes through, the installation's owner's alone (`mail.mjs`).
+  ["mail", CAPABILITY.write],
   ["code", CAPABILITY.write],
   ["code.port", null],
   ["code.image", null],

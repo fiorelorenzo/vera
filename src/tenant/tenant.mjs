@@ -2253,6 +2253,21 @@ const ArtifactsSchema = z
   .strict()
   .refine((a) => a.noticeDays < a.retentionDays, { message: "noticeDays must be less than retentionDays", path: ["noticeDays"] });
 
+// The SMTP server the head sends mail for accounts through (`docs/administer/mail.md`): invitations, password links, confirmations of an address,
+// notices of a new device, of access ended and of an erasure. Absent: no mail, and every link is passed on by hand.
+export const MAIL_PASSWORD_REF = "MAIL_PASSWORD";
+export const MailSchema = z
+  .object({
+    host: z.string().trim().regex(/^[A-Za-z0-9.:_-]{1,253}$/, "a server name or address such as smtp.example.com").describe("The SMTP server's name, such as `smtp.example.com`."),
+    port: z.number().int().min(1).max(65535).default(587).describe("Its port: 587 with STARTTLS, 465 with TLS."),
+    security: z.enum(["starttls", "tls", "none"]).default("starttls").describe("`starttls`: the connection is upgraded to TLS, or nothing is sent. `tls`: TLS from the first byte. `none`: no TLS, for a relay on the same machine or network."),
+    from: emailAddress("mail.from is an email address").describe("The address the mail comes from."),
+    user: z.string().trim().min(1).max(320).optional().describe("The name the server asks for, when it asks: its password is then the credential `MAIL_PASSWORD`."),
+    dkimSelector: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$/, "a DKIM selector is letters, digits, dots, hyphens and underscores").optional().describe("The DKIM selector the mail service gave, so its record can be checked."),
+  })
+  .strict()
+  .refine((mail) => !(mail.security === "none" && mail.user !== undefined && !["localhost", "127.0.0.1", "::1"].includes(mail.host)), { message: "a password is not sent without TLS: use starttls or tls, or a server on this machine", path: ["security"] });
+
 // Where the head keeps the files of its people (`docs/develop/servers/file-storage.md`). Absent or `kind: local`: on the host, as ever. `kind: s3`: in the
 // installation's own bucket. A voice's avatar always stays on the host (it is written into the head's static config, which a signed link would
 // outlive), so `types` names only the other kinds of file. The static key, when there is one, is two names in `credentials`; absent, the head's
@@ -2506,6 +2521,8 @@ export const TenantSchema = z
     sharing: SharingSchema.prefault({}),
     // Where the head keeps uploads, pictures and what tools hand back (`docs/develop/servers/file-storage.md`). Unset: on the host.
     storage: StorageSchema.optional(),
+    // The SMTP server for account mail (`docs/administer/mail.md`). Unset: no mail is sent.
+    mail: MailSchema.optional(),
     // Other sources of a person's documents (`documents.sharepoint`). Unset: none.
     documents: DocumentsSchema.optional(),
     // The browser panel's settings; read only where `features.browserPanel` is on, defaults otherwise.
@@ -2580,6 +2597,7 @@ export const TenantSchema = z
     }
     // The bucket user's key is two names in `credentials` (what the loader already requires of every credential: a name, never a value). A tenant with a
     // bedrock provider keeps every static AWS key out of the head's environment (`doctor`'s `aws-static-key` row), so it reaches the bucket with the instance role.
+    if (tenant.mail?.user !== undefined && !credentialRefs.has(MAIL_PASSWORD_REF)) ctx.addIssue({ code: "custom", path: ["mail", "user"], message: `mail.user asks for a password: add "${MAIL_PASSWORD_REF}" to credentials` });
     const filesStorage = tenant.storage?.files;
     if (filesStorage?.connectionString !== undefined && !credentialRefs.has(filesStorage.connectionString)) ctx.addIssue({ code: "custom", path: ["storage", "files", "connectionString"], message: `storage.files.connectionString names "${filesStorage.connectionString}", which is not in credentials` });
     if (filesStorage?.credentials !== undefined) {

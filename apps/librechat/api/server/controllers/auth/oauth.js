@@ -87,6 +87,10 @@ function createOAuthHandler(redirectUri = domains.client) {
           req,
           res,
         });
+        /** TENANT-ONLY: as `setAuthTokens` does for every other sign-in. */
+        void require('~/server/services/tenantAccountMail')
+          .defaultAccountMail()
+          .noticeSignIn(req.user, req, res);
       } else {
         await setAuthTokens(req.user._id, res, null, req);
         if (

@@ -238,6 +238,11 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
     ended = outcome.ended;
     limit = outcome.limit;
     unseen = outcome.unseen?.length;
+    if (outcome.sorting) {
+      cost.calls += outcome.sorting.calls;
+      cost.promptTokens += outcome.sorting.promptTokens;
+      cost.completionTokens += outcome.sorting.completionTokens;
+    }
     if (!voice.workspace) {
       return outcome;
     }

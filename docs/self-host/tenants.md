@@ -465,6 +465,22 @@ A level left out is **as today**: each paired machine keeps what it had (its own
 
 Who may let an app in or make a key for a program is the role capability `outside.connect` (administrators always, guests never).
 
+### `mail`
+
+The SMTP server the head sends mail for accounts through ([mail.md](../administer/mail.md)). Without the block no mail is sent. Its password is the credential `MAIL_PASSWORD`, needed when `user` is set.
+
+```yaml
+mail:
+  host: smtp.example.com
+  port: 587                 # 587 with starttls, 465 with tls
+  security: starttls        # starttls (the default) | tls | none
+  from: vera@example.com
+  user: vera@example.com    # left out when the server asks for none
+  dkimSelector: s1          # for the DNS check; optional
+credentials:
+  MAIL_PASSWORD: mail-password
+```
+
 ### `deploy`, `inbox`, `retention`, `sharing`, `storage`, `spend`, `memory`, `gates`
 
 ```yaml

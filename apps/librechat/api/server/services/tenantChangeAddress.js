@@ -13,6 +13,9 @@
  *   3. the Settings service rewrites every slot of the file that holds the old address, as one audited change under its lock. When it refuses now (the file moved between
  *      the two asks), the account gets its old address back.
  *
+ * Where mail is configured, the new address is then mailed a link to confirm that mail reaches it, and the owner's own address is the owner's to change: whoever
+ * held it could ask for a password link there and sign in as the owner.
+ *
  * Before any of it: `users.manage`, the owner's address only by an administrator, anyone else's only by someone who holds as much, and an address another account
  * already holds is refused (two accounts, one of them the person's, is a conflict no rename can settle). Asking again after a failure finishes the job: with the file already
  * moved the judgement says `unchanged`, and the head renames the account only when the file ties that very account to the person, so a repeat can never hand a role to a
@@ -68,10 +71,13 @@ function pendingStore() {
  *   askSettings: (request: { actor: object, email: string, newEmail: string, dryRun?: boolean, vouched?: boolean }) => Promise<{ ok: true, data: { unchanged?: boolean, userIds?: string[], job?: object } } | { ok: false, status: number, code?: string }>,
  *   forgetInvites: (email: string) => Promise<void>,
  *   pending?: ReturnType<typeof pendingStore>,
+ *   mailsLinks?: () => boolean,
+ *   verifyAddress?: (email: string) => Promise<unknown>,
  * }} deps
  */
 function createChangeAddress(deps) {
   const { User, methods, askSettings, forgetInvites } = deps;
+  const mailsLinks = deps.mailsLinks ?? (() => false);
   const pending = deps.pending ?? pendingStore();
 
   /**
@@ -109,6 +115,9 @@ function createChangeAddress(deps) {
     if (from === owner) {
       if (accessOf(actor).kind !== 'admin') {
         return denied(403, 'owner');
+      }
+      if (mailsLinks() && normalizeEmail(actor?.email) !== owner) {
+        return denied(403, 'owner_only');
       }
     } else {
       const allowed = mayManagePerson(actor, from);
@@ -247,6 +256,9 @@ function createChangeAddress(deps) {
     logger.info(
       `[tenant/change-address] ${from} is now ${to} (asked by ${String(actor?.id ?? actor?._id ?? '')})`,
     );
+    if (userId && deps.verifyAddress) {
+      void deps.verifyAddress(to);
+    }
     return { ok: true, email: to, from, userId, renamed: rename, settings };
   }
 
@@ -263,6 +275,9 @@ function defaultChangeAddress(askSettings) {
     methods: { updateUser: (...args) => models.updateUser(...args) },
     askSettings,
     forgetInvites: (email) => defaultInvites().forget(email),
+    mailsLinks: () => require('./tenantMail').mailOn(),
+    verifyAddress: (email) =>
+      require('./tenantAccountMail').defaultAccountMail().verifyAddress(email),
   });
 }
 
