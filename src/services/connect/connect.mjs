@@ -7,7 +7,8 @@
 // What holds it:
 //   - the tenant authenticates each call with the head's signed identity (audience `connect`), checked with that tenant's public keys alone;
 //   - the state is signed here, names tenant, person, server and provider, ends in ten minutes, is bound to the first browser that opens it and is traded once;
-//   - the return addresses are built here from the tenant's registered address: a tenant names a server, never an address, and no provider endpoint;
+//   - the return addresses are built here from the tenant's registered address: a tenant names a server, never a return address or a provider endpoint;
+//   - a sign-in starts, is traded and is renewed only for a server at an address listed for the app: the tokens reach no other;
 //   - a refresh token is handed out tagged for its tenant and person, and renewed for no other.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -102,6 +103,10 @@ export function createConnect({ config, key, store, now = Date.now, fetch: reque
 
   const provider = (name) => (typeof name === "string" && Object.hasOwn(config().providers, name) ? config().providers[name] : refuse(400, "unknown_provider"));
   const redirectUri = () => `${trimmed(config().publicUrl)}/callback`;
+  /** `serverUrl`, the address the head will send the tokens to, must be one the app's are for. */
+  const allowedServer = (app, serverUrl) => {
+    if (typeof serverUrl !== "string" || !URL.canParse(serverUrl) || !app.servers.includes(new URL(serverUrl).href)) refuse(403, "server_not_allowed");
+  };
   /** Derived and never stored: the same state always gives the same verifier, and only this service can. */
   const verifierOf = (nonce) => hmac(pkceKey, nonce);
 
@@ -178,12 +183,13 @@ export function createConnect({ config, key, store, now = Date.now, fetch: reque
 
   async function start(req, res) {
     const who = caller(req);
-    const { provider: name, server, scope } = await jsonBody(req);
+    const { provider: name, server, server_url: serverUrl, scope } = await jsonBody(req);
     const app = provider(name);
     if (typeof server !== "string" || !NAME.test(server)) refuse(400, "bad_request", "no server");
+    allowedServer(app, serverUrl);
     if (scope !== undefined && (typeof scope !== "string" || !SCOPE.test(scope))) refuse(400, "bad_request", "bad scope");
-    const allowed = app.scopes?.split(/[\s,]+/);
-    if (scope && allowed && !scope.split(/[\s,]+/).every((each) => each === "" || allowed.includes(each))) refuse(400, "bad_request", "scope_not_allowed");
+    const allowed = app.scopes.split(/[\s,]+/);
+    if (scope && !scope.split(/[\s,]+/).every((each) => each === "" || allowed.includes(each))) refuse(400, "bad_request", "scope_not_allowed");
     const nonce = randomBytes(16).toString("base64url");
     const state = signState({ t: who.tenant, u: who.userId, s: server, p: name, n: nonce, e: now() + SIGN_IN_MS, ...(scope ? { c: scope } : {}) });
     log({ event: "start", tenant: who.tenant, provider: name });
@@ -209,8 +215,7 @@ export function createConnect({ config, key, store, now = Date.now, fetch: reque
     url.searchParams.set("client_id", app.clientId);
     url.searchParams.set("redirect_uri", redirectUri());
     url.searchParams.set("state", query.get("state"));
-    const scope = claims.c ?? app.scopes;
-    if (scope) url.searchParams.set("scope", scope);
+    url.searchParams.set("scope", claims.c ?? app.scopes);
     if (app.pkce) {
       url.searchParams.set("code_challenge", sha256(verifierOf(claims.n)));
       url.searchParams.set("code_challenge_method", "S256");
@@ -242,6 +247,7 @@ export function createConnect({ config, key, store, now = Date.now, fetch: reque
     const who = caller(req);
     const body = await jsonBody(req);
     if (body.grant_type === "refresh_token") {
+      allowedServer(provider(body.provider), body.server_url);
       // No scope: a renewal keeps what was granted (RFC 6749 §6), and some providers refuse one that names it.
       const tokens = await grant(who, body.provider, { grant_type: "refresh_token", refresh_token: openRefresh(who, body.provider, body.refresh_token) });
       log({ event: "refresh", tenant: who.tenant, provider: body.provider });
@@ -255,6 +261,7 @@ export function createConnect({ config, key, store, now = Date.now, fetch: reque
     if (held?.used) refuse(403, "sign_in_refused", "used_state");
     if (typeof body.code !== "string" || !held?.code || !same(held.code, sha256(body.code))) refuse(403, "sign_in_refused", "code_not_returned_here");
     const app = provider(claims.p);
+    allowedServer(app, body.server_url);
     // Marked before the provider is asked, with nothing awaited since the check: two askers cannot both pass.
     store.put(claims.n, { ...held, used: true });
     const tokens = await grant(who, claims.p, { grant_type: "authorization_code", code: body.code, redirect_uri: redirectUri(), ...(app.pkce ? { code_verifier: verifierOf(claims.n) } : {}) });

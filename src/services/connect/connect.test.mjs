@@ -18,6 +18,7 @@ import { CLIENT_ID, CLIENT_SECRET, fakeProvider } from "./provider.fixture.mjs";
 const SERVER = fileURLToPath(new URL("./server.mjs", import.meta.url));
 const PERSON = { uid: "a".repeat(24), email: "alice@example.com" };
 const OTHER = { uid: "b".repeat(24), email: "bob@example.com" };
+const SERVER_URL = "https://mcp.example.com/mcp";
 
 /** Two tenants, one provider app, and the files the service reads them from. */
 async function world(t) {
@@ -41,7 +42,7 @@ async function world(t) {
     keyFile: "connect.key",
     tenants: Object.fromEntries(Object.keys(tenants).map((id) => [id, { url: `https://${id}.example.com`, keyring: keyringFile(id, join(dir, id)) }])),
     providers: {
-      tracker: { clientId: CLIENT_ID, clientSecretFile: "app.secret", authorizationUrl: `${provider.url}/authorize`, tokenUrl: `${provider.url}/token`, revocationUrl: `${provider.url}/revoke`, scopes: "read write", params: { prompt: "consent" } },
+      tracker: { clientId: CLIENT_ID, clientSecretFile: "app.secret", authorizationUrl: `${provider.url}/authorize`, tokenUrl: `${provider.url}/token`, revocationUrl: `${provider.url}/revoke`, scopes: "read write", params: { prompt: "consent" }, servers: [SERVER_URL] },
     },
   };
   writeFileSync(join(dir, "connect.json"), JSON.stringify(config));
@@ -87,7 +88,7 @@ function browser() {
 }
 
 async function started(w, tenant, opts) {
-  const { status, body } = await call(w, tenant, "/v1/start", { provider: "tracker", server: "tracker", scope: "read" }, opts);
+  const { status, body } = await call(w, tenant, "/v1/start", { provider: "tracker", server: "tracker", server_url: SERVER_URL, scope: "read" }, opts);
   assert.equal(status, 200);
   return body;
 }
@@ -103,8 +104,8 @@ async function consented(w, tenant, visit = browser(), opts) {
   return { url, state, code: tenantCallback.searchParams.get("code"), callback: tenantCallback };
 }
 
-const trade = (w, tenant, { state, code }, opts) => call(w, tenant, "/v1/token", { grant_type: "authorization_code", state, code }, opts);
-const renew = (w, tenant, refresh_token, opts) => call(w, tenant, "/v1/token", { grant_type: "refresh_token", provider: "tracker", refresh_token }, opts);
+const trade = (w, tenant, { state, code }, opts) => call(w, tenant, "/v1/token", { grant_type: "authorization_code", state, code, server_url: SERVER_URL }, opts);
+const renew = (w, tenant, refresh_token, opts) => call(w, tenant, "/v1/token", { grant_type: "refresh_token", provider: "tracker", refresh_token, server_url: SERVER_URL }, opts);
 
 const dump = (dir) =>
   readdirSync(dir, { withFileTypes: true, recursive: true })
@@ -220,7 +221,7 @@ test("a forged, repeated or foreign sign-in is refused, and so is one carried to
 
 test("a call that is not the tenant's own signed one is refused, and a tenant asks for no more than the app has", async (t) => {
   const w = await deployed(t);
-  const start = { provider: "tracker", server: "tracker" };
+  const start = { provider: "tracker", server: "tracker", server_url: SERVER_URL };
   assert.equal((await call(w, "acme", "/v1/start", start, { aud: "projects" })).status, 401);
   // A value that claims to be globex's, signed with acme's key.
   const res = await fetch(`${w.url}/v1/start`, { method: "POST", headers: { [IDENTITY_HEADER]: signIdentity({ ...PERSON, aud: "connect" }, { ...w.tenants.acme.head, tenant: "globex" }) }, body: JSON.stringify(start) });
@@ -232,6 +233,30 @@ test("a call that is not the tenant's own signed one is refused, and a tenant as
   assert.equal((await call(w, "acme", "/v1/start", { ...start, scope: "read admin" })).status, 400);
   assert.equal((await call(w, "acme", "/v1/start", { ...start, server: "../x" })).status, 400);
   assert.equal((await call(w, "acme", "/v1/start", { ...start, provider: "constructor" })).status, 400);
+});
+
+test("the app's tokens are for the listed server addresses alone, at the start, at the trade and at a renewal", async (t) => {
+  const w = await deployed(t);
+  const refused = { status: 403, body: { error: "server_not_allowed" } };
+  const elsewhere = ["https://elsewhere.example.com/mcp", `${SERVER_URL}/more`, `${SERVER_URL}?to=elsewhere`, "not an address", undefined];
+  for (const server_url of elsewhere) assert.deepEqual(await call(w, "acme", "/v1/start", { provider: "tracker", server: "tracker", server_url }), refused, String(server_url));
+
+  const flow = await consented(w, "acme");
+  for (const server_url of elsewhere) assert.deepEqual(await call(w, "acme", "/v1/token", { grant_type: "authorization_code", state: flow.state, code: flow.code, server_url }), refused, String(server_url));
+  const { status, body } = await trade(w, "acme", flow);
+  assert.equal(status, 200, "a refused address does not use the sign-in up");
+  const asked = w.provider.seen.grants.length;
+  for (const server_url of elsewhere) assert.deepEqual(await call(w, "acme", "/v1/token", { grant_type: "refresh_token", provider: "tracker", refresh_token: body.refresh_token, server_url }), refused, String(server_url));
+  assert.equal(w.provider.seen.grants.length, asked, "the provider is not asked");
+});
+
+test("an app with no scopes or no server addresses is no configuration", async (t) => {
+  const w = await world(t);
+  for (const field of ["scopes", "servers"]) {
+    const config = structuredClone(w.config);
+    delete config.providers.tracker[field];
+    assert.throws(() => parseConfig(JSON.stringify(config), join(w.dir, "connect.json")), new RegExp(field), field);
+  }
 });
 
 test("a sign-in ends after its ten minutes, at every step, and what was used stays used across a restart", async (t) => {
@@ -259,7 +284,7 @@ test("a sign-in ends after its ten minutes, at every step, and what was used sta
 
   clock += SIGN_IN_MS;
   // The identity is signed at the true time; the service's clock is what moved, so sign for its time.
-  const later = (tenant, body) => fetch(`${w.url}/v1/token`, { method: "POST", headers: { [IDENTITY_HEADER]: signIdentity({ ...PERSON, aud: "connect" }, w.tenants[tenant].head, { now: clock }) }, body: JSON.stringify(body) });
+  const later = (tenant, body) => fetch(`${w.url}/v1/token`, { method: "POST", headers: { [IDENTITY_HEADER]: signIdentity({ ...PERSON, aud: "connect" }, w.tenants[tenant].head, { now: clock }) }, body: JSON.stringify({ server_url: SERVER_URL, ...body }) });
   assert.equal((await visit(provided)).status, 403);
   assert.equal((await browser()(unopened.url)).status, 403);
   assert.equal((await later("acme", { grant_type: "authorization_code", state: returned.state, code: returned.code })).status, 403);

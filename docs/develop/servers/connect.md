@@ -12,7 +12,9 @@ servers:
     auth: { kind: oauth, connect: tracker, scope: read }
 ```
 
-`connect.url` alone changes nothing. A server with `servers.auth.connect` signs in with Vera's app at that provider and takes no client of its own (`scope` is the only other field). The render gives the head the service's addresses and the client id `vera-connect:<provider>`, so switching a server to or from Vera's app makes each person sign in again. Only the tenant file can say `connect`: a server a person adds in the head is refused it, since tokens of Vera's app must never go to an address of their choosing.
+`connect.url` alone changes nothing. A server with `servers.auth.connect` signs in with Vera's app at that provider and takes no client of its own (`scope` is the only other field). The render gives the head the service's addresses and the client id `vera-connect:<provider>`, so switching a server to or from Vera's app makes each person sign in again.
+
+**Which server may receive the tokens is the service's to say, not the tenant's.** An administrator, and a person adding a connector of their own, choose a server's address, and the app at the provider is Vera's. So each app lists its MCP server addresses (`providers.<name>.servers`), the head sends the server's address when it starts a sign-in, trades a code and renews, and the service refuses one that is not listed, whole. The head also talks to no other connect service than the one its environment names (`TENANT_CONNECT_URL`, rendered from `connect.url`), whatever a server's configuration says, and revokes a token of Vera's app there or nowhere.
 
 Today this covers the sign-in of MCP connectors. The GitHub App's people's sign-ins, Vera Code's Linear app and the Google accounts still use the installation's own apps.
 
@@ -53,6 +55,7 @@ It runs from the services image, listens on loopback by default (`listen`, `port
       "tokenAuth": "client_secret_post",
       "pkce": true,
       "scopes": "read write",
+      "servers": ["https://mcp.tracker.example.com/mcp"],
       "params": { "prompt": "consent" }
     }
   }
@@ -60,7 +63,8 @@ It runs from the services image, listens on loopback by default (`listen`, `port
 ```
 
 - `tenants.<id>.url` is the head's public address (its `DOMAIN_SERVER`), and `keyring` the public keys its render made (`<config home>/identity/<id>.keyring/keyring.json`). Only the head's key is taken.
-- `providers.<name>.scopes` is what the app is registered for: a tenant may ask for some of them, never for others. `pkce` is on unless said otherwise, `tokenAuth` is `client_secret_post` unless said otherwise.
+- **Only heads that Vera runs are listed under `tenants`, never a self-hosted installation.** What stops one person from sending another the address of their own sign-in is the head's check of the browser at its callback, not the service. Whoever runs a listed head can skip it, take the code and trade it with their own key, and receive the other person's tokens.
+- `providers.<name>.scopes` is what the app is registered for, and `servers` the MCP addresses its tokens are for; both are required. A tenant may ask for some of the scopes, never for others. `pkce` is on unless said otherwise, `tokenAuth` is `client_secret_post` unless said otherwise.
 - A tenant or a provider added to the file applies without a restart.
 - `keyFile` is the service's own secret, made at the first start. Replacing it ends the sign-ins in flight and every renewal: people sign in again.
 

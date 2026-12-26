@@ -14,6 +14,16 @@ const address = z
     return !url.username && !url.search && !url.hash && (url.protocol === "https:" || (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)));
   }, "an https address (http only on loopback) with no credentials, query or fragment");
 
+/** An MCP server's address, compared whole: one that may receive the app's tokens. */
+const serverAddress = z
+  .string()
+  .url()
+  .refine((value) => {
+    const url = new URL(value);
+    return !url.username && !url.password && (url.protocol === "https:" || (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)));
+  }, "an https address (http only on loopback) with no credentials")
+  .transform((value) => new URL(value).href);
+
 const Schema = z
   .object({
     /** Where browsers, providers and tenants reach the service; the return address registered with every provider is `<publicUrl>/callback`. */
@@ -35,7 +45,12 @@ const Schema = z
           tokenAuth: z.enum(["client_secret_post", "client_secret_basic"]).default("client_secret_post"),
           pkce: z.boolean().default(true),
           /** What the app is registered for: a tenant may ask for less, never for more. */
-          scopes: z.string().min(1).optional(),
+          scopes: z.string().regex(/\S/),
+          /**
+           * The only MCP server addresses this app's tokens are for. A tenant's admin, and a person with a connector of their own, choose a server's
+           * address; the app is Vera's, so the service and not their configuration says which may receive its tokens.
+           */
+          servers: z.array(serverAddress).min(1),
           /** Added to the authorization address (`access_type=offline`, `prompt=consent`). */
           params: z.record(z.string(), z.string()).optional(),
         })
