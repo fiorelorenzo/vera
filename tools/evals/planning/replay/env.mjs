@@ -1,7 +1,7 @@
 // The product around a replayed plan, in one process and with nothing to file on: the code reader's own tools over the case's
 // repositories (`repo_*`, research included), the planning service's own tools over its store, gates, board reader, comparison
 // and filer, with the tracker held in memory from the case's board. What stands in for the head is said where it does
-// (docs/evals-planning-replay.md, "What a replay leaves out").
+// (docs/develop/evals-planning-replay.md, "What a replay leaves out").
 import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
