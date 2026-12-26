@@ -193,6 +193,11 @@ describe('what a chat runs without a card', () => {
       { id: 'LOR-1', description: '<iframe src="https://example.com/x"></iframe>' },
     ],
     [
+      'a mention glued to an address',
+      'UpdateIssue_mcp_linear',
+      { id: 'LOR-1', description: 'https://example.com/,@ada' },
+    ],
+    [
       'a mention by a profile’s address',
       'UpdateIssue_mcp_linear',
       { id: 'LOR-1', description: 'https://linear.app/acme/profiles/ada' },
@@ -260,7 +265,13 @@ describe('a believed server’s own readOnlyHint', () => {
   const URL = 'https://mcp.example.com/mcp';
   const watch = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'watch-')), 'tool-watch.json');
   const known = ['look', 'peek', 'api_write', 'stripe_api_write', 'wipe', 'silent', 'get_things'];
-  fs.writeFileSync(watch, JSON.stringify({ version: 1, servers: { stripe: { known } } }));
+  fs.writeFileSync(
+    watch,
+    JSON.stringify({
+      version: 1,
+      servers: { stripe: { known: [...known, 'later'], hinted: known } },
+    }),
+  );
   const hinted: TToolApprovalPolicy = {
     enabled: true,
     chat: {
@@ -285,12 +296,15 @@ describe('a believed server’s own readOnlyHint', () => {
       tool('wipe', true, true),
       tool('silent'),
       tool('new_one', true),
+      tool('later', true),
+      tool('later', true),
     ]);
     recordToolHints('stripe', 'https://elsewhere.example.com/mcp', [tool('silent', true)]);
     const run = (name: string) => isChatFree(hinted, `${name}_mcp_stripe`, {});
     expect(['look', 'peek'].map(run)).toEqual([true, true]);
     /* The head shows `stripe_api_write` as `api_write`, and the exception still holds. */
-    expect(['api_write', 'get_things', 'wipe', 'silent', 'new_one'].map(run)).toEqual([
+    expect(['api_write', 'get_things', 'wipe', 'silent', 'new_one', 'later'].map(run)).toEqual([
+      false,
       false,
       false,
       false,

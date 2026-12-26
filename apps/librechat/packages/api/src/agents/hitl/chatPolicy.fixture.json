@@ -497,6 +497,18 @@
    "tools": [
     "import_to_google_doc_mcp_google"
    ],
+   "when": [
+    {
+     "argument": "source_format",
+     "oneOf": [
+      "md",
+      "markdown",
+      "txt",
+      "text",
+      "plain"
+     ]
+    }
+   ],
    "optional": [
     {
      "argument": "folder_id",
@@ -511,8 +523,7 @@
    ],
    "plain": [
     "file_name",
-    "content",
-    "source_format"
+    "content"
    ]
   },
   {

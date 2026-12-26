@@ -17,7 +17,7 @@ import { isHintedRead } from './hints';
  */
 const MARKUP = /<(?!a\s+href\s*=|\/a>)[a-z!/?@#]|@|\[~|!\[|url\s*\(|\/profiles\/|^\s*=/i;
 /** A web address as written: an `@` inside one mentions nobody. A mention by a profile's address is looked for first. */
-const ADDRESS = /https?:\/\/[^\s<>()[\]"']+/gi;
+const ADDRESS = /https?:\/\/(?:[^\s<>()[\]"'@]|(?<=[a-z0-9/])@)+/gi;
 const PROFILE = /\/profiles\//i;
 /** Text that is a structure written out: judged as that structure. */
 const WRITTEN_OUT = /^\s*(\[\s*[[{"]|\{\s*")/;

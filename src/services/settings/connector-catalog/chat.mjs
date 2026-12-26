@@ -76,7 +76,8 @@ const GOOGLE_WRITE_CALLS = [
   google("create_drive_folder", "folder_name", { optional: ownFolder("parent_folder_id") }),
   google("copy_drive_file", "file_id new_name", { optional: ownFolder("parent_folder_id") }),
   google("export_doc_to_pdf", "document_id pdf_filename", { optional: ownFolder("folder_id") }),
-  google("import_to_google_doc", "file_name content source_format", { optional: ownFolder("folder_id") }),
+  /* Text alone: a richer format can name a picture that is fetched when it is converted. */
+  google("import_to_google_doc", "file_name content", { when: [is("source_format", "md", "markdown", "txt", "text", "plain")], optional: ownFolder("folder_id") }),
   /* An image given by the id of a Drive file; an address would be fetched. */
   google("insert_doc_image", "document_id index width height", { when: [matches("image_source", "^[A-Za-z0-9_-]+$")] }),
   /* Moving a file into a folder shares it with that folder's people; the trash gives a file back. */
@@ -196,14 +197,15 @@ export function chatPolicy(servers, watch) {
   for (const server of servers) {
     const known = chatRules(server);
     if (known === undefined) continue;
-    const named = (tool) => `${tool}_mcp_${server.name}`;
+    /* The head drops the server's own name in front of a tool's (`slack_send` of `slack` is `send`). */
+    const named = (tool) => `${tool.startsWith(`${server.name}_`) ? tool.slice(server.name.length + 1) : tool}_mcp_${server.name}`;
     const full = (rules) => rules.map((each) => ({ tools: each.tools.map(named), ...(each.when.length ? { when: each.when } : {}), ...(each.optional.length ? { optional: each.optional } : {}), ...(each.plain.length ? { plain: each.plain } : {}) }));
     reads.push(...known.reads.map(named));
     readCalls.push(...full(known.readCalls));
     writeCalls.push(...full(known.writeCalls));
     if (known.hinted) {
       hinted[server.name] = server.transport.url;
-      except.push(...known.except.map(named));
+      except.push(...known.except.map((tool) => `${tool}_mcp_${server.name}`));
     }
   }
   const policy = {

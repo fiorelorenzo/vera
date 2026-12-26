@@ -81,6 +81,9 @@ const METHODS = new Set(
   ).split(' '),
 );
 
+/** What a request may carry: what it asks and of which site. Anything else (a header, a method under another name) asks. */
+const REQUEST_OPTIONS = new Set(['body', 'method', 'params', 'scope', 'siteId', 'url']);
+
 /** Nodes that only hold other nodes, walked as they are. */
 const PLAIN_NODES = new Set([
   'ArrayExpression',
@@ -230,8 +233,8 @@ function reader(object: string, method: string) {
         refuse();
       }
       const name = propertyName(property.key as AnyNode, property.computed);
-      /* A header can override the method the request is judged by. */
-      if (found.has(name) || name === 'headers') {
+      /* A header, or a method under another name, can override the one the request is judged by. */
+      if (found.has(name) || !REQUEST_OPTIONS.has(name)) {
         refuse();
       }
       found.set(name, property.value as AnyNode);

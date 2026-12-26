@@ -192,7 +192,7 @@ hook and the write receipts read it: MCP App views, connected machines and conne
   lexical scope, no global or capability declared anywhere, a literal method and a literal or template url, no header, no computed property that is not a
   number. Anything else asks. It is a guard over code the model wrote, not a sandbox.
 - **`hints`**: a tool of the connector that nobody sorted runs when its latest `tools/list` declares `readOnlyHint` and not `destructiveHint`, at the address
-  the file names, and the changed-tool watch already knows the name. A tool the catalog says sends, changes or cannot be undone is excepted, and so is a
+  the file names, and already said so when the connector was accepted (the changed-tool watch). A tool the catalog says sends, changes or cannot be undone is excepted, and so is a
   catalog read the file left out. A tool the head has not listed since it started asks.
 
 A tool the tenant file names in `writeTools`, `approval`, `readCalls` or `askCalls` is left to the file; a Wix server whose file sorted its tools gets the call

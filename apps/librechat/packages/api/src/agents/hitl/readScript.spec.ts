@@ -132,6 +132,14 @@ describe('scriptRequests', () => {
       'an optional call of the client by another method',
       `await wix?.send({ method: 'GET', url: '${URL}' })`,
     ],
+    [
+      'a method under another name',
+      `await wix.request({ method: 'GET', url: '${URL}', _method: 'DELETE' })`,
+    ],
+    [
+      'a header under another capital',
+      `await wix.request({ method: 'GET', url: '${URL}', Headers: {} })`,
+    ],
   ])('refuses %s', (_name, body) => {
     expect(run(body)).toBeNull();
   });

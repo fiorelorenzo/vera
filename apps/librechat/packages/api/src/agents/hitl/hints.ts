@@ -1,7 +1,7 @@
 import { Constants, normalizeServerName } from 'librechat-data-provider';
 import type { TToolApprovalPolicy } from 'librechat-data-provider';
 import { globToRegex, splitToolName } from './toolWords';
-import { isKnownTool } from './watch';
+import { isAcceptedHint } from './watch';
 
 /**
  * What each connected server's own annotations say of its tools, as its latest `tools/list` had them (written by
@@ -58,7 +58,7 @@ export function isHintedRead(policy: TToolApprovalPolicy | undefined, toolName: 
       return (
         !excepted &&
         forms.some((form) => names?.has(form) === true) &&
-        isKnownTool(hints.watch, name, tool)
+        isAcceptedHint(hints.watch, name, tool)
       );
     }),
   );
