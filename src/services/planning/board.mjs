@@ -9,6 +9,7 @@ import { plainText } from "../../shared/question.mjs";
 import { textOfAdf } from "../code/jira.mjs";
 
 export const BOARD = Object.freeze({ cards: 1000, summary: 240, closedDays: 90, kept: 20, ttlMs: 600_000, atOnce: 4, labels: 200, milestones: 100 });
+// What was read is kept in this process alone: a restart or another replica reads again.
 
 const DAY_MS = 86_400_000;
 const OPEN_TYPES = ["triage", "backlog", "unstarted", "started"];
@@ -28,8 +29,11 @@ function summaryOf(value) {
   return (plainText(raw.slice(0, BOARD.summary * 4).replace(/[#*_`>|[\]]+/g, " ").replace(/\s+/g, " "), 4000) ?? "").slice(0, BOARD.summary).trim();
 }
 
-/** One card as the rest of the service reads it, or null for one with no name or no title. */
-function cardOf(link, { id, title, state, url, updatedAt, closedAt, description, milestone }) {
+/**
+ * One card as the rest of the service reads it, or null for one with no name or no title. `container` and `cardId` are where
+ * the tracker keeps it (project or repository) and its own id there.
+ */
+function cardOf(link, { id, title, state, url, updatedAt, closedAt, description, milestone, container, cardId }) {
   const key = plainText(id, 60);
   const name = plainText(title, 200);
   if (!key || !name) return null;
@@ -42,8 +46,11 @@ function cardOf(link, { id, title, state, url, updatedAt, closedAt, description,
     updatedAt: date(updatedAt),
     ...(state === "open" ? {} : { closedAt: date(closedAt) ?? date(updatedAt) }),
     summary: summaryOf(description),
+    tracker: link.kind,
     server: link.server,
     project: link.id,
+    container: plainText(container, 200) ?? link.id,
+    cardId: plainText(cardId, 100) ?? key,
     ...(milestone ? { milestone: plainText(named(milestone), 200) } : {}),
   };
 }
@@ -104,6 +111,7 @@ async function linearBoard({ link, call, since }) {
   const asCard = (issue, state) =>
     cardOf(link, {
       id: issue.identifier ?? issue.id,
+      cardId: issue.id ?? issue.identifier,
       title: issue.title,
       state,
       url: issue.url,
@@ -181,6 +189,7 @@ async function jiraBoard({ link, call }) {
       const canceled = /won't|cancel|duplicate|declined/i.test(`${named(fields.resolution)} ${named(fields.status)}`);
       return cardOf(link, {
         id: issue.key,
+        cardId: issue.id,
         title: fields.summary,
         state: done ? (canceled ? "canceled" : "done") : "open",
         url: base ? `${base}/browse/${issue.key}` : null,
@@ -236,16 +245,19 @@ function kept(cards) {
  * @param {{ links: Function, call: Function }} deps.transport
  * @returns `readBoard({ project, identity, plan?, fresh? })`, answering
  *   `{ tracker, cards, projects, milestones, labels, limit?, more, unread, at }`. `identity` is `{ userId, email }` of the
- *   person it is read as. With `plan`, what was read is kept until `fresh` or a restart; without, for ten minutes.
+ *   person it is read as. What was read is kept for ten minutes, while the links stay the same; `fresh` reads again.
  */
 export function createBoardReader({ transport, now = Date.now, log = () => {} }) {
   /** `userId|project|plan` -> the read, in the order last used. */
   const boards = new Map();
+  /** What the project links and the person reaches, so that a link taken away or signed out is not served from memory. */
+  const signatureOf = (links) => links.map((link) => `${link.server}/${link.id}/${link.state ?? "ok"}`).sort().join();
 
-  async function read({ project, identity }) {
+  async function read({ project, identity }, seen) {
     const at = now();
     const since = at - BOARD.closedDays * DAY_MS;
     const links = await transport.links({ identity, project });
+    seen.signature = signatureOf(links);
     const unread = [];
     const answers = [];
     for (const link of links) {
@@ -275,11 +287,19 @@ export function createBoardReader({ transport, now = Date.now, log = () => {} })
     };
   }
 
-  function readBoard({ project, identity, plan = null, fresh = false }) {
+  async function readBoard({ project, identity, plan = null, fresh = false }) {
     const key = `${identity.userId}|${project}|${plan ?? ""}`;
     let held = boards.get(key);
-    if (held && (fresh || (!plan && now() - held.at >= BOARD.ttlMs))) held = undefined;
-    held ??= { at: now(), board: read({ project, identity }) };
+    if (held && (fresh || now() - held.at >= BOARD.ttlMs)) held = undefined;
+    if (held) {
+      const links = await transport.links({ identity, project });
+      await held.board;
+      if (held.signature !== signatureOf(links)) held = undefined;
+    }
+    if (!held) {
+      held = { at: now() };
+      held.board = read({ project, identity }, held);
+    }
     boards.delete(key);
     boards.set(key, held);
     if (boards.size > BOARD.kept) boards.delete(boards.keys().next().value);

@@ -8,7 +8,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Button } from '@librechat/client';
-import type { Plan, PlanAct, PlanAction, PlanEdit, PlanTreeData } from '~/hooks/usePlans';
+import type { Plan, PlanAct, PlanAction, PlanEdit, PlanNode, PlanTreeData } from '~/hooks/usePlans';
 import type { TranslationKeys } from '~/hooks';
 import { PlanActionError, isChangeNotMade, isPlanDone, usePlans } from '~/hooks/usePlans';
 import { CLOSED, isUnsaved } from './cardView';
@@ -104,12 +104,10 @@ function Tree({ plan, tree, act }: { plan: Plan; tree: PlanTreeData; act: PlanAc
     plan.mine && (version ?? 0) > since && <PlanTag mark="changed" />;
   const removed = plan.mine ? tree.removed.filter((each) => each.at > since) : [];
   /* The cards a yes creates and the existing ones it writes into, as the service counts them (`tree.mjs`, `toFile`). */
-  const toFile = tree.cards.filter(
-    (card) => card.dropped !== true && card.overlaps?.choice !== 'update',
-  );
-  const updates = tree.cards.filter(
-    (card) => card.dropped !== true && card.overlaps?.choice === 'update',
-  ).length;
+  const writesInto = (card: PlanNode) =>
+    card.overlaps?.choice === 'update' && card.overlaps.writable !== false;
+  const toFile = tree.cards.filter((card) => card.dropped !== true && !writesInto(card));
+  const updates = tree.cards.filter((card) => card.dropped !== true && writesInto(card)).length;
   const remaining = toFile.filter((card) => card.created == null).length;
   const dropped = tree.cards.filter((card) => card.dropped === true).length;
   const changing = plan.waitsFor?.kind === 'turn';

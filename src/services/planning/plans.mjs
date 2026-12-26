@@ -727,7 +727,9 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     /** Cards of the project's board, read once for the plan: by words, by key, or the newest. */
     async board(caller, input, conversationId) {
       if (!readBoard) throw new PlanError("This installation reads no tracker for a plan.");
-      const found = await mine(caller, conversationId, input.plan);
+      // A search only reads: the plan is not moved here, no turn is taken back and no answer counts as told.
+      const found = input.plan ? await own(caller, String(input.plan)) : await here(caller, conversationId);
+      if (!found || found.project !== caller.project) throw new PlanError("There is no such plan of yours in this chat's project: start one with plan_start.", 404);
       const { userId, email } = caller;
       const board = await readBoard({ project: found.project, identity: { userId, email }, plan: found.id, fresh: input.fresh === true });
       const matches = searchBoard(board.cards, input);
@@ -747,6 +749,12 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       const part = { ...input, ...(beside ? { beside } : {}), ...(found.proposal ? {} : { title: input.title ?? found.title }) };
       // Tried on the tree as it is, to refuse what is wrong before anything is asked or taken back.
       const tried = revise(found.proposal, part);
+      // Before anything is taken back or written: it asks the tracker and a model, which takes seconds.
+      const cards = tried.changed && overlaps ? toCompare(found.proposal, tried.proposal) : [];
+      const others = tried.changed && overlaps && found.proposal ? tried.proposal.cards.filter((card) => !cards.includes(card) && !tried.proposal.created?.[card.id]) : [];
+      const compared = tried.changed && overlaps ? await overlaps({ project: found.project, person: { userId: caller.userId, email: caller.email }, plan: found.id, cards, others, since: found.proposal?.at, identity }) : null;
+      // What the board holds is on the cards before the destination is looked at: a card written into one is not counted as new.
+      if (compared) applyOverlaps(tried.proposal, compared);
       let target;
       try {
         target = await filer.inspect(found, tried.proposal, text(input.destination, 200) || found.proposal?.target?.name);
@@ -757,9 +765,6 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       }
       const moved = !sameTarget(found.proposal?.target, target);
       if (!tried.changed && !moved) return { plan: found, kept: tried.kept, changed: false };
-      // Before anything is taken back or written: it asks the tracker and a model, which takes seconds.
-      const cards = overlaps ? toCompare(found.proposal, tried.proposal) : [];
-      const compared = cards.length ? await overlaps({ project: found.project, person: { userId: caller.userId, email: caller.email }, plan: found.id, cards, identity }) : null;
       // A new version replaces the question still asked.
       if (found.proposal?.gate && !(await withdraw(found.proposal.gate))) throw new PlanError("The person has just answered the last proposal: read plan_status.", 409);
       let kept;
@@ -769,7 +774,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         const result = revise(next.proposal, part);
         kept = result.kept;
         next.proposal = { ...result.proposal, created: result.proposal.created ?? {} };
-        if (compared) applyOverlaps(next.proposal, compared.found);
+        if (compared) applyOverlaps(next.proposal, compared);
         if (moved) {
           if (!result.changed) next.proposal.version += 1;
           if (next.proposal.target) next.proposal.targetChanged = next.proposal.version;

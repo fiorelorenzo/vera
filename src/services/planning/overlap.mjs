@@ -12,9 +12,11 @@ export const OVERLAP = Object.freeze({
   score: 0.16,
   body: 400,
   why: 120,
-  maxTokens: 1_500,
+  /** Room for a verdict on every pair of a batch, under the relay's own cap. */
+  maxTokens: 3_500,
   timeoutMs: 30_000,
-  /** All the questions of one proposal together: the voice's call waits for them. */
+  /** The read of the board and all the questions of one proposal: the voice's call waits for both. */
+  readMs: 20_000,
   deadlineMs: 30_000,
 });
 
@@ -159,17 +161,30 @@ function questionOf(batch) {
   return { text: JSON.stringify({ new: cards, old }), refs };
 }
 
-/** The verdicts of an answer that are about a pair that was asked; anything else in it is dropped. */
-function verdictsOf(content, batch, refs) {
+/** The entries of the answer's list and whether it is all of it: one cut off at the model's limit still says its first ones. */
+function entriesOf(content) {
   const text = (content ?? []).map((block) => block.text ?? "").join("");
   const start = text.indexOf("[");
-  let entries;
+  if (start === -1) throw new Error("the model answered no list");
   try {
-    entries = JSON.parse(text.slice(start, text.lastIndexOf("]") + 1));
+    const entries = JSON.parse(text.slice(start, text.lastIndexOf("]") + 1));
+    if (Array.isArray(entries)) return { entries, whole: true };
   } catch {
-    throw new Error("the model answered no list");
+    /* cut off: read what was finished */
   }
-  if (start === -1 || !Array.isArray(entries)) throw new Error("the model answered no list");
+  const entries = [];
+  for (const [object] of text.slice(start).matchAll(/\{[^{}]*\}/g)) {
+    try {
+      entries.push(JSON.parse(object));
+    } catch {
+      /* not one of its entries */
+    }
+  }
+  return { entries, whole: false };
+}
+
+/** The verdicts that are about a pair that was asked; anything else in the answer is dropped. */
+function verdictsOf(entries, batch, refs) {
   const byRef = new Map([...refs].map(([card, ref]) => [ref, card]));
   const verdicts = [];
   for (const entry of entries) {
@@ -184,6 +199,9 @@ function verdictsOf(content, batch, refs) {
 
 const RANK = { same: 3, touches: 2, alike: 1 };
 
+/** Where the existing card is, so that an update or a link lands on it and on nothing else: tracker, container and its own id. */
+const placeOf = (card) => ({ tracker: card.tracker, server: card.server, container: card.container, cardId: card.cardId });
+
 /**
  * A verdict as the tree keeps it. The choice is a suggestion: the same outcome still open is updated, a card that touches
  * another is made and linked to it, one only alike is made. What was done already is not made again: it comes unticked.
@@ -195,6 +213,7 @@ export function suggestionOf({ card, verdict, why }) {
     id: card.id,
     title: card.title,
     url: card.url,
+    ...placeOf(card),
     choice,
     relation: verdict,
     ...(why ? { why } : {}),
@@ -208,7 +227,7 @@ export function suggestionOf({ card, verdict, why }) {
  * @param {(call: { identity: string, system: string, messages: object[], maxTokens: number, timeoutMs: number, signal?: AbortSignal }) => Promise<{ content: object[], usage?: object }>} deps.complete
  *   One model call, through the relay (`code-reader/model-client.mjs`).
  * @returns `compare({ board, cards, identity })`, answering `{ found: Map<cardId, suggestion|null>, requests, tokens, failed }`.
- *   A card absent from `found` was not judged; null is one judged to repeat nothing.
+ *   A card absent from `found` was not compared; null is one that repeats nothing on a board read whole.
  */
 export function createComparison({ complete, deadlineMs = OVERLAP.deadlineMs, log = () => {} }) {
   return async function compare({ board, cards, identity }) {
@@ -216,10 +235,12 @@ export function createComparison({ complete, deadlineMs = OVERLAP.deadlineMs, lo
     const index = indexBoard(board.cards.filter((card) => card.url));
     const found = new Map();
     const asked = [];
+    // On a board not read whole, "nothing like it" is not known of any card.
+    const whole = !board.more && !board.unread?.length;
     for (const card of cards) {
       const candidates = candidatesOf(card, index);
       if (candidates.length) asked.push({ card, found: candidates });
-      else found.set(card.id, null);
+      else if (whole) found.set(card.id, null);
     }
     const batches = [];
     for (let at = 0; at < asked.length; at += OVERLAP.batch) batches.push(asked.slice(at, at + OVERLAP.batch));
@@ -232,22 +253,30 @@ export function createComparison({ complete, deadlineMs = OVERLAP.deadlineMs, lo
       const answer = await complete({ identity, signal: stop, system: SYSTEM, messages: [{ role: "user", content: text }], maxTokens: OVERLAP.maxTokens, timeoutMs: OVERLAP.timeoutMs });
       counted.tokens.input += answer.usage?.inputTokens ?? 0;
       counted.tokens.output += answer.usage?.outputTokens ?? 0;
+      const said = entriesOf(answer.content);
       const best = new Map();
-      for (const each of verdictsOf(answer.content, batch, refs)) {
+      for (const each of verdictsOf(said.entries, batch, refs)) {
         const held = best.get(each.id);
         const open = (verdict) => Number(verdict.card.state === "open");
         if (!held || (RANK[each.verdict] - RANK[held.verdict] || open(each) - open(held) || each.score - held.score) > 0) best.set(each.id, each);
       }
-      for (const { card } of batch) found.set(card.id, best.has(card.id) ? suggestionOf(best.get(card.id)) : null);
+      for (const { card } of batch) {
+        if (best.has(card.id)) found.set(card.id, suggestionOf(best.get(card.id)));
+        else if (whole && said.whole) found.set(card.id, null);
+      }
+      if (!said.whole) counted.failed ??= "the model's answer was cut off";
     };
+    let stopped = false;
     let next = 0;
     const worker = async () => {
-      while (next < batches.length && !stop.aborted && !counted.failed) {
+      while (next < batches.length && !stop.aborted && !stopped) {
         const batch = batches[next++];
         try {
           await judge(batch);
         } catch (error) {
           counted.failed = error.message;
+          // An answer that cannot be read is that batch's; a model that cannot be asked is every one's.
+          stopped = error.message !== "the model answered no list";
           log({ level: "warn", msg: "a plan's cards were not compared with the board", error: error.message });
         }
       }
@@ -281,31 +310,55 @@ export function searchBoard(cards, { query, keys, state, most = 15 } = {}) {
  *
  * @param {object} deps
  * @param {ReturnType<typeof import("./board.mjs").createBoardReader>} deps.readBoard
- * @returns `check({ project, person, plan, cards, identity })`: what `compare` answers, with the trackers not read; null where
- *   the project links none.
+ * @returns `check({ project, person, plan, cards, others, since, identity })`: what `compare` answers, with `ids` of the
+ *   cards it was to compare, the trackers not read, and `known`, the board's cards by address. `others` are cards with
+ *   unchanged words, compared again when a card of the board that could be meant has changed since `since` (ms).
  */
-export function createOverlapCheck({ readBoard, complete, deadlineMs, log = () => {} }) {
+export function createOverlapCheck({ readBoard, complete, deadlineMs, readMs = OVERLAP.readMs, log = () => {} }) {
   const compare = createComparison({ complete, deadlineMs, log });
-  return async function check({ project, person, plan, cards, identity }) {
+  return async function check({ project, person, plan, cards, others = [], since = 0, identity }) {
     let board;
+    let timer;
     try {
-      board = await readBoard({ project, identity: person, plan });
+      // Read again each time a tree is about to be offered for a yes. A tracker too slow for the call goes on being read.
+      const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("out of time")), readMs)));
+      board = await Promise.race([readBoard({ project, identity: person, plan, fresh: true }), late]);
     } catch (error) {
       log({ level: "warn", msg: "a plan's board was not read", plan, error: error.message });
-      return { found: new Map(), unread: [], failed: "the board was not read" };
+      return { found: new Map(), ids: cards.map((card) => card.id), known: new Map(), unread: [], failed: "the board was not read" };
+    } finally {
+      clearTimeout(timer);
     }
-    if (!board.tracker && !board.unread.length) return null;
-    return { ...(await compare({ board, cards, identity })), unread: board.unread };
+    if (!board.tracker && !board.unread.length) return { found: new Map(cards.map((card) => [card.id, null])), ids: cards.map((card) => card.id), known: new Map(), unread: [], failed: null };
+    const index = others.length ? indexBoard(board.cards) : null;
+    const again = others.filter((card) => candidatesOf(card, index).some((each) => Date.parse(each.card.updatedAt) > since));
+    const all = [...cards, ...again];
+    const known = new Map(board.cards.filter((card) => card.url).map((card) => [card.url, placeOf(card)]));
+    return { ...(await compare({ board, cards: all, identity })), ids: all.map((card) => card.id), known, unread: board.unread };
   };
 }
 
-/** Puts what the comparison found on the cards of a proposal. What the person chose or ticked stays as they left it. */
-export function applyOverlaps(proposal, found) {
+/**
+ * Puts what a check found (`found`, for the cards of `ids`) on a proposal. What the person chose or ticked stays as they left
+ * it. A card that was to be compared and was not keeps no mark made by the comparison, and says so (`uncompared`).
+ */
+export function applyOverlaps(proposal, { found, ids = [...found.keys()], known = new Map() }) {
+  const due = new Set(ids);
   for (const card of proposal.cards) {
-    if (!found.has(card.id) || proposal.created?.[card.id]) continue;
+    // What the voice marked itself says where that card is too.
+    if (card.overlaps && !card.overlaps.auto && known.has(card.overlaps.url)) card.overlaps = { ...card.overlaps, ...known.get(card.overlaps.url) };
+    if (!due.has(card.id) || proposal.created?.[card.id]) continue;
     const theirs = new Set(card.theirs);
+    const compared = found.has(card.id);
+    if (compared) delete card.uncompared;
     // What the voice wrote on the card itself is its own to change.
     if (theirs.has("choice") || (card.overlaps && !card.overlaps.auto)) continue;
+    if (!compared) {
+      // A card left unticked as done stays so: ticking it again unseen could file it twice.
+      delete card.overlaps;
+      card.uncompared = true;
+      continue;
+    }
     const suggestion = found.get(card.id);
     if (suggestion) card.overlaps = { ...suggestion, auto: true };
     else delete card.overlaps;
@@ -321,6 +374,6 @@ export function toCompare(previous, next) {
   const before = new Map((previous?.cards ?? []).map((card) => [card.id, card]));
   return next.cards.filter((card) => {
     const was = before.get(card.id);
-    return !next.created?.[card.id] && (!was || was.title !== card.title || was.body !== card.body);
+    return !next.created?.[card.id] && (!was || was.uncompared || was.title !== card.title || was.body !== card.body);
   });
 }

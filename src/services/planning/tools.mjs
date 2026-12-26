@@ -17,7 +17,8 @@ function comparedSay(compared, plan) {
   const touched = (plan.proposal?.cards ?? []).filter((card) => compared.found.get(card.id));
   if (touched.length) said.push(` The board has cards like these: ${touched.map((card) => `${card.id} ${card.overlaps?.relation ?? "like"} ${card.overlaps?.id}${card.overlaps?.closedAt ? ` (done ${card.overlaps.closedAt.slice(0, 10)})` : ""}`).join("; ")}. A card already done is left unticked: remove it, or say why it is to be done again.`);
   for (const { name, state } of compared.unread) said.push(` ${name} was not read (${state === "needs_sign_in" ? "the person has to sign in to it" : state === "no_access" ? "the person has no access" : "it did not answer"}): say so.`);
-  if (compared.failed) said.push(" Not every card was compared with the board: check the others with plan_board before you say there is no double.");
+  const missed = (plan.proposal?.cards ?? []).filter((card) => card.uncompared).map((card) => card.id);
+  if (missed.length) said.push(` Not compared with the board: ${missed.join(", ")}. Check them with plan_board before you say there is no double.`);
   return said.join("");
 }
 

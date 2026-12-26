@@ -430,6 +430,9 @@ export function editTree(proposal, edit) {
     }
   } else if (edit.op === "choice") {
     if (!card.overlaps || !CHOICES.includes(edit.choice)) throw new PlanError("choice is update, link or create, on a card that overlaps another.");
+    if (edit.choice !== "create" && proposal.target && !writable(card.overlaps, proposal.target)) {
+      throw new PlanError("That card is not where this plan goes: it is left as it is.", 409, "elsewhere");
+    }
     if (card.overlaps.choice !== edit.choice) set("overlaps", { ...card.overlaps, choice: edit.choice }, "choice");
   } else {
     throw new PlanError("op is drop, card, move or choice.");
@@ -441,20 +444,39 @@ export function editTree(proposal, edit) {
   return true;
 }
 
+/** An existing card as its plan's person sees it: whether a yes may write on it, where the plan has a destination. */
+const overlapView = ({ auto: _auto, ...overlaps }, target) => ({ ...overlaps, ...(target ? { writable: writable(overlaps, target) } : {}) });
+
+/** A filing as somebody who is not the plan's person sees it: nothing of the cards that were on the board already. */
+function shared(proposal, filing) {
+  const theirs = new Set(proposal.cards.filter((card) => card.overlaps).map((card) => card.id));
+  const keys = new Set(Object.entries(filing.updated).map(([, each]) => each.key));
+  const { like: _like, ...target } = filing.target;
+  return {
+    ...filing,
+    target,
+    updated: Object.fromEntries(Object.keys(filing.updated).map((id) => [id, { key: "" }])),
+    diff: filing.diff.filter((each) => !theirs.has(each.card) || !keys.has(each.key)),
+    ...(filing.undo ? { undo: { ...filing.undo, kept: filing.undo.kept.filter((each) => !keys.has(each.key)) } } : {}),
+  };
+}
+
 /**
  * The proposal as it is shown. The person gets every field; a voice gets the bodies of the cards it names (`bodies`), since a
  * hundred bodies would fill its context.
  */
-export function proposalView(proposal, { bodies } = {}) {
+export function proposalView(proposal, { bodies, mine = true } = {}) {
   if (!proposal) return null;
   const { version, title, beside, besideChanged, project, projectChanged, milestones, leftOut, leftOutChanged, removed, seen, decision, refused, target, targetChanged, created = {} } = proposal;
-  const filing = filingView(proposal);
+  const made = filingView(proposal);
+  const filing = made && !mine ? shared(proposal, made) : made;
+  const { like, ...place } = target ?? {};
   return {
     version,
     title,
     ...(beside ? { beside } : {}),
     ...(besideChanged ? { besideChanged } : {}),
-    ...(target ? { target } : {}),
+    ...(target ? { target: mine && like ? { ...place, like } : place } : {}),
     ...(targetChanged ? { targetChanged } : {}),
     ...(filing ? { filing } : {}),
     ...(project ? { project } : {}),
@@ -462,7 +484,8 @@ export function proposalView(proposal, { bodies } = {}) {
     milestones,
     cards: ordered(proposal).map(({ body, key: _key, ...card }) => ({
       ...card,
-      ...(card.overlaps?.auto ? { overlaps: (({ auto: _auto, ...overlaps }) => overlaps)(card.overlaps) } : {}),
+      // The board was read as the plan's person: anybody else learns that there is such a card, nothing of it.
+      ...(card.overlaps ? { overlaps: mine ? overlapView(card.overlaps, target) : { choice: card.overlaps.choice, private: true } } : {}),
       ...(bodies === undefined || bodies.includes(card.id) ? { body } : {}),
       ...(created[card.id] ? { created: created[card.id] } : {}),
     })),

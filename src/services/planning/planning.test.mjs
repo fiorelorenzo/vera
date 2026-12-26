@@ -254,8 +254,22 @@ test("a proposal marks what the board holds, read once for the plan, and the per
   await it.plans.edit(ADA, id, { op: "choice", card: "c1", choice: "create" });
   await it.plans.propose(ADA, { cards: [{ id: "c1", title: "Start a return online" }] }, CHAT, "signed");
   assert.equal(byId(await treeOf(it, id), "c1").overlaps.choice, "create");
-  assert.deepEqual(board.reads, [ADA.userId]);
+  // Read again for each tree offered, always as the plan's person.
+  assert.deepEqual(board.reads, [ADA.userId, ADA.userId]);
   assert.equal((await it.plans.board(ADA, { query: "return" }, CHAT)).cards[0].key, "APP-40");
+  const seen = await it.plans.one(BO, id);
+  assert.deepEqual(byId(seen.proposal, "c1").overlaps, { choice: "create", private: true });
+});
+
+test("searching the board moves nothing: the answers still reach the plan's chat", async (t) => {
+  const board = boardOf([]);
+  const it = world(t, board);
+  const id = await asked(it);
+  await it.answer((await it.pending())[0], "The customer");
+  await it.plans.board(ADA, { plan: id, query: "return" }, OTHER_CHAT);
+  assert.equal((await it.store.get(id)).conversationId, CHAT);
+  await it.settle();
+  assert.deepEqual([...it.head.deliveries.values()].map((delivery) => delivery.envelope.target.conversationId), [CHAT]);
 });
 
 test("a proposal is made when the board cannot be judged, with nothing marked", async (t) => {
@@ -391,7 +405,7 @@ test("sixty cards in ten milestones are proposed, asked in one short question an
 });
 
 test("a card that overlaps an existing one is written into it or linked to it as the person picked, and their pick outlives a redo", async (t) => {
-  const it = world(t);
+  const it = world(t, { board: true });
   const overlaps = { id: "APP-7", title: "List the returns at the till", url: "https://linear.app/acme/issue/APP-7", choice: "create" };
   const id = await proposed(it, { ...PROPOSAL, cards: [...PROPOSAL.cards.slice(0, 2), { ...PROPOSAL.cards[2], overlaps }] });
   await it.plans.edit(ADA, id, { op: "choice", card: "c3", choice: "update" });
@@ -407,7 +421,7 @@ test("a card that overlaps an existing one is written into it or linked to it as
   assert.match(existing.comments[0].body, /Show the returns\./);
   assert.equal((await it.plans.one(ADA, id)).proposal.filing.updated.c3.key, "APP-7");
 
-  const linked = world(t);
+  const linked = world(t, { board: true });
   const other = await proposed(linked, { ...PROPOSAL, cards: [{ ...PROPOSAL.cards[2], overlaps: { ...overlaps, choice: "link" } }] });
   await linked.plans.approve(ADA, other, { version: 1 });
   await linked.settle();
@@ -852,16 +866,6 @@ test("an old yes taken in on a stopped plan sets it going", async (t) => {
   await it.settle();
   assert.equal(it.made.size, 2);
   assert.equal((await it.store.get(id)).stage, "filed");
-});
-
-test("a card to file beside that is gone stops the filing and blames no card of the plan", async (t) => {
-  const it = world(t);
-  const id = await proposed(it);
-  it.tracker.issues = it.tracker.issues.filter((each) => each.identifier !== "APP-1");
-  await it.plans.approve(ADA, id, { version: 1 });
-  await it.settle();
-  const tree = await treeOf(it, id);
-  assert.deepEqual([tree.refused, tree.filing.failed.code, it.made.size], [undefined, "beside", 0]);
 });
 
 test("a change not made yet goes with the plan to another chat, and is told there", async (t) => {

@@ -84,6 +84,27 @@ test("what was read as one person is never answered to another, and goes with th
   assert.ok(transport.calls.length > before);
 });
 
+test("a kept board is read again after ten minutes, and as soon as a link is signed out or taken away", async () => {
+  let clock = NOW;
+  let links = [{ server: "linear", kind: "linear", id: "p1", name: "Shop", state: "ok", tools: ["ListIssues"] }];
+  const transport = linear({ open: [issue(1)] });
+  transport.links = async () => links;
+  const readBoard = createBoardReader({ transport, now: () => clock });
+  const read = () => readBoard({ project: "x", identity: PERSON, plan: "plan-1" });
+  await read();
+  const asked = transport.calls.length;
+  clock += BOARD.ttlMs - 1;
+  await read();
+  assert.equal(transport.calls.length, asked);
+  clock += 1;
+  await read();
+  assert.equal(transport.calls.length, asked * 2);
+  links = [{ ...links[0], state: "needs_sign_in" }];
+  assert.deepEqual((await read()).cards, []);
+  links = [];
+  assert.deepEqual((await read()).cards, []);
+});
+
 test("Jira pages by its cursor and names each card by its key", async () => {
   const pages = { undefined: { issues: [{ key: "SHOP-1", fields: { summary: "Fix the cart", status: { name: "To Do", statusCategory: { key: "new" } } } }], nextPageToken: "b" }, b: { issues: [{ key: "SHOP-2", fields: { summary: "Old idea", status: { name: "Done", statusCategory: { key: "done" } }, resolution: { name: "Won't Do" }, resolutiondate: daysAgo(1), description: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "not worth it" }] }] } } }], isLast: true } };
   const transport = {

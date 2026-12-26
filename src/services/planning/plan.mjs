@@ -168,7 +168,7 @@ export function viewOf(plan, userId, { bodies } = {}) {
     questions: plan.questions
       .filter((question) => !question.withdrawn)
       .map(({ id, text: asked, options, recommended, optional, answer, skipped, where }) => ({ id, text: asked, options, ...(recommended ? { recommended } : {}), optional, ...(answer === undefined ? {} : { answer }), ...(skipped ? { skipped } : {}), ...(where ? { where } : {}) })),
-    proposal: proposalView(plan.proposal, { bodies }),
+    proposal: proposalView(plan.proposal, { bodies, mine }),
     ...(mine
       ? {
           conversationId: plan.conversationId,

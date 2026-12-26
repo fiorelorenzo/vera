@@ -133,20 +133,22 @@ test("a card that lands after it was made again is closed at the read back", asy
   const id = await proposed(it);
   await approve(it, id);
   let late = null;
+  let retried = false;
   let lists = 0;
   it.tracker.breaks = (tool, args) => {
     if (tool === "CreateIssue" && args.title.startsWith("Step 5 ") && !late) {
       late = args;
       return { before: new TransportError("late", { state: "timeout" }) };
     }
-    // The first copy lands while the retried run reads back.
-    if (late && tool === "ListIssues" && args.orderBy === "createdAt" && ++lists === 2) {
+    // The first copy lands while the retried run reads back: its second list.
+    if (retried && tool === "ListIssues" && args.orderBy === "createdAt" && ++lists === 2) {
       it.linear.issue({ title: late.title, description: late.description, project: late.project });
     }
     return undefined;
   };
   await it.settle();
   it.clock.at += HOUR;
+  retried = true;
   await it.settle();
   const plan = await it.plans.one(ADA, id);
   assert.equal(plan.stage, "filed");

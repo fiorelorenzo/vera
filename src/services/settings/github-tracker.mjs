@@ -57,11 +57,68 @@ async function every(read) {
   return { items: all, more: true };
 }
 
+/** A card of a plan's board read (`planning/board.mjs`), from an issue of the REST API or of the GraphQL one. */
+const boardCard = ({ number: issue, title, body, state, reason, url, updatedAt, closedAt, repository, milestone }) => ({
+  id: `${repository.split("/")[1]}#${issue}`,
+  cardId: String(issue),
+  container: repository,
+  title,
+  state: state.toLowerCase() === "open" ? "open" : reason?.toLowerCase() === "not_planned" || reason?.toLowerCase() === "duplicate" ? "canceled" : "done",
+  url,
+  updatedAt,
+  ...(closedAt ? { closedAt } : {}),
+  description: (body ?? "").slice(0, 1000),
+  ...(milestone ? { milestone } : {}),
+});
+
+const BOARD_ITEMS =
+  "query($board: ID!, $after: String) { node(id: $board) { ... on ProjectV2 { items(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { content { ... on Issue { number title body state stateReason url updatedAt closedAt repository { nameWithOwner } milestone { title } } } } } } } }";
+
+/** The issues on a Projects board, whichever repository each is in, and what closed before `since` left out. */
+async function boardIssues({ github, token, board }, since) {
+  const cards = [];
+  let after = null;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const { node } = await github.graphql(token, BOARD_ITEMS, { board, after });
+    if (!node?.items) throw notFound();
+    for (const { content } of node.items.nodes) {
+      // A draft or a pull request on the board has no such fields.
+      if (!content?.repository || (content.closedAt && content.closedAt < since)) continue;
+      cards.push(boardCard({ ...content, reason: content.stateReason, repository: content.repository.nameWithOwner, milestone: content.milestone?.title }));
+    }
+    if (!node.items.pageInfo.hasNextPage) return { cards, more: false };
+    after = node.items.pageInfo.endCursor;
+  }
+  return { cards, more: true };
+}
+
 /**
  * The tools, each `(context, args)`, where `context` is `{ github, token, board, repo() }`: `board` the board's id for a board
  * link, `repo()` the repository the link's issues are in.
  */
 const TOOLS = {
+  /** The cards a plan compares its own with: the open ones and those closed since `since` (ISO). */
+  async board({ github, token, board, repo }, { since }) {
+    const from = text(since, 40);
+    if (board) {
+      const { cards, more } = await boardIssues({ github, token, board }, from);
+      const milestones = [...new Set(cards.map((card) => card.milestone).filter(Boolean))].map((name) => ({ name }));
+      return { cards, more, labels: [], milestones };
+    }
+    const found = await repo();
+    const at = `/repos/${found.full_name}`;
+    const read = (query) => every((page) => github.get(token, `${at}/issues?${query}&per_page=${PAGE}&page=${page}`));
+    const [open, closed, labels, milestones] = await Promise.all([
+      read("state=open&sort=updated&direction=desc"),
+      read(`state=closed&sort=updated&direction=desc&since=${encodeURIComponent(from)}`),
+      every((page) => github.get(token, `${at}/labels?per_page=${PAGE}&page=${page}`)),
+      every((page) => github.get(token, `${at}/milestones?state=all&per_page=${PAGE}&page=${page}`)),
+    ]);
+    const cards = [...open.items, ...closed.items]
+      .filter((issue) => !issue.pull_request && !(issue.closed_at && issue.closed_at < from))
+      .map((issue) => boardCard({ ...issue, reason: issue.state_reason, url: issue.html_url, updatedAt: issue.updated_at, closedAt: issue.closed_at, repository: found.full_name, milestone: issue.milestone?.title }));
+    return { cards, more: open.more || closed.more, labels: labels.items.map(({ id, name }) => ({ id: String(id), name })), milestones: milestones.items.map(({ title }) => ({ name: title })) };
+  },
   /** What the person can do there: its labels and milestones, whether the App may write issues, and how many calls are left. */
   async info({ github, token, board, repo }) {
     const found = await repo();

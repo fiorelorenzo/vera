@@ -132,7 +132,7 @@ export default function PlanTreeCard({
           <p className="text-text-secondary flex flex-wrap items-center gap-x-2 gap-y-1 pb-1 text-xs wrap-anywhere">
             {mark != null && <PlanTag mark={mark} />}
             {card.created != null && <FiledKey url={filed?.url}>{card.created}</FiledKey>}
-            {updated != null && updated.missing !== true && (
+            {updated != null && updated.missing !== true && updated.key !== '' && (
               <FiledKey url={updated.url}>
                 {localize('com_ui_plan_filing_updated_card', { 0: updated.key })}
               </FiledKey>
@@ -142,7 +142,15 @@ export default function PlanTreeCard({
             )}
           </p>
         )}
-        {overlaps != null && (
+        {card.uncompared === true && (
+          <p className="text-text-secondary pb-1 text-xs">
+            {localize('com_ui_plan_tree_uncompared')}
+          </p>
+        )}
+        {overlaps?.private === true && (
+          <p className="text-text-secondary pb-1 text-xs">{localize('com_ui_plan_tree_exists')}</p>
+        )}
+        {overlaps != null && overlaps.private !== true && (
           <div className="pb-1 text-xs">
             <p className="text-text-secondary wrap-anywhere">
               {localize(RELATIONS[overlaps.relation ?? 'same'])}{' '}
@@ -161,12 +169,18 @@ export default function PlanTreeCard({
                 </span>
               )}
               {!editable &&
+                overlaps.writable !== false &&
                 ` · ${localize(CHOICES.find(([choice]) => choice === overlaps.choice)![1])}`}
             </p>
             {overlaps.why != null && (
               <p className="text-text-secondary wrap-anywhere">{overlaps.why}</p>
             )}
-            {editable && (
+            {editable && overlaps.writable === false && (
+              <p className="text-text-secondary wrap-anywhere">
+                {localize('com_ui_plan_tree_elsewhere')}
+              </p>
+            )}
+            {editable && overlaps.writable !== false && (
               <RadioGroup
                 value={overlaps.choice}
                 onValueChange={(choice) =>

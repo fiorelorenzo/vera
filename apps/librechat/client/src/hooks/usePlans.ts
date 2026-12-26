@@ -44,8 +44,14 @@ export interface PlanNode {
   body?: string;
   estimate?: number;
   after: string[];
-  /** `relation`, `closedAt` and `canceled` come from the comparison with the board; a card the voice marked has none. */
+  /**
+   * `relation`, `closedAt` and `canceled` come from the comparison with the board; a card the voice marked has none. To
+   * anybody but the plan's person it is `private`: that there is such a card, with nothing of it.
+   */
   overlaps?: {
+    private?: boolean;
+    /** False for a card that is not on the board of where the plan goes: shown, never written. */
+    writable?: boolean;
     id: string;
     title: string;
     url: string;
@@ -56,6 +62,8 @@ export interface PlanNode {
     canceled?: boolean;
   };
   dropped?: boolean;
+  /** It was to be compared with the project's board and was not. */
+  uncompared?: boolean;
   added?: number;
   changed?: number;
   created?: string;
