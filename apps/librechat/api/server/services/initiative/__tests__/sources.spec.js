@@ -194,3 +194,13 @@ it('takes a calendar line’s last id and a Jira issue by its key', async () => 
   const [issue] = await reader()('acme', { ...mail, kind: 'tracker', pattern: undefined });
   expect(issue).toMatchObject({ id: 'PROJ-1', subject: 'S' });
 });
+
+it('counts a Jira issue of an answer that says only when it was made', async () => {
+  mockInvoke.mockResolvedValue(
+    answer(
+      JSON.stringify({ data: { issues: [{ id: '1', key: 'P-1', fields: { created: 'c' } }] } }),
+    ),
+  );
+  const items = await reader()('acme', { ...mail, kind: 'tracker', pattern: undefined });
+  expect(items.map(({ id }) => id)).toEqual(['P-1']);
+});

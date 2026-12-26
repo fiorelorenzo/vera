@@ -577,7 +577,7 @@ const server = createServer(async (req, res) => {
   // before a browser tool runs, the fork's resume path after the person answers the card). Same
   // loopback checks as every route here; they are JSON-only POSTs with the same bounded reader.
   // `/chat-pause/*` is the push of any question a chat paused on (`chat-pause-route.mjs`), `/chat-reply/ended` of a reply that ended
-  // (`chat-reply-route.mjs`), `/connection/sign-in` of a sign-in that ended (`connection-route.mjs`): a signed person is enough for them, since they only ever reach that person's own devices.
+  // (`chat-reply-route.mjs`), `/connection/sign-in` of a sign-in that ended and `/connection/outside` of an app outside Vera (`connection-route.mjs`): a signed person is enough for them, since they only ever reach that person's own devices.
   const chatRoutes = {
     "/browser-gate/preflight": browserGate.preflight,
     "/browser-gate/chat-decision": browserGate.chatDecision,
@@ -585,6 +585,7 @@ const server = createServer(async (req, res) => {
     "/chat-pause/answered": chatPause.answered,
     "/chat-reply/ended": chatReply.ended,
     "/connection/sign-in": connection.signIn,
+    "/connection/outside": connection.outside,
   };
   const chatRoute = Object.hasOwn(chatRoutes, req.url) ? chatRoutes[req.url] : null;
   if (chatRoute && req.method === "POST") {

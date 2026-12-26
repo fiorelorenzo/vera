@@ -46,7 +46,9 @@ function records(value, found = []) {
       value.updated_at ??
       value.updated ??
       value.fields?.updated ??
-      value.createdAt;
+      value.createdAt ??
+      /** A Jira search may answer no `updated`: an issue then counts once, as it enters the window. */
+      value.fields?.created;
     if (id != null && stamp != null) {
       found.push(`${id}|${stamp}`);
       return found;

@@ -152,6 +152,9 @@ function PreviewBody({
             })}
           </li>
         ) : null}
+        {preview.code ? (
+          <li data-testid="chat-share-preview-code">{localize('com_chat_share_preview_code')}</li>
+        ) : null}
         {preview.files > 0 ? (
           <li data-testid="chat-share-preview-files">
             {localize(

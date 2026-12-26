@@ -23,6 +23,7 @@ const FOUND_MAX = 10;
 const NAME_MAX = 52;
 const DESCRIPTION_MAX = 1000;
 const SCHEMA_MAX = 10_000;
+const JUDGED_AT_ONCE = 100;
 const TEXT_MAX = 40_000;
 /** More than a link or a token is long. */
 const SPLIT_MAX = 4096;
@@ -81,6 +82,52 @@ function exposedName(connector, tool) {
   }
   const digest = crypto.createHash('sha256').update(`${connector}\0${tool}`).digest('hex');
   return `${`${prefixOf(connector)}__${slug(tool)}`.slice(0, NAME_MAX - 9)}_${digest.slice(0, 8)}`;
+}
+
+/** JSON with the keys of every object in one order, so that the same thing written twice has one digest. */
+const ordered = (value) =>
+  JSON.stringify(value, (_key, each) =>
+    each && typeof each === 'object' && !Array.isArray(each)
+      ? Object.fromEntries(Object.entries(each).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : each,
+  );
+
+/** A tool's inputs as an app reads them: past the length, only that they are an object. */
+const servedSchema = ({ inputSchema: schema }) =>
+  schema?.type === 'object' && JSON.stringify(schema).length <= SCHEMA_MAX
+    ? schema
+    : { type: 'object' };
+
+/**
+ * One tool as the Settings service judges it. What an app reads of it, the maker's description and the inputs, goes as text and as a
+ * digest of exactly that text: a change closes the tool, and whoever accepts the change has read all of it.
+ */
+const asJudged = (entry, tool) => {
+  const description = String(tool.description ?? '').slice(0, DESCRIPTION_MAX);
+  const inputs = ordered(servedSchema(tool));
+  return {
+    connector: entry.name,
+    name: tool.name,
+    annotations: tool.annotations,
+    digest: crypto
+      .createHash('sha256')
+      .update(JSON.stringify([description, inputs]))
+      .digest('base64url'),
+    description,
+    inputs,
+  };
+};
+
+/** The level of each tool, asked a few at a time: each goes with what it says of itself, and a request has a size. */
+async function levelsOf(person, tools) {
+  const levels = [];
+  for (let from = 0; from < tools.length; from += JUDGED_AT_ONCE) {
+    const answer = await settings(person, '/v1/outside/levels', {
+      tools: tools.slice(from, from + JUDGED_AT_ONCE),
+    });
+    levels.push(...answer.levels);
+  }
+  return levels;
 }
 
 /**
@@ -241,11 +288,7 @@ function cleanAnswer(whole, secrets, prefixes) {
 /** One call of a listed tool: its arguments judged again, then made as the person. */
 async function invoke(person, context, { entry, tool }, args) {
   const { invokeTool, isSignInError, REASONS } = require('~/server/services/tenantMcpCall');
-  const {
-    levels: [level],
-  } = await settings(person, '/v1/outside/levels', {
-    tools: [{ connector: entry.name, name: tool.name, annotations: tool.annotations, args }],
-  });
+  const [level] = await levelsOf(person, [{ ...asJudged(entry, tool), args }]);
   if (level !== 'read' || (await withheld(context, entry.name, tool.name, args))) {
     throw new Problem('With these arguments the call does more than read, so it is not made.');
   }
@@ -287,7 +330,6 @@ async function invoke(person, context, { entry, tool }, args) {
 function toTool(person, context, found) {
   const { entry, tool } = found;
   const title = context.setup.mcpConfig[entry.name].title || entry.name;
-  const schema = tool.inputSchema;
   return {
     name: exposedName(entry.name, tool.name),
     function: `connector:${entry.name}`,
@@ -297,10 +339,7 @@ function toTool(person, context, found) {
       0,
       DESCRIPTION_MAX,
     ),
-    inputSchema:
-      schema?.type === 'object' && JSON.stringify(schema).length <= SCHEMA_MAX
-        ? schema
-        : { type: 'object' },
+    inputSchema: servedSchema(tool),
     run: (_person, args) => invoke(person, context, found, args),
   };
 }
@@ -424,13 +463,10 @@ async function connectorTools(person, names, asked) {
   if (found.length === 0) {
     return [];
   }
-  const { levels } = await settings(person, '/v1/outside/levels', {
-    tools: found.map(({ entry, tool }) => ({
-      connector: entry.name,
-      name: tool.name,
-      annotations: tool.annotations,
-    })),
-  });
+  const levels = await levelsOf(
+    person,
+    found.map(({ entry, tool }) => asJudged(entry, tool)),
+  );
   const tools = found
     .filter((_each, index) => levels[index] === 'read')
     .map((each) => toTool(person, context, each));

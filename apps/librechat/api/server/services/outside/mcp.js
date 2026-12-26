@@ -9,11 +9,13 @@
  * 2025: a client that opens with `initialize` is answered in its own revision.
  */
 const { logger } = require('@librechat/data-schemas');
+const { withTimeout } = require('@librechat/api');
 const { reachOf } = require('./apps');
 const { recordCall } = require('./calls');
 const { BY_NAME, toolsFor, argumentProblem } = require('./functions');
 const { connectorTools, USE } = require('./connectors');
 const { Problem } = require('./problem');
+const { LIMITS, enter, reached, tellUnusual, watchUse } = require('./limits');
 
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
@@ -78,7 +80,20 @@ function serverFor({ person, grantId, clientId }, config) {
     return [...own, ...(await connectorTools(person, names, asked))];
   };
 
-  const list = async () => ({
+  /** Runs `handler` in one of the places of this access, or says that none is left. */
+  const inTurn = async (kind, handler, busy) => {
+    const leave = enter(person.id, grantId, kind);
+    if (leave === null) {
+      return busy();
+    }
+    try {
+      return await handler();
+    } finally {
+      leave();
+    }
+  };
+
+  const listNow = async () => ({
     tools: (await openNow()).map(({ name, description, inputSchema, openWorld }) => ({
       name,
       description,
@@ -87,7 +102,12 @@ function serverFor({ person, grantId, clientId }, config) {
     })),
   });
 
-  const call = async ({ params }) => {
+  const list = () =>
+    inTurn('list', listNow, () => {
+      throw new ProtocolError(INTERNAL_ERROR, 'Too many requests at once.');
+    });
+
+  const callNow = async ({ params }) => {
     let { name, arguments: args = {} } = params;
     /* The call of a tool found by search: judged, run and recorded as that tool's own, and only a connector's. */
     const found = name === USE;
@@ -99,43 +119,68 @@ function serverFor({ person, grantId, clientId }, config) {
       name = String(args.name);
       args = inner;
     }
-    const tool = (await openNow(name)).find(
-      (each) => each.name === name && (!found || each.openWorld),
-    );
-    const record = (outcome) =>
-      recordCall({
+    const record = async (tool, outcome, { size = 0, function: known } = {}) => {
+      await recordCall({
         userId: person.id,
         grantId,
         clientId,
         /* A name that is no tool is the app's own words, and is not kept. */
-        tool: tool || BY_NAME.has(name) ? name : 'unknown',
-        function: (tool ?? BY_NAME.get(name))?.function ?? null,
+        tool: tool || known || BY_NAME.has(name) ? name : 'unknown',
+        function: (tool ?? BY_NAME.get(name))?.function ?? known ?? null,
         outcome,
+        size,
       });
+      void watchUse(person.id, grantId);
+    };
+    /* Judged on the record alone, before anything is read or connected to. */
+    const past = await reached(person.id, grantId, name);
+    if (past !== null) {
+      await record(null, 'limited', { function: past.function });
+      void tellUnusual(past.by);
+      return refusal(past.words);
+    }
+    const tool = (await openNow(name)).find(
+      (each) => each.name === name && (!found || each.openWorld),
+    );
     if (!tool) {
-      await record('refused');
+      await record(tool, 'refused');
       throw new ProtocolError(INVALID_PARAMS, `Unknown tool: ${String(name).slice(0, 64)}`);
     }
     /* A connector checks its own tools' arguments; Vera's are checked here. */
     const problem = tool.openWorld ? null : argumentProblem(tool.inputSchema, args);
     if (problem) {
-      await record('error');
+      await record(tool, 'error');
       return refusal(problem);
     }
     try {
-      const data = await tool.run(person, args);
-      await record('ok');
-      return answer(data, tool.note);
+      const result = answer(
+        await withTimeout(tool.run(person, args), LIMITS.callMs, 'timeout'),
+        tool.note,
+      );
+      const size = result.content[0].text.length;
+      if (size > LIMITS.answer) {
+        await record(tool, 'limited');
+        return refusal('The answer is too long to give. Ask for less.');
+      }
+      await record(tool, 'ok', { size });
+      return result;
     } catch (error) {
       /* The kind of the failure only: its words can quote what was read. */
       const cause = error instanceof Problem ? error.cause : error;
       if (cause) {
         logger.error(`[outside] ${name} failed: ${cause.code ?? cause.cause?.code ?? cause.name}`);
       }
-      await record('error');
+      await record(tool, 'error');
       return refusal(error instanceof Problem ? error.message : 'Vera could not read that now.');
     }
   };
+
+  const call = (request) =>
+    inTurn(
+      'call',
+      () => callNow(request),
+      () => refusal('Too many calls at once. Try again when one has answered.'),
+    );
 
   server.setRequestHandler('tools/list', plainly(list));
   server.setRequestHandler('tools/call', plainly(call));

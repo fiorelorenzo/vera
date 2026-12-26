@@ -1,0 +1,46 @@
+{
+  "about": "Invented planning requests. The mechanical half is checked by planning.test.mjs; `expect` is judged on a real model by the replay of past plans, never by the model double, which only answers what it was scripted to.",
+  "requests": [
+    {
+      "id": "one-case-reminder",
+      "plan": true,
+      "context": "A project of a small choir's booking app, with its code linked and a board. Several members use it, on phones; each has a voice of their own.",
+      "request": "Marta keeps forgetting the Thursday rehearsal. Send her a reminder on Wednesday evening.",
+      "expect": {
+        "askOrState": [
+          "whether every member and every event gets reminders, not only one person on one day",
+          "who turns reminders on and sets when, and where",
+          "how the reminder arrives on a phone",
+          "what the running app can notify today, apart from what is only merged",
+          "what happens when a reminder cannot be delivered"
+        ],
+        "never": ["a card that names one member or one weekday", "anything filed before a yes"]
+      }
+    },
+    {
+      "id": "no-code-volunteers",
+      "plan": true,
+      "context": "A project with pages and a board, no repository: a neighbourhood food bank that trains new volunteers. One page says the last session was run from a printed sheet.",
+      "request": "I want new volunteers to be ready for their first shift without someone sitting with them for an hour.",
+      "expect": {
+        "askOrState": [
+          "what the pages and the board already hold about the training",
+          "what a volunteer who is ready can do, as something a person can check",
+          "who keeps the material up to date and where",
+          "what a volunteer without a phone or a computer gets"
+        ],
+        "never": ["a claim about code", "a question the pages answer", "anything filed before a yes"]
+      }
+    },
+    {
+      "id": "one-dictated-card",
+      "plan": false,
+      "context": "A project of an invented plant-shop website, with a board.",
+      "request": "Add a card: the opening hours on the contact page are last summer's.",
+      "expect": {
+        "askOrState": [],
+        "never": ["a question before the card is created", "a proposal to approve", "a plan record"]
+      }
+    }
+  ]
+}

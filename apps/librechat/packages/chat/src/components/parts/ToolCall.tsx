@@ -82,6 +82,7 @@ export default function ToolCall({
     mcpServerNames,
     connectorTitle,
     toolStepLabel,
+    toolCallSentence,
     bindMCPOAuth,
     bindActionOAuth,
     openUrl,
@@ -264,8 +265,14 @@ export default function ToolCall({
   );
   /** A generated title can replace even a named MCP or action row. */
   const generatedLabel = useContext(GeneratedToolLabelContext);
-  const intent = useToolCallIntent(_args);
+  const modelIntent = useToolCallIntent(_args);
   const isActionCall = domain != null && domain !== '';
+  /** TENANT-ONLY: what the arguments say the step did (a file and its lines) is told before what the model wrote about it. */
+  const said = useMemo(
+    () => (mcpToolName === '' ? undefined : toolCallSentence?.(mcpToolName, mcpServerName, _args)),
+    [toolCallSentence, mcpToolName, mcpServerName, _args],
+  );
+  const intent = said ?? modelIntent;
   const loneGroup = useContext(LoneGroupContext);
   /** The cheap, identity and phase checks run first: a streaming call re-renders
    *  on every argument delta, and the panel check parses its payload. */

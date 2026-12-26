@@ -4,11 +4,12 @@
 // restart of either side tells nobody twice.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { connectionsPath } from "../../shared/push-path.mjs";
-import { connectionTag } from "../../shared/push-tags.mjs";
+import { connectionsPath, whoIsInPath } from "../../shared/push-path.mjs";
+import { connectionTag, outsideTag } from "../../shared/push-tags.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 
 const SERVER = /^[A-Za-z0-9_.-]{1,64}$/;
+const OUTSIDE_KINDS = ["connected", "trying", "unusual"];
 
 /**
  * @param {object} deps
@@ -60,5 +61,14 @@ export function createConnectionRoute({ push, close, locale, statePath, log = ()
     return { ok: true, pushed: true };
   }
 
-  return { signIn };
+  /** A notice about an app outside Vera (`api/server/services/outside/notices.js`): the head says it once, so it is pushed as it comes. */
+  async function outside(payload, caller) {
+    const { kind, name, id, language } = payload ?? {};
+    if (!OUTSIDE_KINDS.includes(kind) || typeof name !== "string" || !name.trim() || typeof id !== "string" || !caller?.userId) return { ok: false, reason: "malformed request" };
+    const words = notificationsIn(language || locale()).outside({ kind, app: name });
+    await push({ ...words, path: whoIsInPath(), tag: outsideTag(kind, id) }, { userId: caller.userId });
+    return { ok: true, pushed: true };
+  }
+
+  return { signIn, outside };
 }

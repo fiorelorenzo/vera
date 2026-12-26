@@ -16,7 +16,7 @@ const trackerName = (name) => name.replace(/\s+/g, " ").trim().slice(0, 80);
 const quoted = (name) => JSON.stringify(trackerName(name));
 
 /** Why a linked repository cannot be read (`../settings/repositories.mjs`), in the words the model may repeat. */
-const PAUSED = {
+export const PAUSED = {
   "lost-access": "whoever linked it no longer has access to it",
   "not-installed": "the GitHub App is no longer installed on it",
   gone: "GitHub no longer has it",

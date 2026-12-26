@@ -8,6 +8,7 @@
 const db = require('~/models');
 const matters = require('~/server/services/matters');
 const { matcherOf } = require('./asked');
+const { localTime } = require('./timezone');
 
 /** How long a matter found settled is still listed as checked. */
 const CHECKED_MS = 48 * 60 * 60 * 1000;
@@ -35,8 +36,8 @@ async function openMatters(userId, voices, asked = []) {
   const open = rows.filter(
     (row) =>
       !closed.has(row.key) &&
-      !row.sources.every((source) =>
-        asking.rests({ kind: source.kind === 'topic' ? 'chat' : source.kind, ref: source.ref }),
+      !asking.covers(
+        row.sources.map(({ kind, ref }) => ({ kind: kind === 'topic' ? 'chat' : kind, ref })),
       ),
   );
   return { rows, open };
@@ -67,9 +68,12 @@ function entryOf(row, labels) {
  * @param {Record<string, string>} args.labels the label of each voice
  * @param {number} [args.now]
  */
-async function feedFor({ userId, voices, labels, asked, now = Date.now() }) {
+async function feedFor({ userId, voices, labels, asked, zone = 'UTC', now = Date.now() }) {
   const { rows, open } = await openMatters(userId, voices, asked);
-  const brief = (await db.getInitiativeCheck(userId))?.brief;
+  const written = (await db.getInitiativeCheck(userId))?.brief;
+  /** The line and the notes are of the day they were written: once it ends where the person is, they wait for the next pass. */
+  const stale = written && localTime(zone, written.at).day !== localTime(zone, now).day;
+  const brief = written && stale ? { ...written, line: null, groups: [] } : written;
   const byKey = new Map(open.map((row) => [row.key, row]));
   const ordered = [
     ...(brief?.order ?? []).filter((key) => byKey.has(key)),

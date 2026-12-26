@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createModels, createMethods, createMCPLastToolListMethods } from '@librechat/data-schemas';
 import type { LCAvailableTools } from './types';
 import {
   isKeptAcrossRestarts,
+  isOfAnotherService,
+  LIST_FORM,
   createMCPLastToolLists,
   readMCPSignIn,
   refreshAfterFirstCall,
@@ -11,7 +14,7 @@ import {
 } from './lastTools';
 import { createMCPCatalogStore } from './catalog/store';
 import { MCPTokenStorage } from './oauth/tokens';
-import { createMCPToolCacheService } from './tools';
+import { createMCPToolCacheService, formatMCPServerTools } from './tools';
 import type { ParsedServerConfig } from './types';
 
 /** The token records hold their secrets encrypted with the installation's key, which no spec has. */
@@ -95,6 +98,56 @@ describe('kept tool lists', () => {
       mongoose.connection.collection('mcp_last_tool_lists').countDocuments(),
     ).resolves.toBe(1);
     await expect(kept.load(scope)).resolves.not.toBeNull();
+  });
+});
+
+describe('the list of a service somebody else runs', () => {
+  const remote = { ...scope, anyRelease: true };
+
+  it('outlives an update, through its prune, where the installation own does not', async () => {
+    await lists().save({ ...remote, tools: tools('a') });
+    await lists().save({ ...scope, serverName: 'own', tools: tools('b') });
+
+    await lists('r2').prune([scope, { ...scope, serverName: 'own' }]);
+
+    await expect(lists('r2').load(remote)).resolves.toEqual(tools('a'));
+    await expect(lists('r2').load({ ...scope, serverName: 'own' })).resolves.toBeNull();
+    await expect(lists('r2').load({ ...remote, configGeneration: 'g2' })).resolves.toBeNull();
+  });
+
+  it('is read only in the form this program gives a list', () => {
+    const formatted = formatMCPServerTools(
+      'srv.one',
+      [
+        {
+          name: 'srv.one_search',
+          description: 'Search',
+          inputSchema: {
+            type: 'object',
+            $defs: { q: { type: 'string', const: 'x' } },
+            properties: {
+              query: { $ref: '#/$defs/q' },
+              either: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+              file: { type: 'string' },
+            },
+          },
+        },
+        { name: 'bare' },
+        { name: 'shown_to_the_app_only', _meta: { ui: { visibility: ['app'] } } },
+      ],
+      [{ tool: 'srv.one_search', argument: 'file', shape: 'base64' }],
+    );
+
+    /** Changed the formatting? Put this digest in `LIST_FORM`: the lists written in the old form are then not read. */
+    expect(createHash('sha256').update(JSON.stringify(formatted)).digest('hex')).toBe(LIST_FORM);
+  });
+
+  it('is one reached over https', () => {
+    const at = (url: string) => ({ type: 'streamable-http', url }) as ParsedServerConfig;
+
+    expect(isOfAnotherService(at('https://mcp.example.com/mcp'))).toBe(true);
+    expect(isOfAnotherService(at('http://127.0.0.1:8333/mcp'))).toBe(false);
+    expect(isOfAnotherService({ command: 'node' } as unknown as ParsedServerConfig)).toBe(false);
   });
 });
 

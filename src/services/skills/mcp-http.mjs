@@ -19,7 +19,7 @@ function safeEqual(a, b) {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * @param {{serverName: string, tools: object[], call: (name: string, args: object, ctx: {conversationId: string|null, headers: Record<string, unknown>}) => Promise<{isError?: boolean, text: string, image?: {data: string, mimeType: string}, surface?: {title?: string, messages: object[]}}>}} handlers
+ * @param {{serverName: string, tools: object[], call: (name: string, args: object, ctx: {conversationId: string|null, headers: Record<string, unknown>}) => Promise<{isError?: boolean, text: string, image?: {data: string, mimeType: string}, surface?: {title?: string, messages: object[]}, structured?: object}>}} handlers
  */
 export function createRpcHandler({ serverName, tools, call }) {
   const handle = async (msg, headers = {}) => {
@@ -34,9 +34,9 @@ export function createRpcHandler({ serverName, tools, call }) {
       // shaped like its id is treated as absent rather than recorded as a target.
       const claimed = String(params?._meta?.["librechat/conversationId"] ?? "").trim();
       const conversationId = UUID.test(claimed) ? claimed : null;
-      const { isError, text, image, surface } = await call(params?.name, params?.arguments ?? {}, { conversationId, headers });
+      const { isError, text, image, surface, structured } = await call(params?.name, params?.arguments ?? {}, { conversationId, headers });
       // `image` ({ data: base64, mimeType }) is an MCP image content item after the text, for a tool that shows the model a picture.
-      return { body: rpcResult(id, { content: [{ type: "text", text }, ...(image ? [{ type: "image", data: image.data, mimeType: image.mimeType }] : [])], isError: Boolean(isError), ...(surface ? { _meta: { "org.a2ui/ui": surface } } : {}) }) };
+      return { body: rpcResult(id, { content: [{ type: "text", text }, ...(image ? [{ type: "image", data: image.data, mimeType: image.mimeType }] : [])], isError: Boolean(isError), ...(surface ? { _meta: { "org.a2ui/ui": surface } } : {}), ...(structured ? { structuredContent: structured } : {}) }) };
     }
     if (method === "ping") return { body: rpcResult(id, {}) };
     return { body: rpcError(id, -32601, `unknown method: ${method}`) };

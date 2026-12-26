@@ -39,12 +39,18 @@ export function createReader({ copies, access, git, remote = "https://github.com
   /** `<project>/<link>` -> when it was last checked and good. */
   const good = new Map();
 
-  /** The project's link, readable by this person now. Copies of links the project no longer has are forgotten on the way. */
-  async function linked({ project, repository, identity }) {
+  /** The project's links as the person may see them now. Copies of links the project no longer has are forgotten on the way. */
+  async function links({ project, identity }) {
     if (!PROJECT.test(project ?? "")) throw new CodeReaderError("not_found", "no such project");
     const list = await ask(access.repositories({ project, identity }));
     // Not awaited: it waits for a fetch in progress, and the answer does not depend on it.
     copies.forget({ project, keep: list }).catch((error) => log({ level: "warn", msg: "forgetting removed links failed", error: error.message }));
+    return list;
+  }
+
+  /** The project's link, readable by this person now. `listed` is what `links` answered for the same call, so that one is asked once. */
+  async function linked({ project, repository, identity, listed }) {
+    const list = listed ?? (await links({ project, identity }));
     const link = list.find((each) => each.id === repository);
     if (!link) throw new CodeReaderError("not_found", "no such repository in this project");
     const key = `${project}/${repository}`;
@@ -65,8 +71,8 @@ export function createReader({ copies, access, git, remote = "https://github.com
   const held = ({ project, repository }, link, fn) => turn(project, () => copies.use(link.repositoryId, `${project}/${repository}`, link.branch, fn));
 
   /** Runs `fn` on the link's copy at the commit asked for, fetching first only when there is no copy yet. */
-  async function on({ project, repository, identity, commit }, fn) {
-    const link = await linked({ project, repository, identity });
+  async function on({ project, repository, identity, commit, listed }, fn) {
+    const link = await linked({ project, repository, identity, listed });
     const run = () => held({ project, repository }, link, async (copy) => fn(copy, await reading.resolve(copy, commit), link.folder));
     let answer = await run();
     if (answer === null) {
@@ -78,12 +84,14 @@ export function createReader({ copies, access, git, remote = "https://github.com
   }
 
   return {
+    links,
+
     /**
      * Brings the copy to the head of the linked branch: `{ commit, at, files, truncated }`, `at` being the commit's date and `files` those
      * of the linked folder.
      */
-    async refresh({ project, repository, identity }) {
-      const link = await linked({ project, repository, identity });
+    async refresh({ project, repository, identity, listed }) {
+      const link = await linked({ project, repository, identity, listed });
       const { commit, folder } = await fetched({ project, repository, identity }, link);
       const summary = await held({ project, repository }, link, (copy) => reading.summary(copy, commit, folder ?? link.folder));
       if (summary === null) throw new CodeReaderError("unavailable", "the copy of this repository is not there: try again");
@@ -92,6 +100,13 @@ export function createReader({ copies, access, git, remote = "https://github.com
 
     tree: ({ path, ...who }) => on(who, (copy, commit, folder) => reading.tree(copy, commit, { folder, path })),
     search: ({ query, regex, ignoreCase, path, glob, ...who }) => on(who, (copy, commit, folder) => reading.search(copy, commit, { folder, query, regex, ignoreCase, path, glob })),
+    usages: ({ name, path, glob, ...who }) => on(who, (copy, commit, folder) => reading.usages(copy, commit, { folder, name, path, glob })),
+    changes: ({ path, ...who }) => on(who, (copy, commit, folder) => reading.changes(copy, commit, { folder, path })),
+    /** A grant to ask GitHub about this link (a pull request), and the folder that bounds what may be said of it. */
+    async grant({ project, repository, identity, listed }) {
+      const link = await linked({ project, repository, identity, listed });
+      return { ...(await ask(access.tokenFor({ project, repository, identity }))), folder: link.folder ?? "" };
+    },
     read: ({ path, from, to, ...who }) => on(who, (copy, commit, folder) => reading.read(copy, commit, { folder, path, from, to })),
     log: ({ path, limit, ...who }) => on(who, (copy, commit, folder) => reading.log(copy, commit, { folder, path, limit })),
     blame: ({ path, from, to, ...who }) => on(who, (copy, commit, folder) => reading.blame(copy, commit, { folder, path, from, to })),

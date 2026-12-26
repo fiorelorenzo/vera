@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { CODE_NOT_SHARED } from 'librechat-data-provider';
 import { hasToolParams } from '@librechat/chat';
 import { useExpandCollapse } from '@librechat/chat/components';
 import OutputRenderer from './ToolOutput/OutputRenderer';
@@ -94,8 +95,20 @@ function InputRenderer({ input }: { input: string }) {
   }
 }
 
-export default function ToolCallInfo({ input, output }: { input: string; output?: string | null }) {
+export default function ToolCallInfo({
+  input: asked,
+  output,
+}: {
+  input: string;
+  output?: string | null;
+}) {
   const localize = useLocalize();
+  /** A shared copy of a chat holds this in place of what the code reader was asked and answered (`share.ts`). */
+  const input = asked === CODE_NOT_SHARED ? '' : asked;
+  const said =
+    output === CODE_NOT_SHARED
+      ? localize('com_ui_repo_not_shared')
+      : output && (declinedWording(output, localize) ?? output);
   const [showParams, setShowParams] = useState(false);
   const { style: paramsExpandStyle, ref: paramsExpandRef } = useExpandCollapse(showParams);
 
@@ -103,8 +116,8 @@ export default function ToolCallInfo({ input, output }: { input: string; output?
 
   return (
     <div className="w-full p-3">
-      {output && <OutputRenderer text={declinedWording(output, localize) ?? output} />}
-      {output && hasParams && <div className="border-border-inset my-2 border-t" />}
+      {said && <OutputRenderer text={said} />}
+      {said && hasParams && <div className="border-border-inset my-2 border-t" />}
       {hasParams && (
         <>
           <button

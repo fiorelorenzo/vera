@@ -22,7 +22,7 @@
 //   - `voices[].subagents`   <- `childVoices` / `allowSelf` on the `chat` entry in `VOICES`
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
-import { isCodeService, isPlanningService } from "./service-servers.mjs";
+import { isCodeReaderService, isCodeService, isPlanningService } from "./service-servers.mjs";
 import { parseTarget } from "../services/websearch/url-guard.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -1553,15 +1553,18 @@ export const SERVER_FEATURE = {
   artifacts: "artifacts",
   workspace: "workspace",
   code: "code",
+  "code-reader": "codeReader",
 };
 
 /** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
 /** `projects` is a likely name for somebody else's server too: only the one with this service's bearer is the product's. */
 export const isProjectsService = (server) => server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY";
-export { isCodeService, isPlanningService };
+export { isCodeReaderService, isCodeService, isPlanningService };
+/** The names a third party's server may carry too: only the one with the service's own bearer is the product's. */
+const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService, "code-reader": isCodeReaderService, planning: isPlanningService };
 export const featureOf = (server) => {
   if (server.memory) return "memory";
-  if ((server.name === "projects" && !isProjectsService(server)) || (server.name === "code" && !isCodeService(server)) || (server.name === "planning" && !isPlanningService(server))) return undefined;
+  if (NAMED_BY_BEARER[server.name]?.(server) === false) return undefined;
   return SERVER_FEATURE[server.name];
 };
 
@@ -2044,8 +2047,6 @@ function checkRoles(tenant, ctx) {
 // names what to change. Pages and artifacts are per person (their documents carry the user they were made for), so they
 // run like the rest.
 const SHARED_SERVICES = ["dispatch", "escalation", "skills", "watch", "pages", "projects", "artifacts", "workspace"];
-/** The names a third party's server may carry too: only the product's own is shared. */
-const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService, planning: isPlanningService };
 function checkAccess(tenant, ctx) {
   const issue = (path, message) => ctx.addIssue({ code: "custom", path, message });
   const voiceIds = new Set((tenant.voices ?? []).map((v) => v.id));
@@ -2813,7 +2814,8 @@ export const TenantSchema = z
         }
       }
       for (const name of [...Object.keys(voice.deny), ...Object.keys(voice.keep)]) {
-        if (!serverNames.has(name)) {
+        // The code reader is mounted after this check (`mountCodeReader`): a voice may narrow it all the same.
+        if (!serverNames.has(name) && !(name === "code-reader" && tenant.features.codeReader)) {
           ctx.addIssue({
             code: "custom",
             path: ["voices", index],
@@ -3156,5 +3158,37 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
   }
 
   const tenant = applyModelDefaults(result.data);
-  return { ...tenant, servers: tenant.servers.map(followCatalogReads) };
+  return mountCodeReader({ ...tenant, servers: tenant.servers.map(followCatalogReads) });
+}
+
+/** The code reader's server entry as the product writes it, on the port `codeReader.port` says. */
+export function codeReaderServer(tenant) {
+  return ServerSchema.parse({
+    name: "code-reader",
+    transport: { kind: "streamable-http", url: `http://127.0.0.1:${tenant.codeReader.port ?? DEFAULT_CODE_READER_PORT}/mcp` },
+    auth: { kind: "header", header: "Authorization", ref: "CODE_READER_API_KEY", scheme: "Bearer" },
+    healthcheck: { tool: "repo_tree", args: {} },
+    title: { en: "Code", it: "Codice" },
+    chatMenu: false,
+    // The first question about a large repository waits for its copy.
+    timeout: 600_000,
+    identity: tenant.id,
+  });
+}
+
+/**
+ * With `features.codeReader` on, the code reader is mounted without a line of the file saying so: its server, on the voices that work with
+ * projects (those that mount the projects service, or every voice where none does). A file that declares a server of that name says
+ * itself which voices get it.
+ */
+function mountCodeReader(tenant) {
+  if (!tenant.features.codeReader || tenant.servers.some((server) => server.name === "code-reader")) return tenant;
+  const projects = new Set(tenant.servers.filter(isProjectsService).map((server) => server.name));
+  const working = tenant.voices.filter((voice) => voice.servers.some((name) => projects.has(name)));
+  const on = new Set((working.length ? working : tenant.voices).map((voice) => voice.id));
+  return {
+    ...tenant,
+    servers: [...tenant.servers, codeReaderServer(tenant)],
+    voices: tenant.voices.map((voice) => (on.has(voice.id) ? { ...voice, servers: [...voice.servers, "code-reader"] } : voice)),
+  };
 }

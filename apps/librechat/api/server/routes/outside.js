@@ -18,6 +18,7 @@ const { outsideConfig, SCOPE } = require('~/server/services/outside/config');
 const { providerFor } = require('~/server/services/outside/provider');
 const access = require('~/server/services/outside/access');
 const { serveMcp, MAX_BODY_BYTES } = require('~/server/services/outside/mcp');
+const { tellUnusual } = require('~/server/services/outside/limits');
 
 const RESOURCE_METADATA = '/.well-known/oauth-protected-resource/mcp';
 const SERVER_METADATA = [
@@ -38,13 +39,16 @@ const PATHS = [
 ];
 
 const WINDOW_MS = 10 * 60 * 1000;
-const limiter = (name, max, keyGenerator = removePorts) =>
+const limiter = (name, max, keyGenerator = removePorts, onLimit = () => {}) =>
   rateLimit({
     windowMs: WINDOW_MS,
     max,
     keyGenerator,
     store: limiterCache(name),
-    handler: (_req, res) => res.status(429).json({ error: 'temporarily_unavailable' }),
+    handler: (req, res) => {
+      onLimit(req);
+      res.status(429).json({ error: 'temporarily_unavailable' });
+    },
   });
 
 const router = express.Router();
@@ -121,7 +125,12 @@ async function signedIn(config, header) {
 const refusedLimiter = limiter('outside_refused_limiter', 300);
 
 /** One access, so one app of one person: a loop of calls is slowed without touching anybody else's. */
-const callsLimiter = limiter('outside_mcp_limiter', 300, (req) => req.outsideCaller.grantId);
+const callsLimiter = limiter(
+  'outside_mcp_limiter',
+  300,
+  (req) => req.outsideCaller.grantId,
+  (req) => tellUnusual(req.outsideCaller.grantId),
+);
 
 router.all(
   '/mcp',
@@ -138,6 +147,7 @@ router.all(
     }
     if (!req.outsideCaller) {
       return refusedLimiter(req, res, () => {
+        access.retried(req.headers.authorization?.replace(/^Bearer /, ''));
         res.set(
           'WWW-Authenticate',
           `Bearer resource_metadata="${config.resourceMetadata}", scope="${SCOPE}"`,

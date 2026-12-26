@@ -1,4 +1,4 @@
-import { ContentTypes } from 'librechat-data-provider';
+import { ContentTypes, isCodeReaderCall } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
 
 /** What the people a chat is shared with will see of it, counted from the messages as they are now. */
@@ -7,6 +7,8 @@ export type ChatSharePreview = {
   messages: number;
   /** Tool calls whose result is part of the copy. */
   toolResults: number;
+  /** Whether the chat read a project's code, a subagent's calls included: those calls go without what they read. */
+  code: boolean;
   /** The names of the tools those calls used, each once, in the order they first appear. */
   tools: string[];
   /** Files attached to the messages (they travel only when the person ticks them). */
@@ -18,7 +20,20 @@ export type ChatSharePreview = {
 const LINES_SHOWN = 4;
 const LINE_CHARS = 140;
 
-type Part = { type?: string; text?: unknown; tool_call?: { name?: unknown; output?: unknown } };
+type Part = {
+  type?: string;
+  text?: unknown;
+  tool_call?: { name?: unknown; output?: unknown; subagent_content?: unknown };
+};
+
+/** Whether `content`, or what a subagent in it did, called the code reader. */
+const readCode = (content: unknown): boolean =>
+  Array.isArray(content) &&
+  (content as Part[]).some(
+    (part) =>
+      part?.tool_call != null &&
+      (isCodeReaderCall(part.tool_call.name) || readCode(part.tool_call.subagent_content)),
+  );
 
 const textOf = (value: unknown): string => {
   if (typeof value === 'string') {
@@ -54,12 +69,18 @@ export function previewChatShare(messages: TMessage[]): ChatSharePreview {
   const tools: string[] = [];
   let toolResults = 0;
   let files = 0;
+  let code = false;
   const lines: ChatSharePreview['lines'] = [];
   for (const message of messages) {
     files += Array.isArray(message.files) ? message.files.length : 0;
     const parts = Array.isArray(message.content) ? (message.content as Part[]) : [];
+    code ||= readCode(parts);
     for (const part of parts) {
-      if (part?.type !== ContentTypes.TOOL_CALL || part.tool_call == null) {
+      if (
+        part?.type !== ContentTypes.TOOL_CALL ||
+        part.tool_call == null ||
+        isCodeReaderCall(part.tool_call.name)
+      ) {
         continue;
       }
       const output = part.tool_call.output;
@@ -76,5 +97,12 @@ export function previewChatShare(messages: TMessage[]): ChatSharePreview {
       lines.push({ mine: message.isCreatedByUser === true, text: shorten(words) });
     }
   }
-  return { messages: lines.length, toolResults, tools, files, lines: lines.slice(-LINES_SHOWN) };
+  return {
+    messages: lines.length,
+    toolResults,
+    tools,
+    code,
+    files,
+    lines: lines.slice(-LINES_SHOWN),
+  };
 }
