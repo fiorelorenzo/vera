@@ -24,6 +24,7 @@ import { isLocalService, isMemoryServer, isOwnService } from "../../tenant/servi
 import { canReachServer } from "../../tenant/scope.mjs";
 import { toolWords } from "../../shared/tool-pattern.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
+import { CARD_WRITES } from "./connector-catalog/levels.mjs";
 import { entryOf, listedFrom, toolLevel } from "./tool-levels.mjs";
 import { changedOutside } from "../../shared/tool-watch.mjs";
 
@@ -140,10 +141,14 @@ export function createMachineConnectors({ current, stateDir }) {
       const mine = new Set(tenant === null ? [] : outsideConnectors(tenant, caller).connectors.map((connector) => connector.name));
       const servers = new Map(array(tenant?.servers).map((server) => [server.name, server]));
       const asked = array(tools);
+      /* Where Vera takes ready cards by herself, a card written from outside can start a run on a person's machine: that is sent. */
+      const takesReady = tenant?.features?.code === true && array(tenant.code?.projects).some((project) => project.takeReady === true);
       const levels = asked.map(({ connector, name, annotations, args } = {}) => {
         if (!mine.has(connector) || typeof name !== "string") return "never";
         const server = servers.get(connector);
-        return args === undefined ? listedFrom(server, name, annotations ?? {}) : toolLevel(server, name, annotations ?? {}, args);
+        if (args === undefined) return listedFrom(server, name, annotations ?? {});
+        const level = toolLevel(server, name, annotations ?? {}, args);
+        return takesReady && level === "write" && CARD_WRITES.has(name) ? "send" : level;
       });
       /* Only a tool that would be served is compared: what nobody is offered has nothing to accept. */
       const compared = asked.flatMap((tool, index) => (["never", "unknown"].includes(levels[index]) || typeof tool.digest !== "string" ? [] : [index]));

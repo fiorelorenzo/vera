@@ -1,7 +1,7 @@
 // The MCP tool surface over the projects. Answers are JSON text. Who is calling (the person, the voice and, in a project chat, the
 // project) comes only from the head's signed identity header, never from an argument. In a project chat the tools act on that
 // project; a read may name another one the voice reaches, a write may not. Outside a project chat they name theirs.
-import { textOf } from "./projects.mjs";
+import { textOf, OUTSIDE_CALLER } from "./projects.mjs";
 import { ProjectError, isPagePath } from "./store.mjs";
 
 const ok = (value) => ({ isError: false, text: JSON.stringify(value, null, 2) });
@@ -12,6 +12,8 @@ const echo = (value) => String(value).slice(0, 64);
 /** How much of a page one read answers: a long status page is read in parts. */
 export const READ_CHARS = 40_000;
 const BRIEF = "brief.md";
+/** The tools a temporary chat may still call (`serveMcp`): every other one would keep something of the chat. */
+export const TEMPORARY_READS = Object.freeze(["list_projects", "project_repositories", "list_project_pages", "read_project_page", "search_project_pages"]);
 
 const PROJECT = { type: "string", description: "A project id from list_projects. Leave it out in a project chat: that chat's project is used." };
 const PATH = { type: "string", description: "A page's path inside the project, such as status.md or notes/2026-01-05-kickoff.md" };
@@ -40,9 +42,13 @@ export function createTools({ projects, authorize, repositories = async () => []
     if (!named) throw new ProjectError("invalid", "this chat is in no project: name one with `project` (list_projects)");
     return named;
   };
-  const actorOf = (caller, ctx) => ({ ...(caller.voice ? { kind: "voice", voice: caller.voice } : { kind: "machine", machine: caller.machine }), email: caller.email, ...(ctx?.conversationId ? { chat: ctx.conversationId } : {}) });
+  /* The history names the app an outside write came from: the head says it beside the signed identity. */
+  const appOf = (caller, ctx) => (caller.machine === OUTSIDE_CALLER && /^[a-z0-9-]{1,32}$/.test(ctx?.headers?.["x-vera-app"] ?? "") ? { app: ctx.headers["x-vera-app"] } : {});
+  const actorOf = (caller, ctx) => ({ ...appOf(caller, ctx), ...(caller.voice ? { kind: "voice", voice: caller.voice } : { kind: "machine", machine: caller.machine }), email: caller.email, ...(ctx?.conversationId ? { chat: ctx.conversationId } : {}) });
   /** A page a voice may write: text, and not the brief. */
-  const writable = (path) => {
+  /* `status.md` stands in every chat's instructions as `brief.md` does: an app outside Vera writes neither. */
+  const writable = (path, caller) => {
+    if (caller.machine === OUTSIDE_CALLER && path.toLowerCase() === "status.md") throw new ProjectError("invalid", "status.md is not written from outside Vera");
     if (path.toLowerCase() === BRIEF) throw new ProjectError("invalid", "the brief changes only when the person accepts: use propose_brief_change");
     if (!isPagePath(path)) throw new ProjectError("invalid", "a voice writes text pages (.md or .txt)");
     return path;
@@ -111,7 +117,7 @@ export function createTools({ projects, authorize, repositories = async () => []
       inputSchema: schema({ project: PROJECT, path: PATH, content: { type: "string" }, base: { type: "string", description: "The version from read_project_page" }, find: { type: "string" }, replace: { type: "string" } }, ["path"]),
       run: async (args, caller, ctx) => {
         const id = target(args, caller, { write: true });
-        const path = writable(text(args, "path"));
+        const path = writable(text(args, "path"), caller);
         let { content, base } = args;
         if (args.find !== undefined || args.replace !== undefined) {
           if (content !== undefined) throw new ProjectError("invalid", "send content, or find and replace, not both");

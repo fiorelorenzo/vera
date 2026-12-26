@@ -7,6 +7,7 @@ type Localize = (key: TranslationKeys, options?: Record<string, string | number>
 export const ORIGIN_TAG: Record<OriginKey, TranslationKeys> = {
   authored: 'com_skills_tag_authored',
   agent: 'com_skills_tag_agent',
+  app: 'com_skills_tag_app',
   learned: 'com_skills_tag_learned',
   team: 'com_skills_tag_team',
   product: 'com_skills_tag_product',

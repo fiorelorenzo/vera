@@ -65,6 +65,20 @@ made or removed an agent; a `veractl sync` run by hand leaves it stale until the
 tools without an `agentId`, so a write through them carries no voice's tags (an API-key caller is not a voice of the picker). Spec: `src/services/memory-gate/gate.test.mjs`,
 `voice-tags.test.mjs`.
 
+## A temporary chat writes nothing to memory
+
+The bar of a temporary chat says it does not enter the memory, and the tools stay mounted, so the refusal is in the call path.
+
+- **Who says it is temporary.** `isTemporaryChat` (`packages/api/src/conversations/retention.ts`): the stored chat, or the administrator forcing temporary chats. A request's `isTemporary` counts only where no stored chat says otherwise (the first message of a new chat, the flag a paused job kept), so a later message cannot drop it, and the model cannot reach it. A fork or duplicate of a temporary chat is temporary in every retention mode.
+- **How it travels.** `handleTools.js` puts it in the MCP load context, `createAgentMCPTool` binds it over whatever the browser sent, and `MCPManager.ts` puts `vera/temporary` in the call's `params._meta`, to loopback servers only. It is one flag for every voice of the run, a delegated one included.
+- **The memory gate** answers every `tools/call` that is not a read (`retain`, the gate's `answer_memory_conflict` and `correct_memory`, and any tool Hindsight adds) with a refusal the voice can repeat, on the personal and the group archive; nothing is forwarded. `recall`, `reflect`, `list_*`, `get_*` and `search_*` work as before.
+- **Skills, project pages and plans** refuse the same way (`serveMcp`'s `temporaryReads`: what is not listed there is refused). The head's own writers refuse too: skill files (`create_file`, `edit_file` on `skills/`), and, where the head's own memory is on instead of Hindsight, `set_memory`, `delete_memory` and the extraction after a reply.
+- **Readers of past chats** already leave a temporary chat out: the skills learner (and `reflect_now`), the project pages' pass, the morning and event rounds, and the quick prompts.
+
+What a temporary chat does keep, until its messages expire or longer, none of which a later chat reads as memory: the messages themselves, the spend ledger (amounts and ids, no words; no title is made), uploaded and generated files, what a voice saves as an artifact, a page draft, a workspace file, a watch or a schedule, what it writes to a connected account (a tracker, mail), a research report of the code reader, the approval ledger and write receipts (the arguments of approved calls), a pending question to the person, and traces only where `langfuse.temporaryChats` is set.
+
+Specs: `MCP.temporaryChat.wire.spec.js` holds the head to the call of `src/shared/temporary-call.fixture.json`; `src/services/memory-gate/temporary-chat.test.mjs` gives that call to the gate.
+
 ## A browser mount saves into the voice's workspace
 
 The browser guard's file tools (`save_url_to_workspace`, `save_page_pdf_to_workspace`, `docs/develop/servers/browser.md`) must act as the person and as the voice of the agent whose tool runs, and the shim is a stdio server: it has no header to carry a

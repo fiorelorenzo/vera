@@ -185,6 +185,7 @@ jobs:
           merge-multiple: true
 
       # One index per image from its two per-architecture digests, tagged with the version (the head also with its base tag).
+      # Its digest is the one `create` says it pushed: a registry asked for a tag right after the push can still answer "not found".
       - name: Merge the architectures
         id: merge
         run: |
@@ -193,10 +194,10 @@ jobs:
             repo="$REGISTRY/vera-$image"
             tags=(-t "$repo:$VERSION")
             if [ "$image" = librechat ]; then tags+=(-t "$repo:$BASE_TAG"); fi
-            docker buildx imagetools create "${tags[@]}" \
+            docker buildx imagetools create "${tags[@]}" --metadata-file "$RUNNER_TEMP/$image.json" \
               "$repo@sha256:$(cat "$RUNNER_TEMP/digests/$image-amd64")" \
               "$repo@sha256:$(cat "$RUNNER_TEMP/digests/$image-arm64")"
-            digest="$(docker buildx imagetools inspect "$repo:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+            digest="$(jq -er '."containerimage.descriptor".digest' "$RUNNER_TEMP/$image.json")"
             echo "$image=$digest" >> "$GITHUB_OUTPUT"
             echo "$image $repo@$digest"
           done

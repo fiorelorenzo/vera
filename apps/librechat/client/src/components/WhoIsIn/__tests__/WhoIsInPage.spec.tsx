@@ -247,6 +247,31 @@ describe('who is in', () => {
     expect(put).not.toHaveBeenCalled();
   });
 
+  it('says nothing will ask before turning on writing, with no app in too', async () => {
+    serve({
+      ...answers(),
+      '/tenant/outside/apps': { apps: [] },
+      '/tenant/outside/functions': {
+        functions: [{ ...switches[0], level: 'read', served: ['closed', 'read', 'write'] }],
+      },
+    });
+    const put = jest.spyOn(request, 'put').mockResolvedValue({ functions: switches });
+    render(<WhoIsInPage />);
+    await screen.findByRole('option', { name: 'Write' });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Memory' }), {
+      target: { value: 'write' },
+    });
+    expect(await screen.findByText('Let it write: Memory?')).toBeInTheDocument();
+    expect(screen.getByText(/write or send is done without asking you/)).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith(expect.stringContaining('/tenant/outside/functions'), {
+        levels: { memory: 'write' },
+      }),
+    );
+  });
+
   it('closes one in one press, and takes one already gone as closed', async () => {
     serve();
     const removed = jest.spyOn(request, 'delete').mockRejectedValue(refused(404));
@@ -255,6 +280,61 @@ describe('who is in', () => {
     expect(await screen.findByText('Claude Code is closed.')).toBeInTheDocument();
     expect(removed).toHaveBeenCalledTimes(1);
     expect(removed.mock.calls[0][0]).toContain('/tenant/outside/apps/g1');
+  });
+
+  it('asks what happens to what an app remembered before closing it, and puts it back', async () => {
+    const found = {
+      ...answers(),
+      '/tenant/outside/apps': {
+        apps: [
+          app('g1', 'Claude Code', { memories: { saved: 3, removed: 0 } }),
+          app('g2', 'Old', {
+            endedAt: ago(1),
+            endedReason: 'closed',
+            memories: { saved: 0, removed: 2 },
+          }),
+        ],
+      },
+    };
+    serve(found);
+    const removed = jest.spyOn(request, 'delete').mockResolvedValue({ closed: 1 });
+    const posted = jest.spyOn(request, 'post').mockResolvedValue({ saved: 0, removed: 3 });
+    render(<WhoIsInPage />);
+    /* The line of what ended says the counts are in. */
+    await screen.findByRole('button', { name: 'Put back' });
+    fireEvent.click(screen.getByRole('button', { name: 'Close Claude Code' }));
+    expect(await screen.findByText(/It saved 3 memories/)).toBeInTheDocument();
+    expect(removed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close and remove them' }));
+    await waitFor(() =>
+      expect(posted).toHaveBeenCalledWith(expect.stringContaining('/outside/apps/g1/memories'), {
+        remove: true,
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Put back' }));
+    await waitFor(() =>
+      expect(posted).toHaveBeenLastCalledWith(
+        expect.stringContaining('/outside/apps/g2/memories'),
+        { remove: false },
+      ),
+    );
+  });
+
+  it('says why nothing can be counted while the memory is paused, and closes', async () => {
+    serve({
+      ...answers(),
+      '/tenant/outside/apps': {
+        apps: [app('g3', 'Agenda', { memories: { paused: true } })],
+      },
+    });
+    const removed = jest.spyOn(request, 'delete').mockResolvedValue({ closed: 1 });
+    const posted = jest.spyOn(request, 'post');
+    render(<WhoIsInPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close Agenda' }));
+    expect(await screen.findByText(/memory is paused/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close it' }));
+    await waitFor(() => expect(removed).toHaveBeenCalledTimes(1));
+    expect(posted).not.toHaveBeenCalled();
   });
 
   it('asks before opening a function to apps that are in, naming them', async () => {
