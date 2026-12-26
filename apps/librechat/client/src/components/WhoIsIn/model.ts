@@ -41,6 +41,8 @@ export type Memories = {
   removed?: number;
   saving?: boolean;
   working?: boolean;
+  /** The last removal or putting back ended in an error. */
+  failed?: boolean;
   paused?: boolean;
 };
 

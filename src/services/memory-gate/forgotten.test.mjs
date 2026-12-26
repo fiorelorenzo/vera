@@ -48,7 +48,12 @@ async function hindsight(t, memories, { operations = [], onPatch = () => {} } = 
         const body = JSON.parse(raw);
         found.state = body.state;
         found.invalidation_reason = body.state === "invalidated" ? body.reason : null;
-        onPatch(found);
+        try {
+          onPatch(found);
+        } catch {
+          /* Not a 5xx: the client retries those, which takes longer than the gate waits. */
+          return json(400, {});
+        }
         return json(200, {});
       }
       /* The bank and its Memory Defense, which the gate reads before a write. */
@@ -103,13 +108,14 @@ test("what one access saved is removed and put back; what has no tag, another ac
 test("a save still being extracted is waited for, and asking again while it goes on is no error", async (t) => {
   const memories = [memory("w1", [MINE])];
   const operations = [{ status: "processing", document_id: `${PREFIX}late` }];
-  const { counts, remove } = await gateOn(t, memories, { hooks: { operations } });
+  const { ask, counts, remove } = await gateOn(t, memories, { hooks: { operations } });
   assert.equal((await counts())[MINE].saving, true);
   assert.equal((await counts())[OTHERS].saving, false);
   const first = await remove();
   assert.deepEqual([first.status, first.body.working], [202, true]);
   const again = await remove();
   assert.deepEqual([again.status, again.body.working], [202, true]);
+  assert.equal((await ask("POST", "", { tag: MINE, action: "restore" })).status, 409, "no undo while it removes");
   memories.push(memory("late", [MINE]));
   operations.length = 0;
   for (let n = 0; n < 50 && (await counts())[MINE].working; n += 1) await new Promise((resolve) => setTimeout(resolve, 200));
@@ -137,4 +143,26 @@ test("an archive erased in the middle of a removal is not written again, and a p
   const paused = await gateOn(t, [memory("w1", [MINE])], { pauses: { isPaused: () => true, status: () => ({ paused: true }) } });
   assert.equal((await paused.ask("GET", `?tag=${MINE}`)).status, 423);
   assert.equal((await paused.remove()).status, 423);
+});
+
+test("a removal that fails says so on the access and in the log, and removing again after an undo takes the same ones", async (t) => {
+  const memories = [memory("w1", [MINE])];
+  const logged = [];
+  let broken = true;
+  const { ask, counts, remove } = await gateOn(t, memories, {
+    log: (event) => logged.push(event),
+    hooks: {
+      onPatch: () => {
+        if (broken) throw new Error("boom");
+      },
+    },
+  });
+  assert.equal((await remove()).status, 502);
+  assert.equal((await counts())[MINE].failed, true);
+  assert.equal(logged.length, 1);
+  broken = false;
+  memories[0].state = "valid";
+  assert.deepEqual((await remove()).body, { saved: 0, removed: 1, saving: false });
+  await ask("POST", "", { tag: MINE, action: "restore" });
+  assert.deepEqual((await remove()).body, { saved: 0, removed: 1, saving: false });
 });

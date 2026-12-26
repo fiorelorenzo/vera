@@ -34,14 +34,14 @@ async function removable({ store, call, bank, tag }) {
   return (await factsOf(call, tag, "valid")).filter((fact) => !confirmed(fact) && !fact.edited_at);
 }
 
-/** Whether a save of the access is still being extracted. */
-async function saving({ call, tag }) {
+/** The documents of the archive's saves still being extracted. */
+export const pendingSaves = async (call) =>
+  (await Promise.all(["pending", "processing"].map((status) => listAll(call, "/operations", { status, type: "retain" }, "operations")))).flat().map((operation) => operation.document_id ?? "");
+
+/** Whether one of those is the access's; `pending` is read when the caller has not. */
+async function saving({ call, tag, pending }) {
   const prefix = documentPrefix(tag);
-  for (const status of ["pending", "processing"]) {
-    const operations = await listAll(call, "/operations", { status, type: "retain" }, "operations");
-    if (operations.some((operation) => operation.document_id?.startsWith(prefix))) return true;
-  }
-  return false;
+  return (await (pending ?? pendingSaves(call))).some((document) => document.startsWith(prefix));
 }
 
 /** The removed facts that can be put back: the ones on the list that are still invalidated for this and nothing else since. */

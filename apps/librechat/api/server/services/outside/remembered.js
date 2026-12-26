@@ -33,6 +33,9 @@ async function ask({ url, key }, query = '', body) {
     redirect: 'error',
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
+  if (response.status === 409) {
+    throw Object.assign(new Error('the other one is under way'), { busy: true });
+  }
   if (response.status === 423) {
     throw Object.assign(new Error('the memory is paused'), { paused: true });
   }
@@ -43,7 +46,7 @@ async function ask({ url, key }, query = '', body) {
 }
 
 /**
- * What each access saved, by its id: `{ saved, removed, saving, working? }`, only where there is something to say, and
+ * What each access saved, by its id: `{ saved, removed, saving, working?, failed? }`, only where there is something to say, and
  * `{ paused: true }` for each while the person has their memory off. Nothing where the gate cannot say: the page still lists who is in.
  */
 async function savedBy(person, grantIds) {
@@ -59,7 +62,10 @@ async function savedBy(person, grantIds) {
       const { counts } = (await ask(where, `?${query}`)).body;
       for (const id of some) {
         const count = counts[accessTag(id)];
-        if (count && (count.saved + count.removed > 0 || count.saving || count.working)) {
+        if (
+          count &&
+          (count.saved + count.removed > 0 || count.saving || count.working || count.failed)
+        ) {
           found.set(id, count);
         }
       }

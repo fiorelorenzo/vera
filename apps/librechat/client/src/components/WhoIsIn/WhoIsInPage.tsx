@@ -546,6 +546,11 @@ export default function WhoIsInPage() {
                       {localize('com_who_memories_working')}
                     </span>
                   ) : null}
+                  {each.memories?.failed ? (
+                    <span className="text-status-error block text-xs" role="alert">
+                      {localize('com_who_memories_unfinished')}
+                    </span>
+                  ) : null}
                   {each.memories?.saving && !each.memories.working ? (
                     <span className="text-text-secondary block text-xs">
                       {localize('com_who_memories_saving')}

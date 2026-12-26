@@ -101,6 +101,9 @@ router.post(
       if (error.paused) {
         return res.status(423).json({ code: 'MEMORY_PAUSED' });
       }
+      if (error.busy) {
+        return res.status(409).json({ code: 'MEMORY_BUSY' });
+      }
       throw error;
     }
   }),
