@@ -135,6 +135,18 @@ function checked(claims, { signer, tenant, now, aud }) {
 }
 
 /**
+ * The tenant a value names, unchecked, or null: what a verifier of many tenants (the connect service) picks its keys by. Nothing of it is trusted until
+ * `verifyIdentity` has checked the value with that tenant's keys, which refuses any other.
+ */
+export function claimedTenant(value) {
+  if (typeof value !== "string" || Buffer.byteLength(value) > MAX_HEADER_BYTES) return null;
+  const [version, part] = value.split(".");
+  const claims = part ? parsed(part) : null;
+  if (version === "v1" && typeof claims?.v2 === "string" && claims.v2.startsWith("v2.")) return claimedTenant(claims.v2);
+  return typeof claims?.tid === "string" && TENANT.test(claims.tid) ? claims.tid : null;
+}
+
+/**
  * Checks a header value. Returns `{ ok: true, identity: { userId, email, tenant, signer, aud?, exp, ... } }` or `{ ok: false, reason }`.
  * @param {unknown} value the header as received (a repeated header arrives as an array and is refused)
  * @param {{ tenant: string, keys: Map<string, { signer: string, publicKey: import("node:crypto").KeyObject }>, shared: string | null, updating?: boolean } | null} verifier
