@@ -910,6 +910,12 @@ test("the board of the chat's project is searched with no plan started, and only
   const tools = createTools({ plans: it.plans, authorize: () => ({ ok: true, caller: ADA }), board: true, strings: it.strings });
   const answer = JSON.parse((await tools.call("plan_board", {}, { conversationId: "chat-new" })).text);
   assert.ok(answer.cards.length > 0 && answer.cards.every((card) => card.project));
+  // With no plan nothing is kept between searches: a card filed from another chat a moment ago is found.
+  const asked = it.linear.transport.call;
+  let reads = 0;
+  it.linear.transport.call = (call) => ((reads += 1), asked(call));
+  await it.plans.board(ADA, {}, "chat-other");
+  assert.ok(reads > 0);
   assert.deepEqual(await it.plans.status(ADA, {}, "chat-new").then((status) => status.plans ?? []), []);
   await assert.rejects(it.plans.board(CY, {}, "chat-new"), /no board/);
   await assert.rejects(it.plans.board({ ...ADA, project: null }, {}, "chat-new"), /no board/);

@@ -734,7 +734,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         throw new PlanError("There is no board of this chat's project to search.", 404);
       }
       const { userId, email } = caller;
-      const board = await readBoard({ project: caller.project, identity: { userId, email }, plan: found?.id ?? null, fresh: input.fresh === true });
+      const board = await readBoard({ project: caller.project, identity: { userId, email }, plan: found?.id ?? null, fresh: input.fresh === true || !found });
       const matches = searchBoard(board.cards, input);
       return { board, ...matches };
     },

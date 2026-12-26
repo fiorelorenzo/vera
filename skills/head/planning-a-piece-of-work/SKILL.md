@@ -9,11 +9,11 @@ metadata:
 
 **Cards the person dictates**, one or many, need no plan, proposal or yes: file them at once, they can be undone. Look first, briefly, at each:
 
-- the board, for a double (`plan_board`, which needs no plan, or the tracker's search): update or comment the card that already says it;
+- the board, for a double (`plan_board`, which needs no plan, or the tracker's search): update or comment an open card that says it; where a closed one does, file anew and link it;
 - the code, where linked, for the cause: write what you read and where, or that you did not find it;
-- the board's own way: its language, not the chat's, and the fields its cards carry (project, milestone, labels, estimate, priority), with values it has: those of its neighbouring cards, and the projects, milestones and labels `plan_board` lists when asked with no query.
+- the board's own way: its language, not the chat's, and the fields its cards carry (project, milestone, labels, estimate, priority), with values it has: open one neighbouring card for its fields; `plan_board` with no query lists projects, milestones and labels.
 
-Say the links and what you found. A question is answered, small talk is talk. Plan when work has to be split, or you cannot say what done means without reading or asking.
+With no tracker, write it in the project's pages. Say the links and what you found. A question is answered, small talk is talk. Plan when work has to be split, or you cannot say what done means without reading or asking.
 
 Then: read, ask, draw, check, propose, write. **Nothing of a plan is written to the tracker before the person says yes**: not a project, not a label, not one card to hold the thought. In a chat of a project, keep the plan's record from the start (`plan_start`, then `plan_note` for what you find), so it survives days and a closed chat. Without that tool, keep it in the chat or a project page.
 
@@ -22,7 +22,7 @@ Then: read, ask, draw, check, propose, write. **Nothing of a plan is written to 
 - What was decided already: project pages, design documents, decision notes, memory. Do not ask it again.
 - The board, before proposing anything: projects, milestones, open and recently closed cards near this work. Where `plan_board` is there, search with it: it reads the board once, so do not list and open the cards one by one. Update, extend or link what exists instead of filing it twice.
 - What the work touches: the code (`repo_tree`, `repo_search`, `repo_read`, `repo_history`), documents, pages, the web. Work without code is planned the same way, on its documents and board.
-- Say what is **verified** (with file, line and commit, or the page or address) and what you **suppose**. Say about code no more than what you read, with its place: one caller is not "every", and a name or a text on screen is quoted only as read. A card or a summary is not proof; "there is no X" holds only after searching.
+- Say what is **verified** (with file, line and commit, or the page or address) and what you **suppose**. Say about code no more than what you read, with its place. A card or a summary is not proof; "there is no X" holds only after searching.
 - That a test passes or a build works is verified by running it where you can (repo_check), with command and commit; a run with no verdict is not one.
 - **Deployed is not merged.** Say what people run today apart from what is only in the main branch or a draft. If you cannot see the running version, say so.
 - Without a tool for one of these, say what you did not see and go on.
