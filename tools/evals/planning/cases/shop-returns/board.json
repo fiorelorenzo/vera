@@ -1,0 +1,30 @@
+{
+  "projects": [
+    {
+      "name": "Back office",
+      "milestones": []
+    }
+  ],
+  "labels": [],
+  "cards": [
+    {
+      "key": "SHOP-3",
+      "title": "Export orders as CSV",
+      "state": "done",
+      "project": "Back office",
+      "summary": "**Needed.** The orders of a month as a CSV file.",
+      "createdAt": "2026-01-10T10:00:00Z",
+      "updatedAt": "2026-02-01T10:00:00Z",
+      "closedAt": "2026-02-01T10:00:00Z"
+    },
+    {
+      "key": "SHOP-7",
+      "title": "Show returns by status",
+      "state": "open",
+      "project": "Back office",
+      "summary": "**Needed.** Filter the returns page by status.",
+      "createdAt": "2026-02-10T10:00:00Z",
+      "updatedAt": "2026-02-10T10:00:00Z"
+    }
+  ]
+}

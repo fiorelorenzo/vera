@@ -1,0 +1,18 @@
+{
+  "title": "Reminders of an invented clinic",
+  "at": "2026-03-02T09:00:00Z",
+  "language": "en",
+  "project": "Clinic",
+  "repositories": [
+    {
+      "name": "acme/clinic",
+      "files": "files"
+    }
+  ],
+  "messages": {
+    "first": "Patients miss appointments. Remind them by text message too, and let them turn reminders off. Put it in the backlog."
+  },
+  "facts": [
+    "Text messages go only to patients who gave a mobile number."
+  ]
+}

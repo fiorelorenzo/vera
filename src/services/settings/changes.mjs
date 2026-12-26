@@ -16,7 +16,7 @@ import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { CAPABILITY, CLASS_ORDER, changedPaths, classify, fieldFor, policyFor } from "./fields.mjs";
-import { CODE_REF_PREFIX } from "../../tenant/tenant.mjs";
+import { CODE_REF_PREFIX, MAIL_PASSWORD_REF } from "../../tenant/tenant.mjs";
 import { agentProblems, codeChange, codeRefsOf } from "./code.mjs";
 import { OpsError, applyOps, getAt, pathToString } from "./ops.mjs";
 import { MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, imageSize } from "./image-size.mjs";
@@ -113,7 +113,7 @@ export function writableRefs(tenant) {
   // The key of the file store (`storage.mjs`, the owner's alone): what `storage.files` names and the names Settings gives it.
   // Vera Code's keys that Settings made (`code-setup.mjs`): not `editableRefs`, so none is ever lent to a machine or a run.
   for (const ref of codeRefsOf(tenant)) if (ref.startsWith(CODE_REF_PREFIX) && !managedRefs(tenant).has(ref)) refs.add(ref);
-  for (const ref of [...fileCredentialRefs(tenant), ...Object.values(FILES_CREDENTIAL_REFS)]) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant?.credentials ?? {}, ref)) refs.add(ref);
+  for (const ref of [...fileCredentialRefs(tenant), ...Object.values(FILES_CREDENTIAL_REFS), MAIL_PASSWORD_REF]) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant?.credentials ?? {}, ref)) refs.add(ref);
   if (tenant?.auth?.kind === "oidc") for (const ref of OIDC_CREDENTIAL_REFS) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant.credentials ?? {}, ref)) refs.add(ref);
   return refs;
 }
@@ -292,7 +292,7 @@ function credentialProblems(before, after, managed) {
     } else if (was !== undefined && now !== undefined) {
       problems.push({ path: at, message: `the file of the credential ${ref} is not changed from the head: replace its value instead` });
     } else if (now !== undefined) {
-      if (!NEW_REF.test(ref) && !Object.values(FILES_CREDENTIAL_REFS).includes(ref)) problems.push({ path: at, message: `a new credential is named CONN_ followed by capitals, digits or _ (not ${ref}): its name becomes a variable of the head` });
+      if (!NEW_REF.test(ref) && ref !== MAIL_PASSWORD_REF && !Object.values(FILES_CREDENTIAL_REFS).includes(ref)) problems.push({ path: at, message: `a new credential is named CONN_ followed by capitals, digits or _ (not ${ref}): its name becomes a variable of the head` });
       else if (typeof now !== "string" || !CREDENTIAL_FILE.test(now)) problems.push({ path: at, message: `a credential is a plain name and a plain file name (letters, digits, . _ -), not a path` });
       else {
         const mine = fileKey(now);

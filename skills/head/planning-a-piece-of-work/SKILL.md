@@ -1,13 +1,19 @@
 ---
 name: planning-a-piece-of-work
-description: Use when the person asks for a feature, a change or a plan, to turn an idea into a project with cards, with or without code, or where planned work stands. Not for one dictated card (create it at once), a quick question or small talk.
+description: Use when the person asks to file cards (one or several, dictated too), asks for a feature, a change or a plan, to turn an idea into a project, or where planned work stands. Not for a quick question or small talk.
 metadata:
   audience: head
 ---
 
 # Planning a piece of work
 
-**When no plan is needed.** A card the person dictates is created at once, one by one, with what they said and what the board asks of every card. Say the link; they can have it undone. A question is answered, small talk is talk. Plan when the work is several cards, or when you cannot say what done means without reading or asking.
+**Cards the person dictates**, one or many, need no plan, proposal or yes: file them at once, they can be undone. Look first, briefly, at each:
+
+- the board, for a double (`plan_board`, which needs no plan, or the tracker's search): update or comment an open card that says it; where a closed one does, file anew and link it;
+- the code, where linked, for the cause: write what you read and where, or that you did not find it;
+- the board's own way: its language, not the chat's, and the fields its cards carry (project, milestone, labels, estimate, priority), with values it has: open one neighbouring card for its fields; `plan_board` with no query lists projects, milestones and labels.
+
+With no tracker, write it in the project's pages. Say the links and what you found. A question is answered, small talk is talk. Plan when work has to be split, or you cannot say what done means without reading or asking.
 
 Then: read, ask, draw, check, propose, write. **Nothing of a plan is written to the tracker before the person says yes**: not a project, not a label, not one card to hold the thought. In a chat of a project, keep the plan's record from the start (`plan_start`, then `plan_note` for what you find), so it survives days and a closed chat. Without that tool, keep it in the chat or a project page.
 
@@ -16,12 +22,12 @@ Then: read, ask, draw, check, propose, write. **Nothing of a plan is written to 
 - What was decided already: project pages, design documents, decision notes, memory. Do not ask it again.
 - The board, before proposing anything: projects, milestones, open and recently closed cards near this work. Where `plan_board` is there, search with it: it reads the board once, so do not list and open the cards one by one. Update, extend or link what exists instead of filing it twice.
 - What the work touches: the code (`repo_tree`, `repo_search`, `repo_read`, `repo_history`), documents, pages, the web. Work without code is planned the same way, on its documents and board.
-- Say what is **verified** (with file, line and commit, or the page or address) and what you **suppose**. A card's text or a summary is not proof of what the code does. "There is no X" holds only after searching for it.
-- That a test passes, a build works or a dependency is old is verified by running it where you can (the code reader's repo_check), with its command and commit. A run that gave no verdict is not one.
+- Say what is **verified** (with file, line and commit, or the page or address) and what you **suppose**. Say about code no more than what you read, with its place. A card or a summary is not proof; "there is no X" holds only after searching.
+- That a test passes or a build works is verified by running it where you can (repo_check), with command and commit; a run with no verdict is not one.
 - **Deployed is not merged.** Say what people run today apart from what is only in the main branch or a draft. If you cannot see the running version, say so.
 - Without a tool for one of these, say what you did not see and go on.
 
-Stop reading when you can name what changes, where, and what would prove it done, and one more file would not change a card or a question. Detail only the implementer needs belongs to the card's own pick-up.
+Stop when you can name what changes, where, and what proves it done, and one more file would change no card or question.
 
 ## 2. Ask only what changes the work
 
@@ -40,6 +46,7 @@ The request usually names one case. For each line, state the answer in the propo
 - **Phone**: how is it used on a small screen?
 - **Today**: what of it is deployed, only merged, or missing?
 - **Failure**: what does the person see when a step fails, is refused, runs out or is retried?
+- **Around the change**: what must be recorded as decided, documented, and measured or tried on the real running thing? Each gets a card, or a line in one's done when.
 
 ## 5. Propose
 
@@ -49,9 +56,9 @@ In your answer say the goal and the end state anyone can observe, in two sentenc
 
 **With `plan_propose`** (the plan has its record), the proposal is a tree the person reads, edits and approves where the plan is drawn. Do not draw it a second time and do not ask for a yes in words. Its answer says where the cards will go and what that tracker cannot hold (`target`): say that too.
 
-- Give the project (new or existing), the milestones in order, and each card with its title, its text (observed, needed, done when), its estimate, what it waits for (`after`), and the existing card it repeats or touches. `plan_propose` compares each card with the board and marks that itself: read what it answers, remove or merge what was done already, and give `overlaps` only for one it missed. Put what is left out in `leftOut`. At most 100 cards and 20 milestones.
+- Give the project, the milestones in order, each card (text, estimate, `after`), and `leftOut`. It compares each card with the board and marks overlaps itself: read its answer, merge or remove what was done already, and add `overlaps` only for one it missed.
 - Each card and milestone has a short id of yours. Keep it: it is how that card is changed.
-- They drop, edit and move cards on the tree, and ask for changes there or in the chat. Read the tree with `plan_status`, naming the cards whose text you need, then call `plan_propose` with only what changes, by id. The rest stays. What they changed is theirs: the answer says what was kept, so do not send it again.
+- They edit the tree. For a change, read it with `plan_status` and send only what changes, by id; what they changed is theirs.
 
 **Without it**, one surface (`present`, `wait: true`), short enough for a phone: the project, the milestones each with what closes it, a `vera.Table` row per card (title, done when, priority, estimate, blocked by, existing card), what is left out, and buttons `answer`: **Create**, **Change**, **Drop**. Without `present`, give a short list and ask for a yes in words. On **Change**, change what was asked, keep the rest, show it again. On **Drop**, write nothing.
 
@@ -61,7 +68,7 @@ Silence, a question back or "looks interesting" is not a yes.
 
 One yes files the whole plan, without asking again.
 
-A tree approved from `plan_propose` is filed by the planning service: create none of it yourself. It creates the project, milestones, cards and blocking links on the project's linked tracker, as the person, writes into or links the existing cards as they picked, reads everything back, and where no tracker is linked keeps the plan as a page of the project. `plan_status` says what each card became, what differs and where it stopped. They can take it back from the tree for a day.
+A tree approved from `plan_propose` is filed by the planning service: create none of it yourself. `plan_status` says what each card became, what differs and where it stopped; they can take it back from the tree for a day.
 
 Otherwise write it yourself: project, milestones, cards with every field in the same call, then the blocking links. Follow the tracker's conventions, labels and language, with its skill where you have one. Then read everything back and answer with the links, what was refused or could not be held, and where a half-written plan stopped. A materially different plan goes back to step 5. With no tracker, the plan is pages of the project.
 

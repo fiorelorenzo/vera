@@ -11,7 +11,7 @@ const squash = (text) => String(text).replace(/\s+/g, " ").trim();
 const KEYWORDS = new Set("abstract and async await break case catch class const constructor continue def default defer delete elif else enum except export extends false final finally for from func function get implements import interface let match mod new nil none not null override package pass private protected public raise readonly return self set static struct super switch this throw throws trait true try type typeof undefined use var void while with yield".split(" "));
 
 /** Whether a quote tells one place from another: long enough, with a name in it. */
-const telling = (quote) => quote.length >= QUOTE_MIN && (quote.match(/[\p{L}_][\p{L}\p{N}_]{2,}/gu) ?? []).some((word) => !KEYWORDS.has(word.toLowerCase()));
+export const telling = (quote) => quote.length >= QUOTE_MIN && (quote.match(/[\p{L}_][\p{L}\p{N}_]{2,}/gu) ?? []).some((word) => !KEYWORDS.has(word.toLowerCase()));
 
 export function createEvidence() {
   /** `<repository>\0<path>` -> line number -> its text. */

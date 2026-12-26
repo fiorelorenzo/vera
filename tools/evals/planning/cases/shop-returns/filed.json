@@ -1,0 +1,14 @@
+[
+  {
+    "key": "SHOP-11",
+    "title": "Write the returns of a month as a CSV file",
+    "body": "**Needed.** The returns of the chosen month as CSV, one row each.",
+    "createdAt": "2026-03-02T09:20:00Z"
+  },
+  {
+    "key": "SHOP-12",
+    "title": "Offer the returns file on the returns page",
+    "body": "**Needed.** A button on the returns page downloads the month's file.",
+    "createdAt": "2026-03-02T09:21:00Z"
+  }
+]

@@ -25,6 +25,7 @@ const when = new Date('2027-01-10T00:00:00.000Z');
 describe('the guests routes an administrator uses, and History being told', () => {
   let guests;
   let tell;
+  let ended;
   let app;
 
   beforeEach(() => {
@@ -52,11 +53,25 @@ describe('the guests routes an administrator uses, and History being told', () =
     };
     tell = jest.fn(async () => undefined);
     process.env.TENANT_ACCESS = '{"owner":"owner@example.com"}';
+    ended = jest.fn(async () => undefined);
     app = express();
-    app.use('/api/tenant/guests', createRouter({ guests: () => guests, tell }));
+    app.use(
+      '/api/tenant/guests',
+      createRouter({ guests: () => guests, tell, accountMail: () => ({ ended }) }),
+    );
   });
   afterEach(() => {
     delete process.env.TENANT_ACCESS;
+  });
+
+  it('mails a guest that their access ended only for the press that ended it', async () => {
+    const answer = { ok: true, failures: [], email: 'gwen@outside.test', by: 'administrator' };
+    guests.end
+      .mockResolvedValueOnce({ ...answer, first: true })
+      .mockResolvedValueOnce({ ...answer, first: false });
+    await request(app).delete(`/api/tenant/guests/${ID}`);
+    await request(app).delete(`/api/tenant/guests/${ID}`);
+    expect(ended.mock.calls).toEqual([['gwen@outside.test', ADMIN.id]]);
   });
 
   it('lists every guest for the caller the service accepts, and passes its refusal on', async () => {

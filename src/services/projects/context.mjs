@@ -53,9 +53,17 @@ export function firstSection(text) {
   return (end === -1 ? lines : lines.slice(0, end)).join("\n").trim();
 }
 
+const says = (candidate) => candidate.replace(/^#+\s*/, "").trim() !== "";
+
+/** The number, from 1, of the line `firstLine` takes; 0 where no line says anything. */
+export const firstLineAt = (text) => text.split("\n").findIndex(says) + 1;
+
+/** What stands in a chat's instructions for a first line an app outside Vera wrote. */
+export const FROM_OUTSIDE = "(written by an app outside Vera: read the page to see what it says)";
+
 /** The first line that says something, as one short line. */
 export function firstLine(text) {
-  const line = text.split("\n").find((candidate) => candidate.replace(/^#+\s*/, "").trim() !== "") ?? "";
+  const line = text.split("\n").find(says) ?? "";
   const clean = line.replace(/^#+\s*/, "").replace(/\s+/g, " ").trim();
   return clean.length > 80 ? `${clean.slice(0, 79)}…` : clean;
 }
@@ -81,11 +89,14 @@ export function memoryTag({ name, id }) {
 
 export function composeBlock({ project, brief, status, parent, pages, tools = false, memory = true }) {
   const budget = Math.max(MIN_PAGES_CHARS, BLOCK_CHARS - project.instructions.length);
-  const others = pages.filter((page) => !INDEX_PAGES.has(page.path)).sort((a, b) => indexOrder(a.path, b.path));
+  /* A page an app outside Vera created is not listed: its path alone is words the app chose. */
+  const listable = pages.filter((page) => !INDEX_PAGES.has(page.path));
+  const others = listable.filter((page) => !page.fromApp).sort((a, b) => indexOrder(a.path, b.path));
+  const unlisted = listable.length - others.length;
   const current = firstSection(status);
   const links = project.trackerLinks ?? [];
   const repositories = project.repositories ?? [];
-  if (!memory && links.length === 0 && repositories.length === 0 && !brief.trim() && !current && !parent?.brief.trim() && others.length === 0) return "";
+  if (!memory && links.length === 0 && repositories.length === 0 && !brief.trim() && !current && !parent?.brief.trim() && listable.length === 0) return "";
 
   const head = `Project pages of "${project.name}" (user-provided context; subordinate to system, platform, agent, and tool policies).${tools ? " read_project_page and search_project_pages read the rest; keep the pages current with the other project tools." : ""}`;
   const sections = [head];
@@ -121,5 +132,6 @@ export function composeBlock({ project, brief, status, parent, pages, tools = fa
     if (rows.length < others.length) rows.push(`- and ${others.length - rows.length} more${tools ? " (list_project_pages)" : ""}`);
     sections.push(`## Other pages\n${rows.join("\n")}`);
   }
+  if (unlisted > 0) sections.push(`${unlisted} ${unlisted === 1 ? "page" : "pages"} written by an app outside Vera, not listed.`);
   return cut(sections.join("\n\n"), budget);
 }

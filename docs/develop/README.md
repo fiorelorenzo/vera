@@ -7,6 +7,7 @@ Start with [AGENTS.md](../../AGENTS.md) (what the repository is, its layout, the
 - [Architecture](architecture.md)
 - [Decisions](decisions.md)
 - [Evals: the model double](evals-model-double.md)
+- [Evals: replaying past plans](evals-planning-replay.md)
 - [The LibreChat fork](fork.md)
 - [The signed identity](identity.md)
 - [Italian locale: contribution path and the duplicated files](i18n.md)
