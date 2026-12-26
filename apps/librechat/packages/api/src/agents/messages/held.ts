@@ -9,7 +9,8 @@ export const HELD_REASON: string = `${MESSAGE_HELD_MARK}] Not sent: it waits for
 export const ANSWER_FIRST_REASON: string =
   `${MESSAGE_HELD_MARK}, answer first] The person wrote something else while this message waited for them. It was not sent ` +
   'and it still waits on its card: answer them. Send nothing unless they ask for other messages; then call the sending tool ' +
-  'with the new text, which replaces the card.';
+  'with the new text. A message to the same people replaces the waiting one. To add one instead, call the waiting one again ' +
+  'with its text, then the new one.';
 
 /** A go-ahead is the whole message and one of these, in the product's languages. Anything else is an ordinary message. */
 const GO_AHEAD = new Set(

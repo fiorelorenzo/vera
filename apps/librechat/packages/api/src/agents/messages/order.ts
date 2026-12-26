@@ -8,6 +8,7 @@
  * again. The model is shown the step it wrote, not the cut.
  */
 import { randomUUID } from 'crypto';
+import { isDeepStrictEqual } from 'util';
 import { RemoveMessage } from '@langchain/core/messages';
 import { Constants, StandardGraph } from '@librechat/agents';
 import { AIMessage, HumanMessage, ToolMessage } from '@librechat/agents/langchain/messages';
@@ -83,6 +84,20 @@ interface Step {
 
 const stepOf = (message: BaseMessage): Step | undefined =>
   message.getType() === 'ai' ? (message.additional_kwargs?.[STEP] as Step | undefined) : undefined;
+
+/**
+ * Why a call waits again, on the message that asks for it: checkpointed with the call, so that what may have left is never
+ * proposed as fresh, however many pauses, answers and questions come between.
+ */
+const RETURNED = 'vera_returned';
+
+type Returned = Record<string, ReturnedMessage>;
+
+const returnedOn = (message: BaseMessage): Returned | undefined =>
+  message.additional_kwargs?.[RETURNED] as Returned | undefined;
+
+const withReturned = (returned: Returned) =>
+  Object.keys(returned).length > 0 ? { [RETURNED]: returned } : {};
 
 const textOf = (content: BaseMessage['content']): string =>
   typeof content === 'string'
@@ -257,6 +272,10 @@ function nextPart(
     const id = call.id as string;
     const result = results.get(id) as ToolMessage;
     if (turn.held.has(id) && isHeld(result, HELD_REASON)) {
+      const before = returnedOn(last)?.[id];
+      if (before != null) {
+        turn.returned.set(id, before);
+      }
       return true;
     }
     if (!turn.approved.has(id) || turn.describe(call.name) == null) {
@@ -346,7 +365,17 @@ function nextPart(
           id: `${of}~${randomUUID()}`,
           content: '',
           tool_calls: asEdited(back, changed),
-          additional_kwargs: { [STEP]: { of, rest: step?.rest } },
+          additional_kwargs: {
+            [STEP]: { of, rest: step?.rest },
+            ...withReturned(
+              Object.fromEntries(
+                back.flatMap((call) => {
+                  const state = turn.returned.get(call.id as string);
+                  return state == null ? [] : [[call.id as string, state] as const];
+                }),
+              ),
+            ),
+          },
         }),
       ],
     };
@@ -390,13 +419,14 @@ function addressee(call: ToolCall, turn: TurnMessages): string | undefined {
 /**
  * After the voice answered what the person wrote instead of deciding: a message still waiting that it did not write again,
  * to the same people, is proposed once more, so its card goes on waiting. It moves out of the step that first called it,
- * into the answer (`moved`): beside a message the answer writes, both wait.
+ * into the answer (`moved`): beside a message the answer writes, both wait. `returned` is what the answer's calls bring
+ * with them: the state of each moved one, and the doubt of one that may have left on what takes its place.
  */
 function waitAgain(
   messages: BaseMessage[],
   answer: AIMessage,
   turn: TurnMessages,
-): { changes: BaseMessage[]; moved: ToolCall[] } | undefined {
+): { changes: BaseMessage[]; moved: ToolCall[]; returned: Returned } | undefined {
   const asks = answer.tool_calls ?? [];
   /** It is still working: reading, say. The waiting ones come back with its words. */
   if (asks.length > 0 && !asks.some((call) => turn.describe(call.name) != null)) {
@@ -425,18 +455,27 @@ function waitAgain(
       .map((call) => addressee(call, turn))
       .filter(Boolean),
   );
+  const returned: Returned = {};
   for (const message of messages) {
     for (const call of message.getType() === 'ai'
       ? ((message as AIMessage).tool_calls ?? [])
       : []) {
       const people = ids.has(call.id as string) ? addressee(call, turn) : undefined;
-      if (people != null && written.has(people)) {
-        ids.delete(call.id as string);
+      if (people == null || !written.has(people)) {
+        continue;
+      }
+      ids.delete(call.id as string);
+      const unknown = returnedOn(message)?.[call.id as string]?.unknown;
+      if (unknown == null) {
+        continue;
+      }
+      /** The same message written again carries the doubt; a rewrite does, where none is the same. */
+      const takers = asks.filter((other) => addressee(other, turn) === people);
+      const same = takers.filter((other) => isDeepStrictEqual(other.args, call.args));
+      for (const taker of same.length > 0 ? same : takers) {
+        returned[taker.id as string] = { unknown };
       }
     }
-  }
-  if (ids.size === 0) {
-    return undefined;
   }
   const moved: ToolCall[] = [];
   const changes: BaseMessage[] = held
@@ -453,7 +492,13 @@ function waitAgain(
       continue;
     }
     const kept = own.filter((call) => !ids.has(call.id as string));
-    moved.push(...own.filter((call) => ids.has(call.id as string)));
+    for (const call of own.filter((other) => ids.has(other.id as string))) {
+      moved.push(call);
+      const state = returnedOn(message)?.[call.id as string];
+      if (state != null) {
+        returned[call.id as string] = state;
+      }
+    }
     const original = step?.original && {
       ...step.original,
       content: contentFor(
@@ -477,11 +522,14 @@ function waitAgain(
           }),
     );
   }
-  return { changes, moved };
+  for (const [id, state] of Object.entries(returned)) {
+    turn.returned.set(id, state);
+  }
+  return { changes, moved, returned };
 }
 
 /** The answer, asking for the calls that wait as well: one turn of the assistant, its thinking first. */
-function proposing(answer: AIMessage, moved: ToolCall[]): AIMessage {
+function proposing(answer: AIMessage, moved: ToolCall[], returned: Returned): AIMessage {
   const blocks = Array.isArray(answer.content)
     ? [
         ...answer.content,
@@ -497,7 +545,7 @@ function proposing(answer: AIMessage, moved: ToolCall[]): AIMessage {
     id: answer.id ?? randomUUID(),
     content: blocks,
     tool_calls: [...moved, ...(answer.tool_calls ?? [])],
-    additional_kwargs: answer.additional_kwargs,
+    additional_kwargs: { ...answer.additional_kwargs, ...withReturned(returned) },
   });
 }
 
@@ -519,7 +567,7 @@ function cutAnswer(
     return result;
   }
   const again = waitAgain(messages, said, turn);
-  const answer = again == null ? said : proposing(said, again.moved);
+  const answer = again == null ? said : proposing(said, again.moved, again.returned);
   const put = (message: BaseMessage) => ({
     ...result,
     messages: [
