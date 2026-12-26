@@ -1,4 +1,5 @@
 const { GraphEvents } = require('@librechat/agents');
+const { messageDirectory } = require('~/server/services/messageDirectory');
 const { getMCPRequestContext } = require('~/server/services/MCPRequestContext');
 const { notifyPauseAsked } = require('~/server/services/chatPauseNotify');
 require('events').EventEmitter.defaultMaxListeners = 100;
@@ -90,6 +91,7 @@ const {
   getCodeApprovalPreservedFields,
   markNativeCodeToolApprovalRequests,
   stampMessages,
+  nameMessages,
   describePausedMessages,
   heldMessagesBeside,
   markToolApprovalAllowAlways,
@@ -4948,10 +4950,16 @@ class AgentClient extends BaseClient {
     });
     const toolApprovalBindings = captureRunToolApprovalBindings(run, interruptPayload);
     /** TENANT-ONLY: a message says so, on the pause and on its saved part (docs/develop/head/approvals.md, "Messages leave first"). */
+    await nameMessages(
+      run,
+      this.contentParts,
+      messageDirectory(this.options.req, this.options.agent?.id),
+      interruptPayload,
+    );
     stampMessages(run, this.contentParts);
     const pendingAction = buildPendingAction(
       describeRememberedToolApprovals(
-        describePausedMessages(run, interruptPayload, this.contentParts),
+        describePausedMessages(run, interruptPayload),
         toolApprovalBindings,
         run,
       ),
@@ -5955,7 +5963,13 @@ class AgentClient extends BaseClient {
 
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
-      stampMessages(this.run, this.contentParts); // TENANT-ONLY
+      /** TENANT-ONLY: who a message was for, on a run that sent without pausing. */
+      await nameMessages(
+        this.run,
+        this.contentParts,
+        messageDirectory(this.options.req, this.options.agent?.id),
+      );
+      stampMessages(this.run, this.contentParts);
       await this.settleActivityLabels();
 
       /** Flush subagent usage emits the sink fired without awaiting, so their
@@ -6712,7 +6726,13 @@ class AgentClient extends BaseClient {
 
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
-      stampMessages(this.run, this.contentParts); // TENANT-ONLY
+      /** TENANT-ONLY: who a message was for, on a run that sent without pausing. */
+      await nameMessages(
+        this.run,
+        this.contentParts,
+        messageDirectory(this.options.req, this.options.agent?.id),
+      );
+      stampMessages(this.run, this.contentParts);
       await this.settleActivityLabels();
 
       if (this.pendingSubagentEmits.length > 0) {

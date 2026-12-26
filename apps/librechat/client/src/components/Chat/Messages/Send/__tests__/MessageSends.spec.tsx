@@ -490,3 +490,37 @@ describe("a delegated voice's messages", () => {
     expect(screen.queryByTestId('send-card')).not.toBeInTheDocument();
   });
 });
+
+describe('who a card names', () => {
+  const to = (loft: string, extra: Partial<ApprovalMessage>) => {
+    const message = { ...PIGEON, names: undefined, ...extra };
+    const calls = [call('a', 'one', { args: { loft, note: 'one' }, message })];
+    draw(calls, pause(calls, 'action-1', message));
+    return screen.getByTestId('send-header');
+  };
+
+  test("says the person's own number as You", () => {
+    expect(to('393330000001@c.us', { self: ['393330000001@c.us'] })).toHaveTextContent(
+      'You+39 333 000 0001',
+    );
+  });
+
+  test('says the sender by name and spaced number', () => {
+    expect(to('loft-7', { account: 'Grace · +393330000001' })).toHaveTextContent(
+      'From Grace · +39 333 000 0001',
+    );
+  });
+
+  test('says a number nobody named is not a contact, and no sender', () => {
+    const header = to('393330000003@c.us', { strangers: ['393330000003@c.us'] });
+    expect(header).toHaveTextContent('+39 333 000 0003Not in your contacts');
+    expect(header).not.toHaveTextContent('From');
+  });
+
+  test('says what a stranger calls themselves under the number', () => {
+    const chat = '393330000003@c.us';
+    expect(to(chat, { strangers: [chat], aliases: { [chat]: 'Mamma' } })).toHaveTextContent(
+      '+39 333 000 0003Not in your contactsCalls themselves Mamma',
+    );
+  });
+});

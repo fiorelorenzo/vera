@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { CATALOG_LEVELS } from "./levels.mjs";
-import { CATALOG_MESSAGES, SENDS_WITHOUT_MESSAGE } from "./messages.mjs";
+import { ENTRIES } from "./entries.mjs";
+import { CATALOG_DIRECTORIES, CATALOG_MESSAGES, SENDS_WITHOUT_MESSAGE } from "./messages.mjs";
 
 // A tool that sends and is not described would fall to an ordinary question, with no card of what leaves.
 test("every tool a catalog connector sends with is described as a message or named as none", () => {
@@ -47,6 +48,15 @@ test("every description names a recipient, and nothing is both a message and non
     for (const [tool, { channel, label, fields }] of Object.entries(tools)) {
       assert.ok(channel && label && fields.to.length > 0, `${id}: ${tool}`);
       assert.ok(!(SENDS_WITHOUT_MESSAGE[id] ?? []).includes(tool), `${id}: ${tool}`);
+    }
+  }
+});
+
+test("a card's names are read with the connector's own read tools", () => {
+  for (const [id, directory] of Object.entries(CATALOG_DIRECTORIES)) {
+    const { readTools } = ENTRIES.find((entry) => entry.id === id);
+    for (const { tool } of [...(directory.people ?? []), directory.accounts].filter(Boolean)) {
+      assert.ok(readTools.includes(tool), `${id}: ${tool} is not a read`);
     }
   }
 });

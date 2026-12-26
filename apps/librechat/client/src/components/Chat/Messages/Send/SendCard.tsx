@@ -96,7 +96,14 @@ function Fold({ items, titleId }: { items: SendItem[]; titleId: string }) {
   const people = [
     ...new Set(
       spoken.flatMap((item) =>
-        recipientsOf(item).to.map((person) => person.name ?? person.address),
+        recipientsOf(item).to.map((person) => {
+          const name = person.self ? localize('com_ui_you') : person.name;
+          if (name == null) {
+            return person.address;
+          }
+          /* A number stands beside the name: two people can carry one name. */
+          return person.address.startsWith('+') ? `${name} \u00b7 ${person.address}` : name;
+        }),
       ),
     ),
   ];
