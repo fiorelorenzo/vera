@@ -28,8 +28,8 @@ export function hostTools({ service, observe }) {
   const tools = [
     {
       name: "ask_owner",
-      description: "Ask the owner of the work one question you cannot decide yourself. The answer arrives later as your next message: end your turn after asking.",
-      parameters: object({ question: string("The question, whole and self-contained."), options: strings("Short choices, when there are a few."), cardQuestion: string("The same question in the card's language, when the brief says it differs from the person's."), cardOptions: strings("The same choices in that language, as many and in the same order."), context: string("What they need to know to answer.") }, ["question"]),
+      description: "Ask the owner of the work one question you cannot decide yourself. They read it on a phone: the question is one short sentence, the detail goes in `context`, and each option is a few words with what follows from it said in `context`. The answer arrives later as your next message: end your turn after asking.",
+      parameters: object({ question: string("The question alone, in one short sentence."), options: strings("Choices of a few words each, when there are a few."), cardQuestion: string("The same question in the card's language, when the brief says it differs from the person's."), cardOptions: strings("The same choices in that language, as many and in the same order."), context: string("What they need to know to answer, and what follows from each choice.") }, ["question"]),
       execute: (input) => answer(service.ask(input), () => (outcome.asked = true)),
     },
     {

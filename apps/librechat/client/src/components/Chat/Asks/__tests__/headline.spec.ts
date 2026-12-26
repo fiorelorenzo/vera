@@ -1,0 +1,21 @@
+import { TITLE_CHARS, headline, under } from '../headline';
+
+it('takes the first sentence, and leaves the rest to go under it', () => {
+  const whole = 'Which currency for Swiss clients? The price page shows euros only.';
+  const title = headline(whole);
+
+  expect(title).toBe('Which currency for Swiss clients?');
+  expect(under(whole, title)).toBe('The price page shows euros only.');
+});
+
+it('cuts a long sentence at a clause, else at a word, and keeps the whole of it under the title', () => {
+  const clause = `The export is ready and the checks passed on every machine, ${'and much more '.repeat(8)}so?`;
+  const words = `Should the export ${'of the monthly figures '.repeat(8)}run tonight?`;
+
+  expect(headline(clause)).toBe('The export is ready and the checks passed on every machine…');
+  const cut = headline(words);
+  expect(cut.endsWith('…')).toBe(true);
+  expect(cut.length).toBeLessThanOrEqual(TITLE_CHARS + 1);
+  expect(words.startsWith(`${cut.slice(0, -1)} `)).toBe(true);
+  expect(under(words, cut)).toBe(words);
+});

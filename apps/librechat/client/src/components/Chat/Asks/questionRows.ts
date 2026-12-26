@@ -9,6 +9,7 @@ import type { InitiativeRow, RowFact } from '../Initiative/types';
 import type { AskAbout, GateAsk, GateChoice, PasswordAsk, TenantAsk } from '~/hooks/useTenantAsks';
 import { leaseOption, leaseTitle, scopeText } from './LeaseFacts';
 import { TenantAskError } from '~/hooks/useTenantAsks';
+import { headline, under } from './headline';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 import { ERROR_KEY } from './askModel';
@@ -259,25 +260,45 @@ export function rowOfAsk(ask: AboutAsk, localize: Localize, answer: Answer): Ini
   if (actions.length === 0) {
     actions.push(textAnswer(localize, send));
   }
-  const question = about.kind === 'choice' ? (about.summary ?? about.title) : null;
+  /* What a run asked, whole, with its context: the gate's words after the card they start with. `about` keeps only a cut of it. */
+  const prefix = `${about.card}: `;
+  let asked: string | null = null;
+  if (about.kind === 'choice') {
+    asked =
+      about.card != null && ask.question.startsWith(prefix)
+        ? ask.question.slice(prefix.length).trim()
+        : (about.summary ?? about.title);
+  }
+  const words = asked == null ? null : wordsOf(asked, localize);
+  const named = words == null ? localize(TITLE_KEY[about.kind], { 0: about.title }) : null;
+  const title = words?.title || headline(named ?? about.title);
+  const summary = (
+    asked != null
+      ? [under(asked, title), about.title]
+      : [
+          under(named as string, title),
+          [againOf(about, localize)?.line, about.summary].filter(Boolean).join(' '),
+        ]
+  )
+    .filter(Boolean)
+    .join('\n\n');
+  const links = about.links.map((link) => ({
+    label: localize(LINK_KEY[link.type]),
+    url: link.url,
+  }));
+  links.push(...(words?.links.filter((link) => links.every((one) => one.url !== link.url)) ?? []));
   const note = [about.card, noteOf(about, localize)].filter(Boolean).join(' · ');
   return {
     id: ask.id,
     kind: 'question',
     voice: localize('com_ui_question_voice'),
     icon: CodeXml,
-    title:
-      about.kind === 'choice'
-        ? (question as string)
-        : localize(TITLE_KEY[about.kind], { 0: about.title }),
+    title,
     ...(note !== '' && { note }),
     state: about.facts.some((fact) => fact.type === 'run-stopped') ? 'blocking' : 'waiting',
-    summary:
-      about.kind === 'choice'
-        ? about.title
-        : [againOf(about, localize)?.line, about.summary].filter(Boolean).join(' ') || undefined,
+    ...(summary !== '' && { summary }),
     facts: about.facts.flatMap((fact) => factOf(fact, localize) ?? []),
-    links: about.links.map((link) => ({ label: localize(LINK_KEY[link.type]), url: link.url })),
+    links,
     draft: draftOf(ask, wordFields),
     actions,
     opens: 'here',
@@ -289,17 +310,6 @@ const ADDRESS = /https?:\/\/[^\s<>"'`()[\]]+/g;
 /** Punctuation that follows an address in a sentence and is no part of it. */
 const AFTER_ADDRESS = /[.,;:!?]+$/;
 const PULL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)(?=$|[/?#])/;
-
-/** Where the first sentence of a line ends: a stop before a capital, outside a quotation. */
-function firstSentence(line: string): string {
-  for (const stop of line.matchAll(/[.?!](?=\s+\p{Lu})/gu)) {
-    const sentence = line.slice(0, stop.index + 1);
-    if ((sentence.split('"').length - 1) % 2 === 0) {
-      return sentence;
-    }
-  }
-  return line;
-}
 
 /**
  * The words a question is titled with, and the pull requests it names. No bare address is in the title: a pull request's reads as
@@ -327,7 +337,7 @@ function wordsOf(question: string, localize: Localize) {
       )
       .find((each) => each !== '') ?? '';
   return {
-    title: firstSentence(line).replace(/[\s:,;]+$/, ''),
+    title: headline(line),
     links: Array.from(pulls, ([url, label]) => ({ url, label })),
   };
 }
@@ -388,7 +398,7 @@ function rowOfGate(ask: GateAsk, localize: Localize, answer: Answer): Initiative
     title: words.title || localize('com_ui_ask_gate_title'),
     /* A key's lease and a machine's question run against the asker's clock. */
     state: lease || ask.from ? 'blocking' : 'waiting',
-    ...(!lease && words.title !== whole && { summary: whole }),
+    ...(!lease && words.title !== whole && { summary: under(whole, words.title) }),
     facts,
     links: words.links,
     draft: draftOf(ask),

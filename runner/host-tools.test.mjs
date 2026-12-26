@@ -20,3 +20,10 @@ test("what the service refuses is an error of the call and changes nothing, and 
   assert.deepEqual(outcome, { asked: true, handedOff: true });
   assert.match(answerPrompt({ question: "q?", answer: "yes" }), /You asked: q\?\n\nAnswer: yes/);
 });
+
+test("ask_owner asks for one short sentence, with the detail and what follows from each choice apart", () => {
+  const { tools } = hostTools({ service: {}, observe: async () => ({}) });
+  const { parameters } = tools.find((tool) => tool.name === "ask_owner");
+  assert.match(parameters.properties.question.description, /one short sentence/);
+  assert.match(parameters.properties.context.description, /follows from each choice/);
+});
