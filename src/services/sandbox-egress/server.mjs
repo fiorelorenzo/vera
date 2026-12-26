@@ -34,6 +34,8 @@ const egress = createSandboxEgress({
   logDir: join(process.env.VERA_STATE_DIR, "sandbox-egress", "logs"),
   broker: createBrokerClient(),
   ownNames: [tenant.domain, ...(tenant.domainAliases ?? [])],
+  registries: tenant.workspace.checks.registries,
+  npmAudit: tenant.workspace.checks.npmAudit,
   log,
 });
 const control = await serveControl({ egress, dir });

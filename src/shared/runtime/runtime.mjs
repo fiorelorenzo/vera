@@ -6,8 +6,8 @@
 // no limit on memory or processes beyond the container's, reaches whatever network the container reaches (the services run on the host's
 // network, so every loopback service too) and reads and writes whatever the service can. The only walls are Docker's around the whole service
 // (compose.yml: a read-only root, no capability, limits on memory and processes, one writable volume). It is right for a program the service
-// trusts, reading data it does not. It must NEVER run code of a repository (a project's checks, its scripts, its build: LOR-1903): that needs
-// an adapter that runs the request in a container or a machine of its own, with no key, its own limits and a list of hosts it may reach.
+// trusts, reading data it does not. It must NEVER run code of a repository (a project's checks, its scripts, its build): those run in the
+// workspace service's sandbox (`services/workspace/check.mjs`), a container of its own with no key, its own limits and a list of hosts.
 import { spawn } from "node:child_process";
 
 /** What of stderr is kept: enough for the line that says why, never a flood a hostile input can grow. */

@@ -106,6 +106,54 @@ describe('the sentence of a step', () => {
   });
 });
 
+describe('the row of a check', () => {
+  const localize = (key: string, values?: Record<string, string | number>) =>
+    `${key} ${JSON.stringify(values ?? {})}`;
+  const check = {
+    command: 'pnpm test',
+    repository: 'acme/app',
+    commit: SHA,
+    outcome: 'failed',
+    at: '2026-01-01T10:00:00.000Z',
+    seconds: 3,
+    tail: '1 failing',
+  };
+  const ran = (toolName: string, data: object = { check }): TAttachment =>
+    ({
+      type: Tools.structured_content,
+      toolCallId: '1',
+      toolName,
+      [Tools.structured_content]: data,
+    }) as unknown as TAttachment;
+  const said = (attachments?: TAttachment[]) =>
+    codeCallSentence(
+      'repo_check',
+      'code-reader',
+      { command: 'pnpm  test\n' },
+      localize,
+      attachments,
+    );
+
+  it('says how it ended only from what the code reader itself wrote about it', () => {
+    expect(said()).toBe('com_ui_repo_check {"0":"pnpm test"}');
+    expect(said([ran('repo_check_mcp_code-reader')])).toBe(
+      'com_ui_repo_check_failed {"0":"pnpm test"}',
+    );
+    expect(said([ran('repo_check_mcp_somebody-else')])).toBe('com_ui_repo_check {"0":"pnpm test"}');
+    expect(
+      said([ran('repo_check_mcp_code-reader', { check: { ...check, outcome: 'great' } })]),
+    ).toBe('com_ui_repo_check {"0":"pnpm test"}');
+  });
+
+  it('never says a bare pass for a run that was short of something', () => {
+    const short = (outcome: string, kind: string) =>
+      said([ran('repo_check_mcp_code-reader', { check: { ...check, outcome, reason: { kind } } })]);
+    expect(short('passed', 'copy')).toBe('com_ui_repo_check_passed_copy {"0":"pnpm test"}');
+    expect(short('passed', 'network')).toBe('com_ui_repo_check_passed_network {"0":"pnpm test"}');
+    expect(short('blocked', 'copy')).toBe('com_ui_repo_check_blocked {"0":"pnpm test"}');
+  });
+});
+
 describe('a research of the code', () => {
   it('reads who reads what from a progress message, and nothing from anything else', () => {
     const reader = {

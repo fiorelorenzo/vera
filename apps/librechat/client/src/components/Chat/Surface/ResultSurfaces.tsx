@@ -1,6 +1,6 @@
 /**
- * TENANT-ONLY. The surfaces tool results carried (`a2ui` attachments), drawn under their calls. A server's surface only shows: its
- * buttons open a place or dismiss it, never answer or call anything.
+ * TENANT-ONLY. The surfaces tool results carried (`a2ui` attachments), drawn under their calls, and the output of a project's checks,
+ * which is drawn wherever those are. A server's surface only shows: its buttons open a place or dismiss it, never answer or call anything.
  */
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -8,6 +8,8 @@ import { Tools } from 'librechat-data-provider';
 import type { TAttachment } from 'librechat-data-provider';
 import { useMessageContext } from '~/Providers';
 import { useMCPServerTitles } from '~/hooks/MCP';
+import CheckOutput from '~/components/Chat/Messages/Content/CheckOutput';
+import { codeCheck } from '~/utils/codeCalls';
 import { useLocalize } from '~/hooks';
 import SurfaceView from './SurfaceView';
 
@@ -46,13 +48,17 @@ export default function ResultSurfaces({
 }: {
   attachments?: TAttachment[];
 }): ReactNode {
-  return attachments?.map((attachment, index) =>
-    attachment.type === Tools.a2ui ? (
-      <ResultSurface
-        key={`${attachment.toolCallId}:${index}`}
-        toolCallId={attachment.toolCallId}
-        document={attachment[Tools.a2ui]}
-      />
-    ) : null,
-  );
+  return attachments?.map((attachment, index) => {
+    if (attachment.type === Tools.a2ui) {
+      return (
+        <ResultSurface
+          key={`${attachment.toolCallId}:${index}`}
+          toolCallId={attachment.toolCallId}
+          document={attachment[Tools.a2ui]}
+        />
+      );
+    }
+    const check = codeCheck(attachment);
+    return check ? <CheckOutput key={`${attachment.toolCallId}:${index}`} check={check} /> : null;
+  });
 }

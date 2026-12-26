@@ -1292,6 +1292,9 @@ const FeaturesSchema = z
     // docs/servers/code-reader.md). Default false. Needs `settings`, which holds the GitHub access, and the `CODE_READER_API_KEY`
     // credential (the reader's bearer). Its limits are the `codeReader:` block.
     codeReader: z.boolean().default(false),
+    // A chat runs a command on a throwaway copy of a linked repository, in the workspace's sandbox (`repo_check`, docs/servers/code-reader.md,
+    // "Running a check"). Default false. Needs `codeReader` and `workspace`. Its limits and the registries it may read are `workspace.checks`.
+    codeChecks: z.boolean().default(false),
     // Apps and programs outside Vera may be let in (docs/outside-doors.md). Default false; paired machines are not touched by it. What may be
     // opened is the `outside:` block, `servers[].outside` and `voices[].outside`.
     outside: z.boolean().default(false),
@@ -1696,7 +1699,22 @@ const WorkspaceJobsSchema = z
   .strict()
   .refine((jobs) => jobs.memoryMb <= jobs.totalMemoryMb, { path: ["memoryMb"], message: "memoryMb is for one run and cannot be more than totalMemoryMb, the memory of all of them" });
 
-const WorkspaceSchema = z.object({ jobs: WorkspaceJobsSchema.prefault({}) }).strict();
+// The checks of a project's code (`features.codeChecks`, docs/servers/code-reader.md, "Running a check"): sandbox runs held to the caps of
+// `jobs` above and to these. `registries` are the only hosts such a run reaches, over HTTPS and to read.
+const WorkspaceChecksSchema = z
+  .object({
+    registries: z
+      .array(z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/, "a registry is a host name, such as registry.npmjs.org"))
+      .max(20)
+      .default(["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org"])
+      .describe("The package registries a check may read, over HTTPS. Empty, a check has no network."),
+    npmAudit: z.boolean().default(false).describe("Let a check ask npm about known vulnerabilities, which sends npm the list of the dependencies."),
+    concurrentPerProject: z.number().int().min(1).max(4).default(1).describe("Checks one project may have going at once."),
+    diskMb: z.number().int().min(512).max(32768).default(4096).describe("The disk one check may use, in MiB: the copy, what it installs and what it writes."),
+  })
+  .strict();
+
+const WorkspaceSchema = z.object({ jobs: WorkspaceJobsSchema.prefault({}), checks: WorkspaceChecksSchema.prefault({}) }).strict();
 
 // The refill units LibreChat accepts for `balance.refillIntervalUnit`, copied from the fork's
 // own enum (`packages/data-provider/src/balance.ts:1-8` on branch `product`) rather than
@@ -2948,6 +2966,10 @@ export const TenantSchema = z
     if (tenant.features.codeReader) {
       if (!credentialRefs.has("CODE_READER_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.codeReader requires the credential "CODE_READER_API_KEY" (the bearer token of the code reader)' });
       if (!tenant.features.settings) ctx.addIssue({ code: "custom", path: ["features", "codeReader"], message: "features.codeReader requires features.settings, which holds the access to GitHub" });
+    }
+    if (tenant.features.codeChecks) {
+      if (!tenant.features.codeReader) ctx.addIssue({ code: "custom", path: ["features", "codeChecks"], message: "features.codeChecks requires features.codeReader, which makes the copy a check runs on" });
+      if (!tenant.features.workspace) ctx.addIssue({ code: "custom", path: ["features", "codeChecks"], message: "features.codeChecks requires features.workspace, whose sandbox runs a check" });
     }
     // The chat's `code_status` is Vera Code's own server, and optional: with no `code` server entry no voice has the tool.
     const code = tenant.features.code && tenant.servers.find(isCodeService);

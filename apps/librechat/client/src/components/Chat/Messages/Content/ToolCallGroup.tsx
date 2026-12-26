@@ -399,20 +399,32 @@ export default function ToolCallGroup({
       return label;
     }
     const call = parts.find(({ part }) => part.type === ContentTypes.TOOL_CALL)?.part;
-    const said =
+    const made =
       call?.type === ContentTypes.TOOL_CALL
-        ? codeCallSentence(
-            toolName,
-            mcpServer,
-            (call[ContentTypes.TOOL_CALL] as { args?: unknown } | undefined)?.args,
-            (key, values) => localize(key, values),
-          )
+        ? (call[ContentTypes.TOOL_CALL] as { args?: unknown; id?: string } | undefined)
         : undefined;
+    const said = made
+      ? codeCallSentence(
+          toolName,
+          mcpServer,
+          made.args,
+          (key, values) => localize(key, values),
+          attachmentsByToolCallId[made.id ?? ''],
+        )
+      : undefined;
     const step =
       said ??
       toolStepLabel(toolName, (key) => localize(key as TranslationKeys), i18n.language, mcpServer);
     return `${label} · ${step}`;
-  }, [toolMetadata, parts, localize, mcpServerNames, connectors, i18n.language]);
+  }, [
+    toolMetadata,
+    parts,
+    localize,
+    mcpServerNames,
+    connectors,
+    i18n.language,
+    attachmentsByToolCallId,
+  ]);
 
   const autoExpand = useMessagePartsHost().useAutoExpandTools();
   /** A labeled activity block is summarized by its header, so it collapses

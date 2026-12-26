@@ -15,6 +15,7 @@ import { verifyIdentity, IDENTITY_HEADER } from "../../secrets/identity.mjs";
 import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 import { readServiceKey } from "../../secrets/service-key.mjs";
 import { createProcessRuntime } from "../../shared/runtime/runtime.mjs";
+import { CHECK_KEY_FILE } from "../../shared/code-check.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { codeReaderLimits, DEFAULT_CODE_READER_PORT, DEFAULT_SETTINGS_PORT, loadTenant } from "../../tenant/tenant.mjs";
@@ -22,6 +23,7 @@ import { clientsDir } from "../../tenant/install.mjs";
 import { createCodeAccessClient } from "../code/access-client.mjs";
 import { MODEL_RELAY_KEY_FILE, RELAY_URL } from "../websearch/model-relay.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
+import { createSandboxClient } from "./check.mjs";
 import { createCopies } from "./copies.mjs";
 import { createGit } from "./git.mjs";
 import { createHttp } from "./http.mjs";
@@ -50,12 +52,18 @@ const access = createCodeAccessClient({ url: `http://127.0.0.1:${tenant.settings
 const reports = createReports();
 const reader = createReader({ copies, access, git, log, onForget: (what) => reports.forget(what) });
 const { authorize } = serviceAccess({ aud: "code-read" });
+/** The workspace service, whose sandbox runs a project's checks (`features.codeChecks`). */
+function sandboxClient() {
+  if (!tenant.features.codeChecks) return null;
+  const url = new URL(tenant.servers.find((server) => server.name === "workspace").transport.url).origin;
+  return createSandboxClient({ url, key: () => readServiceKey(join(clientsDir(), tenant.id), CHECK_KEY_FILE) });
+}
 const identityKey = () => readServiceIdentityKey(tenant.id);
 // The tenant is read at each run, as the websearch service does, so a limit changed in Settings applies without a restart.
 const tenantNow = () => loadTenant(tenantDir());
 const complete = createModelClient({ url: RELAY_URL, key: () => readServiceKey(join(clientsDir(), tenant.id), MODEL_RELAY_KEY_FILE) });
 const research = createRepoResearch({ tenant: tenantNow, complete, reader, reports, identityKey, words: chatStrings(tenant.locale.default).codeResearch, log });
-const tools = createTools({ reader, authorize, pull: createPulls(), research, log });
+const tools = createTools({ reader, authorize, pull: createPulls(), research, sandbox: sandboxClient(), log });
 
 // Erasing a person takes the findings of their research, which are kept in memory alone.
 const erase = createErasureRoute({
