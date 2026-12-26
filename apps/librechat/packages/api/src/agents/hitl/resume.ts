@@ -16,6 +16,7 @@ import {
 import type { Agents } from 'librechat-data-provider';
 import { isAskToolName } from './askUserQuestionTool';
 import { isToolApprovalPayloadValid } from './policy';
+import { ANSWER_FIRST_REASON, HELD_REASON, isGoAhead } from '../messages/held';
 
 /**
  * Translate the host-facing approval wire format into the SDK's resume value.
@@ -377,23 +378,65 @@ export function findIncompleteDecisions(
     .map((r) => r.tool_call_id);
 }
 
-/** Validate and translate one complete tool-approval batch for the resume controller. */
+export interface ToolApprovalResume {
+  resumeValue: ToolApprovalDecisionMap;
+  /** What the person decided: nothing when they wrote something else. */
+  decisions: readonly Agents.ToolApprovalResolution[];
+  /** The calls their yes covers. */
+  approved: string[];
+  /** The calls left waiting. */
+  held: string[];
+  /** What they wrote instead of deciding: the voice reads it while the messages go on waiting. */
+  written?: string;
+}
+
+/**
+ * Validate and translate one tool-approval batch for the resume controller. Every call is decided, except messages
+ * (`../messages`): with `partial` the ones left out go on waiting, and with `typed` what the person wrote is judged here: a
+ * plain go-ahead takes `resolutions` as the card shows them, anything else sends nothing and is answered first.
+ */
 export function resolveToolApprovalResume(
   payload: Agents.ToolApprovalInterruptPayload,
   resolutions: readonly Agents.ToolApprovalResolution[],
+  { partial, typed }: { partial?: boolean; typed?: string } = {},
 ):
-  | { resumeValue: ToolApprovalDecisionMap }
+  | ToolApprovalResume
   | { status: 400; error: string; undecided?: string[]; incomplete?: string[] }
   | { status: 403; error: string; disallowed: string[] } {
   if (!isToolApprovalPayloadValid(payload)) {
     return { status: 400, error: 'Invalid tool approval payload' };
+  }
+  const messages = new Set(
+    payload.action_requests.filter((a) => a.message != null).map((a) => a.tool_call_id),
+  );
+  if (typed != null) {
+    if (typed.trim() === '' || messages.size !== payload.action_requests.length) {
+      return { status: 400, error: 'Only a waiting message can be answered by writing' };
+    }
+    if (!isGoAhead(typed)) {
+      return {
+        resumeValue: Object.fromEntries(
+          [...messages].map((id) => [id, { type: 'reject', reason: ANSWER_FIRST_REASON }]),
+        ),
+        decisions: [],
+        approved: [],
+        held: [...messages],
+        written: typed,
+      };
+    }
   }
   if (hasInvalidToolApprovalResolutions(payload, resolutions)) {
     return { status: 400, error: 'Invalid tool approval decisions' };
   }
   const undecided = findUndecidedToolCalls(payload, resolutions);
   if (undecided.length > 0) {
-    return { status: 400, error: 'Every paused tool call must be decided', undecided };
+    if (
+      partial !== true ||
+      resolutions.length === 0 ||
+      !undecided.every((id) => messages.has(id))
+    ) {
+      return { status: 400, error: 'Every paused tool call must be decided', undecided };
+    }
   }
   const disallowed = findDisallowedDecisions(payload, resolutions);
   if (disallowed.length > 0) {
@@ -407,7 +450,18 @@ export function resolveToolApprovalResume(
       incomplete,
     };
   }
-  return { resumeValue: mapToolApprovalResolutions(resolutions) };
+  const resumeValue = mapToolApprovalResolutions(resolutions);
+  for (const id of undecided) {
+    resumeValue[id] = { type: 'reject', reason: HELD_REASON };
+  }
+  return {
+    resumeValue,
+    decisions: resolutions,
+    approved: resolutions
+      .filter((r) => r.decision === 'approve' || r.decision === 'edit')
+      .map((r) => r.tool_call_id),
+    held: undecided,
+  };
 }
 
 /**

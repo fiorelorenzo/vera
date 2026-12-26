@@ -35,6 +35,8 @@ import { CREDENTIAL_ENV_ALIASES } from "./render-env.mjs";
 import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
+import { entryOf } from "../services/settings/tool-levels.mjs";
+import { CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
 
 const DEFAULT_DOCS_DIR = "docs/develop/servers";
 
@@ -301,6 +303,10 @@ function buildServerEntry(server, tenant) {
   // OpenWA returns a message's media only as base64 inside the result; the head turns it into files
   // (`BaseOptionsSchema.inlineFiles`, read by `api/server/services/mcpInlineFiles.js`). Only the hosted openwa kind carries it.
   if (server.hosted?.kind === "openwa") entry.inlineFiles = true;
+  // The tools that send a message to a person, and which argument is what (`BaseOptionsSchema.messageTools`): the head sends a
+  // step's messages first and in order, and draws their card from this.
+  const messageTools = CATALOG_MESSAGES[entryOf(server)?.id];
+  if (messageTools) entry.messageTools = messageTools;
   // The workspace server's two chat-file tools are carried out by the head (`BaseOptionsSchema.workspaceChatFiles`, `api/server/services/mcpWorkspaceChat.js`).
   if (server.name === "workspace") entry.workspaceChatFiles = true;
   entry.timeout = server.timeout;
@@ -397,6 +403,8 @@ function buildToolApproval(servers) {
     for (const pattern of server.approval.ask) pushAsk(withServerSuffix(pattern, server.name));
     if (server.writeTools.length > 0) declaresWriteTools = true;
     for (const pattern of server.writeTools) pushAsk(withServerSuffix(pattern, server.name));
+    // Writing to a person in one's name is asked about, whatever else the tenant lists.
+    for (const tool of Object.keys(CATALOG_MESSAGES[entryOf(server)?.id] ?? {})) pushAsk(withServerSuffix(tool, server.name));
   }
   const unclassifiedGate = buildUnclassifiedGate(servers);
   const policy = unclassifiedGate

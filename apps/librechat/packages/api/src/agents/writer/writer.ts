@@ -8,6 +8,7 @@
 import { logger } from '@librechat/data-schemas';
 import { isObject } from 'librechat-data-provider';
 import type { ConversationTexts, StoredMessage, TextSlot } from './texts';
+import type { MessageDescriber } from '../messages/describe';
 import { conversationTexts, fieldOfKey, sameAs, showsDraft, textSlots, wordsOf } from './texts';
 
 /** How long the writing model has; past it the voice's text stands. */
@@ -86,6 +87,8 @@ export interface WriteInput {
 
 export interface TextWriter {
   addAgent: (agent: WriterAgent) => void;
+  /** Which calls are messages, and so which of their arguments are text. */
+  describeMessages: (describe: MessageDescriber) => void;
   /** The call's arguments with its texts written, or null to run it as the voice wrote it. Asked once per call. */
   write: (input: WriteInput) => Promise<Record<string, unknown> | null>;
   /** The arguments a call of this run was given by `write`, or undefined where it runs as the voice wrote it. */
@@ -183,6 +186,7 @@ export function createTextWriter({
   budgetMs = WRITE_BUDGET_MS,
 }: TextWriterOptions): TextWriter {
   const agents = new Map<string, WriterAgent>();
+  let describe: MessageDescriber = () => undefined;
   const records = new Map<string, WrittenText>(Object.entries(carried ?? {}));
   const asked = new Set(settled ?? []);
   const calls = new Map<string, Promise<Record<string, unknown> | null>>();
@@ -225,7 +229,7 @@ export function createTextWriter({
 
   async function write(input: WriteInput): Promise<Record<string, unknown> | null> {
     const { toolName, toolInput, toolUseId } = input;
-    const slots = textSlots(toolName, toolInput);
+    const slots = textSlots(toolName, toolInput, describe(toolName));
     if (slots.length === 0) {
       return null;
     }
@@ -291,6 +295,9 @@ export function createTextWriter({
     addAgent(agent) {
       agents.set(agent.id, agent);
     },
+    describeMessages(next) {
+      describe = next;
+    },
     write(input) {
       let call = calls.get(input.toolUseId);
       if (call == null) {
@@ -315,7 +322,7 @@ export function createTextWriter({
         return null;
       }
       const ran = Object.fromEntries(
-        textSlots(toolName, toolInput).map((slot) => [slot.key, slot.text]),
+        textSlots(toolName, toolInput, describe(toolName)).map((slot) => [slot.key, slot.text]),
       );
       return (
         "The text of this call is not the draft you wrote: it was written in the person's name, and they may have edited it on " +

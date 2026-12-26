@@ -9,6 +9,7 @@ import type {
 import type { TPromptGroupSource, NativePromptSelection, LangfusePromptSelection } from '../types';
 import type { TAttachment, TPlugin, AgentProvider, MemoryScope, SkillsScope } from 'src/schemas';
 import type { TTokenUsageEvent, TContextUsageEvent, TPendingSteer } from './runs';
+import type { ApprovalMessage } from '../messageTools';
 import type { StatefulCodeEnvironment } from '../stateful-code';
 import type { SummaryContentPart } from './content';
 import type { TFile } from './files';
@@ -106,6 +107,8 @@ export namespace Agents {
     stepId?: string;
     /** If provided, the output of the tool call */
     output?: string;
+    /** TENANT-ONLY: the call is a message; kept on the saved part so a reload draws it as one (`messageTools.ts`). */
+    message?: ApprovalMessage;
     /** Host-owned durable receipt for a detached ordinary tool result.
      * It lives beside the original call so reload, manual collection, and
      * automatic continuation all arbitrate the same result identity. */
@@ -499,6 +502,8 @@ export namespace Agents {
      * the bytes (the arguments the model wrote carry the path). An entry the head could not read has `error` instead.
      */
     files?: ToolApprovalFile[];
+    /** TENANT-ONLY: present when the call is a message to a person (`messageTools.ts`). */
+    message?: ApprovalMessage;
   }
 
   export interface ToolApprovalFile {
@@ -746,6 +751,8 @@ export namespace Agents {
     secondRead?: Record<string, ApprovalSecondRead>;
     /** Server-only: the texts written for calls of this run, by tool call id (TENANT-ONLY, docs/develop/head/approvals.md, "Text in your name"). */
     writtenTexts?: Record<string, { model: string | null; fields: Record<string, string> }>;
+    /** Server-only: messages still waiting for the person that this pause does not ask about (TENANT-ONLY, `messageTools.ts`). */
+    heldMessages?: string[];
   }
 
   /** TENANT-ONLY: one model call of an answer, in epoch milliseconds. */

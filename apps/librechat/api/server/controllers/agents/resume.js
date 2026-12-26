@@ -430,7 +430,11 @@ function resolveResumeValue(pendingAction, body) {
   const payload = pendingAction.payload;
   if (payload?.type === 'tool_approval') {
     const resolutions = Array.isArray(body.decisions) ? body.decisions : [];
-    return resolveToolApprovalResume(payload, resolutions);
+    /** TENANT-ONLY: messages may be decided in part, or answered by writing (docs/develop/head/approvals.md, "Messages leave first"). */
+    return resolveToolApprovalResume(payload, resolutions, {
+      partial: body.partial === true,
+      typed: typeof body.typed === 'string' ? body.typed : undefined,
+    });
   }
   if (payload?.type === 'ask_user_question') {
     return resolveAskUserQuestionResume(payload, body);
@@ -1096,6 +1100,10 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       },
       generationProtocolVersion,
     );
+  }
+  /** TENANT-ONLY: what counts as decided, whatever was posted: nothing when the person wrote something else instead. */
+  if (mapped.decisions != null) {
+    req.body.decisions = mapped.decisions;
   }
   let resolvedAskContentIndex;
   let resolvedAskContentMissing = false;
@@ -2049,10 +2057,27 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       req._resumableStreamId = streamId;
       getMCPRequestContext(req, undefined, { cleanupOnResponse: false });
 
+      /** TENANT-ONLY: what was written instead of deciding shows in the turn as the person's message, and the voice reads it. */
+      if (mapped.written != null) {
+        await GenerationJobManager.steering.enqueueVersioned(
+          streamId,
+          { steerId: randomUUID(), text: mapped.written, userId, createdAt: Date.now() },
+          false,
+          job.createdAt,
+        );
+      }
+
       sendGenerationJson(
         res,
         200,
-        { streamId, conversationId, status: 'resuming' },
+        {
+          streamId,
+          conversationId,
+          status: 'resuming',
+          ...(typeof req.body.typed === 'string' && {
+            typed: mapped.written == null ? 'sent' : 'message',
+          }),
+        },
         generationProtocolVersion,
       );
       resumeAcknowledged = true;
@@ -2168,6 +2193,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
           },
           /** TENANT-ONLY: the voice is told what was sent in place of what it wrote, and the thread records it. */
           edited: editedCalls(pendingAction.payload.action_requests, req.body.decisions),
+          approvedMessages: mapped.approved, // TENANT-ONLY
+          heldMessages: [...(pendingAction.heldMessages ?? []), ...(mapped.held ?? [])], // TENANT-ONLY
           authoredSkills: job.metadata?.authoredSkills,
           activityPhaseSnapshot: job.metadata?.activityPhaseSnapshot,
           compactionSemanticIndex: job.metadata?.compactionSemanticIndex,

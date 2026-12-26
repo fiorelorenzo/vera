@@ -1,0 +1,52 @@
+/** TENANT-ONLY. Messages leave first (docs/develop/head/approvals.md, "Messages leave first"). */
+import type { LCTool } from '@librechat/agents';
+import type { MessageServer } from './describe';
+import type { TurnMessages } from './order';
+import { createMessageDescriber } from './describe';
+
+export * from './describe';
+export * from './held';
+export * from './order';
+export * from './pause';
+export * from './send';
+
+/** An agent of the run, as far as the schemas of its tools go. */
+interface SchemaAgent {
+  toolDefinitions?: LCTool[];
+  toolRegistry?: Map<string, LCTool>;
+}
+
+export function createTurnMessages({
+  servers,
+  agents,
+  asks,
+  approved,
+  held,
+}: {
+  servers: Record<string, MessageServer | undefined> | undefined;
+  agents: readonly SchemaAgent[];
+  asks: TurnMessages['asks'];
+  approved?: readonly string[];
+  held?: readonly string[];
+}): { turn: TurnMessages; addAgent: (agent: SchemaAgent) => void } {
+  const schemas = new Map<string, unknown>();
+  const addAgent = (agent: SchemaAgent) => {
+    for (const tool of [
+      ...(agent.toolDefinitions ?? []),
+      ...(agent.toolRegistry?.values() ?? []),
+    ]) {
+      schemas.set(tool.name, tool.parameters);
+    }
+  };
+  agents.forEach(addAgent);
+  return {
+    addAgent,
+    turn: {
+      describe: createMessageDescriber(servers, (name) => schemas.get(name)),
+      asks,
+      approved: new Set(approved),
+      held: new Set(held),
+      returned: new Map(),
+    },
+  };
+}

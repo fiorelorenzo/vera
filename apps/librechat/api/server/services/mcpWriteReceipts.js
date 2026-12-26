@@ -2,7 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { logger } = require('@librechat/data-schemas');
-const { askCallRules, isAskCall, isReadCall, readCallRules } = require('@librechat/api');
+/** The receipted calls are the ones the approval policy would ask about: one rule, the head's own. */
+const { isCallGated: isGatedByApprovalPolicy } = require('@librechat/api');
 
 /**
  * A gated MCP write (a send, a post, an invite) that is repeated after its first run must not
@@ -148,51 +149,6 @@ const holdsPid = (record) => {
 /** JSON-RPC codes of `McpError` that say nothing about whether the request ran. */
 const MCP_TIMEOUT = -32001;
 const MCP_CONNECTION_CLOSED = -32000;
-
-/** Same anchored-glob semantics as `packages/api/src/agents/hitl/policy.ts` (`globToRegex`). */
-const globToRegex = (pattern) =>
-  new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
-const matches = (patterns, name) =>
-  Array.isArray(patterns) && patterns.some((p) => globToRegex(p).test(name));
-
-/**
- * Whether the approval policy would pause for one tool of an enabled policy: the SDK's own order
- * (deny, ask, allow, then the mode's fallthrough, which asks unless bypass or dontAsk). A tool it
- * denies never reaches the call, so it is not receipted. Any of the spellings may match, since a
- * pattern can be written against the pre-strip or the current name of a tool. A tool the policy lists in `readCalls`
- * is paused by its arguments (`hitl/readCalls.ts`) whatever the lists say: its call is gated unless `args` are one of its reads. A tool
- * it lists in `askCalls` is gated only for a call whose `args` match one of its rules.
- *
- * @param {{ enabled?: boolean, mode?: string, allow?: string[], deny?: string[], ask?: string[], readCalls?: { tool: string, when: object[] }[], askCalls?: { tool: string, when: object[] }[] } | undefined} policy
- * @param {string[]} names
- * @param {unknown} [args] the arguments of the call
- */
-function isGatedByApprovalPolicy(policy, names, args) {
-  if (policy?.enabled !== true) {
-    return false;
-  }
-  const candidates = names.filter((n) => typeof n === 'string' && n.length > 0);
-  if (candidates.some((n) => matches(policy.deny, n))) {
-    return false;
-  }
-  if (candidates.some((n) => matches(policy.ask, n))) {
-    return true;
-  }
-  const ruled = candidates.map((n) => readCallRules(policy, n)).filter((rules) => rules.length > 0);
-  if (ruled.length > 0) {
-    return ruled.some((rules) => !isReadCall(rules, args));
-  }
-  const askRuled = candidates
-    .map((n) => askCallRules(policy, n))
-    .filter((rules) => rules.length > 0);
-  if (askRuled.length > 0) {
-    return askRuled.some((rules) => isAskCall(rules, args));
-  }
-  if (candidates.some((n) => matches(policy.allow, n))) {
-    return false;
-  }
-  return policy.mode !== 'bypass' && policy.mode !== 'dontAsk';
-}
 
 const canonical = (value) => {
   if (Array.isArray(value)) {

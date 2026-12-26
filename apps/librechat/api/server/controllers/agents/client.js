@@ -89,6 +89,9 @@ const {
   resolvePersistedCodeApprovalMode,
   getCodeApprovalPreservedFields,
   markNativeCodeToolApprovalRequests,
+  stampMessages,
+  describePausedMessages,
+  heldMessagesBeside,
   markToolApprovalAllowAlways,
   resolveRunToolApprovalAllows,
   getRunMCPToolAliases,
@@ -4922,8 +4925,14 @@ class AgentClient extends BaseClient {
     /** TENANT-ONLY: advice on the card, never a decision: the pause is the same whatever it says. */
     const secondRead = await readPause(this, interruptPayload);
     const toolApprovalBindings = captureRunToolApprovalBindings(run, interruptPayload);
+    /** TENANT-ONLY: a message says so, on the pause and on its saved part (docs/develop/head/approvals.md, "Messages leave first"). */
+    stampMessages(run, this.contentParts);
     const pendingAction = buildPendingAction(
-      describeRememberedToolApprovals(interruptPayload, toolApprovalBindings, run),
+      describeRememberedToolApprovals(
+        describePausedMessages(run, interruptPayload, this.contentParts),
+        toolApprovalBindings,
+        run,
+      ),
       {
         streamId,
         conversationId: this.conversationId,
@@ -4983,6 +4992,8 @@ class AgentClient extends BaseClient {
     if (writtenTexts != null && Object.keys(writtenTexts).length > 0) {
       pendingAction.writtenTexts = writtenTexts;
     }
+    /** TENANT-ONLY: a message left waiting while this pause asks about something else still comes back. */
+    pendingAction.heldMessages = heldMessagesBeside(run, interruptPayload);
 
     // The card composer: the pause goes out at once with the card code can draw from the call alone (the facts band and the plain
     // yes and no, each bound to its effect here, server-only), and `finishCard` fills in the composer's words once the pause is on screen.
@@ -5896,6 +5907,7 @@ class AgentClient extends BaseClient {
 
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
+      stampMessages(this.run, this.contentParts); // TENANT-ONLY
       await this.settleActivityLabels();
 
       /** Flush subagent usage emits the sink fired without awaiting, so their
@@ -5993,6 +6005,8 @@ class AgentClient extends BaseClient {
     paused,
     writing, // TENANT-ONLY
     edited, // TENANT-ONLY
+    approvedMessages, // TENANT-ONLY
+    heldMessages, // TENANT-ONLY
     authoredSkills,
     activityPhaseSnapshot,
     compactionSemanticIndex,
@@ -6443,6 +6457,8 @@ class AgentClient extends BaseClient {
         turnTimer: this.turnTimer, // TENANT-ONLY
         textWriter: buildTextWriter(this, writing), // TENANT-ONLY
         edited, // TENANT-ONLY
+        approvedMessages, // TENANT-ONLY
+        heldMessages, // TENANT-ONLY
         onAgent: agentNoter(this), // TENANT-ONLY
         agents,
         conversationId: this.conversationId,
@@ -6646,6 +6662,7 @@ class AgentClient extends BaseClient {
 
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
+      stampMessages(this.run, this.contentParts); // TENANT-ONLY
       await this.settleActivityLabels();
 
       if (this.pendingSubagentEmits.length > 0) {
