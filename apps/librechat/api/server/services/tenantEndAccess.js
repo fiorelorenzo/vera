@@ -54,6 +54,7 @@ function createEndAccess(deps) {
     'deleteSharedLinks',
     'deleteToolLists',
     'endOutsideAccess',
+    'tellEnded',
   ]) {
     deps[optional] ??= async () => undefined;
   }
@@ -84,7 +85,12 @@ function createEndAccess(deps) {
       return failure(409, 'not_listed');
     }
     const by = String(actor?.id ?? actor?._id ?? '');
-    return lockOut({ account, email, by });
+    const ended = await lockOut({ account, email, by });
+    /* Told once, the first time, to someone who had an account. Mail that fails or hangs holds nothing here. */
+    if (ended.ok && account && account.accessEndedAt == null) {
+      void deps.tellEnded(email);
+    }
+    return ended;
   }
 
   /**
@@ -164,6 +170,7 @@ function defaultEndAccess() {
       },
       revokeMachines: revokeAllMachines,
       forgetInvites: (email) => defaultInvites().forget(email),
+      tellEnded: (email) => require('./tenantAccountMail').defaultAccountMail().ended(email),
       markAddress: require('./endedAddresses').markAddress,
       closeConnections: (userId) => require('./liveConnections').closeUser(userId),
       abortGenerations: async (userId, tenantId) => {

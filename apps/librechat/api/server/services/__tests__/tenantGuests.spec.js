@@ -175,6 +175,8 @@ describe('guests from outside the installation', () => {
         code: 'bad_scope',
       });
       expect(await invite('not an address')).toMatchObject({ ok: false, code: 'bad_email' });
+      /* A mail library would send this to somebody else, past the checks on who it names. */
+      expect(await invite('x<boss@example.com>')).toMatchObject({ ok: false, code: 'bad_email' });
     });
 
     it('is for administrators and the roles given the capability, and for no one else', async () => {
@@ -444,7 +446,7 @@ describe('guests from outside the installation', () => {
       removeGrants.mockClear();
       expect(
         await guests.end({ actor: as('hana@example.com'), userId: made.guest.id }),
-      ).toMatchObject({ ok: true, failures: [] });
+      ).toMatchObject({ ok: true, first: true, failures: [] });
       expect(await accountOf('gwen@outside.test')).toBeNull();
       expect(removeGrants).toHaveBeenCalledWith(String(account._id));
       expect(await Session.countDocuments({ user: account._id })).toBe(0);
