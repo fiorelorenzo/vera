@@ -37,6 +37,7 @@ import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } fr
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
 import { entryOf } from "../services/settings/tool-levels.mjs";
 import { CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
+import { chatPolicy } from "../services/settings/connector-catalog/chat.mjs";
 
 const DEFAULT_DOCS_DIR = "docs/develop/servers";
 
@@ -418,6 +419,9 @@ function buildToolApproval(servers) {
   // The head asks for any call that matches a rule, and for any call it cannot check (`docs/develop/write-approval-gate.md`, "Asking only for the calls that cannot be taken back").
   const askCalls = servers.flatMap((server) => server.askCalls.map((rule) => ({ tool: withServerSuffix(rule.tool, server.name), when: rule.when })));
   if (askCalls.length > 0) policy.askCalls = askCalls;
+  // What the product knows of a connector (`connector-catalog/chat.mjs`): read by the chat alone, so an installation gets it without editing its file.
+  const chat = chatPolicy(servers, HEAD_WATCH_FILE);
+  if (chat) policy.chat = chat;
   // `reason` is one endpoint-level template the card shows for every paused call; the SDK
   // interpolates `{tool}` (`createToolPolicyHook.mjs:14-17`). Emitted only when some server
   // actually declares `writeTools` (or opts into `gateUnclassified`), so a tenant curated the

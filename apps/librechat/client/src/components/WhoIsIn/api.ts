@@ -14,6 +14,7 @@ import type {
   MachineRecord,
   OutsideFunction,
   Sources,
+  Memories,
 } from './model';
 import { entriesOf, isOpen } from './model';
 
@@ -90,10 +91,15 @@ async function readAll(): Promise<Listed> {
   return { sources: sources as Sources, unread };
 }
 
+/** While the gate is still removing or putting back, the page asks again. */
+const WORKING_MS = 3000;
+
 export function useWhoIsIn() {
   return useQuery<Listed>([KEY, 'entries'], readAll, {
     retry: false,
     refetchOnWindowFocus: true,
+    refetchInterval: (data) =>
+      data?.sources.apps?.some((app) => app.memories?.working) ? WORKING_MS : false,
   });
 }
 
@@ -206,6 +212,18 @@ export async function closeEverything(): Promise<ClosedAll> {
     pairingFailed,
     appsFailed,
   };
+}
+
+/** Removes what an app's access saved into the person's memory, or puts it back. */
+export function useMemories() {
+  const client = useQueryClient();
+  return useMutation(
+    ({ id, remove }: { id: string; remove: boolean }) =>
+      request.post(url(`/tenant/outside/apps/${encodeURIComponent(id)}/memories`), {
+        remove,
+      }) as Promise<Memories>,
+    { onSettled: () => client.invalidateQueries([KEY, 'entries']) },
+  );
 }
 
 export function useCloseOne() {

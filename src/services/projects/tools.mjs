@@ -12,6 +12,8 @@ const echo = (value) => String(value).slice(0, 64);
 /** How much of a page one read answers: a long status page is read in parts. */
 export const READ_CHARS = 40_000;
 const BRIEF = "brief.md";
+/** The tools a temporary chat may still call (`serveMcp`): every other one would keep something of the chat. */
+export const TEMPORARY_READS = Object.freeze(["list_projects", "project_repositories", "list_project_pages", "read_project_page", "search_project_pages"]);
 
 const PROJECT = { type: "string", description: "A project id from list_projects. Leave it out in a project chat: that chat's project is used." };
 const PATH = { type: "string", description: "A page's path inside the project, such as status.md or notes/2026-01-05-kickoff.md" };

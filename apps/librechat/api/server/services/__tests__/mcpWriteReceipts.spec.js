@@ -1221,6 +1221,19 @@ describe('a call approved in the chat that no policy gates', () => {
 });
 
 describe('isGatedByApprovalPolicy', () => {
+  it('receipts a change a chat makes without a card, and no read of it', () => {
+    const chat = {
+      reads: ['get_doc_content_mcp_google'],
+      writeCalls: [{ tools: ['create_doc_mcp_google'], plain: ['title'] }],
+      readCalls: [{ tools: ['manage_focus_time_mcp_google'], plain: ['action'] }],
+    };
+    const gated = (name, args) =>
+      isGatedByApprovalPolicy({ enabled: true, mode: 'default', chat }, [name], args);
+    expect(gated('create_doc_mcp_google', { title: 'Notes' })).toBe(true);
+    expect(gated('get_doc_content_mcp_google', {})).toBe(false);
+    expect(gated('manage_focus_time_mcp_google', { action: 'list' })).toBe(false);
+  });
+
   const ask = ['send_gmail_message_mcp_gws-personal', 'Message*_mcp_openwa'];
 
   it('is gated when ask names the tool, by exact name or glob', () => {
