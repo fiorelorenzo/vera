@@ -346,5 +346,11 @@ export function createStore({ root, limits: overrides } = {}) {
   /** Whether somebody else made any version; yes too when the history cannot be read, so that nothing of theirs is destroyed by guessing. */
   const writtenByOthers = (id, person) => locked(id, async () => exists(id) && (await hasOtherAuthor({ dir: dirOf(id), person }).catch(() => true)));
 
-  return { limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored, writtenByOthers };
+  /** The machine whose change last wrote line `line` (from 1) of the page at `path`, or '' for a person's, a voice's or none. */
+  async function machineOfLine(id, path, line) {
+    const blamed = await git(id, ["blame", "--porcelain", "-L", `${line},${line}`, "HEAD", "--", checkPath(path, limits)]);
+    return (await git(id, ["show", "-s", "--format=%(trailers:key=Machine,valueonly)", blamed.slice(0, 40)])).trim();
+  }
+
+  return { machineOfLine, limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored, writtenByOthers };
 }

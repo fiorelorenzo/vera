@@ -14,7 +14,7 @@ const { logger, decryptV2 } = require('@librechat/data-schemas');
 const { Constants } = require('librechat-data-provider');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { fetchAgain } = require('~/server/services/relayPipe');
-const { Problem } = require('./problem');
+const { Problem, maybeDone } = require('./problem');
 const { covers } = require('./levels');
 
 /** The most connector tools listed one by one; past it they are found with a search and called by name. */
@@ -345,9 +345,10 @@ async function invoke(person, context, { entry, tool, open }, args, call) {
     });
   } catch (error) {
     logger.warn(`[outside] ${entry.name}: a call failed: ${error?.name ?? 'Error'}`);
-    throw new Problem(
-      isSignInError(error) ? REASONS.needs_sign_in : 'The connector did not answer.',
-    );
+    if (isSignInError(error)) {
+      throw new Problem(REASONS.needs_sign_in);
+    }
+    throw level === 'read' ? new Problem('The connector did not answer.') : maybeDone();
   }
   if (raw == null || raw.isError === true) {
     throw new Problem('The connector answered with an error.');

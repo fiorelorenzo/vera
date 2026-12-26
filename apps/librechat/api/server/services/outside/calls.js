@@ -23,7 +23,10 @@ function callModel() {
       /** `unknown` for a name that is no tool: what an app sends is not kept. */
       tool: { type: String, required: true },
       function: { type: String, default: null },
-      /** `ok`, `error`, `refused` for a tool that is not there for this person now, or `limited` for a call past a limit. */
+      /**
+       * `ok`, `error`, `refused` for a tool that is not there for this person now, `limited` for a call past a limit, or `unknown`
+       * for a write that may or may not have been done: what a write's row says until the call ends.
+       */
       outcome: { type: String, required: true },
       /** `write` or `send` for a call that changes something; null for a read. */
       level: { type: String, default: null },
@@ -49,4 +52,19 @@ async function recordCall(row) {
   }
 }
 
-module.exports = { callModel, recordCall };
+/**
+ * Writes the row of a write before it starts, as `unknown`, and answers how to close it. Where the row cannot be written nothing
+ * is changed: the failure is the caller's.
+ */
+async function openCall(row) {
+  const { _id } = await callModel().create({ ...row, outcome: 'unknown' });
+  return async (end) => {
+    try {
+      await callModel().updateOne({ _id }, end);
+    } catch (error) {
+      logger.error(`[outside] a call could not be recorded: ${error?.name}`);
+    }
+  };
+}
+
+module.exports = { callModel, openCall, recordCall };

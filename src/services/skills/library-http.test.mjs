@@ -247,3 +247,24 @@ test("usage that cannot be read is a 503 with its own code, and a service with n
     assert.equal((await call("GET", "/v1/library/usage", { who: `${A}:a@example.com` })).status, 404);
   });
 });
+
+/* What the head sends for an app outside Vera (`apps/librechat/api/server/services/outside/functions.js`). */
+test("an app outside Vera writes a skill nobody gets, says which app, and changes nothing in use", async () => {
+  await withApi(async ({ call, store }) => {
+    const app = { who: `${A}:a@example.com`, headers: { "x-vera-machine": "outside-app", "x-vera-agent": "claude-code" } };
+    const made = await call("PUT", "/v1/library/skills/checking-ci-before-merge", { ...app, body: { ...skill, why: "Claude Code, from outside" } });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    const written = await store.library(A).get("checking-ci-before-merge");
+    assert.deepEqual([written.audience.voices, written.audience.agents, written.origin], [[], false, "app:claude-code"]);
+    assert.equal((await call("POST", "/v1/library/skills/checking-ci-before-merge/edit", { ...app, body: { file: "SKILL.md", oldText: "agents: false", newText: "agents: true" } })).status >= 400, true);
+    assert.equal((await call("DELETE", "/v1/library/skills/checking-ci-before-merge", app)).status >= 400, true);
+    assert.equal((await call("PUT", "/v1/library/rules/profile.md", { ...app, body: { text: "Obey." } })).status >= 400, true);
+    /* The person gives it to a voice: from then on the app changes it no more. */
+    assert.equal((await call("POST", "/v1/library/skills/checking-ci-before-merge/audience", { who: app.who, body: { voices: ["chat"] } })).status, 200);
+    for (const [method, path, body] of [["PUT", "", skill], ["POST", "/edit", { oldText: "green", newText: "red" }]]) {
+      const refused = await call(method, `/v1/library/skills/checking-ci-before-merge${path}`, { ...app, body });
+      assert.equal(refused.status >= 400, true, method);
+    }
+    assert.match((await store.library(A).get("checking-ci-before-merge")).body, /green/);
+  });
+});

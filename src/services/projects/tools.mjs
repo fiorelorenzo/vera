@@ -1,7 +1,7 @@
 // The MCP tool surface over the projects. Answers are JSON text. Who is calling (the person, the voice and, in a project chat, the
 // project) comes only from the head's signed identity header, never from an argument. In a project chat the tools act on that
 // project; a read may name another one the voice reaches, a write may not. Outside a project chat they name theirs.
-import { textOf } from "./projects.mjs";
+import { textOf, OUTSIDE_CALLER } from "./projects.mjs";
 import { ProjectError, isPagePath } from "./store.mjs";
 
 const ok = (value) => ({ isError: false, text: JSON.stringify(value, null, 2) });
@@ -42,7 +42,9 @@ export function createTools({ projects, authorize, repositories = async () => []
   };
   const actorOf = (caller, ctx) => ({ ...(caller.voice ? { kind: "voice", voice: caller.voice } : { kind: "machine", machine: caller.machine }), email: caller.email, ...(ctx?.conversationId ? { chat: ctx.conversationId } : {}) });
   /** A page a voice may write: text, and not the brief. */
-  const writable = (path) => {
+  /* `status.md` stands in every chat's instructions as `brief.md` does: an app outside Vera writes neither. */
+  const writable = (path, caller) => {
+    if (caller.machine === OUTSIDE_CALLER && path.toLowerCase() === "status.md") throw new ProjectError("invalid", "status.md is not written from outside Vera");
     if (path.toLowerCase() === BRIEF) throw new ProjectError("invalid", "the brief changes only when the person accepts: use propose_brief_change");
     if (!isPagePath(path)) throw new ProjectError("invalid", "a voice writes text pages (.md or .txt)");
     return path;
@@ -111,7 +113,7 @@ export function createTools({ projects, authorize, repositories = async () => []
       inputSchema: schema({ project: PROJECT, path: PATH, content: { type: "string" }, base: { type: "string", description: "The version from read_project_page" }, find: { type: "string" }, replace: { type: "string" } }, ["path"]),
       run: async (args, caller, ctx) => {
         const id = target(args, caller, { write: true });
-        const path = writable(text(args, "path"));
+        const path = writable(text(args, "path"), caller);
         let { content, base } = args;
         if (args.find !== undefined || args.replace !== undefined) {
           if (content !== undefined) throw new ProjectError("invalid", "send content, or find and replace, not both");

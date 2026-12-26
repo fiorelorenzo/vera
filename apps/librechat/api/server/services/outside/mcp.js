@@ -12,10 +12,10 @@
 const { logger } = require('@librechat/data-schemas');
 const { withTimeout } = require('@librechat/api');
 const { reachOf } = require('./apps');
-const { recordCall } = require('./calls');
+const { openCall, recordCall } = require('./calls');
 const { BY_NAME, toolsFor, argumentProblem } = require('./functions');
 const { connectorTools, USE } = require('./connectors');
-const { Problem } = require('./problem');
+const { Problem, MAYBE_DONE } = require('./problem');
 const { LIMITS, enter, reached, reachedWriting, tellUnusual, watchUse } = require('./limits');
 const access = require('./access');
 
@@ -141,21 +141,23 @@ function serverFor({ person, grantId, clientId }, config) {
       name = String(args.name);
       args = inner;
     }
-    /* What this call changes, said by the tool before it does: the record keeps it however the call ends. */
-    const context = { level: null, target: null, app: '', writing: null };
+    /* What this call changes, said by the tool before it does: its row is written then, and closed when the call ends. */
+    const context = { level: null, target: null, app: '', grantId, writing: null, close: null };
     const record = async (tool, outcome, { size = 0, function: known } = {}) => {
-      await recordCall({
-        userId: person.id,
-        grantId,
-        clientId,
-        /* A name that is no tool is the app's own words, and is not kept. */
-        tool: tool || known || BY_NAME.has(name) ? name : 'unknown',
-        function: (tool ?? BY_NAME.get(name))?.function ?? known ?? null,
-        outcome,
-        size,
-        level: context.level,
-        target: context.target?.slice(0, 300) ?? null,
-      });
+      const end = { outcome, size, target: context.target?.slice(0, 300) ?? null };
+      if (context.close) {
+        await context.close(end);
+      } else {
+        await recordCall({
+          userId: person.id,
+          grantId,
+          clientId,
+          /* A name that is no tool is the app's own words, and is not kept. */
+          tool: tool || known || BY_NAME.has(name) ? name : 'unknown',
+          function: (tool ?? BY_NAME.get(name))?.function ?? known ?? null,
+          ...end,
+        });
+      }
       void watchUse(person.id, grantId);
     };
     /* Judged on the record alone, before anything is read or connected to. */
@@ -186,6 +188,15 @@ function serverFor({ person, grantId, clientId }, config) {
         throw Object.assign(new Problem(over.words), { limited: true });
       }
       Object.assign(context, { level, target });
+      context.close = await openCall({
+        userId: person.id,
+        grantId,
+        clientId,
+        tool: name,
+        function: tool.function,
+        level,
+        target: target.slice(0, 300),
+      });
     };
     try {
       context.app = await access.nameOf(grantId);
@@ -195,6 +206,10 @@ function serverFor({ person, grantId, clientId }, config) {
       );
       const size = result.content[0].text.length;
       if (size > LIMITS.answer) {
+        if (context.close) {
+          await record(tool, 'ok');
+          return refusal('It was done. The answer is too long to give.');
+        }
         await record(tool, 'limited');
         return refusal('The answer is too long to give. Ask for less.');
       }
@@ -205,6 +220,12 @@ function serverFor({ person, grantId, clientId }, config) {
       const cause = error instanceof Problem ? error.cause : error;
       if (cause) {
         logger.error(`[outside] ${name} failed: ${cause.code ?? cause.cause?.code ?? cause.name}`);
+      }
+      /* A write whose end nobody saw, a time out included, may have been done: said as that, never as a failure to retry. */
+      const unsure = context.close !== null && (!(error instanceof Problem) || error.maybeDone);
+      if (unsure) {
+        await record(tool, 'unknown');
+        return refusal(MAYBE_DONE);
       }
       await record(tool, error.limited ? 'limited' : 'error');
       return refusal(error instanceof Problem ? error.message : 'Vera could not do that now.');

@@ -44,6 +44,8 @@ export const learnerActor = (key, voice) => Object.freeze({ kind: "learner", key
  * dispatched for them. `key` is the person's key; a library refuses an actor of another key. */
 export const personActor = (key) => Object.freeze({ kind: "person", key: String(key) });
 export const agentActor = (key, { machine, agent }) => Object.freeze({ kind: "agent", key: String(key), machine: String(machine), agent: String(agent) });
+/** The machine the head names for an app outside Vera: an agent whose skills nobody gets until the person gives them. */
+export const OUTSIDE_MACHINE = "outside-app";
 export const runActor = (key, runId) => Object.freeze({ kind: "run", key: String(key), run: String(runId) });
 /** The memory cleanup, which compares a person's memories with their rules and skills (`../memory-gate/library-conflicts.mjs`): it may open a proposal to change the always-on text, and nothing else. */
 export const cleanupActor = (key) => Object.freeze({ kind: "cleanup", key: String(key) });

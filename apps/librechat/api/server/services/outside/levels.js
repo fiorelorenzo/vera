@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Writing, sending, records and limits".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "Writing, sending, records and limits".
  *
  * Whether a function opened at one level holds what needs another. `send` is what reaches another person and cannot be taken back:
  * a switch of its own, which turning on write never turns on.

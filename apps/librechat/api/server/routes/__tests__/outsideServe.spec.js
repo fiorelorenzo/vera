@@ -590,7 +590,8 @@ describe('writing to what Vera keeps', () => {
     expect(asked.map((each) => each.url)).toEqual([
       `/v1/default/banks/${BANK}-${users.ada._id}/memories`,
     ]);
-    expect(asked[0].headers['x-memory-tags']).toBe('app:claude-code');
+    expect(asked[0].headers['x-memory-tags']).toMatch(/^app:claude-code,access:[0-9a-f]{16}$/);
+    expect(asked[0].body.items[0].context).not.toContain('Claude');
     expect(asked[0].body.items).toEqual([
       expect.objectContaining({ content: 'Ada moved to Turin.', document_id: data.id }),
     ]);
@@ -608,7 +609,7 @@ describe('writing to what Vera keeps', () => {
   const idle = { voices: [], agents: false, machines: null };
   const puts = () => asked.filter((each) => each.method !== 'GET');
 
-  it('gives a new skill to nobody, and passes on why it was refused', async () => {
+  it('writes as the app, so the library holds it to what an app may do', async () => {
     const who = await opened();
     answers['/v1/library/skills/fresh'] = (body) => (body ? { ok: true } : skill(idle));
     await read(who, 'write_skill', { name: 'fresh', description: 'Use when testing', body: 'Do.' });
@@ -620,7 +621,10 @@ describe('writing to what Vera keeps', () => {
       body: 'Do.',
     });
     expect(made.result.isError).toBe(true);
-    expect(puts()[0].body.audience).toEqual(idle);
+    expect(puts()[0].headers).toMatchObject({
+      'x-vera-machine': 'outside-app',
+      'x-vera-agent': 'claude-code',
+    });
   });
 
   it('changes no skill a voice or a coding agent has, and writes no frontmatter', async () => {
@@ -658,6 +662,17 @@ describe('writing to what Vera keeps', () => {
       expect([file, result.isError]).toEqual([file, true]);
     }
     expect(puts()).toHaveLength(1);
+  });
+
+  it('says a write nobody saw the end of may have been done, and records it as unknown', async () => {
+    const who = await opened();
+    answers[`/v1/default/banks/${BANK}-ADA/memories`] = 500;
+    const { result } = await call(who, 'remember', { text: 'x' });
+    expect(result.content[0].text).toContain('look before you try again');
+    expect(await mongoose.models.TenantOutsideCall.find({}).lean()).toEqual([
+      expect.objectContaining({ level: 'write', outcome: 'unknown' }),
+    ]);
+    expect(asked).toHaveLength(1);
   });
 
   it('writes a page on the version read, as the outside app, and says when it changed', async () => {
@@ -1209,6 +1224,20 @@ describe('connectors', () => {
         target: 'calendar:create_event calendar_id=primary id=evt_9',
       },
     ]);
+  });
+
+  it('writes the row before the call, sends it once, and keeps unknown when the answer never comes', async () => {
+    const who = await connected({ 'connector:calendar': 'write' });
+    let during;
+    mockCallTool.mockImplementation(async () => {
+      during = await changes();
+      throw new Error('socket hang up');
+    });
+    const { result } = await call(who, 'calendar__create_event', { calendar_id: 'primary' });
+    expect(result.content[0].text).toContain('may or may not have been done');
+    expect(during).toEqual([expect.objectContaining({ outcome: 'unknown', level: 'write' })]);
+    expect(await changes()).toEqual(during);
+    expect(mockCallTool).toHaveBeenCalledTimes(1);
   });
 
   it('slows writes on limits of their own, lower than reads, before anything is changed', async () => {

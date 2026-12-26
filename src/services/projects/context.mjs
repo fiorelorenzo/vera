@@ -53,9 +53,17 @@ export function firstSection(text) {
   return (end === -1 ? lines : lines.slice(0, end)).join("\n").trim();
 }
 
+const says = (candidate) => candidate.replace(/^#+\s*/, "").trim() !== "";
+
+/** The number, from 1, of the line `firstLine` takes; 0 where no line says anything. */
+export const firstLineAt = (text) => text.split("\n").findIndex(says) + 1;
+
+/** What stands in a chat's instructions for a first line an app outside Vera wrote. */
+export const FROM_OUTSIDE = "(written by an app outside Vera: read the page to see what it says)";
+
 /** The first line that says something, as one short line. */
 export function firstLine(text) {
-  const line = text.split("\n").find((candidate) => candidate.replace(/^#+\s*/, "").trim() !== "") ?? "";
+  const line = text.split("\n").find(says) ?? "";
   const clean = line.replace(/^#+\s*/, "").replace(/\s+/g, " ").trim();
   return clean.length > 80 ? `${clean.slice(0, 79)}…` : clean;
 }

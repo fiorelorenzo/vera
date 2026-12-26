@@ -5,6 +5,7 @@
 //   send    reaches another person and cannot be taken back: a mail, a message, an invitation or an event with guests, sharing, publishing, a comment or a reaction somebody is told of
 //   never   offered to no outside tool: payments, deletions that cannot be undone, access and members, arbitrary SQL or code on somebody's system
 //   read    tools that only read and are not in `readTools`, which also decides what asks in the chat and is left alone here
+//   files   a call that names a file of the server's own machine (`file_path`, `file:`, an attachment by path) is `never`, whatever the tool
 //   calls   a tool whose arguments decide: `from` is the lowest level any call of it can have (what lists it), `to` the highest, `of(args)` the level of one call, the strict one when the arguments do not say
 //
 // A tool in none of these is unknown and offered to nobody. A connector added here or a tool its vendor adds stays so until somebody classifies it.
@@ -34,8 +35,61 @@ const byAction = (from, to, levels, otherwise) =>
 /** A new or copied file in a folder gets that folder's people; a file fetched from an address tells the address what is in it. */
 const newFile = (folder, ...addresses) => call("write", "send", (args) => (absentOr(args[folder], ["", "root"]) && !addresses.some((key) => given(args[key])) ? "write" : "send"));
 
+/** Whether a cell's text would be read as a formula: it opens with `=`, or with a sign and is no plain number. */
+const formula = (cell) => /^\s*=/.test(cell) || (/^\s*[+-]/.test(cell) && !/^\s*[+-]?[\d.,\s]+%?\s*$/.test(cell));
+
+/** Whether any cell of a table written as text (CSV, TSV, HTML) would be read as a formula. */
+const formulaIn = (table) => table.split(/[\n\r,;\t|<>]/).some((cell) => formula(cell.replace(/^[\s"']+/, "")));
+
+/** The rows a tool was given, which it also takes written as a JSON text; undefined for one that cannot be read. */
+const rows = (values) => {
+  if (typeof values !== "string") return values;
+  try {
+    return JSON.parse(values);
+  } catch {
+    return undefined;
+  }
+};
+
 /** A formula can send what a sheet holds to an address of its writer's choosing. */
-const cells = call("write", "send", (args) => (args.value_input_option !== "RAW" && holds(args.values, (value) => /^\s*[=+]/.test(value)) ? "send" : "write"));
+const cells = call("write", "send", (args) => {
+  if (args.value_input_option === "RAW") return "write";
+  const values = rows(args.values);
+  return (given(args.values) && values === undefined) || holds(values, formula) ? "send" : "write";
+});
+
+/** An address an operation of a document, a slide or a form would fetch from: what is in it is told to whoever answers there. */
+const linksOut = (value) =>
+  value !== null && typeof value === "object" && Object.entries(value).some(([key, inner]) => (/(ur[il]s?|source|image)$/i.test(key) && typeof inner === "string" && /^\s*(https?:)?\/\//i.test(inner)) || linksOut(inner));
+
+/**
+ * New or changed content that a sheet could take in: sent unless it is text that holds no formula. Bytes and addresses cannot be
+ * looked into. Markdown is a document's.
+ */
+const unreadCells = (args) =>
+  given(args.base64_content) || given(args.file_url) || given(args.fileUrl) || (typeof args.content === "string" && !["md", "markdown"].includes(text(args.source_format).toLowerCase()) && formulaIn(args.content));
+
+/** Whether an argument names a file of the server's own machine: offered to nobody. */
+const readsFile = (value, inAttachment = false) => {
+  if (typeof value === "string") return /^\s*file:/i.test(value);
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, inner]) => {
+    if (given(inner) && (/^(file_?path|local_?path|file_?paths)$/i.test(key) || (inAttachment && key === "path"))) return true;
+    return readsFile(inner, inAttachment || /^attachments?$/i.test(key));
+  });
+};
+
+/** Whom a tracker tells about a change: somebody named as assignee, subscriber or member, or mentioned in a text. */
+const PEOPLE_KEY = /assignee|subscriber|watcher|reviewer|mention|member|^lead(_?id)?$|^owner(_?id)?$/i;
+const MENTION = /(^|[\s([>{*_])@[\p{L}\p{N}_]|\[~|\/profiles\/|"mention"|^mention$/iu;
+const namesSomebody = (value) => {
+  if (typeof value === "string") return MENTION.test(value);
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, inner]) => (!Array.isArray(value) && PEOPLE_KEY.test(key) && given(inner)) || namesSomebody(inner));
+};
+
+/** A change a tracker tells nobody of is written; one that names somebody is sent. */
+const tracked = call("write", "send", (args) => (namesSomebody(args) ? "send" : "write"));
 
 const ownCalendar = (args) => absentOr(args.calendar_id, ["", "primary"]);
 
@@ -57,7 +111,11 @@ const driveAccess = call("send", "never", (args) => {
 });
 
 /** Edits of many parts at once: one that takes a part away (a tab, a slide, a question) is not offered. */
-const batch = (key) => call("write", "never", (args) => (Array.isArray(args[key]) && !holds(args[key], (value) => /^delete/i.test(value)) ? "write" : "never"));
+const batch = (key) =>
+  call("write", "never", (args) => {
+    if (!Array.isArray(args[key]) || holds(args[key], (value) => /^delete/i.test(value))) return "never";
+    return linksOut(args[key]) ? "send" : "write";
+  });
 
 /** Editing a part of a document: taking a part away is not undone by a call. */
 const editOrDelete = byAction("write", "never", { create: "write", update: "write", rename: "write", move: "write", add: "write", populate: "write" }, "never");
@@ -66,12 +124,12 @@ const editOrDelete = byAction("write", "never", { create: "write", update: "writ
 const comment = byAction("send", "never", { create: "send", reply: "send", resolve: "send", edit: "send" }, "never");
 
 /** A Jira edit or a move of a ticket can carry a comment. */
-const ticketChange = call("write", "send", (args) => (holds(args, (value) => value === "comment" || value === "update") ? "send" : "write"));
+const ticketChange = call("write", "send", (args) => (holds(args, (value) => value === "comment" || value === "update") || namesSomebody(args) ? "send" : "write"));
 
 /** A Linear issue: handing it to an agent starts code, sharing it or tying it to a Slack thread reaches others. */
 const issue = call("write", "never", (args) => {
   if (given(args.delegate)) return "never";
-  return given(args.sharedWith) || given(args.shouldSyncSlackThread) || given(args.synced) ? "send" : "write";
+  return given(args.sharedWith) || given(args.shouldSyncSlackThread) || given(args.synced) || namesSomebody(args) ? "send" : "write";
 });
 
 const google = {
@@ -95,14 +153,22 @@ const google = {
       if ("writers_can_share" in args || "copy_requires_writer_permission" in args) return "never";
       if (given(args.add_parents)) return "send";
       if (given(args.remove_parents)) return "never";
-      return given(args.file_url) ? "send" : "write";
+      /* The file may be a sheet, which takes a formula from what replaces it. */
+      return unreadCells(args) ? "send" : "write";
     }),
     copy_drive_file: newFile("parent_folder_id"),
     create_drive_folder: newFile("parent_folder_id"),
-    create_drive_file: newFile("folder_id", "fileUrl"),
+    create_drive_file: call("write", "send", (args) => {
+      const sheet = /sheet|csv|excel|tab-separated/i.test(`${text(args.mime_type)} ${text(args.content_mime_type)}`);
+      return (sheet && unreadCells(args)) || given(args.fileUrl) || !absentOr(args.folder_id, ["", "root"]) ? "send" : "write";
+    }),
     export_doc_to_pdf: newFile("folder_id"),
     import_to_google_doc: newFile("folder_id", "file_url"),
-    import_to_google_sheets: newFile("folder_id", "file_url"),
+    import_to_google_sheets: call("write", "send", (args) =>
+      typeof args.content === "string" && !unreadCells({ ...args, source_format: undefined }) && absentOr(args.folder_id, ["", "root"]) && ["", "csv", "tsv"].includes(text(args.source_format).toLowerCase())
+        ? "write"
+        : "send",
+    ),
     import_to_google_slides: newFile("folder_id", "file_url"),
     insert_doc_image: call("write", "send", (args) => (/^https?:/i.test(text(args.image_source)) ? "send" : "write")),
     draft_gmail_message: call("write", "send", (args) => (holds(args.attachments ?? null, (value) => /^https?:/i.test(value)) ? "send" : "write")),
@@ -142,8 +208,10 @@ const linear = {
     DeletePullRequestComment DeleteReviewCriterion DeleteTeamResource DeleteUserSkill DeleteWorkspaceResource EditAutomation EnablePullRequestAutoMerge MergeInitiativeLabels
     MergeIssueLabels MergeProjectLabels MergePullRequest PromptCodingSession RemoveTeamMember RerunPullRequestReview RetryPullRequestCheck RunAutomation StopCodingSession
     UpdateAutomation UpdateTeam UpdateTeamMemberRole`),
-  calls: { CreateIssue: issue, UpdateIssue: issue, BulkUpdateIssue: issue },
+  calls: {},
 };
+for (const tool of linear.write) if (/^(Create|Update|Upsert)/.test(tool)) linear.calls[tool] = tracked;
+Object.assign(linear.calls, { CreateIssue: issue, UpdateIssue: issue, BulkUpdateIssue: issue });
 
 const slack = {
   read: names("slack_list_user_channels"),
@@ -155,10 +223,9 @@ const slack = {
 
 const atlassian = {
   read: names("getJiraIssue listJiraIssueComments searchJiraIssuesUsingJql"),
-  write: names("createJiraIssue"),
   send: names("addOrEditJiraIssueComment"),
   never: names("executeDestructive executeWrite"),
-  calls: { editJiraIssue: ticketChange, transitionJiraIssue: ticketChange },
+  calls: { createJiraIssue: tracked, editJiraIssue: ticketChange, transitionJiraIssue: ticketChange },
 };
 
 const stripe = {
@@ -196,5 +263,8 @@ const telegram = {
     list_photos list_topics open_photo preview_custom_emoji search_public_chats transcribe_voice wait_for_events wait_for_new_message wait_for_settled_message`),
   send: names("forward_message reply_to_message send_message send_reaction"),
 };
+
+/** Whether a call reads a file of the machine its server runs on. */
+export const readsServerFile = (args) => args !== null && typeof args === "object" && readsFile(args);
 
 export const CATALOG_LEVELS = Object.freeze({ "google-workspace": google, linear, slack, atlassian, stripe, supabase, whatsapp, telegram });

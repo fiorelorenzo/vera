@@ -1,7 +1,7 @@
 // What a caller may reach and do. A caller is `{ userId, email, voice?, machine? }` from the head's signed identity and nothing else
 // (`../../tenant/service-access.mjs`). Every operation starts from the projects that person can read (`records`), narrowed to the
 // voice's own for a call through a client voice, so a project outside that reach answers as one that does not exist.
-import { composeBlock, firstLine } from "./context.mjs";
+import { composeBlock, firstLine, firstLineAt, FROM_OUTSIDE } from "./context.mjs";
 import { ProjectError, isPagePath } from "./store.mjs";
 
 /** The person's own frame, edited like a project: `/v1/projects/frame/...`. */
@@ -97,15 +97,22 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     };
   }
 
-  /** A page's first line by its version: the content of a version never changes, so neither does its line. */
+  /**
+   * A page's first line by its version: the content of a version never changes, so neither does its line. One an app outside Vera
+   * wrote is not carried into a chat's instructions: what stands there says whose it is.
+   */
   const lines = new Map();
   async function lineOf(repo, file) {
     if (!isPagePath(file.path)) return null;
-    let line = lines.get(file.version);
+    const key = `${repo}\0${file.path}\0${file.version}`;
+    let line = lines.get(key);
     if (line === undefined) {
-      line = firstLine(textOf(await store.blob(repo, file.version)) ?? "");
+      const text = textOf(await store.blob(repo, file.version)) ?? "";
+      const at = firstLineAt(text);
+      const outside = at > 0 && (await store.machineOfLine(repo, file.path, at)) === OUTSIDE_CALLER;
+      line = outside ? FROM_OUTSIDE : firstLine(text);
       if (lines.size > 5000) lines.clear();
-      lines.set(file.version, line);
+      lines.set(key, line);
     }
     return line;
   }

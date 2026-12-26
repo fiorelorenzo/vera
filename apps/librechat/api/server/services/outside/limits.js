@@ -79,7 +79,7 @@ async function reached(userId, grantId, tool) {
       $match: {
         userId,
         at: { $gte: new Date(Date.now() - WINDOW_MS) },
-        outcome: { $in: ['ok', 'error'] },
+        outcome: { $in: ['ok', 'error', 'unknown'] },
       },
     },
     {
@@ -121,7 +121,7 @@ async function reachedWriting(userId, grantId, tool) {
       $match: {
         userId,
         at: { $gte: new Date(Date.now() - WINDOW_MS) },
-        outcome: { $in: ['ok', 'error'] },
+        outcome: { $in: ['ok', 'error', 'unknown'] },
         level: { $ne: null },
       },
     },

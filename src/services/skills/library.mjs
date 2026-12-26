@@ -12,6 +12,7 @@
 //           alone (`agents: false`) and is never widened; it changes or deletes only a skill it learned (`origin: learned`) that
 //           names its voice, and a skill another voice also gets is deleted by its person alone
 // An actor of another person is refused before anything is read.
+import { OUTSIDE_MACHINE } from "./store.mjs";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
@@ -72,6 +73,13 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
     }
     const isAgent = (actor) => actor.kind === "agent" || actor.kind === "run";
     const isLearner = (actor) => actor.kind === "learner";
+    const isOutside = (actor) => actor.kind === "agent" && actor.machine === OUTSIDE_MACHINE;
+    /** An app outside Vera changes only what nobody uses: what a voice or a coding agent has stays as its person left it. */
+    const keepInUse = (actor, existing) => {
+      if (isOutside(actor) && existing && (existing.audience?.voices.length !== 0 || existing.audience.agents !== false)) {
+        throw new SkillError("scope not allowed", ["this skill is in use: only its person changes it"]);
+      }
+    };
     /** What the learner may change: a skill it learned itself, for its voice. */
     /** Whether a skill may name an address or a phone number: its person writes it (or imports it) in their own library, where their own skills name their own and their clients' addresses.
      * A learned skill is written from conversations, and a coding agent's or a run's from whatever it read: both keep the scan. */
@@ -272,9 +280,11 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
         if (isLearner(actor) && existing && !learnable(actor, existing)) throw new SkillError("that name is not available", ["choose a different name"]);
         if (existing && isVendored(existing.origin)) throw vendoredRefusal(input.name, existing.origin);
         if (isVendored(input.origin)) throw new SkillError("only a source writes a vendored skill", ["add the source to the library instead of writing its skills by hand"]);
+        keepInUse(actor, existing);
         const usable = existing && !existing.error ? existing : null;
-        const audience = resolveAudience(actor, usable, input.audience);
-        const origin = actor.kind === "person" && typeof input.origin === "string" ? input.origin : (usable?.origin ?? (isAgent(actor) ? "agent" : isLearner(actor) ? "learned" : "authored"));
+        const audience = isOutside(actor) ? { voices: [], agents: false, machines: null } : resolveAudience(actor, usable, input.audience);
+        const written_by = isOutside(actor) ? `app:${actor.agent}` : isAgent(actor) ? "agent" : isLearner(actor) ? "learned" : "authored";
+        const origin = actor.kind === "person" && typeof input.origin === "string" ? input.origin : (usable?.origin ?? written_by);
         // The skill's folder after this write. `files`, when given, is the whole set besides SKILL.md; `references`, when given and `files` is not, replaces only the
         // flat references/*.md and leaves every other file; with neither, every file stays as it is. A kept file has no bytes here: it is counted, not read again.
         const given = input.files === undefined ? null : decodeFiles(input.files);
@@ -291,7 +301,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
         const skill = { name: input.name, description: (input.description ?? "").trim(), body: (input.body ?? "").trim(), references, audience, origin, source: usable?.source ?? input.source };
         // A skill that exists is refused only for what this write adds (`lintLibraryChange`): its current version is linted the same way, with the text of every file this write replaces.
         const current = usable ? { ...usable, files: usable.files.map((f) => ({ ...f, text: folder.some((e) => e.path === f.path && e.text !== null) ? readFileSync(join(k.skillDir(usable.name, area), f.path), "utf8") : null })), mdBytes: mdBytesOf(usable) } : null;
-        const problems = lintLibraryChange(current, { ...skill, files: folder, mdBytes: mdBytesOf(skill) }, { knownVoices, limits, ownerName, style: meta.imported !== true, contact: mayNameContacts(actor, origin) });
+        const problems = lintLibraryChange(current, { ...skill, files: folder, mdBytes: mdBytesOf(skill) }, { knownVoices, limits, ownerName, style: meta.imported !== true, contact: mayNameContacts(actor, origin), unheld: isOutside(actor) });
         if (problems.length) throw new SkillError("the skill was refused", problems);
         if (!existing && k.names(area).length + 1 > limits.perPerson) {
           throw new SkillError("the library is full", [`this library already has ${k.names(area).length} skills (limit ${limits.perPerson}): delete or merge one before adding another`]);
@@ -339,6 +349,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
         if (existing && isVendored(existing.origin)) throw vendoredRefusal(name, existing.origin);
         if (!existing) throw new SkillError(`no skill named "${name}"`);
         if (existing.error) throw new SkillError(`no skill named "${name}"`, [existing.error]);
+        keepInUse(actor, existing);
         if (!oldText) throw new SkillError("old_text is required", ["old_text must be a non-empty exact excerpt of the file"]);
         const isSkillFile = file === SKILL_FILE;
         const target = isSkillFile ? null : existing.files.find((f) => f.path === file);
@@ -360,6 +371,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
           if (parsed.error) throw new SkillError("the edit breaks the frontmatter", [parsed.error]);
           if (parsed.name !== name) throw new SkillError("the edit changes the skill name", ["a skill cannot be renamed by editing: write the new name and delete the old one"]);
           const audience = resolveAudience(actor, existing, parsed.audience);
+          if (isOutside(actor) && (audience.agents !== false || audience.voices.length !== 0)) throw new SkillError("scope not allowed", ["only its person chooses who gets a skill"]);
           const origin = actor.kind === "person" && parsed.origin ? parsed.origin : existing.origin;
           if (isVendored(origin)) throw new SkillError("only a source writes a vendored skill", ["the origin of a skill cannot be changed to a source's by hand"]);
           next = { ...parsed, audience, origin, references: existing.references, files: existing.files };
@@ -397,6 +409,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
     function remove(name, actor, meta = {}) {
       return k.locked(async () => {
         own(actor);
+        if (isOutside(actor)) throw new SkillError("scope not allowed", ["an app outside Vera removes nothing"]);
         const existing = read(name);
         if (isLearner(actor)) {
           if (!(existing && learnable(actor, existing))) throw new SkillError(`no skill named "${name}"`);
