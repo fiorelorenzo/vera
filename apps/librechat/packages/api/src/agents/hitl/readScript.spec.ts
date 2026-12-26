@@ -20,7 +20,7 @@ describe('scriptRequests', () => {
       return { count: all.length, names: all.filter(Boolean).join(', '), first: first.data, keys: Object.keys(filter) };
     };`;
     expect(scriptRequests(code, 'wix.request')).toEqual([
-      { method: 'POST', url: `${URL}/query` },
+      { method: 'POST', url: `${URL}/query`, repeated: true },
       { method: 'GET', url: `${URL}/\u0001?fieldsets=URL` },
     ]);
   });

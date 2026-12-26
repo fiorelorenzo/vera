@@ -26,6 +26,10 @@ export interface YesCardProps {
   position?: string;
   /** A second model's warning of this payment or deletion. */
   warning?: string;
+  /** What the gate says of why this call is asked about, the administrator's words among it. */
+  reason?: string;
+  /** Opens the details from the start: a question that says nothing of the call without them. */
+  detailsOpen?: boolean;
   /** What approving remembers, or why it cannot be remembered. */
   note?: string;
   /** "Do not ask again in this chat", where the policy offers it. */
@@ -45,6 +49,8 @@ export default function YesCard({
   pressed,
   position,
   warning,
+  reason,
+  detailsOpen = false,
   note,
   always,
   failure,
@@ -55,7 +61,7 @@ export default function YesCard({
   const localize = useLocalize();
   const titleId = useId();
   const lineId = useId();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(detailsOpen);
   const busy = state === 'working';
   const locked = busy || state === 'expired';
 
@@ -79,7 +85,9 @@ export default function YesCard({
           )}
           <h3
             id={titleId}
-            className="text-text-primary text-base leading-snug font-semibold text-balance [overflow-wrap:anywhere]"
+            tabIndex={-1}
+            data-question-title=""
+            className="focus-visible:ring-ring-primary text-text-primary rounded-sm text-base leading-snug font-semibold text-balance [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:outline-none"
           >
             {question.ask}
           </h3>
@@ -119,6 +127,9 @@ export default function YesCard({
                 </div>
               ))}
             </dl>
+          )}
+          {reason != null && reason !== '' && (
+            <p className="text-text-secondary mt-3 text-xs [overflow-wrap:anywhere]">{reason}</p>
           )}
           <p className="text-text-secondary mt-3 text-xs">{localize('com_ui_yes_card_call')}</p>
           <pre

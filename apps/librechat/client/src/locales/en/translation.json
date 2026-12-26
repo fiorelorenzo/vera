@@ -1326,7 +1326,6 @@
   "com_ui_message_html_image": "image",
   "com_ui_message_show_all": "Show all",
   "com_ui_message_show_less": "Show less",
-  "com_ui_message_body_cut": "Long text: showing the first {{0}} characters.",
   "com_ui_surface_attachments": "Attachments",
   "com_ui_surface_card": "Card",
   "com_ui_surface_choose": "Choose",

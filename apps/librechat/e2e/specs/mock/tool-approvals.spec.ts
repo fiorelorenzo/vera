@@ -12,6 +12,7 @@ import {
   approvalDock,
   approvalYes,
   approvalNo,
+  settle,
   isResumeRequest,
   clearApprovalInvocations,
   startApproval,
@@ -163,6 +164,7 @@ test.describe('tool approvals', () => {
       await expect(position).toHaveText('1 of 2', { timeout: 30000 });
       await approvalYes(page).click();
       await expect(position).toHaveText('2 of 2');
+      await settle(page);
 
       const { body } = await submitAndCapture(page, approvalNo(page));
       expect(body.decisions).toEqual([

@@ -17,7 +17,7 @@ import type {
   TToolApprovalQuestions,
 } from 'librechat-data-provider';
 import type { ServerLanguage } from '~/utils/personLanguage';
-import { argumentsObject, isSecretKey, isSecretValue, MASK } from './args';
+import { argumentsObject, isCredential, isSecretKey, isSecretValue, MASK } from './args';
 import { GROUP_MEMORY_REASON } from './groupMemory';
 
 /** What the browser guard read of a call it asked about (`guard/chat-approval-hook.mjs`, `noteAsk`). */
@@ -33,6 +33,10 @@ export interface GuardAsk {
 export interface SiteRequest {
   method: string;
   url: string;
+  /** Made inside a loop, so possibly more than once. */
+  repeated?: boolean;
+  /** The name or title the request's body is written with. */
+  title?: string;
 }
 
 export interface QuestionSources {
@@ -63,33 +67,55 @@ const CONTROL = /[\u0000-\u001F\u007F\u2028\u2029]+/g;
 /** Invisible marks that reorder or hide text: a name a tool returned may carry them. */
 const FORMAT = /[\p{Cf}\p{Co}\p{Cs}]/gu;
 
+/** An invisible mark is written out, never dropped: an address it hides in is not the one it looks like. */
+const revealed = (mark: string): string =>
+  `\\u${(mark.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}`;
+
 const oneLine = (value: string): string =>
-  value.replace(CONTROL, ' ').replace(FORMAT, '').replace(/\s+/g, ' ').trim();
+  value.replace(CONTROL, ' ').replace(FORMAT, revealed).replace(/\s+/g, ' ').trim();
 
 const cut = (value: string, max: number): string =>
   value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
 
+/** Arguments that hold names and places, where a long run of letters is a path or a title. */
+const PATH_KEY = /(path|name|file|folder|title|slug|dir)/i;
+
+/**
+ * Whether a value is masked from the person. A long run without spaces is a token, except where it is by nature a path or a
+ * name, or part by part in an address: a written-out key or a card number is masked anywhere.
+ */
+function secret(value: string, key = ''): boolean {
+  if (/^https?:\/\//i.test(value)) {
+    return value.split(/[/?&#=]/).some(isSecretValue);
+  }
+  return value.includes('/') || PATH_KEY.test(key) ? isCredential(value) : isSecretValue(value);
+}
+
 /** A value as words, or `''`: a scalar, never a secret. */
-function scalar(value: unknown): string {
+function scalar(value: unknown, key?: string): string {
   if (typeof value === 'number' || typeof value === 'boolean') {
     return String(value);
   }
   if (typeof value !== 'string') {
     return '';
   }
-  return secret(value) ? '' : oneLine(value);
+  return secret(value, key) ? '' : oneLine(value);
 }
 
-/** An address is a long run of letters and slashes by nature: each of its parts is what can be a secret. */
-const secret = (value: string): boolean =>
-  /^https?:\/\//i.test(value) ? value.split(/[/?&#=]/).some(isSecretValue) : isSecretValue(value);
+/** A structure as JSON with its secrets masked: what a fact says of rows, records and nested arguments. */
+function asJson(value: unknown): string {
+  return JSON.stringify(value, (key, held) => {
+    const masked = isSecretKey(key) || (typeof held === 'string' && secret(held, key));
+    return masked ? MASK : held;
+  }).replace(FORMAT, revealed);
+}
 
 /** The items of a list argument (a mail's recipients), by their address or name. */
 function items(value: unknown): string[] {
   const list = Array.isArray(value) ? value : [value];
   return list
     .map((item) =>
-      isObject(item) ? scalar(item.email ?? item.address ?? item.name) : scalar(item),
+      isObject(item) ? scalar(item.email ?? item.address ?? item.name, 'name') : scalar(item),
     )
     .filter((item) => item !== '');
 }
@@ -163,6 +189,11 @@ function nameIndex(reads: readonly string[]): Map<string, Set<string>> {
         /* not JSON: the line form below */
       }
     }
+    for (const [, commit, name] of read.matchAll(
+      /^ {2}([0-9a-f]{8}) [\d-]{10} [\d:]{5} skill\([a-z]+\/([a-z0-9-]+)\)/gm,
+    )) {
+      note(commit, name);
+    }
     for (const [, name, id] of read.matchAll(
       /Name: "([^"\n]{1,200})"[^\n]{0,40}?\(ID: ([A-Za-z0-9_-]{6,})/g,
     )) {
@@ -203,33 +234,27 @@ interface Site {
   action: string;
   segment: string;
   id: string;
+  title: string;
+  /** More than one of the thing: a bulk path, a loop. */
+  many: boolean;
   others: number;
 }
 
-/** What a call that makes REST requests does: its first request that is no read, else that it only reads. */
-function siteOf(
-  requests: readonly SiteRequest[] | null,
+/** How grave a write is: the sentence names the gravest of a call's. */
+const GRAVITY: Record<string, number> = { delete: 4, send: 3, publish: 3, change: 2, create: 1 };
+
+function siteRequest(
+  { method: verb, url, repeated, title }: SiteRequest,
   resources: Record<string, unknown>,
-): Site | undefined {
-  if (requests == null) {
-    return undefined;
-  }
-  const writes = requests.filter(({ method, url }) => {
-    const path = url.split(/[?#]/)[0];
-    return !READ_METHOD.test(method) && !(method.toUpperCase() === 'POST' && READ_PATH.test(path));
-  });
-  const [first] = writes;
-  if (first == null) {
-    return { action: 'read', segment: '', id: '', others: 0 };
-  }
-  const path = first.url.split(/[?#]/)[0].replace(/^[a-z]+:\/\/[^/]+/i, '');
+): Omit<Site, 'others'> {
+  const path = url.split(/[?#]/)[0].replace(/^[a-z]+:\/\/[^/]+/i, '');
   const segments = path.split('/').filter((segment) => segment !== '' && !/^v\d+$/i.test(segment));
-  const method = first.method.toUpperCase();
-  const last = (segments.at(-1) ?? '').toLowerCase();
+  const method = verb.toUpperCase();
+  const last = (segments[segments.length - 1] ?? '').toLowerCase();
   let at = -1;
   for (let index = segments.length - 1; index >= 0; index--) {
     const segment = segments[index].toLowerCase();
-    if (Object.hasOwn(resources, segment)) {
+    if (Object.prototype.hasOwnProperty.call(resources, segment)) {
       at = index;
       break;
     }
@@ -242,21 +267,73 @@ function siteOf(
           .find((segment) => !VERB_SEGMENT.test(segment) && /^[a-z][a-z-]*$/i.test(segment));
   const id = at >= 0 ? (segments[at + 1] ?? '') : '';
   let action = 'change';
-  if (method === 'DELETE' || /^(delete|remove|bulk-delete|bulk-remove)$/.test(last)) {
+  if (method === 'DELETE' || /(^|-)(delete|remove)(-|$)/.test(last)) {
     action = 'delete';
-  } else if (last === 'publish') {
+  } else if (/(^|-)publish$/.test(last)) {
     action = 'publish';
-  } else if (last === 'send') {
+  } else if (/(^|-)send$/.test(last)) {
     action = 'send';
   } else if (method === 'POST' && at >= 0 && at === segments.length - 1) {
     action = 'create';
   }
+  const many = repeated === true || segments.some((segment) => /^bulk(-|$)/i.test(segment));
   return {
     action,
     segment: (named ?? last).toLowerCase(),
-    id: VERB_SEGMENT.test(id) || id.includes('\u0001') ? '' : id,
-    others: writes.length - 1,
+    id: many || VERB_SEGMENT.test(id) || id.includes('\u0001') ? '' : id,
+    title: many ? '' : oneLine(title ?? ''),
+    many,
   };
+}
+
+/** What a call that makes REST requests does: its gravest request that is no read, else that it only reads. */
+function siteOf(
+  requests: readonly SiteRequest[] | null,
+  resources: Record<string, unknown>,
+): Site | undefined {
+  if (requests == null) {
+    return undefined;
+  }
+  const writes = requests.filter(({ method, url }) => {
+    const path = url.split(/[?#]/)[0];
+    return !READ_METHOD.test(method) && !(method.toUpperCase() === 'POST' && READ_PATH.test(path));
+  });
+  const read = writes.map((request) => siteRequest(request, resources));
+  /* A write made again, whichever it is, means the call is not about the one thing the sentence would name. */
+  const many = read.some((request) => request.many);
+  const [gravest] = read.sort((a, b) => GRAVITY[b.action] - GRAVITY[a.action]);
+  if (gravest == null) {
+    return { action: 'read', segment: '', id: '', title: '', many: false, others: 0 };
+  }
+  const named = many ? { id: '', title: '' } : {};
+  return { ...gravest, ...named, many, others: writes.length - 1 };
+}
+
+/**
+ * The name or title of the thing a request's body describes: of the body itself or of its single wrapper, never of something
+ * nested in it, whose name is another thing's.
+ */
+function titleOf(body: unknown): string | undefined {
+  let value = body;
+  if (typeof body === 'string') {
+    try {
+      value = JSON.parse(body);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!isObject(value)) {
+    return undefined;
+  }
+  const inner = Object.values(value);
+  const wrapped = inner.length === 1 && isObject(inner[0]) ? inner[0] : undefined;
+  for (const held of [value, wrapped]) {
+    const title = held?.name ?? held?.title ?? held?.subject;
+    if (typeof title === 'string') {
+      return title;
+    }
+  }
+  return undefined;
 }
 
 /** Everything a slot of one call can be filled from. */
@@ -303,7 +380,7 @@ class Call {
       const { method, url, code } = this.args;
       let requests: readonly SiteRequest[] | null = null;
       if (typeof method === 'string' && typeof url === 'string') {
-        requests = [{ method, url }];
+        requests = [{ method, url, title: titleOf(this.args.body) }];
       } else if (typeof code === 'string') {
         requests =
           this.sources.scriptRequests?.(
@@ -356,8 +433,13 @@ class Call {
         return this.site()?.segment;
       case 'request.id':
         return this.site()?.id;
-      case 'request.resource':
-        return this.sources.questions?.resources?.[this.site()?.segment ?? '']?.[this.lang];
+      case 'request.title':
+        return this.site()?.title;
+      case 'request.resource': {
+        const site = this.site();
+        const table = site?.many ? 'resourcesMany' : 'resources';
+        return this.sources.questions?.[table]?.[site?.segment ?? '']?.[this.lang];
+      }
       default:
         return this.argument(name);
     }
@@ -365,9 +447,9 @@ class Call {
 
   subject(): string {
     for (const key of ['name', 'title', 'summary', 'label', 'file_name', 'subject', 'path']) {
-      const value = scalar(this.args[key]);
+      const value = scalar(this.args[key], key);
       if (value !== '' && !readsAsId(value)) {
-        return key === 'path' ? (value.split(/[\\/]/).filter(Boolean).at(-1) ?? '') : value;
+        return key === 'path' ? (value.split(/[\\/]/).filter(Boolean).pop() ?? '') : value;
       }
     }
     return '';
@@ -433,14 +515,14 @@ class Call {
       } else if (filter === 'count') {
         value = Array.isArray(raw) ? String(raw.length) : '';
       } else {
-        value = Array.isArray(raw) ? (items(raw)[0] ?? '') : scalar(raw);
+        value = Array.isArray(raw) ? (items(raw)[0] ?? '') : scalar(raw, name);
       }
       if (value === '') {
         continue;
       }
       switch (filter) {
         case 'base':
-          value = value.split(/[\\/]/).filter(Boolean).at(-1) ?? '';
+          value = value.split(/[\\/]/).filter(Boolean).pop() ?? '';
           break;
         case 'folder':
           value = value.split(/[\\/]/).filter(Boolean).slice(0, -1).join('/');
@@ -459,6 +541,10 @@ class Call {
           break;
         case 'name':
           value = this.nameOf(value);
+          break;
+        case 'skill':
+          /* A change to a skill is named by its commit: the history the chat read says which skill it was. */
+          value = [...(this.names().get(value.slice(0, 8)) ?? [])].join(', ');
           break;
         case 'human':
           value = readsAsId(value) ? '' : value;
@@ -551,6 +637,8 @@ const PLAIN = {
     action: (tool: string) => `Azione "${tool}".`,
     unsure: 'Non so se si può annullare.',
     unknown: 'Non so cosa cambia né se si può annullare.',
+    opaque: 'Non so dire cosa fa: chiedilo a Vera prima',
+    repeats: 'Lo fa su più elementi.',
     yesDelete: 'Cancella',
     yesPublish: 'Pubblica',
     yes: 'Procedi',
@@ -593,6 +681,8 @@ const PLAIN = {
     action: (tool: string) => `Action "${tool}".`,
     unsure: 'I do not know whether it can be undone.',
     unknown: 'I do not know what it changes or whether it can be undone.',
+    opaque: 'I cannot say what this does: ask Vera first',
+    repeats: 'It does this to several items.',
     yesDelete: 'Delete',
     yesPublish: 'Publish',
     yes: 'Go ahead',
@@ -672,6 +762,14 @@ function plainWords(call: Call, description: string | undefined): Words {
   const order = ORDER_VERB.test(verb) && title.length <= SHORT_MAX ? title : say.yes;
   /* With no name to say what it acts on, the first readable arguments say it. */
   const given = subject === '' ? readableArguments(call) : '';
+  if (subject === '' && given === '' && Object.keys(call.args).length > 0) {
+    return {
+      ask: say.opaque,
+      line: `${say.use(title, server)}.`,
+      yes: say.yes,
+      done: `${say.done}: ${title}${say.on(server)}`,
+    };
+  }
   return {
     ask: `${say.use(title, server)}${subject === '' ? '' : say.about(subject)}?`,
     line: given === '' ? say.unknown : `${given}. ${say.unknown}`,
@@ -684,8 +782,9 @@ function plainWords(call: Call, description: string | undefined): Words {
 function readableArguments(call: Call): string {
   return Object.entries(call.args)
     .map(([key, raw]) => {
-      const value = isSecretKey(key) || typeof raw !== 'string' ? '' : scalar(raw);
-      return value === '' || readsAsId(value)
+      const value = isSecretKey(key) || typeof raw !== 'string' ? '' : scalar(raw, key);
+      /* A word of three letters says something; a code like "x7" does not. */
+      return !/\p{L}{3}/u.test(value) || readsAsId(value)
         ? ''
         : `${call.labelOf(key)}: ${cut(value, SHORT_MAX * 2)}`;
     })
@@ -717,14 +816,16 @@ function factsOf(call: Call): Agents.ApprovalQuestion['facts'] {
       break;
     }
     let value: string;
-    if (isSecretKey(key) || (typeof raw === 'string' && secret(raw))) {
+    if (isSecretKey(key) || (typeof raw === 'string' && secret(raw, key))) {
       value = MASK;
     } else if (typeof raw === 'boolean') {
       value = raw ? say.truthy : say.falsy;
-    } else if (Array.isArray(raw)) {
+    } else if (Array.isArray(raw) && raw.every((item) => typeof item !== 'object')) {
       value = items(raw).join(', ');
+    } else if (typeof raw === 'object' && raw !== null) {
+      value = asJson(raw);
     } else {
-      value = scalar(raw);
+      value = scalar(raw, key);
     }
     if (value === '') {
       continue;
@@ -737,7 +838,8 @@ function factsOf(call: Call): Agents.ApprovalQuestion['facts'] {
     }
     facts.push({
       label: call.labelOf(key),
-      value: cut(value, FACT_MAX),
+      /* A structure is whole: what will run is never cut away. */
+      value: typeof raw === 'object' ? value : cut(value, FACT_MAX),
     });
   }
   return facts;
@@ -748,6 +850,9 @@ function withNotes(words: Words, request: Agents.ToolApprovalRequest, call: Call
   const say = PLAIN[call.lang];
   const notes: string[] = [];
   const others = call.site()?.others ?? 0;
+  if (call.site()?.many === true) {
+    notes.push(say.repeats);
+  }
   if (others > 0) {
     notes.push(say.more(others));
   }

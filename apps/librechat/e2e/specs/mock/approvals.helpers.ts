@@ -85,6 +85,9 @@ export const approvalDock = (page: Page) => page.getByTestId('ask-dock');
 export const approvalYes = (page: Page) => approvalDock(page).getByTestId('yes-card-yes');
 export const approvalNo = (page: Page) => approvalDock(page).getByTestId('yes-card-no');
 
+/** A press right after the next question appears is ignored, so a person's own pace is waited for. */
+export const settle = (page: Page) => page.waitForTimeout(500);
+
 /** Says yes to every call of the pause, one question after the other. */
 export async function approveAll(page: Page) {
   const dock = approvalDock(page);
@@ -95,6 +98,7 @@ export async function approveAll(page: Page) {
   for (let index = 1; index <= total; index++) {
     if (total > 1) {
       await expect(position).toHaveText(`${index} of ${total}`);
+      await settle(page);
     }
     await approvalYes(page).click();
   }

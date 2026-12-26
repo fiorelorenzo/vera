@@ -15,12 +15,16 @@ import {
 } from '~/components/Chat/Messages/Content/ApprovalContext';
 import { isSendPause } from '~/components/Chat/Messages/Send/pause';
 import { Reveal } from '~/components/Chat/Reveal';
+import { isTouchFirst } from '~/components/Chat/welcome';
 import { mainTextareaId } from '~/common';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { parseToolName } from '@librechat/chat';
 import { callText } from './callText';
 import YesCard from './YesCard';
+
+/** A press this soon after a question took the last one's place was meant for the last one. */
+export const SETTLE_MS = 400;
 
 const UNAVAILABLE_KEY: Record<
   NonNullable<Agents.ToolReviewConfig['remember_unavailable']>,
@@ -60,6 +64,8 @@ function Pause({
   /** Counts the answers given, so the next question is drawn: the batch keeps them in a ref. */
   const [, setAnswered] = useState(0);
   const root = useRef<HTMLDivElement>(null);
+  /** When the question on screen replaced an answered one. */
+  const advancedAt = useRef(0);
   const hadFocus = useRef(false);
   const requests = payload.action_requests;
 
@@ -74,15 +80,18 @@ function Pause({
   const request = requests[index];
   const id = request.tool_call_id;
 
-  /** The keyboard follows from a question to the next one, and goes to the composer when none is left. */
+  /**
+   * The keyboard follows from a question to the next one, on its sentence and never its yes, so a held Enter approves nothing
+   * unread; it goes to the composer when none is left, except on a phone, where that would raise the keyboard.
+   */
   useEffect(() => {
     if (hadFocus.current) {
-      root.current?.querySelector<HTMLElement>('[data-question-yes]')?.focus();
+      root.current?.querySelector<HTMLElement>('[data-question-title]')?.focus();
     }
   }, [id]);
   useEffect(
     () => () => {
-      if (hadFocus.current) {
+      if (hadFocus.current && !isTouchFirst()) {
         document.getElementById(mainTextareaId)?.focus();
       }
     },
@@ -126,27 +135,35 @@ function Pause({
   };
 
   const answer = (yes: boolean) => {
+    if (Date.now() - advancedAt.current < SETTLE_MS) {
+      return;
+    }
     setPressed(yes ? 'yes' : 'no');
     setDecision(actionId, id, decisionOfAnswer(yes));
     if (isReady(actionId)) {
       submitToolApproval(actionId);
       return;
     }
+    advancedAt.current = Date.now();
     setPressed(null);
     setAlways(false);
     setAnswered((count) => count + 1);
   };
 
   const { toolName, mcpServer } = parseToolName(request.name);
-  /** A pause stored before questions were written has none: the tool is named. */
-  const question = pendingAction.questions?.[id] ?? {
+  /** A pause stored before questions were written has none: the tool is named and its arguments are open. */
+  const written = pendingAction.questions?.[id];
+  const question = written ?? {
     ask: localize('com_ui_yes_card_fallback', {
       0: mcpServer ? `${toolName} (${mcpServer})` : toolName,
     }),
     line: request.description ?? '',
     yes: localize('com_ui_yes_card_fallback_yes'),
     done: toolName,
-    facts: [],
+    facts: Object.entries(callArguments(request.arguments)).map(([label, value]) => ({
+      label,
+      value: typeof value === 'string' ? value : JSON.stringify(value),
+    })),
   };
   let note: string | undefined;
   if (config?.remember_unavailable != null) {
@@ -194,6 +211,8 @@ function Pause({
           }
           warning={pendingAction.secondRead?.[id]}
           note={note}
+          reason={written == null ? undefined : request.description}
+          detailsOpen={written == null}
           always={
             config?.allow_always === true && allowed.includes('approve')
               ? { checked: always, onChange: setAlways }

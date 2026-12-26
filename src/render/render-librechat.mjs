@@ -37,7 +37,7 @@ import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } fr
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
 import { entryOf } from "../services/settings/tool-levels.mjs";
 import { CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
-import { QUESTIONS } from "../services/settings/connector-catalog/questions.mjs";
+import { QUESTIONS, scopeQuestions } from "../services/settings/connector-catalog/questions.mjs";
 import { chatPolicy } from "../services/settings/connector-catalog/chat.mjs";
 
 const DEFAULT_DOCS_DIR = "docs/develop/servers";
@@ -395,6 +395,10 @@ function browserPorts(servers) {
  * in `writeTools`, or the same click is confirmed twice through two UIs, the rule the
  * browser paragraph already states for `approval.ask`.
  */
+/** Which catalog connector each mounted server is; Wix is added by its address and has no catalog entry. */
+const mountedConnectors = (servers) =>
+  servers.map((server) => ({ name: server.name, connector: entryOf(server)?.id ?? (server.transport?.url && URL.parse(server.transport.url)?.hostname === "mcp.wix.com" ? "wix" : undefined) }));
+
 function buildToolApproval(servers) {
   const deny = [];
   const ask = [];
@@ -588,7 +592,7 @@ function buildEndpoints(tenant, servers, { subscriptionProxyPort }) {
   // A second, independent closure of the builder with `access.agents: central` (the rail reads `disableBuilder` beside
   // the role's AGENTS.CREATE bit), so a role document that still holds the bit shows no builder either.
   // `questions`: the sentence each paused call is asked with, from the connector catalog.
-  const agents = { toolApproval: { ...buildToolApproval(servers), questions: QUESTIONS }, ...(agentMode(tenant) === "personal" ? {} : { disableBuilder: true }) };
+  const agents = { toolApproval: { ...buildToolApproval(servers), questions: scopeQuestions(QUESTIONS, mountedConnectors(servers)) }, ...(agentMode(tenant) === "personal" ? {} : { disableBuilder: true }) };
   if (tenant.voices.some((v) => v.describeIntent)) {
     agents.capabilities = AGENT_CAPABILITIES_WITH_INTENTS;
   }

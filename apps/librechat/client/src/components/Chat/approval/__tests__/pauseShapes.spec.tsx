@@ -12,7 +12,7 @@ import ApprovalProvider, {
 } from '~/components/Chat/Messages/Content/ApprovalContext';
 import MessageSends from '~/components/Chat/Messages/Send/MessageSends';
 import type { SendCall } from '~/components/Chat/Messages/Send/model';
-import AskDock from '../AskDock';
+import AskDock, { SETTLE_MS } from '../AskDock';
 
 jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key }));
 jest.mock('~/hooks/MCP/useMCPConnectors', () => ({
@@ -128,6 +128,7 @@ const press = (testId: 'yes-card-yes' | 'yes-card-no', times: number) => {
   for (let at = 0; at < times; at++) {
     const button = screen.getByTestId(testId);
     expect(button).toBeEnabled();
+    act(() => jest.advanceTimersByTime(SETTLE_MS));
     fireEvent.click(button);
   }
 };
@@ -141,6 +142,7 @@ const expectAccepted = (shape: Shape, decisions: Agents.ToolApprovalResolution[]
 };
 
 beforeEach(() => {
+  jest.useFakeTimers();
   send.mockReset();
   mockMutate.mockReset();
 });
@@ -157,6 +159,18 @@ describe.each(SHAPES)('a pause with %s', (_label, shape) => {
     press(button, shape.requests.length);
     expect(send).toHaveBeenCalledTimes(1);
     expectAccepted(shape, send.mock.calls[0][1]);
+  });
+});
+
+describe('a second press at once', () => {
+  it('answers nothing of the question that just took the place of the answered one', () => {
+    const store = createStore();
+    store.set(pendingApprovalActionFamily(CONVERSATION), pause('action-1', SHAPES[1][1]));
+    mount(store);
+    fireEvent.click(screen.getByTestId('yes-card-yes'));
+    fireEvent.click(screen.getByTestId('yes-card-yes'));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByTestId('yes-card-position')).toBeInTheDocument();
   });
 });
 

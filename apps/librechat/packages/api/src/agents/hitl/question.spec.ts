@@ -172,4 +172,57 @@ describe('describeQuestions', () => {
     const facts = ask(action('call_mcp_site', { method: 'POST', url }))?.facts;
     expect(facts?.map((fact) => fact.value)).toContain(url);
   });
+
+  it('names the gravest write of a script, and says when it is made for several', () => {
+    const questions: TToolApprovalQuestions = {
+      resources: { products: { en: 'a product', it: 'un prodotto' } },
+      resourcesMany: { products: { en: 'several products', it: 'più prodotti' } },
+      templates: ['delete', 'create'].map((action) => {
+        const words = { ask: `${action} {request.resource}`, line: [], yes: 'x', done: 'x' };
+        return { tool: ['run'], when: { 'request.action': action }, it: words, en: words };
+      }),
+    };
+    const url = 'https://api.example/v1/products';
+    const question = ask(action('run_mcp_site', { code: 'x' }), {
+      questions,
+      scriptRequests: () => [
+        { method: 'POST', url },
+        { method: 'DELETE', url: `${url}/1`, repeated: true },
+      ],
+    });
+    expect(question?.ask).toBe('delete più prodotti');
+    expect(question?.line).toContain("E un'altra modifica.");
+  });
+
+  it('keeps everything that runs readable: nested rows, a long path, an invisible mark', () => {
+    const folder = 'Documenti/preventivi-clienti-studio-rossi-anno-2026/bozze';
+    const facts = ask(
+      action('append_mcp_sheet', { path: folder, rows: [{ total: 500 }], to: 'a\u202eb' }),
+    )?.facts.map((fact) => fact.value);
+    expect(facts).toEqual([folder, '[{"total":500}]', 'a\\u202eb']);
+  });
+
+  it('says plainly that it cannot tell what a tool given only codes does', () => {
+    const question = ask(action('run_op_mcp_studio', { op: 'x7', ref: 'ref_8Hs72kLmQ9' }));
+    expect(question?.ask).toBe('Non so dire cosa fa: chiedilo a Vera prima');
+  });
+
+  it('names nothing when any write of a script is made again', () => {
+    const words = { ask: '{request.resource} {request.id}', line: [], yes: 'x', done: 'x' };
+    const many = { ask: '{request.resource}', line: [], yes: 'x', done: 'x' };
+    const questions: TToolApprovalQuestions = {
+      resources: { products: { en: 'a product', it: 'un prodotto' } },
+      resourcesMany: { products: { en: 'several products', it: 'più prodotti' } },
+      templates: [words, many].map((each) => ({ tool: ['run'], it: each, en: each })),
+    };
+    const url = 'https://api.example/v1/products';
+    const question = ask(action('run_mcp_site', { code: 'x' }), {
+      questions,
+      scriptRequests: () => [
+        { method: 'DELETE', url: `${url}/first` },
+        { method: 'POST', url, repeated: true },
+      ],
+    });
+    expect(question?.ask).toBe('più prodotti');
+  });
 });

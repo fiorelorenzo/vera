@@ -10,6 +10,9 @@ All `TENANT-ONLY`. What is asked and how the sentence is written is in `docs/dev
 - **Client.** `Chat/approval/AskDock.tsx` sits above the composer of every chat pane and draws one `YesCard` for the first call of the pause that still has no answer. Nothing of a waiting call is drawn in the thread, in a subagent's panel or in the browser panel, which says only that a yes waits in the chat. `Part.tsx` and `DelegatedDecisions.tsx` draw the folded line once it is decided.
 - **An edited call says so.** When a person's answer changes a call's arguments, its result opens with one line naming what was really sent in the changed fields, or what was tried when the call failed (`editedCalls` and `editedNote`, `packages/api/src/agents/hitl/edited.ts`, a `PostToolUse` hook on the resume), for the voice and for a subagent alike, and the thread's record of the call holds the arguments that ran.
 
+`packages/chat` still ships upstream's review panel (`components/approval/Review.tsx`), which this head no longer draws: it
+stays so that an upstream merge of the package applies.
+
 ## Text in your name
 
 All `TENANT-ONLY`. What leaves in a person's name is written by `models.services.writing` (docs/self-host/tenants.md), whichever model the chat or the voice is on.
