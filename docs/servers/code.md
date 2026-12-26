@@ -186,7 +186,7 @@ A run's questions, a delivery's and a finding's go to the person who delegated t
 
 ## What a question carries
 
-`GET /api/tenant/asks` says `code: true` of every question Vera Code asked. Each has its plain `question` and, beside it, `about`: the same question as data, which `GET /api/tenant/asks` returns for a surface to draw (the head draws it as a row, on the Approvals page among the other places). The plain text stands on its own for who reads only that (the push, an older app): its first paragraph, which is all a push shows, is the title, then one sentence that names the card and asks, with no address. Under it a plan lists its cards, and a finding has what was observed, what is needed and when it is done, as the run wrote them. A run's own question is as the run wrote it.
+`GET /api/tenant/asks` says `code: true` of every question Vera Code asked. Each has its plain `question` and, beside it, `about`: the same question as data, which `GET /api/tenant/asks` returns for a surface to draw (the head draws it as a row, on the Approvals page among the other places). The plain text stands on its own for who reads only that (the push, an older app): its first paragraph, which is all a push shows, is the title, then one sentence that names the card and asks, with no address. Under it a plan's proposal lists its cards, and a finding has what was observed, what is needed and when it is done, as the run wrote them. A run's own question is as the run wrote it.
 
 No question of Vera Code expires (`gates.pendingTtlHours` is not theirs): it stays until it is answered, or withdrawn with what it asked about, as when its card is cancelled in the tracker or its run stopped. A withdrawn one is closed as `withdrawn`, so the head says it is no longer needed, not that it was answered. One that expired before this was so is asked again. A pull request merged or closed by hand takes its question away too, looked at every minute for a delivery and every five for another round: merged, the delivery goes on, still only with the commit that passed the handoff; closed, it stops.
 
@@ -475,14 +475,13 @@ With `archiveDone`, the service counts the workspace's unarchived cards once an 
 
 ## Asking where the work stands
 
-A voice with the `code` server reads the delegated cards of the person asking, and may propose new ones (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`):
+A voice with the `code` server reads the delegated cards of the person asking (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`). New cards are proposed by a plan ([planning.md](planning.md)), which asks this service to create the approved ones beside a delegated card (`plan-beside` and `plan-card` on the head API, under the head's key):
 
 | Tool | What it answers, and what is drawn under the call |
 | --- | --- |
 | `code_status` | every delegated card, what waits for the person first, with pull requests, runners and a tracker that is not answering: counts, a table, what a run asks |
 | `code_run` | one card's run, finished long ago or not: a card the head draws live (`vera.CodeRun`), with its state, runner, delivery, pull request and a stop |
 | `code_ticket` | one delegated card as the tracker has it: title, state, description, a button to the tracker |
-| `code_plan` | a plan of new cards beside a delegated one: its table, and one question (create or drop). Nothing is written to the tracker until the answer is yes. Each card gets the labels a finding's card gets ("What a run finds"), from the `kind` and `area` the voice names; a plan with a card that would get no area, on a team that has area labels, is refused with their names |
 
 A card is named by what it does, with its id beside. The live card asks the head (`/api/tenant/code/runs/<card>`), which asks the service in the signed-in person's name; it follows the run while it is on screen. Stop names the delegation on screen: a run that changed since is left alone and the card says so. A card filed by a run without asking is a ticket card on the new chat screen for a week, and no push of its own; a switch, off by default, asks to be told once a day, at six in the evening on your own clock, with one push of their titles to your devices. A run's questions, a drafted card and a plan are answered on the new chat screen, on the Approvals page or from the phone; in a chat that has begun one line above the composer says how many wait and opens them in the right panel.
 

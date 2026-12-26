@@ -1,4 +1,4 @@
-// The labels of a card filed beside another, for what a run finds (`findings.mjs`) and for the cards of an approved plan (`plans.mjs`).
+// A card filed beside another and its labels, for what a run finds (`findings.mjs`) and for the cards a person approved (`head-api.mjs`).
 import { labelIs } from "./project-of.mjs";
 
 export const CARD_KINDS = ["bug", "feature", "improvement", "debt"];
@@ -39,4 +39,26 @@ export function cardLabels(source, project, { kind = "feature", area }) {
   const taken = new Set(kept.map(groupOf).filter(Boolean));
   const added = kindAndAreas({ kind, area }, source).filter((label) => label && !taken.has(groupOf(label)));
   return [...new Map([...kept, ...added].map((label) => [label.id, label])).values()];
+}
+
+/**
+ * Creates an approved card beside `beside`, in its team, project and milestone. Asked again under the same `id`, the tracker
+ * answers the card it made.
+ *
+ * @param {{ readSource(card: string): Promise<object>, createIssue(input: object): Promise<{ identifier: string }> }} to
+ * @param {{ label?: string } | undefined} project
+ * @param {{ title: string, description?: string, kind?: string, area?: string }} card
+ */
+export async function fileBeside(to, project, beside, id, card) {
+  const source = await to.readSource(beside);
+  return to.createIssue({
+    id,
+    teamId: source.teamId,
+    title: card.title,
+    description: card.description,
+    priority: 3,
+    labelIds: cardLabels(source, project, card).map((label) => label.id),
+    ...(source.projectId ? { projectId: source.projectId } : {}),
+    ...(source.milestoneId ? { projectMilestoneId: source.milestoneId } : {}),
+  });
 }
