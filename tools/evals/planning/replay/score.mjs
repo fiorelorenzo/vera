@@ -50,10 +50,16 @@ export async function listConditions(model, cards) {
 /** What one card's conditions came to in the judge's answer, or nothing when it did not count them. */
 function countedOf(card, said, covered) {
   if (card.conditions?.length) {
+    const asked = card.conditions.length;
+    if (!covered) return { asked, met: 0, unmet: card.conditions };
     const met = said.map((each) => each.conditions?.met).find(Array.isArray);
-    if (!met && covered) return undefined;
-    const which = [...new Set(met ?? [])].filter((each) => Number.isInteger(each) && each >= 1 && each <= card.conditions.length).sort((a, b) => a - b);
-    return { asked: card.conditions.length, met: covered ? which.length : 0, unmet: card.conditions.filter((_, index) => !covered || !which.includes(index + 1)) };
+    if (met) {
+      const which = new Set(met.filter((each) => Number.isInteger(each) && each >= 1 && each <= asked));
+      return { asked, met: which.size, unmet: card.conditions.filter((_, index) => !which.has(index + 1)) };
+    }
+    // A judge that says how many, not which: the count stands, and which are unmet is not known.
+    const count = said.map((each) => each.conditions?.met).find((each) => Number.isInteger(each) && each >= 0);
+    return count === undefined ? undefined : { asked, met: Math.min(count, asked) };
   }
   const counted = said.map((each) => each.conditions).find((each) => Number.isInteger(each?.asked) && Number.isInteger(each.met) && each.asked > 0 && each.met >= 0 && each.met <= each.asked);
   return counted && { asked: counted.asked, met: covered ? counted.met : 0 };
