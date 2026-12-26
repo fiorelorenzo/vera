@@ -266,6 +266,7 @@ export default function GitHubApp({
   const localize = useLocalize();
   const [changing, setChanging] = useState(false);
   const [existing, setExisting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const state = checks?.github.app;
   let body = (
     <>
@@ -282,7 +283,20 @@ export default function GitHubApp({
     </>
   );
   if (app) {
-    let signIn = <SignInForm onJob={onJob} />;
+    /* An App the runs already use is connected: what linking repositories still needs is offered, never asked for. */
+    let signIn = adding ? (
+      <SignInForm onJob={onJob} />
+    ) : (
+      <div className="py-2">
+        <Button
+          variant="ghost"
+          className="h-auto min-h-11 text-start"
+          onClick={() => setAdding(true)}
+        >
+          {localize('com_tenant_settings_code_app_offer_sign_in')}
+        </Button>
+      </div>
+    );
     if (app.clientId) {
       signIn = (
         <div className="flex flex-wrap items-center justify-between gap-2 py-3">
