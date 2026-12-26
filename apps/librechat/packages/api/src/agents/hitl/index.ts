@@ -26,4 +26,6 @@ export * from './approvalSummary';
 export * from './unsaved';
 export * from './toolWords';
 export * from './watch';
+export * from './hints';
+export * from './readScript';
 export * from './edited';

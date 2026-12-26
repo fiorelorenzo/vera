@@ -1592,10 +1592,10 @@ export const FEATURE_KEYS = Object.keys(FeaturesSchema.shape);
 
 /** The credential name of the workspace service's bearer. */
 export const WORKSPACE_CREDENTIAL = "WORKSPACE_API_KEY";
-/** The tools of the workspace that change files and ask for nothing unless the tenant says so: `workspace_delete` and `workspace_run` act on the calling voice's own folder,
- * where the trash undoes what they delete, and Vera asks only before what cannot be taken back (the owner's rule of 2026-12-16, docs/develop/decisions.md). A tenant that wants a card
- * names the tool in the server's `writeTools` (or `approval.ask`): the head strips the server name, so `delete` renders the key `delete_mcp_workspace`. */
-export const WORKSPACE_OPTIONAL_WRITE_TOOLS = ["delete", "run"];
+/** The tools of the workspace that ask for nothing unless the tenant says so: `workspace_run` acts on the calling voice's own folder, where the trash undoes what it
+ * deletes, and Vera asks only before what cannot be taken back (docs/develop/decisions.md). A tenant that wants a card names it in the server's `writeTools` (or
+ * `approval.ask`): the head strips the server name, so `run` renders the key `run_mcp_workspace`. `workspace_delete` goes to a trash and never asks. */
+export const WORKSPACE_OPTIONAL_WRITE_TOOLS = ["run"];
 
 /** The credential name of the artifacts service's bearer, and the one tool that deletes an artifact (it needs the approval card). */
 export const ARTIFACTS_CREDENTIAL = "ARTIFACTS_API_KEY";

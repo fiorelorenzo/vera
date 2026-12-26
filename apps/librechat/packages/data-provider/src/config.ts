@@ -1463,9 +1463,17 @@ export type TToolApprovalHookConfig = z.infer<typeof toolApprovalHookConfigSchem
 
 /**
  * One condition on an argument of a call: the argument must be a string that is one of `oneOf`, or that the
- * anchored regular expression `pattern` (`^...$`) matches whole. `oneOf` ignores capitals and the spaces around the argument. Exactly one of the two. A missing or
- * non-string argument never satisfies it.
+ * anchored regular expression `pattern` (`^...$`) matches whole. `oneOf` ignores capitals and the spaces around the argument. A missing or
+ * non-string argument never satisfies either. `absent` holds when the argument is not given. `script` holds when the argument is
+ * JavaScript that provably only reads. Exactly one of the four.
  */
+const toolApprovalTextConditionSchema = z.object({
+  argument: z.string().min(1).max(64),
+  oneOf: z.array(z.string().max(512)).min(1).max(32).optional(),
+  pattern: z.string().min(1).max(512).optional(),
+  decode: z.boolean().optional(),
+});
+
 export const toolApprovalReadCallConditionSchema = z.object({
   argument: z.string().min(1).max(64),
   oneOf: z.array(z.string().max(512)).min(1).max(32).optional(),
@@ -1475,6 +1483,19 @@ export const toolApprovalReadCallConditionSchema = z.object({
    * (what a URL parser reads). A value that does not decode is unreadable. For a URL argument; code and other text should not set it.
    */
   decode: z.boolean().optional(),
+  /** Holds when the argument is missing, null, an empty text, `false` or an empty list. */
+  absent: z.literal(true).optional(),
+  /**
+   * The argument is the source of one async function that reaches the world only through `<client>({ method, url })`, and every such
+   * request matches one of `reads` (each a list of conditions on `method` and `url` that must all hold). Read strictly
+   * (`packages/api/src/agents/hitl/readScript.ts`): anything it cannot prove to be a read does not hold.
+   */
+  script: z
+    .object({
+      client: z.string().regex(/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/),
+      reads: z.array(z.array(toolApprovalTextConditionSchema).min(1).max(8)).min(1).max(16),
+    })
+    .optional(),
 });
 
 export type TToolApprovalReadCallCondition = z.infer<typeof toolApprovalReadCallConditionSchema>;
@@ -1552,6 +1573,17 @@ export const toolApprovalPolicySchema = z
      * asks too.
      */
     askCalls: z.array(toolApprovalReadCallSchema).max(256).optional(),
+    /**
+     * Connectors whose own annotations are believed: a tool of one of them that its server declares `readOnlyHint: true` (and not
+     * `destructiveHint: true`) runs, unless `except` names it (`<tool>_mcp_<server>`). `servers` maps each server's name to the
+     * address it must be connected to. `deny`, `ask` and the call rules still win.
+     */
+    hints: z
+      .object({
+        servers: z.record(z.string(), z.string()),
+        except: z.array(z.string()).optional(),
+      })
+      .optional(),
   })
   .optional();
 

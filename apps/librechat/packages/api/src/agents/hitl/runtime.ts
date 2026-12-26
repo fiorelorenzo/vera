@@ -18,6 +18,7 @@ import { createAskCallsHook, createReadCallsHook } from './readCalls';
 import { WRITER_HOOK_TIMEOUT_MS } from '../writer/writer';
 import { PRESENT_TOOL_NAME } from './present';
 import { createToolWatchHook } from './watch';
+import { isHintedRead } from './hints';
 import { EDIT_FILE_TOOL_NAME } from '../tools';
 import { normalizeEditArgs } from '../edits';
 
@@ -194,12 +195,16 @@ export function buildHITLRunWiring(
   }
   // Static config-driven policy (mode/allow/deny/ask) — the baseline.
   onPreToolUse(
-    withNormalizedEdits(async (input, signal) =>
-      createToolPolicyHook(mapToolApprovalPolicy(activePolicy, input.toolName) ?? {})(
+    withNormalizedEdits(async (input, signal) => {
+      /* A tool a believed connector declares read-only is allowed by name, as an `allow` entry would. */
+      const listed = isHintedRead(activePolicy, input.toolName)
+        ? { ...activePolicy, allow: [...(activePolicy?.allow ?? []), input.toolName] }
+        : activePolicy;
+      return createToolPolicyHook(mapToolApprovalPolicy(listed, input.toolName) ?? {})(
         input,
         signal,
-      ),
-    ),
+      );
+    }),
   );
 
   // A tool the policy lists in `readCalls` is allowed by name above; this hook asks for any call of it that is not one of its reads.

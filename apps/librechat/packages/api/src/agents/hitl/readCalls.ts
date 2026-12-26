@@ -7,9 +7,12 @@ import type {
   TToolApprovalReadCallCondition,
 } from 'librechat-data-provider';
 import { matchesToolWords } from './toolWords';
+import { scriptRequests } from './readScript';
 
 /** Longest argument value a rule reads: a longer one is not a call anybody listed as a read. */
 const MAX_VALUE_LENGTH = 4096;
+/** Longest script a `script` condition reads. */
+const MAX_SCRIPT_LENGTH = 32768;
 /** Longest value the card's reason quotes back. */
 const MAX_QUOTED_LENGTH = 120;
 
@@ -114,6 +117,13 @@ function decodedUrl(value: string): string | null {
   }
 }
 
+const isAbsent = (value: unknown): boolean =>
+  value === undefined ||
+  value === null ||
+  value === '' ||
+  value === false ||
+  (Array.isArray(value) && value.length === 0);
+
 /**
  * Whether one condition holds on the call's arguments. `unreadable` is the answer when the condition cannot be evaluated (the
  * argument is missing, is not a text or is longer than a rule reads, the pattern is one this check does not honour, or the condition
@@ -125,10 +135,27 @@ function conditionHolds(
   input: Record<string, unknown>,
   unreadable: boolean,
 ): boolean {
-  if (!Object.prototype.hasOwnProperty.call(input, condition.argument)) {
+  const given = Object.prototype.hasOwnProperty.call(input, condition.argument);
+  if (condition.absent === true) {
+    return !given || isAbsent(input[condition.argument]);
+  }
+  if (!given) {
     return unreadable;
   }
   const value = input[condition.argument];
+  if (condition.script != null) {
+    if (typeof value !== 'string' || value.length > MAX_SCRIPT_LENGTH) {
+      return unreadable;
+    }
+    const { client, reads } = condition.script;
+    const requests = scriptRequests(value, client);
+    if (requests == null) {
+      return unreadable;
+    }
+    return requests.every((request) =>
+      reads.some((when) => when.every((each) => conditionHolds(each, request, false))),
+    );
+  }
   if (typeof value !== 'string' || value.length > MAX_VALUE_LENGTH) {
     return unreadable;
   }

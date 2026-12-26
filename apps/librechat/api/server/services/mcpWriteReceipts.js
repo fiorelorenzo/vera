@@ -2,7 +2,13 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { logger } = require('@librechat/data-schemas');
-const { askCallRules, isAskCall, isReadCall, readCallRules } = require('@librechat/api');
+const {
+  askCallRules,
+  isAskCall,
+  isHintedRead,
+  isReadCall,
+  readCallRules,
+} = require('@librechat/api');
 
 /**
  * A gated MCP write (a send, a post, an invite) that is repeated after its first run must not
@@ -188,7 +194,7 @@ function isGatedByApprovalPolicy(policy, names, args) {
   if (askRuled.length > 0) {
     return askRuled.some((rules) => isAskCall(rules, args));
   }
-  if (candidates.some((n) => matches(policy.allow, n))) {
+  if (candidates.some((n) => matches(policy.allow, n) || isHintedRead(policy, n))) {
     return false;
   }
   return policy.mode !== 'bypass' && policy.mode !== 'dontAsk';

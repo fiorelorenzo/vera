@@ -178,6 +178,25 @@ How it works, and why it fails closed:
 - **Deploy rule: update the head before the tenant file carries `askCalls`.** A head older than this change does not know the key: it drops `askCalls` when it loads `librechat.yaml`, and an open server then runs every call free, a delete included. Build and roll the head image first, then add the rules and `veractl up`. No doctor check looks for this.
 - **A rule is as strong as its pattern, and a rule over code is a guard against a mistake.** A URL rule reads the arguments the call really sends. A rule over model-written code reads text the model chose: it catches a model that writes `wixData.remove(...)` without thinking, not a model trying to hide a delete (a string built from pieces, an encoded name, a call made through a variable). Use `askCalls` over code to catch slips; where a delete must be impossible without a person, keep the tool behind `gateUnclassified` and list its reads, or deny it.
 
+## What the product knows of a connector
+
+Where a tenant file sets `gateUnclassified` on a connector the product knows (a catalog entry, or Wix added by its address), the render adds what
+`src/services/settings/connector-catalog/chat.mjs` says of it, so an installation gets it without editing its file:
+
+- **Tools that always run**: the entry's reads, the tools `levels.mjs` calls `read` or `write` (undoable, a deletion to a trash included), and a few more the file names.
+- **Tools judged on their arguments**, as `readCalls` rules: a Drive file that is no spreadsheet and fetches no address, an event with no guests, a Linear card not handed to an agent or a Slack thread, a
+  Wix request that is a GET or a query. A rule's condition may also be `absent: true` (the argument is not given) or `script`.
+- **`script`**: the argument is one async function (`ExecuteWixAPI`'s `code`) that reaches the service only through `wix.request({ method, url })`, and every
+  such request is a read. `packages/api/src/agents/hitl/readScript.ts` parses it and allows only the syntax, names and methods on its lists, a literal method and
+  a literal or template url, no header, no computed property that is not a number. Anything else asks. It is a guard over code the model wrote: what it cannot prove it does not run.
+- **The server's own word** (`toolApproval.hints`): a tool of that connector that nobody sorted runs when its latest `tools/list` declares `readOnlyHint` and not
+  `destructiveHint`, at the address the file names. A tool the catalog says sends or cannot be undone is excepted. A tool the head has not listed since it started asks.
+
+A tool the tenant file names in `writeTools`, `approval`, `readCalls` or `askCalls` is left to the file. `workspace_delete` never asks. Every other tool asks at each call:
+a yes covers the arguments on the card, so it is not carried to the next call of the run.
+
+**Deploy rule: update the head with the render.** A head older than this drops `absent`, `script` and `hints`, so those calls ask; nothing runs that should not.
+
 ## A second read of payments and deletions
 
 A person approves quickly, and nobody has compared the recipient, the amount, the dates and the target of a call with what was asked. So before the card of a payment or a deletion is published, a second model re-reads it. Messages are never re-read: the person reads their text on the card.

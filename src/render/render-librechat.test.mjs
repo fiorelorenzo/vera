@@ -121,19 +121,19 @@ test("a pages server's writeTools match the approval keys of page_create, page_e
   assert.deepEqual(advertised.filter((n) => !gated.includes(n)).sort(), ["page_history", "page_list", "page_read"]);
 });
 
-// Only workspace_delete asks, and the rendered header carries the identity for the audience `workspace` (the head adds the voice per call).
-test("a workspace server's writeTools match the approval key of workspace_delete only, and its header is the identity placeholder of the workspace audience", () => {
+// Only the listed tool asks, and the rendered header carries the identity for the audience `workspace` (the head adds the voice per call).
+test("a workspace server's writeTools match the approval key of the listed tool only, and its header is the identity placeholder of the workspace audience", () => {
   const tenant = fixtureTenant();
   const watch = tenant.servers.find((s) => s.name === "watch");
   tenant.features.workspace = true;
-  tenant.servers.push({ ...watch, name: "workspace", transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/mcp" }, auth: { ...watch.auth, ref: "WORKSPACE_API_KEY" }, healthcheck: { tool: "workspace_list", args: {} }, writeTools: ["delete"] });
+  tenant.servers.push({ ...watch, name: "workspace", transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/mcp" }, auth: { ...watch.auth, ref: "WORKSPACE_API_KEY" }, healthcheck: { tool: "workspace_list", args: {} }, writeTools: ["run"] });
   const rendered = parseYaml(renderLibrechat(tenant));
   assert.equal(rendered.mcpServers.workspace.url, "http://127.0.0.1:8330/mcp");
   assert.equal(rendered.mcpServers.workspace.headers["x-vera-identity"], "{{VERA_IDENTITY:workspace}}");
   const { ask } = rendered.endpoints.agents.toolApproval;
   const advertised = createWorkspaceTools({ workspace: {} }).definitions.map((t) => t.name);
   const gated = advertised.filter((name) => ask.includes(agentToolKey("workspace", name)));
-  assert.deepEqual(gated, ["workspace_delete"]);
+  assert.deepEqual(gated, ["workspace_run"]);
   assert.equal(advertised.length, 13);
 });
 
@@ -162,8 +162,8 @@ test("a browser mount whose voice mounts the workspace gets --workspace-tools an
   assert.equal(Object.keys(off.env).some((name) => name.startsWith("BROWSER_WORKSPACE")), false);
 });
 
-// No workspace tool asks by default (each acts on the calling voice's own folder, where the trash undoes it); a tenant that lists `delete` or `run` in the server's writeTools gets the card.
-test("workspace_delete and workspace_run are approval-free unless the tenant lists them in the workspace server's writeTools", () => {
+// No workspace tool asks by default (each acts on the calling voice's own folder); a tenant that lists `run` gets its card, and `delete`, which goes to a trash, never asks.
+test("workspace_run asks only where the tenant lists it, and workspace_delete never does", () => {
   const gatedTools = (writeTools) => {
     const tenant = fixtureTenant();
     const watch = tenant.servers.find((s) => s.name === "watch");
@@ -173,8 +173,8 @@ test("workspace_delete and workspace_run are approval-free unless the tenant lis
     return createWorkspaceTools({ workspace: {} }).definitions.map((t) => t.name).filter((name) => ask.includes(agentToolKey("workspace", name)));
   };
   assert.deepEqual(gatedTools([]), []);
-  assert.deepEqual(gatedTools(["delete"]), ["workspace_delete"]);
-  assert.deepEqual(gatedTools(WORKSPACE_OPTIONAL_WRITE_TOOLS), ["workspace_delete", "workspace_run"]);
+  assert.deepEqual(gatedTools(["delete", "workspace_delete"]), []);
+  assert.deepEqual(gatedTools(WORKSPACE_OPTIONAL_WRITE_TOOLS), ["workspace_run"]);
 });
 
 // Only close_artifact (it deletes) asks. The tool names are `*_artifact(s)`, none starting with `artifacts_`,
