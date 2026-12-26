@@ -12,7 +12,7 @@ A connector is a service Vera can use: mail, a tracker, a database. Open **Setti
 ## Two kinds
 
 - **The installation's connectors** are shared. Where a connector signs in per person, each one signs in from their own **Connections**.
-- A person's own connectors are theirs alone. Whether they may add one is a permission of their role.
+- A person's own connectors are theirs alone. Give their role a permission for each kind of connection they may make ([People and roles](people-and-roles.md)): without it, only administrators can.
 
 Actions set to ask wait for a yes in the chat. When a connector changes its actions, the new ones ask until someone looks at them.
 

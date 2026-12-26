@@ -5,7 +5,7 @@ Vera può guidare un vero browser, con i tuoi accessi, per fare cose sui siti.
 ## Prepararne uno
 
 1. Apri **Impostazioni**, poi **Connessioni**, poi la scheda **Browser**.
-2. Premi **Aggiungi un browser** e segui i passi.
+2. Premi **Aggiungi un browser** e segui i passi. Serve il permesso ([Collegare i tuoi account](connected-accounts.md)).
 
 Un browser è solo tuo: lo usano le tue chat, e possono usarlo le tue macchine collegate dove **Browser** è acceso ([Le tue macchine](machines.md)).
 

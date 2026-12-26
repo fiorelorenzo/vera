@@ -12,7 +12,7 @@ Un connettore è un servizio che Vera può usare: la posta, un tracker, un datab
 ## Due tipi
 
 - I **Connettori dell'installazione** sono condivisi. Dove un connettore fa accedere ogni persona, ognuno entra dalle proprie **Connessioni**.
-- I connettori di una persona sono solo suoi. Se può aggiungerne è un permesso del suo ruolo.
+- I connettori di una persona sono solo suoi. Dai al suo ruolo un permesso per ogni tipo di connessione che può fare ([Persone e ruoli](people-and-roles.md)): senza, possono solo gli amministratori.
 
 Le azioni impostate per chiedere aspettano un sì nella chat. Quando un connettore cambia le sue azioni, quelle nuove chiedono finché qualcuno non le guarda.
 

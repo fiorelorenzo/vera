@@ -19,7 +19,10 @@ Say what you want. An action set to ask, such as sending a mail or deleting some
 
 A risky **browser** step, such as one that pays, sends or deletes, asks in the same way and shows **Waiting for your yes**. **No, leave it** stops it.
 
-An app you let in from outside is the exception: what you opened to it for writing or sending, it does without asking ([Language, theme and sign-in](your-settings.md)).
+Two things do not stop at a Vera card:
+
+- An app you let in from outside: what you opened to it for writing or sending, it does without asking ([Language, theme and sign-in](your-settings.md)).
+- A computer you connected: its coding tools use your connectors with no Vera card. The coding tool's own permission prompt is what asks ([Your machines](machines.md)).
 
 ## If you are not at the screen
 

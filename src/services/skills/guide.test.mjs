@@ -52,6 +52,8 @@ test("ten common questions each land on their page", () => {
     ["Come cancello i dati di una persona?", "administer/erasing-a-person"],
     // And one that must not be sent to the administrators' pages: a person's own account.
     ["How do I delete my account?", "use/your-data"],
+    // An app from outside is not a connector of theirs.
+    ["How do I let Claude in as an app?", "use/your-settings"],
   ]) {
     assert.equal(lookup(question, table), page, question);
   }

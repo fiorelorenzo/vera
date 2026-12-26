@@ -471,7 +471,7 @@ wins over a later one.
 **The guide.** `how-vera-works` and `administering-vera` answer questions about Vera herself from the pages of `docs/use` and
 `docs/administer`. Their `SKILL.md` is a table of the pages and what each is asked as; their `references/` are the pages in both
 languages, without pictures or links, written by `src/services/skills/guide.mjs` and never committed: the services image makes them at
-build time (an install and an update copy `skills/` out of it), and `veractl render` makes them for a head that mounts a checkout.
+build time (an install and an update copy `skills/` out of it), and `veractl render` makes them for a head that mounts a checkout, where an edited page therefore reaches Vera at the next render and not at once.
 `administering-vera` sits in `skills/admin`, listed in `DEPLOYMENT_SKILLS_OWNER_DIRS`, so a member's voices never have it: the
 table of `how-vera-works` says to send them to their administrator.
 

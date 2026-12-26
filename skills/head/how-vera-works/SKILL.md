@@ -35,7 +35,7 @@ Running the installation (people and roles, sign-in, models for everyone, voices
 | vera-code | delegate a tracker card, the Vera Code queue | affidare una scheda, la coda di Vera Code |
 | sharing | share a chat, project or artifact, invite a guest | condividere una chat, un progetto o un artefatto, invitare un ospite |
 | chats | find, search, rename, pin, archive, delete or export a chat | cercare, rinominare, fissare, archiviare, eliminare o esportare una chat |
-| your-settings | change language or theme, dark mode, password, passkey, two-factor, voice input, speak | cambiare lingua o tema, password, passkey, due fattori, dettare, parlare |
+| your-settings | change language or theme, dark mode, password, passkey, two-factor, voice input, speak, let Claude or another app in | cambiare lingua o tema, password, passkey, due fattori, dettare, parlare, far entrare Claude o un'altra app |
 | models-and-usage | choose the model, how much have I used, limits | scegliere il modello, quanto ho usato, consumi, limiti |
 | skills-and-prompts | teach a procedure, skills, saved prompts | insegnare una procedura, skill, prompt salvati |
 | your-data | delete my account, export my data, import conversations | eliminare il mio account, esportare i miei dati, importare conversazioni |

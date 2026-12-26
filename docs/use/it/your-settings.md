@@ -21,6 +21,15 @@ Premi **Account**.
 
 In **Questo dispositivo**, **Voce**, imposta **Da voce a testo**. Poi premi **Usa microfono** accanto alla casella del messaggio.
 
-## App e programmi che raggiungono le tue cose
+## Collegare un'app
 
-Dove l'installazione permette l'accesso da fuori, **Impostazioni**, **Chi può entrare** elenca cosa può raggiungere ciò che è tuo e permette di chiuderlo. Quello che apri per scrivere o inviare, un'app lo fa senza chiedertelo: ogni chiamata viene registrata.
+Dove l'installazione permette l'accesso da fuori:
+
+1. Apri **Impostazioni**, poi **Chi può entrare**.
+2. Premi **Fai entrare un’app**. Nell'app aggiungi un server MCP remoto e incolla l'indirizzo mostrato, quello della tua installazione che finisce con `/mcp`.
+3. L'app ti riporta ad accedere e a dire per quanto.
+4. In **Cosa è aperto** imposta ogni funzione su **Chiuso**, **Leggere**, **Scrivere** o **Inviare**, fin dove l'installazione permette.
+
+Un'app riceve subito quello che apri. Quello che apri per scrivere o inviare lo fa senza chiedertelo, e ogni chiamata di questo tipo viene registrata. Le app non possono ancora chiedere a una voce: aprire una voce serve alle tue chiavi per programmi.
+
+**Chi può entrare** elenca anche cosa può raggiungere ciò che è tuo e permette di chiuderlo.

@@ -5,7 +5,7 @@ Vera can drive a real browser, signed in to your accounts, to do things on websi
 ## Set one up
 
 1. Open **Settings**, then **Connections**, then the **Browsers** tab.
-2. Press **Add a browser** and follow the steps.
+2. Press **Add a browser** and follow the steps. It needs the permission ([Connecting your accounts](connected-accounts.md)).
 
 A browser is yours alone: your chats use it, and so can your own connected machines, where **Browser** is on for them ([Your machines](machines.md)).
 

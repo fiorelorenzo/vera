@@ -11,4 +11,4 @@ Let people delegate tracker cards to Vera, worked on their own computers. Open *
 5. Under **Who may start a card**, add the people whose delegations start a run.
 6. Set **Cards at once** to limit how many run together.
 
-Each person then connects a computer with Docker or Podman and turns on **Code runner** for it in their **Connections**.
+Each person then connects a computer with Docker or Podman turns on **Code runner** for it in their **Connections** and runs `vera code enable` on it.

@@ -21,6 +21,15 @@ Press **Account**.
 
 Under **This device**, **Speech**, set up **Speech to Text**. Then press **Use microphone** next to the message box.
 
-## Apps and programs that reach your things
+## Connect an app
 
-Where the installation allows access from outside, **Settings**, **Who can get in** lists what can reach what is yours, and lets you end it. What you open to write or send, an app does without asking you: every such call is recorded.
+Where the installation allows access from outside:
+
+1. Open **Settings**, then **Who can get in**.
+2. Press **Let an app in**. In the app, add a remote MCP server and paste the address shown, your installation's address ending in `/mcp`.
+3. The app brings you back to sign in and say for how long.
+4. Under **What is open**, set each function to **Closed**, **Read**, **Write** or **Send**, as far as the installation allows.
+
+An app gets what you open at once. What you open to write or send, it does without asking you, and every such call is recorded. Apps cannot ask a voice yet: opening a voice is for your program keys.
+
+**Who can get in** also lists what can reach what is yours, and lets you end it.

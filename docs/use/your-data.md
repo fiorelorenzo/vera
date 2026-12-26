@@ -16,4 +16,10 @@ Open **Settings**, then **Data and privacy**.
 
 It cannot be undone. Save what you want to keep first. The button is there only where the installation allows it: otherwise ask an administrator.
 
-Some things stay: audit records under an anonymous id, backups until they expire, server logs, what already left the installation (sent messages, tracker cards), what others wrote and what you added to the shared memory.
+Some things pass to others or stay:
+
+- Projects you ever shared with colleagues pass to the owner, with everything in them.
+- Artifacts others can see, team skills and shared agents stay, without your name. A Claude or ChatGPT plan others use passes to the owner.
+- Audit records under an anonymous id, backups until they expire, and server logs.
+- Earlier versions of the configuration, kept for undo, which still name you.
+- What already left the installation (sent messages, tracker cards), what others wrote and what you added to the shared memory.

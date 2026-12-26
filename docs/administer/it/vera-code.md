@@ -11,4 +11,4 @@ Permetti di affidare a Vera le schede del tracker, lavorate sui computer delle p
 5. In **Chi può avviare una scheda**, aggiungi le persone le cui deleghe avviano un lavoro.
 6. Imposta **Schede insieme** per limitare quante girano insieme.
 
-Ognuno poi collega un computer con Docker o Podman e gli accende **Esecutore di codice** nelle proprie **Connessioni**.
+Ognuno poi collega un computer con Docker o Podman gli accende **Esecutore di codice** nelle proprie **Connessioni** e su di esso lancia `vera code enable`.

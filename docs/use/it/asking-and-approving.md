@@ -19,7 +19,10 @@ Di' cosa vuoi. Un'azione impostata per chiedere, per esempio mandare una mail o 
 
 Un passo rischioso nel **browser**, per esempio uno che paga, invia o elimina, chiede allo stesso modo e mostra **In attesa del tuo sì**. **No, lascia stare** lo ferma.
 
-Fa eccezione un'app che fai entrare da fuori: quello che le hai aperto per scrivere o inviare lo fa senza chiedere ([Lingua, tema e accesso](your-settings.md)).
+Due cose non si fermano a una scheda di Vera:
+
+- Un'app che fai entrare da fuori: quello che le hai aperto per scrivere o inviare lo fa senza chiedere ([Lingua, tema e accesso](your-settings.md)).
+- Un computer che hai collegato: i suoi strumenti di coding usano i tuoi connettori senza scheda di Vera. A chiedere è la richiesta di permesso dello strumento di coding ([Le tue macchine](machines.md)).
 
 ## Se non sei davanti allo schermo
 
