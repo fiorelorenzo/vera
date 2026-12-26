@@ -8,6 +8,8 @@ import type {
 } from '@librechat/data-schemas';
 import type { LCAvailableTools, ParsedServerConfig } from './types';
 import { DEFAULT_LOOKUP_CONCURRENCY } from '~/utils/concurrency';
+import { MCP_APPS_CAPABILITY_PROFILE, STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
+import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { requiresEphemeralUserConnection } from './utils';
 
 /**
@@ -31,8 +33,11 @@ export interface MCPLastToolLists {
   loadHold: (scope: MCPLastToolListScope) => Promise<MCPKeptHold | null>;
   saveHold: (scope: MCPLastToolListScope & { hold: MCPKeptHold }) => Promise<void>;
   releaseHold: (userId: string, serverName: string) => Promise<void>;
-  /** Removes every list and note that is not of one of these servers in one of these configurations, a person's own servers aside. */
-  prune: (servers: Array<{ serverName: string; configGeneration: string }>) => Promise<void>;
+  /**
+   * Removes every list and note that is not of one of these servers in one of these configurations, a person's own servers aside, and
+   * answers whose they were. A server given without a configuration keeps all of its own.
+   */
+  prune: (servers: Array<{ serverName: string; configGeneration?: string }>) => Promise<string[]>;
 }
 
 export interface MCPKeptHold {
@@ -133,9 +138,10 @@ export function createMCPLastToolLists(
         listKeyOf(scope),
         credential,
       );
-      /** Read under another sign-in, or under none that is told apart: nobody's now. */
+      /** Read under another sign-in, or under none that is told apart: nobody's now. A list this sign-in wrote under another
+       * configuration (a server whose inspection failed looks re-pointed) stays for when that configuration is back. */
       if (tools == null && underSignIn) {
-        await methods.deleteMCPKeptList({ userId, serverName });
+        await methods.deleteMCPKeptList({ userId, serverName }, credential);
       }
       return tools == null ? null : (JSON.parse(tools) as LCAvailableTools);
     },
@@ -192,11 +198,15 @@ export function createMCPLastToolLists(
     releaseHold: (userId, serverName) => methods.deleteMCPServerHold({ userId, serverName }),
     prune: (servers) =>
       methods.pruneMCPLastToolLists(
-        servers.flatMap(({ serverName, configGeneration }) => [
-          { serverName, key: keyOf(configGeneration) },
-          { serverName, key: lastingKeyOf(configGeneration) },
-          { serverName, key: noteKeyOf(configGeneration) },
-        ]),
+        servers.flatMap(({ serverName, configGeneration }) =>
+          configGeneration == null
+            ? [{ serverName }]
+            : [
+                { serverName, key: keyOf(configGeneration) },
+                { serverName, key: lastingKeyOf(configGeneration) },
+                { serverName, key: noteKeyOf(configGeneration) },
+              ],
+        ),
       ),
   };
 }
@@ -207,6 +217,23 @@ export function createMCPLastToolLists(
  */
 export function isOfAnotherService(config: ParsedServerConfig): boolean {
   return 'url' in config && typeof config.url === 'string' && config.url.startsWith('https://');
+}
+
+/**
+ * The head's servers as `prune` takes them, under each capability profile. A server whose inspection failed is a stand-in for its
+ * configuration, not the configuration: nothing of it is judged, so a slow or unreachable server at a start loses no list and no note.
+ */
+export function keptListServers(
+  configs: Record<string, ParsedServerConfig>,
+): Array<{ serverName: string; configGeneration?: string }> {
+  return Object.entries(configs).flatMap(([serverName, config]) =>
+    config.inspectionFailed === true
+      ? [{ serverName }]
+      : [STANDARD_MCP_CAPABILITY_PROFILE, MCP_APPS_CAPABILITY_PROFILE].map((profile) => ({
+          serverName,
+          configGeneration: getMCPToolCatalogGeneration(config, profile),
+        })),
+  );
 }
 
 /** A server that signs the person in with tokens the head keeps for them. */

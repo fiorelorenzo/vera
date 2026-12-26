@@ -128,13 +128,11 @@ const clickOn = (name, { role = "button", context = "", url = "https://example.t
   target: { elements: [{ uid: "1_4", found: true, role, name, context }], page: { title, url } },
 });
 const click = (label) => clickOn(label);
-// A call whose element the guard cannot read: no snapshot, a uid from before it, a key press.
+// A call whose element the guard cannot read: a uid the shim holds no label for, a key press, a dialog.
 const unresolved = (url, tool = "click", args = { uid: "9_9" }) => ({
   tool,
   args: JSON.stringify(args),
-  surface: `${url} Page`,
-  pageUrls: [url],
-  target: { elements: Object.keys(args).includes("uid") ? [{ uid: args.uid, found: false }] : [], page: null },
+  target: { elements: Object.keys(args).includes("uid") ? [{ uid: args.uid, found: false }] : [], page: { title: "Page", url } },
 });
 const typing = (tool, args, { name = "", context = "", url = "https://example.test/", title = "Example" } = {}) => ({
   tool,
@@ -216,6 +214,7 @@ test("a bare Send or Invia asks on a compose page and not elsewhere", () => {
 });
 
 // A click the guard cannot read is let through, unless the page it lands on is itself where something irreversible is confirmed.
+// On a page where something irreversible is confirmed, a key or a dialog accept that names no element is asked about.
 const ACTION_PAGES = [
   "https://example.test/checkout",
   "https://shop.example.test/checkout/payment",
@@ -228,9 +227,10 @@ const ACTION_PAGES = [
   "https://example.test/account/transfers/new",
 ];
 for (const url of ACTION_PAGES) {
-  test(`an unreadable click on the action page ${url} asks`, () => {
-    assert.deepEqual(classifyBrowserAction(unresolved(url)), { gated: true, class: "moneyActionPage" });
-    assert.deepEqual(matchedRules(unresolved(url)), ["page:action-path"]);
+  test(`an Enter with no button to read on the action page ${url} asks, a click on an unread element does not`, () => {
+    assert.deepEqual(classifyBrowserAction(unresolved(url, "press_key", { key: "Enter" })), { gated: true, class: "moneyActionPage" });
+    assert.deepEqual(matchedRules(unresolved(url, "press_key", { key: "Enter" })), ["page:action-path"]);
+    assert.equal(classifyBrowserAction(unresolved(url)).gated, false);
   });
 }
 
@@ -285,21 +285,19 @@ test("a search box or a login form never asks, whatever the page and whatever th
   assert.equal(classifyBrowserAction(typing("fill_form", { elements: [{ uid: "1_2", value: "sam" }, { uid: "1_3", value: "hunter2" }] }, { name: "Password", ...stripe })).gated, false);
 });
 
-test("typed text that says send an email asks only in a compose page", () => {
+test("the words of a message being typed ask nothing: the question is on the send", () => {
   const body = { text: "Please send the email to the whole team" };
-  assert.deepEqual(classifyBrowserAction(typing("type_text", body, { url: "https://mail.example.test/#compose", title: "Compose" })), { gated: true, class: "sendOnBehalf" });
-  assert.equal(classifyBrowserAction(typing("type_text", body, { title: "Notes" })).gated, false);
+  assert.equal(classifyBrowserAction(typing("type_text", body, { url: "https://mail.example.test/#compose", title: "Compose" })).gated, false);
 });
 
-// The three tools that carry no label keep the older rule: a class in the call, or a money surface among the open pages.
-test("evaluate_script, upload_file and fill_secret keep their older gating", () => {
-  const surface = "https://dashboard.stripe.com/payouts Payouts";
-  for (const tool of ["evaluate_script", "upload_file", "fill_secret"]) {
-    assert.deepEqual(classifyBrowserAction({ tool, args: "{}", surface }), { gated: true, class: "moneySurfaceAction" }, tool);
-    assert.equal(classifyBrowserAction({ tool, args: "{}", surface: "https://example.test/ Home" }).gated, false, tool);
+test("a script and a password fill are never asked about, and an upload only by the control it goes to", () => {
+  const url = "https://dashboard.stripe.com/payouts";
+  for (const tool of ["evaluate_script", "fill_secret"]) {
+    assert.equal(classifyBrowserAction({ tool, args: JSON.stringify({ function: "() => 'delete bonifico'" }), target: { elements: [], page: { title: "Payouts", url } } }).gated, false, tool);
   }
-  assert.equal(classifyBrowserAction({ tool: "evaluate_script", args: JSON.stringify({ function: "() => fetch('/x', {method:'DELETE'})" }), surface: "" }).class, "deletion");
-  assert.deepEqual(matchedRules({ tool: "evaluate_script", args: "{}", surface }).filter((r) => r.startsWith("risky:")).length > 0, true);
+  const upload = (name) => ({ ...clickOn(name, { url }), tool: "upload_file", args: JSON.stringify({ uid: "1_4", filePath: "/tmp/bonifico.pdf" }) });
+  assert.equal(classifyBrowserAction(upload("Choose file")).gated, false);
+  assert.equal(classifyBrowserAction(upload("Invia bonifico")).class, "payoutOrBank");
 });
 
 // A link, a tab or a menu entry that is the NAME of a section never asks, whatever money word it carries; the same

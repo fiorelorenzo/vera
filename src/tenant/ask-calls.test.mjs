@@ -26,6 +26,9 @@ const wixAskCalls = () => [
 function loadWith(mutate) {
   const raw = parseYaml(readFileSync(join(HERE, "tenant.homebase.fixture.yaml"), "utf8"));
   const wix = raw.servers.find((s) => s.name === "gws-personal");
+  // A server the product knows nothing of, so the file's rules are the only ones.
+  delete wix.hosted;
+  delete wix.fileLinks;
   wix.gateUnclassified = false;
   wix.readTools = [];
   wix.writeTools = [];

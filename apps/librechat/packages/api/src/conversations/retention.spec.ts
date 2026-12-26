@@ -8,6 +8,7 @@ import {
   resolveImportRetentionFields,
   resolveImportTagCounts,
   isTemporaryRecord,
+  isTemporaryChat,
   isTemporaryTurn,
 } from './retention';
 
@@ -265,6 +266,34 @@ describe('isTemporaryTurn', () => {
   });
 });
 
+describe('isTemporaryChat', () => {
+  const expiredAt = new Date('2099-01-01T00:00:00.000Z');
+
+  it.each([
+    [
+      'a later message that says it is not',
+      { isTemporary: false },
+      { isTemporary: true, expiredAt },
+      true,
+    ],
+    ['a chat stored with a deadline alone', { isTemporary: false }, { expiredAt }, true],
+    ['a chat that begins temporary', { isTemporary: true }, null, true],
+    [
+      'a saved chat a message calls temporary',
+      { isTemporary: true },
+      { isTemporary: false },
+      false,
+    ],
+  ])('answers for %s from the stored chat', (_name, body, resolvedConversation, expected) => {
+    expect(isTemporaryChat({ body, resolvedConversation })).toBe(expected);
+  });
+
+  it('counts a chat the administrator forces temporary', () => {
+    const config = { interfaceConfig: { retentionMode: RetentionMode.EPHEMERAL } };
+    expect(isTemporaryChat({ config, resolvedConversation: { isTemporary: false } })).toBe(true);
+  });
+});
+
 describe('resolveImportRetentionFields', () => {
   const deps = {
     createChatExpirationDate: jest.fn(() => new Date('2030-01-01T00:00:00.000Z')),
@@ -298,6 +327,14 @@ describe('resolveImportRetentionFields', () => {
     const fields = resolveImportRetentionFields(interfaceConfig, deps);
 
     expect(fields).toEqual({ isTemporary: true, expiredAt: new Date('2030-01-01T00:00:00.000Z') });
+    expect(deps.createChatExpirationDate).toHaveBeenCalledWith(interfaceConfig, true);
+  });
+
+  it('keeps a copy of a temporary chat temporary where only temporary chats expire', () => {
+    const interfaceConfig = { retentionMode: RetentionMode.TEMPORARY };
+    expect(
+      resolveImportRetentionFields(interfaceConfig, deps, { sourceIsTemporary: true }),
+    ).toEqual({ isTemporary: true, expiredAt: new Date('2030-01-01T00:00:00.000Z') });
     expect(deps.createChatExpirationDate).toHaveBeenCalledWith(interfaceConfig, true);
   });
 

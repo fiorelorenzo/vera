@@ -1,7 +1,9 @@
 // The snapshot reader, the label cache and the value shapes the browser guard's rules are built from.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, isSubmitCall, hasCardNumber, isActionPage, judgeCall } from "./gate-rules.mjs";
+import { amountOf } from "./gate-rules.mjs";
+import { browserPolicy, matchedRules } from "../src/services/escalation/browser-gate.mjs";
+import { parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, isSubmitCall, hasCardNumber, isActionPage, isMessagePage, isMoneyPage, judgeCall } from "./gate-rules.mjs";
 
 const SNAPSHOT = [
   "## Latest page snapshot",
@@ -196,26 +198,29 @@ test("an action page is read from the path, never the host", () => {
   for (const url of ["https://checkout.e.test/", "https://billing-cost.console.alibabacloud.com/home", "https://e.test/billing", "https://e.test/payments/payment-history", "https://e.test/invoice/home/intl/record", "https://e.test/checkouts-are-fun-to-read-about", "", "not a url"]) assert.equal(isActionPage(url), false, url);
 });
 
-test("judgeCall: navigation and unknown tools are never held, and the old rule keeps three tools", () => {
-  const rules = { classes: [["deletion", /\bdelete\b/i]], risky: [{ name: "billing", re: /\/billing/ }] };
-  assert.deepEqual(judgeCall({ tool: "navigate_page", args: '{"url":"https://e.test/delete"}', surface: "/billing" }, rules), []);
-  assert.deepEqual(judgeCall({ tool: "take_snapshot", args: "{}", surface: "/billing" }, rules), []);
-  assert.deepEqual(judgeCall({ tool: "evaluate_script", args: "{}", surface: "https://e.test/billing x" }, rules).map((h) => h.rule), ["risky:billing"]);
-  assert.deepEqual(judgeCall({ tool: "click", args: '{"uid":"1_1"}', surface: "https://e.test/billing x", target: { elements: [{ uid: "1_1", found: true, role: "button", name: "Delete", context: "" }], page: null } }, rules).map((h) => h.rule), ["class:deletion"]);
+test("judgeCall: navigation, a script and a password fill are never held, and an upload is judged by the control it goes to", () => {
+  const rules = { classes: [["deletion", /\bdelete\b/i]] };
+  assert.deepEqual(judgeCall({ tool: "navigate_page", args: '{"url":"https://e.test/delete"}' }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "take_snapshot", args: "{}" }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "evaluate_script", args: '{"function":"() => \\"delete\\""}' }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "fill_secret", args: "{}" }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "upload_file", args: '{"uid":"1_1","filePath":"/tmp/delete.pdf"}' }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "upload_file", args: '{"uid":"1_1"}', target: { elements: [{ uid: "1_1", found: true, role: "button", name: "Delete and replace", context: "" }], page: null } }, rules).map((h) => h.rule), ["class:deletion"]);
 });
 
-const RULES = { classes: [["purchase", /\b(pay\s+now|paga)\b|pagament[oi]/i], ["deletion", /\bdelete\b|elimina/i]], risky: [] };
+const RULES = { classes: [["purchase", /\b(pay\s+now|paga)\b|pagament[oi]/i], ["deletion", /\bdelete\b|elimina/i]] };
 const element = (name, over = {}) => ({ uid: "1_1", found: true, role: "button", name, context: "", ...over });
-const judge = (tool, args, target, urls = ["https://e.test/home"]) => judgeCall({ tool, args: JSON.stringify(args), surface: "", pageUrls: urls, target: { page: null, ...target } }, RULES).map((h) => h.rule);
+const judge = (tool, args, target) => judgeCall({ tool, args: JSON.stringify(args), target: { page: null, ...target } }, RULES).map((h) => h.rule);
+const on = (url) => ({ page: { title: "Page", url }, elements: [] });
 
-test("a uid the guard holds no label for asks once the profile was snapshotted, and goes through only before the first one on a page that is not an action page", () => {
-  const gone = { elements: [{ uid: "7_7", found: false }] };
-  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone, snapshotted: true }), ["label:unresolved"]);
-  assert.deepEqual(judge("drag", { from_uid: "7_7", to_uid: "7_8" }, { elements: [{ uid: "7_7", found: false }, element("Card")], snapshotted: true }), ["label:unresolved"]);
-  assert.deepEqual(judge("fill", { uid: "7_7", value: "x" }, { ...gone, snapshotted: true }), [], "a fill commits nothing, so a field the guard cannot read does not ask");
-  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone, snapshotted: false }), []);
-  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone, snapshotted: false }, ["https://e.test/checkout"]), ["page:action-path"]);
-  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone }), [], "a target from before the field existed reads as never snapshotted");
+test("nothing is asked for lack of information: an element with no label is not a question, and only the page acted on is read", () => {
+  const gone = { elements: [{ uid: "7_7", found: false }], snapshotted: true };
+  assert.deepEqual(judge("click", { uid: "7_7" }, gone), []);
+  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone, page: { title: "Pay", url: "https://e.test/checkout" } }), []);
+  assert.deepEqual(judge("press_key", { key: "Enter" }, on("https://e.test/checkout")), ["page:action-path"]);
+  assert.deepEqual(judge("press_key", { key: "Enter" }, on("https://e.test/inbox")), []);
+  assert.deepEqual(judge("handle_dialog", { action: "accept" }, on("https://e.test/checkout")), ["page:action-path"]);
+  assert.deepEqual(judge("handle_dialog", { action: "dismiss" }, on("https://e.test/checkout")), [], "a dismiss confirms nothing");
 });
 
 test("Enter, space and a submit key ask when the newest snapshot has a button that would pay or delete, and otherwise go through", () => {
@@ -318,6 +323,31 @@ test("a touch from before the newest snapshot is stale, and with no focus anywhe
   assert.deepEqual(names(next), ["Elimina"], "the newer snapshot's focus wins over an older touch");
 });
 
+test("each tab keeps its own page and buttons: another tab's snapshot says nothing about this call", () => {
+  const cache = createLabelCache();
+  const tree = (id, url, button) => ({ ...parseSnapshot([`uid=${id}_0 RootWebArea "P" url="${url}"`, `  uid=${id}_1 button "${button}"`].join("\n")) });
+  const first = tree(1, "https://e.test/checkout", "Paga ora");
+  first.page.pageId = 1;
+  const second = tree(2, "https://e.test/inbox", "Cerca");
+  second.page.pageId = 2;
+  cache.add(first);
+  cache.add(second);
+  assert.equal(cache.page(1).url, "https://e.test/checkout");
+  assert.equal(cache.page(3), null);
+  assert.deepEqual(targetFor({ key: "Enter", pageId: 1 }, cache, "press_key").buttons.map((b) => b.name), ["Paga ora"]);
+  assert.deepEqual(targetFor({ key: "Enter", pageId: 2 }, cache, "press_key").buttons.map((b) => b.name), ["Cerca"]);
+  assert.deepEqual(targetFor({ key: "Enter", pageId: 3 }, cache, "press_key").buttons, []);
+});
+
+test("an amount is read from the element or its dialog, else from totals that agree, and never guessed", () => {
+  assert.equal(amountOf({ label: "Paga 49,00 €" }), "49,00 €");
+  assert.equal(amountOf({ label: "Pay now", context: "Confirm payment of $1,250.00" }), "$1,250.00");
+  assert.equal(amountOf({ label: "Pay", context: "49 € or 59 €" }), null, "two amounts are none");
+  assert.equal(amountOf({ label: "Paga", texts: ["Subtotale 10 €", "Totale", "12,50 €"] }), "12,50 €");
+  assert.equal(amountOf({ label: "Paga", texts: ["Totale: 12 €", "Total 13 €"] }), null);
+  assert.equal(amountOf({ label: "Paga", texts: ["Articolo 12 €", "Totale articoli", "3"] }), null);
+});
+
 test("scopes and the focused element survive the wire: split, posted and dumped", () => {
   const snap = treeOf(PAYMENT);
   const cache = createLabelCache();
@@ -326,4 +356,103 @@ test("scopes and the focused element survive the wire: split, posted and dumped"
   const again = createLabelCache();
   for (const d of cache.dump()) again.add(JSON.parse(JSON.stringify(d)));
   assert.deepEqual(names(again), ["Paga"]);
+});
+
+// What a send looks like on the sites a message is really sent from, in Italian and English: the button with its keys
+// in its name, Enter or a line break in a message box, and a bank's commit button on a money page.
+const ON_GMAIL = "https://mail.google.com/mail/u/0/#inbox";
+const ON_WHATSAPP = "https://web.whatsapp.com/";
+const ON_LINKEDIN = "https://www.linkedin.com/feed/";
+const ON_X = "https://x.com/home";
+const judged = (tool, args, snapshot, url) => {
+  const cache = createLabelCache();
+  cache.add(parseSnapshot([`uid=1_0 RootWebArea "Page" url="${url}"`, ...snapshot].join("\n")));
+  return matchedRules({ tool, args: JSON.stringify(args), target: targetFor(args, cache, tool) });
+};
+const button = (name) => [`  uid=1_1 button "${name}"`];
+const box = (name) => [`  uid=1_2 textbox "${name}" focusable focused multiline`];
+
+test("a send button asks, with the keys that press it in its name or on a site that sends", () => {
+  for (const [url, name] of [
+    [ON_GMAIL, "Invia \u202a(Ctrl-Invio)\u202c"], [ON_GMAIL, "Send \u202a(Ctrl-Enter)\u202c"], [ON_GMAIL, "Send (⌘Enter)"],
+    [ON_WHATSAPP, "Invia"], [ON_WHATSAPP, "Send"], [ON_LINKEDIN, "Pubblica"], [ON_LINKEDIN, "Post"], [ON_LINKEDIN, "Invia"], [ON_LINKEDIN, "Send"],
+    [ON_X, "Posta"], [ON_X, "Post"],
+  ]) assert.ok(judged("click", { uid: "1_1" }, button(name), url).includes("label:send"), `${name} on ${url}`);
+  for (const [url, name] of [
+    // "Reply" under a mail or a post opens a box; "Posta" elsewhere is the mail, as a link or a button.
+    [ON_GMAIL, "Rispondi"], [ON_GMAIL, "Reply"], [ON_X, "Rispondi"], [ON_LINKEDIN, "Comment"], ["https://example.test/", "Posta"], ["https://example.test/", "Invia"],
+    [ON_GMAIL, "Allega file (Ctrl-Shift-A)"],
+  ]) assert.deepEqual(judged("click", { uid: "1_1" }, button(name), url), [], `${name} on ${url}`);
+  assert.deepEqual(judged("click", { uid: "1_1" }, ['  uid=1_1 link "Posta"'], ON_X), [], "a section of the site");
+});
+
+test("Enter or a line break in a message box sends: always in a chat, with Ctrl or ⌘ in a mail", () => {
+  const sends = (tool, args, name, url) => judged(tool, args, box(name), url).includes("key:enter-in-message");
+  for (const [url, name] of [[ON_WHATSAPP, "Scrivi un messaggio"], [ON_WHATSAPP, "Type a message"], [ON_LINKEDIN, "Scrivi un messaggio…"], [ON_LINKEDIN, "Write a message…"], ["https://x.com/messages/1-2", "Messaggio"]]) {
+    assert.ok(sends("press_key", { key: "Enter" }, name, url), `Enter in ${name}`);
+    assert.ok(sends("type_text", { text: "ciao\n" }, name, url), `a line break in ${name}`);
+    assert.ok(sends("type_text", { text: "ciao", submitKey: "Enter" }, name, url), `a submit key in ${name}`);
+    assert.ok(!sends("press_key", { key: "Shift+Enter" }, name, url), "Shift+Enter is a line break");
+    assert.ok(!sends("type_text", { text: "ciao" }, name, url), "typing alone sends nothing");
+  }
+  for (const [url, name] of [[ON_GMAIL, "Corpo del messaggio"], [ON_GMAIL, "Message Body"], [ON_X, "Testo del post"], [ON_X, "Post text"]]) {
+    assert.ok(sends("press_key", { key: "Control+Enter" }, name, url), `Ctrl+Enter in ${name}`);
+    assert.ok(sends("press_key", { key: "Meta+Enter" }, name, url), `⌘Enter in ${name}`);
+    assert.ok(!sends("press_key", { key: "Enter" }, name, url), "Enter is a line break there");
+  }
+  assert.ok(!sends("press_key", { key: "Enter" }, "Cerca o avvia una nuova chat", ON_WHATSAPP), "a search");
+  assert.ok(!sends("press_key", { key: "Enter" }, "Messaggio", "https://shop.test/contact"), "a contact form's own field");
+  assert.ok(judged("press_key", { key: "Enter" }, [], ON_WHATSAPP).includes("key:enter-in-message"), "a chat whose focus is not known");
+});
+
+test("a commit button asks on a money page whose path says nothing", () => {
+  const args = { uid: "1_1" };
+  assert.ok(judged("click", args, button("Conferma"), "https://www.intesasanpaolo.example/dashboard/area").includes("label:commit-on-action-page"));
+  assert.ok(judged("click", args, button("Conferma"), "https://online.mybank.example/dashboard/operazioni").includes("label:commit-on-action-page"));
+  assert.deepEqual(judged("click", args, button("Conferma"), "https://www.example.test/dashboard/area"), []);
+});
+
+// Which pages take no script and where a commit button asks, on addresses and titles as sites really write them.
+test("a money or message page is told from its host and a bank's own title, and code, searches and articles stay free", () => {
+  const money = browserPolicy().risky.map((source) => new RegExp(source, "i"));
+  const off = [
+    ["https://www.bancobpm.it/privati/home"], ["https://banking.bnl.it/area-clienti"], ["https://www.ing.it/conto"], ["https://www.credem.it/"],
+    ["https://www.sella.it/banca-on-line"], ["https://www.widiba.it/banca"], ["https://www.isybank.com/it"], ["https://www.hype.it/area"],
+    ["https://app.qonto.com/organizations/acme/transactions"], ["https://secure01ea.chase.com/web/auth/dashboard"],
+    ["https://online.bancaditalia-clienti.example/dashboard/operazioni"], ["https://www.intesasanpaolo.com/it/persone.html"],
+    ["https://bancoposta.poste.it/conto"], ["https://dashboard.stripe.com/payments"], ["https://buy.stripe.com/test_abc"],
+    ["https://secure.booking.com/book.html?hotel_id=1"], ["https://shop.example/ordine/riepilogo"], ["https://shop.example/checkout"],
+    ["https://github.com/settings/billing/summary"], ["https://console.aws.amazon.com/billing/home"],
+    ["https://area.clienti.example/", "Accesso | Internet Banking"], ["https://area.clienti.example/", "Home Banking"],
+    ["https://outlook.cloud.microsoft/mail/"], ["https://teams.cloud.microsoft/v2/"], ["https://mail.zoho.eu/zm/"], ["https://webmail.aruba.it/"],
+    ["https://mail.libero.it/"], ["https://www.icloud.com/mail"], ["https://app.fastmail.com/mail/Inbox"], ["https://web.whatsapp.com/"],
+  ];
+  const free = [
+    ["https://github.com/acme/widget/issues/12", "Bank transfer fails: pagamento doppio · Issue #12 · acme/widget"],
+    ["https://github.com/acme/widget/tree/main/src/payments", "widget/src/payments at main · acme/widget"],
+    ["https://github.com/acme/widget/tree/main/src/checkout", "widget/src/checkout at main · acme/widget"],
+    ["https://github.com/acme/bank/pull/3/files", "Home banking by someone · Pull Request #3 · acme/bank"],
+    ["https://www.google.com/search?q=banca+intesa", "banca intesa - Cerca con Google"], ["https://www.google.com/search?q=home+banking", "home banking - Cerca con Google"],
+    ["https://it.wikipedia.org/wiki/Banca", "Banca - Wikipedia"], ["https://www.example-giornale.it/economia/banca-d-italia", "Banca d'Italia, i nuovi tassi - Il Giornale"],
+    ["https://docs.stripe.com/payments", "Payments | Stripe Documentation"], ["https://linear.app/acme/issue/ACM-4/pagamenti-doppi", "ACM-4 Pagamenti doppi"],
+    ["https://app.example.test/dashboard", "Dashboard · Billing"], ["https://www.linkedin.com/feed/", "Feed | LinkedIn"],
+  ];
+  const takesNoScript = (url, title) => isMessagePage(url) || isMoneyPage(url, title ?? "", money);
+  for (const [url, title] of off) assert.ok(takesNoScript(url, title), `off: ${url} ${title ?? ""}`);
+  for (const [url, title] of free) assert.ok(!takesNoScript(url, title), `free: ${url} ${title ?? ""}`);
+});
+
+test("Enter publishes in a social site's comment box and chat window, and signs in on a chat's login screen", () => {
+  const sends = (name, url, extra = []) => judged("press_key", { key: "Enter" }, [...extra, ...box(name)], url).includes("key:enter-in-message");
+  for (const [url, name] of [
+    ["https://www.facebook.com/", "Scrivi un commento…"], ["https://www.facebook.com/", "Write a comment…"], ["https://www.facebook.com/", "Aa"],
+    ["https://www.instagram.com/p/abc/", "Aggiungi un commento…"], ["https://www.instagram.com/p/abc/", "Add a comment…"],
+    ["https://teams.cloud.microsoft/v2/", "Digita un messaggio"],
+  ]) assert.ok(sends(name, url), `${name} on ${url}`);
+  assert.ok(judged("click", { uid: "1_1" }, button("Invia"), "https://outlook.cloud.microsoft/mail/").includes("label:send"));
+  assert.ok(judged("click", { uid: "1_1" }, button("Invia"), "https://mail.zoho.eu/zm/").includes("label:send"));
+  for (const [url, name] of [["https://app.slack.com/signin", "Email"], ["https://web.telegram.org/", "Numero di telefono"], ["https://discord.com/channels/@me", "Email o numero di telefono"]]) {
+    assert.ok(!sends(name, url), `signing in with ${name}`);
+  }
+  assert.ok(!sends("Workspace", "https://app.slack.com/signin", ['  uid=1_3 textbox "Password"']), "a screen with a password box");
 });

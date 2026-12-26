@@ -19,7 +19,12 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             reason: { type: String, enum: ['new', 'day'], required: true },
             news: [new Schema({ kind: String, count: Number }, { _id: false })],
             retried: { type: Boolean },
-            items: [new Schema({ kind: String, id: String, again: Boolean }, { _id: false })],
+            items: [
+              new Schema(
+                { kind: String, id: String, key: String, again: Boolean, quiet: Boolean },
+                { _id: false },
+              ),
+            ],
             others: [new Schema({ kind: String, id: String }, { _id: false })],
           },
           { _id: false },
@@ -59,9 +64,24 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             type: new Schema({ text: String, keys: [String] }, { _id: false }),
             default: null,
           },
+          urgent: [
+            new Schema({ key: String, private: Boolean, at: Date, day: String }, { _id: false }),
+          ],
         },
         { _id: false },
       ),
+    },
+    /** When the person last read the new chat's list. */
+    listedAt: { type: Date },
+    /** What was pushed to the phone, so it is pushed once. */
+    pushed: {
+      type: [
+        new Schema(
+          { key: String, deadline: Date, at: { type: Date, required: true }, seen: Boolean },
+          { _id: false },
+        ),
+      ],
+      default: [],
     },
     tenantId: { type: String, index: true },
   });

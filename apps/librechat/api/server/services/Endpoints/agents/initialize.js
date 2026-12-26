@@ -57,6 +57,7 @@ const {
   getMCPRequestContext,
   createSubagentCodeRouting,
   hasEntityEmbeddings,
+  timeTurnPhase,
 } = require('@librechat/api');
 const {
   ResourceType,
@@ -190,23 +191,28 @@ function createToolLoader(
   }) {
     const agent = { id: agentId, tools, provider, model, tool_options };
     try {
-      return await loadAgentTools({
+      /** TENANT-ONLY: how long the first agent's tool definitions took, for a slow turn's line. */
+      return await timeTurnPhase(
         req,
-        res,
-        agent,
-        signal,
-        streamId,
-        jobCreatedAt,
-        requestBody,
-        tool_resources,
-        codeExecutionContext,
-        attachedEnvironmentOptOut,
-        definitionsOnly,
-        accessibleMcpServerNames,
-        waitForOAuthSignIn,
-        upstreamTokenProvider,
-        upstreamTokenProviderResolver,
-      });
+        'definitions',
+        loadAgentTools({
+          req,
+          res,
+          agent,
+          signal,
+          streamId,
+          jobCreatedAt,
+          requestBody,
+          tool_resources,
+          codeExecutionContext,
+          attachedEnvironmentOptOut,
+          definitionsOnly,
+          accessibleMcpServerNames,
+          waitForOAuthSignIn,
+          upstreamTokenProvider,
+          upstreamTokenProviderResolver,
+        }),
+      );
     } catch (error) {
       if (isFatalAgentInitializationError(error, { signal }) || isContentFilterError(error)) {
         throw error;

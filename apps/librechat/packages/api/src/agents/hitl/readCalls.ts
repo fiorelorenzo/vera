@@ -7,9 +7,12 @@ import type {
   TToolApprovalReadCallCondition,
 } from 'librechat-data-provider';
 import { matchesToolWords } from './toolWords';
+import { scriptRequests } from './readScript';
 
 /** Longest argument value a rule reads: a longer one is not a call anybody listed as a read. */
 const MAX_VALUE_LENGTH = 4096;
+/** Longest script a `script` condition reads. */
+const MAX_SCRIPT_LENGTH = 32768;
 /** Longest value the card's reason quotes back. */
 const MAX_QUOTED_LENGTH = 120;
 
@@ -114,13 +117,21 @@ function decodedUrl(value: string): string | null {
   }
 }
 
+/** An argument given as nothing is not given. */
+export const isAbsent = (value: unknown): boolean =>
+  value === undefined ||
+  value === null ||
+  value === '' ||
+  value === false ||
+  (Array.isArray(value) && value.length === 0);
+
 /**
  * Whether one condition holds on the call's arguments. `unreadable` is the answer when the condition cannot be evaluated (the
  * argument is missing, is not a text or is longer than a rule reads, the pattern is one this check does not honour, or the condition
  * sets neither or both of `oneOf` and `pattern`): `false` for a rule that lists reads, since a call that cannot be shown to be a read
  * is not one, and `true` for a rule that lists calls that ask, since a call that cannot be shown to be harmless asks.
  */
-function conditionHolds(
+export function conditionHolds(
   condition: TToolApprovalReadCallCondition,
   input: Record<string, unknown>,
   unreadable: boolean,
@@ -129,6 +140,22 @@ function conditionHolds(
     return unreadable;
   }
   const value = input[condition.argument];
+  if (condition.any === true) {
+    return true;
+  }
+  if (condition.script != null) {
+    if (typeof value !== 'string' || value.length > MAX_SCRIPT_LENGTH) {
+      return unreadable;
+    }
+    const { client, reads } = condition.script;
+    const requests = scriptRequests(value, client);
+    if (requests == null) {
+      return unreadable;
+    }
+    return requests.every((request) =>
+      reads.some((when) => when.every((each) => conditionHolds(each, request, false))),
+    );
+  }
   if (typeof value !== 'string' || value.length > MAX_VALUE_LENGTH) {
     return unreadable;
   }

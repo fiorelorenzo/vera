@@ -18,6 +18,8 @@ jest.mock('~/models', () => ({
   bulkSaveMessages: jest.fn(),
   bulkIncrementTagCounts: jest.fn(),
   getSharedMessages: jest.fn(),
+  findActiveSharedLink: jest.fn(),
+  findShareConversationRetention: jest.fn(),
 }));
 
 jest.mock('~/server/controllers/ModelController', () => ({
@@ -817,6 +819,21 @@ describe('forkSharedConversation', () => {
     });
     expect(bulkSaveConvos).not.toHaveBeenCalled();
     expect(bulkSaveMessages).not.toHaveBeenCalled();
+  });
+
+  /** TENANT-ONLY: published into history, a copy would be remembered and learned from. */
+  test('keeps the copy of a shared temporary chat temporary', async () => {
+    const { findActiveSharedLink, findShareConversationRetention } = require('~/models');
+    findActiveSharedLink.mockResolvedValueOnce({ user: 'owner1', conversationId: 'source1' });
+    findShareConversationRetention.mockResolvedValueOnce({ isTemporary: true });
+
+    await forkSharedConversation({ shareId: 'share123', requestUserId: 'user1' });
+
+    expect(findShareConversationRetention).toHaveBeenCalledWith('owner1', 'source1');
+    expect(bulkSaveConvos.mock.calls[0][0][0]).toMatchObject({
+      isTemporary: true,
+      expiredAt: expect.any(Date),
+    });
   });
 
   test('should use an available endpoint when the deployment does not expose OpenAI', async () => {

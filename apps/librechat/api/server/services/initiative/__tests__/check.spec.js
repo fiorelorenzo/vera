@@ -337,7 +337,11 @@ describe('the check for something new', () => {
     await after(0);
     world.items.post = ['m2', 'm1'];
     await after(HOUR);
-    expect(runRound.mock.calls[0][0]).toMatchObject({ items: [], others: [], shared: {} });
+    expect(runRound.mock.calls[0][0]).toMatchObject({
+      items: [{ kind: 'mail', id: 'm2', quiet: true }],
+      others: [],
+      shared: {},
+    });
   });
 
   it('describes the new items through the voice of the box that may read their headers', async () => {
@@ -376,6 +380,38 @@ describe('the check for something new', () => {
     await after(HOUR);
     expect(runRound.mock.calls.map(([round]) => round.items)).toEqual([
       [{ kind: 'mail', id: 'm3', again: true }],
+    ]);
+    expect(await after(HOUR)).toEqual([]);
+  });
+
+  it('gives nothing back of what a round within its limits left unread', async () => {
+    const { world, after, runRound } = shared();
+    await after(0);
+    give(world, ['m3', 'm1']);
+    runRound.mockImplementation(async (round) => ({ ended: 'handed_over', unseen: round.items }));
+    await after(HOUR);
+    expect(await after(HOUR)).toEqual([]);
+  });
+
+  it('keeps the flag of an item waiting to be given back when it is new again', async () => {
+    let held = [];
+    const { after, runRound } = setup({
+      fetchSources: async () => [{ id: 'chat', sources: [{ server: 'board', kind: 'tracker' }] }],
+      readerFor: async () => async (_voice, source) => (source.kind === 'chats' ? [] : held),
+      hasMatters: async () => false,
+    });
+    await after(0);
+    runRound.mockImplementation(async (round) => ({
+      ended: 'handed_over',
+      limit: 'tokens',
+      unseen: round.items,
+    }));
+    held = [{ hash: 'h1', id: 'c1' }];
+    await after(HOUR);
+    held = [{ hash: 'h2', id: 'c1' }, ...held];
+    await after(HOUR);
+    expect(runRound.mock.calls[0][0].items).toEqual([
+      { kind: 'tracker', id: 'c1', quiet: true, again: true },
     ]);
     expect(await after(HOUR)).toEqual([]);
   });
@@ -454,5 +490,26 @@ describe('the check for something new', () => {
     });
     await built.after(0);
     expect(sorted.others).toEqual([{ voice: 'chat', items: [{ kind: 'mail', id: 'here' }] }]);
+  });
+
+  it('looks at what cannot wait at every check, rounds or not', async () => {
+    const pushUrgent = jest.fn().mockRejectedValue(new Error('unreachable'));
+    const { make, world } = setup({ pushUrgent });
+    const check = make();
+    await check.tick();
+    world.t += 61 * 60 * 1000;
+    await check.tick();
+    expect(pushUrgent).toHaveBeenCalledTimes(2);
+    expect(pushUrgent).toHaveBeenLastCalledWith({ person, voices: VOICES.map(({ id }) => id) });
+  });
+
+  it('looks at what cannot wait while the plan window holds the rounds', async () => {
+    const pushUrgent = jest.fn();
+    const { make } = setup({
+      pushUrgent,
+      initiativeFor: async () => ({ runs: false, reason: 'window' }),
+    });
+    await make().tick();
+    expect(pushUrgent).toHaveBeenCalledTimes(1);
   });
 });
