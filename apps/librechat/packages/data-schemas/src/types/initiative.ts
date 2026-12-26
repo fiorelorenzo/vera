@@ -13,7 +13,7 @@ export interface IInitiativeResult {
   limit?: string;
   calls?: number;
   promptTokens?: number;
-  /** Of the new items the round was given, how many it never looked at before its limit. */
+  /** Of the round's own new items, how many it never looked at. */
   unseen?: number;
   /** Of the prompt tokens, those the provider read from its cache. */
   cacheReadTokens?: number;
@@ -33,8 +33,12 @@ export interface IInitiativeRound extends IInitiativeResult {
 export interface IInitiativeItem {
   kind: string;
   id: string;
+  /** The card it is about, where the id is a notification's. */
+  key?: string;
   /** It was already given back once. */
   again?: boolean;
+  /** Counted and not named to the round: no other voice reads where it came from. */
+  quiet?: boolean;
 }
 
 export type IInitiativePending = Pick<IInitiativeRound, 'voice' | 'reason' | 'news'> & {

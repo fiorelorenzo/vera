@@ -190,11 +190,11 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
   };
   let ended = 'failed';
   let limit;
-  /** How many of the new items a round at its limit never looked at: a blind round, not a cheap one. */
+  /** How many of the new items the round never looked at: a blind round, not a cheap one. */
   let unseen;
   const note = async () => {
     logger.info(
-      `[initiative] ${person.id}: the round of ${voice.id} ended (${ended}${limit ? ` at the ${limit} limit` : ''}, ${cost.calls} calls, ${cost.promptTokens} prompt (${cost.cacheReadTokens} read from cache) and ${cost.completionTokens} completion tokens${unseen ? `, ${unseen} new items never looked at` : ''})`,
+      `[initiative] ${person.id}: the round of ${voice.id} ended (${ended}${limit ? ` at the ${limit} limit` : ''}, ${cost.calls} calls, ${cost.promptTokens} prompt (${cost.cacheReadTokens} read from cache) and ${cost.completionTokens} completion tokens${unseen == null ? '' : `, ${unseen} new items never looked at`})`,
     );
     /** A record that could not be written fails nothing: the round ran, and its own error is the one to report. */
     await db
