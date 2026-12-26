@@ -316,6 +316,8 @@ async function startCalls(tag) {
 }
 async function stopCalls(tag) {
   if (!FROM) return;
+  // The last round is judged as the installation left alone: a service that was just replaced is given a moment to listen.
+  await sleep(30_000);
   await dx(["docker", "stop", "-t", "90", `calls-${tag}`]);
   const logs = await dxMust(["docker", "logs", `calls-${tag}`]);
   await dx(["docker", "rm", "-f", `calls-${tag}`]);

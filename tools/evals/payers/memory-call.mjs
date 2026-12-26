@@ -16,6 +16,9 @@ const IN = "/run/vera";
 const userId = process.argv[2];
 const gate = process.env.PAYERS_GATE_KEY;
 process.env.VERA_CLIENTS_DIR = `${IN}/clients`;
+// Where the run's identity keys are: the memory gate's own signs the jobs, the shared secret derives a plan account's prefix.
+process.env.VERA_CONFIG_HOME = `${IN}/config`;
+process.env.VERA_IDENTITY_KEY_FILE = `${IN}/identity.key`;
 process.env.VERA_SUBSCRIPTION_PROXY_PORT = "4411";
 // The run's tenant has no memory server, since no chat of it remembers: the archive these calls name is one of the person's.
 const tenant = () => {
