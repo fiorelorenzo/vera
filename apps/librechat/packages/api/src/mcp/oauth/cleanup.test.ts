@@ -358,6 +358,59 @@ describe('cleanupMCPServerOAuth', () => {
       },
     };
 
+    it('revokes a sign-in with Vera’s app through the operator’s service, or through nobody', async () => {
+      const operator = 'https://connect.example.com';
+      const app = {
+        client_id: 'vera-connect:slack',
+        connect_url: operator,
+        connect_provider: 'slack',
+        revocation_endpoint: `${operator}/v1/revoke`,
+      };
+      const revoke = async (oauth: typeof app) => {
+        const revokeOAuthToken = jest.fn();
+        const { deleteTokens, dependencies } = createRevocationDependencies(revokeOAuthToken);
+        dependencies.tokenStorage.getClientInfoAndMetadata = jest.fn(async () => ({
+          clientInfo: { client_id: app.client_id },
+          clientMetadata: {
+            credential_set_id: 'generation-1',
+            server_url: 'https://example.com/mcp',
+            token_endpoint: `${operator}/v1/token`,
+            revocation_endpoint: app.revocation_endpoint,
+            client_source: 'configured',
+          },
+        }));
+        await cleanupMCPServerOAuth({
+          ...params,
+          serverConfigOverride: { ...params.serverConfigOverride, oauth },
+          dependencies,
+        });
+        expect(deleteTokens).toHaveBeenCalled();
+        return revokeOAuthToken.mock.calls;
+      };
+      process.env.TENANT_CONNECT_URL = operator;
+      try {
+        const asked = await revoke(app);
+        expect(asked).toHaveLength(2);
+        expect(asked[0][3]).toMatchObject({
+          connect: { url: operator, provider: 'slack' },
+          userId: 'user-1',
+        });
+
+        const moved = 'https://elsewhere.example.com';
+        const elsewhere = [
+          { ...app, connect_url: moved },
+          { ...app, connect_url: moved, revocation_endpoint: `${moved}/v1/revoke` },
+          { ...app, revocation_endpoint: `${moved}/v1/revoke` },
+          { ...app, client_id: 'another' },
+        ];
+        for (const oauth of elsewhere) {
+          expect(await revoke(oauth)).toEqual([]);
+        }
+      } finally {
+        delete process.env.TENANT_CONNECT_URL;
+      }
+    });
+
     it('stays best effort for a user removing their own connection', async () => {
       const revokeOAuthToken = jest.fn().mockRejectedValue(new Error('503'));
       const { deleteTokens, dependencies } = createRevocationDependencies(revokeOAuthToken);

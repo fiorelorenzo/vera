@@ -82,6 +82,8 @@ export interface MCPOAuthFlowMetadata extends FlowMetadata {
   oauthPersistenceWaitTimeout?: number;
   state: string;
   codeVerifier?: string;
+  /** TENANT-ONLY: this sign-in is Vera's app's, through the connect service: its `state` is the service's, which trades the code. */
+  connect?: { url: string; provider: string };
   clientInfo?: OAuthClientInformation;
   /** Whether this flow uses a configured client or a dynamically registered client. */
   clientSource?: OAuthClientSource;

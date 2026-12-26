@@ -301,6 +301,58 @@ Only calls that reach `/browser-gate` (or `/browser-gate/preflight`, when it ask
 (`judgeCall` on the patterns `/browser-gate/policy` serves, the function the service classifies with) passes without asking, and a call refused because the service was unreachable, leave none.
 Shipping the log anywhere else is out of scope.
 
+### How long each phase of a browser action takes
+
+A click's duration as the head measures it starts when the call is dispatched, so it counts the wait behind the other calls sent with it and says nothing of where the time went. The shim therefore times every `tools/call` itself (`guard/call-times.mjs`) and, once the answer is written, posts one record to `POST /browser-gate/times`. Nothing waits for that post, and a service that cannot take it costs the figure and nothing else. A call the client gives up on is recorded at that moment, as failed.
+
+A call is in exactly one phase at a time, so the phases add up to its total:
+
+| Phase | What the time is |
+| --- | --- |
+| `wait` | before the guard acts on the call: the profile being started, the handoff check, the tab checks; the pause before a browser that was not answering is asked again |
+| `gate` | the look at the element, the pre-filter and the service's answer (a script's refusal included) |
+| `queue` | behind other calls in the browser server, which runs one at a time, for the call itself and for those the shim makes for it |
+| `browser` | chrome-devtools-mcp's own time: the element lookup, the input, the wait for the page to settle after an action, the snapshot when one is asked. The settle wait (up to 100 ms for a navigation to start, 3 s for it to finish, then 100 ms without a DOM change, capped at 3 s) is inside its one call and leaves no trace outside it, so it is not told apart, and the server is not patched for it |
+| `labels` | the snapshot's element labels sent to the service |
+| `after` | what else is done on the answer before it leaves: the tabs told to the broker, password checks |
+| `challenge` | the bot challenge check |
+| `picture` | the picture for the panel |
+| `own` | a tool the shim answers itself (`request_secret`, `fill_secret`, `keep_page`, the handoff and workspace tools), not split further |
+
+`src/services/escalation/browser-times.mjs` keeps the records in `~/.local/state/agent-escalation/browser-times.jsonl` (0600, beside the decision log, so in the installation's own state), renamed to `.1` at 5 MiB or 30 days after its first record, so two segments are the most there is and a record is gone within two months of use. A record is a time, the tool's name (a name that is not shaped like one is `other`), `ok`, `failed` or `refused`, the total and the phases in milliseconds: **no address, text, uid, person, conversation or argument**, and the service writes only those fields whatever was posted.
+
+```sh
+node src/services/escalation/browser-times.mjs [--days 30]
+# on a compose installation
+docker exec vera-escalation node /opt/vera/src/services/escalation/browser-times.mjs
+```
+
+It prints, by tool, the number of calls, the middle case and the 90th percentile of the total and of each phase, and names the longest phase. Refused calls are counted and left out of the figures: they never ran. Spec: `guard/mcp-shim-times.test.mjs`, `browser-times.test.mjs`.
+
+### A page that cannot be read
+
+The model's client waits 120 s for an answer and learns nothing when it gives up, so the shim gives a **reading** up first: `take_snapshot`, `take_screenshot`, `list_pages`, `list_console_messages`, `get_console_message`, `list_network_requests`, `get_network_request` and `wait_for`, 14 s after the call arrives (`BROWSER_READ_LIMIT_MS`; a call that names a `timeout` waits that long plus 5 s). The answer comes within 20 s. **Nothing is reloaded or closed by the guard**: a page that is only slow gets there by itself, and a reload or a close that the model did not ask for can send a form twice or lose what somebody typed.
+
+`chrome-devtools-mcp` runs one call at a time and cannot drop one, so a call waiting on a dead page holds every later one, on every tab, until puppeteer's own 180 s. Measured on 2026-12-26 with chrome-devtools-mcp 1.10.1 on Chrome 158, both `chrome-headless-shell` and the headed Chrome:
+
+| The page | Does a reading hang? | What ends it |
+| --- | --- | --- |
+| a script that does not yield (also in a frame) | yes | the script ending, or closing the tab: a reload, a navigation and `Page.crash` from outside do nothing |
+| a crashed renderer | yes | closing the tab (a reload from outside also does, which the guard does not do) |
+| a dialog opened before the browser server attached (a restart of the head), headed Chrome only | yes, `list_pages` too | a person answering it, or closing the tab |
+| a dialog the server saw open | no: it answers at once, naming `handle_dialog` | |
+| a dialog under `chrome-headless-shell` | no | |
+| `beforeunload` | no: the server accepts it | |
+| still loading, a background tab | no | |
+
+**What the answer says**, as far as the guard can tell: the call the server is on, its page and for how long; whether that page does not answer (a busy script or a dialog) or has crashed (`guard/page-state.mjs` asks it for a trivial result on its own debugging socket); that an earlier action is still running and may or may not have happened; that a person holds the screen; that the profile is still starting (nothing was sent to the browser).
+
+**While the server is held** by a call a reading was given up on, a further call is answered at once with the same facts instead of queueing. When the held call is answered, everything works again by itself.
+
+**`close_page` is the way out, and the model's choice.** While the server is held, `close_page` for the page that holds it is carried out by the shim through the browser's own `/json/close` (on a container, `/cdp-raw/json/close`), which needs nothing of the page. What is on the tab is lost. It is refused when a person holds the screen or the service that knows cannot be asked, when a password is held or being asked for, when an action is what holds the server or one was cancelled and never answered, when this conversation did not open the tab (the shim records that for `--turn-tabs`, in its own memory, so not after a restart or on a mount without it), when it is the only tab, when the page answers again, or when the server has moved on to another call while this was checked. Where the page answers and the reading is only slow, the answer does not offer the close. The person can then close it by taking control in the browser panel. It is said to be closed only when the endpoint answered 2xx and the tab left the list.
+
+A call the client cancels is still running in chrome-devtools-mcp, which answers it with nothing, so the shim holds it as running until a `list_pages` of its own, sent after it, is answered. A late answer to a reading given up reaches nobody and does not count as the page read again after a handoff; the labels of a late tree still go to the gate. Spec: `guard/mcp-shim-unread.test.mjs` (fake browser) and `guard/mcp-shim-real-chrome.test.mjs` (a slow page whose POST arrives once, and a page that never yields, on a real Chrome).
+
 ### How a gate reaches the person's phone, and where it is answered
 
 A browser confirmation is not one of these any more: it is asked in the chat (the next section). The text below covers handoffs and password requests.

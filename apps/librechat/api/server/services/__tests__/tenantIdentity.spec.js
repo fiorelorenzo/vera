@@ -63,6 +63,13 @@ describe('tenantIdentity', () => {
     expect(claims(other)).not.toHaveProperty('voice');
   });
 
+  it('fills no placeholder with an identity for the connect service, which the head alone asks for', () => {
+    expect(fillIdentity('x={{VERA_IDENTITY:connect}}', user, { now: NOW })).toBe('x=');
+    expect(claims(signIdentity(user, { aud: 'connect', now: NOW }))).toMatchObject({
+      aud: 'connect',
+    });
+  });
+
   it('names the voice and the project of the chat to the planning service, where a plan lives', () => {
     process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_a: 'chat' });
     const projectId = 'b'.repeat(24);

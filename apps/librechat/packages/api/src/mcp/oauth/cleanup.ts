@@ -7,6 +7,7 @@ import type { MCPOAuthTokens } from './types';
 import { getMCPAppToolsPublicationGeneration } from '~/mcp/toolsChanged';
 import { getMCPOAuthLeaseId, MCPTokenStorage } from './tokens';
 import { MCPOAuthHandler } from './handler';
+import { connectAppOf } from './connect';
 import { isOAuthServer } from '~/mcp/utils';
 
 export function getMCPServerGeneration(config: ParsedServerConfig): string {
@@ -649,7 +650,31 @@ async function cleanupMCPServerOAuthWithFenceHeld({
     return;
   }
 
+  /** Vera's app, when the stored sign-in is one of it and the configuration still says the same service. */
+  const connect =
+    clientInfo.client_id === serverConfig.oauth?.client_id &&
+    clientMetadata.revocation_endpoint === serverConfig.oauth?.revocation_endpoint
+      ? connectAppOf(serverConfig.oauth)
+      : undefined;
+  /** A token of Vera's app is revoked through the operator's service or by nobody: it is posted to no other address. */
+  if (!connect && clientInfo.client_id.startsWith('vera-connect:')) {
+    logger.warn(
+      `[maybeUninstallOAuthMCP] ${serverName} no longer names the connect service that signed in; clearing local state.`,
+    );
+    await clearStoredMCPOAuthState({
+      userId,
+      serverName,
+      dependencies,
+      skipOAuthFlows: true,
+      credentialSetId,
+      tokenSnapshot,
+      strict,
+    });
+    reportUnasked();
+    return;
+  }
   const revocationMetadata = {
+    ...(connect && { connect, userId }),
     serverUrl: storedServerUrl,
     clientId: clientInfo.client_id,
     clientSecret: clientInfo.client_secret ?? '',

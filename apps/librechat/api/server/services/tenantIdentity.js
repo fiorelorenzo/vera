@@ -22,6 +22,8 @@ const { isGuest } = require('./guestRole');
 
 /** The audience that erases a person (`src/erasure/route.mjs`). Only `signErasureIdentity` signs it: never `signIdentity`, so no header placeholder, tool or model reaches it. */
 const ERASURE_AUDIENCE = 'erasure';
+/** The audience of the connect service (`docs/develop/servers/connect.md`). The head's own connector sign-in asks for it with `signIdentity`: no placeholder is filled with it, so no server's header carries it. */
+const CONNECT_AUDIENCE = 'connect';
 
 const IDENTITY_HEADER = 'x-vera-identity';
 const DEFAULT_TTL_SEC = 60;
@@ -241,6 +243,9 @@ function voiceOfAgent(agentId, env = process.env) {
 function fillIdentity(text, user, opts = {}) {
   const { agentId, projectId, machineId, ...rest } = opts;
   return String(text).replace(IDENTITY_PLACEHOLDER, (_m, aud) => {
+    if (aud === CONNECT_AUDIENCE) {
+      return '';
+    }
     const voice = VOICE_AUDIENCES.has(aud) ? voiceOfAgent(agentId) : undefined;
     const project =
       PROJECT_AUDIENCES.has(aud) && PROJECT.test(projectId ?? '') ? projectId : undefined;
