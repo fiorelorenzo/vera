@@ -131,10 +131,10 @@ function createInvites(deps) {
   };
 
   /** Writes a new link for `email`, stopping any earlier one of its type, and answers its token. */
-  async function write({ type, email, userId, seconds, metadata }) {
+  async function write({ type, email, userId, seconds, metadata, replaces = {} }) {
     const token = mintToken();
     const expiresAt = new Date(now() + seconds * 1000);
-    await Token.deleteMany({ email, type });
+    await Token.deleteMany({ email, type, ...replaces });
     await Token.create({
       userId,
       email,
@@ -176,6 +176,8 @@ function createInvites(deps) {
       userId: account._id,
       seconds: kind === 'reset' ? OWN_RESET_SECONDS : LIFETIME_SECONDS[kind],
       metadata: { mailed: true },
+      /* Anyone who knows an address can ask: an administrator's link, which may be the only one that reaches them, stays. */
+      replaces: { 'metadata.mailed': true },
     });
   }
 
@@ -439,11 +441,15 @@ function createInvites(deps) {
         }
         /* A link that came by mail proves the address too. */
         const mailed = claimed.metadata?.get?.('mailed') ?? claimed.metadata?.mailed;
-        await User.updateOne(
-          { _id: account._id },
-          { $set: { password: hash, ...(mailed === true ? { emailVerified: true } : {}) } },
-        );
+        /* The cutoff retires every token issued before now, sessions or not: who changes a password may have been broken into. */
+        await updateAccount(account._id, {
+          password: hash,
+          credentialsChangedAt: new Date(now()),
+          ...(mailed === true ? { emailVerified: true } : {}),
+        });
         await deleteAllUserSessions({ userId: account._id });
+        /* Another reset link of theirs, mailed or handed over, is done with too. */
+        await Token.deleteMany({ email, type: TYPES.reset });
         logger.info(`[tenant/invites] reset link used for ${email}`);
         return { ok: true, kind, userId: account._id, email };
       }

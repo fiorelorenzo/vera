@@ -72,15 +72,17 @@ function createAccountMail(deps = {}) {
 
   /**
    * Mails a link an administrator or an inviter just made. Under company sign-in an invitation says to use the company account.
-   * @param {{ kind: 'invite' | 'reset' | 'guest', email: string, token: string, expiresAt: Date, guestUntil?: Date, headers?: object }} args
+   * @param {{ kind: 'invite' | 'reset' | 'guest', email: string, token: string, expiresAt: Date, guestUntil?: Date, headers?: object, by?: string }} args
+   *   `by` is who invited a guest, whose mails are limited
    */
-  const link = ({ kind, email, token, expiresAt, guestUntil, headers }) =>
+  const link = ({ kind, email, token, expiresAt, guestUntil, headers, by }) =>
     guarded(kind, async () => {
       const { language, timeZone } = await readerAt(email, headers);
       return mailer().send({
         to: email,
         kind: kind === 'invite' && !passwordsOn() ? 'invite_company' : kind,
         language,
+        by,
         prepare: async (url) => ({
           link: `${url}/invite#${token}`,
           until: formatWhen(new Date(expiresAt), language, timeZone),
@@ -133,13 +135,14 @@ function createAccountMail(deps = {}) {
   /** The address an administrator just gave a person: they confirm that mail reaches them there. */
   const verifyAddress = (email, headers) => own('verify', email, headers);
 
-  const ended = (email) =>
+  /** `by` is who ended a guest, whose mails to guests are limited. */
+  const ended = (email, by) =>
     guarded('ended', async () => {
       if (!mailOn()) {
         return { state: 'off' };
       }
       const { language } = await readerAt(email);
-      return mailer().send({ to: email, kind: 'ended', language });
+      return mailer().send({ to: email, kind: 'ended', language, by });
     });
 
   /** The language is the one noted when the erasure was asked: the account is gone by now. No record of the address is kept. */

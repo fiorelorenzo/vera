@@ -25,3 +25,19 @@ export function checkMailChange({ caller, before, paths, creds }) {
   const message = "The mail server is changed by the installation's owner alone.";
   throw new ChangeError(message, { code: "not_owner", status: 403, problems: [{ path: "mail", message }] });
 }
+
+/** Who the file names as the owner: the address, and the head id that stands for the same person. */
+const ownership = (tenant) => [ownerEmail(tenant), tenant.access?.ownerUserId ?? null];
+
+/**
+ * Refuses a change of who owns the installation by anyone but the owner: what is the owner's alone, the mail server among it, would otherwise be
+ * anyone's who names themselves first. The operator's command line is not judged here.
+ * @param {{ caller: { email: string }, before: object, after: object }} args
+ */
+export function checkOwnerChange({ caller, before, after }) {
+  const [email, id] = ownership(before);
+  const [nextEmail, nextId] = ownership(after);
+  if ((email === nextEmail && id === nextId) || (email !== null && normalizeEmail(caller.email) === email)) return;
+  const message = "Only the installation's owner can make someone else the owner.";
+  throw new ChangeError(message, { code: "owner_change", status: 403, problems: [{ path: "access.owner", message }] });
+}

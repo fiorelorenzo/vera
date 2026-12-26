@@ -335,6 +335,8 @@ describe('the erasure job', () => {
     expect((await jobs.release(ref)).erasure).toMatchObject({ released: true });
     expect(asked).toEqual(['settings done', 'code done']);
     expect(released).toEqual(['ada@example.com']);
+    /* The address may be somebody else's now: nothing was mailed to it. */
+    expect(told).toEqual([]);
     expect([...(await erasingAddresses())]).toEqual([]);
 
     await jobs.retry(ref);

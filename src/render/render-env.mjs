@@ -694,7 +694,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   for (const ref of Object.values(FILES_CREDENTIAL_REFS)) filesRefs.add(ref);
   const codeRefs = codeServiceRefs(tenant);
   // The mail server's password is written apart, in base64: it may hold any character, and compose would read a `$` or a quote of its own in it.
-  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef && !filesRefs.has(ref) && !codeRefs.has(ref) && ref !== MAIL_PASSWORD_REF);
+  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef && !filesRefs.has(ref) && !codeRefs.has(ref) && (ref !== MAIL_PASSWORD_REF || tenant.mail === undefined));
 
   for (const ref of plainRefs) {
     if (!ENV_NAME.test(CREDENTIAL_ENV_ALIASES[ref] ?? ref)) throw new Error(`render-env: the credential name "${ref}" is not a valid environment variable name`);

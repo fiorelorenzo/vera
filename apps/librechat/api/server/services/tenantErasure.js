@@ -533,10 +533,11 @@ function createErasures(deps) {
         return false;
       }
     }
+    /* An address already given back may be somebody else's: nothing is sent to it. */
     if (!job.released) {
       await deps.releaseAddress(job.email);
+      await deps.tellErased?.({ email: job.email, language: job.language });
     }
-    await deps.tellErased?.({ email: job.email, language: job.language });
     return true;
   }
 

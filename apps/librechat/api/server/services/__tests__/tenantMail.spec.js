@@ -4,7 +4,14 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels } = require('@librechat/data-schemas');
 const { startSmtpServer } = require('../../../test/smtpServer');
 const { createInvites } = require('../tenantInvites');
-const { createMailer, sendModel, PER_ADDRESS, PER_HOUR } = require('../tenantMail');
+const {
+  createMailer,
+  sendModel,
+  PER_ADDRESS,
+  PER_ADDRESS_DAY,
+  PER_SENDER_DAY,
+  PER_HOUR,
+} = require('../tenantMail');
 const { createAccountMail, deviceModel, DEVICE_COOKIE } = require('../tenantAccountMail');
 
 /** Built at run time: a literal that looks like a password is what the secrets scan exists to refuse. */
@@ -174,6 +181,65 @@ describe('mail for accounts', () => {
       mailer.send({ to: 'sam@example.test', kind: 'test', language: 'en' }),
     ).resolves.toEqual({ state: 'limited' });
     expect(smtp.messages).toEqual([]);
+
+    /* Who forgot the password still gets back in. */
+    await person('sam@example.test');
+    await expect(mail.requestReset('sam@example.test', {})).resolves.toEqual({ state: 'sent' });
+  });
+
+  it('mails one bare address and nothing a mail library would read as somebody else', async () => {
+    for (const to of ['x<bob@example.test>', 'a@example.test,b@example.test', 'x:y@example.test']) {
+      await expect(mailer.send({ to, kind: 'guest', language: 'en' })).resolves.toEqual({
+        state: 'bounced',
+        reason: 'recipient',
+      });
+    }
+    expect(smtp.messages).toEqual([]);
+    expect(await sendModel().countDocuments({})).toBe(0);
+  });
+
+  it('limits what one person can have mailed to guests, whatever the addresses', async () => {
+    const ask = (i, by) =>
+      mailer.send({ to: `g${i}@example.test`, kind: 'ended', language: 'en', by });
+    await sendModel().insertMany(
+      Array.from({ length: PER_SENDER_DAY }, (_, i) => ({
+        to: `old${i}@example.test`,
+        kind: 'guest',
+        by: 'hana',
+        state: 'sent',
+      })),
+    );
+    await expect(ask(1, 'hana')).resolves.toEqual({ state: 'limited' });
+    await expect(ask(2, 'hugo')).resolves.toEqual({ state: 'sent' });
+  });
+
+  it('counts new-device notices over the day, not the hour alone', async () => {
+    await sendModel().insertMany(
+      Array.from({ length: PER_ADDRESS_DAY.device }, () => ({
+        to: 'sam@example.test',
+        kind: 'device',
+        state: 'sent',
+        at: new Date(Date.now() - 2 * 60 * 60 * 1000),
+      })),
+    );
+    await expect(
+      mailer.send({ to: 'sam@example.test', kind: 'device', language: 'en' }),
+    ).resolves.toEqual({ state: 'limited' });
+  });
+
+  it('keeps an administrator’s reset link when somebody presses "Forgot password?"', async () => {
+    await person('sam@example.test');
+    const made = await invites.mint({ actor: boss, email: 'sam@example.test', kind: 'reset' });
+    await mail.requestReset('sam@example.test', {});
+    await expect(
+      invites.redeem({ token: made.token, password: word('new') }),
+    ).resolves.toMatchObject({ ok: true });
+    /* Used, the mailed one stops too, and no token issued before the change is good any more. */
+    await expect(
+      invites.redeem({ token: tokenIn(smtp.messages[0]), password: word('third') }),
+    ).resolves.toMatchObject({ ok: false });
+    const account = await User.findOne({ email: 'sam@example.test' }).lean();
+    expect(account.credentialsChangedAt).toBeInstanceOf(Date);
   });
 
   it('keeps a refused address and a refusing server for the invitation to show', async () => {

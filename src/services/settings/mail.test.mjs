@@ -68,3 +68,27 @@ test("without mail the head is told nothing of it", async (t) => {
   const { s } = await setup(t);
   assert.equal(line(renderEnv(loadTenant(s.dir)), "TENANT_MAIL"), undefined);
 });
+
+test("who owns the installation is changed by the owner alone, so no administrator makes themselves the one who reads the links", async (t) => {
+  const { s, tenantFile } = await setup(t);
+  const set = (key, value) => ({ ops: [{ op: "set", path: ["access", key], value }] });
+  await s.settings.change(ADMIN, set("ownerUserId", ADMIN.userId));
+  assert.equal(tenantFile().access.ownerUserId, ADMIN.userId);
+
+  // An administrator who holds every capability, where somebody else owns the installation.
+  const other = await makeSettings({ can: () => true });
+  t.after(other.cleanup);
+  await assert.rejects(other.settings.change(ADMIN, set("owner", ADMIN.email)), refusedWith("owner_change"));
+  await assert.rejects(other.settings.change(ADMIN, set("ownerUserId", ADMIN.userId)), refusedWith("owner_change"));
+  assert.equal(parseYaml(readFileSync(join(other.dir, "tenant.yaml"), "utf8")).access.owner, "sam@example.com");
+});
+
+test("a credential of an installation that happens to be named MAIL_PASSWORD stays a variable while there is no mail", async (t) => {
+  const { s } = await setup(t);
+  const tenant = loadTenant(s.dir);
+  const clientsDir = join(s.scratch, "plain");
+  mkdirSync(join(clientsDir, tenant.id), { recursive: true });
+  writeFileSync(join(clientsDir, tenant.id, "mine"), "value-of-mine\n");
+  const secrets = readFileSync(renderSecrets({ ...tenant, credentials: { MAIL_PASSWORD: "mine" }, models: { ...tenant.models, providers: [] }, inbox: undefined }, { clientsDir, outDir: join(s.scratch, "plain-out") }).path, "utf8");
+  assert.equal(line(secrets, "MAIL_PASSWORD"), "value-of-mine");
+});

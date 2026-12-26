@@ -66,6 +66,8 @@ const RAW_SWEEP = {
   account: {
     mcp_authorization_fence_retries: ['userId'],
     tenantsignindevices: ['userId'],
+    /** Mails they caused to guests; what was mailed to them is swept by address below. */
+    tenantmailsends: ['by'],
     /** The apps they let in (`outside/`): the cascade removes them (`eraseOutsideUser`), this is what finds one left over. */
     tenantoutsideaccesses: ['userId'],
     tenantoutsidechoices: ['userId'],

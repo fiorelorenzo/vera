@@ -342,6 +342,7 @@
   "com_tenant_settings_mail_readonly_on": "Mail goes out from {{from}} through {{host}}.",
   "com_tenant_settings_mail_readonly_off": "No mail is sent.",
   "com_tenant_settings_mail_readonly_owner": "Only the installation’s owner changes this.",
+  "com_tenant_settings_owner_refused": "Only the installation's owner can make someone else the owner.",
   "com_tenant_settings_area_storage_text": "Where the files people upload and those Vera makes are kept.",
   "com_tenant_settings_audit_action_guest_end": "ended a guest",
   "com_tenant_settings_audit_action_guest_event": "tried to record a guest action",

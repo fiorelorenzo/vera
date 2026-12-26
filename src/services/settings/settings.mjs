@@ -66,7 +66,7 @@ import { listProxyModels, readApiKey } from "../../providers/subscription-proxy.
 import { isOwnService } from "../../tenant/service-servers.mjs";
 import { notEnabled } from "../../shared/not-enabled.mjs";
 import { checkStorageChange, completeStorageOps, createStorage } from "./storage.mjs";
-import { checkMailChange, completeMailOps } from "./mail.mjs";
+import { checkMailChange, checkOwnerChange, completeMailOps } from "./mail.mjs";
 
 const MAX_NOTE = 300;
 
@@ -473,6 +473,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     }
     if (!trusted) checkStorageChange({ caller, before: tenantNow, after: verdict.tenant, paths: verdict.paths, creds, read: (ref) => credentials.readValue(tenantNow, ref) });
     if (!trusted) checkMailChange({ caller, before: tenantNow, paths: verdict.paths, creds });
+    if (!trusted) checkOwnerChange({ caller, before: tenantNow, after: verdict.tenant });
     const caps = new Set(verdict.capabilities);
     if (creds.length > 0) caps.add(CAPABILITY.credentials);
     if (!trusted) for (const cap of caps) need(caller, tenantNow, cap, action);

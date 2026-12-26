@@ -22,11 +22,11 @@ Links in a mail are built from the installation's public address (`domain`), nev
 | --- | --- | --- |
 | a person or a guest is invited | that address | single use, 7 days (a guest's never outlives the guest) |
 | an administrator makes a password link | the person | single use, 24 hours |
-| someone presses **Forgot password?** | that address, if it has a password account | single use, 1 hour |
+| someone presses **Forgot password?** | that address, if it has a password account | single use, 1 hour; a link an administrator made keeps working |
 | a person's address is changed | the new address, to confirm it | single use, 24 hours |
 | an account signs in from a device it was not seen on | the person | to **Forgot password?** |
 | a person's access, or a guest, is ended by someone | the person | none |
-| a person has been erased | the address they had | none |
+| a person has been erased | the address they had, unless it was given back meanwhile | none |
 
 Each mail is in the person's language (English or Italian): the one their page had at their last message, else the installation's. It is plain text with the same text in simple HTML, the installation's name and mark, and no picture fetched from anywhere. Nothing private is in a subject.
 
@@ -36,7 +36,7 @@ The first sign-in after mail is turned on records the device and tells nobody.
 
 ## Limits, and when a mail does not leave
 
-At most 3 password links an hour go to one address when asked from the sign-in page, 5 mails an hour of any other kind, and the installation sends at most 100 an hour and 500 a day. The sign-in page gives the same answer for every address, so it does not say who has an account.
+One address gets at most 3 password links an hour and 5 mails an hour of any other kind, and at most 5 new-device notices a day. One person causes at most 20 mails to guests a day, invitations and endings together. The installation sends at most 100 mails an hour and 500 a day, password links aside: using up the installation's mail stops nobody from getting back in. The sign-in page gives the same answer for every address, so it does not say who has an account.
 
 Beside an invitation, in People and roles, you see whether it was mailed, or why not: the address was refused, the server refused the message, the name and password or the sender, the secure connection failed, the server did not answer, or a limit was reached. The link is still shown, so you can pass it on.
 
@@ -60,7 +60,7 @@ With mail on and passwords, anyone who forgot theirs presses **Forgot password?*
 
 Without mail, or when the second factor is lost as well, the way back is on the machine.
 
-While mail is on, only the owner can change the owner's own address: whoever held it could otherwise ask for a password link there and sign in as the owner.
+Only the owner can make someone else the owner (the operator's command line still can). While mail is on, only the owner can also change the owner's own address: whoever held it could otherwise ask for a password link there and sign in as the owner.
 
 ## Turning it off
 

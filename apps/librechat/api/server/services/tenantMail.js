@@ -20,10 +20,19 @@ const { MARK_CID, composeMail } = require('./tenantMailTexts');
 
 /** Sends of one kind to one address in an hour; `default` is every kind not named. */
 const PER_ADDRESS = Object.freeze({ reset: 3, default: 5 });
-/** Sends of the whole installation in an hour and in a day. */
+/** Sends of one kind to one address in a day, where an hourly limit alone adds up: a browser with no cookie is a new device every time. */
+const PER_ADDRESS_DAY = Object.freeze({ device: 5, device_company: 5 });
+/** Mails one person may cause to guests in a day, invitations and endings together: the address is whatever they type. */
+const PER_SENDER_DAY = 20;
+/**
+ * Sends of the whole installation in an hour and in a day. A password link is outside both: it goes only to an account that exists and
+ * is limited by its address, so nobody using up the installation's mail stops someone getting back in.
+ */
 const PER_HOUR = 100;
 const PER_DAY = 500;
 const KEPT_SECONDS = 30 * 24 * 60 * 60;
+/** One address and nothing else: a mail library reads `name<other@host>` or a list as somebody else than what is stored. */
+const BARE_ADDRESS = /^[^\s@<>()[\]\\,;:"]{1,64}@[^\s@<>()[\]\\,;:"]{1,255}$/;
 /** The kinds an invitation's row reports on. */
 const INVITATION_KINDS = Object.freeze(['invite', 'invite_company', 'guest', 'reset', 'verify']);
 const HOUR_MS = 60 * 60 * 1000;
@@ -156,6 +165,8 @@ function sendModel() {
     state: { type: String, required: true },
     reason: { type: String },
     code: { type: Number },
+    /** Who caused a guest's mail, for the limit of one sender. */
+    by: { type: String },
     at: { type: Date, default: Date.now, expires: KEPT_SECONDS },
   });
   schema.index({ to: 1, at: -1 });
@@ -170,16 +181,29 @@ function createMailer(deps = {}) {
   const now = deps.now ?? Date.now;
 
   /** Counts this send before it leaves: the record's id, or null when a limit is reached. The record is written first, so two at once both count. */
-  async function reserve(to, kind) {
+  async function reserve(to, kind, by) {
     const at = now();
-    const record = await Sends().create({ to, kind, state: 'sending', at: new Date(at) });
+    const record = await Sends().create({ to, kind, by, state: 'sending', at: new Date(at) });
     const counted = { state: { $ne: 'limited' } };
-    const [address, hour, day] = await Promise.all([
-      Sends().countDocuments({ ...counted, to, kind, at: { $gt: new Date(at - HOUR_MS) } }),
-      Sends().countDocuments({ ...counted, at: { $gt: new Date(at - HOUR_MS) } }),
-      Sends().countDocuments({ ...counted, at: { $gt: new Date(at - 24 * HOUR_MS) } }),
+    const hourAgo = { $gt: new Date(at - HOUR_MS) };
+    const dayAgo = { $gt: new Date(at - 24 * HOUR_MS) };
+    const shared = kind !== 'reset';
+    const count = (limited, filter) =>
+      limited ? Sends().countDocuments({ ...counted, ...filter }) : 0;
+    const [address, addressDay, sender, hour, day] = await Promise.all([
+      count(true, { to, kind, at: hourAgo }),
+      count(PER_ADDRESS_DAY[kind] !== undefined, { to, kind, at: dayAgo }),
+      count(by !== undefined, { by, at: dayAgo }),
+      count(shared, { kind: { $ne: 'reset' }, at: hourAgo }),
+      count(shared, { kind: { $ne: 'reset' }, at: dayAgo }),
     ]);
-    if (address > (PER_ADDRESS[kind] ?? PER_ADDRESS.default) || hour > PER_HOUR || day > PER_DAY) {
+    if (
+      address > (PER_ADDRESS[kind] ?? PER_ADDRESS.default) ||
+      addressDay > PER_ADDRESS_DAY[kind] ||
+      sender > PER_SENDER_DAY ||
+      hour > PER_HOUR ||
+      day > PER_DAY
+    ) {
       await Sends().updateOne({ _id: record._id }, { $set: { state: 'limited' } });
       return null;
     }
@@ -189,19 +213,24 @@ function createMailer(deps = {}) {
   /**
    * Sends one mail. `prepare` makes what the text needs (a new link among it) only once the limits let the send through, so a refused
    * send replaces no link; it answers null to send nothing. `record: false` keeps no trace of the address (an erasure's own notice).
-   * `draft` sends over a server that is not saved yet (the test), and then the answer carries what that server said. Never throws.
-   * @param {{ to: string, kind: string, language: string, values?: object, prepare?: (url: string) => Promise<object | null>, record?: boolean, draft?: object }} args
+   * `draft` sends over a server that is not saved yet (the test), and then the answer carries what that server said. `by` is who
+   * caused a guest's mail. Anything that is not one bare address is refused before it is counted. Never throws.
+   * @param {{ to: string, kind: string, language: string, values?: object, prepare?: (url: string) => Promise<object | null>, record?: boolean, draft?: object, by?: string }} args
    * @returns {Promise<{ state: 'off' | 'skipped' | 'limited' | 'sent' | 'bounced' | 'refused' | 'unreachable', reason?: string, code?: number, detail?: string }>}
    */
-  async function send({ to: rawTo, kind, language, values = {}, prepare, record = true, draft }) {
+  async function send(args) {
+    const { to: rawTo, kind, language, values = {}, prepare, record = true, draft, by } = args;
     const settings = draft ?? mailSettings();
     const url = publicUrl();
     const to = normalizeEmail(rawTo);
     if (!settings || !url || !to) {
       return { state: 'off' };
     }
+    if (!BARE_ADDRESS.test(to)) {
+      return { state: 'bounced', reason: 'recipient' };
+    }
     try {
-      const reserved = record ? await reserve(to, kind) : undefined;
+      const reserved = record ? await reserve(to, kind, by) : undefined;
       if (reserved === null) {
         logger.warn(`[tenant/mail] ${kind}: not sent, a limit was reached`);
         return { state: 'limited' };
@@ -264,8 +293,11 @@ function defaultMailer() {
 }
 
 module.exports = {
+  BARE_ADDRESS,
   INVITATION_KINDS,
   PER_ADDRESS,
+  PER_ADDRESS_DAY,
+  PER_SENDER_DAY,
   PER_HOUR,
   PER_DAY,
   appName,

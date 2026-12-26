@@ -570,9 +570,10 @@ export default function SettingsView() {
     );
 
   const failure = save.error ?? saveBackup.error;
-  /** A change of file store the service refused, in the person's language. */
-  const storageRefusal = (error: unknown): string | null => {
+  /** A change the service refused, in the person's language, where the page has words of its own for why. */
+  const refusal = (error: unknown): string | null => {
     const code = errorCode(error);
+    if (code === 'owner_change') return localize('com_tenant_settings_owner_refused');
     if (code === 'files_on_host') return localize('com_tenant_settings_storage_refused_host');
     if (code === 'files_in_store') return localize('com_tenant_settings_storage_refused_store');
     return null;
@@ -604,7 +605,7 @@ export default function SettingsView() {
               <p role="alert" className="text-status-error text-sm">
                 {conflict
                   ? localize('com_tenant_settings_conflict')
-                  : (storageRefusal(failure) ?? problemText(failure))}
+                  : (refusal(failure) ?? problemText(failure))}
               </p>
             ) : null}
           </>

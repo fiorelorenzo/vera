@@ -189,6 +189,7 @@ function createRouter({
               token: result.token,
               expiresAt: result.linkExpiresAt,
               guestUntil: result.guest.expiresAt,
+              by: String(req.user.id),
             })
           : undefined;
       return res.status(result.existing ? 200 : 201).json({
@@ -214,7 +215,10 @@ function createRouter({
         return reply(res, result);
       }
       await tell(req.user, { action: 'end', email: result.email, by: result.by });
-      void accountMail().ended(result.email);
+      /* Told when this press ended it: ending it again tells nobody. */
+      if (result.first) {
+        void accountMail().ended(result.email, String(req.user.id));
+      }
       return res.json({ ok: true, failures: result.failures });
     } catch (error) {
       logger.error(`[tenant/guests] a guest could not be ended: ${error?.message ?? error}`);
