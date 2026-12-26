@@ -123,7 +123,8 @@ export function codeCheck(attachment: TAttachment | undefined): CodeCheck | unde
   return isCheck(data.check) ? data.check : undefined;
 }
 
-const COMMAND_CHARS = 60;
+/** Short, so that how it ended still shows on a phone's row; the whole command is under it. */
+const COMMAND_CHARS = 20;
 
 const CHECK_SENTENCES = {
   passed: 'com_ui_repo_check_passed',

@@ -62,7 +62,7 @@ export default function CheckOutput({ check }: { check: CodeCheck }) {
           tabIndex={0}
           role="region"
           aria-label={localize('com_ui_repo_check_output', { 0: check.command })}
-          className="bg-surface-secondary text-text-secondary focus-visible:ring-ring-primary mt-2 max-h-48 overflow-auto rounded-md p-2 font-mono text-xs focus-visible:ring-2 focus-visible:outline-none"
+          className="bg-surface-secondary text-text-secondary focus-visible:ring-ring-primary mt-2 max-h-56 overflow-auto rounded-md p-2 font-mono text-xs focus-visible:ring-2 focus-visible:outline-none"
         >
           {check.tail}
         </pre>
