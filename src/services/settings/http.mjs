@@ -59,7 +59,7 @@
 //   POST   /v1/browsers/:name/accounts/confirm  { host, account? } a site the person says they are signed in to, kept as a note
 //   POST   /v1/browsers/:name/cookies/preview   { text } what an import would do, counts only
 //   POST   /v1/browsers/:name/cookies    { text } puts a cookie export into the profile: counts back, never a value
-//   GET    /v1/accounts/model?job=  and  GET /v1/accounts/route?service=&model=  ALSO for the host services that do a job for one person (`SERVICE_CALLERS`: websearch, skills, projects, the memory gate), each with ITS OWN bearer, which opens these two routes and nothing else, and an identity signed for its audience (the head's for `websearch`, forwarded as it came; the service's own for the owner of the record a background job is about): which model that person runs the service's job on (`job` is the service's, whatever the query says) and which of their accounts (`account` is ignored under that bearer)
+//   GET    /v1/accounts/model?job=  and  GET /v1/accounts/route?service=&model=  ALSO for the host services that do a job for one person (`SERVICE_CALLERS`: websearch, the code reader, skills, projects, the memory gate), each with ITS OWN bearer, which opens these two routes and nothing else, and an identity signed for its audience (the head's for `websearch`, forwarded as it came; the service's own for the owner of the record a background job is about): which model that person runs the service's job on (`job` is the service's, whatever the query says) and which of their accounts (`account` is ignored under that bearer)
 //   GET    /v1/logos/connector/:name     the picture of a connector (the icon its server declares, else its host's favicon), or 404: the page draws a letter mark
 //   GET    /v1/logos/site/:profile/:host the picture of one of the sites a browser profile is signed in to (its own favicon), or 404; bytes, not JSON, served inert
 //   POST   /v1/connectors/test           { url, key? }, { catalog, key? } or { server } does the address (a catalog entry's, or a saved connector's with its saved key) answer like an MCP server; a saved connector's outcome is kept as its last check
@@ -140,6 +140,8 @@ const OBJECT_ID = /^[0-9a-f]{24}$/;
  */
 export const SERVICE_CALLERS = Object.freeze([
   { aud: "websearch", credential: "WEBSEARCH_API_KEY", job: "research" },
+  // `repo_research` reads a project's code with a few readers: the same job, paid the same way.
+  { aud: "code-read", credential: "CODE_READER_API_KEY", job: "research" },
   { aud: "skills", credential: "SKILLS_API_KEY", job: "skills" },
   { aud: "projects", credential: "PROJECTS_API_KEY", job: "skills" },
   // The memory gate asks for the work on one person's archive; its bearer is the key the head presents to it, which no tenant file declares (`gate-key.mjs`).

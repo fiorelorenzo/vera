@@ -1,6 +1,7 @@
-import { Component, createContext, useMemo } from 'react';
+import { Component, createContext, useMemo, useState } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { useRecoilValue } from 'recoil';
+import { ChevronRight } from 'lucide-react';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { parseToolResultCard } from './index';
@@ -9,7 +10,9 @@ import type { CalendarCardData, CalendarEvent } from './calendar';
 import type { LinearCardData, LinearIssueRow, LinearStatusType } from './linear';
 import { stripeAmountScale } from './stripe';
 import type { StripeCardData, StripeRow, StripeTone } from './stripe';
-import { logger, formatCalendarDay, formatDay, formatMoney } from '~/utils';
+import { cn, logger, formatCalendarDay, formatDay, formatMoney } from '~/utils';
+import MarkdownLite from '../MarkdownLite';
+import type { CodeReportData } from './codeReport';
 import { Reveal } from '~/components/Chat/Reveal';
 import store from '~/store';
 
@@ -666,6 +669,40 @@ function StripeListCard({
   );
 }
 
+/* ------------------------------------------------------------- Code report */
+
+/** Folded until asked for: the answer under it already says what matters, and the chat stays light. */
+function CodeReportCard({ data }: { data: CodeReportData }) {
+  const localize = useLocalize();
+  const [open, setOpen] = useState(false);
+  return (
+    <div
+      data-testid="code-report"
+      className="border-border-light bg-surface-primary text-text-primary my-2 overflow-hidden rounded-lg border"
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((was) => !was)}
+        className="hover:bg-surface-hover focus-visible:ring-ring-primary flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className={cn('icon-sm shrink-0 transition-transform', open && 'rotate-90')}
+        />
+        <span className="min-w-0 [overflow-wrap:anywhere]">
+          {localize('com_ui_research_report')}
+        </span>
+      </button>
+      {open && (
+        <div className="markdown prose message-content light border-border-light text-text-primary w-full max-w-none border-t px-3 py-2 break-words">
+          <MarkdownLite content={data.body} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* -------------------------------------------------------------- Boundary */
 
 /** A card that throws while drawing must not take the message down: it draws nothing instead. */
@@ -685,7 +722,7 @@ export class CardErrorBoundary extends Component<{ children: ReactNode }, { fail
   }
 }
 
-/** Draws one parsed result; the three card kinds are the only ones that exist. */
+/** Draws one parsed result; these card kinds are the only ones that exist. */
 export function ToolResultCardView({ data }: { data: ToolResultCardData }) {
   const localize = useLocalize() as Localize;
   const locale = useCardLocale();
@@ -696,6 +733,8 @@ export function ToolResultCardView({ data }: { data: ToolResultCardData }) {
       return <CalendarAgendaCard data={data} locale={locale} localize={localize} />;
     case 'stripe':
       return <StripeListCard data={data} locale={locale} localize={localize} />;
+    case 'codeReport':
+      return <CodeReportCard data={data} />;
     default:
       return null;
   }

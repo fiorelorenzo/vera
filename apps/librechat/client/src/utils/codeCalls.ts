@@ -115,9 +115,55 @@ export function codeCallSentence(
       return readSentence(values.files, localize);
     case 'repo_history':
       return historySentence(values, localize);
+    case 'repo_research': {
+      const question = textOf(values.question)?.replace(/\s+/g, ' ');
+      if (question === undefined) {
+        return undefined;
+      }
+      return localize('com_ui_repo_research', {
+        0: question.length > 80 ? `${question.slice(0, 80)}…` : question,
+      });
+    }
     default:
       return undefined;
   }
+}
+
+export type ResearchReader = {
+  n: number;
+  topic: string;
+  repository?: string;
+  state: 'reading' | 'done' | 'stopped';
+  /** The reader's last action, in the shape of the call that does the same. */
+  step?: { tool: string; args: Record<string, unknown> };
+  points: number;
+};
+export type ResearchProgressState = {
+  phase: 'splitting' | 'reading' | 'checking';
+  readers: ResearchReader[];
+};
+
+/** The latest progress message of a `repo_research` call (`src/services/code-reader/research.mjs`), or null when it is none. */
+export function researchProgress(message: string): ResearchProgressState | null {
+  if (!message.startsWith('{')) {
+    return null;
+  }
+  const values = argsOf(message);
+  const phase = values?.phase;
+  if (phase !== 'splitting' && phase !== 'reading' && phase !== 'checking') {
+    return null;
+  }
+  const readers = Array.isArray(values?.readers) ? values.readers : [];
+  return {
+    phase,
+    readers: readers.filter(
+      (each: Partial<ResearchReader> | null): each is ResearchReader =>
+        typeof each?.n === 'number' &&
+        typeof each.topic === 'string' &&
+        (each.state === 'reading' || each.state === 'done' || each.state === 'stopped') &&
+        typeof each.points === 'number',
+    ),
+  };
 }
 
 export type CodeRead = { repository: string; commit: string; paths: string[] };

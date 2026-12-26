@@ -215,8 +215,9 @@ export const SERVICE_CREDENTIALS = {
   projects: (t) => ["PROJECTS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...personRefs(t)],
   // Its own bearer, the database, and, to file the cards of an approved plan, the key the head presents to Vera Code.
   planning: (t) => ["PLANNING_API_KEY", "MONGO_PASSWORD", ...(t.features.code ? [{ file: CODE_KEY_FILE }] : [])],
-  // Its own bearer alone, which the access service also takes from it: no GitHub key and no person's token is ever on its disk.
-  "code-reader": () => ["CODE_READER_API_KEY"],
+  // Its own bearer, which the access service also takes from it (no GitHub key and no person's token is ever on its disk), and what a model job
+  // done for one person needs (`repo_research`): the providers' keys and, with a plan, the proxy's client key, as the websearch service holds.
+  "code-reader": (t) => ["CODE_READER_API_KEY", ...personRefs(t)],
   workspace: () => ["WORKSPACE_API_KEY"],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
   // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
@@ -295,8 +296,8 @@ export const TENANT_INPUTS = {
   escalation: ["containerBrowser"],
   "browser-broker": ["containerBrowser"],
   "browser-live": ["containerBrowser"],
-  // Its limits, and the port of the Settings service it asks for access.
-  "code-reader": ["codeReader", "settings"],
+  // Its limits, the port of the Settings service it asks for access and for a person's model, and the language of its reports.
+  "code-reader": ["codeReader", "settings", "features", "locale"],
   settings: ["containerBrowser"],
   "docker-guard": ["containerBrowser"],
   "docker-guard-settings": ["containerBrowser"],
@@ -304,7 +305,7 @@ export const TENANT_INPUTS = {
   workspace: ["workspace", "sandbox"],
   code: ["code"],
   // Which parts it works with (the drawings, Vera Code) and the language of its questions are read once, when it starts.
-  planning: ["features", "code", "artifacts", "locale"],
+  planning: ["features", "code", "codeReader", "artifacts", "locale"],
   "docker-guard-sandbox": ["workspace", "sandbox"],
   // The installation's own names (`domain`, `domainAliases`), which no run reaches, are read once, when it starts.
   "sandbox-egress": ["domain", "domainAliases"],

@@ -178,7 +178,8 @@ test("a service's own bearer opens the model of its job and the accounts route, 
   const WS = "w".repeat(40);
   const SK = "s".repeat(40);
   const GK = "g".repeat(40);
-  const server = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, serviceKey: (credential) => ({ WEBSEARCH_API_KEY: WS, SKILLS_API_KEY: SK, MEMORY_GATE_KEY: GK })[credential] ?? "", identify: access.identify });
+  const CR = "c".repeat(40);
+  const server = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, serviceKey: (credential) => ({ WEBSEARCH_API_KEY: WS, SKILLS_API_KEY: SK, MEMORY_GATE_KEY: GK, CODE_READER_API_KEY: CR })[credential] ?? "", identify: access.identify });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
     server.close();
@@ -207,6 +208,9 @@ test("a service's own bearer opens the model of its job and the accounts route, 
   // The model is the one of the service's own job, for the person named, whatever job the query asks about.
   const research = await send("/v1/accounts/model?job=writing&person=nobody", { bearer: WS, aud: "websearch" });
   assert.deepEqual([research.status, research.json.job, research.json.ref], [200, "research", "claude/claude-sonnet-4-8"]);
+  const reading = await send("/v1/accounts/model?job=writing", { bearer: CR, aud: "code-read" });
+  assert.deepEqual([reading.status, reading.json.job], [200, "research"], "the code reader's research is the research job");
+  assert.equal((await send("/v1/accounts/model", { bearer: CR, aud: "websearch" })).status, 401);
   const learning = await send("/v1/accounts/model", { bearer: SK, aud: "skills" });
   assert.deepEqual([learning.status, learning.json.job, learning.json.ref], [200, "skills", "claude/claude-sonnet-4-8"]);
   assert.equal((await send("/v1/accounts/model", { bearer: SK, aud: "skills", as: DAN })).json.ref, null, "somebody given nothing has no model");
