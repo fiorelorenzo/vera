@@ -2,10 +2,11 @@
  * TENANT-ONLY. The calls of the code reader (`repo_tree`, `repo_search`, `repo_read`, `repo_history`, server `code-reader`), read in the
  * app: the sentence a step's row says, from its arguments, and the links of the `path:line` an answer cites.
  *
- * A link is built from what the code reader says of a call and from nothing else: the line `owner/name@<commit>` it opens a repository
- * with and the `== path` lines under it. Every line of an answer that comes from the repository is behind a line number, a commit id,
- * an indent, a diff mark or `>` (`src/services/code-reader/tools.mjs`), so neither a repository's text nor the model's can make one.
+ * A link is built from the structured content of a call's result and from no text: `{ code: [{ repository, commit, paths }] }`, which
+ * the code reader alone writes (`src/services/code-reader/tools.mjs`). Neither a repository's words nor the model's are read for one.
  */
+import { ContentTypes, Tools } from 'librechat-data-provider';
+import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 
 export const CODE_READER_SERVER = 'code-reader';
@@ -116,32 +117,72 @@ export function codeCallSentence(
   }
 }
 
+export type CodeRead = { repository: string; commit: string; paths: string[] };
 export type CodeFile = { repository: string; commit: string };
 
-const OPENING = /^([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+)@([0-9a-f]{40})(?: \(|$)/;
-const FILE = /^== (.+?)(?: {2}\[[^\]]*\])?$/;
+const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
+const COMMIT = /^[0-9a-f]{40}$/;
+
+/** A path that stays inside its repository once it is part of an address. */
+const inside = (path: unknown): path is string =>
+  typeof path === 'string' &&
+  path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+
+function readsIn(data: unknown): CodeRead[] {
+  const code = (data as { code?: unknown } | undefined)?.code;
+  if (!Array.isArray(code)) {
+    return [];
+  }
+  return code.flatMap((each: Partial<CodeRead> | null) =>
+    typeof each?.repository === 'string' &&
+    REPOSITORY.test(each.repository) &&
+    typeof each.commit === 'string' &&
+    COMMIT.test(each.commit) &&
+    Array.isArray(each.paths)
+      ? [{ repository: each.repository, commit: each.commit, paths: each.paths.filter(inside) }]
+      : [],
+  );
+}
 
 /**
- * The files the calls of an answer showed, by path: in which repository, at which commit. A path read twice is the last reading's;
- * the same path in two repositories is told apart by `owner/name:path`.
+ * The files the code reader's calls of one answer showed, in the calls' order: the structured content of those calls alone, told by
+ * the call's own name, which the head writes.
  */
-export function codeFiles(outputs: readonly string[]): Map<string, CodeFile> {
+export function codeReads(
+  content: Array<TMessageContentParts | undefined> | undefined,
+  attachments: Array<TAttachment | undefined> | undefined,
+): CodeRead[] {
+  if (!attachments?.length) {
+    return [];
+  }
+  return (content ?? []).flatMap((part) => {
+    if (part?.type !== ContentTypes.TOOL_CALL) {
+      return [];
+    }
+    const call = part[ContentTypes.TOOL_CALL] as { id?: string; name?: string } | undefined;
+    if (!isCodeReaderCall(call?.name)) {
+      return [];
+    }
+    return attachments.flatMap((attachment) =>
+      attachment?.type === Tools.structured_content && attachment.toolCallId === call?.id
+        ? readsIn(attachment[Tools.structured_content])
+        : [],
+    );
+  });
+}
+
+/**
+ * The files shown, by path: in which repository, at which commit. A path read twice is the last reading's; the same path in two
+ * repositories is told apart by `owner/name:path`.
+ */
+export function codeFiles(reads: readonly CodeRead[]): Map<string, CodeFile> {
   const files = new Map<string, CodeFile>();
-  for (const output of outputs) {
-    let at: CodeFile | undefined;
-    for (const line of output.split('\n')) {
-      const opening = OPENING.exec(line);
-      if (opening) {
-        at = { repository: opening[1], commit: opening[2] };
-        continue;
-      }
-      const path = at === undefined ? undefined : FILE.exec(line)?.[1];
-      if (at === undefined || path === undefined || path.endsWith('/') || path === '.') {
-        continue;
-      }
+  for (const { repository, commit, paths } of reads) {
+    for (const path of paths) {
+      const at = { repository, commit };
       files.delete(path);
       files.set(path, at);
-      files.set(`${at.repository}:${path}`, at);
+      files.set(`${repository}:${path}`, at);
     }
   }
   return files;
@@ -170,11 +211,11 @@ export function citedLineUrl(text: string, files: Map<string, CodeFile>): string
   if (found === undefined) {
     return undefined;
   }
-  const inside = path.startsWith(`${found.repository}:`)
+  const relative = path.startsWith(`${found.repository}:`)
     ? path.slice(found.repository.length + 1)
     : path;
-  const encoded = inside.split('/').map(encodeURIComponent).join('/');
-  const plain = RENDERED.test(inside) ? '?plain=1' : '';
+  const encoded = relative.split('/').map(encodeURIComponent).join('/');
+  const plain = RENDERED.test(relative) ? '?plain=1' : '';
   const range = to === undefined ? `#L${from}` : `#L${from}-L${to}`;
   return `https://github.com/${found.repository}/blob/${found.commit}/${encoded}${plain}${range}`;
 }

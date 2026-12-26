@@ -1,46 +1,77 @@
 /**
- * TENANT-ONLY. The files the code reader showed in one answer, so that a `path:line` the answer cites opens that line on GitHub at the
- * commit it was read at (`utils/codeCalls.ts`). Absent outside an answer, and inside a link the text already has.
+ * TENANT-ONLY. The files the code reader showed in one answer and in the ones before it, so that a `path:line` the answer cites opens
+ * that line on GitHub at the commit it was read at (`utils/codeCalls.ts`). Absent outside an answer, and inside a link the text
+ * already has.
  */
-import { createContext, useContext, useMemo, useRef } from 'react';
-import { ContentTypes } from 'librechat-data-provider';
-import type { TMessageContentParts } from 'librechat-data-provider';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type { TAttachment, TMessage, TMessageContentParts } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
-import { citedLineUrl, codeFiles, isCodeReaderCall } from '~/utils/codeCalls';
-import type { CodeFile } from '~/utils/codeCalls';
+import type { CodeFile, CodeRead } from '~/utils/codeCalls';
+import { citedLineUrl, codeFiles, codeReads } from '~/utils/codeCalls';
+import { textsOf } from '~/components/Web/answerSources';
+import { useCachedMessages } from '~/data-provider';
 
 const CodeSourcesContext = createContext<Map<string, CodeFile> | null>(null);
 
-function outputsOf(content: Array<TMessageContentParts | undefined> | undefined): string[] {
-  const outputs: string[] = [];
-  for (const part of content ?? []) {
-    if (part?.type !== ContentTypes.TOOL_CALL) {
-      continue;
-    }
-    const call = part[ContentTypes.TOOL_CALL] as { name?: string; output?: unknown } | undefined;
-    if (isCodeReaderCall(call?.name) && typeof call?.output === 'string') {
-      outputs.push(call.output);
-    }
-  }
-  return outputs;
+/** A `path:line` in code marks: only an answer that has one looks at the answers before it. */
+const CITES = /`[^`\n]+:\d+(-\d+)?`/;
+const NONE = '[]';
+
+/** Reads the conversation's history, already cached, for what the answers before `messageId` showed. */
+function Earlier({
+  conversationId,
+  messageId,
+  onReads,
+}: {
+  conversationId: string;
+  messageId: string;
+  onReads: (reads: string) => void;
+}) {
+  /** A string, so that an answer is drawn again only when what was read before it changes. */
+  const select = useCallback(
+    (messages: TMessage[]) => {
+      const at = messages.findIndex((message) => message.messageId === messageId);
+      const before = at < 0 ? messages : messages.slice(0, at);
+      return JSON.stringify(
+        before.flatMap((message) => codeReads(message.content, message.attachments)),
+      );
+    },
+    [messageId],
+  );
+  const { data = NONE } = useCachedMessages(conversationId, select);
+  useEffect(() => onReads(data), [data, onReads]);
+  return null;
 }
 
 export function CodeSourcesProvider({
   content,
+  attachments,
+  messageId,
+  conversationId,
   children,
 }: {
   content: Array<TMessageContentParts | undefined> | undefined;
+  attachments: TAttachment[] | undefined;
+  messageId: string;
+  conversationId?: string | null;
   children: ReactNode;
 }) {
-  /** The same outputs are the same array, so a streaming answer does not redraw its code at every word. */
-  const kept = useRef<string[]>([]);
-  const next = outputsOf(content);
-  if (next.length !== kept.current.length || next.some((each, i) => each !== kept.current[i])) {
-    kept.current = next;
-  }
-  const outputs = kept.current;
-  const value = useMemo(() => (outputs.length === 0 ? null : codeFiles(outputs)), [outputs]);
-  return <CodeSourcesContext.Provider value={value}>{children}</CodeSourcesContext.Provider>;
+  const [earlier, setEarlier] = useState(NONE);
+  const cites = useMemo(() => textsOf(content).some((text) => CITES.test(text)), [content]);
+  /** The same reads are the same string, so a streaming answer does not draw its code again at every word. */
+  const own = JSON.stringify(codeReads(content, attachments));
+  const value = useMemo(() => {
+    const reads = [...(JSON.parse(earlier) as CodeRead[]), ...(JSON.parse(own) as CodeRead[])];
+    return reads.length === 0 ? null : codeFiles(reads);
+  }, [earlier, own]);
+  return (
+    <>
+      {cites && conversationId ? (
+        <Earlier conversationId={conversationId} messageId={messageId} onReads={setEarlier} />
+      ) : null}
+      <CodeSourcesContext.Provider value={value}>{children}</CodeSourcesContext.Provider>
+    </>
+  );
 }
 
 /** Keeps what a link holds out of it: a link inside a link is no link. */
@@ -48,7 +79,7 @@ export function NoCodeSources({ children }: { children: ReactNode }) {
   return <CodeSourcesContext.Provider value={null}>{children}</CodeSourcesContext.Provider>;
 }
 
-/** The address of the line `children` cites, when it is one the answer read. */
+/** The address of the line `children` cites, when it is one an answer read. */
 export function useCitedLine(children: ReactNode): string | undefined {
   const files = useContext(CodeSourcesContext);
   if (files === null) {

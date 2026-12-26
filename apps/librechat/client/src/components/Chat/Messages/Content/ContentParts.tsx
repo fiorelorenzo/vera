@@ -1673,7 +1673,12 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                       isSubmitting={props.isLatestMessage === true && props.isSubmitting}
                     >
                       <ArrivalProvider live={props.isLatestMessage === true && props.isSubmitting}>
-                        <CodeSourcesProvider content={props.content}>
+                        <CodeSourcesProvider
+                          content={props.content}
+                          attachments={props.attachments}
+                          messageId={messageId}
+                          conversationId={conversationId}
+                        >
                           <AnswerSourcesProvider
                             content={props.content}
                             searchResults={props.searchResults}
