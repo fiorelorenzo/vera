@@ -10,7 +10,7 @@
 // A report's findings are kept for a while in memory, for the plan of the chat to take them in by their id (`plan_note`), so no model has
 // to copy a commit or a line number. Nothing is written to disk.
 import { randomBytes } from "node:crypto";
-import { signIdentity } from "../../secrets/identity.mjs";
+import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
 import { CodeReaderError } from "./errors.mjs";
 import { reportMarkdown } from "./report.mjs";
 import { runCodeResearch } from "./research.mjs";
@@ -59,20 +59,17 @@ export function createReports({ now = Date.now } = {}) {
   };
 }
 
-/** The identity of the person of a research, signed again by this service for itself. */
-const signedAgain = ({ userId, email, voice, project }, key, now) => signIdentity({ uid: userId, email, voice, project, aud: "code-read" }, key, { now });
-
 /**
  * `GET /v1/research/<id>` for the planning service: the person's own report of their chat's project, to the identity the head signed for
  * that service (audience `planning`), which it forwards as it came, and only while they may still read every repository it was made
- * of. Answers true when the request was this one.
+ * of (asked with that same identity: this service signs none). Answers true when the request was this one.
  */
-export function createReportRoute({ reports, reader, identityKey, authorize, now = Date.now }) {
-  async function findingsFor(id, caller) {
+export function createReportRoute({ reports, reader, authorize }) {
+  async function findingsFor(id, caller, identity) {
     const held = reports.get(id, { userId: caller.userId, project: caller.project });
     if (!held) return null;
     try {
-      const links = await reader.links({ project: caller.project, identity: signedAgain(caller, identityKey(), now()) });
+      const links = await reader.links({ project: caller.project, identity });
       return held.repositories.every((repository) => links.some((link) => link.id === repository && link.state === "ok")) ? held.findings : null;
     } catch (error) {
       if (error.name !== "CodeReaderError") throw error;
@@ -88,7 +85,7 @@ export function createReportRoute({ reports, reader, identityKey, authorize, now
     let status = who.ok ? 404 : who.status;
     if (who.ok && who.caller.project) {
       try {
-        findings = await findingsFor(id, who.caller);
+        findings = await findingsFor(id, who.caller, req.headers[IDENTITY_HEADER]);
         if (findings) status = 200;
       } catch {
         status = 500;
@@ -113,10 +110,9 @@ function scopePath(value) {
  * @param {ReturnType<import("./model-client.mjs").createModelClient>} deps.complete one model call through the relay.
  * @param {ReturnType<import("./reader.mjs").createReader>} deps.reader
  * @param {ReturnType<typeof createReports>} deps.reports
- * @param {() => string | null} deps.identityKey
  * @param {object} deps.words `chatStrings(...).codeResearch`
  */
-export function createRepoResearch({ tenant: tenantNow, complete, reader, reports, identityKey, words, now = Date.now, log = () => {} }) {
+export function createRepoResearch({ tenant: tenantNow, complete, reader, reports, words, now = Date.now, log = () => {} }) {
   const running = new Set();
 
   /**
@@ -137,20 +133,21 @@ export function createRepoResearch({ tenant: tenantNow, complete, reader, report
     const paths = (args.paths ?? []).map(scopePath);
     const asked = args.repositories?.length ? [...new Set(args.repositories.map((name) => session.named(name)))] : session.links;
 
-    const { userId, email, voice } = session.caller;
-    const person = { userId, email, voice, project: session.project };
+    const { userId } = session.caller;
+    // The head's identity of this call, which lives as long as a run may (`CODE_READ_TTL_SEC`): the run uses it to its end.
+    const { identity } = session.who;
     const startedAt = now();
     if (running.has(userId)) throw new CodeReaderError("busy", "a research of yours is already running: wait for it, or stop it");
     if (running.size >= MAX_RUNS) throw new CodeReaderError("busy", `${MAX_RUNS} researches are running: try again when one has finished`);
     running.add(userId);
     try {
       const tenant = tenantNow();
-      // The call's own identity holds for the first minute; after that, the same one signed again, with the links asked again.
+      // The links are asked again as the run goes, so one a person may no longer read is gone from it.
       let held = { at: startedAt, who: Promise.resolve(session.who) };
-      /** Who is asking, with an identity that still holds and the links as they are for them now. */
+      /** Who is asking, with the links as they are for them now. */
       const fresh = () => {
         if (now() - held.at >= FRESH_MS) {
-          const asking = { project: session.project, identity: signedAgain(person, identityKey(), now()) };
+          const asking = { project: session.project, identity };
           held = { at: now(), who: reader.links(asking).then((listed) => ({ ...asking, listed })) };
         }
         return held.who;
@@ -160,7 +157,7 @@ export function createRepoResearch({ tenant: tenantNow, complete, reader, report
       const repositories = [];
       for (const link of asked.filter((each) => each.state === "ok")) {
         try {
-          // A first copy can take minutes: each link is brought up to date with an identity that holds.
+          // A first copy can take minutes: each link is brought up to date with the links as they are now.
           const pinned = await session.pin(link, await fresh());
           if (pinned.commit) repositories.push({ id: link.id, name: link.fullName, branch: link.branch, commit: pinned.commit });
           else skipped.push(`${link.fullName}: ${pinned.note}`);
@@ -195,7 +192,7 @@ export function createRepoResearch({ tenant: tenantNow, complete, reader, report
         paths,
         limits,
         complete: async (request) => {
-          const answer = await complete({ ...request, identity: signedAgain(person, identityKey(), now()) });
+          const answer = await complete({ ...request, identity });
           plan ||= answer.plan === true;
           return answer;
         },

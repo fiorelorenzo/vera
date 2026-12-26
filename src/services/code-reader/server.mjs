@@ -58,11 +58,11 @@ function sandboxClient() {
   const url = new URL(tenant.servers.find((server) => server.name === "workspace").transport.url).origin;
   return createSandboxClient({ url, key: () => readServiceKey(join(clientsDir(), tenant.id), CHECK_KEY_FILE) });
 }
-const identityKey = () => readServiceIdentityKey(tenant.id);
+const verifier = () => readServiceIdentityKey(tenant.id);
 // The tenant is read at each run, as the websearch service does, so a limit changed in Settings applies without a restart.
 const tenantNow = () => loadTenant(tenantDir());
 const complete = createModelClient({ url: RELAY_URL, key: () => readServiceKey(join(clientsDir(), tenant.id), MODEL_RELAY_KEY_FILE) });
-const research = createRepoResearch({ tenant: tenantNow, complete, reader, reports, identityKey, words: chatStrings(tenant.locale.default).codeResearch, log });
+const research = createRepoResearch({ tenant: tenantNow, complete, reader, reports, words: chatStrings(tenant.locale.default).codeResearch, log });
 const tools = createTools({ reader, authorize, pull: createPulls(), research, sandbox: sandboxClient(), log });
 
 // Erasing a person takes the findings of their research, which are kept in memory alone.
@@ -88,10 +88,10 @@ const server = serveMcp({
   tools: tools.definitions,
   call: tools.call,
   http: createHttp({ reader, authorize, log }),
-  signed: createReportRoute({ reports, reader, identityKey, authorize: serviceAccess({ aud: "planning" }).authorize }),
+  signed: createReportRoute({ reports, reader, authorize: serviceAccess({ aud: "planning" }).authorize }),
   // Whose run a stopped call was: the head signs the person into the notification too.
   caller: (headers) => {
-    const checked = verifyIdentity(headers[IDENTITY_HEADER], identityKey(), { aud: "code-read" });
+    const checked = verifyIdentity(headers[IDENTITY_HEADER], verifier(), { aud: "code-read" });
     return checked.ok ? checked.identity.userId : null;
   },
   status: () => copies.stats(),

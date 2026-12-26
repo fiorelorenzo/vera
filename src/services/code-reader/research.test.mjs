@@ -4,8 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { chatStrings } from "../../render/chat-strings.mjs";
-import { ADA, IDENTITY_KEY, identityHeaders, personJobsDouble } from "../../providers/person-jobs.fixture.mjs";
-import { verifyIdentity } from "../../secrets/identity.mjs";
+import { ADA, identityHeaders, personJobsDouble, verifier } from "../../providers/person-jobs.fixture.mjs";
+import { CODE_READ_TTL_SEC, verifyIdentity } from "../../secrets/identity.mjs";
 import { ANTHROPIC, serviceTenant } from "../../tenant/tenant-service-models.fixture.mjs";
 import { createModelRelay } from "../websearch/model-relay.mjs";
 import { createEvidence } from "./evidence.mjs";
@@ -63,7 +63,7 @@ function scripted(parts, step, { costUsd = 0.01 } = {}) {
 
 /** The tools as a chat of APOLLO reaches them, with the research running on `model`. */
 function chat(model, { limits = LIMITS, planning = true, reports = createReports(), now, seen = [] } = {}) {
-  const headers = identityHeaders(ADA, "code-read", { project: APOLLO });
+  const headers = identityHeaders(ADA, "code-read", { project: APOLLO }, { ttlSec: CODE_READ_TTL_SEC });
   r.members[APOLLO] = ["ada", headers["x-vera-identity"]];
   const reader = new Proxy(r.reader, {
     get: (target, name) => (name in target && typeof target[name] === "function" ? (args) => (seen.push({ name, ...args }), target[name](args)) : target[name]),
@@ -73,7 +73,6 @@ function chat(model, { limits = LIMITS, planning = true, reports = createReports
     complete: model.call,
     reader,
     reports,
-    identityKey: () => IDENTITY_KEY,
     words,
     now,
   });
@@ -203,7 +202,7 @@ test("a run longer than an identity goes on only while the access service still 
   const identities = [];
   const listed = r.access.repositories;
   r.access.repositories = async (who) => {
-    const checked = verifyIdentity(who.identity, IDENTITY_KEY, { aud: "code-read", now: clock });
+    const checked = verifyIdentity(who.identity, verifier(), { aud: "code-read", now: clock });
     if (checked.ok) identities.push(checked.identity);
     // The link is paused between the first step and the next.
     return (await listed({ ...who, identity: "ada" })).map((link) => (identities.length > 1 ? { ...link, state: "paused", reason: "lost-access" } : link));
@@ -294,15 +293,15 @@ test("the plan takes a report's findings by its id, for the person and project i
   };
   const first = await make();
   const reader = { links: async ({ project, identity }) => {
-    const checked = verifyIdentity(identity, IDENTITY_KEY, { aud: "code-read" });
+    const checked = verifyIdentity(identity, verifier(), { aud: ["code-read", "planning"] });
     assert.ok(checked.ok && checked.identity.project === project);
     return r.reader.links({ project, identity: "ada" });
   } };
-  const route = createReportRoute({ reports, reader, identityKey: () => IDENTITY_KEY, authorize: (headers) => (headers.who ? { ok: true, caller: headers.who } : { ok: false, status: 401, reason: "no identity" }) });
+  const route = createReportRoute({ reports, reader, authorize: (headers) => (headers.who ? { ok: true, caller: headers.who } : { ok: false, status: 401, reason: "no identity" }) });
   const get = async (id, who = { userId: ADA.userId, email: ADA.email, project: APOLLO }, url = `/v1/research/${id}`) => {
     let status = null;
     let body = "";
-    const handled = await route({ method: "GET", url, headers: { who } }, { writeHead: (code) => (status = code), end: (text) => (body = text) });
+    const handled = await route({ method: "GET", url, headers: { who, ...identityHeaders(ADA, "planning", { project: APOLLO }) } }, { writeHead: (code) => (status = code), end: (text) => (body = text) });
     return { handled, status, body: body ? JSON.parse(body) : null };
   };
   r.members[APOLLO] = ["ada"];
@@ -353,14 +352,14 @@ test("a research is asked through the relay, on the model and key of the person 
     },
   });
   const key = "r".repeat(64);
-  const relay = createModelRelay({ tenant: () => tenant, jobs: paid.jobs, key: () => key, identityKey: () => IDENTITY_KEY });
+  const relay = createModelRelay({ tenant: () => tenant, jobs: paid.jobs, key: () => key, verifier });
   const server = createServer((req, res) => relay(req, res));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const headers = identityHeaders(ADA, "code-read", { project: APOLLO });
     r.members[APOLLO] = ["ada", headers["x-vera-identity"]];
     const complete = createModelClient({ url: `http://127.0.0.1:${server.address().port}`, key: () => key });
-    const research = createRepoResearch({ tenant: () => ({ features: {}, codeReader: { research: LIMITS } }), complete, reader: r.reader, reports: createReports(), identityKey: () => IDENTITY_KEY, words });
+    const research = createRepoResearch({ tenant: () => ({ features: {}, codeReader: { research: LIMITS } }), complete, reader: r.reader, reports: createReports(), words });
     const tools = createTools({ reader: r.reader, authorize: () => ({ ok: true, caller: { project: APOLLO, userId: ADA.userId, email: ADA.email } }), research });
     const answer = await tools.call("repo_research", { question: "q" }, { headers, conversationId: "c1" });
     assert.equal(answer.isError, false, answer.text);
