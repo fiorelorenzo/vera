@@ -27,6 +27,8 @@ const TICK_MS = 5 * MINUTE_MS;
 const MAX_SEEN = 500;
 /** The most items one round gives back to the next check. */
 const MAX_BACK = 50;
+/** The most items of other voices kept for a round that waits: the latest. */
+const MAX_OTHERS = 300;
 /** The time one person's rounds may take of a pass. */
 const PERSON_BUDGET_MS = 10 * MINUTE_MS;
 
@@ -189,18 +191,33 @@ function createInitiativeCheck({
       }
     }
     const { own, others, cost } = await sorted(person, answer.ref, read, arrived, boxes);
-    /** The other voices of the boxes a voice shares, by kind: the only ones whose matters can be the same thing as its own. */
+    /**
+     * The voices whose items of a kind can be told to be the same things as a voice's: all they read of that kind is the one box
+     * it reads too. A source names no box, so a voice that also reads another of the kind is compared with nobody.
+     */
+    const only = (voice, kind) => {
+      const own = [...boxes.values()].filter((box) => box.kind === kind && box.voices.has(voice));
+      const sources = voices.find(({ id }) => id === voice).sources;
+      return own.length === 1 && sources.filter((source) => source.kind === kind).length === 1
+        ? own[0]
+        : null;
+    };
     const sharedWith = (voice) => {
       const found = {};
       for (const { kind, voices: readers } of boxes.values()) {
-        if (readers.has(voice) && readers.size > 1) {
-          found[kind] = [...new Set([...(found[kind] ?? []), ...readers])].filter(
-            (other) => other !== voice,
+        const box = only(voice, kind);
+        if (box && readers === box.voices) {
+          const others = [...readers].filter(
+            (other) => other !== voice && only(other, kind) === box,
           );
+          if (others.length > 0) {
+            found[kind] = others;
+          }
         }
       }
       return found;
     };
+
     for (const voice of voices) {
       const waiting = (state.pending ?? []).find((round) => round.voice === voice.id);
       const counts = new Map();
@@ -234,7 +251,7 @@ function createInitiativeCheck({
           own.get(voice.id).filter(({ box }) => boxes.get(box)?.voices.size > 1),
         ),
         shared: sharedWith(voice.id),
-        others: merged(waiting?.others, others.get(voice.id)),
+        others: merged(waiting?.others, others.get(voice.id)).slice(-MAX_OTHERS),
       });
     }
     /** Those that waited go first, so a voice late in the list is not left behind for good. */
