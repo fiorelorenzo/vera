@@ -343,7 +343,14 @@ async function askOf(req) {
   const userId = req.user?.id;
   const fired = req._isAgentTrigger === true && typeof newConversationId === 'string';
   const chat = fired ? newConversationId : conversationId;
-  if (req.method !== 'POST' || !userId || typeof chat !== 'string' || !outsideConfig()) {
+  /* Not asked of the feature: turning outside access off never loosens a turn that waits for its person. */
+  /* A stop or a steer starts no turn. */
+  if (
+    req.method !== 'POST' ||
+    /^\/(abort|steer)/.test(req.path) ||
+    !userId ||
+    typeof chat !== 'string'
+  ) {
     return null;
   }
   const record = await askModel().findOne({ userId, conversationId: chat }).lean();
@@ -351,10 +358,6 @@ async function askOf(req) {
     return null;
   }
   req._askedChat = true;
-  /* A stop or a steer starts no turn. */
-  if (/^\/(abort|steer)/.test(req.path)) {
-    return null;
-  }
   /* The turn's own message is the chat's first, or an edit of it: the question. A rerun of its answer names it the same way. */
   let parent = fired ? Constants.NO_PARENT : parentMessageId;
   if (!fired && req.path === '/resume') {
@@ -369,9 +372,6 @@ async function askOf(req) {
 
 /** A forked or duplicated chat keeps the mark of the one it was made from. */
 async function followCopy(userId, fromId, toId) {
-  if (!outsideConfig()) {
-    return;
-  }
   const record = await askModel().findOne({ userId, conversationId: fromId }).lean();
   if (record && typeof toId === 'string') {
     const { grantId, voice } = record;
@@ -388,7 +388,8 @@ async function followCopy(userId, fromId, toId) {
 
 /** Express middleware of the message routes: an answer the person changes is no longer what the voice answered an app. */
 async function noteEdits(req, _res, next) {
-  if (req.method === 'GET' || !req.user?.id || !outsideConfig()) {
+  /* A rating changes no word of the answer. */
+  if (req.method === 'GET' || req.path.endsWith('/feedback') || !req.user?.id || !outsideConfig()) {
     return next();
   }
   try {

@@ -1943,13 +1943,14 @@ describe('asking a voice', () => {
       { messageId: answerId },
       { content: [{ type: 'text', text: 'Edited by hand.' }] },
     );
-    await new Promise((resolve) =>
-      asks.noteEdits(
-        { method: 'PUT', path: `/chat/${answerId}`, user: { id: String(users.ada._id) } },
-        {},
-        resolve,
-      ),
-    );
+    const changes = (path) =>
+      new Promise((resolve) =>
+        asks.noteEdits({ method: 'PUT', path, user: { id: String(users.ada._id) } }, {}, resolve),
+      );
+    /* A rating is no change: the answer stays the app's. */
+    await changes(`/chat/${answerId}/feedback`);
+    expect((await answerOf(who, 'read_voice_answer', { ask: first.ask })).status).toBe('answered');
+    await changes(`/chat/${answerId}`);
     const said = await answerOf(who, 'read_voice_answer', { ask: first.ask });
     expect(JSON.stringify(said)).not.toContain('Edited by hand');
     expect(said.status).toBe('failed');
@@ -2069,5 +2070,12 @@ describe('asking a voice', () => {
     });
     expect(programKeys.narrowed(copy)).toBe(true);
     expect(await withoutAsked([conversationId, 'copy-of-it', 'other'])).toEqual(['other']);
+
+    /* With outside access turned off a turn that waits keeps its hold. */
+    delete process.env.TENANT_OUTSIDE;
+    paused(NO_PARENT);
+    expect(
+      (await held('/resume', { conversationId })).config.endpoints.agents.toolApproval.mode,
+    ).toBe('default');
   });
 });

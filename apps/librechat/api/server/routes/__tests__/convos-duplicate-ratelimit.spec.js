@@ -2,6 +2,8 @@ const express = require('express');
 const request = require('supertest');
 
 const MOCKS = '../__test-utils__/convos-route-mocks';
+/* The mark of a chat an app asked in is read from a database these specs have none of. */
+jest.mock('~/server/services/outside/asks', () => ({ followCopy: async () => {} }));
 jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));
 
 jest.mock('@librechat/agents', () => require(MOCKS).agents());
