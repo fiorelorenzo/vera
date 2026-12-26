@@ -158,8 +158,10 @@ const viewOf = (job, at) => ({
 function answered(store, answer) {
   const count = (store.count ?? 0) + (answer.count ?? 0);
   const passedOn = (store.passedOn ?? 0) + (answer.passedOn ?? 0);
+  /** What a part said it keeps stays said, though a later run of it, which no longer finds that, erases something else. */
   const settledBefore =
-    (store.state === 'done' || store.state === 'kept') && answer.state === 'nothing';
+    (store.state === 'done' && answer.state === 'nothing') ||
+    (store.state === 'kept' && (answer.state === 'done' || answer.state === 'nothing'));
   const detail = typeof answer.detail === 'string' ? answer.detail.slice(0, 200) : undefined;
   store.state = settledBefore ? store.state : answer.state;
   store.count = count || undefined;

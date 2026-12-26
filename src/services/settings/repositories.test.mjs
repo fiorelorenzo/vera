@@ -429,6 +429,11 @@ test("erasing says where GitHub did not take the authorisation back, and keeps t
 
   w.github.world.revokeStatus = 422;
   assert.deepEqual(await w.repositories.forgetPerson(PEOPLE.bo.id, { erase: true, opaque: "erased-bo" }), { had: true, revoked: false, links: 0 });
+  assert.equal(w.mongo.data.veragithubaccounts[0].sealed, undefined);
+  // A run cut off after it, taken up again, still says so, until the erasure is over.
+  assert.equal((await w.repositories.forgetPerson(PEOPLE.bo.id, { erase: true, opaque: "erased-bo" })).revoked, false);
+  assert.equal(await w.repositories.countPerson(PEOPLE.bo.id), 0);
+  await w.repositories.settle(PEOPLE.bo.id);
   assert.equal(w.mongo.data.veragithubaccounts.length, 0);
 });
 
@@ -441,6 +446,7 @@ test("a sign-in GitHub did not take back when access ended is still said when th
 
   w.github.world.revokeStatus = null;
   assert.deepEqual(await w.repositories.forgetPerson(PEOPLE.bo.id, { erase: true, opaque: "erased-bo" }), { had: true, revoked: false, links: 0 });
+  await w.repositories.settle(PEOPLE.bo.id);
   assert.equal(w.mongo.data.veragithubaccounts.length, 0);
 });
 

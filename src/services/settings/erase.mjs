@@ -243,20 +243,13 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     });
   }
 
-  async function eraseOff(tenant, person) {
+  function eraseOff(tenant, person) {
     const { services } = erasureTargets(tenant);
     const results = {};
     for (const service of ERASURE_SERVICES) {
       if (service === "settings" || services[service]) continue;
-      // Plans are in the head's database, which this service reaches: with planning off nothing runs them, so they are erased from here.
-      if (service === "planning") {
-        try {
-          if (plans) results.plans = outcome(await plans.erasePerson(person.userId));
-        } catch (error) {
-          results.plans = failed(words(error));
-        }
-        continue;
-      }
+      // Plans are in the head's database, which this service reaches: they are erased from here (`erasePlansWhenOff`), not looked for on disk.
+      if (service === "planning") continue;
       let detail = null;
       try {
         if (LEFT_BEHIND[service](context(), person)) detail = "off";
@@ -266,6 +259,16 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       for (const id of storesOf(service)) if (detail) results[id] = failed(detail);
     }
     return results;
+  }
+
+  /** With planning off nothing runs their plans, so they go from here: `{ plans }`, or nothing where planning erases them itself. */
+  async function erasePlansWhenOff(tenant, person) {
+    if (!plans || erasureTargets(tenant).services.planning) return {};
+    try {
+      return { plans: outcome(await plans.erasePerson(person.userId)) };
+    } catch (error) {
+      return { plans: failed(words(error)) };
+    }
   }
 
   /** Whether the file or a browser record still names an address that is somebody else's too, which nothing here may match. */
@@ -278,7 +281,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     erasedEntries.hold(person);
     const tenant = await tenantNow();
     if (tenant === null) return Object.fromEntries(storesOf("settings").map((id) => [id, failed("no_config")]));
-    const results = await eraseOff(tenant, person);
+    const results = eraseOff(tenant, person);
     let ready = true;
     try {
       const done = await eraseAccounts(tenant, person);
@@ -295,6 +298,8 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       ready = false;
     }
     results["config-history"] = kept("history");
+    // After the accounts, whose sign-outs are what takes long: a run cut off there has not erased them yet, and counts them when taken up again.
+    Object.assign(results, await erasePlansWhenOff(tenant, person));
     const waiting = "waits_accounts";
     const later = ["connectors", "roster", "records"];
     if (!ready) return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(waiting)])) };
@@ -338,5 +343,11 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
   /** The erasure is over, cancelled, or their address was given back: it may be named again. */
   const release = (person) => erasedEntries.release(person.opaque);
 
-  return { erase, remaining, release };
+  /** It is over: what was kept to say so across a cut-off run goes. */
+  async function done(person) {
+    await repositories?.settle(person.userId);
+    release(person);
+  }
+
+  return { erase, remaining, release, done };
 }

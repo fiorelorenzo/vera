@@ -75,7 +75,7 @@ const erase = createErasureRoute({
   erase: eraser.erase,
   remaining: eraser.remaining,
   cancel: eraser.release,
-  done: eraser.release,
+  done: eraser.done,
   log,
 });
 

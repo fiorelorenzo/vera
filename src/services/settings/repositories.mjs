@@ -266,10 +266,12 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
   /** How much of them is still here: their sign-in, and projects with a link in their name. */
   async function countPerson(userId) {
     const db = await mongo.db();
-    return (await db.collection(ACCOUNTS).countDocuments({ _id: userId })) + (await (await projects()).countDocuments({ "repositories.linkedBy": userId }));
+    return (await db.collection(ACCOUNTS).countDocuments({ _id: userId, unrevoked: { $ne: true } })) + (await (await projects()).countDocuments({ "repositories.linkedBy": userId }));
   }
 
   return {
+    settle: accounts.settle,
+
     async list(caller, projectId) {
       const { project } = await open(caller, projectId);
       return { repositories: await Promise.all(project.repositories.map((link) => shown(project, link))), canLink: !caller.voice && project.access !== "viewer" };

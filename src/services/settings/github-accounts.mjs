@@ -154,9 +154,11 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
     } catch {
       // The copy here is what a chat could use: it goes whether or not GitHub answered.
     }
-    if (revoked) return forgetAccount(userId);
-    await accounts.updateOne({ _id: userId }, { $set: { unrevoked: true }, $unset: { sealed: "", githubId: "", login: "", connectedAt: "" } }, { upsert: true });
+    await (revoked ? forgetAccount(userId) : keepUnrevoked(userId));
   }
+
+  /** Of a sign-in that could not be taken back, only that: the token and the GitHub name go. */
+  const keepUnrevoked = async (userId) => void (await (await collection(ACCOUNTS)).updateOne({ _id: userId }, { $set: { unrevoked: true }, $unset: { sealed: "", githubId: "", login: "", connectedAt: "" } }, { upsert: true }));
 
   return {
     github,
@@ -243,7 +245,8 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
 
     /**
      * What erasing a person takes from here, asked strictly: `revoked` is false where GitHub was never made to take its authorisation
-     * back. Where GitHub did not answer it throws and the token stays, so that it is asked again.
+     * back. Where GitHub did not answer it throws and the token stays, so that it is asked again. What was not taken back stays written until
+     * the erasure is over (`settle`), so a run cut off and taken up again still says so.
      * @returns {Promise<{ had: boolean, revoked: boolean }>}
      */
     async forget(userId) {
@@ -264,8 +267,14 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
         const unanswered = error.code !== "not_configured" && (error.status === undefined || error.status >= 500 || error.rateLimited);
         if (unanswered) throw error;
       }
-      await forgetAccount(userId);
+      if (revoked) await forgetAccount(userId);
+      else await keepUnrevoked(userId);
       return { had: true, revoked };
+    },
+
+    /** The erasure is over: what was left written of a sign-in that could not be taken back goes too. */
+    async settle(userId) {
+      await (await collection(ACCOUNTS)).deleteOne({ _id: userId, unrevoked: true });
     },
   };
 }
