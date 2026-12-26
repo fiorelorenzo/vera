@@ -77,14 +77,14 @@ const anthropic = (user: object) =>
 describe('a person’s own API key', () => {
   it('pays their calls and nobody else’s', async () => {
     const [hers, his] = await Promise.all([anthropic(ANN), anthropic(BOB)]);
-    expect(hers.llmConfig.apiKey).toBe('sk-ann-own');
-    expect(his.llmConfig.apiKey).toBe(INSTALLATION);
+    expect(hers.llmConfig).toMatchObject({ apiKey: 'sk-ann-own' });
+    expect(his.llmConfig).toMatchObject({ apiKey: INSTALLATION });
     expect(asked.sort()).toEqual([
       'ann@example.com provider=claude',
       'bob@example.com provider=claude',
     ]);
     const openai = await initializeOpenAI(params(ANN, 'openAI', 'gpt-5'));
-    expect(openai.llmConfig.apiKey).toBe('sk-ann-own');
+    expect(openai.llmConfig).toMatchObject({ apiKey: 'sk-ann-own' });
   });
 
   it('is not spent once switched off mid-chat, and nothing is spent in its place', async () => {

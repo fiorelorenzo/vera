@@ -58,7 +58,8 @@ function keyProviderOf(endpoint: string, model: string | undefined): string | un
   }
   const providerOf = (entry: unknown): string | undefined => {
     const { providerId, providerKind } = (entry ?? {}) as Record<string, unknown>;
-    return typeof providerId === 'string' && Object.hasOwn(KEY_KINDS, String(providerKind))
+    return typeof providerId === 'string' &&
+      Object.prototype.hasOwnProperty.call(KEY_KINDS, String(providerKind))
       ? providerId
       : undefined;
   };
@@ -218,7 +219,9 @@ export function ownKeyRefusalCode(error: unknown): string | undefined {
     error != null && typeof error === 'object' && MARK in error
       ? (error as Record<string, unknown>)[MARK]
       : undefined;
-  return typeof code === 'string' && Object.hasOwn(OWN_KEY_REFUSALS, code) ? code : undefined;
+  return typeof code === 'string' && Object.prototype.hasOwnProperty.call(OWN_KEY_REFUSALS, code)
+    ? code
+    : undefined;
 }
 
 /** Adds {@link ownKeyCallback} to a model client's options. */

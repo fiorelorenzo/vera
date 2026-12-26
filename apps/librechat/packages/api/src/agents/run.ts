@@ -2785,17 +2785,18 @@ export async function createRun({
     prepareQueuedCodeFileContext(agent, codeFileAgents.values(), user?.id);
   }
 
-  /** TENANT-ONLY: summaries on another provider than an agent's build their own client, so the person's own key of it is read here (`utils/ownKey.ts`). */
+  /**
+   * TENANT-ONLY: summaries on a provider of their own build their own client, so the person's own key of it is read here
+   * (`utils/ownKey.ts`). The run's setting is read first: a subagent loaded later summarizes with it too.
+   */
   const ownKeys = new Map<string, string>();
-  for (const agent of collectReachableAgents<RunAgent>(agents)) {
-    const summary = agent.summarization ?? summarizationConfig;
+  const summaries = [
+    summarizationConfig,
+    ...Array.from(codeFileAgents.values(), (agent) => agent.summarization),
+  ];
+  for (const summary of summaries) {
     const target = summary?.provider;
-    if (
-      !isNonEmptyString(target) ||
-      summary?.enabled === false ||
-      ownKeys.has(target) ||
-      target === (agent.endpoint ?? agent.provider)
-    ) {
+    if (!isNonEmptyString(target) || summary?.enabled === false || ownKeys.has(target)) {
       continue;
     }
     const key = await ownKeyFor({ user, endpoint: target, model: summary?.model });
