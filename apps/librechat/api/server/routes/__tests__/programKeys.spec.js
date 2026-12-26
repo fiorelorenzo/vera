@@ -348,3 +348,9 @@ it('does not count a key past its end among those that stop', async () => {
   await makeKey('running', new Date(Date.now() + DAY));
   expect(await keys.closing()).toEqual({ keys: 1, people: 1 });
 });
+
+it('leaves nothing of a person’s keys once the person is erased', async () => {
+  await nora();
+  await keys.erase(person.id);
+  expect(await mongoose.models.TenantProgramKey.countDocuments({ userId: person.id })).toBe(0);
+});
