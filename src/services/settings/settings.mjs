@@ -66,6 +66,7 @@ import { listProxyModels, readApiKey } from "../../providers/subscription-proxy.
 import { isOwnService } from "../../tenant/service-servers.mjs";
 import { notEnabled } from "../../shared/not-enabled.mjs";
 import { checkStorageChange, completeStorageOps, createStorage } from "./storage.mjs";
+import { checkMailChange, completeMailOps } from "./mail.mjs";
 
 const MAX_NOTE = 300;
 
@@ -471,6 +472,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       }
     }
     if (!trusted) checkStorageChange({ caller, before: tenantNow, after: verdict.tenant, paths: verdict.paths, creds, read: (ref) => credentials.readValue(tenantNow, ref) });
+    if (!trusted) checkMailChange({ caller, before: tenantNow, paths: verdict.paths, creds });
     const caps = new Set(verdict.capabilities);
     if (creds.length > 0) caps.add(CAPABILITY.credentials);
     if (!trusted) for (const cap of caps) need(caller, tenantNow, cap, action);
@@ -626,7 +628,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
           const foreign = refsOfPersonal(cur.config, caller.email, { others: true });
           if (creds.some((c) => foreign.has(c.ref))) throw new ChangeError("that key belongs to another person's own connector: only its owner changes it", { code: "forbidden", status: 403 });
         }
-        const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : completeStorageOps(cur.config, request.ops ?? [], creds);
+        const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : completeMailOps(cur.config, completeStorageOps(cur.config, request.ops ?? [], creds), creds);
         const verdict = await prepareChange({ text: cur.text, ops, afterText: trusted ? request.afterText : undefined, files: request.files ?? [], replacedRefs: creds.filter((c) => c.action === "set").map((c) => c.ref), trusted: trusted || internal !== null, actor: caller.email, personal: personal !== null, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, creds.length > 0, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         internal?.guard?.(cur, verdict);
         refuseHeld(cur.text, verdict.afterText);

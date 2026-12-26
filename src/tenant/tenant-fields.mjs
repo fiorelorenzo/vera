@@ -545,6 +545,13 @@ export const FIELDS = {
   "documents.sharepoint.url": f("SharePoint address", "Indirizzo di SharePoint", "The company's SharePoint address, such as `https://example.sharepoint.com`.", "L'indirizzo SharePoint dell'azienda, per esempio `https://example.sharepoint.com`."),
 
   // ---- storage ----------------------------------------------------------------------------------
+  mail: f("Email", "Email", "The server Vera sends mail for accounts through: invitations, password links, notices. Unset, no mail is sent and links are passed on by hand. The installation's owner changes it.", "Il server con cui Vera invia la posta degli account: inviti, link per la password, avvisi. Se non è impostato non parte nessuna mail e i link si passano a mano. Lo cambia il proprietario dell'installazione.", { group: "access", restart: "render" }),
+  "mail.host": f("Server", "Server", "The SMTP server's name, such as `smtp.example.com`.", "Il nome del server SMTP, per esempio `smtp.example.com`."),
+  "mail.port": f("Port", "Porta", "587 with STARTTLS, 465 with TLS.", "587 con STARTTLS, 465 con TLS."),
+  "mail.security": f("Security", "Sicurezza", "`starttls`, `tls`, or `none` for a relay on the same network.", "`starttls`, `tls`, oppure `none` per un relay sulla stessa rete."),
+  "mail.from": f("Sender address", "Indirizzo mittente", "The address the mail comes from.", "L'indirizzo da cui parte la posta."),
+  "mail.user": f("User name", "Nome utente", "The name the server asks for, when it asks.", "Il nome che il server chiede, se lo chiede."),
+  "mail.dkimSelector": f("DKIM selector", "Selettore DKIM", "The selector the mail service gave, so its record can be checked.", "Il selettore dato dal servizio di posta, per controllarne il record."),
   storage: f("Storage", "Archiviazione", "Where the head keeps its files. The installation's owner changes it in Settings, under Storage, or in the tenant file.", "Dove la testa tiene i suoi file. La cambia il proprietario dell'installazione da Impostazioni, in Archiviazione, oppure nel file del tenant.", { group: "deploy", restart: "render" }),
   "storage.files": f("Files", "File", "Uploads, pictures and what a tool hands back: on the host, or in the installation's own S3 bucket. A voice's avatar always stays on the host.", "Caricamenti, immagini e ciò che uno strumento restituisce: sull'host, o nel bucket S3 dell'installazione. L'avatar di una voce resta sempre sull'host."),
   "storage.files.kind": f("Where", "Dove", "`local`: the files stay on the host. `s3`: they go to the bucket below.", "`local`: i file restano sull'host. `s3`: vanno nel bucket indicato sotto."),
