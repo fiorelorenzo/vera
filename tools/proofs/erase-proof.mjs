@@ -23,6 +23,7 @@ import { defaultBaseImage } from "../../deploy/fork/base-image.mjs";
 import { createUserArgs } from "../../src/install/admin.mjs";
 import { sandboxTagFor } from "../../src/install/install.mjs";
 import { STORES } from "../../src/erasure/registry.mjs";
+import { ACCOUNT_GRANTS, ACCOUNT_KINDS } from "../../src/tenant/capabilities.mjs";
 import { DIND_IMAGE } from "./isolation-image.mjs";
 import { gone, judge, keptIn, linesIn } from "./erase-proof/checks.mjs";
 import { ACCOUNTS_SCRIPT, BUDGET_SCRIPT, HEAD_SCRIPT, MEMORY_DUMP, SEED_SCRIPT, TENANT_SCRIPT } from "./erase-proof/seed.mjs";
@@ -240,6 +241,13 @@ const browserVolumes = async (profile) => (await dx(["docker", "volume", "ls", "
 const refused = async () => (await dx(["cat", "/root/proof/stub/oauth-requests.jsonl"], { must: false })).stdout;
 const revocations = async () => (await dx(["cat", "/root/proof/stub/requests.jsonl"], { must: false })).stdout.split("\n").filter(Boolean).map((line) => new URLSearchParams(JSON.parse(line).body).get("token"));
 
+/** What the two roles hold once the administrator gave it: what they held, and every kind of account a person connects for themselves (`ACCOUNT_GRANTS`). */
+const GRANTS = [...new Set(["connectors.add_supported", "secrets.write", ...ACCOUNT_KINDS.flatMap((kind) => ACCOUNT_GRANTS[kind])])];
+async function roleIndex(name) {
+  const text = (await inInstall(["node", "-e", `const { parse } = require('/opt/vera/node_modules/yaml'); console.log('ROLES:' + JSON.stringify(parse(require('fs').readFileSync('${ROOT}/admin/.config/vera/tenants/vera/tenant.yaml', 'utf8')).roles.map((r) => r.name)))`])).stdout;
+  return after(text, "ROLES:", "the tenant file").indexOf(name);
+}
+
 // ---- what each person does themselves --------------------------------------------------------------------------------------------------
 
 /** What a person does with their own session, through the routes the product gives them. Each part is tried on its own. */
@@ -306,6 +314,19 @@ async function proof() {
   await healthy();
 
   heading("what Bea and Ada do themselves: a browser with a login, a paired machine with a key, a WhatsApp account");
+  heading("their own accounts take a permission, which the administrator gives");
+  await attempt("connecting without the permission", async () => {
+    for (const person of [ada, bea]) {
+      const refused = await http("POST", "/api/machines/tickets", { token: sessions[person.email].token, body: { name: `proof machine of ${person.name}` } });
+      expect(refused.status === 403 && refused.body.code === "ACCOUNT_NOT_ALLOWED", `${person.name} without the permission got ${refused.status} ${JSON.stringify(refused.body)}`);
+    }
+  });
+  await attempt("giving the permissions", async () => {
+    for (const role of ["proof-staff", "zzbea-roster-item"]) {
+      await ask("POST", "/api/tenant/settings/changes", { token: admin, body: { ops: [{ op: "set", path: ["roles", await roleIndex(role), "grants"], value: GRANTS }], note: "the proof lets its members connect their own accounts" } });
+      await settle(admin);
+    }
+  });
   for (const person of [bea, ada]) await ownActions(person, sessions);
   heading("their accounts at the providers");
   const haveSessions = await attempt("the WhatsApp sessions", () => accounts("sessions"));
@@ -315,8 +336,7 @@ async function proof() {
 
   // A change that takes Ada out of her role, made before the erasure: undoing it after would give her access back.
   const removal = await attempt("the change to undo later", async () => {
-    const tenantText = (await inInstall(["node", "-e", `const { parse } = require('/opt/vera/node_modules/yaml'); console.log('ROLES:' + JSON.stringify(parse(require('fs').readFileSync('${ROOT}/admin/.config/vera/tenants/vera/tenant.yaml', 'utf8')).roles.map((r) => r.name)))`])).stdout;
-    const index = after(tenantText, "ROLES:", "the tenant file").indexOf("proof-staff");
+    const index = await roleIndex("proof-staff");
     const changed = await ask("POST", "/api/tenant/settings/changes", { token: admin, body: { ops: [{ op: "set", path: ["roles", index, "members"], value: [] }], note: "the proof takes a member out" } });
     await settle(admin);
     return { commit: changed.commit, index };

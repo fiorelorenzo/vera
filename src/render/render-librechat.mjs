@@ -36,7 +36,7 @@ import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } fro
 import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
 import { entryOf } from "../services/settings/tool-levels.mjs";
-import { CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
+import { CATALOG_DIRECTORIES, CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
 import { QUESTIONS, scopeQuestions } from "../services/settings/connector-catalog/questions.mjs";
 import { chatPolicy } from "../services/settings/connector-catalog/chat.mjs";
 
@@ -309,6 +309,8 @@ function buildServerEntry(server, tenant) {
   // step's messages first and in order, and draws their card from this.
   const messageTools = CATALOG_MESSAGES[entryOf(server)?.id];
   if (messageTools) entry.messageTools = messageTools;
+  const messageDirectory = CATALOG_DIRECTORIES[entryOf(server)?.id];
+  if (messageDirectory) entry.messageDirectory = messageDirectory;
   // The workspace server's two chat-file tools are carried out by the head (`BaseOptionsSchema.workspaceChatFiles`, `api/server/services/mcpWorkspaceChat.js`).
   if (server.name === "workspace") entry.workspaceChatFiles = true;
   entry.timeout = server.timeout;

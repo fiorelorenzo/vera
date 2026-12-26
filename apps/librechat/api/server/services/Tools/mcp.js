@@ -8,6 +8,7 @@ const {
   requiresEphemeralUserConnection,
   getMissingRuntimeBodyPlaceholderFields,
   isMCPInitializationError,
+  isMCPAuthorizationFailure,
   prepareMCPAuthorizationMutation,
   resolveMCPClientCapabilityProfile,
   recordScheduledMCPToolAuthFailure,
@@ -318,10 +319,7 @@ async function reinitMCPServer({
         `[MCP Reinitialize] OAuth state - oauthRequired: ${oauthRequired}, oauthUrl: ${oauthUrl ? 'present' : 'null'}`,
       );
 
-      const isOAuthError =
-        err.message?.includes('OAuth') ||
-        err.message?.includes('authentication') ||
-        err.message?.includes('401');
+      const isOAuthError = isMCPAuthorizationFailure(err);
 
       const isOAuthFlowInitiated = err.message === 'OAuth flow initiated - return early';
 

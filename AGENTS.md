@@ -138,6 +138,7 @@ deploy/
   overlay/        brand assets stamped onto the fork image, per tenant
   install/        the installer (`install.sh`), the services image's Dockerfile, the release scripts and the install proofs
   browser-container/ the browser container's image
+  desktop-container/ a LibreOffice desktop with NOCA's desktop controller behind a front of its own, experimental: nothing starts it yet (docs/develop/servers/desktop-container.md)
   sandbox/        the sandbox image a workspace run starts from (`Dockerfile`, `sandbox-entry`, `egress-forward.mjs`)
   runner/         the image a delegated run executes in, carrying the pinned omp, its two postures and `matrix/matrix.mjs`, which runs each kind of check in both
                   (docs/develop/servers/run-container.md)

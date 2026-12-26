@@ -7,6 +7,7 @@ import type { EditedCall } from '../hitl/edited';
 import { createMessageDescriber } from './describe';
 
 export * from './describe';
+export * from './directory';
 export * from './held';
 export * from './order';
 export * from './pause';
@@ -58,6 +59,9 @@ export function createTurnMessages({
       approved: new Set(approved),
       held: new Set(held),
       returned: new Map(),
+      named: new Map(),
+      read: new Map(),
+      holds: (name) => schemas.has(name),
       edited: edited ?? new Map(),
       keep,
     },

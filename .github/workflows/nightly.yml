@@ -10,6 +10,7 @@ name: Nightly
 #   install       the install proof from the registry (`deploy/install/registry-proof.sh`): the published release, installed from nothing
 #   erase         the erasure proof on an installation built from this commit (`deploy/install/erase-proof.sh`), which also finds a broken install before a release does
 #   runner        the contract lane of the pinned omp (`runner/contract.test.mjs`): a pull request runs it only when the runner or the pin changed
+#   desktop       the desktop image (`deploy/desktop-container`, experimental) built from this commit and run under its confinement with its own test
 #
 # A night that fails opens an issue naming the test (`deploy/ci/nightly-report.mjs`), or adds to the one that is open. A test that passed only on a retry does not fail the night it
 # happens on: the mock suite retries a failing test twice, and a test that needed a retry on three of the last fourteen nights fails the night. Jest has no retries here.
@@ -43,6 +44,7 @@ env:
     install     on
     erase       on
     runner      on
+    desktop     on
 
 concurrency:
   # A night never cancels another run and never waits for one.
@@ -421,13 +423,37 @@ jobs:
           docker build -t vera-code-runner:nightly -f deploy/runner/Dockerfile .
           docker run --rm --network none vera-code-runner:nightly
 
+  # No release publishes the desktop image and nothing starts it yet, so this is the one place it is built: a moved download, a wrong checksum or a setting LibreOffice stopped honouring is found here.
+  desktop:
+    name: desktop image
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'desktop')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # `package.json` names pnpm, which setup-node would then look for to cache; the test imports nothing that is installed.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: The desktop image builds
+        run: docker build -t vera-desktop:nightly deploy/desktop-container
+
+      - name: The image's test, under its confinement
+        env:
+          VERA_TEST_DESKTOP_IMAGE: vera-desktop:nightly
+        run: node --import ./deploy/test-sandbox/setup.mjs --test deploy/desktop-container/container.test.mjs
+
   # What the night found, in one place: the failing tests are read from the lanes' result files, and a night that failed opens an issue (or adds to the open one) and fails this job.
   # A lane that is off is skipped, which counts as nothing.
   report:
     name: report
     # A night someone cancelled is not a failed night.
     if: ${{ !cancelled() }}
-    needs: [lanes, fork-lint, fork-jest, e2e, image, install, erase, runner]
+    needs: [lanes, fork-lint, fork-jest, e2e, image, install, erase, runner, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
