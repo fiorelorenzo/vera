@@ -176,6 +176,8 @@ export function notificationsIn(locale) {
 
     /** What Vera Code tells of a delivery that needs no answer: `kind` names it, `subject` the work. */
     codeNotice: ({ kind, subject }) => notification(s.code.notices[kind], factOf(subject)),
+    /** A plan's questions, titled by the plan: one is said, several are counted. */
+    planQuestion: ({ about, count = 1 }) => notification(about.card, count > 1 ? s.plan.questions(count) : factOf(about.title)),
 
     /** The cards Vera Code filed, for a person who asked to be told once a day. */
     filedDigest: ({ titles }) => notification(s.code.filed(titles.length), titles.map(factOf).join(", ")),

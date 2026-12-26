@@ -21,7 +21,7 @@ import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
 import { appsSandbox } from "../tenant/apps-host.mjs";
-import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, isProjectsService, loopbackServerPort } from "../tenant/tenant.mjs";
+import { DEFAULT_PLANNING_PORT, DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, PLANNING_CREDENTIAL, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, isProjectsService, loopbackServerPort } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { isOwnService } from "../tenant/service-servers.mjs";
@@ -193,7 +193,9 @@ function blockFlags(tenant) {
     projectPages: Boolean(tenant.features?.projects),
     // Which voice each of the head's agents is (`TENANT_VOICE_AGENTS`): a library skill reaches the voices it names, and a call to the workspace service
     // (its MCP mount and the file a `fileRefs` argument hands to another tool) is signed with the voice whose tool makes it.
-    voiceAgents: Boolean(tenant.features?.skills || tenant.features?.workspace || tenant.features?.projects),
+    voiceAgents: Boolean(tenant.features?.skills || tenant.features?.workspace || tenant.features?.projects || tenant.features?.planning),
+    // The head asks the planning service for a project's and a chat's plans, and takes from it the turn a plan goes on with.
+    plans: Boolean(tenant.features?.planning),
     // Who may open Settings is read from the file on every installation, so the head is told the owner and the roles
     // whenever the tenant has an `access` block (always, after the schema's defaults).
     headAccess: accessForHead(tenant) !== null,
@@ -447,6 +449,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     skillsUrl: `http://127.0.0.1:${tenant.skills?.port ?? 8323}`,
     // Only read inside the `projectPages` block: the projects service's address, its `projects` server entry's without the MCP path.
     projectsUrl: `http://127.0.0.1:${loopbackServerPort(tenant.servers.find((server) => server.name === "projects") ?? {}) ?? 8335}`,
+    // Only read inside the `plans` block: the planning service's address, its `planning` server entry's without the MCP path.
+    planningUrl: `http://127.0.0.1:${loopbackServerPort(tenant.servers.find((server) => server.name === "planning") ?? {}) ?? DEFAULT_PLANNING_PORT}`,
     // Only read inside the `workspace` block (`features.workspace`): where the head reads a voice's file for a `fileRefs` argument.
     workspaceUrl: workspaceUrlOf(tenant),
     // Only read inside the `settings` block (`features.settings`): where the head reaches the Settings service.
@@ -561,6 +565,15 @@ export function settingsKeyPath(tenant, clientsDir = installClientsDir()) {
   return value === undefined ? null : resolveCredentialPath(clientsDir, tenant, value);
 }
 
+/** A random bearer in a 0600 file at `path`, when there is none. Returns whether it made one. */
+function makeKey(path) {
+  if (existsSync(path)) return false;
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600, flag: "wx" });
+  chmodSync(path, 0o600);
+  return true;
+}
+
 /**
  * creates the bearer file (random, 0600) when the tenant turns the Settings service on and it is not there yet, so
  * the first render has a key to give the head and the service's first start reads the same one. Returns whether it did.
@@ -568,11 +581,13 @@ export function settingsKeyPath(tenant, clientsDir = installClientsDir()) {
 export function ensureSettingsKey(tenant, clientsDir = installClientsDir()) {
   if (!tenant.features.settings) return false;
   const path = settingsKeyPath(tenant, clientsDir);
-  if (path === null || existsSync(path)) return false;
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600, flag: "wx" });
-  chmodSync(path, 0o600);
-  return true;
+  return path !== null && makeKey(path);
+}
+
+/** The same for the planning service's bearer, which an installation may have without ever having written its name. */
+export function ensurePlanningKey(tenant, clientsDir = installClientsDir()) {
+  const value = tenant.features.planning ? tenant.credentials[PLANNING_CREDENTIAL] : undefined;
+  return value !== undefined && makeKey(resolveCredentialPath(clientsDir, tenant, value));
 }
 
 /**
@@ -582,12 +597,7 @@ export function ensureSettingsKey(tenant, clientsDir = installClientsDir()) {
  */
 export function ensureOidcSessionSecret(tenant, clientsDir = installClientsDir()) {
   if (tenant.auth.kind !== "oidc" || tenant.credentials[OIDC_SESSION_SECRET_REF] === undefined) return false;
-  const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[OIDC_SESSION_SECRET_REF]);
-  if (existsSync(path)) return false;
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600, flag: "wx" });
-  chmodSync(path, 0o600);
-  return true;
+  return makeKey(resolveCredentialPath(clientsDir, tenant, tenant.credentials[OIDC_SESSION_SECRET_REF]));
 }
 
 /** Where the subscription proxy's rendered config and its persisted sign-ins are: `<state>/subscription-proxy.yaml`, `<data>/subscription-proxy`. */

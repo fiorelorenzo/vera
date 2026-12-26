@@ -44,10 +44,10 @@ const ok = (extra) => ({ status: 200, body: { ok: true, ...extra } });
 const codeAsk = (gate) => Boolean(gate.form?.code || gate.form?.source === "finding");
 
 /**
- * A question that is the person's whatever their role says: their own machine's, a key's their machine asked for, or one of Vera Code about a card
- * they delegated (`code`, or the drafted card of a finding). Whose it is, is checked apart from this.
+ * A question that is the person's whatever their role says: their own machine's, a key's their machine asked for, one of Vera Code about a card
+ * they delegated (`code`, or the drafted card of a finding), or one of a plan they started. Whose it is, is checked apart from this.
  */
-const ownAsk = (gate) => Boolean(gate.form?.ask || gate.form?.lease?.machine) || codeAsk(gate);
+const ownAsk = (gate) => Boolean(gate.form?.ask || gate.form?.lease?.machine || gate.form?.plan) || codeAsk(gate);
 
 /**
  * What was answered, for the head's ledger, when the question is one of Vera Code: its title, its card and the answer chosen, in the

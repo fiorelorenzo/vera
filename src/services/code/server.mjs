@@ -116,7 +116,6 @@ const mcp = tenant.servers.some(isCodeService)
       strings: chatStrings(tenant.locale.default).code.surface,
       find: service.find,
       ticket: service.ticket,
-      propose: service.propose,
       authorize: access.authorize,
       overview: ({ email, project }) => overview({ trackerDown: chatStrings(tenant.locale.default).code.surface.trackerDown, board: service.store.state, status: service.status(), email, owner: tenant.access.owner, project, now: Date.now() }),
     })

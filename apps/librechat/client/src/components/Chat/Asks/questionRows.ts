@@ -4,7 +4,7 @@
  * a tracker or a machine wrote is shown as it is, as plain text.
  */
 import { useCallback, useRef } from 'react';
-import { CircleHelp, CodeXml, KeyRound, Lock } from 'lucide-react';
+import { CircleHelp, CodeXml, KeyRound, ListChecks, Lock } from 'lucide-react';
 import type { InitiativeRow, RowFact } from '../Initiative/types';
 import type { AskAbout, GateAsk, GateChoice, PasswordAsk, TenantAsk } from '~/hooks/useTenantAsks';
 import { leaseOption, leaseTitle, scopeText } from './LeaseFacts';
@@ -18,7 +18,7 @@ const MAX_ANSWER_TEXT = 2000;
 
 type Localize = (key: TranslationKeys, options?: Record<string, string | number>) => string;
 
-const TITLE_KEY: Record<Exclude<AskAbout['kind'], 'choice'>, TranslationKeys> = {
+const TITLE_KEY: Record<Exclude<AskAbout['kind'], 'choice' | 'plan-question'>, TranslationKeys> = {
   merge: 'com_ui_question_merge',
   workflows: 'com_ui_question_workflows',
   preview: 'com_ui_question_preview',
@@ -44,6 +44,7 @@ const CONSEQUENCE_KEY: Record<string, TranslationKeys> = {
   'nothing-created': 'com_ui_question_then_nothing_created',
   filed: 'com_ui_question_then_filed',
   discarded: 'com_ui_question_then_discarded',
+  recommended: 'com_ui_plan_recommended',
 };
 
 const PREVIEW_KEY: Record<string, TranslationKeys> = {
@@ -185,9 +186,26 @@ export type AboutAsk = GateAsk & { about: AskAbout };
 export const hasAbout = (ask: TenantAsk): ask is AboutAsk =>
   ask.kind === 'gate' && ask.about != null && ask.about.v === 1;
 
-/** Whether Vera Code asked it: the service says so, and a question that says what it is about is one of its own. */
+/** The plan a question belongs to, and the chat that plan goes on in; null for any other question. */
+export function planOf(ask: TenantAsk): { id: string; chat?: string } | null {
+  if (!hasAbout(ask)) {
+    return null;
+  }
+  const fact = ask.about.facts.find((each) => each.type === 'plan');
+  return fact == null
+    ? null
+    : { id: String(fact.id), ...(fact.chat != null && { chat: String(fact.chat) }) };
+}
+
+/** Whether the question is drawn with the plan of the chat `conversationId` (`Plans/PlanLine`), and so nowhere else in that chat. */
+export function isOfThisChat(ask: TenantAsk, conversationId: string | null | undefined): boolean {
+  const chat = planOf(ask)?.chat;
+  return chat != null && chat === conversationId;
+}
+
+/** Whether Vera Code asked it: the service says so, and a question that says what it is about is one of its own, a plan's apart. */
 export const isCode = (ask: TenantAsk) =>
-  hasAbout(ask) || (ask.kind === 'gate' && ask.code === true);
+  (hasAbout(ask) && planOf(ask) == null) || (ask.kind === 'gate' && ask.code === true);
 
 type Answer = (gateId: string, choice: GateChoice) => Promise<void>;
 
@@ -261,15 +279,21 @@ export function rowOfAsk(ask: AboutAsk, localize: Localize, answer: Answer): Ini
   }
   const question = about.kind === 'choice' ? (about.summary ?? about.title) : null;
   const note = [about.card, noteOf(about, localize)].filter(Boolean).join(' · ');
+  const planned = planOf(ask) != null;
+  let title: string;
+  if (about.kind === 'choice') {
+    title = question as string;
+  } else if (about.kind === 'plan-question') {
+    title = about.title;
+  } else {
+    title = localize(TITLE_KEY[about.kind], { 0: about.title });
+  }
   return {
     id: ask.id,
     kind: 'question',
-    voice: localize('com_ui_question_voice'),
-    icon: CodeXml,
-    title:
-      about.kind === 'choice'
-        ? (question as string)
-        : localize(TITLE_KEY[about.kind], { 0: about.title }),
+    voice: localize(planned ? 'com_ui_plan_voice' : 'com_ui_question_voice'),
+    icon: planned ? ListChecks : CodeXml,
+    title,
     ...(note !== '' && { note }),
     state: about.facts.some((fact) => fact.type === 'run-stopped') ? 'blocking' : 'waiting',
     summary:

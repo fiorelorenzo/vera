@@ -50,6 +50,7 @@ import {
 } from '~/data-provider';
 import ProjectInstructionsDialog from './ProjectInstructionsDialog';
 import { useElementSize, useHasAccess, useLocalize, useNewConvo } from '~/hooks';
+import useAskInProject from '~/hooks/useAskInProject';
 import { GenericGrantAccessDialog } from '~/components/Sharing';
 import { cn } from '~/utils';
 import useDocumentDirection from '~/hooks/useDocumentDirection';
@@ -61,6 +62,7 @@ import ProjectResources from './ProjectResources';
 import ProjectChatList from './ProjectChatList';
 import { clearMessagesCache } from '~/utils';
 import ProjectEditor from './ProjectEditor';
+import ProjectPlans from '~/components/Plans/ProjectPlans';
 /** TENANT-ONLY: the project's pages, where the installation keeps them (`features.projects`). */
 import PagesPanel from './Pages/PagesPanel';
 import Proposals from './Pages/Proposals';
@@ -252,15 +254,11 @@ export default function ProjectWorkspace() {
   }, [activeProjectId, conversation?.conversationId, navigate, newConversation, queryClient]);
 
   /** TENANT-ONLY: a question asked from the project page opens a chat of the project with it sent. */
+  const askInNewChat = useAskInProject();
   const askInProject = (text: string) => {
-    if (!activeProjectId) {
-      return;
+    if (activeProjectId) {
+      askInNewChat(activeProjectId, text);
     }
-    clearMessagesCache(queryClient, conversation?.conversationId);
-    queryClient.invalidateQueries([QueryKeys.messages]);
-    const query = new URLSearchParams({ projectId: activeProjectId, q: text, submit: 'true' });
-    navigate(`/c/${Constants.NEW_CONVO}?${query}`);
-    newConversation({ template: { chatProjectId: activeProjectId } });
   };
 
   if (isProjectLoading) {
@@ -545,6 +543,9 @@ export default function ProjectWorkspace() {
       className="min-w-0"
     >
       <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 py-6 ps-3 pe-4 md:pe-6">
+        <div className="max-h-[55%] shrink-0 overflow-y-auto empty:hidden">
+          <ProjectPlans projectId={project._id} />
+        </div>
         {pagesOn ? <Proposals projectId={project._id} /> : null}
         {pagesOn ? (
           <div className="flex max-h-[55%] shrink-0 flex-col gap-3 overflow-y-auto">
@@ -672,6 +673,7 @@ export default function ProjectWorkspace() {
          *  layout cannot give them; scroll the column instead. */
         <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-6">
           {detailsHeader}
+          <ProjectPlans projectId={project._id} />
           {pagesOn ? (
             <>
               <Meta project={project} />
