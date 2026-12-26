@@ -4,7 +4,7 @@ import { ALL, CAPABILITIES, SECTIONS, accessOf, agentMode, can, canPickVoice, ca
 
 // A tenant-shaped object: the module reads `access`, `roles` and nothing else, so it needs no schema.
 const team = (overrides = {}) => ({
-  access: { owner: "Owner@Example.com", member: { grants: [], voices: [ALL], connectors: [ALL] }, ...overrides.access },
+  access: { owner: "Owner@Example.com", ownAccounts: "by-permission", member: { grants: [], voices: [ALL], connectors: [ALL] }, ...overrides.access },
   roles: [
     { name: "ops", admin: true, members: ["boss@example.com"], grants: [] },
     { name: "sales", members: ["Sam@Example.com"], grants: ["browser.use"], voices: ["support"], connectors: ["crm"] },
@@ -13,7 +13,7 @@ const team = (overrides = {}) => ({
 });
 
 test("the vocabulary is closed and an unknown capability is a bug, not a no", () => {
-  assert.deepEqual([...CAPABILITIES], ["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect"]);
+  assert.deepEqual([...CAPABILITIES], ["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect", "accounts.google", "accounts.services", "accounts.whatsapp", "accounts.telegram", "accounts.machine", "accounts.plan", "accounts.github"]);
   // a role that shares does not invite guests: the second is its own grant, and only administrators hold it until a role is given it
   const sharer = { ...team(), roles: [{ name: "sharers", members: ["pat@example.com"], grants: ["sharing"] }] };
   assert.equal(can(sharer, "pat@example.com", "sharing"), true);
@@ -55,7 +55,7 @@ test("skills.create is off for a member and a role until it is granted, and on f
 // The roles of an installation as they were before the three additions were capabilities of their own. Nobody may lose what they could do.
 test("an installation's roles from before the additions keep every addition they could make, and gain nothing else", () => {
   const before = {
-    access: { owner: "owner@example.com", member: { grants: ["browser.use"], voices: [ALL], connectors: [ALL] } },
+    access: { owner: "owner@example.com", ownAccounts: "by-permission", member: { grants: ["browser.use"], voices: [ALL], connectors: [ALL] } },
     roles: [
       { name: "admins", admin: true, members: ["boss@example.com"], grants: [] },
       { name: "editors", members: ["ed@example.com"], grants: ["settings.read", "settings.write", "credentials.write"] },
@@ -83,7 +83,7 @@ test("an addition can be granted alone, and holds nothing else", () => {
 });
 
 test("the built-in member role takes its grants from access.member", () => {
-  const tenant = team({ access: { member: { grants: ["browser.use"], voices: ["chat"], connectors: ["crm"] } } });
+  const tenant = team({ access: { ownAccounts: "by-permission", member: { grants: ["browser.use"], voices: ["chat"], connectors: ["crm"] } } });
   assert.equal(can(tenant, "anyone@example.com", "browser.use"), true);
   assert.equal(can(tenant, "anyone@example.com", "settings.read"), false);
   assert.deepEqual(accessOf(tenant, "anyone@example.com").voices, ["chat"]);

@@ -3,7 +3,7 @@
 // a directory of the Telegram volume). The state shown on a row is read back from the server every time, never from a record of having linked.
 //
 // Adding. `add` makes the server for the caller (the catalog's entry builds it, `connector-catalog`; the name is `whatsapp-<key>` or `telegram-<key>`, the key a slug of their email) and mounts it on the voices
-// they may use as any connector of their own is (`planOps`), as the service's own change (`change` with `internal`): the person needs `connectors.add_supported` and nothing else, and the change goes through the
+// they may use as any connector of their own is (`planOps`), as the service's own change (`change` with `internal`): whoever holds the kind's permission may (`accountAccess`), and the change goes through the
 // pipeline every other change does (schema, commit as the person, apply job, audit). The service writes what the person could not type: OpenWA's first-start key when the installation has none, and the door of
 // the account (an empty credential file for OpenWA, which the first link fills; a random bearer for Telegram's gate).
 //
@@ -17,7 +17,7 @@
 // dropped: they are in no view, no log, no audit entry, no job. The API id and hash of the Telegram application (the installation's one, entered once by an administrator) are written to the two files
 // `hosted.apiIdFile` and `hosted.apiHashFile` name, which is what `veractl render` reads them from. The account's process (`sidecars/telegram/accounts.py`) starts on the session by itself.
 //
-// Who may: a person links, links again and removes their own account and no one else's, whatever role anyone holds; adding one needs `connectors.add_supported`; saving the Telegram application is
+// Who may: a person links, links again and removes their own account and no one else's, whatever role anyone holds; adding one is refused without the kind's permission (`accountAccess`); saving the Telegram application is
 // `settings.write` and `credentials.write`. Seeing everyone's accounts, read only and with their owner, is `settings.read` (the Settings area's overview). One open flow per account: a person's own flow is theirs
 // alone, and another person cannot read or answer it.
 import { execFile, spawn as nodeSpawn } from "node:child_process";
@@ -25,7 +25,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizeEmail } from "../../tenant/capabilities.mjs";
+import { accountAccess, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { ACCOUNT_ID, OPENWA_ADMIN_KEY_FILE, OPENWA_PORT, TELEGRAM_API_HASH_FILE, TELEGRAM_API_ID_FILE, TELEGRAM_DATA_DIR, TELEGRAM_PORT, doorCredential, freeAccount, hostedOf, personKeyOf } from "../../tenant/hosted-servers.mjs";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
@@ -34,6 +34,8 @@ import { ChangeError } from "./changes.mjs";
 import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { planOps } from "./connections.mjs";
 import { CAPABILITY } from "./fields.mjs";
+import { refusedMessage } from "./own-accounts.mjs";
+import { assertWhatsappRoom, createOwnChangeCount } from "./member-limits.mjs";
 
 const READ = "settings.read";
 const WRITE = "settings.write";
@@ -80,7 +82,7 @@ function dockerRun(args, { timeout = 20_000 } = {}) {
  *   now?: () => number, ttlMs?: number, pollMs?: number, log?: (line: object) => void,
  * }} options
  */
-export function createLinkedAccounts({ audit, can, tenantNow, change, catalog = shippedCatalog, jobs, env = process.env, fetch: fetchImpl = globalThis.fetch, spawn = nodeSpawn, docker = dockerRun, openwaUrl = `http://127.0.0.1:${OPENWA_PORT}`, telegramUrl = `http://127.0.0.1:${TELEGRAM_PORT}/mcp`, pairScript, unlinkScript, now = () => Date.now(), ttlMs = FLOW_TTL_MS, pollMs = 1000, log = () => {} }) {
+export function createLinkedAccounts({ ownChanges = createOwnChangeCount(), audit, can, tenantNow, change, catalog = shippedCatalog, jobs, env = process.env, fetch: fetchImpl = globalThis.fetch, spawn = nodeSpawn, docker = dockerRun, openwaUrl = `http://127.0.0.1:${OPENWA_PORT}`, telegramUrl = `http://127.0.0.1:${TELEGRAM_PORT}/mcp`, pairScript, unlinkScript, now = () => Date.now(), ttlMs = FLOW_TTL_MS, pollMs = 1000, log = () => {} }) {
   /** flow id -> the open or recently ended flow (process memory only: a restart ends every open one). */
   const flows = new Map();
   let keyJob = null;
@@ -645,10 +647,10 @@ export function createLinkedAccounts({ audit, can, tenantNow, change, catalog = 
       });
     }
     const pending = keyJob && jobs?.get(keyJob) ? ["queued", "running"].includes(jobs.get(keyJob).status) : false;
-    const adds = can(tenant, caller.email, CAPABILITY.addSupported);
+    const adds = (kind) => email !== "" && accountAccess(tenant, email, kind) !== null && !mineOf(tenant, kind, email);
     return {
       accounts,
-      may: { add: { whatsapp: adds && email !== "" && !mineOf(tenant, "whatsapp", email), telegram: adds && email !== "" && !mineOf(tenant, "telegram", email) } },
+      may: { add: { whatsapp: adds("whatsapp"), telegram: adds("telegram") } },
       telegram: { needsKey: needsKey(tenant), keyPending: pending, canSaveKey: mayKey },
     };
   }
@@ -680,12 +682,17 @@ export function createLinkedAccounts({ audit, can, tenantNow, change, catalog = 
     const tenant = await tenantOrThrow(caller, action);
     const kind = typeof body.kind === "string" && Object.hasOwn(KINDS, body.kind) ? body.kind : null;
     if (kind === null) throw fail("Say which account to add.", "invalid", 400);
-    need(tenant, caller, CAPABILITY.addSupported, action, kind);
+    if (accountAccess(tenant, caller.email, kind) === null) {
+      audit.record({ actor: caller, action, target: kind, outcome: "denied", detail: { reason: "no permission" } });
+      throw fail(refusedMessage(tenant, kind), "forbidden", 403);
+    }
     const email = emailOf(caller);
     if (email === "") throw fail("This needs a signed-in person.", "forbidden", 403);
     const entry = catalog.get(KINDS[kind].entry);
     if (!entry) throw fail("This product does not list that account.", "not_available", 409);
     if (mineOf(tenant, kind, email)) throw fail("You already have that account here.", "already_added", 409);
+    if (kind === "whatsapp") assertWhatsappRoom(tenant, caller.email);
+    ownChanges.assertRoom(tenant, caller.email);
     if (kind === "telegram" && needsKey(tenant)) throw fail("Telegram needs the API id and hash of the installation's own application first: an administrator saves them once.", "needs_key", 409);
 
     const files = filesOf(tenant);
@@ -703,6 +710,8 @@ export function createLinkedAccounts({ audit, can, tenantNow, change, catalog = 
     }
     const credentials = kind === "telegram" ? [{ ref: door.ref, action: "set", value: randomBytes(32).toString("hex") }] : [];
     const plan = (cur) => {
+      // Read under the lock: two people adding at once do not both take the last number.
+      if (kind === "whatsapp") assertWhatsappRoom(cur.tenant, caller.email);
       const names = new Set((cur.config?.servers ?? []).map((s) => s?.name));
       if (names.has(name) || (cur.config?.servers ?? []).some((s) => s?.hosted?.kind === KINDS[kind].hosted && (s.hosted.account === account || normalizeEmail(s.owner) === email))) {
         throw fail("Someone else just added an account: try again.", "conflict", 409);
@@ -727,6 +736,8 @@ export function createLinkedAccounts({ audit, can, tenantNow, change, catalog = 
       audit.record({ actor: caller, action, target: String(name).slice(0, 60), outcome: "denied", detail: { reason: "not the caller's own account" } });
       throw fail("There is no such account of yours.", "not_found", 404);
     }
+    // Before anything is signed out: the change that takes the account out of the file is counted, and would be refused after.
+    ownChanges.assertRoom(tenant, caller.email);
     const kind = kindOfServer(server);
     const account = server.hosted.account;
     for (const entry of flows.values()) if (entry.server === name && entry.endedAt === null) end(entry, "cancelled");

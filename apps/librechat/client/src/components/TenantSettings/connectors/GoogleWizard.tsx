@@ -104,7 +104,7 @@ export function GoogleWizard({
   const voices: Array<Record<string, any>> = state.config.voices ?? [];
   const roles: Array<Record<string, any>> = state.config.roles ?? [];
   // The client file is a credential: a person who may not manage them cannot add an account (the service answers 403 to the PUT).
-  const canKeys = state.capabilities.includes('credentials.write');
+  const canKeys = state.ownKeys === true || state.capabilities.includes('credentials.write');
 
   const server = params.get('server') ?? '';
   const email = params.get('email') ?? '';

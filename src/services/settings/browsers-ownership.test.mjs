@@ -301,3 +301,9 @@ test("the list shows the profiles the tenant file keeps headed and the challenge
   assert.deepEqual([studio.headed, studio.challenges7d], [false, 3]);
   assert.ok(profiles.filter((p) => p.name !== "studio").every((p) => p.challenges7d === 0));
 });
+
+test("a member makes three browsers for themself and no fourth", async (t) => {
+  const { browsers } = await setup(t);
+  for (const name of ["mine-one", "mine-two", "mine-three"]) await browsers.create(ALICE, { name });
+  await reject(browsers.create(ALICE, { name: "mine-four" }), { status: 422, code: "browsers_yours" });
+});
