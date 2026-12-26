@@ -272,7 +272,14 @@ function createPlanTracker(deps) {
       if (!opened.connection.tools.has(tool)) {
         return refusal(400, 'error', `the connector has no tool ${tool}`);
       }
-      const why = await refused({ userId: context.req.user.id, link, tool, args, plan, call: opened.call });
+      const why = await refused({
+        userId: context.req.user.id,
+        link,
+        tool,
+        args,
+        plan,
+        call: opened.call,
+      });
       if (why) {
         return refusal(403, 'denied', why);
       }

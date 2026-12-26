@@ -192,7 +192,10 @@ it('runs Atlassian’s generic pair only for the operations a plan uses', async 
     }),
     isGuest: () => false,
   });
-  const run = (name, inputs = { linkType: 'Blocks', inwardIssue: 'SHOP-1', outwardIssue: 'SHOP-2' }) =>
+  const run = (
+    name,
+    inputs = { linkType: 'Blocks', inwardIssue: 'SHOP-1', outwardIssue: 'SHOP-2' },
+  ) =>
     jira(
       parseRequest({
         op: 'call',

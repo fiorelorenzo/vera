@@ -12,15 +12,9 @@ const MOST_KNOWN = 1000;
 const KNOWN_MS = 5 * 60_000;
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const only = (value, keys) => isObject(value) && Object.keys(value).every((key) => keys.includes(key));
-const listOf = (value) =>
-  Array.isArray(value)
-    ? value
-    : Array.isArray(value?.items)
-      ? value.items
-      : Array.isArray(value?.nodes)
-        ? value.nodes
-        : [];
+const only = (value, keys) =>
+  isObject(value) && Object.keys(value).every((key) => keys.includes(key));
+const listOf = (value) => [value, value?.items, value?.nodes].find(Array.isArray) ?? [];
 
 /**
  * @param {object} deps
@@ -49,7 +43,8 @@ function createPlanBounds({ dataOf, now = Date.now }) {
 
   async function linear({ userId, link, tool, args, plan, call }) {
     const at = `${userId}|${link.server}|${link.id}`;
-    const marked = (text, rest = '') => PLAN_ID.test(plan ?? '') && String(text ?? '').includes(`${plan}/${rest}`);
+    const marked = (text, rest = '') =>
+      PLAN_ID.test(plan ?? '') && String(text ?? '').includes(`${plan}/${rest}`);
 
     async function retrieve(type, id, select) {
       if (typeof id !== 'string' || id === '') {
@@ -83,11 +78,18 @@ function createPlanBounds({ dataOf, now = Date.now }) {
     const issue = async (id) =>
       Boolean(
         await remembered(`${at}|issue|${id}`, async () => {
-          const found = await retrieve('Issue', id, { identifier: true, project: true, description: true });
-          return Boolean(found) && (marked(found.description) || (await project(found.project?.id)));
+          const found = await retrieve('Issue', id, {
+            identifier: true,
+            project: true,
+            description: true,
+          });
+          return (
+            Boolean(found) && (marked(found.description) || (await project(found.project?.id)))
+          );
         }),
       );
-    const ours = async (id) => marked((await retrieve('Issue', id, { identifier: true, description: true }))?.description);
+    const ours = async (id) =>
+      marked((await retrieve('Issue', id, { identifier: true, description: true }))?.description);
     const milestone = async (id) => {
       const found = await retrieve('ProjectMilestone', id, { project: true, description: true });
       return found && (await project(found.project?.id)) ? found : null;
@@ -131,10 +133,22 @@ function createPlanBounds({ dataOf, now = Date.now }) {
           return Boolean(await milestone(view.projectMilestoneId));
         }
         /* The whole workspace only for what was made since a filing began, or to count its issues. */
-        return view.type === 'All' && (args.filter?.createdAt !== undefined || only(args.select, ['identifier']));
+        return (
+          view.type === 'All' &&
+          (args.filter?.createdAt !== undefined || only(args.select, ['identifier']))
+        );
       },
       CreateIssue: async () =>
-        only(args, ['title', 'description', 'team', 'project', 'milestone', 'estimate', 'labels', 'state']) &&
+        only(args, [
+          'title',
+          'description',
+          'team',
+          'project',
+          'milestone',
+          'estimate',
+          'labels',
+          'state',
+        ]) &&
         args.state?.type === 'backlog' &&
         marked(args.description) &&
         (await ofTeams(args.team?.id)) &&
@@ -143,24 +157,32 @@ function createPlanBounds({ dataOf, now = Date.now }) {
       UpdateIssue: async () =>
         only(args, ['issue', 'issueRelations', 'state', 'estimate', 'milestone', 'labels']) &&
         (await issue(args.issue?.id)) &&
-        (args.state === undefined || (args.state?.type === 'canceled' && (await ours(args.issue.id)))) &&
+        (args.state === undefined ||
+          (args.state?.type === 'canceled' && (await ours(args.issue.id)))) &&
         listOf(args.labels).every((each) => each.type === 'add') &&
         (args.milestone === undefined || Boolean(await milestone(args.milestone?.id))) &&
         every(
           listOf(args.issueRelations),
-          (relation) => only(relation, ['isBlockedBy', 'isRelatedTo']) && every(Object.values(relation), issue),
+          (relation) =>
+            only(relation, ['isBlockedBy', 'isRelatedTo']) && every(Object.values(relation), issue),
         ),
-      PostComment: async () => only(args, ['body', 'target']) && args.target?.type === 'Issue' && issue(args.target.id),
+      PostComment: async () =>
+        only(args, ['body', 'target']) && args.target?.type === 'Issue' && issue(args.target.id),
       CreateProject: async () =>
         only(args, ['name', 'teams', 'description']) &&
         marked(args.description, 'plan') &&
         listOf(args.teams).length > 0 &&
         every(listOf(args.teams), (team) => ofTeams(team.id)),
-      CreateProjectMilestone: async () => only(args, ['name', 'project', 'description']) && project(args.project?.id),
-      DeleteProjectMilestone: async () => marked((await milestone(args.projectMilestone?.id))?.description),
+      CreateProjectMilestone: async () =>
+        only(args, ['name', 'project', 'description']) && project(args.project?.id),
+      DeleteProjectMilestone: async () =>
+        marked((await milestone(args.projectMilestone?.id))?.description),
       DeleteProject: async () =>
         args.project?.id !== link.id &&
-        marked((await retrieve('Project', args.project?.id, { description: true }))?.description, 'plan'),
+        marked(
+          (await retrieve('Project', args.project?.id, { description: true }))?.description,
+          'plan',
+        ),
     };
     return Object.hasOwn(rules, tool) && (await rules[tool]());
   }
@@ -179,9 +201,13 @@ function createPlanBounds({ dataOf, now = Date.now }) {
     };
     /* One of this plan's may have been moved to another project: its label still says whose it is. */
     const reaches = async (key) => inProject(key) || labelled(key);
-    const points = (fields) => fields === undefined || (isObject(fields) && Object.keys(fields).every((name) => POINTS.has(name.toLowerCase())));
+    const points = (fields) =>
+      fields === undefined ||
+      (isObject(fields) && Object.keys(fields).every((name) => POINTS.has(name.toLowerCase())));
     const jql = [
-      new RegExp(`^project = "${link.id}" AND \\(statusCategory != Done OR updated >= -\\d+d\\) ORDER BY statusCategory ASC, updated DESC$`),
+      new RegExp(
+        `^project = "${link.id}" AND \\(statusCategory != Done OR updated >= -\\d+d\\) ORDER BY statusCategory ASC, updated DESC$`,
+      ),
       /^labels = "vera-plan-[0-9a-f]{16}" ORDER BY created ASC$/,
       new RegExp(`^parent = "${link.id}-\\d+" ORDER BY created ASC$`),
     ];
@@ -207,7 +233,16 @@ function createPlanBounds({ dataOf, now = Date.now }) {
       getJiraIssue: () => true,
       listJiraIssueComments: () => true,
       createJiraIssue: () =>
-        only(args, ['cloudId', 'projectKey', 'issueType', 'summary', 'description', 'labels', 'parent', 'additional_fields']) &&
+        only(args, [
+          'cloudId',
+          'projectKey',
+          'issueType',
+          'summary',
+          'description',
+          'labels',
+          'parent',
+          'additional_fields',
+        ]) &&
         args.projectKey === link.id &&
         Boolean(label) &&
         listOf(args.labels).includes(label) &&
@@ -218,9 +253,11 @@ function createPlanBounds({ dataOf, now = Date.now }) {
         (args.fields === undefined || only(args.fields, ['labels', 'parent'])) &&
         points(args.additional_fields) &&
         reaches(args.issueIdOrKey),
-      addOrEditJiraIssueComment: () => only(args, ['cloudId', 'issueIdOrKey', 'commentBody']) && reaches(args.issueIdOrKey),
+      addOrEditJiraIssueComment: () =>
+        only(args, ['cloudId', 'issueIdOrKey', 'commentBody']) && reaches(args.issueIdOrKey),
       /* Only an issue the plan made changes status. */
-      transitionJiraIssue: () => only(args, ['cloudId', 'issueIdOrKey', 'transitionId']) && labelled(args.issueIdOrKey),
+      transitionJiraIssue: () =>
+        only(args, ['cloudId', 'issueIdOrKey', 'transitionId']) && labelled(args.issueIdOrKey),
       executeRead: generic(false),
       executeWrite: generic(true),
     };
