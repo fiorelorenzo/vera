@@ -448,10 +448,14 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
         return { ok: false, error: `the socket could not be made: ${error.code ?? error.message}` };
       }
     },
-    /** Removes the socket of a check that ended, and answers the hosts it was refused a read from. */
+    /**
+     * Removes the socket of a check that ended, and answers the hosts it was refused a read from. A name this process does not hold (it was
+     * started again during the run) is `{ ok: false }`: what that run was refused is not known, and it may have had no network at all.
+     */
     async closeRegistries(name) {
       const shared = await removeRegistries(name);
-      return { ok: true, refused: shared ? [...shared.refused] : [] };
+      if (!shared) return { ok: false, error: "no socket of that name" };
+      return { ok: true, refused: [...shared.refused] };
     },
     /**
      * Makes sure the person has a socket and a proxy that knows their keys now. Resolves `{ ok: true }`, or `{ ok: false, error }` (a person's id that could not name a directory, a socket

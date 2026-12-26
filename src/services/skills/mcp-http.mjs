@@ -26,11 +26,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * @param {{serverName: string, tools: object[], callerOf?: (headers: Record<string, unknown>) => string | null, call: (name: string, args: object, ctx: {conversationId: string|null, headers: Record<string, unknown>, signal?: AbortSignal}) => Promise<{isError?: boolean, text: string, image?: {data: string, mimeType: string}, surface?: {title?: string, messages: object[]}, structured?: object}>}} handlers
  */
 export function createRpcHandler({ serverName, tools, call, callerOf = null }) {
-  /** The calls going now that their caller may cancel: by who asks and the request's id. */
+  /** The calls going now that their caller may cancel: by who asks, their session where the client names one, and the request's id. */
   const going = new Map();
   const keyOf = (headers, id) => {
     const caller = callerOf?.(headers);
-    return caller && (typeof id === "string" || typeof id === "number") ? JSON.stringify([caller, id]) : null;
+    return caller && (typeof id === "string" || typeof id === "number") ? JSON.stringify([caller, headers["mcp-session-id"] ?? null, id]) : null;
   };
   const handle = async (msg, headers = {}, signal) => {
     const { id, method, params } = msg ?? {};
@@ -48,7 +48,10 @@ export function createRpcHandler({ serverName, tools, call, callerOf = null }) {
       // shaped like its id is treated as absent rather than recorded as a target.
       const claimed = String(params?._meta?.["librechat/conversationId"] ?? "").trim();
       const conversationId = UUID.test(claimed) ? claimed : null;
-      const key = keyOf(headers, id);
+      // Two calls under one key (two connections of one person counting from the same number): the first keeps its place and can still be
+      // stopped; the other ends with its own connection.
+      const asked = keyOf(headers, id);
+      const key = asked && !going.has(asked) ? asked : null;
       const cancel = key ? new AbortController() : null;
       if (cancel) going.set(key, cancel);
       const signals = [signal, cancel?.signal].filter(Boolean);
@@ -56,7 +59,7 @@ export function createRpcHandler({ serverName, tools, call, callerOf = null }) {
       try {
         result = await call(params?.name, params?.arguments ?? {}, { conversationId, headers, ...(signals.length ? { signal: AbortSignal.any(signals) } : {}) });
       } finally {
-        if (key && going.get(key) === cancel) going.delete(key);
+        if (key) going.delete(key);
       }
       const { isError, text, image, surface, structured } = result;
       // `image` ({ data: base64, mimeType }) is an MCP image content item after the text, for a tool that shows the model a picture.

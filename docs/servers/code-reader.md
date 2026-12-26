@@ -128,8 +128,8 @@ did not finish (the wrapper says it did with a word of that run on stderr, where
 time, memory or disk, or, for an exit other than 0, when the output says the sandbox lacked something: Docker, a database or another
 server, another runtime version, a program, a host. The answer says why in words, and a run with no verdict offers no finding. A finding's
 source is `{ repository, commit, command }` ([planning.md](planning.md)). In the chat the step's row says `Tried pnpm test · passes`,
-`fails` or `no result`, with the commit, the time, what was missing and the last lines under it. Like the rest of the reader's calls, none
-of it is in a shared copy of the chat.
+`fails` or `no result`, and a pass short of something says so first (`Passes, partial copy: pnpm test`); under it are the commit, the
+time, what was missing and the last lines. Like the rest of the reader's calls, none of it is in a shared copy of the chat.
 
 Nothing of a check is stored but the chat's own message: the copy, what was installed and what was written are removed with the run (the
 next start of the workspace service removes what a crash left, and a backup never carries the workspace's `scratch/`). The egress

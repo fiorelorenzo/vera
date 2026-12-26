@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { checkSandboxCreate, sandboxPolicyFromTenant } from "../../install/docker-guard.mjs";
-import { serveMcp } from "../skills/mcp-http.mjs";
+import { createRpcHandler, serveMcp } from "../skills/mcp-http.mjs";
 import { createCheckRoute } from "../workspace/check.mjs";
 import { createSandbox } from "../workspace/sandbox.mjs";
 import { createWorkspace } from "../workspace/workspace.mjs";
@@ -265,6 +265,23 @@ test("a stopped chat stops its container, another person's cancel does not, and 
   docker.held = null;
   assert.equal((await call("true")).structured.check.outcome, "passed", "the project's turn is free again");
   nothingKept();
+});
+
+test("a second call under the same id does not take over the first's cancel, and another session's cancel does not reach it", async () => {
+  const signals = [];
+  const release = [];
+  const rpc = createRpcHandler({ serverName: "t", tools: [], callerOf: (headers) => headers.who, call: (_name, _args, { signal }) => new Promise((done) => (signals.push(signal), release.push(() => done({ text: "" })))) });
+  const headers = { who: "ada", "mcp-session-id": "one" };
+  const asked = { id: 7, method: "tools/call", params: { name: "repo_check" } };
+  const calls = [rpc(asked, headers), rpc(asked, headers)];
+  const cancel = { method: "notifications/cancelled", params: { requestId: 7 } };
+  await rpc(cancel, { who: "ada", "mcp-session-id": "two" });
+  assert.equal(signals[0].aborted, false);
+  await rpc(cancel, headers);
+  assert.equal(signals[0].aborted, true);
+  assert.equal(signals[1]?.aborted ?? false, false);
+  release.forEach((end) => end());
+  await Promise.all(calls);
 });
 
 test("the check route takes its own key alone, that key opens nothing else, and an installation with the feature off runs none", async () => {

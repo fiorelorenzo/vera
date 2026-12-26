@@ -629,7 +629,8 @@ test("a check's socket takes no plain request or other host, says which it refus
   // What it was refused to read is remembered; a publish is not something a run runs short of.
   assert.deepEqual(await s.egress.closeRegistries(s.name), { ok: true, refused: ["public.example.test", "api-a.vera.test"] });
   assert.ok(!existsSync(join(s.dir, s.name)), "the socket and its directory are gone");
-  assert.deepEqual(await s.egress.closeRegistries("../logs"), { ok: true, refused: [] });
+  // A name this process does not hold, as after a restart of the service: it cannot say the run was refused nothing.
+  for (const name of ["../logs", s.name]) assert.equal((await s.egress.closeRegistries(name)).ok, false, name);
 });
 
 test("an installation that lists no registry gives a check no socket", async (t) => {

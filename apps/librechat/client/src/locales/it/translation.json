@@ -6578,6 +6578,8 @@
   "com_ui_repo_check_network": "Ha chiesto un sito che la prova non raggiunge.",
   "com_ui_repo_check_output": "Output di {{0}}",
   "com_ui_repo_check_passed": "Provato {{0}} · passa",
+  "com_ui_repo_check_passed_copy": "Passa, copia parziale: {{0}}",
+  "com_ui_repo_check_passed_network": "Passa, sito bloccato: {{0}}",
   "com_ui_repo_check_program": "La sandbox non ha {{0}}.",
   "com_ui_repo_check_run": "La prova non si è chiusa come doveva.",
   "com_ui_repo_check_runtime": "Serve un'altra versione del runtime.",

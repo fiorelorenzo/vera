@@ -790,6 +790,8 @@
   "com_ui_repo_check_network": "It asked for a site a check cannot reach.",
   "com_ui_repo_check_output": "Output of {{0}}",
   "com_ui_repo_check_passed": "Tried {{0}} · passes",
+  "com_ui_repo_check_passed_copy": "Passes, partial copy: {{0}}",
+  "com_ui_repo_check_passed_network": "Passes, site blocked: {{0}}",
   "com_ui_repo_check_program": "The sandbox has no {{0}}.",
   "com_ui_repo_check_run": "The run did not end properly.",
   "com_ui_repo_check_runtime": "It needs another version of the runtime.",

@@ -132,6 +132,12 @@ const CHECK_SENTENCES = {
   blocked: 'com_ui_repo_check_blocked',
 } as const;
 
+/** A pass of a run that was short of something says so on the row itself, before the command, where a narrow screen cannot cut it off. */
+const SHORT_PASSES = {
+  copy: 'com_ui_repo_check_passed_copy',
+  network: 'com_ui_repo_check_passed_network',
+} as const;
+
 function checkSentence(
   args: Record<string, unknown>,
   attachments: ReadonlyArray<TAttachment | undefined> | undefined,
@@ -143,7 +149,14 @@ function checkSentence(
   }
   const said = command.length > COMMAND_CHARS ? `${command.slice(0, COMMAND_CHARS - 1)}…` : command;
   const check = attachments?.map(codeCheck).find((each) => each !== undefined);
-  return localize(check ? CHECK_SENTENCES[check.outcome] : 'com_ui_repo_check', { 0: said });
+  if (check === undefined) {
+    return localize('com_ui_repo_check', { 0: said });
+  }
+  const short =
+    check.outcome === 'passed'
+      ? SHORT_PASSES[check.reason?.kind as keyof typeof SHORT_PASSES]
+      : undefined;
+  return localize(short ?? CHECK_SENTENCES[check.outcome], { 0: said });
 }
 
 /** What a call of the code reader did, in words, or undefined for another tool or arguments still arriving. */

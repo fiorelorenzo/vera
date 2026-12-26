@@ -138,4 +138,12 @@ describe('the row of a check', () => {
       said([ran('repo_check_mcp_code-reader', { check: { ...check, outcome: 'great' } })]),
     ).toBe('com_ui_repo_check {"0":"pnpm test"}');
   });
+
+  it('never says a bare pass for a run that was short of something', () => {
+    const short = (outcome: string, kind: string) =>
+      said([ran('repo_check_mcp_code-reader', { check: { ...check, outcome, reason: { kind } } })]);
+    expect(short('passed', 'copy')).toBe('com_ui_repo_check_passed_copy {"0":"pnpm test"}');
+    expect(short('passed', 'network')).toBe('com_ui_repo_check_passed_network {"0":"pnpm test"}');
+    expect(short('blocked', 'copy')).toBe('com_ui_repo_check_blocked {"0":"pnpm test"}');
+  });
 });
