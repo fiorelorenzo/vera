@@ -5,6 +5,7 @@ import {
   Tools,
   Constants,
   ContentTypes,
+  CODE_NOT_SHARED,
   EModelEndpoint,
   getResponseSender,
 } from 'librechat-data-provider';
@@ -820,6 +821,47 @@ describe('Share Methods', () => {
       expect(
         (result?.messages[0].attachments?.[0] as unknown as t.IMessage | undefined)?.conversationId,
       ).toBe(result?.conversationId);
+    });
+
+    it('shares that the code reader was called, never what it was asked or answered', async () => {
+      const userId = new mongoose.Types.ObjectId().toString();
+      const conversationId = `conv_${nanoid()}`;
+      const shareId = `share_${nanoid()}`;
+      const reader = (name: string, extra: Record<string, unknown> = {}) => ({
+        type: ContentTypes.TOOL_CALL,
+        tool_call: {
+          id: `call_${name}`,
+          name,
+          args: '{"files":["src/private.ts"]}',
+          output: 'const secret = 1;',
+          ...extra,
+        },
+      });
+      const message = await Message.create({
+        messageId: `msg_${nanoid()}`,
+        conversationId,
+        user: userId,
+        text: '',
+        isCreatedByUser: false,
+        content: [
+          reader('repo_read_mcp_code-reader'),
+          reader('subagent', {
+            args: 'look at it',
+            output: 'It sets `secret`.',
+            subagent_content: [reader('repo_search_mcp_code-reader')],
+          }),
+          reader('search_mcp_mail'),
+        ],
+      });
+      await SharedLink.create({ shareId, conversationId, user: userId, messages: [message._id] });
+
+      const result = await shareMethods.getSharedMessages(shareId);
+      const calls = result?.messages[0].content as Array<{ tool_call: Record<string, unknown> }>;
+      const said = { args: CODE_NOT_SHARED, output: CODE_NOT_SHARED };
+      expect(calls[0].tool_call).toMatchObject({ name: 'repo_read_mcp_code-reader', ...said });
+      expect(calls[1].tool_call).toMatchObject({ args: 'look at it', output: 'It sets `secret`.' });
+      expect((calls[1].tool_call.subagent_content as typeof calls)[0].tool_call).toMatchObject(said);
+      expect(calls[2].tool_call).toMatchObject({ output: 'const secret = 1;' });
     });
 
     test('strips MCP-UI attachments from public shared messages', async () => {

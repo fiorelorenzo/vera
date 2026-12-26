@@ -5,15 +5,15 @@
  * A link is built from the structured content of a call's result and from no text: `{ code: [{ repository, commit, paths }] }`, which
  * the code reader alone writes (`src/services/code-reader/tools.mjs`). Neither a repository's words nor the model's are read for one.
  */
-import { ContentTypes, Tools } from 'librechat-data-provider';
+import {
+  Tools,
+  ContentTypes,
+  CODE_NOT_SHARED,
+  CODE_READER_SERVER,
+  isCodeReaderCall,
+} from 'librechat-data-provider';
 import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
-
-export const CODE_READER_SERVER = 'code-reader';
-const CALL_SUFFIX = `_mcp_${CODE_READER_SERVER}`;
-
-export const isCodeReaderCall = (name: string | undefined): boolean =>
-  name?.endsWith(CALL_SUFFIX) === true;
 
 type Localize = (key: TranslationKeys, values?: Record<string, string | number>) => string;
 
@@ -82,6 +82,9 @@ export function codeCallSentence(
 ): string | undefined {
   if (server !== CODE_READER_SERVER) {
     return undefined;
+  }
+  if (args === CODE_NOT_SHARED) {
+    return localize('com_ui_repo_not_shared');
   }
   const values = argsOf(args);
   if (values === undefined) {

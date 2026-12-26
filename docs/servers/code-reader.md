@@ -56,6 +56,11 @@ opens that line on GitHub at the commit it was read at, in the answer that read 
 conversation. The head builds the address from the structured content of the tools' results (`{ code: [{ repository, commit, paths }] }`,
 at most 12 KB of paths a call), never from the text of a result, of a repository or of the model.
 
+**A shared chat** carries none of what the reader was asked or answered: for colleagues, guests and public links, in a subagent's
+calls too, and for copies made earlier, since it is left out as the copy is read (`packages/data-schemas/src/methods/share.ts`). The
+copy says a call was made and that code read in a project is not shared, and the share dialog says so before. What the answers
+themselves quote from the code does go out, as any of their words. The owner's own exports stay whole.
+
 In the text, every line that comes from a repository is behind a line number, a commit id, an indent, a diff mark or `>`, and a name
 or a message that may hold one is made one line.
 

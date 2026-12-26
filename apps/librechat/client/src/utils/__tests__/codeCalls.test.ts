@@ -1,4 +1,4 @@
-import { ContentTypes, Tools } from 'librechat-data-provider';
+import { ContentTypes, Tools, CODE_NOT_SHARED } from 'librechat-data-provider';
 import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import { citedLineUrl, codeCallSentence, codeFiles, codeReads } from '../codeCalls';
 
@@ -85,6 +85,12 @@ describe('the sentence of a step', () => {
     );
     expect(said('repo_read', { files: ['src/a.ts:40', 'b.ts'] })).toContain(
       'com_ui_repo_read_more',
+    );
+  });
+
+  it('says a shared copy does not carry what was read', () => {
+    expect(codeCallSentence('repo_read', 'code-reader', CODE_NOT_SHARED, localize)).toContain(
+      'com_ui_repo_not_shared',
     );
   });
 
