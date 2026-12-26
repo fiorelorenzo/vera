@@ -22,6 +22,7 @@ const TREE = 'uid=1_0 RootWebArea "Shop"\n  uid=1_1 button "Open menu"\n  uid=1_
 const FAKE_BROWSER = `
 import { createInterface } from "node:readline";
 let tail = Promise.resolve();
+const refused = new Set();
 createInterface({ input: process.stdin }).on("line", (l) => {
   const m = JSON.parse(l);
   if (m.method !== "tools/call") return;
@@ -29,13 +30,14 @@ createInterface({ input: process.stdin }).on("line", (l) => {
   const own = String(m.id).startsWith("vera-secret-");
   tail = tail.then(async () => {
     await new Promise((r) => setTimeout(r, own ? 100 : a.delayMs ?? 0));
-    const text = m.params.name === "take_snapshot" ? ${JSON.stringify(TREE)} : "ok";
-    console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { isError: a.fail === true, content: [{ type: "text", text }] } }));
+    const unreachable = a.unreachableOnce && !refused.has(m.id) && refused.add(m.id);
+    const text = unreachable ? "Could not connect to Chrome" : m.params.name === "take_snapshot" ? ${JSON.stringify(TREE)} : "ok";
+    console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { isError: Boolean(unreachable) || a.fail === true, content: [{ type: "text", text }] } }));
   });
 });
 `;
 
-async function boot(t, { approved = true } = {}) {
+async function boot(t, { approved = true, env = {} } = {}) {
   const records = [];
   const service = createServer((req, res) => {
     let body = "";
@@ -59,7 +61,7 @@ async function boot(t, { approved = true } = {}) {
   writeFileSync(fake, FAKE_BROWSER);
   const base = `http://127.0.0.1:${service.address().port}`;
   const shim = spawn(process.execPath, [SHIM, "--", process.execPath, fake, "--browserUrl", `http://127.0.0.1:${cdp.address().port}`], {
-    env: { ...process.env, BROWSER_GATE_URL: `${base}/browser-gate`, BROWSER_BROKER_URL: `${base}/ensure`, BROWSER_INITIATOR: "person" },
+    env: { ...process.env, BROWSER_GATE_URL: `${base}/browser-gate`, BROWSER_BROKER_URL: `${base}/ensure`, BROWSER_INITIATOR: "person", ...env },
     stdio: ["pipe", "pipe", "ignore"],
   });
   const replies = new Map();
@@ -129,6 +131,27 @@ test("a call behind another in the browser server has that wait apart from its o
   assert.ok(record.phases.queue > 400, JSON.stringify(record));
   took(record, "browser", 100);
   assert.equal(quick.result.isError, false);
+});
+
+test("the wait before a retry is not the browser server's time", async (t) => {
+  const s = await boot(t, { env: { BROWSER_RETRY_DELAY_MS: "400" } });
+  const { record } = await s.call("list_pages", { unreachableOnce: true, delayMs: 50 });
+  assert.equal(record.result, "ok");
+  took(record, "wait", DELAY["/ensure"] + 400);
+  took(record, "browser", 100);
+});
+
+test("a call of the shim's own that waits behind another is queue, not the phase that asked for it", async (t) => {
+  const s = await boot(t);
+  await s.call("take_snapshot");
+  const slow = s.call("list_console_messages", { delayMs: 800 });
+  await sleep(100);
+  // The element was never seen, so the gate takes a snapshot of its own (100 ms), which waits behind the slow call.
+  const { record } = await s.call("click", { uid: "9_9" });
+  await slow;
+  assert.equal(record.result, "refused");
+  assert.ok(record.phases.queue > 300, JSON.stringify(record));
+  assert.ok(record.phases.gate < 500, JSON.stringify(record));
 });
 
 test("a record holds no address, text, uid, conversation or argument, and says how the call ended", async (t) => {

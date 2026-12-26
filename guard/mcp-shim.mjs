@@ -29,9 +29,11 @@
 //   node /app/browser-guard/mcp-shim.mjs -- node /app/data/mcp/.../chrome-devtools-mcp.js --browserUrl http://127.0.0.1:9391
 
 import { spawn } from "node:child_process";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { onLines } from "./lines.mjs";
 import { createCallTimes } from "./call-times.mjs";
-import { unstick } from "./page-recovery.mjs";
+import { webPages } from "./page-capture.mjs";
+import { closeTab, pageState } from "./page-state.mjs";
 import { detectChallenge } from "./challenge-detect.mjs";
 import { FRAME_TOOLS, draftProbeFn, frameLine, frameProbeFn, probeText, probeHoldsPassword, probeSite, discardSavedShot, selectedPageId, createFrameStore } from "./frames.mjs";
 import { screenshotArgs, fitScreenshotForModel } from "./model-screenshot.mjs";
@@ -443,9 +445,23 @@ async function secretCall(path, body, timeoutMs = 10_000) {
 // and never relayed: see the note above.
 const internal = new Map();
 let internalSeq = 0;
+// The client's call the shim is working on, so that its own calls to the browser server are timed as that call's.
+const asking = new AsyncLocalStorage();
+// The calls the browser server holds, in the order it got them: it runs one at a time, so the first is the one it is on.
+const atChild = new Map(); // id -> { tool, args, since, cancelled }
+function sentToChild(id, tool, args) {
+  atChild.set(id, { tool, args, since: atChild.size === 0 ? Date.now() : undefined });
+}
+function answeredByChild(id) {
+  if (!atChild.delete(id)) return;
+  const next = atChild.values().next().value;
+  if (next) next.since ??= Date.now();
+}
 function callChild(name, args, timeoutMs = 20_000, onLate = undefined) {
   const id = `${INTERNAL_PREFIX}${++internalSeq}`;
-  atChild.set(id, name);
+  const owner = asking.getStore();
+  const sent = times.now();
+  sentToChild(id, name, args);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       internal.delete(id);
@@ -456,6 +472,7 @@ function callChild(name, args, timeoutMs = 20_000, onLate = undefined) {
         late.unref();
         internal.set(id, (msg) => {
           clearTimeout(late);
+          times.browserAnswered();
           onLate(msg);
         });
       }
@@ -463,6 +480,7 @@ function callChild(name, args, timeoutMs = 20_000, onLate = undefined) {
     }, timeoutMs);
     internal.set(id, (msg) => {
       clearTimeout(timer);
+      times.browserAnswered(owner, sent);
       resolve(msg);
     });
     forward(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }));
@@ -1294,6 +1312,8 @@ async function tabFor(pageId) {
 // Told once per tab: the voice typed into it, so what its fields hold is a draft even when the page hides that.
 const TYPES = new Set(["fill", "fill_form", "type_text"]);
 const typedTabs = new Set();
+// The tabs each conversation's calls opened, as told to the broker: the only ones `close_page` may close while the browser server is held.
+const openedBy = new Map();
 async function noteUsed(pending) {
   const known = tabOf.has(pending.args.pageId);
   const tab = await tabFor(pending.args.pageId);
@@ -1309,6 +1329,7 @@ async function noteOpened(pending, msg) {
   if (added.length !== 1) return;
   const page = pending.tool === "new_page" ? selectedPageId(resultText(msg)) : undefined;
   if (page !== undefined) tabOf.set(page, added[0].id);
+  openedBy.set(pending.conversation, (openedBy.get(pending.conversation) ?? new Set()).add(added[0].id));
   await reportTabs({ conversation: pending.conversation, opened: [added[0].id] });
 }
 
@@ -1334,36 +1355,61 @@ async function keepPage(id, args, conversation) {
 }
 
 // How long a reading may take before it is given up, from the moment the call arrives: the model's client waits 120 s for an
-// answer and learns nothing from that. An action is never given up: halfway, it may have happened.
+// answer and learns nothing from that. An action is never given up: halfway, it may have happened. A call that names a
+// `timeout` (`wait_for`, a navigation) waits on purpose that long.
 const READ_LIMIT_MS = Number(process.env.BROWSER_READ_LIMIT_MS ?? 14_000);
-// `wait_for` waits on purpose, as long as it says.
-const readLimit = (name, args) => (name === "wait_for" ? Math.max(READ_LIMIT_MS, (Number(args?.timeout) || 0) + 5000) : READ_LIMIT_MS);
-// The calls the browser server holds, oldest first: it runs one at a time, so the first is the one it is on.
-const atChild = new Map(); // id -> tool
-async function released(id, ms) {
-  for (const until = Date.now() + ms; atChild.has(id); await new Promise((r) => setTimeout(r, 50))) if (Date.now() >= until) return false;
-  return true;
-}
+const limitOf = (args) => (Number(args?.timeout) > 0 ? Math.max(READ_LIMIT_MS, Number(args.timeout) + 5000) : READ_LIMIT_MS);
+const pageOf = (call) => (Number.isInteger(call.args?.pageId) ? call.args.pageId : undefined);
+const isAction = (id, tool) => !String(id).startsWith(INTERNAL_PREFIX) && !READ_ONLY.has(tool);
+const cdpDoor = () => ({ cdpUrl: CDP_URL, token: process.env.BROWSER_TOKEN });
 
-let recovering = null;
-const UNSTUCK = {
-  crashed: "the page had crashed. It was reloaded: call the tool again.",
-  reloaded: "the page was held by something the browser server could not see, most likely a dialog opened before it was watching. The page was reloaded, which closes the dialog: call the tool again.",
-  closed: "the page is busy: its script never lets go, so nothing can read it. Its tab was closed to free the browser, and what was typed in it is lost. Open it again with new_page if you need it (it may do the same).",
+// The call a reading was given up on and that the browser server is still on. While it is, a further call is answered at once
+// with what is known of it. Nothing is reloaded or closed by the guard: it goes on when the page answers, or when the model closes the tab.
+let hung = null; // { id, seen }
+const stuck = () => (hung && atChild.has(hung.id) ? hung : null);
+
+// What the held call's page says of itself; where the guard does not know which tab that is, what any tab says.
+async function lookAt(pageId) {
+  const pages = await webPages(cdpDoor());
+  const own = pages.find((page) => page.id === tabOf.get(pageId));
+  if (own) return { state: await pageState(own), own: true };
+  const states = await Promise.all(pages.map(pageState));
+  return { state: states.find((state) => state !== "answers") ?? "answers", own: false };
+}
+// Bounded whole, so that the answer about a reading still comes within 20 s; a look that fails or takes longer says nothing.
+const seenOf = (pageId) => Promise.race([lookAt(pageId).catch(() => undefined), new Promise((r) => setTimeout(r, 3500).unref())]);
+const SEEN = {
+  crashed: ["that page has crashed", "a tab of this browser has crashed"],
+  silent: ["that page does not answer: a script keeps it busy, or it has a dialog open", "a tab of this browser does not answer: a script keeps it busy, or it has a dialog open"],
+  answers: ["that page answers", "every tab answers"],
 };
 
-// Why a reading could not be had, as far as the guard can tell, after doing what frees the browser for the next call.
-async function whyUnread(record) {
-  if (!record.profileUp) return "the browser profile is still starting. Call the tool again in a few seconds.";
+function heldFacts(id, call, seen) {
+  const what = String(id).startsWith(INTERNAL_PREFIX) ? "a call of the guard's own" : `\`${call.tool}\``;
+  const where = pageOf(call) === undefined ? "" : ` on page ${pageOf(call)}`;
+  const seconds = Math.round((Date.now() - (call.since ?? Date.now())) / 1000);
+  return `The browser server has been on ${what}${where} for ${seconds} s and runs one call at a time${seen ? `; ${SEEN[seen.state][seen.own ? 0 : 1]}` : ""}.`;
+}
+
+function advice(id, call, seen) {
+  if (isAction(id, call.tool)) return "It may or may not have happened: read the page before you repeat it. Call again once it is done.";
+  const free = seen?.state === "crashed" ? "A crashed page does not come back by itself." : "It goes on by itself as soon as the page answers.";
+  const page = pageOf(call);
+  if (page === undefined) return `${free} The guard cannot tell which tab holds it: the person can answer or close it by taking control in the browser panel.`;
+  return `${free} To free the browser now, call close_page with pageId ${page}: what is on that tab is lost. Where that is refused, the person can close the tab by taking control in the browser panel.`;
+}
+
+// Why a reading could not be had, as far as the guard can tell. It changes nothing.
+async function whyUnread(id, record) {
+  if (!record.profileUp) return "The browser profile is still starting. Call the tool again in a few seconds.";
   const [holderId, holder] = atChild.entries().next().value ?? [];
-  if (holderId === undefined) return "the browser guard was still waiting on one of its own services. Call the tool again.";
-  // A call of the shim's own only reads or picks a page. Any other one that is not a reading is an action: it is left to run.
-  if (!READ_ONLY.has(holder) && !String(holderId).startsWith(INTERNAL_PREFIX)) {
-    return `the browser server is still busy with an earlier \`${holder}\`, which may or may not have happened. Call the tool again later, and read the page before you repeat that action.`;
-  }
-  if (!(await frameHandoffClear())) return "the page did not answer, and a person holds the screen (or the service that knows could not be asked), so nothing was changed. Call the tool again once they are done.";
-  recovering ??= unstick({ cdpUrl: CDP_URL, token: process.env.BROWSER_TOKEN, released: (ms) => released(holderId, ms) }).finally(() => (recovering = null));
-  return UNSTUCK[await recovering] ?? "the browser did not answer in time, and every page does, so nothing was changed. Call the tool again in a moment, or open the page in a new tab with new_page.";
+  if (holderId === undefined) return "The browser guard was still waiting on one of its own services. Call the tool again.";
+  // Another call, and not on it long enough to say it hangs (a `wait_for` within its own time, say): it is only waited for.
+  if (holderId !== id && Date.now() - (holder.since ?? Date.now()) < limitOf(holder.args) * 0.9) return `${heldFacts(holderId, holder)} Call the tool again in a moment.`;
+  const person = (await frameHandoffClear()) ? "" : "A person holds the screen (or the service that knows could not be asked), so nothing can be closed until they are done. ";
+  const seen = await seenOf(pageOf(holder));
+  hung = { id: holderId, seen };
+  return `${heldFacts(holderId, holder, seen)} ${person}${advice(holderId, holder, seen)}`;
 }
 
 async function giveUp(id, record, limitMs) {
@@ -1373,14 +1419,52 @@ async function giveUp(id, record, limitMs) {
   record.releaseFront?.();
   let why;
   try {
-    why = await whyUnread(record);
+    why = await whyUnread(id, record);
   } catch (err) {
-    console.error(`[browser-guard] could not free the browser: ${err.message}`);
-    why = "the browser did not answer in time. Call the tool again in a moment.";
+    console.error(`[browser-guard] could not say why ${record.tool} was not answered: ${err.message}`);
+    why = "Call the tool again in a moment.";
   }
   console.error(`[browser-guard] ${record.tool}: given up after ${limitMs} ms`);
-  answerText(id, `\`${record.tool}\` was given up after ${Math.round(limitMs / 1000)} s: ${why}`, true);
+  answerText(id, `\`${record.tool}\` was given up after ${Math.round(limitMs / 1000)} s. ${why}`, true);
   if (record.restore) await restoreSelected(record.restore.prev, record.restore.moved);
+}
+
+// The one way out of a held browser server, and only when the model asks: the tab that holds it is closed through the
+// browser's own endpoint, which needs nothing of the page and does not wait behind the held call.
+async function closeHeld(id, heldId, pageId, conversation) {
+  const byHand = "The person can close the tab by taking control in the browser panel.";
+  const refuse = (why) => refuseText(id, `Not closed: ${why}`);
+  if ([...atChild].some(([other, call]) => (other === heldId || call.cancelled) && isAction(other, call.tool))) {
+    return refuse(`an action may still be happening in the browser, and closing the tab could cut it halfway. ${byHand}`);
+  }
+  const target = tabOf.get(pageId);
+  if (!openedBy.get(conversation)?.has(target)) return refuse(`this chat did not open that tab, or the guard cannot know that it did. ${byHand}`);
+  const page = (await webPages(cdpDoor())).find((tab) => tab.id === target);
+  const tabs = (await cdpTargets({ force: true }))?.filter(isPageTarget).length;
+  if (!page || !(tabs > 1)) return refuse(`that tab is not in the browser's list, or it is the only one and closing it would close the browser. ${byHand}`);
+  if ((await pageState(page)) === "answers") return refuse("that page answers now, so the browser server will be done with it soon. Call again in a moment.");
+  // Asked last, right before the close: a person may have taken the screen, or a password been asked for, meanwhile.
+  if (!(await frameHandoffClear())) return refuse("a person holds the screen, or the service that knows could not be asked.");
+  if (framePasswordOpen()) return refuse(`a password is held or being asked for. ${byHand}`);
+  if (!(await closeTab(page, cdpDoor()))) return toolText(id, `Not closed: the browser did not close the tab. ${byHand}`, true);
+  // The held call now errors, and the browser server goes on.
+  for (const until = Date.now() + 3000; atChild.has(heldId) && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+  return toolText(id, `Closed page ${pageId}. What was typed or half done on that tab is lost. Open it again with new_page if you need it (it may hang again).`);
+}
+
+// A call that comes while the browser server is held is not queued behind it.
+async function answerHeld(id, name, args, conversation, { id: heldId, seen }) {
+  const call = atChild.get(heldId);
+  if (name === "close_page" && pageOf(call) !== undefined && args?.pageId === pageOf(call)) {
+    times.enter(id, "own");
+    try {
+      return await closeHeld(id, heldId, args.pageId, conversation);
+    } catch (err) {
+      console.error(`[browser-guard] close_page: ${err.message}`);
+      return toolText(id, "Not closed: the browser's list of tabs could not be read. Call close_page again.", true);
+    }
+  }
+  return refuseText(id, `\`${name}\` was not run. ${heldFacts(heldId, call, seen)} ${advice(heldId, call, seen)}`);
 }
 
 // The browser server's own failure to reach Chrome, which is the START of its error text. Matched anywhere it would be
@@ -1432,12 +1516,11 @@ const onChildLine = (line) => {
     emitRaw(line);
     return;
   }
-  if (msg?.id !== undefined && msg.method === undefined) atChild.delete(msg.id);
+  if (msg?.id !== undefined && msg.method === undefined) answeredByChild(msg.id);
   // The shim's own calls to the browser server are answered to the shim, never to the model.
   const own = msg?.id !== undefined ? internal.get(msg.id) : undefined;
   if (own) {
     internal.delete(msg.id);
-    times.browserAnswered();
     own(msg);
     return;
   }
@@ -1487,6 +1570,9 @@ const onChildLine = (line) => {
   if (connectFailure && pending.attempts < RETRY_MAX) {
     pending.attempts++;
     console.error(`[browser-guard] ${pending.tool}: browser not answering yet, retry ${pending.attempts}/${RETRY_MAX}`);
+    // The wait before the retry is not the browser server's time.
+    times.browserAnswered(msg.id);
+    times.enter(msg.id, "wait");
     setTimeout(() => {
       if (!inflight.has(msg.id)) return; // given up while it waited
       // A retry is a forward like any other: the rules are asked again at the moment it runs.
@@ -1498,7 +1584,8 @@ const onChildLine = (line) => {
         return;
       }
       if (SECRET_ON) secretGuard.noteForwarded(pending.tool, pending.args);
-      atChild.set(msg.id, pending.tool);
+      times.enter(msg.id, "browser");
+      sentToChild(msg.id, pending.tool, pending.args);
       forward(pending.line);
     }, RETRY_DELAY_MS);
     return;
@@ -1516,6 +1603,8 @@ const onChildLine = (line) => {
   inflight.delete(msg.id);
   pending.releaseFront?.();
   const succeeded = !msg.error && msg.result?.isError !== true;
+  // Only a tree the model is given counts as the page read again after a handoff.
+  if (succeeded && pending.tool === "take_snapshot") lastSnapshotAt = pending.asked;
   // A new_page that failed is not vouched for, and may still have opened its tab (a navigation that timed out leaves it): a request on that
   // tab is refused with the way on (open the page again), and the next new_page may go. It is still this turn's tab to close.
   const reportsTab = Boolean(pending.conversation) && OPENS_TABS.has(pending.tool) && (succeeded || pending.tool === "new_page");
@@ -1559,7 +1648,7 @@ const onChildLine = (line) => {
     refuseText(msg.id, secretGuard.exposedText(pending.tool));
   };
   // Held until the checks answer (a couple of seconds); other ids keep flowing.
-  (async () => {
+  asking.run(msg.id, async () => {
     if (labelsSent) {
       times.enter(msg.id, "labels");
       await labelsSent;
@@ -1586,7 +1675,7 @@ const onChildLine = (line) => {
       if (framed) msg.result.content.push({ type: "text", text: framed });
     }
     send(msg, pending.tool);
-  })().catch(() => (watched ? withhold() : emit(msg, line, pending.tool)));
+  }).catch(() => (watched ? withhold() : emit(msg, line, pending.tool)));
 };
 onLines(child.stdout, onChildLine);
 
@@ -1605,10 +1694,16 @@ onLines(process.stdin, (line) => {
   if (msg?.method === "tools/list" && msg?.id !== undefined) listIds.add(msg.id);
   // A call the client gave up on (its own timeout) has its time written now, whatever the browser server does next.
   if (msg?.method === "notifications/cancelled") {
-    times.done(msg.params?.requestId, true);
-    // The browser server answers a cancelled call with nothing, so it is taken for no longer held by it.
-    atChild.delete(msg.params?.requestId);
-    clearTimeout(inflight.get(msg.params?.requestId)?.deadline);
+    const cancelled = msg.params?.requestId;
+    times.done(cancelled, true);
+    clearTimeout(inflight.get(cancelled)?.deadline);
+    // chrome-devtools-mcp goes on with a cancelled call and answers it with nothing (its handlers take no abort signal), so
+    // it is held until a call of the shim's own, sent after it, is answered.
+    const call = atChild.get(cancelled);
+    if (call) {
+      call.cancelled = true;
+      callChild("list_pages", {}, 24 * 60 * 60 * 1000).then(() => answeredByChild(cancelled), () => {});
+    }
   }
   if (msg?.method !== "tools/call" || msg?.id === undefined) {
     forward(line);
@@ -1662,11 +1757,11 @@ onLines(process.stdin, (line) => {
   }
   // Not awaited inline: every message is id-matched, so a gated call can sit for hours while
   // snapshots and reads keep flowing through the same pipe.
-  (async () => {
+  asking.run(msg.id, async () => {
     const call = { line, tool: name, args: msg.params?.arguments, attempts: 0, conversation };
     inflight.set(msg.id, call);
     if (READ_ONLY.has(name)) {
-      const limit = readLimit(name, call.args);
+      const limit = limitOf(call.args);
       call.deadline = setTimeout(() => giveUp(msg.id, call, limit), limit);
       call.deadline.unref();
     }
@@ -1697,13 +1792,19 @@ onLines(process.stdin, (line) => {
     // Everything but a pure read is held while he drives (new_page, select_page, resize_page
     // move his window too), so this is a read list, not the gate's MUTATING list. The service
     // writes the decision-log row for a refusal before it answers.
-    if (name === "take_snapshot") lastSnapshotAt = Date.now();
+    if (name === "take_snapshot") call.asked = Date.now();
     else if (!READ_ONLY.has(name)) {
       const held = await handoffControl(name);
       if (!held.allowed) {
         refuseHeld(msg.id, name, held);
         return;
       }
+    }
+    const blocking = stuck();
+    if (blocking) {
+      inflight.delete(msg.id);
+      await answerHeld(msg.id, name, msg.params?.arguments, conversation, blocking);
+      return;
     }
     // Before the first call of this shim, the pages an earlier shim left a typed value in are
     // cleared (once, bounded); and before a new_page the browser's own list of tabs is read, so the tab that
@@ -1805,7 +1906,7 @@ onLines(process.stdin, (line) => {
       if (TOUCH_TOOLS.has(name)) labels.touch(uidsOf(msg.params?.arguments));
       if (!SECRET_ON) {
         times.enter(msg.id, "browser");
-        atChild.set(msg.id, name);
+        sentToChild(msg.id, name, msg.params?.arguments);
         forward(line);
         return;
       }
@@ -1820,7 +1921,7 @@ onLines(process.stdin, (line) => {
       }
       secretGuard.noteForwarded(name, msg.params?.arguments);
       times.enter(msg.id, "browser");
-      atChild.set(msg.id, name);
+      sentToChild(msg.id, name, msg.params?.arguments);
       forward(line);
     };
     const record = inflight.get(msg.id);
@@ -1870,7 +1971,7 @@ onLines(process.stdin, (line) => {
     unlockNewPage();
     inflight.delete(msg.id);
     refuseGate(msg.id, name, verdict);
-  })();
+  });
 });
 process.stdin.on("end", () => {
   if (SECRET_ON) clearHeldFields().finally(() => child.stdin.end());
