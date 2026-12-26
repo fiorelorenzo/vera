@@ -175,7 +175,9 @@ describe('POST /api/tenant/inbox with a notice token (a person with no sender of
     setTokens({ 'token-a': 'user-a' });
     const forged = hostToken(PERSON).replace(PERSON, '65f0c0ffee0123456789abce');
     expect((await post('inbox', forged)).status).toBe(401);
-    expect((await post('resume', hostToken(PERSON), { conversationId: 'convo-1' })).status).toBe(401);
+    expect((await post('resume', hostToken(PERSON), { conversationId: 'convo-1' })).status).toBe(
+      401,
+    );
     expect(mockSaveMessage).not.toHaveBeenCalled();
   });
 });

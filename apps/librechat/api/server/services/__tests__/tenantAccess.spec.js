@@ -586,7 +586,10 @@ describe('what a person may not connect', () => {
   it('keeps a refused browser refused whatever else a grant implies, and counts nobody’s own as something held over them', () => {
     process.env.TENANT_ACCESS = JSON.stringify({
       owner: 'owner@example.com',
-      member: { grants: ['browser.use', 'browsers.add'], ownGrants: ['browser.use', 'browsers.add'] },
+      member: {
+        grants: ['browser.use', 'browsers.add'],
+        ownGrants: ['browser.use', 'browsers.add'],
+      },
       roles: [
         {
           name: 'ops',

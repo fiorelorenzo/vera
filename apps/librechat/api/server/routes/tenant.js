@@ -17,13 +17,7 @@
 const express = require('express');
 const fs = require('node:fs');
 const path = require('node:path');
-const {
-  randomUUID,
-  randomBytes,
-  createHash,
-  createHmac,
-  timingSafeEqual,
-} = require('node:crypto');
+const { randomUUID, randomBytes, createHash, createHmac, timingSafeEqual } = require('node:crypto');
 const { logger } = require('@librechat/data-schemas');
 const {
   GenerationJobManager,

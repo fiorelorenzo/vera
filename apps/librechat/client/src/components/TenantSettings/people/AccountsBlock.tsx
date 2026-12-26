@@ -44,7 +44,10 @@ export function AccountsBlock({
    * what says the role is no longer judged by it.
    */
   const write = (path: Path, next: string[], kept: boolean) =>
-    onChange(path, next.length === 0 && !kept && valueAt(config, path) === undefined ? undefined : next);
+    onChange(
+      path,
+      next.length === 0 && !kept && valueAt(config, path) === undefined ? undefined : next,
+    );
 
   return (
     <Block
@@ -87,7 +90,9 @@ export function AccountsBlock({
             </div>
           </fieldset>
         ))}
-        <p className="text-text-secondary py-3 text-sm">{t('com_tenant_settings_accounts_custom')}</p>
+        <p className="text-text-secondary py-3 text-sm">
+          {t('com_tenant_settings_accounts_custom')}
+        </p>
       </div>
     </Block>
   );

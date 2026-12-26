@@ -205,7 +205,12 @@ export default function People(p: AreaProps) {
         <MemberCard {...cardProps} />
       </Block>
 
-      <AccountsBlock config={config} staged={p.staged} canManage={canManage} onChange={p.onChange} />
+      <AccountsBlock
+        config={config}
+        staged={p.staged}
+        canManage={canManage}
+        onChange={p.onChange}
+      />
 
       {canManage ? (
         <Block
