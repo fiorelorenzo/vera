@@ -51,8 +51,8 @@ description, so it is cut to its start and what names a later card or a later da
 else a later edit may have said. `case.json` is written by hand, from the session: the messages verbatim, the answers as
 facts.
 
-Cards archived by the day of the case are kept and marked: the run does not see them, as the product does not, and the score
-still judges doubles against them.
+Cards archived by the day of the case are kept and marked: the run sees them only where the product asks for archived cards
+(the closed ones of the board), and the score judges doubles against all of them.
 
 ## What a run is
 

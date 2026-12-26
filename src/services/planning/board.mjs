@@ -120,11 +120,12 @@ async function linearBoard({ link, call, since }) {
       description: issue.description,
       milestone: issue.projectMilestone,
     });
-  const ofTypes = async (types, options) => {
+  /** `archived`: a tracker archives what closed some time ago, or to make room, and leaves it out unless asked. */
+  const ofTypes = async (types, { archived = false, ...options }) => {
     if (modern)
       return paged(
         async (skip) => {
-          const data = await read("ListIssues", { view: { type: "Project", projectId: link.id }, filter: { statusType: { $in: types } }, limit: 50, skip, orderBy: "updatedAt", orderDirection: "DESC" });
+          const data = await read("ListIssues", { view: { type: "Project", projectId: link.id }, filter: { statusType: { $in: types } }, ...(archived ? { archiveMode: "all" } : {}), limit: 50, skip, orderBy: "updatedAt", orderDirection: "DESC" });
           const found = list(data.issues);
           return { found, more: data.page?.hasMore ?? found.length === 50 };
         },
@@ -135,7 +136,7 @@ async function linearBoard({ link, call, since }) {
     const pages = await Promise.all(
       types.map((type) =>
         followed(async (cursor) => {
-          const data = await read("list_issues", { project: link.id, state: type, limit: 250, orderBy: "updatedAt", ...(cursor ? { cursor } : {}) });
+          const data = await read("list_issues", { project: link.id, state: type, limit: 250, orderBy: "updatedAt", includeArchived: archived, ...(cursor ? { cursor } : {}) });
           return { found: list(data.issues ?? data.items), next: data.hasNextPage ? data.cursor : null };
         }, options),
       ),
@@ -144,7 +145,7 @@ async function linearBoard({ link, call, since }) {
   };
 
   const open = await ofTypes(OPEN_TYPES, {});
-  const closed = await ofTypes(CLOSED_TYPES, { enough, most: BOARD.cards - Math.min(open.items.length, BOARD.cards / 2) });
+  const closed = await ofTypes(CLOSED_TYPES, { archived: true, enough, most: BOARD.cards - Math.min(open.items.length, BOARD.cards / 2) });
   const cards = [
     ...open.items.map((issue) => asCard(issue, "open")),
     ...closed.items.filter((issue) => !old(closedAtOf)(issue)).map((issue) => asCard(issue, issue.canceledAt || /cancel|duplicate/i.test(named(issue.status)) ? "canceled" : "done")),
@@ -275,13 +276,14 @@ export function createBoardReader({ transport, now = Date.now, log = () => {} })
         failed(error.state ?? "error");
       }
     }
+    const cards = answers.flatMap((answer) => answer.cards);
     return {
       tracker: answers[0]?.link.kind ?? null,
-      cards: kept(answers.flatMap((answer) => answer.cards)),
+      cards: kept(cards),
       projects: answers.map(({ link }) => ({ id: link.id, name: plainText(link.name, 200) ?? link.id, ...(http(link.url) ? { url: link.url } : {}), server: link.server, kind: link.kind, ...(link.site ? { site: link.site } : {}) })),
       milestones: answers.flatMap((answer) => namesOf(answer.milestones, BOARD.milestones, () => ({ project: answer.link.id }))),
       labels: namesOf(answers.flatMap((answer) => answer.labels), BOARD.labels),
-      more: answers.some((answer) => answer.more),
+      more: cards.length > BOARD.cards || answers.some((answer) => answer.more),
       unread,
       at,
     };

@@ -129,9 +129,9 @@ const STATUS_TYPE = { done: "completed", canceled: "canceled", open: "unstarted"
  * what reading the board and looking at where a plan goes ask. Nothing can be written.
  */
 function boardTransport(board) {
-  // A tracker's list leaves an archived card out, so the product's board reader never sees one.
-  const cards = board.cards.filter((card) => !card.archived);
-  const projects = [...new Set([...(board.projects ?? []).map((each) => each.name), ...cards.map((card) => card.project)])].filter(Boolean);
+  // As Linear does, a list leaves an archived card out unless asked for it.
+  const { cards } = board;
+  const projects = [...new Set([...(board.projects ?? []).map((each) => each.name), ...cards.filter((card) => !card.archived).map((card) => card.project)])].filter(Boolean);
   if (!projects.length) projects.push("Backlog");
   const milestonesOf = (name) => (board.projects ?? []).find((each) => each.name === name)?.milestones ?? [];
   const idOf = (name) => `project-${projects.indexOf(name) + 1}`;
@@ -151,9 +151,10 @@ function boardTransport(board) {
   });
   const byProject = Map.groupBy(cards, (card) => idOf(card.project ?? projects[0]));
   const tools = {
-    ListIssues({ view, filter, limit = 25, skip = 0 }) {
+    ListIssues({ view, filter, archiveMode, limit = 25, skip = 0 }) {
       const types = filter?.statusType?.$in;
       const all = (view.type === "Project" ? (byProject.get(view.projectId) ?? []) : cards)
+        .filter((card) => archiveMode === "all" || !card.archived)
         .map(issueOf)
         .filter((issue) => !types || types.includes(issue.statusType))
         .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
