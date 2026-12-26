@@ -2,9 +2,11 @@
 // only from the head's signed identity of audience `code-read`, never from an argument.
 //
 // Answers are text, kept short on purpose: every call pays for what it says. Each names the repository and the commit on a line of its
-// own (`owner/name@<commit>`), then the files it shows under `== <path>` lines; the head builds the links of a cited `path:line` from
-// those two lines alone (`packages/api/src/surfaces/code.ts`). That holds because every line that comes from the repository is
-// behind a line number, a commit id, an indent, a diff mark or `>`, so a repository cannot write one of them.
+// own (`owner/name@<commit>`), then the files it shows under `== <path>` lines. What comes from the repository is behind a line number,
+// a commit id, an indent, a diff mark or `>`, or made one line, so it cannot pass for a line of the answer's own.
+//
+// The head links a cited `path:line` from no text at all: the files a call showed go beside the text as the result's structured content,
+// `{ code: [{ repository, commit, paths }] }` (`client/src/utils/codeCalls.ts`), which only this service writes.
 import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
 import { PAUSED } from "../projects/context.mjs";
 import { CodeReaderError } from "./errors.mjs";
@@ -18,6 +20,8 @@ export const TOOL_LIMITS = Object.freeze({
   lines: 400,
   rangeLines: 1000,
   answerChars: 60_000,
+  /** The files named beside an answer, in bytes: the head drops a structured content over 16 KB whole. */
+  citedBytes: 12 * 1024,
   /** A conversation goes on reading the commit it started on this long, so that its line numbers agree. */
   keptMs: 15 * 60_000,
   kept: 2000,
@@ -75,11 +79,15 @@ export const TOOLS = [
   },
 ];
 
-/** A name from the repository on a line of this answer: nothing in it can start another line. */
+/** A name, or a message that may hold one, on a line of this answer: nothing in it can start another line. */
 // eslint-disable-next-line no-control-regex
-const oneLine = (value) => String(value).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, "?");
+const oneLine = (value) => String(value).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]/g, "?");
+/** A line of a file's own, shown behind a mark: what would break it in two is blanked. */
+// eslint-disable-next-line no-control-regex
+const flat = (line) => line.replace(/[\u000b-\u000d\u001c-\u001e\u0085\u2028\u2029]/g, " ").trimEnd();
 const short = (commit) => commit.slice(0, 10);
-const quoted = (body) => body.split("\n").map((line) => `> ${line.replace(/\r/g, "")}`).join("\n");
+const quoted = (body) => body.split("\n").map((line) => `> ${flat(line)}`).join("\n");
+const marked = (patch) => patch.split("\n").map(flat).join("\n");
 const bad = (message) => new CodeReaderError("invalid", message);
 
 const text = (args, key) => {
@@ -103,15 +111,15 @@ function grouped(matches) {
   let last = null;
   for (const match of matches) {
     if (match.path !== last) lines.push(`== ${oneLine((last = match.path))}`);
-    lines.push(`${match.line}: ${match.text.replace(/\r/g, "")}`);
+    lines.push(`${match.line}: ${flat(match.text)}`);
   }
   return lines;
 }
 
-const omitted = (leftOut) => (leftOut.length ? [`left out: ${leftOut.join("; ")}`] : []);
+const omitted = (leftOut) => (leftOut.length ? [`left out: ${leftOut.map(oneLine).join("; ")}`] : []);
 /** git's status letters in words; GitHub already says words. */
 const CHANGES = { A: "added", M: "modified", D: "removed", R: "renamed", C: "copied", T: "type changed" };
-const patched = (file, extra = "") => [`## ${oneLine(file.path)}  [${CHANGES[file.status] ?? file.status}${file.was ? ` from ${oneLine(file.was)}` : ""}${extra}]`, ...(file.patch ? [file.patch.replace(/\r/g, "")] : [])];
+const patched = (file, extra = "") => [`## ${oneLine(file.path)}  [${CHANGES[file.status] ?? file.status}${file.was ? ` from ${oneLine(file.was)}` : ""}${extra}]`, ...(file.patch ? [marked(file.patch)] : [])];
 const commitLine = (commit, each) => `${short(commit)} ${each.at.slice(0, 10)} ${oneLine(each.author)}: ${oneLine(each.subject)}`;
 
 /**
@@ -156,7 +164,7 @@ export function createTools({ reader, authorize, pull, now = Date.now, log = () 
     }
     const folder = link.folder ? `, folder ${oneLine(link.folder)}` : "";
     const date = held.date && answer.commit === held.commit ? `, committed ${held.date}` : "";
-    const head = [`${link.fullName}@${answer.commit} (branch ${oneLine(link.branch)}${folder}${date})`, ...(held.note ? [`note: ${held.note}`] : [])];
+    const head = [`${link.fullName}@${answer.commit} (branch ${oneLine(link.branch)}${folder}${date})`, ...(held.note ? [`note: ${oneLine(held.note)}`] : [])];
     return { head, held, answer };
   }
 
@@ -191,8 +199,13 @@ export function createTools({ reader, authorize, pull, now = Date.now, log = () 
             lines.push(paused(link));
             continue;
           }
-          const held = await current(session, link, true);
-          lines.push(held.commit ? `${link.fullName} (branch ${oneLine(link.branch)}): ${short(held.commit)}, committed ${held.date}, ${held.files}${held.counted ? "" : " or more"} files` : `${link.fullName}: ${held.note}`);
+          try {
+            const held = await current(session, link, true);
+            lines.push(held.commit ? `${link.fullName} (branch ${oneLine(link.branch)}): ${short(held.commit)}, committed ${held.date}, ${held.files}${held.counted ? "" : " or more"} files` : `${link.fullName}: ${oneLine(held.note)}`);
+          } catch (error) {
+            if (error.name !== "CodeReaderError") throw error;
+            lines.push(`${link.fullName}: ${oneLine(error.message)}`);
+          }
         }
         return [`This project links ${session.links.length} repositories. Name one with repository for its files.`, ...lines];
       }
@@ -220,8 +233,15 @@ export function createTools({ reader, authorize, pull, now = Date.now, log = () 
       const spot = path === undefined ? {} : /[*?{]/.test(path) ? { glob: path } : { path };
       const out = [];
       const nothing = [];
+      const unfinished = [];
+      const skipped = [];
+      let room = TOOL_LIMITS.answerChars;
       let literal = args.literal === true;
       for (const link of links) {
+        if (room <= 0) {
+          skipped.push(link.fullName);
+          continue;
+        }
         if (link.state !== "ok" && links.length > 1) {
           out.push(paused(link));
           continue;
@@ -243,30 +263,45 @@ export function createTools({ reader, authorize, pull, now = Date.now, log = () 
         } catch (error) {
           // One repository that does not have the folder, or cannot be read, does not hide what the others answer.
           if (links.length === 1 || error.name !== "CodeReaderError") throw error;
-          out.push(`${link.fullName}: ${error.message}`);
+          out.push(`${link.fullName}: ${oneLine(error.message)}`);
           continue;
         }
         const { head, answer } = result;
         const matches = name === undefined ? answer.matches : [...answer.definitions, ...answer.uses];
         if (matches.length === 0) {
-          nothing.push(`${link.fullName}@${short(answer.commit)}`, ...answer.leftOut);
+          const label = `${link.fullName}@${short(answer.commit)}`;
+          (answer.unfinished ? unfinished : nothing).push(answer.leftOut.length ? `${label} (${answer.leftOut.map(oneLine).join("; ")})` : label);
           continue;
         }
+        const block =
+          name === undefined
+            ? grouped(matches)
+            : [
+                `-- definitions of ${oneLine(name)}`,
+                ...(answer.definitions.length ? grouped(answer.definitions) : [answer.unfinished ? "none in what was read" : "none found"]),
+                "-- other lines with it",
+                ...(answer.uses.length ? grouped(answer.uses) : ["none"]),
+                "(told apart by text patterns: a re-export, a destructured rename or a signature over several lines may be listed as a use, or missed)",
+              ];
         out.push(...head);
-        if (name === undefined) {
-          out.push(...grouped(matches));
-        } else {
-          out.push(`-- definitions of ${oneLine(name)}`, ...(answer.definitions.length ? grouped(answer.definitions) : ["none found"]));
-          out.push("-- other lines with it", ...(answer.uses.length ? grouped(answer.uses) : ["none"]));
-          out.push("(told apart by text patterns: a re-export, a destructured rename or a signature over several lines may be listed as a use, or missed)");
+        let kept = 0;
+        for (const line of block) {
+          if (room <= 0) break;
+          room -= line.length + 1;
+          out.push(line);
+          kept += 1;
         }
-        out.push(...omitted(answer.leftOut));
+        const shown = new Set(block.slice(0, kept));
+        session.show(link, answer.commit, matches.map((match) => match.path).filter((each) => shown.has(`== ${oneLine(each)}`)));
+        out.push(...omitted(kept < block.length ? [...answer.leftOut, "the answer is full: narrow the search"] : answer.leftOut));
       }
       const found = out.length > 0;
       return [
         ...(literal && args.literal !== true ? ["query is not a regular expression git accepts: searched as exact text"] : []),
         ...(found ? [UNTRUSTED, ...out] : []),
         ...(nothing.length ? [`no match in ${nothing.join("; ")}`] : []),
+        ...(unfinished.length ? [`the search did not finish, with no match so far: ${unfinished.join("; ")}`] : []),
+        ...(skipped.length ? [`left out: the answer is full, search these by name with repository: ${skipped.join(", ")}`] : []),
       ];
     },
 
@@ -306,13 +341,14 @@ export function createTools({ reader, authorize, pull, now = Date.now, log = () 
           }
           const answer = result.answer;
           if (answer.kind !== "file") {
+            session.show(target, answer.commit, [answer.path]);
             out.push(`== ${oneLine(answer.path)}  [${answer.kind}]`, ...(answer.kind === "link" ? [`> ${oneLine(answer.target)}`] : []), ...omitted(answer.leftOut));
             continue;
           }
           const rows = [];
           let last = answer.from - 1;
           for (const line of answer.lines) {
-            const row = `${last + 1}\t${line.replace(/\r/g, "")}`;
+            const row = `${last + 1}\t${flat(line)}`;
             if (size + row.length > TOOL_LIMITS.answerChars && rows.length > 0) break;
             size += row.length + 1;
             rows.push(row);
@@ -322,16 +358,17 @@ export function createTools({ reader, authorize, pull, now = Date.now, log = () 
             out.push(`== ${oneLine(answer.path)}  [${answer.total} lines, none from line ${from} on]`);
             continue;
           }
+          session.show(target, answer.commit, [answer.path]);
           out.push(`== ${oneLine(answer.path)}  [lines ${answer.from}-${last} of ${answer.total}]`, ...rows);
           // Said when less came than was asked for: up to the line named, or to the end of the file when none was.
           const end = asked?.to === undefined ? answer.total : Math.min(asked.to, answer.total);
           if (last < end) out.push(`left out: the lines after ${last}: read "${oneLine(answer.path)}:${last + 1}-"`);
         } catch (error) {
           if (error.name !== "CodeReaderError" || error.code === "paused" || args.files.length === 1) throw error;
-          out.push(`== ${oneLine(path)}  [not read: ${error.message}]`);
+          out.push(`not read: ${oneLine(path)}: ${oneLine(error.message)}`);
         }
       }
-      if (skipped.length) out.push(`left out: the answer is full, read these next: ${skipped.join(", ")}`);
+      if (skipped.length) out.push(`left out: the answer is full, read these next: ${skipped.map(oneLine).join(", ")}`);
       return out;
     },
 
@@ -358,11 +395,12 @@ export function createTools({ reader, authorize, pull, now = Date.now, log = () 
         if (path === undefined) throw bad("lines needs path");
         const { from, to } = range(lines);
         const { head, answer } = await at(session, link, commit, (on) => reader.blame({ ...ask, commit: on, path, from, to }));
+        session.show(link, answer.commit, [answer.path]);
         return [
           ...head,
           UNTRUSTED,
           `== ${oneLine(answer.path)}  [who last wrote each line]`,
-          ...answer.lines.map((line) => `${line.line}\t${line.outside ? "(outside the linked folder)" : short(line.commit)}\t${line.text.replace(/\r/g, "")}`),
+          ...answer.lines.map((line) => `${line.line}\t${line.outside ? "(outside the linked folder)" : short(line.commit)}\t${flat(line.text)}`),
           ...Object.entries(answer.commits).map(([id, each]) => commitLine(id, { at: each.at ?? "", author: each.author ?? "", subject: each.subject ?? "" })),
           ...omitted(answer.leftOut),
         ];
@@ -394,7 +432,7 @@ export function createTools({ reader, authorize, pull, now = Date.now, log = () 
   return {
     definitions: TOOLS,
     async call(name, args, ctx) {
-      if (!Object.hasOwn(run, name)) return { isError: true, text: `unknown tool: ${String(name).slice(0, 64)}` };
+      if (!Object.hasOwn(run, name)) return { isError: true, text: `unknown tool: ${oneLine(String(name).slice(0, 64))}` };
       const who = authorize(ctx?.headers ?? {});
       if (!who.ok) return { isError: true, text: who.reason };
       const { project } = who.caller;
@@ -404,9 +442,24 @@ export function createTools({ reader, authorize, pull, now = Date.now, log = () 
         const asked = { project, identity: ctx.headers[IDENTITY_HEADER] };
         const links = await reader.links(asked);
         if (links.length === 0) return { isError: false, text: NO_REPOSITORY };
-        const session = { project, conversation: ctx.conversationId ?? "", links, who: { ...asked, listed: links } };
+        /** `<owner/name>@<commit>` -> the files of it this call showed. */
+        const cited = new Map();
+        let room = TOOL_LIMITS.citedBytes;
+        const show = (link, commit, paths) => {
+          const key = `${link.fullName}@${commit}`;
+          let entry = cited.get(key);
+          if (!entry) cited.set(key, (entry = { repository: link.fullName, commit, paths: new Set() }));
+          for (const path of paths) {
+            const size = Buffer.byteLength(JSON.stringify(path)) + 1;
+            if (entry.paths.has(path) || size > room) continue;
+            room -= size;
+            entry.paths.add(path);
+          }
+        };
+        const session = { project, conversation: ctx.conversationId ?? "", links, who: { ...asked, listed: links }, show };
         const lines = await run[name](session, args && typeof args === "object" ? args : {});
-        return { isError: false, text: lines.join("\n") };
+        const code = [...cited.values()].filter((entry) => entry.paths.size).map((entry) => ({ ...entry, paths: [...entry.paths] }));
+        return { isError: false, text: lines.join("\n"), ...(code.length ? { structured: { code } } : {}) };
       } catch (error) {
         if (error.name !== "CodeReaderError") {
           log({ level: "error", msg: "tool failed", tool: name, error: String(error.message).slice(0, 300) });
@@ -415,7 +468,7 @@ export function createTools({ reader, authorize, pull, now = Date.now, log = () 
         if (error.code === "paused") {
           return { isError: true, text: `this repository is paused: ${PAUSED[error.reason] ?? PAUSED["lost-access"]}. Somebody with access can link it again on the project page.` };
         }
-        return { isError: true, text: error.message };
+        return { isError: true, text: oneLine(error.message) };
       }
     },
   };

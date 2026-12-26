@@ -110,7 +110,10 @@ function braces(pattern) {
 function searched(folder, path, glob) {
   const dir = within(folder, path);
   if (glob === undefined) return literal(dir);
-  const pattern = plain(glob);
+  let pattern = plain(glob);
+  const root = plain(folder ?? "");
+  // Paths are the repository's own everywhere, so a pattern may start with the linked folder too.
+  if (root && !dir.slice(root.length) && pattern.startsWith(`${root}/`)) pattern = pattern.slice(root.length + 1);
   if (!pattern) throw invalid("a file pattern is needed");
   const base = dir ? `${dir.replace(/[*?[\]\\]/g, "\\$&")}/` : "";
   return braces(pattern).map((each) => `:(glob)${base}${each.includes("/") ? each : `**/${each}`}`);
@@ -309,10 +312,12 @@ export function createReading(git, { maxFileBytes }) {
       if (regex && result.code === 128 && !/unable to read/.test(result.stderr)) throw invalid("that is not a regular expression git accepts");
       if (!result.timedOut) complete(result, [0, 1]);
       const leftOut = [...(full ? ["more matches: narrow the search"] : []), ...unsearched];
+      // Stopped by its time, or by a line with no end, before anything matched: "nothing" would not be true.
+      const unfinished = result.timedOut || (full && matches.length === 0);
       if (matches.some((match, index) => index >= READ_LIMITS.matchesPerFile - 1 && matches[index - READ_LIMITS.matchesPerFile + 1].path === match.path)) {
         leftOut.push(`matches past the first ${READ_LIMITS.matchesPerFile} of a file`);
       }
-      return { commit, matches, leftOut };
+      return { commit, matches, leftOut, unfinished };
     },
 
     /**
@@ -349,7 +354,10 @@ export function createReading(git, { maxFileBytes }) {
       const leftOut = [...unsearched];
       if (moreDefinitions) leftOut.push("more definitions: narrow with path");
       if (moreUses) leftOut.push(`${moreUses}${full ? " or more" : ""} more uses: narrow with path`);
-      return { commit, definitions, uses, leftOut };
+      // Stopped before the last file: a definition may be in what was not read.
+      const unfinished = result.timedOut || full;
+      if (full) leftOut.push("not every file with it was read, so definitions may be missing: narrow with path");
+      return { commit, definitions, uses, leftOut, unfinished };
     },
 
     /** Lines `from` to `to` of a file, counted from 1. */
@@ -440,14 +448,21 @@ export function createReading(git, { maxFileBytes }) {
           { maxBytes: 4 * 1024 * 1024 },
         );
         if (!out.timedOut) complete(out);
-        // One chunk a file, in the order of the list; each starts at its `diff --git` line.
-        const chunks = text(out.stdout).split(/^(?=diff --git )/m).filter(Boolean);
+        // Chunks in the order of the list, each starting at its `diff --git` line, after a newline alone: a line of a file may hold other
+        // breaks. A file that became a link or a submodule, or back, is told as two chunks: what left and what came.
+        const chunks = text(out.stdout).split(/(?<=\n)(?=diff --git )/).filter(Boolean);
+        let next = 0;
         let room = READ_LIMITS.patchChars;
         const cutShort = [];
-        patchable.forEach((file, index) => {
-          const chunk = chunks[index] ?? "";
-          const start = chunk.search(/^(@@|Binary files)/m);
-          const body = start === -1 ? "" : chunk.slice(start).replace(/\n$/, "");
+        patchable.forEach((file) => {
+          const body = chunks
+            .slice(next, (next += file.status === "T" ? 2 : 1))
+            .map((chunk) => {
+              const start = chunk.search(/(?<![^\n])(@@|Binary files)/);
+              return start === -1 ? "" : chunk.slice(start).replace(/\n$/, "");
+            })
+            .filter(Boolean)
+            .join("\n");
           if (!body) return;
           const most = Math.min(room, READ_LIMITS.patchCharsPerFile);
           if (body.length <= most) {

@@ -55,7 +55,8 @@ export function createPulls({ api = "https://api.github.com", fetch: send = fetc
       more = page === PAGES;
     }
     const leftOut = [];
-    if (left || more) leftOut.push(`${left}${more ? " or more" : ""} files: narrow with path`);
+    if (left) leftOut.push(`${left} files: narrow with path`);
+    if (more) leftOut.push(`only the first ${PAGE * PAGES} files of the pull request were looked at`);
     if (cutShort) leftOut.push(`changes of ${cutShort} files, in part or whole: narrow with path, or read the files`);
     if (outside) leftOut.push(`${outside} files outside ${folder}/, which is all that is linked`);
     return {
