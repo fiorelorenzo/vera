@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -24,6 +24,13 @@ test("nothing outside the document directory is opened, through .., an absolute 
     assert.throws(() => documentArgument({ DESKTOP_DOCUMENT }, documents), /not a file inside/, DESKTOP_DOCUMENT);
   }
   assert.throws(() => documentArgument({ DESKTOP_DOCUMENT: "missing.ods" }, documents), /does not exist/);
+});
+
+test("a document this user cannot read is refused with that reason", { skip: process.getuid() === 0 && "root reads every file" }, () => {
+  const path = join(documents, "locked.ods");
+  writeFileSync(path, "x", { mode: 0o600 });
+  chmodSync(path, 0o000);
+  assert.throws(() => documentArgument({ DESKTOP_DOCUMENT: "locked.ods" }, documents), /cannot be read \(EACCES\)/);
 });
 
 test("without a document an empty one of a known kind is opened, writer by default", () => {

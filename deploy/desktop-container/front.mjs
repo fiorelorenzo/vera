@@ -82,7 +82,8 @@ export function createFront({ token, controller }) {
       res.end(text);
     };
     try {
-      const url = new URL(req.url, "http://front.invalid");
+      // `//` and the like are no URL at all: not found, like any other path that is not listed.
+      const url = URL.parse(req.url, "http://front.invalid") ?? { pathname: "" };
       if (req.method === "GET" && url.pathname === "/health") {
         const ready = await controller({ path: "/health/ready", timeoutMs: 5000 }).then(
           (answer) => (answer.resume(), answer.statusCode === 200),
@@ -111,9 +112,9 @@ export function createFront({ token, controller }) {
       // An answer cut half way must not look complete to the caller.
       answer.on("error", () => res.destroy());
       answer.pipe(res);
-    } catch (err) {
+    } catch {
       if (res.headersSent) return res.destroy();
-      reply(500, { error: err.message });
+      reply(500, { error: "the front failed" });
     }
   });
 }

@@ -15,7 +15,7 @@ let readyStatus = 200;
 const controller = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
-  seen.push({ method: req.method, url: req.url, authorization: req.headers.authorization, type: req.headers["content-type"], body: Buffer.concat(chunks).toString() });
+  seen.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString() });
   const status = req.url === "/health/ready" ? readyStatus : req.url === "/actions" ? 409 : 200;
   res.writeHead(status, { "content-type": "application/json", "x-internal": "detail" });
   res.end(JSON.stringify({ path: req.url, secret: "of the controller's health" }));
@@ -60,6 +60,21 @@ test("a route outside the list is 404 and a listed one keeps its method", async 
   assert.deepEqual(seen, []);
 });
 
+test("a target that is no URL is not found, and is told nothing before the bearer", async () => {
+  const get = (authorization) =>
+    new Promise((resolve, reject) => {
+      const req = request(base, { path: "//", headers: authorization ? { authorization } : {} }, async (res) => {
+        let body = "";
+        for await (const chunk of res) body += chunk;
+        resolve([res.statusCode, JSON.parse(body)]);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  assert.deepEqual(await get(), [401, { error: "unauthorized" }]);
+  assert.deepEqual(await get(`Bearer ${TOKEN}`), [404, { error: "not found" }]);
+});
+
 test("a listed call goes to the controller with its query and body, under the controller's token and not the caller's", async () => {
   seen.length = 0;
   const read = await call("/screenshot/?root_id=r1", { headers: { cookie: "not-forwarded" } });
@@ -68,8 +83,9 @@ test("a listed call goes to the controller with its query and body, under the co
   const acted = await call("/actions", { method: "POST", headers: { "content-type": "application/json" }, body: '{"state_id":"s"}' });
   assert.equal(acted.status, 409, "the controller's refusal is the caller's answer");
   assert.equal((await acted.json()).path, "/actions");
+  for (const { headers } of seen) assert.equal(headers.cookie, undefined, "nothing else of the caller's headers goes through");
   assert.deepEqual(
-    seen.map((r) => [r.method, r.url, r.authorization, r.type, r.body]),
+    seen.map((r) => [r.method, r.url, r.headers.authorization, r.headers["content-type"], r.body]),
     [
       ["GET", "/screenshot/?root_id=r1", `Bearer ${CONTROLLER_TOKEN}`, undefined, ""],
       ["POST", "/actions", `Bearer ${CONTROLLER_TOKEN}`, "application/json", '{"state_id":"s"}'],

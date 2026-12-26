@@ -1,9 +1,9 @@
 // The first process of a desktop container (under `docker run --init`). It starts an X display, a session bus with the accessibility bus, a
-// window manager, NOCA's desktop controller on loopback and LibreOffice on one document, waits until the controller sees LibreOffice's window,
-// and only then opens the front (front.mjs), the one listener that leaves loopback.
+// window manager, NOCA's desktop controller on loopback and LibreOffice on one document, waits until the controller is ready and LibreOffice shows
+// the document (watch.py), and only then opens the front (front.mjs), the one listener that leaves loopback.
 //
-// Every one of those is needed: when one exits, the container ends and says which. LibreOffice being closed is one of them, since a desktop is
-// one document's. Nothing is written outside /tmp and the document directory, so the root filesystem is read-only.
+// Every one of those is needed: when one exits, the container ends and says which. LibreOffice being closed is one of them, and so is the
+// document being closed, since a desktop is one document's. Nothing is written outside /tmp and the document directory, so the root filesystem is read-only.
 //
 // One user runs all of it, the only arrangement with every capability dropped and no setuid program. So a document that took over LibreOffice
 // could read this process's secrets; all of them open this desktop only (docs/develop/servers/desktop-container.md).
@@ -66,10 +66,12 @@ const tokenFile = `${RUN}/controller-token`;
 // Looking and acting, not the controller's debug scope.
 writeFileSync(tokenFile, `${controllerToken}\tcomputer.observe.visual,computer.observe.semantic,computer.act.visual,computer.act.semantic\n`, { mode: 0o600 });
 
-function run(name, command, args, extra = {}, cwd = RUN) {
-  const child = spawn(command, args, { env: { ...env, ...extra }, cwd, stdio: ["ignore", "inherit", "inherit"] });
+const stopped = (name) => (code, signal) => fail(`${name} exited (code=${code} signal=${signal}); the desktop cannot run without it`);
+function run(name, command, args, { extra, cwd = RUN, stdout = "inherit", onExit = stopped(name) } = {}) {
+  const child = spawn(command, args, { env: { ...env, ...extra }, cwd, stdio: ["ignore", stdout, "inherit"] });
   child.on("error", (err) => fail(`${name} did not start: ${err.message}`));
-  child.on("exit", (code, signal) => fail(`${name} exited (code=${code} signal=${signal}); the desktop cannot run without it`));
+  child.on("exit", onExit);
+  return child;
 }
 
 const deadline = Date.now() + START_MS;
@@ -92,23 +94,25 @@ run(
   "python3",
   ["-m", "computer_controller.run_server"],
   {
-    PYTHONPATH: "/opt/noca:/opt/noca/deps",
-    PYTHONDONTWRITEBYTECODE: "1",
-    COMPUTER_INTERACTION_HOST: "127.0.0.1",
-    COMPUTER_INTERACTION_PORT: String(CONTROLLER_PORT),
-    NOCA_LOG_DIR: `${RUN}/logs`,
-    NOCA_SERVICE_AUTH_TOKEN_FILE: tokenFile,
-    NOCA_SERVICE_TLS_CERT_FILE: cert,
-    NOCA_SERVICE_TLS_KEY_FILE: key,
+    extra: {
+      PYTHONPATH: "/opt/noca:/opt/noca/deps",
+      PYTHONDONTWRITEBYTECODE: "1",
+      COMPUTER_INTERACTION_HOST: "127.0.0.1",
+      COMPUTER_INTERACTION_PORT: String(CONTROLLER_PORT),
+      NOCA_LOG_DIR: `${RUN}/logs`,
+      NOCA_SERVICE_AUTH_TOKEN_FILE: tokenFile,
+      NOCA_SERVICE_TLS_CERT_FILE: cert,
+      NOCA_SERVICE_TLS_KEY_FILE: key,
+    },
+    // It writes logs in its current directory.
+    cwd: `${RUN}/controller`,
   },
-  // It writes logs in its current directory.
-  `${RUN}/controller`,
 );
 run(
   "LibreOffice",
   "/usr/lib/libreoffice/program/soffice",
   [`-env:UserInstallation=file://${PROFILE}`, "--norestore", "--nologo", "--nofirststartwizard", document],
-  { GTK_MODULES: "gail:atk-bridge", SAL_USE_VCLPLUGIN: "gtk3", NO_AT_BRIDGE: "0" },
+  { extra: { GTK_MODULES: "gail:atk-bridge", SAL_USE_VCLPLUGIN: "gtk3", NO_AT_BRIDGE: "0" } },
 );
 
 const controller = controllerAt({ port: CONTROLLER_PORT, token: controllerToken, ca: readFileSync(cert) });
@@ -123,6 +127,13 @@ async function ask(path) {
   }
 }
 await until("the desktop controller was not ready", async () => Boolean(await ask("/health/ready")));
-await until("LibreOffice showed no window (a file that opens a dialog first, such as a CSV, does this)", async () => (await ask("/accessibility/windows"))?.data.roots.length > 0);
+let shown = false;
+const watcher = run("the document watcher", "python3", ["/opt/desktop/watch.py"], {
+  extra: { PYTHONPATH: "/opt/noca/deps", PYTHONDONTWRITEBYTECODE: "1" },
+  stdout: "pipe",
+  onExit: (code, signal) => (code === 0 ? fail("the document was closed; a desktop is one document's") : stopped("the document watcher")(code, signal)),
+});
+watcher.stdout.once("data", () => (shown = true));
+await until("LibreOffice showed no document (a corrupt file does this, and so does one that opens a question first, such as a CSV or a password)", () => shown);
 
 createFront({ token: TOKEN, controller }).listen(FRONT_PORT, "0.0.0.0", () => log(`desktop ready after ${Date.now() - started} ms, front listening on :${FRONT_PORT}`));

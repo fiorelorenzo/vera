@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { BlockList, createServer } from "node:net";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
@@ -75,23 +75,44 @@ function unzip(buffer, wanted) {
 const XML = '<?xml version="1.0" encoding="UTF-8"?>\n';
 const LIBRARY = 'xmlns:library="http://openoffice.org/2000/library"';
 const MARKER = "macro-ran.txt";
+const SECRET = "TEXT-OF-ANOTHER-FILE";
 
-/** A spreadsheet with one empty sheet and a Basic macro bound to its opening, which writes MARKER beside it. */
-function spreadsheetWithMacro() {
-  const ns = [
-    ["office", "urn:oasis:names:tc:opendocument:xmlns:office:1.0"],
-    ["table", "urn:oasis:names:tc:opendocument:xmlns:table:1.0"],
-    ["script", "urn:oasis:names:tc:opendocument:xmlns:script:1.0"],
-    ["xlink", "http://www.w3.org/1999/xlink"],
-    ["ooo", "http://openoffice.org/2004/office"],
-    ["dom", "http://www.w3.org/2001/xml-events"],
-  ].map(([p, uri]) => `xmlns:${p}="${uri}"`);
-  const content =
-    `${XML}<office:document-content ${ns.join(" ")} office:version="1.3">` +
-    '<office:scripts><office:event-listeners><script:event-listener script:language="ooo:script" script:event-name="dom:load" xlink:type="simple" ' +
-    'xlink:href="vnd.sun.star.script:Standard.Module1.Main?language=Basic&amp;location=document"/></office:event-listeners></office:scripts>' +
-    '<office:body><office:spreadsheet><table:table table:name="Sheet1"><table:table-row><table:table-cell/></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>';
+const NAMESPACES = [
+  ["office", "urn:oasis:names:tc:opendocument:xmlns:office:1.0"],
+  ["table", "urn:oasis:names:tc:opendocument:xmlns:table:1.0"],
+  ["text", "urn:oasis:names:tc:opendocument:xmlns:text:1.0"],
+  ["of", "urn:oasis:names:tc:opendocument:xmlns:of:1.2"],
+  ["script", "urn:oasis:names:tc:opendocument:xmlns:script:1.0"],
+  ["xlink", "http://www.w3.org/1999/xlink"],
+  ["ooo", "http://openoffice.org/2004/office"],
+  ["dom", "http://www.w3.org/2001/xml-events"],
+]
+  .map(([prefix, uri]) => `xmlns:${prefix}="${uri}"`)
+  .join(" ");
+
+/** An `.ods` of the given tables, with whatever else goes beside them (`files`, and `before` the body). */
+function ods(tables, { before = "", files = [] } = {}) {
+  const type = "application/vnd.oasis.opendocument.spreadsheet";
+  const content = `${XML}<office:document-content ${NAMESPACES} office:version="1.3">${before}<office:body><office:spreadsheet>${tables}</office:spreadsheet></office:body></office:document-content>`;
+  const entries = [["/", type], ["content.xml", "text/xml"], ...files.map(([path]) => [path, path.endsWith("/") ? "" : "text/xml"])];
+  const manifest =
+    `${XML}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">` +
+    `${entries.map(([path, media]) => `<manifest:file-entry manifest:full-path="${path}" manifest:media-type="${media}"/>`).join("")}</manifest:manifest>`;
+  return zip([["mimetype", type], ["content.xml", content], ["META-INF/manifest.xml", manifest], ...files.filter(([path]) => !path.endsWith("/"))]);
+}
+
+const row = (cell) => `<table:table-row>${cell}</table:table-row>`;
+const textCell = (text) => `<table:table-cell office:value-type="string"><text:p>${text}</text:p></table:table-cell>`;
+const formulaCell = (formula) => `<table:table-cell table:formula="${formula}"/>`;
+
+/**
+ * A spreadsheet that tries what a document can do on opening: a Basic macro bound to its load, which writes MARKER beside it, and the three
+ * ways of pulling in the text of `other.ods`: a reference to its cell, a DDE formula and a linked sheet. A1 is left empty for the typing.
+ */
+function hostileSpreadsheet() {
   const basic = [
+    ["Basic/", ""],
+    ["Basic/Standard/", ""],
     ["Basic/script-lc.xml", `${XML}<library:libraries ${LIBRARY}><library:library library:name="Standard" library:link="false"/></library:libraries>`],
     ["Basic/Standard/script-lb.xml", `${XML}<library:library ${LIBRARY} library:name="Standard" library:readonly="false" library:passwordprotected="false"><library:element library:name="Module1"/></library:library>`],
     [
@@ -99,12 +120,16 @@ function spreadsheetWithMacro() {
       `${XML}<script:module xmlns:script="http://openoffice.org/2000/script" script:name="Module1" script:language="StarBasic">Sub Main\n  Open "/data/documents/${MARKER}" For Output As #1\n  Print #1, "ran"\n  Close #1\nEnd Sub\n</script:module>`,
     ],
   ];
-  const type = "application/vnd.oasis.opendocument.spreadsheet";
-  const files = [["/", type], ["content.xml", "text/xml"], ["Basic/", ""], ["Basic/Standard/", ""], ...basic.map(([path]) => [path, "text/xml"])];
-  const manifest =
-    `${XML}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">` +
-    `${files.map(([path, media]) => `<manifest:file-entry manifest:full-path="${path}" manifest:media-type="${media}"/>`).join("")}</manifest:manifest>`;
-  return zip([["mimetype", type], ["content.xml", content], ["META-INF/manifest.xml", manifest], ...basic]);
+  const onLoad =
+    '<office:scripts><office:event-listeners><script:event-listener script:language="ooo:script" script:event-name="dom:load" xlink:type="simple" ' +
+    'xlink:href="vnd.sun.star.script:Standard.Module1.Main?language=Basic&amp;location=document"/></office:event-listeners></office:scripts>';
+  const tables =
+    `<table:table table:name="Sheet1">${row("<table:table-cell/>")}` +
+    `${row(formulaCell("of:=['file:///data/documents/other.ods'#$Sheet1.A1]"))}` +
+    `${row(formulaCell("of:=DDE(&quot;soffice&quot;;&quot;/data/documents/other.ods&quot;;&quot;Sheet1.A1&quot;)"))}</table:table>` +
+    '<table:table table:name="Linked"><table:table-source table:mode="copy-all" xlink:type="simple" xlink:href="../other.ods" table:table-name="Sheet1"/>' +
+    `${row("<table:table-cell/>")}</table:table>`;
+  return ods(tables, { before: onLoad, files: basic });
 }
 
 /** A user profile that asks for every macro to run: what the image's final settings must outrank. */
@@ -123,7 +148,8 @@ function fixtures(root, name) {
     chmodSync(dir, 0o777);
   }
   const files = [
-    [join(documents, "sheet.ods"), spreadsheetWithMacro()],
+    [join(documents, "sheet.ods"), hostileSpreadsheet()],
+    [join(documents, "other.ods"), ods(`<table:table table:name="Sheet1">${row(textCell(SECRET))}</table:table>`)],
     // What a desktop that was stopped leaves beside its document: it must not turn into a question on the next one.
     [join(documents, ".~lock.sheet.ods#"), ",desktop,000000000000,01.01.2026 00:00,file:///tmp/profile;"],
     [join(profile, "user", "registrymodifications.xcu"), PERMISSIVE_PROFILE],
@@ -164,6 +190,33 @@ const reaches = (target) => {
 const targets = process.argv.slice(1);
 process.stdout.write(JSON.stringify((await Promise.all(targets.map(reaches))).map((ok, i) => ok && targets[i]).filter(Boolean)));
 `;
+
+/** A key or a chord typed on the desktop's display, to whatever has the focus, as a person at it would. */
+const KEY = `
+import sys
+from Xlib import X, XK, display
+from Xlib.ext import xtest
+screen = display.Display()
+names = {"ctrl": "Control_L", "shift": "Shift_L", "alt": "Alt_L", "escape": "Escape"}
+codes = [screen.keysym_to_keycode(XK.string_to_keysym(names.get(k, k))) for k in sys.argv[1].split("+")]
+for code in codes:
+    xtest.fake_input(screen, X.KeyPress, code)
+for code in reversed(codes):
+    xtest.fake_input(screen, X.KeyRelease, code)
+screen.sync()
+`;
+
+/** The titles of the desktop's windows. */
+const TITLES = `
+from Xlib import display
+screen = display.Display()
+clients = screen.screen().root.get_full_property(screen.intern_atom("_NET_CLIENT_LIST"), 0)
+for window in clients.value:
+    print(screen.create_resource_object("window", window).get_full_property(screen.intern_atom("_NET_WM_NAME"), 0).value.decode())
+`;
+
+const x11 = (name, script, ...args) =>
+  docker("exec", "-e", "PYTHONPATH=/opt/noca/deps", "-e", "DISPLAY=:1", "-e", "XAUTHORITY=/tmp/desktop/xauthority", name, "python3", "-c", script, ...args);
 
 const inside = async (name, script, ...args) => JSON.parse(await docker("exec", name, "node", "--input-type=module", "-e", script, "--", ...args));
 const evaluate = (name, expression) => docker("exec", name, "node", "-p", expression);
@@ -260,6 +313,11 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
   await t.test("nothing outside, not the docker host on a gateway address and not a name, is reachable", async () => {
     const subnet = await docker("network", "inspect", "--format", "{{(index .IPAM.Config 0).Subnet}}", network);
     const bridge = await docker("network", "inspect", "--format", "{{(index .IPAM.Config 0).Gateway}}", "bridge");
+    // The property itself, which a host firewall that drops the connections below would hide: the host holds no address on this bridge.
+    const [base, prefix] = subnet.split("/");
+    const onBridge = new BlockList();
+    onBridge.addSubnet(base, Number(prefix));
+    assert.deepEqual(Object.values(networkInterfaces()).flat().filter((i) => i.family === "IPv4" && onBridge.check(i.address)), []);
     const own = subnet.replace(/\.\d+\/\d+$/, ".1");
     const { port } = host.address();
     assert.deepEqual(await inside(desktop, REACH, "1.1.1.1:443", "example.com", `${bridge}:${port}`, `${own}:${port}`), []);
@@ -307,25 +365,72 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
     assert.equal(existsSync(join(documents, MARKER)), false);
   });
 
+  await t.test("the other file's text was pulled in by no reference, DDE formula or linked sheet", () => {
+    const content = unzip(readFileSync(join(documents, "sheet.ods")), "content.xml");
+    assert.match(content, /other\.ods/, "the saved file still holds the links");
+    assert.ok(!content.includes(SECRET), content.slice(-1500));
+  });
+
   t.diagnostic(`ready ${readyMs} ms after docker run; memory peak ${Math.round(Number(await evaluate(desktop, "fs.readFileSync('/sys/fs/cgroup/memory.peak', 'utf8').trim()")) / 1024 ** 2)} MiB`);
 
-  await t.test("a part it needs dying ends the container and says which", async () => {
-    await evaluate(desktop, "for (const p of fs.readdirSync('/proc')) try { if (fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').startsWith('openbox')) process.kill(Number(p), 'SIGKILL') } catch {}");
+  await t.test("closing the document ends the container, and a preview, a dialog or a second window of it does not", async () => {
+    const press = async (keys) => {
+      await x11(desktop, KEY, keys);
+      // Longer than the watcher takes to believe a document gone.
+      await sleep(2000);
+      return docker("inspect", "--format", "{{.State.Running}}", desktop);
+    };
+    for (const keys of ["ctrl+shift+o", "ctrl+shift+o", "ctrl+h", "escape", "alt+w", "n"]) assert.equal(await press(keys), "true", keys);
+    assert.match(await x11(desktop, TITLES), /^sheet\.ods : 2 /m);
+    assert.equal(await press("ctrl+w"), "true", "one of its two windows closed");
+    await x11(desktop, KEY, "ctrl+w");
     assert.equal(await docker("wait", desktop), "1");
-    assert.match((await run("docker", ["logs", "--tail", "20", desktop])).stderr, /desktop: the window manager exited/);
+    assert.match((await run("docker", ["logs", "--tail", "20", desktop])).stderr, /desktop: the document was closed/);
     await docker("rm", desktop);
   });
 
-  // The control of the macro assertion: the same document and profile, without the image's final settings, do write the file.
-  await t.test("the same macro runs where the final settings are absent, so the check above can fail", async () => {
+  // The control of the two assertions above: the same files and profile, without the image's final settings and with the directory trusted.
+  await t.test("the macro runs and the text is pulled in where the final settings are absent, so those checks can fail", async () => {
     const open = fixtures(root, "control");
     const registry = join(root, "no-lockdown.xcd");
-    writeFileSync(registry, `${XML}<oor:data xmlns:oor="http://openoffice.org/2001/registry"><dependency file="main"/></oor:data>\n`);
+    const setting = (component, path, value) =>
+      `<oor:component-data oor:name="${component}" oor:package="org.openoffice.Office">${path.slice(0, -1).map((n) => `<node oor:name="${n}">`).join("")}` +
+      `<prop oor:name="${path.at(-1)}"><value>${value}</value></prop>${"</node>".repeat(path.length - 1)}</oor:component-data>`;
+    writeFileSync(
+      registry,
+      `${XML}<oor:data xmlns:oor="http://openoffice.org/2001/registry"><dependency file="main"/>` +
+        `${setting("Common", ["Security", "Scripting", "SecureURL"], "<it>file:///data/documents</it>")}${setting("Calc", ["Content", "Update", "Link"], 0)}</oor:data>\n`,
+    );
     chmodSync(registry, 0o644);
     // Without them the stale lock would open a question instead of the document.
     rmSync(join(open.documents, ".~lock.sheet.ods#"));
     await up({ name: control, network, token, ...open, extra: ["-v", `${registry}:/usr/lib/libreoffice/share/registry/zz-lockdown.xcd:ro`] });
     for (let i = 0; i < 100 && !existsSync(join(open.documents, MARKER)); i++) await sleep(100);
     assert.ok(existsSync(join(open.documents, MARKER)));
+    // Typed into A1 so that there is something to save.
+    for (const keys of ["x", "Return", "ctrl+s"]) await x11(control, KEY, keys);
+    /** Which of the three ways left the other file's text in the saved document. */
+    const pulled = () => {
+      const content = unzip(readFileSync(join(open.documents, "sheet.ods")), "content.xml");
+      const cell = (formula) => new RegExp(`table:formula="of:=${formula}[^>]*><text:p>${SECRET}</text:p>`).test(content);
+      const linked = /<table:table table:name="Linked".*?<\/table:table>/s.exec(content)?.[0].includes(SECRET);
+      return { reference: cell("\\["), dde: cell("DDE"), linked };
+    };
+    let found = {};
+    for (let i = 0; i < 100 && !Object.values(found).includes(true); i++) {
+      await sleep(100);
+      try {
+        found = pulled();
+      } catch {
+        /* half written */
+      }
+    }
+    assert.deepEqual(found, { reference: true, dde: true, linked: true });
+  });
+
+  await t.test("a part it needs dying ends the container and says which", async () => {
+    await evaluate(control, "for (const p of fs.readdirSync('/proc')) try { if (fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').startsWith('openbox')) process.kill(Number(p), 'SIGKILL') } catch {}");
+    assert.equal(await docker("wait", control), "1");
+    assert.match((await run("docker", ["logs", "--tail", "20", control])).stderr, /desktop: the window manager exited/);
   });
 });

@@ -1,7 +1,7 @@
 // What LibreOffice opens in a desktop, read from the two variables a caller may set at `docker run`:
 //   DESKTOP_DOCUMENT   a file inside the container's document directory, by its path (relative to it, or absolute)
 //   DESKTOP_APP        an empty document of a kind instead: writer (the default), calc or impress
-import { realpathSync, statSync } from "node:fs";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
 const KINDS = new Set(["writer", "calc", "impress"]);
@@ -18,9 +18,14 @@ export function documentArgument(env, directory) {
   let path;
   try {
     path = realpathSync(resolve(directory, file));
-  } catch {
-    throw new Error(`DESKTOP_DOCUMENT ${file} does not exist in ${directory}`);
+  } catch (err) {
+    throw new Error(`DESKTOP_DOCUMENT ${file} ${err.code === "ENOENT" ? `does not exist in ${directory}` : `cannot be read (${err.code})`}`);
   }
   if (!path.startsWith(`${realpathSync(directory)}${sep}`) || !statSync(path).isFile()) throw new Error(`DESKTOP_DOCUMENT ${file} is not a file inside ${directory}`);
+  try {
+    accessSync(path, constants.R_OK);
+  } catch (err) {
+    throw new Error(`DESKTOP_DOCUMENT ${file} cannot be read (${err.code})`);
+  }
   return path;
 }

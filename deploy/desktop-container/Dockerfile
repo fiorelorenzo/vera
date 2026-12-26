@@ -48,11 +48,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/LICENSE /usr/local/share/doc/node/LICENSE
 COPY --from=controller /opt/noca /opt/noca
 # Macros never run, no first-start dialog, no question about linked content: final, so neither a document nor a user profile changes it.
 # (Ubuntu's LibreOffice has no update checker at all.)
 COPY lockdown.xcd /usr/lib/libreoffice/share/registry/zz-lockdown.xcd
-COPY entrypoint.mjs front.mjs document.mjs /opt/desktop/
+COPY entrypoint.mjs front.mjs document.mjs watch.py /opt/desktop/
 # Made readable here, not taken from the checkout, which a restrictive umask may have made 0600.
 RUN chmod -R a+rX /opt/desktop /opt/noca /usr/lib/libreoffice/share/registry/zz-lockdown.xcd
 
