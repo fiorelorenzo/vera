@@ -67,11 +67,11 @@ Releases before this one signed and checked with one shared secret (`v1.<claims>
 
 1. **Render** makes the key pairs and, since the installation signed with the secret, notes in the keyring that services holding it still accept it: until a newer release is rendered, or 30 days.
 2. **Services** restart. They take the old head's values and the new ones.
-3. **Head** restarts. While the window is open it wraps the new value inside one of before, so a service of before still reads it.
+3. **Head** restarts. On an installation updated this way it wraps the new value inside one of before, so a service of before still reads it.
 
-Between steps 2 and 3, `code-reader` and `browser-broker`, which are never given the secret, refuse the old head and say that an update is running and to try again. The next release's render closes the window: from then the secret signs nothing anyone takes.
+Between steps 2 and 3, `code-reader` and `browser-broker`, which are never given the secret, refuse the old head and say that an update is running and to try again. The next release's render closes the window: from then no service of this release or later takes the secret.
 
-**Rollback.** The releases before read `<tenant>.key` and `VERA_IDENTITY_KEY`, both unchanged. `veractl rollback` puts the services back first, and the head of this release goes on wrapping until a newer release is rendered, however long after the update, so they read it (for the browsers' raw door the old-format value names the audience they know, `escalation`). A head rolled back before them is taken by the services of this release inside the 30 days, and refused by them after. Updating again after a rollback opens the window again.
+**Rollback.** The releases before read `<tenant>.key` and `VERA_IDENTITY_KEY`, both unchanged. An installation that was updated from them keeps sending, around the new value, one of the old format for as long as it runs releases that have this entry in the keyring: after the services stopped accepting the secret, and after a newer release that failed its own update was rendered. So `veractl rollback`, which puts the services back first, finds them reading what the head sends (for the browsers' raw door the old-format value names the audience they know, `escalation`). A head rolled back before them is taken by the services of this release while they accept the secret, and refused by them after. Updating again after a rollback opens the window again. A later release can stop sending the old format once no release without key pairs is a rollback away.
 
 A fresh installation never accepts the shared secret.
 

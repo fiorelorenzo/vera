@@ -124,7 +124,7 @@ test("the old shared secret is taken only while it is accepted, and the new valu
   assert.equal(verifyIdentity(wrapped, ring(KEYS.shared), { now: NOW, aud: "pages" }).ok, false);
 });
 
-test("an update over the shared secret keeps its entry until another release is rendered, however late; a fresh installation has none", () => {
+test("an update over the shared secret is accepted until another release is rendered and its entry is kept; a fresh installation has none", () => {
   const home = temp();
   const shared = () => readKeyring(keyringFile("t", home)).shared;
   ensureIdentityKeys("t", { home, release: "r1", now: NOW });
@@ -136,9 +136,9 @@ test("an update over the shared secret keeps its entry until another release is 
   ensureIdentityKeys("t", { home, release: null, now: NOW + 1000 });
   assert.notEqual(shared(), null, "a render that cannot tell its release leaves it");
   ensureIdentityKeys("t", { home, release: "r2", now: NOW + 1000 });
-  assert.equal(shared(), null, "the next release");
+  assert.deepEqual(shared(), { release: "r1", until: 0 }, "the next release accepts it no more, and the head still sends the value of before");
   ensureIdentityKeys("t", { home, release: "r1", now: NOW + 2000 });
-  assert.equal(shared(), null, "and it does not come back");
+  assert.deepEqual(shared(), { release: "r1", until: 0 }, "nor does the release before, rendered again after a failed update");
   ensureIdentityKeys("t", { home, upgraded: true, release: null, now: NOW });
   ensureIdentityKeys("t", { home, release: null, now: NOW + (SHARED_ACCEPT_SEC + 1) * 1000 });
   assert.equal(shared()?.until, NOW / 1000 + SHARED_ACCEPT_SEC, "its time is up for the services, and the head still sends the value of before");

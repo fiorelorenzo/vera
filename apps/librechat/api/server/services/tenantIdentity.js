@@ -81,9 +81,9 @@ const headKey = (env) =>
   });
 
 /**
- * Whether services of before may still have to read what the head signs: from the update until a newer release is rendered,
- * however long that is, since a rollback to them can come at any time. How long the new services take the old secret is shorter
- * (`until`) and is theirs to judge.
+ * Whether services of before may still have to read what the head signs: on every installation that signed with the shared secret,
+ * since a rollback to them can come at any time, also after a newer release failed its own update. How long the new services take
+ * the old secret is shorter (`until`) and is theirs to judge.
  */
 const oldReaders = (env) =>
   readOnce(env.VERA_IDENTITY_KEYRING_FILE, (text) => Boolean(JSON.parse(text).shared)) ?? false;

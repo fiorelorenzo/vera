@@ -113,8 +113,9 @@ export const readKeyring = parsedOnce((text) => {
  * Every signer's key pair of `tenantId`, made when absent and never replaced, and the keyring of their public halves.
  *
  * `upgraded`: this render is the first of these keys over an installation that signed with the shared secret, which is then accepted until another release is
- * rendered (`release`, any string that names the running one; null where nothing does) or for `SHARED_ACCEPT_SEC`, whichever comes first. The entry itself
- * stays until another release is rendered: while it is there the head also sends the value of before, which a rollback's services need however late it comes.
+ * rendered (`release`, any string that names the running one; null where nothing does) or for `SHARED_ACCEPT_SEC`, whichever comes first. Accepting it ends;
+ * the entry never goes: while it is there the head also sends the value of before, which the services of before need whenever a rollback reaches them, and a
+ * newer release that was rendered and then failed its own update still leaves them one rollback away.
  *
  * @param {string} tenantId
  * @param {{ upgraded?: boolean, release?: string | null, now?: number, home?: string }} [opts]
@@ -135,7 +136,7 @@ export function ensureIdentityKeys(tenantId, { upgraded = false, release = null,
   else {
     const held = readKeyring(file)?.shared;
     const newer = release !== null && typeof held?.release === "string" && held.release !== release;
-    if (held && !newer) shared = held;
+    if (held) shared = newer ? { release: held.release, until: 0 } : held;
   }
   const text = `${JSON.stringify({ keys, ...(shared ? { shared } : {}) }, null, 2)}\n`;
   if (text !== previous) writeFileAtomic(file, text);
