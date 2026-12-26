@@ -11,7 +11,7 @@ metadata:
 
 - the board, for a double (`plan_board`, which needs no plan, or the tracker's search): update or comment the card that already says it;
 - the code, where linked, for the cause: write what you read and where, or that you did not find it;
-- the board's own way: its language, not the chat's, and the fields its cards carry (project, milestone, labels, estimate, priority), with values it has, taken from its neighbouring cards.
+- the board's own way: its language, not the chat's, and the fields its cards carry (project, milestone, labels, estimate, priority), with values it has: those of its neighbouring cards, and the projects, milestones and labels `plan_board` lists when asked with no query.
 
 Say the links and what you found. A question is answered, small talk is talk. Plan when work has to be split, or you cannot say what done means without reading or asking.
 

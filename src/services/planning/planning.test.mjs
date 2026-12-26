@@ -907,6 +907,9 @@ test("the board of the chat's project is searched with no plan started, and only
   const it = world(t, { board: true });
   const found = await it.plans.board(ADA, {}, "chat-new");
   assert.ok(Array.isArray(found.cards));
+  const tools = createTools({ plans: it.plans, authorize: () => ({ ok: true, caller: ADA }), board: true, strings: it.strings });
+  const answer = JSON.parse((await tools.call("plan_board", {}, { conversationId: "chat-new" })).text);
+  assert.ok(answer.cards.length > 0 && answer.cards.every((card) => card.project));
   assert.deepEqual(await it.plans.status(ADA, {}, "chat-new").then((status) => status.plans ?? []), []);
   await assert.rejects(it.plans.board(CY, {}, "chat-new"), /no board/);
   await assert.rejects(it.plans.board({ ...ADA, project: null }, {}, "chat-new"), /no board/);

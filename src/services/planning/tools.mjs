@@ -134,7 +134,7 @@ export function createTools({ plans, authorize, reports, board = false }) {
               return ok({
                 ...overview,
                 matching: total,
-                cards: cards.map(({ key, title, state, url, closedAt, summary }) => ({ key, title, state, url, ...(closedAt ? { closedAt } : {}), summary })),
+                cards: cards.map(({ key, title, state, url, closedAt, summary, project, milestone }) => ({ key, title, state, url, ...(closedAt ? { closedAt } : {}), project: read.projects.find((each) => each.id === project)?.name, ...(milestone ? { milestone } : {}), summary })),
                 ...(read.more ? { more: "The board holds more cards than were read." } : {}),
                 ...(read.unread.length ? { unread: read.unread.map(({ name, state }) => ({ name, state })) } : {}),
                 ...(read.tracker || read.unread.length ? {} : { say: "This project links no tracker." }),
