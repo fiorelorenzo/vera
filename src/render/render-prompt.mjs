@@ -42,6 +42,8 @@ import { dewrap } from "./prompt-dewrap.mjs";
 import { PRODUCT_REPO_ROOT, skillTreeDir } from "../tenant/skill-trees.mjs";
 import { featureOf } from "../tenant/tenant.mjs";
 import { matchesAsking } from "../shared/tool-pattern.mjs";
+import { entryOf } from "../services/settings/tool-levels.mjs";
+import { CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
 import { offersHandoff } from "../services/browser-broker/profile-mount.mjs";
 import { textIn } from "./tenant-text.mjs";
 import { mannerOf } from "./personality.mjs";
@@ -248,7 +250,10 @@ const SEND_TOOLS = [
   "MessageReply",
 ];
 
-/** The voice's sending tools that raise an approval card by the tenant's policy (docs/develop/write-approval-gate.md), as words. */
+/**
+ * The voice's sending tools that raise a card, as words: a catalog connector's message tools always ask (`messageTools`), any
+ * other server's by the tenant's policy (docs/develop/write-approval-gate.md).
+ */
 function askingSends(tenant, voice) {
   return tenant.servers
     .filter((server) => voice.servers.includes(server.name))
@@ -257,6 +262,9 @@ function askingSends(tenant, voice) {
         !server.approval.deny.some((pattern) => matchesAsking(pattern, name)) &&
         !(voice.deny[server.name] ?? []).includes(name) &&
         (voice.keep[server.name] === undefined || voice.keep[server.name].includes(`${name}_mcp_${server.name}`));
+      const described = Object.keys(CATALOG_MESSAGES[entryOf(server)?.id] ?? {}).filter(held);
+      if (described.length > 3) return [`every sending tool of \`${server.name}\``];
+      if (described.length > 0) return described.map((name) => `\`${name}\` (${server.name})`);
       /** A server that asks for everything unlisted asks for its sends, whatever they are called. The product's own send nothing. */
       if (server.gateUnclassified) return featureOf(server) === undefined && SEND_TOOLS.some(held) ? [`every sending tool of \`${server.name}\``] : [];
       const rules = [...server.approval.ask, ...server.writeTools];
