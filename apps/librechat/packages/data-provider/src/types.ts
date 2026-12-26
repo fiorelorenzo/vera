@@ -392,7 +392,7 @@ export type TAgentApiKeyListItem = {
   createdAt: string;
   /** TENANT-ONLY: made before the rules of everything outside, and closed while they apply. */
   old?: boolean;
-  closed?: boolean;
+  closed?: 'rules' | 'endless';
 };
 
 export type TAgentApiKeyListResponse = {

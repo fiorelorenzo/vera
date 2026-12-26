@@ -753,7 +753,8 @@ const executeOpenAIChatCompletion = async (envelope, { req, res }) => {
           memoryAvailable,
         };
         const discoveryDeps = {
-          getAgent: db.getAgent,
+          /* TENANT: a program key finds no voice behind a handoff or a subagent that it does not reach. */
+          getAgent: programKeys.narrowing(req)(db.getAgent),
           checkPermission: async ({ userId, role, resourceId, requiredPermission }) => {
             const permissions = await getRemoteAgentPermissions(
               { getEffectivePermissions },

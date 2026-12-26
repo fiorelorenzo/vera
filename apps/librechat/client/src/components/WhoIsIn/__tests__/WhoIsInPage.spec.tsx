@@ -141,7 +141,7 @@ describe('who is in', () => {
       '/api-keys': {
         keys: [
           { id: 'k1', name: 'Old script', createdAt: ago(9), old: true },
-          { id: 'k2', name: 'Stopped script', createdAt: ago(9), old: true, closed: true },
+          { id: 'k2', name: 'Stopped script', createdAt: ago(9), old: true, closed: 'rules' },
         ],
       },
     });

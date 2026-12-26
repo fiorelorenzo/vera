@@ -231,8 +231,9 @@ Vera words them (`connection-route.mjs`) and the head keeps what was told on the
 
 A program key is a key of the agent API. With `features.outside` on:
 
-* it asks only the voices its person opened on Who can get in, within what the administrator allows (`voices[].outside: open`), checked at every call, and nothing for a person who may not let anything in (P3). A conversation or response it goes on from or reads must be one of those voices' (a background response by its own record), and one nothing says the voice of is refused. A voice it asks can hand work to the voices that voice can call, as in a chat;
-* it is made with an end, 30, 90 (selected) or 365 days, and without one only where the administrator allows it (`outside.keysWithoutEnd`);
+* it asks only the voices its person opened on Who can get in, within what the administrator allows (`voices[].outside: open`), and nothing for a person who may not let anything in (P3). Every agent a request names is checked (an event's target and binding included), and so is every conversation or response it goes on from, writes into or reads back (a background response by its own record too): one that a closed voice ever answered in is refused, and so is one nothing says the voice of. A voice asked with a key finds only voices its person opened behind its handoffs and subagents, however nested; a voice's own helpers are part of it;
+* the same is asked again when work runs that was accepted earlier: a queued or retried event delivery, a background response, one resumed after an approval. A turn the head starts by itself from a finished tool or subagent of such a run carries no key and is not judged again;
+* it is made with an end, 30, 90 (selected) or 365 days, and without one only where the administrator allows it (`outside.keysWithoutEnd`). Where that is turned off again, the keys without an end stop;
 * a key made before these rules stops answering the moment the feature is turned on. Settings asks first and says how many keys, of how many people, stop; each person sees theirs as closed, to make a new one. Turning the feature off brings them back as before (changed from the file or with `veractl`, it is not asked);
 * its person is told once, a week before it ends.
 

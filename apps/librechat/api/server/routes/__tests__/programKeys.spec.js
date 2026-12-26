@@ -25,6 +25,10 @@ jest.mock('~/server/services/tenantAccess', () => ({
   tenantActive: () => false,
   can: () => true,
 }));
+jest.mock('~/server/services/Config', () => ({
+  getAppConfig: async () => ({ modelSpecs: { list: mockSpecs() } }),
+}));
+const mockSpecs = () => SPECS;
 const mockMayLetIn = jest.fn(async () => true);
 jest.mock('~/server/services/outside/access', () => ({
   mayLetIn: (...args) => mockMayLetIn(...args),
@@ -206,7 +210,7 @@ it('a key made before the rules stops with the feature on, is counted before, an
   const after = await makeKey('new one', new Date(Date.now() + 90 * DAY));
   expect(await keys.isClosed(after.id)).toBe(false);
   const byId = new Map((await listed()).map((key) => [key.id, key]));
-  expect(byId.get(before.id)).toMatchObject({ old: true, closed: true });
+  expect(byId.get(before.id)).toMatchObject({ old: true, closed: 'rules' });
   expect(byId.get(after.id)).not.toHaveProperty('old');
   expect(byId.get(bound.id)).not.toHaveProperty('old');
 
@@ -223,4 +227,124 @@ it('tells once of a key that ends within a week', async () => {
   expect(mockNotice.mock.calls.map(([, report]) => report)).toEqual([
     { kind: 'ending', name: 'soon', id: soon.id },
   ]);
+});
+
+/** A key made under the rules, the voice of Nora open. */
+const nora = async (expiresAt = new Date(Date.now() + 90 * DAY)) => {
+  await open({ 'voice:nora': 'open' });
+  return (await makeKey('script', expiresAt)).id;
+};
+const chat = async (id, voice, answers = []) => {
+  const { Conversation, Message } = mongoose.models;
+  await Conversation.create({
+    conversationId: id,
+    user: person.id,
+    endpoint: 'agents',
+    agent_id: `agent_${voice}`,
+  });
+  for (const [index, answer] of answers.entries()) {
+    await Message.create({
+      messageId: `${id}-${index}`,
+      conversationId: id,
+      user: person.id,
+      endpoint: 'agents',
+      isCreatedByUser: false,
+      ...answer,
+    });
+  }
+};
+
+it('judges every agent and every chat a request names, not the first it finds', async () => {
+  await open({ 'voice:nora': 'open' });
+  await chat('chat-otto', 'otto');
+  const fire = { mode: 'fire', model: 'agent_nora', target: { agentId: 'agent_otto' } };
+  expect(await gate(request(fire))).toBe(403);
+  const steer = { mode: 'steer', target: { agentId: 'agent_nora', conversationId: 'chat-otto' } };
+  expect(await gate(request(steer))).toBe(403);
+  expect(
+    await gate(request({ target: { agentId: 'agent_nora' }, parentConversationId: 'chat-otto' })),
+  ).toBe(403);
+  const unknown = { mode: 'continue', target: { agentId: 'agent_nora', conversationId: 'gone' } };
+  expect(await gate(request(unknown))).toBe(403);
+});
+
+it('refuses a chat a closed voice ever answered in, or was handed to', async () => {
+  await open({ 'voice:nora': 'open' });
+  await chat('was-otto', 'nora', [{ model: 'agent_otto' }, { model: 'agent_nora' }]);
+  await chat('handed', 'nora', [
+    {
+      model: 'agent_nora',
+      content: [{ type: 'agent_update', agent_update: { agentId: 'agent_otto' } }],
+    },
+  ]);
+  await chat('hers', 'nora', [{ model: 'agent_nora' }]);
+  const going = (conversation_id) => gate(request({ model: 'agent_nora', conversation_id }));
+  expect(await going('was-otto')).toBe(403);
+  expect(await going('handed')).toBe(403);
+  expect(await going('hers')).toBe('next');
+});
+
+it('finds no closed voice behind a handoff or a subagent, and a voice’s helpers as ever', async () => {
+  await open({ 'voice:nora': 'open' });
+  const load = keys.narrowing(request())(async ({ id }) => ({ id }));
+  expect(await load({ id: 'agent_nora' })).toEqual({ id: 'agent_nora' });
+  expect(await load({ id: 'agent_otto' })).toBeNull();
+  expect(await load({ id: 'agent_shut' })).toBeNull();
+  expect(await load({ id: 'a_helper' })).toEqual({ id: 'a_helper' });
+  const theirs = keys.narrowing(request({}, { apiKeyId: undefined }))(async ({ id }) => ({ id }));
+  expect(await theirs({ id: 'agent_otto' })).toEqual({ id: 'agent_otto' });
+  const delivery = request(
+    {},
+    {
+      apiKeyId: undefined,
+      _isAgentTrigger: true,
+      get: (name) => (name === 'x-lc-agent-event-source-key' ? 'key' : undefined),
+    },
+  );
+  expect(
+    await keys.narrowing(delivery)(async ({ id }) => ({ id }))({ id: 'agent_otto' }),
+  ).toBeNull();
+});
+
+it('asks again when queued work runs: the key still answering and the voice still open', async () => {
+  await mongoose.models.User.create({ _id: person.id, email: person.email, provider: 'local' });
+  const keyId = await nora();
+  const envelope = (agentId, more = {}) => ({
+    mode: 'fire',
+    principal: { userId: person.id },
+    event: { source: { id: keyId, type: 'remote_api_key' } },
+    target: { agentId },
+    ...more,
+  });
+  await expect(keys.authorizeDelivery(envelope('agent_nora'))).resolves.toBeUndefined();
+  await expect(keys.authorizeDelivery(envelope('agent_otto'))).rejects.toThrow('no longer reaches');
+  await open({ 'voice:nora': 'closed' });
+  await expect(keys.authorizeDelivery(envelope('agent_nora'))).rejects.toThrow('no longer reaches');
+  const bound = envelope('agent_nora', {
+    mode: 'continue',
+    event: { source: { id: 'detached', type: 'other' } },
+    target: { agentId: 'agent_nora', sourceKeyId: keyId },
+  });
+  await expect(keys.authorizeDelivery(bound)).rejects.toThrow('no longer reaches');
+  const own = envelope('agent_nora', { event: { source: { id: 's', type: 'schedule' } } });
+  await expect(keys.authorizeDelivery(own)).resolves.toBeUndefined();
+  await open({ 'voice:nora': 'open' });
+  await models.deleteAgentApiKey(keyId, person.id);
+  await expect(keys.authorizeDelivery(envelope('agent_nora'))).rejects.toThrow('no longer reaches');
+});
+
+it('stops a key with no end where the administrator no longer allows one', async () => {
+  feature(true, { keysWithoutEnd: true });
+  const endless = await makeKey('forever');
+  expect(await keys.isClosed(endless.id)).toBe(false);
+  feature(true);
+  expect(await keys.isClosed(endless.id)).toBe(true);
+  expect(await listed()).toEqual([expect.objectContaining({ closed: 'endless' })]);
+});
+
+it('does not count a key past its end among those that stop', async () => {
+  feature(false);
+  await makeKey('over', new Date(Date.now() - DAY));
+  await makeKey('running', new Date(Date.now() + DAY));
+  expect(await keys.closing()).toEqual({ keys: 1, people: 1 });
 });

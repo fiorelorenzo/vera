@@ -174,7 +174,7 @@ export async function closeEverything(): Promise<ClosedAll> {
   const before = await readAll();
   /* A key the access rules closed comes back if the feature is turned off: closing everything takes it too. */
   const targets = entriesOf(before.sources).filter(
-    (each) => isOpen(each) || each.endedReason === 'rules',
+    (each) => isOpen(each) || each.endedReason === 'rules' || each.endedReason === 'endless',
   );
   const rest = targets.filter((each) => each.kind !== 'app');
   const [appsFailed, restClosed] = await Promise.all([

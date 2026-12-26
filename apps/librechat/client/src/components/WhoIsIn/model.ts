@@ -38,7 +38,7 @@ export type ApiKey = {
   expiresAt?: string | null;
   /** Made before the rules of everything outside, and the date it closes on once they apply. */
   old?: boolean;
-  closed?: boolean;
+  closed?: 'rules' | 'endless';
 };
 
 export type MachineRecord = {
@@ -147,7 +147,7 @@ export function entriesOf(sources: Sources, now = Date.now()): Entry[] {
         lastUsed: key.lastUsedAt ?? null,
         ends: key.expiresAt ?? null,
         old: key.old === true,
-        ...(key.closed ? { endedAt: new Date(now).toISOString(), endedReason: 'rules' } : {}),
+        ...(key.closed ? { endedAt: new Date(now).toISOString(), endedReason: key.closed } : {}),
       }),
     ),
     ...(sources.machines ?? []).map((machine) =>

@@ -74,6 +74,9 @@ const queuedTurnLifecycle = createAgentQueuedTurnLifecycle({
 service = createAgentTriggerService({
   sourceDispatchers: require('../Responses').backgroundResponseSourceDispatchers,
   methods,
+  /* TENANT: an event a program key sent runs only while the key still reaches its voice. */
+  authorizeSource: (envelope) =>
+    require('~/server/services/outside/programKeys').authorizeDelivery(envelope),
   reclaimCheckpointDeletions: createCheckpointDeletionReclaimer((userId, tenantId) =>
     GenerationJobManager.getAccountCleanupJobIdsForUser(userId, tenantId),
   ),
