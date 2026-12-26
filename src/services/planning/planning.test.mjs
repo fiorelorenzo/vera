@@ -8,6 +8,8 @@ import { createHeadAsks } from "../escalation/head-ask-route.mjs";
 import { OPTIONAL_GRACE_MS } from "./plan.mjs";
 import { TransportError } from "./transport.mjs";
 import { createTools } from "./tools.mjs";
+import { createBoardReader } from "./board.mjs";
+import { createOverlapCheck } from "./overlap.mjs";
 import { TREE } from "./tree.mjs";
 import { ADA, BO, CHAT, CY, HOUR, OTHER_CHAT, world } from "./planning.fixture.mjs";
 
@@ -222,6 +224,48 @@ async function proposed(it, input = PROPOSAL) {
 }
 const treeOf = async (it, id) => (await it.plans.one(ADA, id)).proposal;
 const byId = (proposal, id) => proposal.cards.find((each) => each.id === id);
+
+/** A board of one linked Linear project, and a model that calls every candidate the same outcome. */
+function boardOf(issues) {
+  const reads = [];
+  const transport = {
+    links: async ({ identity }) => (reads.push(identity.userId), [{ server: "linear", kind: "linear", id: "p1", name: "Shop", state: "ok", tools: ["ListIssues"] }]),
+    call: async ({ args }) => ({ issues: args.filter.statusType.$in.includes("started") ? issues : [], page: { hasMore: false } }),
+  };
+  const asked = [];
+  const complete = async (call) => {
+    asked.push(call.identity);
+    const { new: cards } = JSON.parse(call.messages[0].content);
+    return { content: [{ type: "text", text: JSON.stringify(cards.map((each) => ({ new: each.ref, old: each.old[0], verdict: "same", why: "the same return" }))) }] };
+  };
+  const readBoard = createBoardReader({ transport });
+  return { reads, asked, readBoard, overlaps: createOverlapCheck({ readBoard, complete }) };
+}
+
+test("a proposal marks what the board holds, read once for the plan, and the person's choice outlives a redo", async (t) => {
+  const board = boardOf([{ identifier: "APP-40", title: "Start a return", url: "https://tracker.example/APP-40", updatedAt: "2026-03-01T00:00:00Z" }]);
+  const it = world(t, board);
+  const { id } = await it.plans.start(ADA, { title: "Returns" }, CHAT);
+  const first = await it.plans.propose(ADA, PROPOSAL, CHAT, "signed");
+  const marked = byId(await treeOf(it, id), "c1").overlaps;
+  assert.deepEqual([marked.id, marked.choice, marked.why], ["APP-40", "update", "the same return"]);
+  assert.equal(first.compared.found.get("c1").id, "APP-40");
+  assert.deepEqual(board.asked, ["signed"]);
+  await it.plans.edit(ADA, id, { op: "choice", card: "c1", choice: "create" });
+  await it.plans.propose(ADA, { cards: [{ id: "c1", title: "Start a return online" }] }, CHAT, "signed");
+  assert.equal(byId(await treeOf(it, id), "c1").overlaps.choice, "create");
+  assert.deepEqual(board.reads, [ADA.userId]);
+  assert.equal((await it.plans.board(ADA, { query: "return" }, CHAT)).cards[0].key, "APP-40");
+});
+
+test("a proposal is made when the board cannot be judged, with nothing marked", async (t) => {
+  const board = boardOf([]);
+  const it = world(t, { overlaps: createOverlapCheck({ readBoard: async () => Promise.reject(new Error("the head is restarting")), complete: async () => ({ content: [] }) }), readBoard: board.readBoard });
+  const { id } = await it.plans.start(ADA, { title: "Returns" }, CHAT);
+  const { compared } = await it.plans.propose(ADA, PROPOSAL, CHAT, "signed");
+  assert.ok(compared.failed);
+  assert.equal(byId(await treeOf(it, id), "c1").overlaps, undefined);
+});
 
 test("a proposal files nothing until the yes, then each card once through failures and restarts", async (t) => {
   const it = world(t);

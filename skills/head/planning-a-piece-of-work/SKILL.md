@@ -14,7 +14,7 @@ Then: read, ask, draw, check, propose, write. **Nothing of a plan is written to 
 ## 1. Read before you answer
 
 - What was decided already: project pages, design documents, decision notes, memory. Do not ask it again.
-- The board, before proposing anything: projects, milestones, open and recently closed cards near this work. Update, extend or link what exists instead of filing it twice.
+- The board, before proposing anything: projects, milestones, open and recently closed cards near this work. Where `plan_board` is there, search with it: it reads the board once, so do not list and open the cards one by one. Update, extend or link what exists instead of filing it twice.
 - What the work touches: the code (`repo_tree`, `repo_search`, `repo_read`, `repo_history`), documents, pages, the web. Work without code is planned the same way, on its documents and board.
 - Say what is **verified** (with file, line and commit, or the page or address) and what you **suppose**. A card's text or a summary is not proof of what the code does. "There is no X" holds only after searching for it.
 - **Deployed is not merged.** Say what people run today apart from what is only in the main branch or a draft. If you cannot see the running version, say so.
@@ -48,7 +48,7 @@ In your answer say the goal and the end state anyone can observe, in two sentenc
 
 **With `plan_propose`** (the plan has its record), the proposal is a tree the person reads, edits and approves where the plan is drawn. Do not draw it a second time and do not ask for a yes in words. Its answer says where the cards will go and what that tracker cannot hold (`target`): say that too.
 
-- Give the project (new or existing), the milestones in order, and each card with its title, its text (observed, needed, done when), its estimate, what it waits for (`after`), and the existing card it repeats or touches (`overlaps`, with the choice you recommend: update, link or create). Put what is left out in `leftOut`. At most 100 cards and 20 milestones.
+- Give the project (new or existing), the milestones in order, and each card with its title, its text (observed, needed, done when), its estimate, what it waits for (`after`), and the existing card it repeats or touches. `plan_propose` compares each card with the board and marks that itself: read what it answers, remove or merge what was done already, and give `overlaps` only for one it missed. Put what is left out in `leftOut`. At most 100 cards and 20 milestones.
 - Each card and milestone has a short id of yours. Keep it: it is how that card is changed.
 - They drop, edit and move cards on the tree, and ask for changes there or in the chat. Read the tree with `plan_status`, naming the cards whose text you need, then call `plan_propose` with only what changes, by id. The rest stays. What they changed is theirs: the answer says what was kept, so do not send it again.
 

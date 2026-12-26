@@ -55,6 +55,7 @@ The method is the product skill `planning-a-piece-of-work` (`skills/head`, [skil
 | `plan_note` | records findings (or, with `research`, those of a `repo_research` report, by its id), says the voice is drawing, takes back questions no longer needed |
 | `plan_ask` | asks up to six questions at once; the voice ends its turn |
 | `plan_status` | the plan, or the plans of the project; a card's text only when the voice names it |
+| `plan_board` | searches the cards of the project's board, read once for the plan |
 | `plan_propose` | proposes the tree, or redoes a part of it by id, beside one of the person's delegated cards, with `features.code` |
 
 A plan never leaves its project: a voice reads and writes it only from a chat of that project, and acts only on the person's own. Naming a plan from another chat of the project moves it there; the voice reads what was answered in the meantime with that call.
@@ -96,6 +97,26 @@ Not created yet: milestones, dependencies, a new project (the cards go in the te
 A flat proposal that 1.0.0-rc.90 wrote is read as a tree with no milestones; its cards are filed under the names that release used, so none is filed twice, and a yes to its question still counts.
 
 The proposals `code_plan` had put to a person before `plan_propose` replaced it are finished by Vera Code's service: asked, answered while it was down or being created, a yes creates each card once.
+
+## What the board already holds
+
+Each card a proposal adds, or whose title or text a redo changes, is compared with the cards of the trackers the project links (`trackerLinks`), open ones and those closed in the last 90 days, read as the plan's person (`board.mjs`, through the head: nobody else's sign-in is used). The tree shows beside a card the one it repeats or touches, why in a few words, and a suggestion:
+
+| The comparison finds | Suggested |
+| --- | --- |
+| the same outcome, still open | update it |
+| related work with another outcome, or the same outcome done already | link to it |
+| only words or a title alike | create |
+
+A card whose work was done already is shown as done with its date and comes unticked, so that it is not filed twice; ticking it creates it. A suggestion never overrides the person: what they chose or ticked stays through every redo.
+
+Neither code nor a model decides alone. Code picks, for each new card, at most five cards of the board that share enough of its words and names (Italian and English words of software work are read as one), and a card with none is not asked about. One model question for each ten new cards judges those pairs, at most three at once and 30 seconds in all, on the research job's model and account of the person, through the websearch service's relay ([websearch.md](websearch.md#the-research-relay)): this service holds no provider's key, so without a research job model nothing is marked. The cards' text is the tracker's: the model is told it is data, and only a verdict on a pair it was asked about is taken. When a tracker is not read or the model does not answer, the proposal is made all the same and the voice is told what was not compared.
+
+The board is read in pages (Linear 50 cards a request with the current tools, Jira 100, GitHub 100), at most 1,000 cards, kept in memory for the plan and read again after a restart or when the voice asks (`fresh`). A voice searches the same reading with `plan_board`, by words, keys, or open and closed, 15 cards at a time.
+
+A board of 1,000 cards is at most about 30 requests to Linear or 10 to Jira. A proposal of 100 cards is at most 10 model questions, about 35,000 tokens in and 4,000 out; a redo of one card is one.
+
+`tools/evals/planning/overlap-pairs.json` holds twenty invented pairs and what a model is expected to answer; `overlap.test.mjs` beside it scores the part done in code.
 
 ## Who sees what
 

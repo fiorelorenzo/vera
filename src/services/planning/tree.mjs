@@ -43,10 +43,11 @@ function overlapsOf(value, name, problems) {
   const url = typeof value?.url === "string" ? value.url.trim() : "";
   const choice = value?.choice ?? "create";
   if (!id || !title || !/^https?:\/\/\S+$/.test(url) || url.length > 2000 || !CHOICES.includes(choice)) {
-    problems.push(`${name} is { id, title, url, choice: ${CHOICES.join(" | ")} } of the existing card, url an http address.`);
+    problems.push(`${name} is { id, title, url, choice: ${CHOICES.join(" | ")}, why? } of the existing card, url an http address.`);
     return undefined;
   }
-  return { id, title, url, choice };
+  const why = plainText(value?.why, 120);
+  return { id, title, url, choice, ...(why ? { why } : {}) };
 }
 
 /** Why an id cannot be used, or null. */
@@ -303,7 +304,8 @@ export function revise(previous, input, now) {
   for (const id of removing) {
     const card = cards.get(id);
     if (!card) continue;
-    if (card.dropped || card.theirs?.length) {
+    // What the person ticked or edited is theirs; a card left unticked because it was done already is not.
+    if (card.theirs?.length) {
       keep(id, card.dropped ? "dropped" : "edited");
       continue;
     }
@@ -458,6 +460,7 @@ export function proposalView(proposal, { bodies } = {}) {
     milestones,
     cards: ordered(proposal).map(({ body, key: _key, ...card }) => ({
       ...card,
+      ...(card.overlaps?.auto ? { overlaps: (({ auto: _auto, ...overlaps }) => overlaps)(card.overlaps) } : {}),
       ...(bodies === undefined || bodies.includes(card.id) ? { body } : {}),
       ...(created[card.id] ? { created: created[card.id] } : {}),
     })),

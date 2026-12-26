@@ -1,10 +1,13 @@
 // A model call for the code reader's research, made here because this service holds the providers' keys and the code reader, which
 // runs git over repositories nobody has to trust, holds none (docs/servers/websearch.md, "The research relay").
 //
-// What a caller must present: the relay's own key (`model-relay.key`, given to this service and the code reader and accepted nowhere
-// else) and the identity of the person whose research it is, audience `code-read`. What it gets is one plain model call on the
-// research job's model and account of that person, booked to them and the project: no tool, no web search, no choice of model, the
-// answer's length capped. The provider's call is given up when the connection closes.
+// The planning service asks here too, to judge which cards of a board a plan's proposal repeats (`planning/overlap.mjs`): it
+// reads trackers nobody has to trust, and holds no key either.
+//
+// What a caller must present: the relay's own key (`model-relay.key`, given to this service and those two and accepted nowhere
+// else) and the identity of the person the call is made for, audience `code-read` or `planning`. What it gets is one plain model
+// call on the research job's model and account of that person, booked to them and the project: no tool, no web search, no choice
+// of model, the answer's length capped. The provider's call is given up when the connection closes.
 //
 // Calls at once and money in an hour are bounded here, outside the process that asks. A caller that is not what it should be holds the
 // identity key and can name anybody, so the bound that holds against it is the installation's own; a person's is a second one, by the
@@ -139,8 +142,9 @@ export function createModelRelay({ tenant: tenantNow, jobs, key, identityKey = r
     const bearer = String(req.headers.authorization ?? "");
     if (!expected || !bearer.startsWith("Bearer ") || !sameKey(bearer.slice(7), expected)) return send(401, { message: "unauthorized" });
     const tenant = tenantNow();
-    const who = verifyIdentity(req.headers[IDENTITY_HEADER], identityKey(tenant.id), { aud: "code-read" });
-    if (!who.ok || !who.identity.project) return send(401, { message: "the call names no person in a project" });
+    const signed = req.headers[IDENTITY_HEADER];
+    const [who] = ["code-read", "planning"].map((aud) => verifyIdentity(signed, identityKey(tenant.id), { aud })).filter((each) => each.ok);
+    if (!who?.identity.project) return send(401, { message: "the call names no person in a project" });
     const call = plainCall(await readBody(req));
     if (!call) return send(400, { message: "not a model call" });
 

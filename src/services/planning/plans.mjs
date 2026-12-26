@@ -9,6 +9,7 @@ import { PlanError } from "./error.mjs";
 import { newFiling, updatesOf } from "./filing/index.mjs";
 import { LIMITS, dueToGoOn, findingsOf, isDone, isOpen, isUndoing, newPlanId, questionsOf, turnInput, viewOf } from "./plan.mjs";
 import { editTree, revise, toFile } from "./tree.mjs";
+import { applyOverlaps, searchBoard, toCompare } from "./overlap.mjs";
 
 const MAX_RETRY_MS = 3600_000;
 /** How often a filing that keeps failing is tried before it stops for the person. */
@@ -39,10 +40,12 @@ const PROPOSAL = "proposal";
  * @param {(turn: { userId: string, conversationId: string, plan: string, round?: number, since?: number, input?: string, cancel?: boolean, probe?: boolean, project?: string }) => Promise<{ state: "queued" | "running" | "done" | "failed", reason?: string }>} deps.turn
  *   The head: admits a round's turn and says where it stands, takes a waiting one back (`cancel`), or says whether the chat is still the project's (`probe`).
  * @param {ReturnType<typeof import("./filing/index.mjs").createFiler>} deps.filer - files an approved proposal as its person.
+ * @param {null | ReturnType<typeof import("./overlap.mjs").createOverlapCheck>} [deps.overlaps] - compares a proposal with the project's board.
+ * @param {null | ReturnType<typeof import("./board.mjs").createBoardReader>} [deps.readBoard]
  * @param {(notice: { userId: string, title: string, text: string }) => void} [deps.notify]
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["planning"]} deps.strings
  */
-export function createPlans({ store, records, gates, artifacts = async () => [], turn, filer, notify = () => {}, strings, now = Date.now, log = () => {} }) {
+export function createPlans({ store, records, gates, artifacts = async () => [], turn, filer, overlaps = null, readBoard = null, notify = () => {}, strings, now = Date.now, log = () => {} }) {
   const reaches = async (userId, project) => (await records.list(userId)).some(({ id }) => id === project);
   const busy = new Set();
   /** The filings under way in this process, which the tick does not wait for: thirty cards take longer than a tick. */
@@ -717,11 +720,23 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       return ensureGates(after.id);
     },
 
+    /** Cards of the project's board, read once for the plan: by words, by key, or the newest. */
+    async board(caller, input, conversationId) {
+      if (!readBoard) throw new PlanError("This installation reads no tracker for a plan.");
+      const found = await mine(caller, conversationId, input.plan);
+      const { userId, email } = caller;
+      const board = await readBoard({ project: found.project, identity: { userId, email }, plan: found.id, fresh: input.fresh === true });
+      const matches = searchBoard(board.cards, input);
+      return { board, ...matches };
+    },
+
     /**
-     * Proposes the tree, or redoes a part of it by id. Answers `{ plan, kept, changed }`: `kept` says what the person had
-     * changed that the call would have. A tree that changed, or that would now go elsewhere, is put to the person again.
+     * Proposes the tree, or redoes a part of it by id. Answers `{ plan, kept, changed, compared }`: `kept` says what the
+     * person had changed that the call would have, `compared` what was found on the board (`overlap.mjs`). A tree that
+     * changed, or that would now go elsewhere, is put to the person again. `identity` is the call's signed one, for the
+     * model that judges.
      */
-    async propose(caller, input, conversationId) {
+    async propose(caller, input, conversationId, identity) {
       const found = await mine(caller, conversationId, input.plan);
       if (found.proposal?.decision) throw new PlanError("This plan's cards are already being created.", 409);
       const beside = text(input.beside, 60);
@@ -738,6 +753,9 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       }
       const moved = !sameTarget(found.proposal?.target, target);
       if (!tried.changed && !moved) return { plan: found, kept: tried.kept, changed: false };
+      // Before anything is taken back or written: it asks the tracker and a model, which takes seconds.
+      const cards = overlaps ? toCompare(found.proposal, tried.proposal) : [];
+      const compared = cards.length ? await overlaps({ project: found.project, person: { userId: caller.userId, email: caller.email }, plan: found.id, cards, identity }) : null;
       // A new version replaces the question still asked.
       if (found.proposal?.gate && !(await withdraw(found.proposal.gate))) throw new PlanError("The person has just answered the last proposal: read plan_status.", 409);
       let kept;
@@ -747,6 +765,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         const result = revise(next.proposal, part);
         kept = result.kept;
         next.proposal = { ...result.proposal, created: result.proposal.created ?? {} };
+        if (compared) applyOverlaps(next.proposal, compared.found);
         if (moved) {
           if (!result.changed) next.proposal.version += 1;
           if (next.proposal.target) next.proposal.targetChanged = next.proposal.version;
@@ -755,7 +774,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         delete next.proposal.gate;
         return true;
       });
-      return { plan: await ensureGates(found.id), kept, changed: true };
+      return { plan: await ensureGates(found.id), kept, changed: true, compared };
     },
 
     /** One change of the person to their own proposal (`tree.mjs`, `editTree`). `edited` says whether it changed anything. */
@@ -883,6 +902,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
 
     /** A person's answers to erase: their plans, and the questions still out for them. */
     async erasePerson(userId) {
+      readBoard?.erasePerson(userId);
       for (const plan of await store.find({ by: userId }, { all: true })) await withdrawAll(plan);
       return store.erasePerson(userId);
     },

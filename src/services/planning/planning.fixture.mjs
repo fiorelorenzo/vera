@@ -122,7 +122,8 @@ function memoryHead(clock) {
   return state;
 }
 
-export function world(t) {
+/** `deps` are more of the plan service's own, such as the comparison with the board. */
+export function world(t, deps = {}) {
   const root = mkdtempSync(join(tmpdir(), "plans-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-02T09:00:00Z") };
@@ -147,7 +148,7 @@ export function world(t) {
       await during?.();
       return read();
     };
-    return { store, plans: createPlans({ store, records, gates, artifacts, turn: headSide.turn, filer: filer(), notify: (notice) => notices.push(notice), strings, now }) };
+    return { store, plans: createPlans({ store, records, gates, artifacts, turn: headSide.turn, filer: filer(), notify: (notice) => notices.push(notice), strings, now, ...deps }) };
   };
   const it = {
     clock,
