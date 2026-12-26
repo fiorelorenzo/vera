@@ -77,7 +77,7 @@ The bar of a temporary chat says it does not enter the memory, and the tools sta
 
 What a temporary chat does keep, until its messages expire or longer, none of which a later chat reads as memory: the messages themselves, the spend ledger (amounts and ids, no words; no title is made), uploaded and generated files, what a voice saves as an artifact, a page draft, a workspace file, a watch or a schedule, what it writes to a connected account (a tracker, mail), a research report of the code reader, the approval ledger and write receipts (the arguments of approved calls), a pending question to the person, and traces only where `langfuse.temporaryChats` is set.
 
-Specs: `src/services/memory-gate/temporary-chat.test.mjs`, `MCP.temporaryChat.wire.spec.js`.
+Specs: `MCP.temporaryChat.wire.spec.js` holds the head to the call of `src/shared/temporary-call.fixture.json`; `src/services/memory-gate/temporary-chat.test.mjs` gives that call to the gate.
 
 ## A browser mount saves into the voice's workspace
 

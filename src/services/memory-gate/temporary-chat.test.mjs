@@ -3,13 +3,15 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startGate } from "./gate.mjs";
 import { createConflictStore, pairKey } from "./conflicts.mjs";
 import { TEMPORARY_META, TEMPORARY_REFUSAL } from "../../shared/temporary-chat.mjs";
 
+// The call a temporary chat's head sends, shared with the head's spec (`MCP.temporaryChat.wire.spec.js`), which holds the head to it.
+const MARKED = JSON.parse(readFileSync(new URL("../../shared/temporary-call.fixture.json", import.meta.url), "utf8"));
 const HEAD_KEY = "h".repeat(40);
 const PERSONAL = "sam";
 const GROUP = "team-acme";
@@ -73,9 +75,14 @@ const mcp = (bank, body, headers = {}) =>
   });
 
 const rpc = (name, args, meta, id = 1) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args, ...(meta ? { _meta: meta } : {}) } });
-const temporary = (agent = "agent_chat") => ({ [TEMPORARY_META]: true, "vera/agentId": agent });
+const temporary = (agent = "agent_chat") => ({ ...MARKED._meta, "vera/agentId": agent });
 const refusal = (res) => ({ status: res.status, isError: res.json.result?.isError, text: res.json.result?.content?.[0]?.text });
 const REFUSED = { status: 200, isError: true, text: TEMPORARY_REFUSAL };
+
+test("the call the head sends from a temporary chat is refused, on the personal and the group archive", async () => {
+  for (const bank of [PERSONAL, GROUP]) assert.deepEqual(refusal(await mcp(bank, { jsonrpc: "2.0", id: 1, method: "tools/call", params: structuredClone(MARKED) })), REFUSED);
+  assert.equal(seen.length, 0);
+});
 
 test("every memory write of a temporary chat is refused in words the voice can repeat, and nothing reaches Hindsight", async () => {
   for (const [bank, headers] of [[PERSONAL, {}], [GROUP, { "x-memory-tags": "by:sam" }]]) {
