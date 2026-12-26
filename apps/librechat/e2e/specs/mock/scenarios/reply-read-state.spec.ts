@@ -2,7 +2,7 @@ import { UNSEEN_REPLY_WATERMARK } from 'librechat-data-provider';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
-import { createMethods, createModels } from '@librechat/data-schemas';
+import { createMethods, createModels, runAsSystem } from '@librechat/data-schemas';
 import { Constants } from 'librechat-data-provider';
 import type { TMarkConversationUnreadResponse as MutationResult } from 'librechat-data-provider';
 import type { AllMethods, IConversation } from '@librechat/data-schemas';
@@ -97,7 +97,9 @@ test('later visible read wins over a delayed unread response, and stale seen can
       sender: 'Assistant',
     },
   ]);
-  const initial = await methods.stampConvoLastResponse(userId, conversationId, replyId);
+  const initial = await runAsSystem(async () =>
+    methods.stampConvoLastResponse(userId, conversationId, replyId),
+  );
   expect(initial?.lastResponseMessageId).toBe(replyId);
   const initialStamp = initial!.lastResponseAt.toISOString();
   await page.goto(`/c/${conversationId}`);
@@ -169,7 +171,9 @@ test('later visible read wins over a delayed unread response, and stale seen can
       sender: 'Assistant',
     },
   ]);
-  const next = await methods.stampConvoLastResponse(userId, conversationId, nextReplyId);
+  const next = await runAsSystem(async () =>
+    methods.stampConvoLastResponse(userId, conversationId, nextReplyId),
+  );
   expect(next!.lastResponseAt.getTime()).toBeGreaterThan(initial!.lastResponseAt.getTime());
   const stale = await requestJson<MutationResult>(page, {
     path: '/api/convos/seen',
@@ -248,7 +252,9 @@ test('a hidden sibling reply stays unread until its actual branch is rendered @s
       sender: 'Assistant',
     },
   ]);
-  const stamp = await methods.stampConvoLastResponse(userId, conversationId, hidden);
+  const stamp = await runAsSystem(async () =>
+    methods.stampConvoLastResponse(userId, conversationId, hidden),
+  );
   let seenRequests = 0;
   let historyRequests = 0;
   page.on('request', (request) => {

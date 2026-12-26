@@ -76,6 +76,7 @@ import {
   isKeyedConfigPath,
   isConfigEntryArrayItemPath,
   renameConfigEntriesTombstones,
+  installationTenantId,
 } from '@librechat/data-schemas';
 import type {
   AppConfig,
@@ -4959,7 +4960,8 @@ export function createAdminConfigHandlers(deps: AdminConfigDeps): {
         return authRequiredResponse(res);
       }
 
-      if (user.tenantId) {
+      /* TENANT-ONLY: the installation's own tenant is the deployment, so its administrator reloads its file as before isolation. */
+      if (user.tenantId && user.tenantId !== installationTenantId()) {
         return errorResponse(
           res,
           403,
