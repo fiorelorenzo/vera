@@ -9,15 +9,23 @@ function askedConfig(req, config) {
     return config;
   }
   const agents = config?.endpoints?.agents;
-  /* `askCalls` names tools that run free except for some calls: here they ask unless they are reads. */
-  const { askCalls: _askCalls, ...kept } = agents?.toolApproval ?? {};
+  /* `askCalls` names tools that run free except for some calls, and `chat.writeCalls` the changes a chat makes without a card:
+   * here both ask. What a chat knows as reading stays free. */
+  const { askCalls: _askCalls, chat, ...kept } = agents?.toolApproval ?? {};
+  const { writeCalls: _writeCalls, ...reading } = chat ?? {};
   return {
     ...config,
     endpoints: {
       ...config?.endpoints,
       agents: {
         ...agents,
-        toolApproval: { ...kept, enabled: true, mode: 'default', allow: req._outsideReads },
+        toolApproval: {
+          ...kept,
+          ...(chat && { chat: reading }),
+          enabled: true,
+          mode: 'default',
+          allow: req._outsideReads,
+        },
       },
     },
   };

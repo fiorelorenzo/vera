@@ -1942,6 +1942,10 @@ describe('asking a voice', () => {
       ask: ['send_mcp_mail'],
       allow: ['*_mcp_tracker'],
       askCalls: [{ tool: 'save_issue_mcp_tracker' }],
+      chat: {
+        reads: ['search_mcp_tracker'],
+        writeCalls: [{ tools: ['save_issue_mcp_tracker'] }],
+      },
     };
     await call(who, 'ask_voice', question);
     const [[envelope]] = mockDispatch.mock.calls;
@@ -1980,6 +1984,8 @@ describe('asking a voice', () => {
       ask: ['send_mcp_mail'],
     });
     expect(policy.askCalls).toBeUndefined();
+    /* What a chat changes without a card asks here; what it knows as reading stays. */
+    expect(policy.chat).toEqual({ reads: ['search_mcp_tracker'] });
     expect(policy.allow).toEqual(
       expect.arrayContaining(['recall_mcp_memory', 'list_issues_mcp_tracker', 'read_file']),
     );
