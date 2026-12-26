@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { signIdentity } from "../src/secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../src/secrets/identity-key.mjs";
+import { testIdentity } from "../src/secrets/identity.fixture.mjs";
 import { serviceAccess } from "../src/tenant/service-access.mjs";
 import { serveMcp } from "../src/services/skills/mcp-http.mjs";
 import { createWorkspace } from "../src/services/workspace/workspace.mjs";
@@ -21,7 +21,7 @@ import { onLines } from "./lines.mjs";
 import { startFakeProfile } from "./fake-profile.fixture.mjs";
 
 const SHIM = join(dirname(fileURLToPath(import.meta.url)), "mcp-shim.mjs");
-const KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
 const BEARER = "workspace-bearer-for-the-shim";
 const FRONT = "container-front-bearer";
 const INVOICE_URL = "https://ads.example.com/billing/documents/2026-11.pdf";
@@ -40,22 +40,19 @@ const tenant = {
   ],
   servers: [{ name: "workspace" }, { name: "browser-studio" }, { name: "browser-bob", owner: "b@example.com" }],
 };
-const head = (voice, { uid = "uA", email = "a@example.com", aud = "workspace" } = {}) => ({ "vera/identity": signIdentity({ uid, email, aud, ...(voice ? { voice } : {}) }, KEY) });
+const head = (voice, { uid = "uA", email = "a@example.com", aud = "workspace" } = {}) => ({ "vera/identity": signIdentity({ uid, email, aud, ...(voice ? { voice } : {}) }, KEYS.head) });
 
 // The browser server: lists one tool and reports what its environment holds.
 const FAKE_BROWSER = `
 process.stdin.on("data", (d) => { for (const l of String(d).split("\\n")) { if (!l.trim()) continue; const m = JSON.parse(l);
   if (m.id === undefined) continue;
   const result = m.method === "tools/list" ? { tools: [{ name: "list_pages", inputSchema: { type: "object", properties: {} } }] }
-    : { content: [{ type: "text", text: JSON.stringify({ tool: m.params.name, meta: m.params._meta ?? null, env: Object.keys(process.env).filter((k) => /^BROWSER_WORKSPACE|^VERA_IDENTITY_KEY$/.test(k)) }) }] };
+    : { content: [{ type: "text", text: JSON.stringify({ tool: m.params.name, meta: m.params._meta ?? null, env: Object.keys(process.env).filter((k) => /^BROWSER_WORKSPACE|^VERA_IDENTITY/.test(k)) }) }] };
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n"); } });
 `;
 
 async function withShim(t, { mount = "browser-studio", profile = {}, flags = ["--workspace-tools"], env = {} } = {}, fn) {
   const dir = mkdtempSync(join(tmpdir(), "shim-workspace-"));
-  const keyFile = join(dir, "identity.key");
-  writeFileSync(keyFile, `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
   const workspace = createWorkspace({ dir: join(dir, "data") });
   const access = serviceAccess({ aud: "workspace", tenant, tenantId: "t" });
   const tools = createTools({ workspace, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize });
@@ -94,7 +91,6 @@ async function withShim(t, { mount = "browser-studio", profile = {}, flags = ["-
     service.closeAllConnections();
     gate.close();
     await chrome.close();
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     rmSync(dir, { recursive: true, force: true });
   });
   let seq = 1;

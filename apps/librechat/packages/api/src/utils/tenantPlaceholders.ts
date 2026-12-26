@@ -8,7 +8,7 @@
  *   `{{VERA_USER_BANK}}`        the person's own memory bank
  *   `{{VERA_USER_KEY}}`         the person's key (lowercase head id), the author tag of a group memory
  *
- * This package cannot reach `api/server/services/tenantIdentity.js` (the HMAC and the key live there, once), so the
+ * This package cannot reach `api/server/services/tenantIdentity.js` (the signing and the key live there, once), so the
  * api registers one resolver at startup (`setTenantPlaceholderResolver`, `api/server/index.js`) and `processMCPEnv`
  * and the MCP connection call it. With no resolver registered a placeholder stays literal, as an unknown one always
  * has, and a config without these placeholders is never touched: a one-user installation renders none.
@@ -77,8 +77,9 @@ export function resolveTenantPlaceholders(
   );
 }
 
-/** The `_meta` key a stdio browser mount's call carries the head-signed workspace identity under (`vera/identity`). */
+/** The `_meta` keys a stdio browser mount's call carries head-signed identities under: the workspace's (`vera/identity`) and the handoff's. */
 export const WORKSPACE_IDENTITY_META = 'vera/identity';
+export const HANDOFF_IDENTITY_META = 'vera/handoff-identity';
 
 /**
  * The shim fetches a file (up to minutes for a cold profile) before it uploads it with this identity, so the value is signed for the longest an identity may live (`MAX_TTL_SEC` of
@@ -86,53 +87,61 @@ export const WORKSPACE_IDENTITY_META = 'vera/identity';
  */
 export const WORKSPACE_IDENTITY_TTL_SEC = 300;
 
-/** The shim flag the renderer adds to a browser mount whose voice mounts the workspace (`guard/workspace-tools.mjs`). */
+/** The shim flags the renderer adds to a browser mount whose tools act as the person (`guard/workspace-tools.mjs`, `guard/handoff-tools.mjs`). */
 const WORKSPACE_TOOLS_FLAG = '--workspace-tools';
+const HANDOFF_TOOLS_FLAG = '--handoff-tools';
 
 /**
- * Whether `config` is the browser guard's shim started with `--workspace-tools` among its own flags: the arguments between the shim's path and the `--` that starts
+ * The flags of the browser guard's shim in `config`, when it starts that shim: the arguments between the shim's path and the `--` that starts
  * the browser server's command. The same word after the `--` is an argument of the browser server.
  */
-export function startsWorkspaceTools(config?: unknown): boolean {
+export function shimFlags(config?: unknown): string[] {
   const server = config as { command?: unknown; args?: unknown } | null | undefined;
   if (typeof server?.command !== 'string' || !Array.isArray(server.args)) {
-    return false;
+    return [];
   }
   const args = server.args.map(String);
   const shim = args.findIndex((arg) => arg.endsWith('browser-guard/mcp-shim.mjs'));
   if (shim < 0) {
-    return false;
+    return [];
   }
   const sep = args.indexOf('--', shim + 1);
-  return args.slice(shim + 1, sep < 0 ? undefined : sep).includes(WORKSPACE_TOOLS_FLAG);
+  return args.slice(shim + 1, sep < 0 ? undefined : sep);
 }
 
 /**
- * TENANT-ONLY. The identity the browser guard's workspace tools act as, for one call: the signed-in person, the voice of the agent whose tool this is, for the `workspace`
- * audience, signed by the head exactly as the header of the `workspace` server is (the same placeholder and resolver). A stdio server has no header to carry it, and its process
- * belongs to the person but not to a voice, so it rides in the call's `_meta` and only for a server that asks for it with `--workspace-tools`: no other stdio server is handed a
- * signed identity. Empty when it cannot be signed (no key, no usable session, an agent that is no voice), and the shim then refuses. Call it inside `withTenantCall`.
+ * TENANT-ONLY. The identities the browser guard's own tools act as, for one call, signed by the head exactly as the header of an HTTP server is (the same
+ * placeholder and resolver): the workspace tools as the person in the voice of the agent whose tool this is, the handoff tools as the person, for the
+ * escalation service. A stdio server has no header to carry them and holds no key to sign with, so they ride in the call's `_meta` and only for a shim that
+ * asks with its flags: no other stdio server is handed a signed identity. Left out when it cannot be signed (no key, no usable session, an agent that is no
+ * voice), and the shim then refuses. Call it inside `withTenantCall`.
  */
-export function workspaceIdentityMeta(
+export function shimIdentityMeta(
   config: unknown,
   user?: Partial<IUser>,
 ): Record<string, string> | undefined {
-  if (!startsWorkspaceTools(config)) {
-    return undefined;
+  const flags = shimFlags(config);
+  const meta: Record<string, string> = {};
+  const add = (key: string, audience: string, extra?: { identityTtlSec: number }) => {
+    const signed = resolveTenantPlaceholders(`{{VERA_IDENTITY:${audience}}}`, user, extra);
+    if (signed !== '' && !signed.includes('{{')) {
+      meta[key] = signed;
+    }
+  };
+  if (flags.includes(WORKSPACE_TOOLS_FLAG)) {
+    add(WORKSPACE_IDENTITY_META, 'workspace', { identityTtlSec: WORKSPACE_IDENTITY_TTL_SEC });
   }
-  const signed = resolveTenantPlaceholders('{{VERA_IDENTITY:workspace}}', user, {
-    identityTtlSec: WORKSPACE_IDENTITY_TTL_SEC,
-  });
-  return signed !== '' && !signed.includes('{{')
-    ? { [WORKSPACE_IDENTITY_META]: signed }
-    : undefined;
+  if (flags.includes(HANDOFF_TOOLS_FLAG)) {
+    add(HANDOFF_IDENTITY_META, 'escalation');
+  }
+  return Object.keys(meta).length > 0 ? meta : undefined;
 }
 
 /**
  * The headers of a server config that carry a tenant placeholder, recomputed on every call, or `undefined` when
  * there are none or no resolver is registered. The signed identity lives about a minute and a user connection
  * lives longer, so the transport asks for these on every request rather than keeping the value it was built with.
- * Header names are lowercased, as the connection's runtime headers are. Only the person's id and email are kept.
+ * Header names are lowercased, as the connection's runtime headers are. Only the person's id, email and tenant are kept.
  */
 export function tenantHeaderProvider(
   config: { headers?: Record<string, string | undefined> } | undefined,
@@ -148,7 +157,12 @@ export function tenantHeaderProvider(
   if (templated.length === 0) {
     return undefined;
   }
-  const who = { id: user?.id, _id: user?._id, email: user?.email } as Partial<IUser>;
+  const who = {
+    id: user?.id,
+    _id: user?._id,
+    email: user?.email,
+    tenantId: user?.tenantId,
+  } as Partial<IUser>;
   return () =>
     Object.fromEntries(
       templated.map(([name, template]) => [

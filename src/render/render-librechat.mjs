@@ -177,17 +177,15 @@ function buildServerEntry(server, tenant) {
       // The key the service demands on /browser-gate/secret/* and /challenge, from the head's env (`secrets.env`).
       entry.env = { ...entry.env, BROWSER_INITIATOR: "person", BROWSER_GATE_KEY: "${BROWSER_GATE_KEY}" };
     }
-    // A mount that hands its own profile's screen over (`--handoff-tools`) is told which profile, where the escalation service is and who is asking,
-    // by its environment and never by an argument or a tool argument: the URL names the profile, the bearer is the head's key the shim already holds
-    // (`BROWSER_GATE_KEY`, above), and the person is the signed-in user the head starts this process for (`{{LIBRECHAT_USER_*}}`
-    // resolve in a stdio env as in a header, and make the connection that person's own), signed by the shim with the identity key like the approval hook.
+    // A mount that hands its own profile's screen over (`--handoff-tools`) is told which profile and where the escalation service is by its
+    // environment, never by an argument or a tool argument: the URL names the profile and the bearer is the head's key the shim already holds
+    // (`BROWSER_GATE_KEY`, above). Who is asking is the head's signature in each call's `_meta` (`shimIdentityMeta`): the shim holds no key that
+    // signs. `{{LIBRECHAT_USER_ID}}` resolves in a stdio env as in a header and makes the process that person's own, as before.
     if (offersHandoff(server)) {
       entry.env = {
         ...entry.env,
         BROWSER_HANDOFF_URL: `${new URL(BROWSER_GATE_URL).origin}/handoff/${profileOfMount(server)}`,
-        VERA_IDENTITY_KEY: "${VERA_IDENTITY_KEY}",
         BROWSER_USER_ID: "{{LIBRECHAT_USER_ID}}",
-        BROWSER_USER_EMAIL: "{{LIBRECHAT_USER_EMAIL}}",
       };
     }
     // A browser mount whose voice also mounts the workspace saves files from its profile into that voice's folder (`--workspace-tools`, `guard/workspace-tools.mjs`). The flag is the renderer's, not the
