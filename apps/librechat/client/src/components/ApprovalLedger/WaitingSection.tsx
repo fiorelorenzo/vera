@@ -93,7 +93,10 @@ export default function WaitingSection() {
         id: `chat:${conversationId}`,
         kind: 'question',
         icon: MessagesSquare,
-        voice: localize('com_ui_waiting_chat'),
+        voice:
+          chat?.app != null
+            ? localize('com_ui_waiting_from_app', { 0: chat.app })
+            : localize('com_ui_waiting_chat'),
         title: chat?.title ?? localize('com_ui_waiting_chat_untitled'),
         note,
         state: 'waiting',
@@ -151,6 +154,7 @@ export default function WaitingSection() {
             key={conversationId}
             conversationId={conversationId}
             title={titleOf(conversationId)}
+            app={waiting?.chats.find((each) => each.conversationId === conversationId)?.app}
             status={statuses[watched.indexOf(conversationId)]?.data}
           />
         ))}

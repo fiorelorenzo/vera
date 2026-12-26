@@ -357,7 +357,8 @@ const WAITING_PAUSES = new Set(['tool_approval', 'ask_user_question']);
  * @param {object} params
  * @param {string} params.viewerId
  * @param {string} [params.tenantId]
- * @returns {Promise<Array<{ conversationId: string, title: string | null, tools: string[], since: string }>>}
+ * @returns {Promise<Array<{ conversationId: string, title: string | null, tools: string[], since: string, app?: string }>>}
+ *   `app` is the outside app whose question a chat is.
  */
 async function listWaitingChats({ viewerId, tenantId }) {
   /** Required here for the same reason as the models below: the write paths load with every MCP call. */
@@ -389,16 +390,22 @@ async function listWaitingChats({ viewerId, tenantId }) {
     return [];
   }
   const { Conversation } = require('~/db/models');
-  const conversations = await Conversation.find({
-    user: viewerId,
-    conversationId: { $in: waiting.map((chat) => chat.conversationId) },
-  })
-    .select('conversationId title')
-    .lean();
+  const { appsOfChats } = require('~/server/services/outside/askedChats');
+  const ids = waiting.map((chat) => chat.conversationId);
+  const [conversations, apps] = await Promise.all([
+    Conversation.find({ user: viewerId, conversationId: { $in: ids } })
+      .select('conversationId title')
+      .lean(),
+    appsOfChats(viewerId, ids),
+  ]);
   const titles = new Map(conversations.map((each) => [each.conversationId, each.title || null]));
   return waiting
     .sort((a, b) => a.since.localeCompare(b.since))
-    .map((chat) => ({ ...chat, title: titles.get(chat.conversationId) ?? null }));
+    .map((chat) => ({
+      ...chat,
+      title: titles.get(chat.conversationId) ?? null,
+      ...(apps.has(chat.conversationId) && { app: apps.get(chat.conversationId) }),
+    }));
 }
 
 /** The name a question of Vera Code has in the ledger's tool column and search. */
