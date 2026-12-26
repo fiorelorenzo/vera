@@ -167,6 +167,12 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
 - When the run has ended, the regular files it made or changed are copied into `folder`: no link, no device, no hidden name, only documents, sheets, pages and pictures by their extension, no control or direction character in the name, at most 50 files, 25 MiB each and 50 MiB together; what is left out is named in `notCopied`. A folder the run shut is opened again before it is measured or removed, and one that cannot be read, or more than 5,000 entries, counts as over the run's size limit. `inputs/` is never copied back. The directory is removed.
 - There is no egress directory, so no way to any host, and no leased key (`secrets` is refused). The container carries the label `com.vera.sandbox.offline`, and the sandbox guard refuses one with that label that has any other mount or a lease token.
 
+### Project checks
+
+With `features.codeChecks`, the code reader asks this service to run a command on a copy of one commit of a linked repository (`POST /v1/check`, [code-reader.md](code-reader.md#running-a-check)): one line of JSON and the tar of the tree, behind the bearer and the chat's signed identity of audience `code-read`.
+The run is a container like any other with a directory made for it under `scratch/` as its `/work` (the copy, a home, what it installs), the label `com.vera.sandbox.check`, and no folder, home, key or person's socket: the sandbox guard refuses one with that label that asks for more.
+Its only way out is the socket the egress service keeps at `<VERA_SANDBOX_SOCKETS>/registries/egress.sock`, which reaches `workspace.checks.registries` to read. The directory is removed when the run ends.
+
 ## Files from a browser
 
 A browser mount that a voice mounts with the workspace saves a file from its Chrome profile into that voice's folder (`save_url_to_workspace`, `save_page_pdf_to_workspace`, `docs/servers/browser.md`, "Saving a file from a profile into the person's workspace").

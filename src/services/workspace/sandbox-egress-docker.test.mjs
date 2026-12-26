@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needs } from "../../../deploy/test-sandbox/prerequisites.mjs";
 import { createAuthority } from "../../shared/egress-ca.mjs";
+import { TAR_END, tarHeader, tarPadding } from "../code-reader/tar.mjs";
 import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
 import { MEMBER, OWNER, VALUE, makeBroker } from "../secrets-broker/broker.fixture.mjs";
 import { createSandboxEgress } from "../sandbox-egress/egress.mjs";
@@ -39,7 +40,7 @@ const SKIP = needs("the container engine's socket and a sandbox image built from
 const JOBS = { cpus: 1, memoryMb: 1024, timeoutSeconds: 120, outputMb: 50, homeMb: 5120, concurrentPerPerson: 4, totalMemoryMb: 8192 };
 const PUBLIC = "127.0.0.2";
 const OWN = "127.0.0.9";
-const NAMES = { "public.example.test": [PUBLIC], "api-a.vera.test": [PUBLIC], "private.example.test": ["10.1.2.3"], "vera.example.test": [OWN] };
+const NAMES = { "public.example.test": [PUBLIC], "api-a.vera.test": [PUBLIC], "registry.vera.test": [PUBLIC], "private.example.test": ["10.1.2.3"], "vera.example.test": [OWN] };
 const KEY = `${VALUE}-linear`;
 const A = { userId: "uA", voice: "chat", email: OWNER };
 const B = { userId: "uB", voice: "chat", email: MEMBER };
@@ -57,14 +58,16 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
   let web;
   let api;
   let authority;
-  const hits = { web: [], api: [] };
+  let registry;
+  let data;
+  const hits = { web: [], api: [], registry: [] };
   const refusals = [];
 
   before(async () => {
     // The container's user is uid 1000; a test run as another uid lets it into what the test makes.
     umask = process.umask(0);
     dir = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-egress-docker-")));
-    const data = join(dir, "data");
+    data = join(dir, "data");
     const sockets = join(dir, "sockets");
     mkdirSync(sockets, { mode: 0o777 });
 
@@ -80,6 +83,12 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     });
     await new Promise((resolve) => api.listen(0, PUBLIC, resolve));
 
+    registry = createHttpsServer({ SNICallback: (name, cb) => cb(null, createSecureContext(authority.issue(name))) }, (req, res) => {
+      hits.registry.push({ method: req.method, path: req.url });
+      res.writeHead(200).end("registry answered");
+    });
+    await new Promise((resolve) => registry.listen(0, PUBLIC, resolve));
+
     broker = makeBroker();
     broker.seal("linear-api", KEY);
     broker.edit((text) => `${text}
@@ -94,6 +103,8 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
       dir: sockets,
       logDir: join(dir, "egress-logs"),
       broker: broker.broker,
+      registries: ["registry.vera.test"],
+      registryPort: registry.address().port,
       ownNames: ["vera.example.test"],
       resolve: async (host) => {
         if (isIP(host)) return [host];
@@ -113,7 +124,7 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     const socket = join(dir, "guard.sock");
     guard = serve({ policy, socket, upstream: DAEMON, log: (line) => (String(line).includes("refused") ? refusals.push(line) : undefined) });
     await new Promise((resolve) => (guard.listening ? resolve() : guard.once("listening", resolve)));
-    sandbox = createSandbox({ workspace, docker: dockerClient({ socketPath: socket }), tenantId: "eg", image: IMAGE, hostRoot: realpathSync(data), egress: { root: sockets, control: egress }, jobs: JOBS });
+    sandbox = createSandbox({ workspace, docker: dockerClient({ socketPath: socket }), tenantId: "eg", image: IMAGE, hostRoot: realpathSync(data), egress: { root: sockets, control: egress }, jobs: JOBS, checks: { registries: ["registry.vera.test"], concurrentPerProject: 1, diskMb: 512 } });
   });
 
   after(async () => {
@@ -121,9 +132,27 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     await egress?.close();
     await new Promise((resolve) => (web?.closeAllConnections?.(), web ? web.close(resolve) : resolve()));
     await new Promise((resolve) => (api?.closeAllConnections?.(), api ? api.close(resolve) : resolve()));
+    await new Promise((resolve) => (registry?.closeAllConnections?.(), registry ? registry.close(resolve) : resolve()));
     broker?.cleanup();
     rmSync(dir, { recursive: true, force: true });
     process.umask(umask);
+  });
+
+  test("a project's check runs on the unpacked copy, reads the listed registry through its socket, writes nothing to it and reaches nothing else", async () => {
+    const url = `https://registry.vera.test:${registry.address().port}/left-pad`;
+    const content = Buffer.from("from the copy\n");
+    const fill = async (work) => writeFileSync(join(work, "tree.tar"), Buffer.concat([tarHeader({ name: Buffer.from("app/note.txt"), size: content.length, mode: 0o644, type: "0" }), content, tarPadding(content.length), TAR_END]), { mode: 0o644 });
+    const command = `cat note.txt; curl -sS ${url}; echo; curl -sS -o /dev/null -w 'put %{http_code}\\n' -X PUT -d x ${url}; curl -sS -o /dev/null -w 'web %{http_code}\\n' http://public.example.test:${web.address().port}/; { env | grep -c VERA_ || true; } | sed 's/^/keys /'; test ! -e /work/tree.tar && echo 'archive gone' || true`;
+    const seen = hits.web.length;
+    const out = await sandbox.check({ ...A, project: "a".repeat(24) }, { command, folder: "app" }, fill);
+    assert.equal(out.ok, true, out.error);
+    assert.equal(out.exitCode, 0, out.output);
+    assert.equal(out.output, "from the copy\nregistry answered\nput 403\nweb 403\nkeys 0\narchive gone\n");
+    assert.deepEqual(hits.registry, [{ method: "GET", path: "/left-pad" }]);
+    assert.equal(hits.web.length, seen);
+    assert.deepEqual(leftovers(), [], "no container is left after a check");
+    assert.deepEqual(refusals, [], "the guard refused nothing the service asked");
+    assert.deepEqual(readdirSync(join(data, "scratch")), [], "nothing of the run is kept");
   });
 
   const run = async (caller, code) => {

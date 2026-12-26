@@ -38,15 +38,18 @@ export const proxyAuthorization = (token) => `Basic ${Buffer.from(`run:${token}`
  *   resolve?: (host: string) => Promise<string[]>,
  *   isPublic?: (address: string) => boolean,
  *   refuse?: (host: string, port: number) => string | null | Promise<string | null>,
+ *   inspect?: { terminate: (host: string, port: number) => boolean, refuse: (req: import("node:http").IncomingMessage) => string | null } | null,
  *   logAllow?: boolean,
  *   upstreamTls?: { ca?: string | string[], rejectUnauthorized?: boolean },
  *   log?: (line: string) => void,
  *   connectTimeoutMs?: number,
  *   idleMs?: number,
  * }} options `resolve`, `isPublic` and `upstreamTls` are the seams of a test that has no public address and no public certificate; the sidecar passes none. `refuse` and `logAllow` are the proxy's
- * own (`createEgressProxy`): they are asked and written for what a terminated host asks as well as for what is only tunnelled.
+ * own (`createEgressProxy`): they are asked and written for what a terminated host asks as well as for what is only tunnelled. `inspect` names hosts whose TLS is ended too, so that each request
+ * to them is judged (`refuse` answers why one is not carried) and goes without the client's `Authorization` and cookies; a host it names must be one `ca` permits, and `refuse` of the host must
+ * close every way to it that is not terminated.
  */
-export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isPublic, refuse: refuseHost, logAllow, upstreamTls = {}, log = () => {}, connectTimeoutMs = 15_000, idleMs = 300_000 }) {
+export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isPublic, refuse: refuseHost, inspect = null, logAllow, upstreamTls = {}, log = () => {}, connectTimeoutMs = 15_000, idleMs = 300_000 }) {
   const wanted = token === null ? null : Buffer.from(proxyAuthorization(token));
   const authorized = (header) => {
     if (wanted === null) return true;
@@ -95,7 +98,7 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
     const host = m ? hostKey(m[1]).toLowerCase().replace(/\.$/, "") : "";
     const port = m ? Number(m[2]) : 0;
     const found = host ? bindingsOf(host, port) : [];
-    if (found.length === 0) return void passConnect(req, socket, head);
+    if (found.length === 0 && !inspect?.terminate(host, port)) return void passConnect(req, socket, head);
     socket.on("error", () => {});
     try {
       if (!ca) throw new Denied(502, "this run has no authority to end TLS with");
@@ -150,6 +153,15 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
     if (!verdict.ok) {
       log(`deny host=${host} port=${port} reason=${verdict.reason}`);
       return void refuse(res, 403, verdict.reason);
+    }
+    if (inspect) {
+      const why = inspect.refuse(req);
+      if (why) {
+        log(`deny host=${host} port=${port} reason=${why}`);
+        return void refuse(res, 403, why);
+      }
+      delete headers.authorization;
+      delete headers.cookie;
     }
     // The upstream is asked for the host CONNECT named, whatever the request's own Host said.
     headers.host = port === 443 ? host : `${host}:${port}`;

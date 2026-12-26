@@ -298,3 +298,31 @@ test("an offline run is given one directory of its own, and no folder, home, soc
   const online = sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "true", binds: [own], caps: capsOf(JOBS) });
   assert.notEqual(checkSandboxCreate(way, NAME, online), null);
 });
+
+test("a project's check is given its own directory and at most the registries' socket: nothing of a person's, and no key", () => {
+  const sockets = "/srv/vera/run/sockets/sandbox";
+  const withEgress = sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT, egressRoot: sockets });
+  const own = `${ROOT}/scratch/${"0".repeat(32)}:/work`;
+  const registries = `${sockets}/registries:/run/vera/egress:ro`;
+  const body = (extra) => sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "true", binds: [own, registries], caps: capsOf(JOBS), check: true, ...extra });
+  const why = (mutate, from = withEgress) => {
+    const made = body();
+    mutate(made);
+    return checkSandboxCreate(from, NAME, made);
+  };
+  assert.equal(checkSandboxCreate(withEgress, NAME, body()), null);
+  assert.equal(checkSandboxCreate(withEgress, NAME, body({ binds: [own] })), null, "with no egress service it has no way out");
+  const [folder, home] = sandboxBinds(ROOT, PERSON, "chat");
+  for (const extra of [home, folder, `${sockets}/u-${PERSON}:/run/vera/egress:ro`, `${sockets}/registries:/run/vera/egress`, `${sockets}:/run/vera/egress:ro`]) {
+    assert.match(why((b) => (b.HostConfig.Binds = [own, extra])), /one directory of its own/, extra);
+  }
+  assert.match(why((b) => (b.HostConfig.Binds = [own, registries, home])), /one directory of its own/);
+  assert.match(why((b) => (b.HostConfig.Binds = [folder, registries])), /one directory of its own/);
+  assert.match(why((b) => b.Env.push(`VERA_LEASE_TOKEN=jt_${"a".repeat(64)}`)), /no key/);
+  assert.match(why((b) => (b.HostConfig.NetworkMode = "host")), /no network/);
+  assert.match(why((b) => (b.Labels["com.vera.sandbox.offline"] = "true")), /one label/);
+  assert.match(why(() => {}, policy), /one directory of its own/, "a guard with no egress root allows no socket");
+  // A person's own run is never given the registries' socket in place of its person's.
+  const run = sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "true", binds: [...sandboxBinds(ROOT, PERSON, "chat"), registries], caps: capsOf(JOBS) });
+  assert.match(checkSandboxCreate(withEgress, NAME, run), /egress socket directory/);
+});

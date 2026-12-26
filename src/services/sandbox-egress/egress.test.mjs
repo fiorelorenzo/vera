@@ -72,10 +72,10 @@ async function site(t, host = PUBLIC) {
 }
 
 /** The egress service on a directory of its own. `real` leaves the proxy's judge as it is; otherwise it is the stand-in's. */
-async function rig(t, { real = false, broker = null, ownNames = ["vera.example.test"], upstreamTls, limits, now, anyPort = true } = {}) {
+async function rig(t, { real = false, broker = null, ownNames = ["vera.example.test"], registries, registryPort, upstreamTls, limits, now, anyPort = true } = {}) {
   const dir = scratch(t);
   const dns = makeResolver();
-  const egress = createSandboxEgress({ dir, logDir: join(dir, "logs"), broker, ownNames, resolve: dns.resolve, ...(real ? {} : { isPublic: standIn }), ...(anyPort ? { portAllowed: () => true } : {}), ...(upstreamTls ? { upstreamTls } : {}), ...(limits ? { limits } : {}), ...(now ? { now } : {}) });
+  const egress = createSandboxEgress({ dir, logDir: join(dir, "logs"), broker, ownNames, resolve: dns.resolve, ...(real ? {} : { isPublic: standIn }), ...(anyPort ? { portAllowed: () => true } : {}), ...(upstreamTls ? { upstreamTls } : {}), ...(limits ? { limits } : {}), ...(now ? { now } : {}), ...(registries ? { registries, registryPort } : {}) });
   t.after(() => egress.close());
   const ensure = async (userId, email = `${userId}@example.com`) => {
     const ready = await egress.ensure({ userId, email });
@@ -496,4 +496,66 @@ test("a key that was cut is asked about again at the next look at the person's k
   f.tick(31_000);
   await ensure("uA", OWNER);
   assert.equal((await callApi(socket, { port, trust: ca })).status, 200, "the key is lent again without anything restarting");
+});
+
+test("the registries' socket reaches the listed hosts alone and carries only what reads: no publishing, whatever token the run brought", async (t) => {
+  const authority = createAuthority(["example.test"], { commonName: "Test public CA" });
+  const hits = [];
+  const registry = createHttpsServer({ SNICallback: (name, cb) => cb(null, createSecureContext(authority.issue(name))) }, (req, res) => {
+    hits.push({ method: req.method, url: req.url, authorization: req.headers.authorization ?? null });
+    res.writeHead(200).end("a package");
+  });
+  const port = await listen(registry);
+  t.after(() => new Promise((resolve) => (registry.closeAllConnections(), registry.close(resolve))));
+  const { egress, dir } = await rig(t, { registries: ["public.example.test"], registryPort: port, upstreamTls: { ca: authority.certPem } });
+  assert.deepEqual(await egress.ensureRegistries(), { ok: true });
+  const socketPath = join(dir, "registries", "egress.sock");
+
+  // The run trusts the authority the socket hands out, as the image's entry has it do.
+  const ca = await new Promise((resolve, reject) => {
+    httpRequest({ socketPath, path: "/ca.pem" }, (res) => {
+      let body = "";
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () => resolve(body));
+    }).on("error", reject).end();
+  });
+  const ask = async (method, path, host = "public.example.test", at = port) => {
+    const open = await tunnel(socketPath, `${host}:${at}`);
+    if (open.status !== 200) {
+      open.socket.destroy();
+      return { status: open.status };
+    }
+    const tls = tlsConnect({ socket: open.socket, servername: host, ca });
+    await new Promise((resolve, reject) => tls.once("secureConnect", resolve).once("error", reject));
+    const body = method === "GET" || method === "HEAD" ? "" : "{}";
+    return new Promise((resolve, reject) => {
+      const req = httpRequest({ createConnection: () => tls, method, path, headers: { host: `${host}:${at}`, authorization: "Bearer someones-token", "content-length": body.length } }, (res) => {
+        let answer = "";
+        res.on("data", (chunk) => (answer += chunk));
+        res.on("end", () => (tls.destroy(), resolve({ status: res.statusCode, body: answer })));
+      });
+      req.on("error", reject);
+      req.end(body);
+    });
+  };
+
+  assert.deepEqual(await ask("GET", "/left-pad"), { status: 200, body: "a package" });
+  assert.equal((await ask("POST", "/-/npm/v1/security/advisories/bulk")).status, 200);
+  for (const [method, path] of [["PUT", "/left-pad"], ["DELETE", "/left-pad"], ["POST", "/-/v1/login"], ["POST", "/-/npm/v1/security/audits/../../../left-pad"]]) {
+    const out = await ask(method, path);
+    assert.equal(out.status, 403, `${method} ${path}`);
+    assert.match(out.body, /a check only reads from a registry/);
+  }
+  assert.deepEqual(hits.map((each) => [each.method, each.url, each.authorization]), [["GET", "/left-pad", null], ["POST", "/-/npm/v1/security/advisories/bulk", null]]);
+
+  // No other host, and no other port of the listed one: not through a tunnel, and not over plain http.
+  assert.equal((await ask("GET", "/", "api-a.vera.test")).status, 403);
+  assert.equal((await ask("GET", "/", "public.example.test", 80)).status, 403);
+  assert.equal((await get(socketPath, "http://public.example.test/left-pad")).status, 403);
+  assert.equal(hits.length, 2);
+});
+
+test("an installation that lists no registry gives a check no socket", async (t) => {
+  const { egress } = await rig(t);
+  assert.deepEqual(await egress.ensureRegistries(), { ok: false, error: "this installation allows a check no registry" });
 });

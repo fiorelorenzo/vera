@@ -2,7 +2,8 @@
 
 `features.codeReader`, off by default. A service of its own (`code-reader`, `src/services/code-reader`) that keeps a read-only copy of every
 repository a project links and answers questions about it at a named commit. It needs `features.settings`, which holds the access to GitHub,
-and the credential `CODE_READER_API_KEY`, its bearer.
+and the credential `CODE_READER_API_KEY`, its bearer. With `features.codeChecks` as well, a chat can also run a command on a throwaway copy
+of a commit ("Running a check" below).
 
 ```yaml
 features:
@@ -71,6 +72,52 @@ server, or to every voice where none does: turning the feature on in Settings is
 declares a server `code-reader` with the reader's bearer says itself which voices get it. A voice narrows the mounted server with
 `deny` or `keep`, as any other.
 
+## Running a check
+
+`features.codeChecks`, off by default, needs `features.codeReader` and `features.workspace`. It adds one tool, `repo_check`, which waits
+behind `tool_search` and costs about 250 tokens a turn once loaded:
+
+| Argument | What it is |
+| --- | --- |
+| `command` | a shell command (`pnpm install --frozen-lockfile && pnpm test`), at most 4,000 characters, run by `bash -o pipefail` at the root of the linked folder |
+| `repository`, `commit` | as in the other tools: without them, the one linked repository at the commit the conversation reads |
+| `timeoutSeconds` | a shorter limit than the installation's |
+
+The reader runs nothing itself. It makes a tar of the commit's tree from git's objects (no checkout, so no hook, filter or attribute of
+the repository has a say) and sends it with the command to the workspace service (`POST /v1/check`, with `WORKSPACE_API_KEY` and the
+chat's signed identity), whose sandbox unpacks it in a directory made for that run and removes it after. A linked folder means that folder
+alone is in the copy. Left out, and said in the answer: files over 2 MB (they are never fetched), submodules, links whose target leaves the
+tree. There is no git history. A tree over 50,000 files or 256 MB is refused.
+
+**The run** is one container of the [workspace sandbox](workspace.md#running-code) with nothing of anybody's in it: no voice's folder, no
+home, no key, no lease, `NetworkMode: none`, the caps of `workspace.jobs` (CPU, memory, time, which is at most nine minutes, output),
+`workspace.checks.diskMb` of disk, one check of a project at a time (`workspace.checks.concurrentPerProject`), counted against the person's
+own runs and the machine's memory too. Its way out is one socket that reaches `workspace.checks.registries` (npm, Yarn and PyPI unless
+the file says otherwise; an empty list is no network) over HTTPS, and ends their TLS so that only reading gets through: GET, HEAD and npm's
+audit question. A publish, a login and any other host are refused, and `Authorization` and cookies are taken off.
+
+```yaml
+features:
+  codeChecks: true
+workspace:
+  checks:                      # every value has a default
+    registries: [registry.npmjs.org, registry.yarnpkg.com, pypi.org, files.pythonhosted.org]
+    concurrentPerProject: 1
+    diskMb: 4096
+```
+
+**The answer** names the repository and commit, the command, when it ran and for how long, what the copy held, and the end of the output
+(12 KB, marked as data). `passed` is exit 0 and `failed` any other exit, unless the output says the sandbox lacked something: Docker, a
+database or another server, another runtime version, a program, a host a check does not reach; or the run passed its time, memory or disk.
+Then there is **no verdict**, and the answer says why in words with the line that says so. A verdict comes with a ready `plan_note`
+finding, whose source is `{ repository, commit, command }` ([planning.md](planning.md)). In the chat the step's row says
+`Tried pnpm test · passes`, `fails` or `no result`, with the commit, the time and the last lines under it. Like the rest of the reader's
+calls, none of it is in a shared copy of the chat.
+
+Nothing of a check is stored but the chat's own message: the copy, what was installed and what was written are removed with the run (the
+next start of the workspace service removes what a crash left). The egress service's log (`registries.log`) has the registry hosts
+reached and the refusals, with no person in it.
+
 ## The copy
 
 One bare repository per GitHub repository id and branch, under `/var/lib/vera/code-reader` on the volume `code-reader-copies`, which no other
@@ -117,7 +164,7 @@ Loopback, bearer `CODE_READER_API_KEY`:
 | --- | --- |
 | `POST /v1/refresh { project, repository }` | brings the copy to the branch's head; answers `{ commit, at, files, truncated }`. Needs the signed identity of a chat of that project |
 | `POST /v1/forget { project, repository? }` | erases what is held for one link, or for all of a project's |
-| `POST /mcp` | the tools of a voice (above), with the same signed identity |
+| `POST /mcp` | the tools of a voice (above, `repo_check` among them where checks are on), with the same signed identity |
 | `GET /status` | how many copies, and their size |
 
 `repository` is the link's own id. The reading functions (tree, search, read by lines, usages, log, blame, changes) are `reader.mjs`; the
@@ -143,11 +190,13 @@ about 700 MB here, a minute at 100 Mbit/s. A first copy has 15 minutes.
 
 - **The runtime.** The service runs git through `src/shared/runtime`, a first interface with one adapter: a process inside the service's own
   container. That adapter confines nothing by itself: no memory, process or network limit beyond what Docker puts around the whole service,
-  which is on the host's network. It is for git reading a repository, and must never run a repository's own code: running a project's checks
-  (LOR-1903) needs an adapter that starts a container or machine of its own, which a hosted installation adds the same way.
+  which is on the host's network. It is for git reading a repository, and never runs a repository's own code: a check is run by the
+  workspace service's sandbox, a container of its own for each call.
 - **The volume.** One per tenant, holding caches alone: losing it costs one slow first request per repository. No backup, no migration.
 - **More than one instance.** A volume belongs to one process: its locks and its count of readers are in memory. A second instance gets its
   own volume and its own copies, and needs no coordination to be correct, since every request asks the access service. Route by repository id
   so that two instances do not both copy the same one. `forget` must reach every instance; one that misses it erases the copy on the
   project's next request or after `keepDays`.
 - **No timers.** Eviction runs after a refresh and at start, not on a clock.
+- **Checks.** The copy of a check goes over HTTP and lives only in the run's own directory, so the reader and the sandbox need not share a
+  disk. The limits of runs at once are in the workspace service's memory, one instance of it per volume.

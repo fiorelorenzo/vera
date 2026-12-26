@@ -99,3 +99,43 @@ describe('the sentence of a step', () => {
     expect(codeCallSentence('repo_read', 'somebody', '{"files":["a"]}', localize)).toBeUndefined();
   });
 });
+
+describe('the row of a check', () => {
+  const localize = (key: string, values?: Record<string, string | number>) =>
+    `${key} ${JSON.stringify(values ?? {})}`;
+  const check = {
+    command: 'pnpm test',
+    repository: 'acme/app',
+    commit: SHA,
+    outcome: 'failed',
+    at: '2026-01-01T10:00:00.000Z',
+    seconds: 3,
+    tail: '1 failing',
+  };
+  const ran = (toolName: string, data: object = { check }): TAttachment =>
+    ({
+      type: Tools.structured_content,
+      toolCallId: '1',
+      toolName,
+      [Tools.structured_content]: data,
+    }) as unknown as TAttachment;
+  const said = (attachments?: TAttachment[]) =>
+    codeCallSentence(
+      'repo_check',
+      'code-reader',
+      { command: 'pnpm  test\n' },
+      localize,
+      attachments,
+    );
+
+  it('says how it ended only from what the code reader itself wrote about it', () => {
+    expect(said()).toBe('com_ui_repo_check {"0":"pnpm test"}');
+    expect(said([ran('repo_check_mcp_code-reader')])).toBe(
+      'com_ui_repo_check_failed {"0":"pnpm test"}',
+    );
+    expect(said([ran('repo_check_mcp_somebody-else')])).toBe('com_ui_repo_check {"0":"pnpm test"}');
+    expect(
+      said([ran('repo_check_mcp_code-reader', { check: { ...check, outcome: 'great' } })]),
+    ).toBe('com_ui_repo_check {"0":"pnpm test"}');
+  });
+});

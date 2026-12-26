@@ -975,6 +975,8 @@ function createToolEndCallback({ req, res, artifactPromises, streamId = null, jo
             type: Tools.structured_content,
             messageId: metadata.run_id,
             toolCallId: output.tool_call_id,
+            /** TENANT-ONLY: whose tool wrote it, so a card is drawn only from the product's own (`codeCheck`). */
+            toolName: output.name,
             conversationId: metadata.thread_id,
             [Tools.structured_content]: output.artifact[Tools.structured_content].data,
           };
@@ -1425,6 +1427,7 @@ function createResponsesToolEndCallback({ req, res, tracker, artifactPromises })
           const attachment = {
             type: Tools.structured_content,
             toolCallId: output.tool_call_id,
+            toolName: output.name,
             [Tools.structured_content]: output.artifact[Tools.structured_content].data,
           };
           // For Responses API, always emit attachment during streaming

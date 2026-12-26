@@ -269,8 +269,11 @@ export default function ToolCall({
   const isActionCall = domain != null && domain !== '';
   /** TENANT-ONLY: what the arguments say the step did (a file and its lines) is told before what the model wrote about it. */
   const said = useMemo(
-    () => (mcpToolName === '' ? undefined : toolCallSentence?.(mcpToolName, mcpServerName, _args)),
-    [toolCallSentence, mcpToolName, mcpServerName, _args],
+    () =>
+      mcpToolName === ''
+        ? undefined
+        : toolCallSentence?.(mcpToolName, mcpServerName, _args, attachments),
+    [toolCallSentence, mcpToolName, mcpServerName, _args, attachments],
   );
   const intent = said ?? modelIntent;
   const loneGroup = useContext(LoneGroupContext);

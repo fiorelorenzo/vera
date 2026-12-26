@@ -1,6 +1,7 @@
 /**
- * TENANT-ONLY. The calls of the code reader (`repo_tree`, `repo_search`, `repo_read`, `repo_history`, server `code-reader`), read in the
- * app: the sentence a step's row says, from its arguments, and the links of the `path:line` an answer cites.
+ * TENANT-ONLY. The calls of the code reader (`repo_tree`, `repo_search`, `repo_read`, `repo_history`, `repo_check`, server `code-reader`),
+ * read in the app: the sentence a step's row says, from its arguments (and, for a check, from how it ended), the output of a check and
+ * the links of the `path:line` an answer cites.
  *
  * A link is built from the structured content of a call's result and from no text: `{ code: [{ repository, commit, paths }] }`, which
  * the code reader alone writes (`src/services/code-reader/tools.mjs`). Neither a repository's words nor the model's are read for one.
@@ -73,12 +74,84 @@ function historySentence(args: Record<string, unknown>, localize: Localize): str
     : localize('com_ui_repo_history', { 0: path });
 }
 
+export type CodeCheck = {
+  command: string;
+  repository: string;
+  commit: string;
+  outcome: 'passed' | 'failed' | 'blocked';
+  /** Why there is no verdict, for `blocked`. */
+  reason?: { kind: string; program?: string };
+  at: string;
+  seconds: number;
+  /** The end of what the run printed. */
+  tail: string;
+};
+
+const isCheck = (value: unknown): value is CodeCheck =>
+  value != null &&
+  typeof value === 'object' &&
+  'command' in value &&
+  typeof value.command === 'string' &&
+  'repository' in value &&
+  typeof value.repository === 'string' &&
+  'commit' in value &&
+  typeof value.commit === 'string' &&
+  'tail' in value &&
+  typeof value.tail === 'string' &&
+  'at' in value &&
+  typeof value.at === 'string' &&
+  'seconds' in value &&
+  typeof value.seconds === 'number' &&
+  'outcome' in value &&
+  (value.outcome === 'passed' || value.outcome === 'failed' || value.outcome === 'blocked');
+
+/**
+ * What a `repo_check` call answered, from its structured content, when the head says the code reader's own tool wrote it
+ * (`attachment.toolName`): a server somebody else runs cannot draw a check that never ran.
+ */
+export function codeCheck(attachment: TAttachment | undefined): CodeCheck | undefined {
+  if (attachment?.type !== Tools.structured_content) {
+    return undefined;
+  }
+  if (!('toolName' in attachment) || !isCodeReaderCall(attachment.toolName)) {
+    return undefined;
+  }
+  const data: unknown = attachment[Tools.structured_content];
+  if (data == null || typeof data !== 'object' || !('check' in data)) {
+    return undefined;
+  }
+  return isCheck(data.check) ? data.check : undefined;
+}
+
+const COMMAND_CHARS = 60;
+
+const CHECK_SENTENCES = {
+  passed: 'com_ui_repo_check_passed',
+  failed: 'com_ui_repo_check_failed',
+  blocked: 'com_ui_repo_check_blocked',
+} as const;
+
+function checkSentence(
+  args: Record<string, unknown>,
+  attachments: ReadonlyArray<TAttachment | undefined> | undefined,
+  localize: Localize,
+): string | undefined {
+  const command = textOf(args.command)?.trim().replace(/\s+/g, ' ');
+  if (command === undefined) {
+    return undefined;
+  }
+  const said = command.length > COMMAND_CHARS ? `${command.slice(0, COMMAND_CHARS - 1)}…` : command;
+  const check = attachments?.map(codeCheck).find((each) => each !== undefined);
+  return localize(check ? CHECK_SENTENCES[check.outcome] : 'com_ui_repo_check', { 0: said });
+}
+
 /** What a call of the code reader did, in words, or undefined for another tool or arguments still arriving. */
 export function codeCallSentence(
   tool: string,
   server: string | undefined,
   args: unknown,
   localize: Localize,
+  attachments?: ReadonlyArray<TAttachment | undefined>,
 ): string | undefined {
   if (server !== CODE_READER_SERVER) {
     return undefined;
@@ -115,6 +188,8 @@ export function codeCallSentence(
       return readSentence(values.files, localize);
     case 'repo_history':
       return historySentence(values, localize);
+    case 'repo_check':
+      return checkSentence(values, attachments, localize);
     default:
       return undefined;
   }

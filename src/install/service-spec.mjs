@@ -216,7 +216,8 @@ export const SERVICE_CREDENTIALS = {
   // Its own bearer, the database, and, to file the cards of an approved plan, the key the head presents to Vera Code.
   planning: (t) => ["PLANNING_API_KEY", "MONGO_PASSWORD", ...(t.features.code ? [{ file: CODE_KEY_FILE }] : [])],
   // Its own bearer alone, which the access service also takes from it: no GitHub key and no person's token is ever on its disk.
-  "code-reader": () => ["CODE_READER_API_KEY"],
+  // With checks on it also asks the workspace service to run them, with that service's bearer.
+  "code-reader": (t) => ["CODE_READER_API_KEY", ...(t.features.codeChecks ? ["WORKSPACE_API_KEY"] : [])],
   workspace: () => ["WORKSPACE_API_KEY"],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
   // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
@@ -295,8 +296,8 @@ export const TENANT_INPUTS = {
   escalation: ["containerBrowser"],
   "browser-broker": ["containerBrowser"],
   "browser-live": ["containerBrowser"],
-  // Its limits, and the port of the Settings service it asks for access.
-  "code-reader": ["codeReader", "settings"],
+  // Its limits, the port of the Settings service it asks for access, and whether it offers checks.
+  "code-reader": ["codeReader", "settings", "features"],
   settings: ["containerBrowser"],
   "docker-guard": ["containerBrowser"],
   "docker-guard-settings": ["containerBrowser"],
@@ -306,8 +307,8 @@ export const TENANT_INPUTS = {
   // Which parts it works with (the drawings, Vera Code) and the language of its questions are read once, when it starts.
   planning: ["features", "code", "artifacts", "locale"],
   "docker-guard-sandbox": ["workspace", "sandbox"],
-  // The installation's own names (`domain`, `domainAliases`), which no run reaches, are read once, when it starts.
-  "sandbox-egress": ["domain", "domainAliases"],
+  // The installation's own names (`domain`, `domainAliases`), which no run reaches, and the registries a check reads are read once, when it starts.
+  "sandbox-egress": ["domain", "domainAliases", "workspace"],
   // Its targets: which request-only services the tenant runs (`features`) and the address of each (the `servers` entries, the `artifacts` block).
   activator: ["features", "servers", "artifacts"],
   // The memory relay's model (a plan's accounts or a Bedrock model, `model-relay.mjs`) is read once, when the gate starts: `INPUT_DIGESTS` below holds the part of `models` it reads.

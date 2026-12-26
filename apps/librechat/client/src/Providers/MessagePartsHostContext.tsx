@@ -169,8 +169,14 @@ function useAppToolCallChrome(): ToolCallChrome {
         toolStepLabel(toolName, (key) => localize(key as TranslationKeys), language, serverName),
       toolStepSentence: (toolName, serverName) =>
         toolStepSentence(toolName, (key) => localize(key as TranslationKeys), language, serverName),
-      toolCallSentence: (toolName, serverName, args) =>
-        codeCallSentence(toolName, serverName, args, (key, values) => localize(key, values)),
+      toolCallSentence: (toolName, serverName, args, attachments) =>
+        codeCallSentence(
+          toolName,
+          serverName,
+          args,
+          (key, values) => localize(key, values),
+          attachments,
+        ),
       bindMCPOAuth,
       bindActionOAuth,
       openUrl: openInNewTab,

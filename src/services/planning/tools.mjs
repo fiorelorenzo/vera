@@ -10,8 +10,8 @@ const schema = (properties, required = []) => ({ type: "object", properties, req
 const PLAN = { type: "string", description: "A plan's id. Leave it out in the chat the plan was started in." };
 const SOURCE = {
   type: "object",
-  description: "Code at a commit ({ repository, commit, path, line }), a web address ({ url }) or a project page ({ page }).",
-  properties: { repository: { type: "string" }, commit: { type: "string" }, path: { type: "string" }, line: { type: "integer" }, url: { type: "string" }, page: { type: "string" } },
+  description: "Code at a commit ({ repository, commit, path, line }), a check run on it ({ repository, commit, command }), a web address ({ url }) or a project page ({ page }).",
+  properties: { repository: { type: "string" }, commit: { type: "string" }, path: { type: "string" }, line: { type: "integer" }, command: { type: "string" }, url: { type: "string" }, page: { type: "string" } },
   additionalProperties: false,
 };
 

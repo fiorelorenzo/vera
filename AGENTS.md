@@ -106,7 +106,7 @@ src/
                     `features.artifacts`, off by default (docs/servers/artifacts.md)
     watch/          watches a URL or price and alerts once per change; `features.watch`, off by default (docs/servers/watch.md)
     code/           Vera Code's service: the one holder of the trackers' tokens, the claims and the queue of delegated cards; `features.code`, off by default (docs/servers/code.md)
-    code-reader/    a read-only copy of each repository a project links, brought to the branch's head and read from git's objects, and the MCP tools a chat reads it with; `features.codeReader`, off by default (docs/servers/code-reader.md)
+    code-reader/    a read-only copy of each repository a project links, brought to the branch's head and read from git's objects, and the MCP tools a chat reads it with; with `features.codeChecks` also `repo_check`, a command on a throwaway copy in the workspace's sandbox; `features.codeReader`, off by default (docs/servers/code-reader.md)
     pages/          saves drafts and documents with version-checked writes: a stale `baseRevision` is refused, never merged over; `features.pages`, off by default (docs/servers/pages.md)
     projects/       the pages of each project, one local git repository each, with version-checked writes and undo, answered to the signed-in person alone; `features.projects`, off by default (docs/servers/projects.md)
     planning/       plans of a project that last for days: findings, questions and their answers, drawings and a proposal, in the head's database; an answer starts the plan's next turn in its chat once; `features.planning`, off by default (docs/servers/planning.md)

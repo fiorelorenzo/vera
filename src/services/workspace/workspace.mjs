@@ -73,6 +73,8 @@ const hasTwoNames = (st) => st?.isFile() && st.nlink > 1;
 const LINKED = "that file is hard-linked to another name: it is refused like a symlink";
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
+/** How many entries the measure of a check's directory walks before it counts as over: an installed tree of dependencies is large. */
+const CHECK_ENTRIES = 2_000_000;
 /** The caps of an offline run's directory, in and out. */
 export const SCRATCH = Object.freeze({ entries: 5000, files: 50, inputs: 10, depth: 2, fileBytes: 25 * 1024 ** 2, totalBytes: 50 * 1024 ** 2, runBytes: 500 * 1024 ** 2 });
 /** What an offline run's files may be called to be copied back: documents, sheets, pages and pictures. */
@@ -85,7 +87,7 @@ const UNREADABLE_NAME = /[\p{Cc}\p{Cf}]/u;
  * folder the run shut counts as over the cap. `reopen`, only once the container is gone, opens every folder to the service first
  * (the run's user is the service's own): while it runs, a folder could be swapped for a link between the listing and the change.
  */
-async function walkTree(dir, { reopen = false } = {}, seen = { entries: 0, bytes: 0 }) {
+async function walkTree(dir, { reopen = false, maxEntries = SCRATCH.entries } = {}, seen = { entries: 0, bytes: 0 }) {
   let entries;
   try {
     if (reopen) await chmod(dir, 0o777).catch(() => {});
@@ -96,9 +98,9 @@ async function walkTree(dir, { reopen = false } = {}, seen = { entries: 0, bytes
   }
   for (const entry of entries) {
     seen.entries += 1;
-    if (seen.entries > SCRATCH.entries) seen.bytes = Infinity;
+    if (seen.entries > maxEntries) seen.bytes = Infinity;
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) await walkTree(path, { reopen }, seen);
+    if (entry.isDirectory()) await walkTree(path, { reopen, maxEntries }, seen);
     else {
       // A file that is listed and cannot be looked at (a folder that can be read and not entered) counts as over the cap too.
       seen.bytes += await lstat(path).then((st) => st.size, (error) => (error.code === "ENOENT" ? 0 : Infinity));
@@ -706,6 +708,20 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
 
     /** What an offline run's directory holds, in bytes. */
     measureScratch: async (scratch) => (await walkTree(scratch.dir)).bytes,
+
+    /** The directory of a project's check (`check.mjs`): fresh, empty, outside every person's folders, and removed with `endCheck`. */
+    async beginCheck() {
+      const name = randomBytes(16).toString("hex");
+      const dir = join(scratchRoot, name);
+      await mkdir(scratchRoot, { recursive: true, mode: 0o700 });
+      await mkdir(dir);
+      // The container's user writes here; nothing but the service and that run reaches it.
+      await chmod(dir, 0o777);
+      return { name, dir };
+    },
+    measureCheck: async (scratch) => (await walkTree(scratch.dir, { maxEntries: CHECK_ENTRIES })).bytes,
+    /** Only call it when the run's container is gone. */
+    endCheck: (scratch) => removeTree(scratch.dir),
 
     /**
      * Copies what an offline run made into its folder and removes its directory: regular files only, under the caps, each replaced file going to the trash. What `inputs/`

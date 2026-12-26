@@ -13,6 +13,7 @@ import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { codeReaderLimits, DEFAULT_CODE_READER_PORT, DEFAULT_SETTINGS_PORT, loadTenant } from "../../tenant/tenant.mjs";
 import { createCodeAccessClient } from "../code/access-client.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
+import { createSandboxClient } from "./check.mjs";
 import { createCopies } from "./copies.mjs";
 import { createGit } from "./git.mjs";
 import { createHttp } from "./http.mjs";
@@ -38,7 +39,14 @@ const copies = createCopies({
 const access = createCodeAccessClient({ url: `http://127.0.0.1:${tenant.settings?.port ?? DEFAULT_SETTINGS_PORT}`, key });
 const reader = createReader({ copies, access, git, log });
 const { authorize } = serviceAccess({ aud: "code-read" });
-const tools = createTools({ reader, authorize, pull: createPulls(), log });
+/** The workspace service, whose sandbox runs a project's checks (`features.codeChecks`). */
+function sandboxClient() {
+  if (!tenant.features.codeChecks) return null;
+  const url = new URL(tenant.servers.find((server) => server.name === "workspace").transport.url).origin;
+  const file = serverTokenFile("WORKSPACE_API_KEY", "WORKSPACE_TOKEN_FILE");
+  return createSandboxClient({ url, key: () => readFileSync(file, "utf8").trim() });
+}
+const tools = createTools({ reader, authorize, pull: createPulls(), sandbox: sandboxClient(), log });
 
 const server = serveMcp({
   port: PORT,

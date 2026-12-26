@@ -16,6 +16,10 @@
 //   - each person has two logs no run can read: `<logs>/<person>.log` (4 MiB, then the older part goes to `.1`) of every connection let through, every key lent and cut, and
 //     `<person>.deny.log` (1 MiB) of the refusals, which says each reason once a minute and then how many more there were, so that refused traffic cannot push what was let through out of the record.
 //     Every request counts toward a limit a minute, refused or not, and so do the connections open at once.
+//
+// Beside the people's sockets there is one for a project's check (`ensureRegistries`), which holds no key and is nobody's: it reaches the installation's package registries
+// (`workspace.checks.registries`) over HTTPS and nothing else. It ends their TLS too, so that it can carry only what reads (GET, HEAD and npm's audit): code on a check cannot publish,
+// whatever token the command brought, and `Authorization` and cookies are taken off.
 import { createHash } from "node:crypto";
 import { appendFileSync, chmodSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { lookup } from "node:dns/promises";
@@ -25,12 +29,16 @@ import { ownNetworks, publicOutsideOf } from "../../../deploy/browser-container/
 import { createRunCa } from "../../shared/egress-ca.mjs";
 import { createKeeper } from "../../shared/egress-leases.mjs";
 import { createInjectingProxy } from "../../shared/egress-proxy.mjs";
-import { SANDBOX_EGRESS_SOCKET, SANDBOX_LEASE_SOCKET, SANDBOX_PERSON, sandboxEgressDirName } from "../workspace/sandbox-shape.mjs";
+import { SANDBOX_EGRESS_SOCKET, SANDBOX_LEASE_SOCKET, SANDBOX_PERSON, SANDBOX_REGISTRIES_DIR, sandboxEgressDirName } from "../workspace/sandbox-shape.mjs";
 import { CHANNEL_BASE, brokerChannel } from "./broker-channel.mjs";
 import { serveLeaseRelay } from "./lease-relay.mjs";
 
 const PERSON_ID = new RegExp(`^${SANDBOX_PERSON}$`);
 export const LIMITS = Object.freeze({ requestsPerMinute: 600, openConnections: 64, logBytes: 4 * 1024 * 1024, denyLogBytes: 1024 * 1024 });
+/** The registries' socket: an install asks for every package it names, and two checks may go at once. */
+export const REGISTRY_LIMITS = Object.freeze({ requestsPerMinute: 20_000, openConnections: 128 });
+/** The one thing sent to a registry that only reads: the question npm and pnpm put about known vulnerabilities. */
+const AUDIT = /^\/-\/npm\/v1\/security\/(advisories\/bulk|audits|audits\/quick)$/;
 /** The ports a run may reach. A key may also name a port for its own host (`host:8443`). */
 const PORTS = new Set([80, 443]);
 /** A person's keys and hosts are asked of the broker at most this often. */
@@ -145,6 +153,7 @@ export function createDenyLog(write, { now = Date.now, windowMs = DENY_WINDOW_MS
  * @param {{
  *   dir: string,
  *   logDir: string,
+ *   registries?: string[],
  *   broker?: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "grants" | "issue" | "use" | "asRelayedJob"> | null,
  *   ownNames?: string[],
  *   resolve?: (host: string) => Promise<string[]>,
@@ -156,12 +165,13 @@ export function createDenyLog(write, { now = Date.now, windowMs = DENY_WINDOW_MS
  *   now?: () => number,
  *   log?: (line: string) => void,
  * }} options `dir` is the directory of the sockets (`VERA_SANDBOX_SOCKETS`). `broker` is how the person's keys are asked for; none, and no key is added to anything and no lease socket is made. `resolve`, `isPublic`, `portAllowed` and
- * `upstreamTls` are the seams of a test with no public address and a stand-in site on a port of its own; the service passes none. `isPublic` stands for the public ranges and the host's own networks only: an address the installation's own
+ * `upstreamTls` (and `registryPort`, for a stand-in registry) are the seams of a test with no public address and a stand-in site on a port of its own; the service passes none. `isPublic` stands for the public ranges and the host's own networks only: an address the installation's own
  * name answers with is refused whatever it says. `modes` are those of a person's directory and socket: only the service's user, which is the container's too (uid 1000), may open them; a test that
  * runs as another user opens them up, which a real container's single directory and socket never need.
  */
-export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [], resolve, isPublic, portAllowed = (port) => PORTS.has(port), upstreamTls, limits = {}, modes = { dir: 0o700, socket: 0o600 }, now = Date.now, log = () => {} }) {
+export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [], registries = [], registryPort = 443, resolve, isPublic, portAllowed = (port) => PORTS.has(port), upstreamTls, limits = {}, modes = { dir: 0o700, socket: 0o600 }, now = Date.now, log = () => {} }) {
   const caps = { ...LIMITS, ...limits };
+  const registry = new Set(registries.map(normalise));
   const own = createOwnGuard({ names: ownNames, ...(resolve ? { resolve } : {}), now });
   const judge = (address) => (isPublic ?? own.isPublicRange)(address) && !own.ownsAddress(address);
   /** @type {Map<string, Promise<any>>} */
@@ -258,6 +268,26 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
     person.log(`proxy ready injects=${bindings.map((b) => `${b.secret}@${b.host}:${b.port}`).join(",") || "(nothing)"}`);
   }
 
+  /** The server of a socket, which hands each connection to the proxy of the moment, up to `most` at once. */
+  const listener = (holder, most, proxy) =>
+    createServer((client) => {
+      if (holder.clients.size >= most) {
+        holder.log(`deny reason=too many connections open at once (${most})`);
+        return void client.destroy();
+      }
+      holder.clients.add(client);
+      client.once("close", () => holder.clients.delete(client));
+      client.on("error", () => {});
+      proxy().server.emit("connection", client);
+    });
+  async function listen(server, socket) {
+    await new Promise((done, fail) => {
+      server.once("error", fail);
+      server.listen(socket, done);
+    });
+    chmodSync(socket, modes.socket);
+  }
+
   async function open(id, email) {
     const folder = join(dir, sandboxEgressDirName(id));
     mkdirSync(folder, { recursive: true, mode: modes.dir });
@@ -272,34 +302,82 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
     written.flush = denied.flush;
     const person = { id, email, folder, socket, current: null, keeper: null, cas: [], checkedAt: 0, window: { startedAt: now(), count: 0 }, clients: new Set(), server: null, lease: null, log: written };
     await refresh(person, email);
-    person.server = createServer((client) => {
-      if (person.clients.size >= caps.openConnections) {
-        person.log(`deny reason=too many connections open at once (${caps.openConnections})`);
-        return void client.destroy();
-      }
-      person.clients.add(client);
-      client.once("close", () => person.clients.delete(client));
-      client.on("error", () => {});
-      person.current.proxy.server.emit("connection", client);
-    });
-    await new Promise((done, fail) => {
-      person.server.once("error", fail);
-      person.server.listen(socket, done);
-    });
-    chmodSync(socket, modes.socket);
+    person.server = listener(person, caps.openConnections, () => person.current.proxy);
+    await listen(person.server, socket);
     // Beside it, the socket a job holding a token leases a key through (`lease-relay.mjs`): the same directory is what a run is given, so it is the same person's.
     if (broker) person.lease = await serveLeaseRelay({ socket: join(folder, SANDBOX_LEASE_SOCKET), broker, person: () => person.email, mode: modes.socket });
     log(`socket ready person=${id}`);
     return person;
   }
 
+  /** The socket of the registries, made when the first check asks: shaped like a person's, with no keys and its own way of judging. */
+  let reading = null;
+  async function openRegistries() {
+    const folder = join(dir, SANDBOX_REGISTRIES_DIR);
+    mkdirSync(folder, { recursive: true, mode: modes.dir });
+    chmodSync(folder, modes.dir);
+    const socket = join(folder, SANDBOX_EGRESS_SOCKET);
+    rmSync(socket, { force: true });
+    const denied = createDenyLog(createLineLog(join(logDir, `${SANDBOX_REGISTRIES_DIR}.deny.log`), { maxBytes: caps.denyLogBytes, now }), { now });
+    const allowed = createLineLog(join(logDir, `${SANDBOX_REGISTRIES_DIR}.log`), { maxBytes: caps.logBytes, now });
+    const written = (line) => (String(line).startsWith("deny ") ? denied(line) : allowed(line));
+    written.flush = denied.flush;
+    const shared = { folder, socket, cas: [], window: { startedAt: now(), count: 0 }, clients: new Set(), log: written, server: null, proxy: null };
+    shared.proxy = createInjectingProxy({
+      token: null,
+      bindings: [],
+      keeper: null,
+      ca: authorityOf(shared),
+      refuse: (host, port) => {
+        if (now() - shared.window.startedAt >= 60_000) shared.window = { startedAt: now(), count: 0 };
+        shared.window.count += 1;
+        if (shared.window.count > REGISTRY_LIMITS.requestsPerMinute) return `rate limit: ${REGISTRY_LIMITS.requestsPerMinute} requests a minute`;
+        if (!registry.has(normalise(host))) return "a check reaches the installation's package registries and nothing else";
+        return port === registryPort ? null : "a check reaches a registry over HTTPS alone";
+      },
+      inspect: {
+        terminate: (host, port) => port === registryPort && registry.has(host),
+        refuse: (req) => (req.method === "GET" || req.method === "HEAD" || (req.method === "POST" && AUDIT.test(req.url.split("?")[0])) ? null : `a check only reads from a registry: ${req.method} is refused`),
+      },
+      logAllow: true,
+      isPublic: judge,
+      ...(resolve ? { resolve } : {}),
+      ...(upstreamTls ? { upstreamTls } : {}),
+      log: shared.log,
+    });
+    shared.server = listener(shared, REGISTRY_LIMITS.openConnections, () => shared.proxy);
+    await listen(shared.server, socket);
+    log("registries socket ready");
+    return shared;
+  }
+
   /** The counts of refusals whose minute has ended are written out, and a run that stopped asking still has its last minute said. */
   const flushing = setInterval(() => {
-    for (const made of people.values()) made.then((person) => person.log.flush(), () => {});
+    for (const made of [...people.values(), reading]) made?.then((person) => person.log.flush(), () => {});
   }, DENY_WINDOW_MS);
   flushing.unref();
 
   return {
+    /**
+     * Makes sure the socket a check reads the registries through is there, with an authority that is good now. Resolves as `ensure` does.
+     */
+    async ensureRegistries() {
+      if (closing) return { ok: false, error: "the egress service is stopping" };
+      if (registry.size === 0) return { ok: false, error: "this installation allows a check no registry" };
+      try {
+        await ownReady;
+        if (!reading) {
+          reading = openRegistries();
+          reading.catch(() => (reading = null));
+        }
+        const shared = await reading;
+        keepAuthorities(shared, [...registry].map((host) => ({ host })));
+        return { ok: true };
+      } catch (error) {
+        log(`the socket of the registries could not be made: ${error.message}`);
+        return { ok: false, error: `the socket could not be made: ${error.code ?? error.message}` };
+      }
+    },
     /**
      * Makes sure the person has a socket and a proxy that knows their keys now. Resolves `{ ok: true }`, or `{ ok: false, error }` (a person's id that could not name a directory, a socket
      * that could not be made): the caller then runs without a network.
@@ -336,6 +414,14 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
       closing = true;
       clearInterval(ownTimer);
       clearInterval(flushing);
+      const shared = await reading?.catch(() => null);
+      if (shared) {
+        shared.log.flush({ all: true });
+        for (const client of shared.clients) client.destroy();
+        await new Promise((done) => shared.server.close(() => done()));
+        await shared.proxy.close();
+        rmSync(shared.socket, { force: true });
+      }
       for (const made of people.values()) {
         const person = await made.catch(() => null);
         if (!person) continue;

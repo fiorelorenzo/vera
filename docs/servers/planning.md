@@ -40,7 +40,7 @@ The method is the product skill `planning-a-piece-of-work` (`skills/head`, [skil
 | `project`, `by`, `voice`, `conversationId` | from the head's signed identity and the call's own metadata, never from a tool argument |
 | `title`, `goal` | what is being planned |
 | `stage` | `reading`, `asking`, `drawing`, `proposed`, `filing`, `filed`, `dropped`; it follows from what the plan holds |
-| `findings` | claims, each with its sources (`{ repository, commit, path, line }`, `{ url }` or `{ page }`) and whether it was verified; a claim with no source is not verified |
+| `findings` | claims, each with its sources (`{ repository, commit, path, line }`, `{ repository, commit, command }` for a [check](code-reader.md#running-a-check) run on it, `{ url }` or `{ page }`) and whether it was verified; a claim with no source is not verified |
 | `questions` | each with its options, the recommended one, whether it may be skipped, the answer, who gave it and where (`chat` for a question row, `artifact`) |
 | `drawings` | the artifacts published from the plan's chat since it started |
 | `proposal` | the cards proposed beside a delegated card, what was answered and the card each became |

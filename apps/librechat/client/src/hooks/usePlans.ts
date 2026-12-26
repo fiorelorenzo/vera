@@ -28,6 +28,8 @@ export interface PlanSource {
   commit?: string;
   path?: string;
   line?: number;
+  /** A check run on the commit, instead of a place in a file. */
+  command?: string;
   url?: string;
   page?: string;
 }
