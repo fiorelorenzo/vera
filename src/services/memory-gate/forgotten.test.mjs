@@ -9,8 +9,8 @@ import { startGate } from "./gate.mjs";
 
 const HEAD_KEY = "h".repeat(32);
 const BANK = "vera-owner";
-const MINE = "access:0123456789abcdef";
-const OTHERS = "access:fedcba9876543210";
+const MINE = `access:${"a".repeat(16)}`;
+const OTHERS = `access:${"b".repeat(16)}`;
 
 /** A Hindsight that lists by type, tag and state, and changes a memory's state. */
 async function hindsight(t, memories) {
