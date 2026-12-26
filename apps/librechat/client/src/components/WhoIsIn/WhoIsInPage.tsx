@@ -27,6 +27,7 @@ import {
   useCloseOne,
   useFunctions,
   useLinkExpiry,
+  useMemories,
   useWhoIsIn,
 } from './api';
 import { addsWriting, choosable, entriesOf, isOpen, isTool } from './model';
@@ -153,6 +154,8 @@ export default function WhoIsInPage() {
   const [closingAll, setClosingAll] = useState(false);
   const [linking, setLinking] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const memories = useMemories();
+  const [forgetting, setForgetting] = useState<Entry | null>(null);
   const [done, setDone] = useState<{ closed: Entry[]; failed: string[]; unread: string[] } | null>(
     null,
   );
@@ -201,16 +204,30 @@ export default function WhoIsInPage() {
   const busy = closeOne.isLoading || closeAll.isLoading;
   const kindNames = (names: SourceName[]) => names.map((name) => localize(UNREAD[name]));
 
-  const close = (target: Entry) => {
+  const shut = (target: Entry, remove: boolean) => {
     setDone(null);
+    setForgetting(null);
     closeOne.mutate(target, {
-      onSuccess: (gone) =>
+      onSuccess: (gone) => {
         setDone({
           closed: gone ? [target] : [],
           failed: gone ? [] : [target.name],
           unread: [],
-        }),
+        });
+        if (gone && remove) {
+          memories.mutate({ id: target.id, remove });
+        }
+      },
     });
+  };
+
+  /* An app that saved something into memory is closed only after its person said what happens to that. */
+  const close = (target: Entry) => {
+    if ((target.memories?.saved ?? 0) > 0) {
+      setForgetting(target);
+      return;
+    }
+    shut(target, false);
   };
 
   const closeEvery = () => {
@@ -389,6 +406,11 @@ export default function WhoIsInPage() {
             : localize('com_who_closed_count', { count: done.closed.length })}
         </Callout>
       ) : null}
+      {memories.isError ? (
+        <Callout tone="error" role="alert" className="mb-4">
+          {localize('com_who_memories_failed')}
+        </Callout>
+      ) : null}
       {functions.isError ? (
         <Callout tone="error" className="mb-4">
           {localize('com_who_open_failed')}
@@ -496,7 +518,10 @@ export default function WhoIsInPage() {
         <Block title={localize('com_who_ended_title')} help={localize('com_who_ended_help')}>
           <ul className={card}>
             {ended.map((each) => (
-              <li key={`${each.kind}-${each.id}`} className="flex items-center gap-2.5 py-3">
+              <li
+                key={`${each.kind}-${each.id}`}
+                className="flex flex-wrap items-center gap-2.5 py-3"
+              >
                 <Mark entry={each} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium break-words">{each.name}</span>
@@ -505,7 +530,34 @@ export default function WhoIsInPage() {
                       date: day(each.endedAt as string),
                     })}
                   </span>
+                  {(each.memories?.removed ?? 0) > 0 ? (
+                    <span className="text-text-secondary block text-xs">
+                      {localize('com_who_memories_removed', { count: each.memories?.removed ?? 0 })}
+                    </span>
+                  ) : null}
                 </span>
+                {(each.memories?.saved ?? 0) > 0 ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11 md:min-h-9"
+                    disabled={memories.isLoading}
+                    onClick={() => memories.mutate({ id: each.id, remove: true })}
+                  >
+                    {localize('com_who_memories_remove', { count: each.memories?.saved ?? 0 })}
+                  </Button>
+                ) : null}
+                {(each.memories?.removed ?? 0) > 0 ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11 md:min-h-9"
+                    disabled={memories.isLoading}
+                    onClick={() => memories.mutate({ id: each.id, remove: false })}
+                  >
+                    {localize('com_who_memories_restore')}
+                  </Button>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -565,6 +617,48 @@ export default function WhoIsInPage() {
             <Callout tone="warn">{localize('com_who_opening_no_asking')}</Callout>
           ) : null}
           <p className="text-text-secondary text-sm">{localize('com_who_opening_later')}</p>
+        </StepDialog>
+      ) : null}
+
+      {forgetting ? (
+        <StepDialog
+          open
+          onOpenChange={(next) => (next ? undefined : setForgetting(null))}
+          title={localize('com_who_forget_title', { name: forgetting.name })}
+          step={0}
+          steps={1}
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => setForgetting(null)}
+              >
+                {localize('com_ui_cancel')}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => shut(forgetting, false)}
+              >
+                {localize('com_who_forget_keep')}
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                className="min-h-11"
+                onClick={() => shut(forgetting, true)}
+              >
+                {localize('com_who_forget_remove')}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm">
+            {localize('com_who_forget_text', { count: forgetting.memories?.saved ?? 0 })}
+          </p>
         </StepDialog>
       ) : null}
 

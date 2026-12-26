@@ -28,7 +28,12 @@ export type AppAccess = {
   lastUsedAt: string | null;
   endedAt: string | null;
   endedReason: string | null;
+  /** What it saved into the person's memory; absent where it saved nothing. */
+  memories?: Memories;
 };
+
+/** Memories one access saved: those in the archive now, and those removed that can be put back. */
+export type Memories = { saved: number; removed: number };
 
 export type ApiKey = {
   id: string;
@@ -98,6 +103,7 @@ export type Entry = {
   anyone?: boolean;
   endedAt: string | null;
   endedReason: string | null;
+  memories?: Memories;
 };
 
 const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
@@ -136,6 +142,7 @@ export function entriesOf(sources: Sources, now = Date.now()): Entry[] {
         ends: app.expiresAt,
         endedAt: app.endedAt,
         endedReason: app.endedReason,
+        memories: app.memories,
       }),
     ),
     ...(sources.keys ?? []).map((key) =>

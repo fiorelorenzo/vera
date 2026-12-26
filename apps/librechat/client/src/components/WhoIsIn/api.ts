@@ -14,6 +14,7 @@ import type {
   MachineRecord,
   OutsideFunction,
   Sources,
+  Memories,
 } from './model';
 import { entriesOf, isOpen } from './model';
 
@@ -206,6 +207,18 @@ export async function closeEverything(): Promise<ClosedAll> {
     pairingFailed,
     appsFailed,
   };
+}
+
+/** Removes what an app's access saved into the person's memory, or puts it back. */
+export function useMemories() {
+  const client = useQueryClient();
+  return useMutation(
+    ({ id, remove }: { id: string; remove: boolean }) =>
+      request.post(url(`/tenant/outside/apps/${encodeURIComponent(id)}/memories`), {
+        remove,
+      }) as Promise<Memories>,
+    { onSettled: () => client.invalidateQueries([KEY, 'entries']) },
+  );
 }
 
 export function useCloseOne() {
