@@ -24,7 +24,12 @@ const earlier = {
   ],
 } as unknown as TMessage;
 
-const mockMessages: TMessage[] = [earlier, { messageId: 'second' } as TMessage];
+const mockMessages: TMessage[] = [
+  earlier,
+  { messageId: 'second', parentMessageId: 'first' } as TMessage,
+  /** Another branch of the same conversation, which read nothing. */
+  { messageId: 'sibling', parentMessageId: 'root' } as TMessage,
+];
 
 jest.mock('~/data-provider', () => ({
   useCachedMessages: (_id: string, select: (messages: TMessage[]) => string) => ({
@@ -56,6 +61,11 @@ describe('a citation in a follow-up answer', () => {
       'href',
       `https://github.com/acme/app/blob/${SHA}/src/a.ts#L3`,
     );
+  });
+
+  it('takes nothing from another branch of the conversation', () => {
+    answer('sibling', 'As I said, `src/a.ts:3`.');
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('takes nothing from an answer that came after it', () => {

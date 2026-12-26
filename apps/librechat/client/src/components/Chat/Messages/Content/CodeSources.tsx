@@ -17,6 +17,19 @@ const CodeSourcesContext = createContext<Map<string, CodeFile> | null>(null);
 const CITES = /`[^`\n]+:\d+(-\d+)?`/;
 const NONE = '[]';
 
+/** What the answers above `messageId` on its own branch showed, oldest first: a sibling's reading is not this answer's. */
+function readsAbove(messages: TMessage[], messageId: string): CodeRead[] {
+  const byId = new Map(messages.map((message) => [message.messageId, message]));
+  const reads: CodeRead[][] = [];
+  let at = byId.get(byId.get(messageId)?.parentMessageId ?? '');
+  while (at) {
+    byId.delete(at.messageId);
+    reads.push(codeReads(at.content, at.attachments));
+    at = byId.get(at.parentMessageId ?? '');
+  }
+  return reads.reverse().flat();
+}
+
 /** Reads the conversation's history, already cached, for what the answers before `messageId` showed. */
 function Earlier({
   conversationId,
@@ -29,13 +42,7 @@ function Earlier({
 }) {
   /** A string, so that an answer is drawn again only when what was read before it changes. */
   const select = useCallback(
-    (messages: TMessage[]) => {
-      const at = messages.findIndex((message) => message.messageId === messageId);
-      const before = at < 0 ? messages : messages.slice(0, at);
-      return JSON.stringify(
-        before.flatMap((message) => codeReads(message.content, message.attachments)),
-      );
-    },
+    (messages: TMessage[]) => JSON.stringify(readsAbove(messages, messageId)),
     [messageId],
   );
   const { data = NONE } = useCachedMessages(conversationId, select);
