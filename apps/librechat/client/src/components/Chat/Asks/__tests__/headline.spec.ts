@@ -19,3 +19,14 @@ it('cuts a long sentence at a clause, else at a word, and keeps the whole of it 
   expect(words.startsWith(`${cut.slice(0, -1)} `)).toBe(true);
   expect(under(words, cut)).toBe(words);
 });
+
+it.each([
+  'Should the invoices go through a hosted provider, e.g. Stripe, for this?',
+  'Devo scrivere al sig. Rossi o alla sede?',
+  'Postgres vs. SQLite, which one?',
+  'Should the button say “Are you sure? This cannot be undone” or less?',
+  'Il bottone dice «Sei sicuro? Non si torna indietro» o no?',
+  'Is `a ? b : c` fine here?',
+])('ends no sentence inside an abbreviation, a quotation or code: %s', (question) => {
+  expect(headline(`${question} The page has no button yet.`)).toBe(question);
+});

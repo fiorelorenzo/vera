@@ -8,11 +8,28 @@ export const TITLE_CHARS = 110;
 /** A clause that ends before this says too little to stand for the question. */
 const CLAUSE_CHARS = 40;
 
-/** Where the first sentence of a line ends: a question mark, or a stop before a capital, outside a quotation. */
+/** Words that end in a stop and no sentence, in Italian and English. */
+const ABBREVIATIONS = new Set(
+  'sig sigra sig.ra dott dott.ssa dr ing avv prof prof.ssa spett geom rag art artt nr es ecc pag cfr tel e.g i.e vs etc mr mrs ms st approx cf'.split(
+    ' ',
+  ),
+);
+
+const count = (text: string, mark: string) => text.split(mark).length - 1;
+
+/** Whether a quotation or a piece of code is still open at the end of `text`. */
+const unclosed = (text: string) =>
+  count(text, '"') % 2 !== 0 ||
+  count(text, '`') % 2 !== 0 ||
+  count(text, '“') > count(text, '”') ||
+  count(text, '«') > count(text, '»');
+
+/** Where the first sentence of a line ends: a question mark, or a stop before a capital, outside a quotation or code. */
 function firstSentence(line: string): string {
   for (const stop of line.matchAll(/\?(?=\s)|[.!](?=\s+["“«'`(]?\p{Lu})/gu)) {
     const sentence = line.slice(0, stop.index + 1);
-    if ((sentence.split('"').length - 1) % 2 === 0) {
+    const word = /[\p{L}.]*$/u.exec(line.slice(0, stop.index))?.[0].toLowerCase() ?? '';
+    if (!unclosed(sentence) && (stop[0] !== '.' || !ABBREVIATIONS.has(word))) {
       return sentence;
     }
   }

@@ -21,13 +21,13 @@
 //     gets the first answer's receipt.
 import { ownsRecord } from "../../tenant/scope.mjs";
 import { decideGate } from "./approval-decisions.mjs";
-import { MAX_ANSWER_TEXT, checkContent, isAbout, resolutionOf, schemaOfGate } from "../../shared/question.mjs";
+import { MAX_ANSWER_TEXT, checkContent, cutMarked, isAbout, resolutionOf, schemaOfGate } from "../../shared/question.mjs";
+import { MAX_QUESTION } from "./gate-store.mjs";
 
 const GATE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const KEY = /^[A-Za-z0-9._:-]{1,80}$/;
 /** A question that was just closed stays in the list for this long, so a second device sees it end instead of vanishing. */
 const SETTLED_VISIBLE_MS = 60_000;
-const QUESTION_SHOWN = 4000;
 
 /** The key a lease's question is about, as the card says it: only the short strings the service wrote, never anything else the gate holds. */
 function leaseOf(gate) {
@@ -110,7 +110,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
         const ended = gate.closed === "withdrawn" ? "cancelled" : lapsed ? "expired" : "answered";
         const status = gate.status === "pending" ? "pending" : ended;
         asks.push({
-          id: gate.id, kind: "gate", status, question: String(gate.question ?? "").slice(0, QUESTION_SHOWN), options: gate.options ?? [], profile: null,
+          id: gate.id, kind: "gate", status, question: cutMarked(String(gate.question ?? ""), MAX_QUESTION), options: gate.options ?? [], profile: null,
           requestedSchema: schemaOfGate(gate),
           ...(codeAsk(gate) ? { code: true } : {}), ...(isAbout(gate.form?.about) ? { about: gate.form.about } : {}),
           createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}), ...(gate.form?.ask?.name ? { from: String(gate.form.ask.name).slice(0, 60) } : {}),

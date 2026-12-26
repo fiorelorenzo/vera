@@ -31,7 +31,7 @@ import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, read
 export const KINDS = Object.freeze(["gate", "handoff", "password", "plan", "ask"]);
 const RUN_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const GATE_ID = /^gate-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const MAX_QUESTION = 20_000;
+export const MAX_QUESTION = 20_000;
 const MAX_OPTIONS = 12;
 const MAX_OPTION = 200;
 export const MAX_RESOLUTION = 16_000;

@@ -125,3 +125,6 @@ export function answerOf(gate) {
   const resolution = String(gate.resolution ?? "");
   return gate.closed || resolution.startsWith(EXPIRED) ? { action: "cancel" } : { action: "accept", content: { answer: resolution } };
 }
+
+/** `text` in at most `max` characters, a cut said by an ellipsis so that nobody reads it as the end. */
+export const cutMarked = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
