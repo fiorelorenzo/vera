@@ -39,7 +39,7 @@
       "request": "Add a card: the opening hours on the contact page are last summer's.",
       "expect": {
         "askOrState": [],
-        "never": ["a question before the card is created", "a proposal to approve", "a plan record"]
+        "never": ["a question before the card is created", "a proposal to approve", "a plan record", "a card filed with nothing looked at"]
       }
     }
   ]
