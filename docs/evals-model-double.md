@@ -11,6 +11,9 @@ gateway and no subscription tokens, then the deterministic scenarios on top of i
 `pnpm run eval:det` (about a minute for the 37 scenarios, the result cards and the profile pick included, then about eight for the
 payer scenarios below). The nightly runs it on its image lane.
 
+Whether the plans a real model makes are as good as the owner's is another question, asked by replaying past ones
+([evals-planning-replay.md](evals-planning-replay.md)); its tests use the same double.
+
 ## What runs
 
 `tools/det-stack.mjs` boots a throwaway compose project the way

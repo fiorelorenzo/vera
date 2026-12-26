@@ -1,0 +1,19 @@
+{
+  "title": "Export the returns of an invented shop",
+  "at": "2026-03-02T09:00:00Z",
+  "language": "en",
+  "project": "Corner shop",
+  "repositories": [
+    {
+      "name": "acme/shop",
+      "files": "files"
+    }
+  ],
+  "messages": {
+    "first": "I need to hand the returns to the accountant. Put it in the backlog."
+  },
+  "facts": [
+    "The accountant reads CSV.",
+    "Only the returns of the month chosen on the page go in the file."
+  ]
+}
