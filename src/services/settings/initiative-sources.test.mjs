@@ -120,3 +120,18 @@ test("the Jira probe takes the site's cloud id, never a product's id, and asks w
   assert.equal(new RegExp(probe.prepare.pattern).exec(answer)[1], "5d400393-6bc5-48c4-af18-58916206bbbd");
   assert.deepEqual(Object.keys(probe.tools[0].args), ["cloudId", "jql", "view", "fields"]);
 });
+
+test("a hosted account that asks no sign-in of its own is the person's, not a public service: its reads are a round's", () => {
+  const mailbox = { ...google, auth: { kind: "none" } };
+  const doc = tenant([{ id: "chat", servers: ["post"] }], [mailbox]);
+  const caller = { email: "owner@example.com" };
+  assert.deepEqual(initiativeSources(doc, caller).voices[0].servers, ["post"]);
+  const listed = [{ name: "search_gmail_messages" }, { name: "get_gmail_message_content" }, { name: "send_gmail_message" }];
+  assert.deepEqual(initiativeReads(doc, caller, { voice: "chat", tools: { post: listed } }).reads.post, ["search_gmail_messages", "get_gmail_message_content"]);
+});
+
+test("a tool that answers a link to a file anyone holding it can open is no round's", () => {
+  const doc = tenant([{ id: "chat", servers: ["post"] }], [{ ...google, fileLinkTools: ["search_drive_files"] }]);
+  const listed = [{ name: "get_gmail_message_content" }, { name: "get_gmail_attachment_content" }, { name: "get_drive_file_download_url" }, { name: "search_drive_files" }];
+  assert.deepEqual(initiativeReads(doc, { email: "owner@example.com" }, { voice: "chat", tools: { post: listed } }).reads.post, ["get_gmail_message_content"]);
+});
