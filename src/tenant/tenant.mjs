@@ -22,7 +22,7 @@
 //   - `voices[].subagents`   <- `childVoices` / `allowSelf` on the `chat` entry in `VOICES`
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
-import { isCodeService } from "./service-servers.mjs";
+import { isCodeService, isPlanningService } from "./service-servers.mjs";
 import { parseTarget } from "../services/websearch/url-guard.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -1236,6 +1236,11 @@ const FeaturesSchema = z
     // Default false. Needs a `projects` server entry (the loopback URL the service binds), the `PROJECTS_API_KEY` credential
     // (its bearer) and the database password, since a project's record is the head's.
     projects: z.boolean().default(false),
+    // `planning` service, plans that last for days and go on by themselves when answered (`src/services/planning`,
+    // docs/servers/planning.md). Default false, and on where `code` and `escalation` are and it says nothing (`impliedPlanning`,
+    // which adds what it needs). Needs a `planning` server entry (the loopback URL the service binds), the
+    // `PLANNING_API_KEY` credential (its bearer), the database password and `escalation`, which carries the questions.
+    planning: z.boolean().default(false),
     // `workspace` service, a file area per person with a folder per voice (`src/services/workspace`,
     // docs/servers/workspace.md). Default false. Needs a `workspace` server entry (the loopback URL the
     // service binds) and the `WORKSPACE_API_KEY` credential (its bearer). Its files live under the install's data directory.
@@ -1323,6 +1328,9 @@ export function codeReaderLimits(tenant) {
 
 // Vera Code's own settings (`features.code`, docs/servers/code.md). Every field has a default.
 export const DEFAULT_CODE_PORT = 8329;
+/** The port of the planning service (`features.planning`, docs/servers/planning.md). */
+export const DEFAULT_PLANNING_PORT = 8338;
+export const PLANNING_CREDENTIAL = "PLANNING_API_KEY";
 const CODE_ID = /^[a-z0-9][a-z0-9-]*$/;
 const codeId = () => z.string().regex(CODE_ID, "an id is lowercase letters, digits and hyphens, like `personal-linear`");
 const CodeInstallationSchema = z
@@ -1494,9 +1502,15 @@ const CodeSchema = z
     installations: z.array(CodeInstallationSchema).default([]),
     projects: z.array(CodeProjectSchema).default([]),
     agent: z.record(z.string(), z.unknown()).default({}),
-    // The GitHub App runs clone and push with (`github-app.mjs`): its id, and the name in `credentials` of its private key, which only the code
-    // service is given. A run is given tokens of it for one repository; a project's own `credential`, which delivers, never reaches a run.
-    githubApp: z.object({ appId: z.union([z.number().int().positive(), nonEmpty()]), privateKey: nonEmpty() }).strict().optional(),
+    // The installation's GitHub App (`github-app.mjs`): its id, and the name in `credentials` of its private key, which only the code and the
+    // Settings services are given. A run is given tokens of it for one repository; a project's own `credential`, which delivers, never reaches a
+    // run. It also reads the repositories a project links, with or without Vera Code, once it has the two values a person signs in to it with
+    // (`clientId`, and `clientSecret` as a name in `credentials`; docs/servers/code-access.md). `slug` is its name in github.com/apps/<slug>.
+    githubApp: z
+      .object({ appId: z.union([z.number().int().positive(), nonEmpty()]), privateKey: nonEmpty(), slug: nonEmpty().optional(), clientId: nonEmpty().optional(), clientSecret: nonEmpty().optional() })
+      .strict()
+      .refine((app) => Boolean(app.clientId) === Boolean(app.clientSecret), { message: "set clientId and clientSecret together", path: ["clientSecret"] })
+      .optional(),
     // Run images other than the release's (an installation made from a checkout has no release to name one).
     image: nonEmpty().optional(),
     imageChrome: nonEmpty().optional(),
@@ -1535,6 +1549,7 @@ export const SERVER_FEATURE = {
   watch: "watch",
   pages: "pages",
   projects: "projects",
+  planning: "planning",
   artifacts: "artifacts",
   workspace: "workspace",
   code: "code",
@@ -1543,10 +1558,10 @@ export const SERVER_FEATURE = {
 /** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
 /** `projects` is a likely name for somebody else's server too: only the one with this service's bearer is the product's. */
 export const isProjectsService = (server) => server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY";
-export { isCodeService };
+export { isCodeService, isPlanningService };
 export const featureOf = (server) => {
   if (server.memory) return "memory";
-  if ((server.name === "projects" && !isProjectsService(server)) || (server.name === "code" && !isCodeService(server))) return undefined;
+  if ((server.name === "projects" && !isProjectsService(server)) || (server.name === "code" && !isCodeService(server)) || (server.name === "planning" && !isPlanningService(server))) return undefined;
   return SERVER_FEATURE[server.name];
 };
 
@@ -2029,8 +2044,8 @@ function checkRoles(tenant, ctx) {
 // names what to change. Pages and artifacts are per person (their documents carry the user they were made for), so they
 // run like the rest.
 const SHARED_SERVICES = ["dispatch", "escalation", "skills", "watch", "pages", "projects", "artifacts", "workspace"];
-/** The two names a third party's server may carry too: only the product's own is shared. */
-const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService };
+/** The names a third party's server may carry too: only the product's own is shared. */
+const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService, planning: isPlanningService };
 function checkAccess(tenant, ctx) {
   const issue = (path, message) => ctx.addIssue({ code: "custom", path, message });
   const voiceIds = new Set((tenant.voices ?? []).map((v) => v.id));
@@ -2902,6 +2917,18 @@ export const TenantSchema = z
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "projects" must use header auth with ref PROJECTS_API_KEY and healthcheck tool list_projects, so doctor can prove it with a real call' });
       }
     }
+    if (tenant.features.planning) {
+      if (!credentialRefs.has("PLANNING_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.planning requires the credential "PLANNING_API_KEY" (the bearer token of the planning service)' });
+      if (!tenant.features.escalation) ctx.addIssue({ code: "custom", path: ["features", "planning"], message: "features.planning asks you questions, which reach you through features.escalation" });
+      const planning = tenant.servers.find((s) => s.name === "planning");
+      if (!planning) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.planning requires a server named "planning" (its loopback URL is the port the service binds)' });
+      } else if (!loopbackServerPort(planning)) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "planning" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
+      } else if (!isPlanningService(planning) || planning.healthcheck?.tool !== "plan_status") {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "planning" must use header auth with ref PLANNING_API_KEY and healthcheck tool plan_status, so doctor can prove it with a real call' });
+      }
+    }
     if (tenant.features.codeReader) {
       if (!credentialRefs.has("CODE_READER_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.codeReader requires the credential "CODE_READER_API_KEY" (the bearer token of the code reader)' });
       if (!tenant.features.settings) ctx.addIssue({ code: "custom", path: ["features", "codeReader"], message: "features.codeReader requires features.settings, which holds the access to GitHub" });
@@ -2912,6 +2939,11 @@ export const TenantSchema = z
       const port = tenant.code.port ?? DEFAULT_CODE_PORT;
       if (!credentialRefs.has("CODE_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'the server "code" requires the credential "CODE_API_KEY" (the bearer token of its code_status tool)' });
       if (loopbackServerPort(code) !== port || code.healthcheck?.tool !== "code_status") ctx.addIssue({ code: "custom", path: ["servers"], message: `server "code" must be streamable-http on http://127.0.0.1:${port}/mcp with healthcheck tool code_status, the code service's own address` });
+    }
+    // The GitHub App is used with Vera Code off too (reading linked repositories), so what it names is checked either way.
+    for (const field of ["privateKey", "clientSecret"]) {
+      const ref = tenant.code.githubApp?.[field];
+      if (ref && !credentialRefs.has(ref)) ctx.addIssue({ code: "custom", path: ["code", "githubApp", field], message: `the GitHub App names the credential "${ref}", which \`credentials\` does not have` });
     }
     // Vera Code: each tracker installation names a token of `credentials`, under an id of its own.
     if (tenant.features.code) {
@@ -2925,7 +2957,6 @@ export const TenantSchema = z
         }
       });
       const { githubApp } = tenant.code;
-      if (githubApp && !credentialRefs.has(githubApp.privateKey)) ctx.addIssue({ code: "custom", path: ["code", "githubApp", "privateKey"], message: `the runs' GitHub App names the credential "${githubApp.privateKey}", which \`credentials\` does not have` });
       // The same file under either name would hand a run what the service merges with.
       const fileOf = (ref) => JSON.stringify(tenant.credentials[ref] ?? ref);
       const projects = new Set();
@@ -3036,6 +3067,36 @@ export const TenantSchema = z
 /** @typedef {z.infer<typeof TenantSchema>} Tenant */
 
 /**
+ * The card proposals of Vera Code's `code_plan` are `plan_propose` of the planning service now, so an installation with Vera
+ * Code on that says nothing of `features.planning` has it on where a voice had the `code` server, and keeps them: the server
+ * and the credential it needs are added where it declares none, for those voices, and the render makes the key. Nothing is
+ * asked of who installs. With no such voice there was nothing to keep (and a server no voice mounts is refused by the sync),
+ * without `features.escalation` there is nowhere to ask, and a server of somebody else's named `planning` is left as it is.
+ */
+function impliedPlanning(tenant) {
+  const features = tenant?.features;
+  if (features?.code !== true || features.escalation !== true || features.planning !== undefined || !Array.isArray(tenant.servers)) return;
+  const declared = tenant.servers.find((server) => server?.name === "planning");
+  if (declared && !isPlanningService(declared)) return;
+  const proposers = tenant.servers.some(isCodeService) && Array.isArray(tenant.voices) ? tenant.voices.filter((voice) => Array.isArray(voice?.servers) && voice.servers.includes("code")) : [];
+  if (!declared && !proposers.length) return;
+  features.planning = true;
+  tenant.credentials = { [PLANNING_CREDENTIAL]: "planning.token", ...tenant.credentials };
+  if (declared) return;
+  for (const voice of proposers) voice.servers.push("planning");
+  tenant.servers.push({
+    name: "planning",
+    transport: { kind: "streamable-http", url: `http://127.0.0.1:${DEFAULT_PLANNING_PORT}/mcp` },
+    auth: { kind: "header", header: "Authorization", ref: PLANNING_CREDENTIAL, scheme: "Bearer" },
+    chatMenu: false,
+    timeout: 60000,
+    identity: tenant.id,
+    healthcheck: { tool: "plan_status", args: {} },
+    writeTools: [],
+  });
+}
+
+/**
  * Reads and validates `<dir>/tenant.yaml`.
  *
  * @param {string} dir - the tenant directory, e.g. `tenants/acme`.
@@ -3085,6 +3146,7 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
     throw Object.assign(new Error(issues.map((issue) => `tenant.yaml: ${filePath} ${issue.message}`).join("\n")), { issues });
   }
 
+  impliedPlanning(parsed);
   const result = TenantSchema.safeParse(parsed, { error: fieldMessage });
   if (!result.success) {
     const issues = withoutShadowedIssues(result.error.issues);

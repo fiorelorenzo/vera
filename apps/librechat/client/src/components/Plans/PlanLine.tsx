@@ -1,0 +1,78 @@
+/**
+ * TENANT-ONLY. A plan in the chat it goes on in, above the composer: its stage, what it waits for and its questions as
+ * rows, answered there. Only a chat of a project has one.
+ */
+import { useEffect, useMemo } from 'react';
+import { useRecoilState, useRecoilValue } from 'recoil';
+import RowList from '~/components/Chat/Initiative/RowList';
+import { planOf, useQuestionRows } from '~/components/Chat/Asks/questionRows';
+import { useTenantAsks } from '~/hooks/useTenantAsks';
+import { isPlanDone, usePlans } from '~/hooks/usePlans';
+import { useLocalize } from '~/hooks';
+import PlanHeader from './PlanHeader';
+import store from '~/store';
+
+export default function PlanLine({ submitting }: { submitting: boolean }) {
+  const conversation = useRecoilValue(store.conversationByIndex(0));
+  const conversationId = conversation?.conversationId;
+  /* A new chat has no id of its own yet. */
+  if (conversation?.chatProjectId == null || conversationId == null || conversationId === 'new') {
+    return null;
+  }
+  return <ChatPlan key={conversationId} conversationId={conversationId} submitting={submitting} />;
+}
+
+function ChatPlan({ conversationId, submitting }: { conversationId: string; submitting: boolean }) {
+  const localize = useLocalize();
+  const scope = useMemo(() => ({ conversation: conversationId }), [conversationId]);
+  const { plans, act, refetch, enabled } = usePlans(scope);
+  const { asks, answerGate } = useTenantAsks();
+  const [focus, setFocus] = useRecoilState(store.askFocus);
+  const rows = useQuestionRows(
+    asks.filter((ask) => planOf(ask)?.chat === conversationId),
+    answerGate,
+    focus,
+  );
+
+  /* A plan is started and changed by the voice during a turn: read it again as each one ends, and as a question comes or goes. */
+  const open = asks.filter((ask) => ask.status === 'pending').length;
+  useEffect(() => {
+    if (enabled && !submitting) {
+      refetch();
+    }
+  }, [enabled, submitting, open, refetch]);
+
+  /* The newest under way, else the one that just ended here. */
+  const plan = plans.find((each) => !isPlanDone(each)) ?? plans[0];
+  if (plan == null || plan.stage === 'dropped') {
+    return null;
+  }
+  return (
+    <section
+      aria-label={localize('com_ui_plan_voice')}
+      className="mx-auto w-full max-w-3xl shrink-0 px-3 xl:max-w-4xl"
+      data-testid="plan-line"
+    >
+      <div className="border-border-light bg-surface-primary mb-2 rounded-xl border px-3 py-2">
+        <PlanHeader plan={plan} act={act} />
+      </div>
+      {rows.length > 0 && (
+        <div className="mb-2 max-h-[40vh] overflow-y-auto">
+          <RowList
+            /* The plan is named above them, and it is stopped on them: the first starts open. */
+            rows={rows.map((row) => ({
+              ...row,
+              voice: undefined,
+              note: undefined,
+              state: 'blocking' as const,
+            }))}
+            label={localize('com_ui_waiting_title')}
+            openBlocking
+            focusId={focus}
+            onFocused={() => setFocus(null)}
+          />
+        </div>
+      )}
+    </section>
+  );
+}

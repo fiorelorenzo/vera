@@ -78,14 +78,3 @@ export function ticketSurface(ticket, strings) {
   ];
   return document(strings.title, column(parts));
 }
-
-/** A plan waiting for the person's yes. */
-export function planSurface(plan, strings) {
-  const rows = plan.cards.map((card, i) => ({ n: String(i + 1), card: card.title }));
-  const parts = [
-    [{ id: "title", component: "Text", text: plan.title }],
-    [{ id: "cards", component: "vera.Table", columns: [{ key: "n", label: "#" }, { key: "card", label: strings.columns.card }], rows: { "@path": "/cards" } }],
-    [{ id: "note", component: "Text", variant: "caption", text: strings.planNote }],
-  ];
-  return document(strings.title, column(parts), { cards: rows });
-}

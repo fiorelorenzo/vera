@@ -124,6 +124,17 @@ import { StoreError } from "./store.mjs";
 const MAX_BODY = 4 * 1024 * 1024;
 
 /**
+ * The host services that reach a project's linked repositories, each with its own bearer and an identity signed for its audience: the
+ * code reader (which alone is given tokens) and the projects service (whose tool lists them with their last commit).
+ */
+export const REPOSITORY_CALLERS = Object.freeze([
+  { aud: "code-read", credential: "CODE_READER_API_KEY", token: true },
+  { aud: "projects", credential: "PROJECTS_API_KEY", token: false },
+]);
+const LINK = /^[A-Za-z0-9_-]{8,40}$/;
+const OBJECT_ID = /^[0-9a-f]{24}$/;
+
+/**
  * The host services that do a model job for one person and ask what it may run on: the audience of the identity each sends, which is also
  * whose bearer it presents, the credential that bearer is, and the one job it may ask the model of.
  */
@@ -223,7 +234,21 @@ function readFileCounts(header) {
  *   log?: (line: object) => void,
  * }} options
  */
-export function createServer({ settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, bearer, serviceKey = () => "", identify, log = () => {} }) {
+export function createServer({ settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, bearer, serviceKey = () => "", identify, log = () => {} }) {
+  /**
+   * What another service asks of the repositories: the list of a project, and for the code reader a token. Everything else it might ask
+   * is not its to ask, and answers as a wrong key does.
+   */
+  async function repositoryCall(req, url, service) {
+    const forwarded = identify(req.headers, service.aud);
+    if (!forwarded.ok) throw new HttpError(forwarded.status, forwarded.reason, forwarded.status === 401 ? "unauthorized" : "forbidden");
+    // Such a call is a chat's: one whose identity names no project reaches none, whatever the argument says.
+    if (!forwarded.caller.project) throw new HttpError(404, "not found", "not_found");
+    if (req.method === "GET" && url.pathname === "/v1/repositories") return { who: forwarded.caller.email, body: await repositories.list(forwarded.caller, url.searchParams.get("project")) };
+    const id = url.pathname.split("/")[3];
+    const { project } = await readJson(req);
+    return { who: forwarded.caller.email, body: await repositories.token(forwarded.caller, id, String(project ?? "")) };
+  }
   return createHttpServer(async (req, res) => {
     const started = Date.now();
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -243,6 +268,14 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       const key = bearer();
       const given = auth.startsWith("Bearer ") ? auth.slice(7) : "";
       if (!key || !given || !sameSecret(given, key)) {
+        const tokenRoute = req.method === "POST" && /^\/v1\/repositories\/[A-Za-z0-9_-]{8,40}\/token$/.test(url.pathname);
+        const listRoute = req.method === "GET" && url.pathname === "/v1/repositories";
+        const reading = repositories !== undefined && given && (tokenRoute || listRoute) ? REPOSITORY_CALLERS.find((entry) => { const own = serviceKey(entry.credential); return own !== "" && sameSecret(given, own) && (listRoute || entry.token); }) : undefined;
+        if (reading) {
+          const answered = await repositoryCall(req, url, reading);
+          who = answered.who;
+          return send(200, answered.body);
+        }
         // A host service's own bearer opens two reads, the model of its job and the accounts that pay for it, and only for an identity signed for
         // that service: a forged or Settings-audience identity is refused here.
         const jobRoute = req.method === "GET" && accounts !== undefined && (url.pathname === "/v1/accounts/model" || url.pathname === "/v1/accounts/route");
@@ -259,6 +292,9 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         throw new HttpError(401, "the key is wrong", "unauthorized");
       }
       if (req.method === "POST" && url.pathname === "/v1/sign-in/callback") return send(200, await settings.signIn.finish(await readJson(req)));
+      // GitHub's redirects, as the head received them: the bearer alone, since the binding is what ties each to the browser that started it.
+      if (github !== undefined && req.method === "POST" && url.pathname === "/v1/github/callback") return send(200, await github.finishSignIn(await readJson(req)));
+      if (github !== undefined && req.method === "POST" && url.pathname === "/v1/github/app/callback") return send(200, await github.finishApp(await readJson(req)));
       const identity = identify(req.headers);
       if (!identity.ok) throw new HttpError(identity.status, identity.reason, identity.status === 401 ? "unauthorized" : "forbidden");
       const fileCounts = readFileCounts(req.headers["x-vera-files"]);
@@ -358,10 +394,37 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         if (req.method === "GET" && seg.length === 3 && seg[1] === "jobs" && ID.test(seg[2])) return send(200, await settings.connections.job(caller, seg[2]));
         if (req.method === "GET" && seg.length === 2 && seg[1] === "browsers") return send(200, await settings.connections.browsers(caller));
       }
-      // What an administrator sets up of Vera Code (`code-setup.mjs`).
+      // A person's sign-in to the installation's GitHub App, what they may link with it, and the App's own making (`github-accounts.mjs`).
+      if (github !== undefined && seg[0] === "github") {
+        if (req.method === "GET" && seg.length === 1) return send(200, await github.status(caller));
+        if (seg.length === 2 && seg[1] === "sign-in") {
+          if (req.method === "POST") return send(200, await github.startSignIn(caller, await readJson(req)));
+          if (req.method === "DELETE") return send(200, await github.signOut(caller));
+        }
+        if (seg.length === 2 && seg[1] === "app" && req.method === "POST") return send(200, await github.startApp(caller, await readJson(req)));
+        if (repositories !== undefined && seg.length === 2 && req.method === "GET") {
+          if (seg[1] === "choices") return send(200, await repositories.choices(caller));
+          if (seg[1] === "boards") return send(200, await repositories.boards(caller));
+          if (seg[1] === "tracker") return send(200, await repositories.tracker(caller, url.searchParams.get("id")));
+          if (seg[1] === "work") return send(200, await repositories.work(caller, url.searchParams.get("id")));
+        }
+      }
+      // A project's linked repositories, for its page (`repositories.mjs`). No token is given to the head.
+      if (repositories !== undefined && seg[0] === "repositories") {
+        if (seg.length === 1 && req.method === "GET") return send(200, await repositories.list(caller, url.searchParams.get("project")));
+        if (seg.length === 1 && req.method === "POST") {
+          const { project, repositoryId, branch, folder } = await readJson(req);
+          return send(200, await repositories.link(caller, String(project ?? ""), { repositoryId, branch, folder }));
+        }
+        if (seg.length === 2 && seg[1] === "gone" && req.method === "POST") return send(200, await repositories.gone((await readJson(req)).project));
+        if (seg.length === 2 && req.method === "DELETE" && LINK.test(seg[1]) && OBJECT_ID.test(url.searchParams.get("project") ?? "")) return send(200, await repositories.unlink(caller, url.searchParams.get("project"), seg[1]));
+      }
+      // What an administrator sets up of Vera Code (`code-setup.mjs`), and of the GitHub App, which needs no Vera Code.
       if (req.method === "POST" && seg[0] === "code") {
         if (seg.length === 2 && seg[1] === "linear") return send(200, await settings.codeSetup.linear(caller, await readJson(req)));
         if (seg.length === 2 && seg[1] === "github-app") return send(200, await settings.codeSetup.githubApp(caller, await readJson(req)));
+        if (seg.length === 2 && seg[1] === "github-sign-in") return send(200, await settings.codeSetup.githubSignIn(caller, await readJson(req)));
+        if (seg.length === 2 && seg[1] === "reading") return send(200, await settings.codeSetup.reading(caller, await readJson(req)));
         if (seg.length === 2 && seg[1] === "voices") return send(200, await settings.codeSetup.voices(caller, await readJson(req)));
         if (seg.length === 4 && seg[1] === "projects" && seg[3] === "token" && CODE_PROJECT.test(seg[2])) return send(200, await settings.codeSetup.projectToken(caller, seg[2], await readJson(req)));
       }
@@ -388,7 +451,13 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
           return res.end(logo.bytes);
         }
       }
-      if (req.method === "POST" && seg[0] === "people" && seg[1] === "end-access" && seg.length === 2) return send(200, await settings.endAccess(caller, await readJson(req)));
+      if (req.method === "POST" && seg[0] === "people" && seg[1] === "end-access" && seg.length === 2) {
+        const body = await readJson(req);
+        const ended = await settings.endAccess(caller, body);
+        // Their GitHub sign-in goes and the links they made pause. A look at GitHub would pause them anyway, so a failure here only logs.
+        await repositories?.endPerson(body.email).catch((error) => log({ level: "warn", msg: "a removed person's repositories could not be paused", error: String(error.message).slice(0, 200) }));
+        return send(200, ended);
+      }
       if (req.method === "POST" && seg[0] === "guests" && seg[1] === "event" && seg.length === 2) return send(200, await settings.recordGuestEvent(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "people" && seg[1] === "change-address" && seg.length === 2) return send(200, await settings.changeAddress(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "connectors" && seg[1] === "discover" && seg.length === 2) return send(200, await settings.discoverConnector(caller, await readJson(req)));
@@ -487,7 +556,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       throw new HttpError(404, "not found", "not_found");
     } catch (err) {
       if (err instanceof HttpError) send(err.status, { ok: false, code: err.code, message: err.message });
-      else if (err instanceof ChangeError || err instanceof StoreError) send(err.status ?? 500, { ok: false, code: err.code, message: err.message, problems: err.problems ?? [] });
+      else if (err instanceof ChangeError || err instanceof StoreError) send(err.status ?? 500, { ok: false, code: err.code, message: err.message, problems: err.problems ?? [], ...(err.reason ? { reason: err.reason } : {}) });
       else {
         // The message of an unexpected error may carry a path or a value from the request: it goes to the log, not the caller.
         log({ level: "error", msg: "unhandled", error: String(err?.message ?? err).slice(0, 300) });

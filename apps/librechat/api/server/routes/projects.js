@@ -2,9 +2,20 @@ const express = require('express');
 const { createProjectHandlers } = require('@librechat/api');
 const { configMiddleware, requireJwtAuth } = require('~/server/middleware');
 const { overrideRefusal } = require('~/server/services/tenantModel');
+const { githubCall } = require('~/server/services/tenantGithubCalls');
 const db = require('~/models');
 
 const router = express.Router();
+
+/** TENANT-ONLY: with a deleted project goes what the code reader kept of its repositories. Told after, never waited for. */
+function dropCodeCopies(req, res, next) {
+  res.on('finish', () => {
+    if (res.statusCode === 200) {
+      void githubCall(req.user, 'POST', '/v1/repositories/gone', { project: req.params.projectId });
+    }
+  });
+  next();
+}
 const handlers = createProjectHandlers(
   {
     listChatProjects: db.listChatProjects,
@@ -31,6 +42,6 @@ router.post('/:projectId/files', configMiddleware, handlers.addProjectFile);
 router.delete('/:projectId/files/:fileId', handlers.removeProjectFile);
 router.get('/:projectId', handlers.getProject);
 router.patch('/:projectId', configMiddleware, handlers.updateProject);
-router.delete('/:projectId', handlers.deleteProject);
+router.delete('/:projectId', dropCodeCopies, handlers.deleteProject);
 
 module.exports = router;

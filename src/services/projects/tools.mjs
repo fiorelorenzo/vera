@@ -24,7 +24,12 @@ const text = (args, key, { optional = false } = {}) => {
   return value;
 };
 
-export function createTools({ projects, authorize, now = () => new Date() }) {
+/**
+ * @param {object} deps
+ * @param {(headers: object, project: string) => Promise<object[]>} [deps.repositories] the project's linked repositories as the
+ *   Settings service sees them for the call's identity (`../settings/repositories.mjs`)
+ */
+export function createTools({ projects, authorize, repositories = async () => [], now = () => new Date() }) {
   /** The project a call acts on: the chat's, or the one named. */
   const target = (args, caller, { write = false } = {}) => {
     const named = text(args, "project", { optional: true });
@@ -49,6 +54,26 @@ export function createTools({ projects, authorize, now = () => new Date() }) {
       description: "List the person's projects you can reach: id, name, what it is for and the project it sits under. A project holds the shared knowledge of a piece of work as Markdown pages.",
       inputSchema: schema({}),
       run: async (_args, caller) => ok({ projects: (await projects.list(caller)).map(({ id, name, description, parentId }) => ({ id, name, description, parentId })), thisChat: caller.project ?? null }),
+    },
+    {
+      name: "project_repositories",
+      description: "The GitHub repositories this chat's project links: each with its branch and folder, its latest commit and that commit's date, or why it is paused.",
+      inputSchema: schema({}),
+      run: async (_args, caller, ctx) => {
+        if (!caller.project) throw new ProjectError("invalid", "this chat is in no project, so it has no linked repository");
+        const linked = await repositories(ctx.headers, caller.project);
+        return ok({
+          repositories: linked.map(({ fullName, branch, folder, state, reason, checked, lastCommit }) => ({
+            repository: fullName,
+            branch,
+            ...(folder ? { folder } : {}),
+            state,
+            ...(reason ? { reason } : {}),
+            ...(checked === false ? { note: "GitHub did not answer: this is what was known before" } : {}),
+            ...(lastCommit ? { lastCommit: { sha: lastCommit.sha.slice(0, 7), date: lastCommit.at } } : {}),
+          })),
+        });
+      },
     },
     {
       name: "list_project_pages",

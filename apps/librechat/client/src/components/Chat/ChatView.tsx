@@ -212,7 +212,10 @@ function ChatViewPane({
                               }) => (
                                 /* Typing a first message is the cue that the list is next. */
                                 <div className="contents" onFocusCapture={warmMessages}>
-                                  <ChatQuestions started={!newChat} />
+                                  <ChatQuestions
+                                    started={!newChat}
+                                    submitting={chat.isSubmitting}
+                                  />
                                   <BrowserStrip />
                                   <ChatForm
                                     index={index}

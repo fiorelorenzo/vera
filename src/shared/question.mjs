@@ -18,7 +18,7 @@ const isObject = (value) => value !== null && typeof value === "object" && !Arra
 // the head is given only a valid one.
 
 export const ABOUT_VERSION = 1;
-export const ABOUT_KINDS = Object.freeze(["merge", "preview", "release", "revert", "workflows", "plan", "finding", "round", "choice"]);
+export const ABOUT_KINDS = Object.freeze(["merge", "preview", "release", "revert", "workflows", "plan", "plan-question", "finding", "round", "choice"]);
 const LINKS = new Set(["change", "card", "preview"]);
 const CODE = /^[a-z][a-z-]{0,39}$/;
 
