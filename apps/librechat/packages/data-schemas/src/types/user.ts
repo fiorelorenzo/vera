@@ -93,6 +93,7 @@ export interface IUser extends Document {
     language?: 'en' | 'it';
     /** TENANT-ONLY: the person's own switch for Vera's rounds; on unless they turned it off. */
     initiative?: boolean;
+    initiativePush?: boolean;
   };
   favorites?: TUserFavorite[];
   /** Display order for the sidebar's Pinned section: favorite and pinned-chat

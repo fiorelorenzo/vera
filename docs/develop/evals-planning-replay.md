@@ -13,6 +13,7 @@ invented cases are here (`tools/evals/planning/cases/`).
 node tools/evals/planning/replay/cli.mjs run <case dir> --out <runs>/<label>
 node tools/evals/planning/replay/cli.mjs report <runs>/<label>
 node tools/evals/planning/replay/cli.mjs report <runs>/<before> <runs>/<after>
+node tools/evals/planning/replay/cli.mjs score <case dir> --out <runs>/<label> --only cards
 ```
 
 `PLAN_REPLAY_CASES` names a directory of cases, so that a case can be named by its name. `run` plays the case and scores it
@@ -41,8 +42,11 @@ subscription is charged. `--out` is refused inside a checkout of this repository
 `messages: { first, later }`, `facts`. `later` are messages the person sent on their own, delivered one at a time when the
 planner has nothing open; `facts` are what they answered when asked, given only to a question they cover.
 
-A filed card the person could write only after seeing something a replay has not, such as a running page, says so:
-`"needs": "a running page"`. It is scored apart, so that the others are not measured against what cannot be found.
+A filed card the person could write only after seeing something a replay has not says so: `"needs": "a running page"`. It is
+scored apart, so that the others are not measured against what cannot be found. Mark a card only when what it rests on is in
+no part of the case (the messages, the facts, the board, the code at the commit) and cannot be reasoned from them: something
+seen on a running system or in the person's own data, a source or repository the case does not hold, a decision given later.
+A card the planner could have found, by reading or by asking, is not marked.
 
 Loading a case refuses what would give the answer away: a commit newer than the case, a card of the board made after it or
 with no date, or a filed card's key in the board, its projects and milestones, the messages or the facts. The run reads a
@@ -91,7 +95,7 @@ It reuses the services, not a head, so these are not measured:
 | Measure | How |
 | --- | --- |
 | Cards found, missed, added | A judge matches the proposed cards (and those created at once) with the filed ones by outcome, in full or in part; an added one is marked as asked for or not. Code checks every id it answers |
-| Done-when conditions met | In the same answer, the judge counts what each filed card requires to be done and how much of it the cards matched with it require too: what "found" alone flatters |
+| Done-when conditions met | In the same answer, the judge counts what each filed card requires to be done and how much of it the cards matched with it require too: what "found" alone flatters. `conditions <case>` has the judge list them once and keeps them on the filed cards, so that every later score counts the same ones |
 | Most filed cards one card covers | Code: a catch-all card finds much and says little |
 | False claims about the code | The judge lists what the cards, the notes and the replies state about the code, leaving out what only repeats the person, and checks each with the `repo_` tools at the commit: true, false, imprecise (the point holds, a detail does not) or unverifiable. A verdict counts only when the line it quotes (12 characters or more, with a name in it) or the absence it searched is at the commit; else it is "not proven". Code checks that the evidence exists, not that it bears the verdict out: a wrong search finds nothing and looks like proof |
 | Broken citations | Code: every `path:line` in the cards, notes and replies names a file of the commit with that many lines |

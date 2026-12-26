@@ -89,11 +89,30 @@ export const WORKSPACE_IDENTITY_TTL_SEC = 300;
 /** The shim flag the renderer adds to a browser mount whose voice mounts the workspace (`guard/workspace-tools.mjs`). */
 const WORKSPACE_TOOLS_FLAG = '--workspace-tools';
 
+/** The shim flag the renderer adds to every browser mount, so the tabs a turn opens are closed when it ends (`guard/mcp-shim.mjs`). */
+const TURN_TABS_FLAG = '--turn-tabs';
+
+/** Whether `config` is the browser guard's shim started with `--turn-tabs`: it is told which conversation each call is of. */
+export const startsTurnTabs = (config?: unknown): boolean => hasShimFlag(config, TURN_TABS_FLAG);
+
+/** The conversations that have called such a shim and whose tabs are still to be closed, so a turn with no browser asks nothing. */
+const browserConversations = new Set<string>();
+export const markBrowserConversation = (conversationId: string): void => {
+  browserConversations.add(conversationId);
+};
+/** Whether `conversationId` had such a call, forgetting it: the caller marks it again when its tabs could not all be closed. */
+export const takeBrowserConversation = (conversationId: string): boolean =>
+  browserConversations.delete(conversationId);
+
+/** Whether `config` is the browser guard's shim started with `--workspace-tools`. */
+export const startsWorkspaceTools = (config?: unknown): boolean =>
+  hasShimFlag(config, WORKSPACE_TOOLS_FLAG);
+
 /**
- * Whether `config` is the browser guard's shim started with `--workspace-tools` among its own flags: the arguments between the shim's path and the `--` that starts
+ * Whether `config` is the browser guard's shim started with `flag` among its own flags: the arguments between the shim's path and the `--` that starts
  * the browser server's command. The same word after the `--` is an argument of the browser server.
  */
-export function startsWorkspaceTools(config?: unknown): boolean {
+function hasShimFlag(config: unknown, flag: string): boolean {
   const server = config as { command?: unknown; args?: unknown } | null | undefined;
   if (typeof server?.command !== 'string' || !Array.isArray(server.args)) {
     return false;
@@ -104,7 +123,7 @@ export function startsWorkspaceTools(config?: unknown): boolean {
     return false;
   }
   const sep = args.indexOf('--', shim + 1);
-  return args.slice(shim + 1, sep < 0 ? undefined : sep).includes(WORKSPACE_TOOLS_FLAG);
+  return args.slice(shim + 1, sep < 0 ? undefined : sep).includes(flag);
 }
 
 /**

@@ -395,6 +395,13 @@ function writeContent(
         contentPart.tool_call.toolDispatchedAt ?? existingToolCall?.toolDispatchedAt,
     };
 
+    /** TENANT-ONLY: what makes this call a message stays with it; its result does not carry it, and the message card draws
+     *  the call, sent or not, from it. */
+    const message = existingToolCall?.message ?? (contentPart.tool_call as Agents.ToolCall).message;
+    if (message != null) {
+      newToolCall.message = message;
+    }
+
     if (finalUpdate) {
       newToolCall.progress = 1;
       newToolCall.output = contentPart.tool_call.output;

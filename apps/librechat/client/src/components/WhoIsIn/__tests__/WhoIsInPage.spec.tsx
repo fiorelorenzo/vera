@@ -282,6 +282,61 @@ describe('who is in', () => {
     expect(removed.mock.calls[0][0]).toContain('/tenant/outside/apps/g1');
   });
 
+  it('asks what happens to what an app remembered before closing it, and puts it back', async () => {
+    const found = {
+      ...answers(),
+      '/tenant/outside/apps': {
+        apps: [
+          app('g1', 'Claude Code', { memories: { saved: 3, removed: 0 } }),
+          app('g2', 'Old', {
+            endedAt: ago(1),
+            endedReason: 'closed',
+            memories: { saved: 0, removed: 2 },
+          }),
+        ],
+      },
+    };
+    serve(found);
+    const removed = jest.spyOn(request, 'delete').mockResolvedValue({ closed: 1 });
+    const posted = jest.spyOn(request, 'post').mockResolvedValue({ saved: 0, removed: 3 });
+    render(<WhoIsInPage />);
+    /* The line of what ended says the counts are in. */
+    await screen.findByRole('button', { name: 'Put back' });
+    fireEvent.click(screen.getByRole('button', { name: 'Close Claude Code' }));
+    expect(await screen.findByText(/It saved 3 memories/)).toBeInTheDocument();
+    expect(removed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close and remove them' }));
+    await waitFor(() =>
+      expect(posted).toHaveBeenCalledWith(expect.stringContaining('/outside/apps/g1/memories'), {
+        remove: true,
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Put back' }));
+    await waitFor(() =>
+      expect(posted).toHaveBeenLastCalledWith(
+        expect.stringContaining('/outside/apps/g2/memories'),
+        { remove: false },
+      ),
+    );
+  });
+
+  it('says why nothing can be counted while the memory is paused, and closes', async () => {
+    serve({
+      ...answers(),
+      '/tenant/outside/apps': {
+        apps: [app('g3', 'Agenda', { memories: { paused: true } })],
+      },
+    });
+    const removed = jest.spyOn(request, 'delete').mockResolvedValue({ closed: 1 });
+    const posted = jest.spyOn(request, 'post');
+    render(<WhoIsInPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close Agenda' }));
+    expect(await screen.findByText(/memory is paused/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close it' }));
+    await waitFor(() => expect(removed).toHaveBeenCalledTimes(1));
+    expect(posted).not.toHaveBeenCalled();
+  });
+
   it('asks before opening a function to apps that are in, naming them', async () => {
     serve();
     const put = jest.spyOn(request, 'put').mockResolvedValue({ functions: switches });

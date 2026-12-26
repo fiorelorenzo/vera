@@ -49,6 +49,8 @@ const {
   bindScheduledMCPBearerInvocation,
   createMCPPermissionDeniedError,
   createMCPStructuredTool,
+  isMCPToolResultError,
+  markMCPToolResultError,
   buildMCPDomainValidationConfig,
   OpenIDReauthRequiredError,
   MCPAuthenticationRefreshError,
@@ -96,6 +98,7 @@ const {
 const {
   recordApprovalOutcome,
   takeApprovedCall,
+  takeResentCall,
   takeApprovedFiles,
   withApprovalNote,
 } = require('./approvalLedger');
@@ -891,6 +894,7 @@ async function createMCPToolsImpl({
   agentId,
   projectId,
   projectTag,
+  temporary,
   res,
   mcpPermissionContext,
   user,
@@ -988,6 +992,7 @@ async function createMCPToolsImpl({
       agentId,
       projectId,
       projectTag,
+      temporary,
       res,
       mcpPermissionContext,
       user,
@@ -1414,6 +1419,12 @@ function createToolInstance({
         conversationId: receiptConversationId,
         toolCallId: config?.toolCall?.id,
       });
+      /** TENANT-ONLY: the person asked for a second try of one that may have left, knowing it may arrive twice. */
+      const resent = takeResentCall({
+        userId,
+        conversationId: receiptConversationId,
+        toolCallId: config?.toolCall?.id,
+      });
       /**
        * Product patch (docs/develop/head/tool-files.md, "A workspace file handed to a tool"): the files the call names are digested now, so the receipt's
        * identity includes the bytes (a changed file at the same path is a new send, never a replay), and the send is held to the digest the card showed.
@@ -1443,6 +1454,7 @@ function createToolInstance({
           (await getAppConfigForUser(effectiveUser?.id, effectiveUser))?.endpoints?.[
             EModelEndpoint.agents
           ]?.toolApproval,
+        again: resent,
         names: [normalizedToolKey, currentToolName, serverToolName]
           .filter(Boolean)
           .map((name) =>
@@ -1613,10 +1625,14 @@ function createToolInstance({
         }),
       );
 
+      /** TENANT-ONLY: the server said the call failed. That is known by the result's identity, which what follows may copy. */
+      const failed = isMCPToolResultError(result);
+
       /** A call the person approved in the chat says so in its result: the model never sees the
        *  card, and told nothing it reports that the call passed without one. A replay
-       *  did not run, so it is not annotated. */
-      const approved = approvedInChat && receipt.replay == null ? withApprovalNote(result) : result;
+       *  did not run, so it is not annotated, and neither did one that failed. */
+      const approved =
+        approvedInChat && receipt.replay == null && !failed ? withApprovalNote(result) : result;
       /**
        * Product patch: a server that declares `fileLinks` hands files back by a link only it
        * can open. Turn each into a file of the conversation and take the link out of the result
@@ -1660,7 +1676,7 @@ function createToolInstance({
         config: capturedServerConfig,
         answer: inlineAnswer,
       });
-      return inlineAnswer;
+      return failed ? markMCPToolResultError(inlineAnswer, true) : inlineAnswer;
     } catch (error) {
       noticeGoogleSignIn({
         user: effectiveUser,

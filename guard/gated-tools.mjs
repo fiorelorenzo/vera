@@ -17,8 +17,12 @@ export const PAGE_MUTATING_TOOLS = [
 /** Not a chrome-devtools-mcp tool; the shim answers it, only on a mount with the secret tools. */
 export const SECRET_TOOL = "fill_secret";
 
-/** Every tool the guard can hold. The shim narrows it by whether its mount has the secret tools. */
-export const GATED_TOOLS = new Set([...PAGE_MUTATING_TOOLS, SECRET_TOOL]);
+/**
+ * The calls that can be asked about, which the head's hook puts to the service before they run. A script is only read by
+ * the shim and refused there when it could write (`script-reader.mjs`), and a password was typed by the person for the
+ * very field it goes into: neither is ever a question.
+ */
+export const GATED_TOOLS = new Set(PAGE_MUTATING_TOOLS.filter((tool) => tool !== "evaluate_script"));
 
 /** A browser mount is an MCP server named `browser` or `browser-<profile>`. */
 export const BROWSER_SERVER = /^browser(?:-[A-Za-z0-9_-]{1,40})?$/;

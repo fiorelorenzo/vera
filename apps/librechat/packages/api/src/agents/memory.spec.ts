@@ -891,6 +891,34 @@ describe('buildInlineMemoryTool content filtering', () => {
   });
 });
 
+describe('buildInlineMemoryTool in a temporary chat', () => {
+  it.each(['set_memory', 'delete_memory'])(
+    'offers %s as a tool that says so and writes nothing',
+    async (toolName) => {
+      const setMemory = jest.fn();
+      const deleteMemory = jest.fn();
+      const memoryTool = await buildInlineMemoryTool({
+        toolName,
+        req: {
+          body: { isTemporary: false },
+          resolvedConversation: { isTemporary: true },
+          user: { id: 'user-1' },
+        } as unknown as ServerRequest,
+        agent: { tools: [AgentCapabilities.memory] },
+        userId: 'user-1',
+        memoryMethods: { setMemory, deleteMemory, getFormattedMemories: jest.fn() },
+        getRoleByName: jest.fn(),
+      });
+
+      const answer = await memoryTool?.invoke({ key: 'preferences', value: 'x' });
+
+      expect(String(answer)).toContain('This is a temporary chat');
+      expect(setMemory).not.toHaveBeenCalled();
+      expect(deleteMemory).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('buildInlineMemoryTool read failure', () => {
   it('refuses a limited write when current usage could not be read', async () => {
     const setMemory = jest.fn();

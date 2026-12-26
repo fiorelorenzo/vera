@@ -704,6 +704,9 @@ export interface GenerationSettledEvent {
 
 export type GenerationSettledListener = (event: GenerationSettledEvent) => void;
 
+/** TENANT-ONLY: the turn a `setTurnEndedHandler` hook is told about. */
+export type TurnEndedHandler = (turn: { conversationId: string; userId?: string }) => void;
+
 export interface TerminalJobClaim {
   readonly streamId: string;
   readonly createdAt: number;
@@ -983,6 +986,8 @@ class GenerationJobManagerClass {
    * durable work (scheduled chats, webhooks, etc.) a generation represents. */
   private approvalExpiredHandler: ApprovalExpiredHandler | undefined;
   private terminalHostActionHandler: TerminalHostActionHandler | undefined;
+  /** TENANT-ONLY: told when a turn is over. */
+  private turnEndedHandler: TurnEndedHandler | undefined;
 
   constructor(options?: GenerationJobManagerOptions) {
     const jobStore =
@@ -1151,6 +1156,11 @@ class GenerationJobManagerClass {
    * stream package to any particular trigger/scheduler implementation. */
   setApprovalExpiredHandler(handler?: ApprovalExpiredHandler): void {
     this.approvalExpiredHandler = handler;
+  }
+
+  /** TENANT-ONLY: installs the hook that runs when a turn is over (completed, failed or stopped; a paused one is not). */
+  setTurnEndedHandler(handler?: TurnEndedHandler): void {
+    this.turnEndedHandler = handler;
   }
 
   /**
@@ -4424,6 +4434,14 @@ class GenerationJobManagerClass {
     const { streamId, createdAt, status, error } = claim;
     const retainForTerminalReplay = this.terminalPublicationFailures.has(claim);
     const claimedRuntime = this.terminalClaimRuntimes.get(claim) ?? undefined;
+    /** TENANT-ONLY: the turn is over, unless a newer one already holds the stream. */
+    const holder = this.runtimeState.get(streamId);
+    if (holder == null || holder.createdAt === createdAt) {
+      this.turnEndedHandler?.({
+        conversationId: claim.conversationId ?? streamId,
+        userId: claim.userId,
+      });
+    }
     const runtime =
       claimedRuntime &&
       claimedRuntime.createdAt === createdAt &&

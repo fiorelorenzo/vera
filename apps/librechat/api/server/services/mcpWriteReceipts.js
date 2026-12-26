@@ -2,7 +2,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { logger } = require('@librechat/data-schemas');
-const { askCallRules, isAskCall, isReadCall, readCallRules } = require('@librechat/api');
+const { MESSAGE_UNKNOWN_MARK } = require('librechat-data-provider');
+const {
+  askCallRules,
+  isAskCall,
+  isChatRead,
+  isReadCall,
+  readCallRules,
+} = require('@librechat/api');
 
 /**
  * A gated MCP write (a send, a post, an invite) that is repeated after its first run must not
@@ -188,7 +195,7 @@ function isGatedByApprovalPolicy(policy, names, args) {
   if (askRuled.length > 0) {
     return askRuled.some((rules) => isAskCall(rules, args));
   }
-  if (candidates.some((n) => matches(policy.allow, n))) {
+  if (candidates.some((n) => matches(policy.allow, n) || isChatRead(policy, n, args))) {
     return false;
   }
   return policy.mode !== 'bypass' && policy.mode !== 'dontAsk';
@@ -252,11 +259,11 @@ function provesNotRun(error) {
  * problem (`401`, `OAuth`, `authentication`), so they reach the model as written.
  */
 const unknownText = ({ tool, server, at }) =>
-  `${tool} on ${server} was already called with these exact arguments (started ${at}) and never reported back, so it may or may not have gone through. It was not run again. Check the destination (the sent folder, the chat, the channel) and tell the person what you found; if they still want it, the same call is allowed through their next approval.`;
+  `${MESSAGE_UNKNOWN_MARK} ${tool} on ${server} was already called with these exact arguments (started ${at}) and never reported back, so it may or may not have gone through. It was not run again. Check the destination (the sent folder, the chat, the channel) and tell the person what you found; if they still want it, the same call is allowed through their next approval.`;
 const unreadableText = ({ tool, server }) =>
-  `The record of earlier attempts of ${tool} on ${server} could not be read, so it is unknown whether this exact call already went through. It was not run. Check the destination and tell the person; if they still want it, the same call is allowed through their next approval.`;
+  `${MESSAGE_UNKNOWN_MARK} The record of earlier attempts of ${tool} on ${server} could not be read, so it is unknown whether this exact call already went through. It was not run. Check the destination and tell the person; if they still want it, the same call is allowed through their next approval.`;
 const inFlightText = ({ tool, server }) =>
-  `${tool} on ${server} is already running with these exact arguments; wait for its result instead of repeating it.`;
+  `${MESSAGE_UNKNOWN_MARK} ${tool} on ${server} is already running with these exact arguments; wait for its result instead of repeating it.`;
 const replayText = ({ tool, server, at, outcome }) =>
   `[replay, not executed] ${tool} on ${server} already ran with these exact arguments at ${at} and was NOT run again. What it reported then: ${outcome || '(nothing)'}\nIf the person wants a second, separate copy, change what it carries, or wait ${WINDOW_MS / 60000} minutes and ask again.`;
 
@@ -557,7 +564,7 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
    * What the record found for an identity means for this call: `{ replay }`, `{ refuse }`, or
    * `{ claim: true }` when nothing about it stops this call from running.
    */
-  async function judge({ found, id, pointerFile, server, tool, callId }) {
+  async function judge({ found, id, pointerFile, server, tool, callId, again }) {
     const existing = found.record;
     if (!existing) {
       return { claim: true };
@@ -583,6 +590,10 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
       }
       if (existing.state === 'pending' && runningElsewhere(existing, age)) {
         return { refuse: inFlightText({ tool, server }) };
+      }
+      if (again) {
+        /** TENANT-ONLY: the person pressed to send it again, knowing it may arrive twice. */
+        return { claim: true };
       }
       logger.warn(
         `[MCP][receipts] ${server}/${tool}: earlier call from ${existing.at} has an unknown outcome`,
@@ -618,7 +629,7 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
     }
   }
 
-  async function decide({ id, pointerFile, serverName, toolName, toolCallId }) {
+  async function decide({ id, pointerFile, serverName, toolName, toolCallId, again }) {
     const tool = toolName;
     const server = serverName;
     const callId = CALL_ID.test(String(toolCallId ?? '')) ? String(toolCallId) : null;
@@ -640,7 +651,7 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
       if (found.corrupt) {
         return { refuse: unreadableText({ tool, server }) };
       }
-      const verdict = await judge({ found, id, pointerFile, server, tool, callId });
+      const verdict = await judge({ found, id, pointerFile, server, tool, callId, again });
       if (!verdict.claim) {
         return verdict;
       }
@@ -695,6 +706,7 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
         serverName,
         toolName,
         toolCallId: call.toolCallId,
+        again: call.again,
       });
       if (decision.start == null) {
         return decision;
@@ -768,10 +780,12 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
             try {
               result = await promise;
             } catch (error) {
-              await settle(
-                provesNotRun(error) ? 'failed' : 'unknown',
-                String(error?.message ?? error),
-              );
+              const unproven = !provesNotRun(error);
+              await settle(unproven ? 'unknown' : 'failed', String(error?.message ?? error));
+              /** TENANT-ONLY: whoever reads the error, a card included, is told it may have happened. */
+              if (unproven && error instanceof Error) {
+                error.message = `${MESSAGE_UNKNOWN_MARK} ${error.message}`;
+              }
               throw error;
             }
             if (observed?.isError === true) {

@@ -41,6 +41,9 @@ const reach = (audience) => [audience.voices.length ? `voices ${audience.voices.
  *   the product's and the team's skills every person's voices get (`voices` null: every voice), shown beside the person's own
  * @param {(conversationId: string) => Promise<{agentId: string|null, userId: string|null}|null>} [deps.conversation]  the conversation's agent and user (default: the head's database)
  */
+/** The tools a temporary chat may still call (`serveMcp`): every other one would keep something of the chat. */
+export const TEMPORARY_READS = Object.freeze(["list_skills", "skill_usage", "get_skill", "skill_history"]);
+
 export function createTools({ store, mongo, learner, voices, agentIds, authorize, sharedSkills = async () => [], conversation }) {
   const voiceEnum = { type: "string", enum: voices };
   const agentToVoice = () => Object.fromEntries(Object.entries(agentIds()).map(([voice, agent]) => [agent, voice]));

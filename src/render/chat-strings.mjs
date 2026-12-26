@@ -124,6 +124,7 @@ const STRINGS = {
       },
       signIn: { title: (service) => `${service} to reconnect`, text: "It stops answering within a few hours." },
       signedOut: { title: (name) => `${name} disconnected`, text: "It needs a new sign-in." },
+      urgent: { hidden: "A deadline is near", something: "Something is due within a day.", due: (day, time) => `Due ${day} at ${time}.` },
       outside: {
         connected: { title: (name) => `${name} can now get in`, text: "If it was not you, close it in Who can get in." },
         trying: { title: (name) => `${name} still tries`, text: "You closed it, and it keeps asking to get in." },
@@ -242,8 +243,6 @@ const STRINGS = {
         keyRotation: "keys or credentials",
         sendOnBehalf: "sending something in your name",
         purchase: "a purchase or a payment",
-        moneySurfaceAction: "a page about payments, billing or sensitive settings",
-        unresolvedElement: "an element on the page that the guard could not read",
         moneyActionPage: "a page where a payment, a deletion or a key change is confirmed",
       },
       confirmReasonDefault: "a sensitive action",
@@ -698,6 +697,7 @@ const STRINGS = {
       },
       signIn: { title: (service) => `${service} da ricollegare`, text: "Tra qualche ora smette di rispondere." },
       signedOut: { title: (name) => `${name} scollegato`, text: "Serve un nuovo accesso." },
+      urgent: { hidden: "Scadenza vicina", something: "Qualcosa scade entro un giorno.", due: (day, time) => `Scade il ${day} alle ${time}.` },
       outside: {
         connected: { title: (name) => `${name} ora può entrare`, text: "Se non sei stato tu, chiudilo in Chi può entrare." },
         trying: { title: (name) => `${name} ci riprova`, text: "L'hai chiuso, e continua a chiedere di entrare." },
@@ -803,8 +803,6 @@ const STRINGS = {
         keyRotation: "chiavi o credenziali",
         sendOnBehalf: "un invio a tuo nome",
         purchase: "un acquisto o un pagamento",
-        moneySurfaceAction: "una pagina di pagamenti, fatturazione o impostazioni delicate",
-        unresolvedElement: "un elemento della pagina che la guardia non ha saputo leggere",
         moneyActionPage: "una pagina dove si conferma un pagamento, un'eliminazione o un cambio di chiavi",
       },
       confirmReasonDefault: "un'azione delicata",

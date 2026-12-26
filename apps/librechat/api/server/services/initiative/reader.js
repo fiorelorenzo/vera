@@ -113,7 +113,8 @@ const HAND_OVER_TOOL = {
             },
             deadline: {
               type: 'string',
-              description: 'An ISO 8601 instant with its offset, when there is one.',
+              description:
+                'An ISO 8601 instant with its offset, when there is one. Of several dates, the nearest still ahead by which the person must act; a person waiting for an answer today makes it today.',
             },
             work: {
               type: 'string',
@@ -130,10 +131,11 @@ const HAND_OVER_TOOL = {
 /** The new items that are the round's own, by kind, as ids its tools take. */
 function ownItems(items = []) {
   const kinds = new Map();
-  for (const { kind, id } of items) {
-    kinds.set(kind, [...(kinds.get(kind) ?? []), id]);
+  /** A card's key is what the tracker's tools take, not the id of the notification about it. */
+  for (const { kind, id, key } of items) {
+    kinds.set(kind, (kinds.get(kind) ?? new Set()).add(key ?? id));
   }
-  return [...kinds].map(([kind, ids]) => `${kind}: ${ids.join(', ')}`).join('; ');
+  return [...kinds].map(([kind, ids]) => `${kind}: ${[...ids].join(', ')}`).join('; ');
 }
 
 function instructions({ voice, reason, news, items, now, zone, catalog }) {
@@ -142,9 +144,15 @@ function instructions({ voice, reason, news, items, now, zone, catalog }) {
     `You are the person's assistant "${voice}", looking around on your own. Nobody is waiting for an answer and nobody reads what you write outside ${HAND_OVER}.`,
     `It is ${new Date(now).toISOString()}; the person is in the time zone ${zone}.`,
     reason === 'day' ? "The person's day is starting." : `Something arrived: ${found}.`,
-    ...(items?.length
+    /** What the last round never looked at is named, or this one reads the same ones again. */
+    ...(items?.some((item) => item.quiet && item.again)
       ? [
-          `The new items that are yours, by id (${ownItems(items)}). Another new item of the same inbox or tracker is another assistant's: report nothing that rests only on it.`,
+          `The round before this one did not look at these new items (${ownItems(items.filter((item) => item.quiet && item.again))}): look at them.`,
+        ]
+      : []),
+    ...(items?.some((item) => !item.quiet)
+      ? [
+          `The new items that are yours, by id (${ownItems(items.filter((item) => !item.quiet))}). Another new item of the same inbox or tracker is another assistant's: report nothing that rests only on it.`,
         ]
       : []),
     'What would a great assistant who knows this person do now? Follow a trail as far as it goes. You can only read.',
@@ -440,24 +448,28 @@ async function readRound(round, deps) {
     const limit = LIMITS.has(outcome.ended) ? outcome.ended : outcome.limit;
     outcome = { ended: 'done', value: held, ...(limit ? { limit } : {}) };
   }
-  /** Of its own new items, those a round at its limit never looked at: they come back at the next check. */
+  /**
+   * Of its own new items, those it never looked at: a mail it did not ask for by id, any other whose id no answer it saw
+   * held. Counted for every round; one at its limit has them back at the next check (`check.js`).
+   */
   const rested = new Set(
     (outcome.value?.matters ?? []).flatMap((m) => m.sources).map((s) => s.ref),
   );
-  const unseen =
-    outcome.limit || LIMITS.has(outcome.ended)
-      ? (items ?? []).filter(
-          ({ kind, id }) =>
-            !rested.has(id) && !(kind === 'mail' ? toolbox.lookedAt(id) : toolbox.hasRead(id)),
-        )
-      : [];
+  const unseen = (items ?? []).filter(
+    ({ kind, id, key }) =>
+      ![id, key].some(
+        (ref) =>
+          ref != null &&
+          (rested.has(ref) || toolbox.lookedAt(ref) || (kind !== 'mail' && toolbox.hasRead(ref))),
+      ),
+  );
   if (outcome.ended !== 'done') {
     logger.debug(`[initiative] ${person.id}: a round of ${voice} ended (${outcome.ended})`);
     return {
       ended: outcome.ended === 'silent' ? 'no_record' : outcome.ended,
       matters: 0,
       toMake: [],
-      ...(unseen.length > 0 ? { unseen } : {}),
+      unseen,
     };
   }
   /** Asked again after the reading: nobody who left, or switched the rounds off, gets anything written. */
@@ -501,7 +513,7 @@ async function readRound(round, deps) {
     ...(outcome.limit ? { limit: outcome.limit } : {}),
     matters: written,
     toMake,
-    ...(unseen.length > 0 ? { unseen } : {}),
+    unseen,
     ...(handed.length > 0 ? { handed } : {}),
     ...(sorted?.cost ? { sorting: sorted.cost } : {}),
   };

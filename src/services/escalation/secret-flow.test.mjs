@@ -422,21 +422,17 @@ test("against a browser server that requires a pageId (chrome-devtools-mcp 1.9+)
   assert.equal(s.textOf(filled).includes(CANARY), false);
 });
 
-test("fill_secret is a gated call: on a money surface it is classified, refused without an approval, logged, and the password is not released", async (t) => {
+test("fill_secret asks nothing on a money page either: the person typed the password for that field, and the call is logged", async (t) => {
   const s = await boot(t);
   await s.gotoLogin();
-  await s.navigate("https://www.paypal.com/login"); // a redirect the page made: a model navigation to it would itself be gated
+  await s.navigate("https://www.paypal.com/login");
   const { requestId } = await requestFor(s);
   assert.ok(requestId);
   assert.equal((await s.person(await s.asked())).status, 200);
-  const refused = await s.tool("fill_secret", { requestId });
-  assert.equal(refused.isError, true);
-  assert.ok(s.textOf(refused).includes("fill_secret"), "the refusal names the tool");
-  assert.equal((await s.page()).inputs[1].value, "", "nothing was typed");
-  assert.equal(JSON.parse(await s.health()).secretRequests.submitted, 1, "the value is still held, not released, not lost");
-  const rows = s.decisions().filter((r) => r.tool === "fill_secret");
-  assert.ok(rows.length >= 1 && rows.every((r) => r.verdict === "gated" || r.verdict === "refused"), JSON.stringify(rows));
-  assert.ok(rows.every((r) => r.class !== null), "the gate classed it");
+  const filled = await s.tool("fill_secret", { requestId });
+  assert.equal(filled.isError ?? false, false, s.textOf(filled));
+  const rows = s.decisions().filter((r) => r.tool === "fill_secret" && r.event === "call");
+  assert.deepEqual(rows.map((r) => r.verdict), ["allowed"]);
   assert.equal(JSON.stringify(rows).includes(CANARY), false);
 });
 

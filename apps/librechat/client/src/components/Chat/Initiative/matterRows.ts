@@ -2,7 +2,7 @@
  * TENANT-ONLY. The matters of Vera's rounds as rows: each with its work, a press that opens a chat with its voice, and what the
  * person can say of it; under them, one quiet line of what was checked and found settled.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useChatFormContext } from '~/Providers/ChatFormContext';
 import { useRecoilValue } from 'recoil';
@@ -31,7 +31,7 @@ const filesOf = (matters: Matter[]) =>
   );
 
 /** What the composer of a matter's chat starts with: what it rests on and what was prepared. */
-export function promptOf(matter: MatterRow, localize: Localize): string {
+export function promptOf(matter: Matter & Pick<MatterRow, 'also'>, localize: Localize): string {
   const all = [matter, ...(matter.also ?? [])];
   const files = filesOf(all);
   return [
@@ -178,11 +178,12 @@ function useMattersRead() {
   const { isAuthenticated } = useAuthContext();
   const isTemporary = useRecoilValue(temporaryStore.isTemporary);
   const enabled = useGetStartupConfig().data?.initiativeEnabled === true;
-  const { data, isError } = useMattersQuery(isAuthenticated && enabled && !isTemporary);
+  const { data, isError, refetch } = useMattersQuery(isAuthenticated && enabled && !isTemporary);
   /** A held copy whose read failed holds room for nothing. */
   return {
     answer: isTemporary || !enabled || (isError && data?.held != null) ? undefined : data,
     failed: isError,
+    refetch,
   };
 }
 
@@ -198,9 +199,10 @@ export function useMatters(): MattersAnswer | undefined {
 export function useOpenMatter(): void {
   const localize = useLocalize();
   const [params, setParams] = useSearchParams();
-  const { answer, failed } = useMattersRead();
+  const { answer, failed, refetch } = useMattersRead();
   const { getValues } = useChatFormContext();
-  const [asked, setAsked] = useState<{ id: string; spec: string } | null>(null);
+  const [asked, setAsked] = useState<{ id: string; spec: string; reread?: boolean } | null>(null);
+  const reading = useRef(false);
   const id = params.get('matter');
   const spec = params.get('spec') ?? '';
   useEffect(() => {
@@ -219,7 +221,24 @@ export function useOpenMatter(): void {
     if (answer == null || answer.held != null) {
       return;
     }
-    const matter = getValues('text') ? undefined : answer.rows.find((row) => row.id === asked.id);
+    const typed = Boolean(getValues('text'));
+    /** A matter may be grouped under another's row. */
+    const matter = typed
+      ? undefined
+      : answer.rows
+          .flatMap((row): Array<Matter & Pick<MatterRow, 'also'>> => [row, ...(row.also ?? [])])
+          .find((row) => row.id === asked.id);
+    /** A press on a notification comes before the kept list has the matter: the list is read once more. */
+    if (!matter && !typed && !asked.reread) {
+      if (!reading.current) {
+        reading.current = true;
+        void refetch().finally(() => {
+          reading.current = false;
+          setAsked((current) => current && { ...current, reread: true });
+        });
+      }
+      return;
+    }
     setAsked(null);
     setParams(
       matter
@@ -227,7 +246,7 @@ export function useOpenMatter(): void {
         : new URLSearchParams(asked.spec ? { spec: asked.spec } : {}),
       { replace: true },
     );
-  }, [asked, answer, failed, getValues, localize, setParams]);
+  }, [asked, answer, failed, getValues, localize, refetch, setParams]);
 }
 
 export function useMatterRows(): InitiativeRow[] {

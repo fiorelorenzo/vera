@@ -39,12 +39,9 @@ The broker's idle sweep stops an instance after its idle period (`containerBrows
 `up` is a `docker run`/`docker start` (a second or two).
 Inside a running instance, the front stops its `chrome-devtools-mcp` child (about 137 MiB) after 10 idle minutes (`BROWSER_MCP_IDLE_MS`, 0 keeps it) and starts it again on the next call. The new child has no snapshot, so a call that names a uid is refused with a request to run `take_snapshot` first.
 
-One broker policy does not apply: the page cap (`BROWSER_BROKER_PAGE_CAP`) and the idle sweep's
-page reaping close tabs through CDP's `GET /json/close/<id>`, which the front deliberately does not
-serve, so for a container profile those calls 404 and the broker swallows them. Memory is bounded
-by the container's `--memory` limit instead, and the idle stop removes every tab by stopping the
-whole container. A bearer-authenticated close path would need the broker to hold a token, which it
-does not today.
+The broker closes tabs through the front's raw door (`/cdp-raw`) with the profile's bearer: the page cap
+(`BROWSER_BROKER_PAGE_CAP`), the idle sweep's reaping and the tabs of a finished turn (`docs/develop/servers/browser.md`, "The tabs
+of a turn").
 
 ## Where it runs
 

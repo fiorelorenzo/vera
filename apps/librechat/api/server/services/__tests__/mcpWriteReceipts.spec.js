@@ -399,6 +399,19 @@ describe('createWriteReceipts', () => {
     expect(next.result).toBeDefined();
     expect(tool.runs).toBe(2);
   });
+  it('marks a lost answer as one that may have happened, and runs it again at once only on a press that says so', async () => {
+    const tool = makeTool(async (run) => {
+      if (run === 1) {
+        throw new Error('timed out');
+      }
+      return { content: [{ type: 'text', text: 'sent' }] };
+    });
+    await expect(tool.call(receipts)).rejects.toThrow('[may have happened] timed out');
+    const again = await tool.call(receipts, { again: true }, 'a_new_card');
+
+    expect(again.result).toBeDefined();
+    expect(tool.runs).toBe(2);
+  });
 
   it('refuses a duplicate that arrives while the first is still running', async () => {
     let release;
@@ -1208,6 +1221,19 @@ describe('a call approved in the chat that no policy gates', () => {
 });
 
 describe('isGatedByApprovalPolicy', () => {
+  it('receipts a change a chat makes without a card, and no read of it', () => {
+    const chat = {
+      reads: ['get_doc_content_mcp_google'],
+      writeCalls: [{ tools: ['create_doc_mcp_google'], plain: ['title'] }],
+      readCalls: [{ tools: ['manage_focus_time_mcp_google'], plain: ['action'] }],
+    };
+    const gated = (name, args) =>
+      isGatedByApprovalPolicy({ enabled: true, mode: 'default', chat }, [name], args);
+    expect(gated('create_doc_mcp_google', { title: 'Notes' })).toBe(true);
+    expect(gated('get_doc_content_mcp_google', {})).toBe(false);
+    expect(gated('manage_focus_time_mcp_google', { action: 'list' })).toBe(false);
+  });
+
   const ask = ['send_gmail_message_mcp_gws-personal', 'Message*_mcp_openwa'];
 
   it('is gated when ask names the tool, by exact name or glob', () => {

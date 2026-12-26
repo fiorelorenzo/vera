@@ -14,7 +14,7 @@ import { codeTools, localReader } from "./replay/env.mjs";
 import { createModel, httpSend } from "./replay/model.mjs";
 import { report } from "./replay/report.mjs";
 import { runReplay } from "./replay/run.mjs";
-import { scoreRun } from "./replay/score.mjs";
+import { matchCards, scoreRun } from "./replay/score.mjs";
 
 const CASES = fileURLToPath(new URL("./cases/", import.meta.url));
 const ROLES = ["planner", "research", "overlap", "owner", "judge"];
@@ -270,6 +270,27 @@ test("a case that gives its answer away, or holds a card of later, does not load
   const spec = JSON.parse(readFileSync(join(dir, "case.json"), "utf8"));
   writeFileSync(join(dir, "case.json"), JSON.stringify({ ...spec, facts: ["As in SHOP-11."] }));
   assert.throws(() => loadCase(dir), /the facts names SHOP-11/);
+});
+
+test("conditions listed with the case are counted by the list, whatever numbers the judge answers", async () => {
+  const filed = [
+    { key: "APP-1", title: "Refunds", body: "", conditions: ["refused over the limit", "logged", "shown to the person"] },
+    { key: "APP-2", title: "Exports", body: "", conditions: ["a file", "with a date"] },
+  ];
+  const model = {
+    complete: async ({ 0: _role, ...rest }, request = rest) => {
+      const made = /### (P\d+) Refund limit/.exec(request.messages.at(-1).content)[1];
+      const [refunds, exports] = ["Refunds", "Exports"].map((title) => new RegExp(`### (E\\d+) ${title}`).exec(request.messages.at(-1).content)[1]);
+      const matches = [
+        { expected: refunds, produced: [made], full: false, conditions: { met: [1, 1, 3, 7] } },
+        { expected: exports, produced: [], full: false, conditions: { met: [1] } },
+      ];
+      return { content: [{ type: "text", text: JSON.stringify({ matches, added: [] }) }], stopReason: "end_turn" };
+    },
+  };
+  const spec = { filed, messages: { first: "Plan it", later: [] }, facts: [] };
+  const counted = await matchCards(model, spec, [{ id: "c1", title: "Refund limit", body: "" }]);
+  assert.deepEqual(counted.conditions, { asked: 5, met: 2, uncounted: 0 });
 });
 
 test("the command line takes no output inside the repository and no limit that is not a number", () => {

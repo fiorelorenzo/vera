@@ -297,4 +297,43 @@ describe('the last pass', () => {
     );
     expect(await only('Il 26/12 converte tutto, preleva entro il 28/12.')).toContain('26/12');
   });
+
+  it('keeps what it marked as unable to wait, private unless it says otherwise', async () => {
+    await mongoose.connection.collection('matters').deleteMany({});
+    await note('acme', 'urgent-1', 'Sign the form', 'Today.');
+    answer({ order: [1], line: null, urgent: [{ matter: 1 }, { matter: 9, private: false }] });
+    await pass();
+    const { brief } = await mongoose.models.InitiativeCheck.findOne({ user: 'alice' }).lean();
+    expect(brief.urgent).toEqual([
+      expect.objectContaining({ private: true, at: expect.any(Date) }),
+    ]);
+  });
+
+  it('keeps a mark not pushed yet when the next pass does not give it again', async () => {
+    await mongoose.connection.collection('matters').deleteMany({});
+    await note('acme', 'held-1', 'Sign the form', 'Today.', new Date(Date.now() + 3600_000));
+    answer({ order: [1], line: null, urgent: [{ matter: 1 }] });
+    await pass();
+    answer({ order: [1], line: null });
+    await pass();
+    const { brief } = await mongoose.models.InitiativeCheck.findOne({ user: 'alice' }).lean();
+    expect(brief.urgent).toHaveLength(1);
+  });
+
+  it('dates a mark again when the day it is due changes', async () => {
+    await mongoose.connection.collection('matters').deleteMany({});
+    await note('acme', 'moved-1', 'Sign the form', 'Today.', new Date(Date.now() + 3600_000));
+    const marked = async () => {
+      answer({ order: [1], line: null, urgent: [{ matter: 1 }] });
+      await pass();
+      const found = await mongoose.models.InitiativeCheck.findOne({ user: 'alice' }).lean();
+      return found.brief.urgent[0];
+    };
+    const first = await marked();
+    expect((await marked()).at).toEqual(first.at);
+    await mongoose.connection
+      .collection('matters')
+      .updateMany({}, { $set: { deadline: new Date(Date.now() + 72 * 3600_000) } });
+    expect((await marked()).at.getTime()).toBeGreaterThan(first.at.getTime());
+  });
 });

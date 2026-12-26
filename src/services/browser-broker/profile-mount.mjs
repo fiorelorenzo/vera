@@ -26,6 +26,9 @@ export const HANDOFF_TOOLS_FLAG = "--handoff-tools";
 /** The shim flag that gives a browser mount `save_url_to_workspace` and `save_page_pdf_to_workspace` (`workspace-tools.mjs`). The renderer adds it; a tenant file does not write it. */
 export const WORKSPACE_TOOLS_FLAG = "--workspace-tools";
 
+/** The shim flag that closes the tabs a turn opens (`guard/mcp-shim.mjs`): the renderer adds it to every browser mount. */
+export const TURN_TABS_FLAG = "--turn-tabs";
+
 /**
  * The shim's own flags of a stdio browser mount: the arguments between the shim's path and the `--` that starts the browser server's command (the same word
  * after the `--` is an argument of the browser server, not a switch of the shim). Null for a server that does not run the shim.

@@ -5,15 +5,11 @@
  * a switch of its own, which turning on write never turns on.
  */
 
-/** Sending as a part of writing: off. Whoever wants one switch for both turns this on, and nothing else changes. */
-const SEND_COMES_WITH_WRITE = false;
-
 const RANK = Object.freeze({ closed: 0, read: 1, write: 2, send: 3 });
 
 /** `never` and `unknown` are held by no level. */
 function covers(open, needed) {
-  const top = SEND_COMES_WITH_WRITE && open === 'write' ? 'send' : open;
-  return needed !== 'closed' && needed in RANK && RANK[needed] <= (RANK[top] ?? 0);
+  return needed !== 'closed' && needed in RANK && RANK[needed] <= (RANK[open] ?? 0);
 }
 
-module.exports = { covers, SEND_COMES_WITH_WRITE };
+module.exports = { covers };

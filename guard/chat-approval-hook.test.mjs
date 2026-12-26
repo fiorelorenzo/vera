@@ -87,7 +87,10 @@ test("a gated call of a browser mount is sent to preflight with its port, ids an
     reason: "It involves a refund, so I am checking with you first.",
     allowedDecisions: ["approve", "reject"],
   });
-  assert.deepEqual(noted, [["toolu_1", { class: "refund" }]], "the head learns what class it was asked about, for the second read");
+  assert.deepEqual(noted, [["toolu_1", { class: "refund", host: "dashboard.example.test" }]], "the head learns what it was asked about, for the second read and the card");
+  answer = { decision: "ask", reason: "Paying.", class: "purchase", host: "shop.example.test", label: "Paga ora", context: "Riepilogo", amount: "12,00 €" };
+  await hook(call("click_mcp_browser", { uid: "1_3" }, "toolu_2"));
+  assert.deepEqual(noted.at(-1), ["toolu_2", { class: "purchase", host: "shop.example.test", label: "Paga ora", context: "Riepilogo", amount: "12,00 €" }]);
 
   answer = { decision: "deny", reason: "The owner already declined this action." };
   assert.deepEqual(await hook(call("navigate_page_mcp_browser", { url: "https://bank.example" })), { decision: "deny", reason: "The owner already declined this action." });

@@ -1,0 +1,12 @@
+{
+  "id": "write-asked",
+  "voice": "chat",
+  "text": "[det:write-asked] make a note called asked standup",
+  "decisions": ["approve"],
+  "expect": {
+    "cards": [{ "tools": ["create_note_mcp_double"], "subagent": false }],
+    "asked": ["asked standup"],
+    "mcpCalls": [{ "server": "double", "tool": "create_note", "arguments": { "title": "asked standup" } }],
+    "finalTextIncludes": "Created the note asked standup"
+  }
+}

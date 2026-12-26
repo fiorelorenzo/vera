@@ -9,8 +9,8 @@
  *
  *   - What it opens is marked (`store.rightPanelAuto`), and neither its opening nor its closing is written to the remembered
  *     choice: the person's own persisted open or closed stays what they last chose.
- *   - A person who closes the panel while a turn runs is obeyed until the next turn: nothing reopens it, an approval waits
- *     in the chat and the header's browser button turns amber instead.
+ *   - A person who closes the panel while a turn runs is obeyed until the next turn: nothing reopens it, and the header's
+ *     browser button turns amber where the person is waited for.
  *   - It never takes the slot from a subagent's thread: the header's button says the browser is in use.
  *   - On a phone nothing rises by itself: a strip above the composer says a browser is in use, and a tap opens the sheet.
  */
@@ -80,7 +80,7 @@ export default function useBrowserPanelAuto(): void {
     }
   }, [state.submitting]);
 
-  // Opening: the first browser call of a turn, a browser approval, a handoff for the person.
+  // Opening: the first browser call of a turn, a handoff for the person.
   useEffect(() => {
     const waiting = waitingKeys(state);
     for (const key of handledAttention.current) {

@@ -39,6 +39,7 @@ export * from './mcp/loading';
 export * from './mcp/openid';
 export * from './mcp/cache';
 export * from './mcp/tools';
+export * from './mcp/status';
 export * from './mcp/lastTools';
 export * from './mcp/holds';
 export { getLookupConcurrency } from './utils/concurrency';

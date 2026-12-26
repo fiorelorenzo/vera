@@ -12,12 +12,15 @@ export function withMCPAgentContext(
   agentId?: string,
   projectId?: string,
   projectTag?: string,
+  temporary?: boolean,
 ): RequestBody {
   return {
     ...body,
     /** TENANT-ONLY: the chat's project as the head resolved it, never what the browser sent. */
     projectId,
     projectTag,
+    /** TENANT-ONLY: whether the chat is temporary (`isTemporaryChat`), never what the browser sent. */
+    temporary,
     agentId: agentId && /^agent_[A-Za-z0-9_-]+$/.test(agentId) ? agentId : undefined,
   };
 }

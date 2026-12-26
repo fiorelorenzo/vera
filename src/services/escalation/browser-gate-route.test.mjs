@@ -628,12 +628,23 @@ test("preflight judges a click by the label the shim posted: a link passes, a Pa
   assert.equal(pushes.length, 1);
 });
 
-test("preflight: a click on a uid it holds no label for passes on a billing page and asks on a checkout page", async (t) => {
+test("preflight: a click on a uid it holds no label for is never asked about, on a checkout page either: the shim looks before anything runs", async (t) => {
   const billing = await realHarness(t);
   assert.deepEqual(await billing.route.preflight(pre({ tool: "click", args: { uid: "9_9" }, toolUseId: "t1" })), { decision: "allow" });
   const checkout = await realHarness(t, { pages: [{ url: "https://example.test/checkout", title: "Checkout" }] });
-  const out = await checkout.route.preflight(pre({ tool: "click", args: { uid: "9_9" }, toolUseId: "t1" }));
-  assert.deepEqual([out.decision, out.class], ["ask", "moneyActionPage"]);
+  assert.deepEqual(await checkout.route.preflight(pre({ tool: "click", args: { uid: "9_9" }, toolUseId: "t1" })), { decision: "allow" });
+});
+
+test("preflight: the question carries the element's name, its dialog and the amount shown there, and no field it did not read", async (t) => {
+  const { route } = await realHarness(t);
+  const { parseSnapshot } = await import("../../../guard/gate-rules.mjs");
+  const tree = ['uid=3_0 RootWebArea "Cart" url="https://example.test/cart"', '  uid=3_1 dialog "Riepilogo"', '    uid=3_2 button "Paga ora"', '  uid=3_3 StaticText "Totale"', '  uid=3_4 StaticText "12,00 €"', '  uid=3_5 button "Elimina account"'];
+  route.snapshot({ cdpPort: 9391, snapshot: parseSnapshot(tree.join("\n")) });
+  const pay = await route.preflight(pre({ tool: "click", args: { uid: "3_2" }, toolUseId: "t1" }));
+  assert.deepEqual([pay.label, pay.context, pay.amount], ["Paga ora", "Riepilogo", "12,00 €"]);
+  const remove = await route.preflight(pre({ tool: "click", args: { uid: "3_5" }, toolUseId: "t2" }));
+  assert.equal(remove.label, "Elimina account");
+  assert.deepEqual(["context" in remove, "amount" in remove], [false, false], "a total on the page is no part of a deletion");
 });
 
 test("preflight: a navigation never asks, an open billing tab does not make a search box ask, a card number does", async (t) => {
@@ -653,11 +664,10 @@ test("a navigation does not retire the labels, a restart of the shim does: after
   assert.equal((await route.preflight(pre({ tool: "click", args: { uid: "7_2" }, toolUseId: "t2" }))).decision, "allow", "forgotten, and nothing was snapshotted since");
 });
 
-test("once a snapshot exists, a uid with no label asks, and a key press that submits asks while a pay button is on the page", async (t) => {
+test("once a snapshot exists, a uid with no label is still no question, and a key press that submits asks while a pay button is on the page", async (t) => {
   const { route, post } = await realHarness(t);
   post();
-  const lost = await route.preflight(pre({ tool: "click", args: { uid: "99_1" }, toolUseId: "t1" }));
-  assert.deepEqual([lost.decision, lost.class], ["ask", "unresolvedElement"]);
+  assert.deepEqual(await route.preflight(pre({ tool: "click", args: { uid: "99_1" }, toolUseId: "t1" })), { decision: "allow" });
   const enter = await route.preflight(pre({ tool: "press_key", args: { key: "Enter" }, toolUseId: "t2" }));
   assert.deepEqual([enter.decision, enter.class], ["ask", "purchase"]);
   assert.equal((await route.preflight(pre({ tool: "press_key", args: { key: "Tab" }, toolUseId: "t3" }))).decision, "allow");
@@ -670,7 +680,7 @@ test("a snapshot in pieces is one snapshot, and a bad piece is refused", async (
   for (let i = 1; i <= 1200; i++) lines.push(`  uid=8_${i} link "${"x".repeat(120)}${i}"`);
   for (const part of splitSnapshot(parseSnapshot(lines.join("\n")), 50_000)) assert.deepEqual(route.snapshot({ cdpPort: 9391, snapshot: JSON.parse(JSON.stringify(part)) }), { ok: true });
   assert.equal((await route.preflight(pre({ tool: "click", args: { uid: "8_1200" }, toolUseId: "t1" }))).decision, "allow", "labelled, and a link");
-  assert.equal((await route.preflight(pre({ tool: "click", args: { uid: "8_1201" }, toolUseId: "t2" }))).decision, "ask");
+  assert.equal((await route.preflight(pre({ tool: "click", args: { uid: "8_1201" }, toolUseId: "t2" }))).decision, "allow", "not labelled, and no question for that");
   assert.deepEqual(route.snapshot({ cdpPort: 9391, snapshot: "x" }), { ok: false });
 });
 

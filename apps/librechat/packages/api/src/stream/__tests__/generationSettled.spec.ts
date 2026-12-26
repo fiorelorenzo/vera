@@ -144,3 +144,40 @@ describe('generation settled notifications', () => {
     await manager.destroy();
   });
 });
+
+/** TENANT-ONLY: the browser's tabs close on this hook, so it must fire when a turn is over and not while one waits. */
+describe('turn ended', () => {
+  beforeEach(() => {
+    jest.resetModules();
+  });
+
+  it('tells a completed and a stopped turn, and not one that paused on an approval', async () => {
+    const manager = await configureManager();
+    const turns: { conversationId: string; userId?: string }[] = [];
+    manager.setTurnEndedHandler((turn) => turns.push(turn));
+
+    const done = await manager.createJob('turn-done', 'user-1', 'conversation-1');
+    await manager.completeJob('turn-done', undefined, done.createdAt);
+    await manager.createJob('turn-stopped', 'user-1', 'conversation-2');
+    await manager.abortJob('turn-stopped');
+    await manager.createJob('turn-paused', 'user-1', 'conversation-3');
+    await manager.approvals.pause(
+      'turn-paused',
+      buildPendingAction(
+        buildToolApprovalPayload([{ name: 'click', arguments: {}, tool_call_id: 'call_paused' }]),
+        {
+          streamId: 'turn-paused',
+          conversationId: 'conversation-3',
+          runId: 'run-1',
+          responseMessageId: 'msg-1',
+        },
+      ),
+    );
+
+    expect(turns).toEqual([
+      { conversationId: 'conversation-1', userId: 'user-1' },
+      { conversationId: 'conversation-2', userId: 'user-1' },
+    ]);
+    await manager.destroy();
+  });
+});

@@ -90,18 +90,25 @@ function describedOf(value, found = new Map()) {
 
 /**
  * The items of an answer: what `pattern` cuts out of its text (its groups, or the whole match), else the records of its JSON.
- * Each is `{ hash, id, subject? }`: `id` is what a tool would be asked by, `subject` what the answer says of it, never kept.
+ * Each is `{ hash, id, subject?, key? }`: `id` is what a tool would be asked by, `key` the card it is about where that is another, `subject` what the answer says of it, never kept.
  */
 function itemsOf(raw, pattern) {
   if (pattern) {
-    return [...textOf(raw).matchAll(new RegExp(pattern, 'gm'))].map((m) => {
+    const text = textOf(raw);
+    const matches = [...text.matchAll(new RegExp(pattern, 'gm'))];
+    return matches.map((m, at) => {
       const item = m.length > 1 ? m.slice(1).join('|') : m[0];
       /** A calendar's item is its whole line, which names its title and then its id: the last one, whatever the title says. */
       const line = [...item.matchAll(/\bID: ([^|\n]+?) \| Link:/g)].at(-1);
+      /** A notification has an id of its own, and its entry the address of the card it is about, which is what is read. */
+      const card = /\/issue\/([A-Z][A-Z0-9]*-\d+)\b/.exec(
+        text.slice(m.index, matches[at + 1]?.index),
+      )?.[1];
       return {
         hash: hashOf(item),
         id: line?.[1] ?? item.split('|')[0],
         ...(line && { subject: item }),
+        ...(card && { key: card }),
       };
     });
   }
@@ -187,12 +194,16 @@ function createReader({ person, contextOf, agents, now }) {
           isCreatedByUser: true,
           createdAt: { $gte: since },
         },
-        { projection: { messageId: 1 } },
+        { projection: { messageId: 1, conversationId: 1 } },
       )
       .sort({ createdAt: -1 })
       .limit(MAX_ITEMS)
       .toArray();
-    return messages.map(({ messageId }) => ({ hash: hashOf(messageId), id: messageId }));
+    /** News by the message, named by its chat: that is what a round is shown of it, and what a matter rests on. */
+    return messages.map(({ messageId, conversationId }) => ({
+      hash: hashOf(messageId),
+      id: conversationId,
+    }));
   }
 
   /** What `source` of `voice` holds now; throws when it cannot be read. */

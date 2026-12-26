@@ -38,6 +38,7 @@ import UiScaleSelector from '../SettingsTabs/General/UiScaleSelector';
 import FontSizeSelector from '../SettingsTabs/Chat/FontSizeSelector';
 import ChatTitleInTab from '../SettingsTabs/General/ChatTitleInTab';
 import FaceSwitch from '../SettingsTabs/General/FaceSwitch';
+import UrgentPushSwitch from '../SettingsTabs/General/UrgentPushSwitch';
 import AdvancedPrompts from '../SettingsTabs/Chat/AdvancedPrompts';
 import DuringRunAction from '../SettingsTabs/Chat/DuringRunAction';
 import DeleteAccount from '../SettingsTabs/Account/DeleteAccount';
@@ -247,6 +248,14 @@ export const registry: SettingEntry[] = [
         }
       },
     }),
+  },
+  {
+    id: 'urgentPush',
+    tab: GENERAL,
+    section: 'notifications',
+    labelKey: 'com_ui_urgent_push',
+    keywords: ['notification', 'push', 'phone', 'deadline'],
+    Component: UrgentPushSwitch,
   },
   // General · Accessibility
   {

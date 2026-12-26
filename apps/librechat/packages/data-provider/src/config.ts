@@ -1463,9 +1463,17 @@ export type TToolApprovalHookConfig = z.infer<typeof toolApprovalHookConfigSchem
 
 /**
  * One condition on an argument of a call: the argument must be a string that is one of `oneOf`, or that the
- * anchored regular expression `pattern` (`^...$`) matches whole. `oneOf` ignores capitals and the spaces around the argument. Exactly one of the two. A missing or
- * non-string argument never satisfies it.
+ * anchored regular expression `pattern` (`^...$`) matches whole. `oneOf` ignores capitals and the spaces around the argument. A missing or
+ * non-string argument never satisfies either. `script` holds when the argument is JavaScript that provably only reads, `any` when it
+ * is given at all. Exactly one of the four.
  */
+const toolApprovalTextConditionSchema = z.object({
+  argument: z.string().min(1).max(64),
+  oneOf: z.array(z.string().max(512)).min(1).max(32).optional(),
+  pattern: z.string().min(1).max(512).optional(),
+  decode: z.boolean().optional(),
+});
+
 export const toolApprovalReadCallConditionSchema = z.object({
   argument: z.string().min(1).max(64),
   oneOf: z.array(z.string().max(512)).min(1).max(32).optional(),
@@ -1475,6 +1483,18 @@ export const toolApprovalReadCallConditionSchema = z.object({
    * (what a URL parser reads). A value that does not decode is unreadable. For a URL argument; code and other text should not set it.
    */
   decode: z.boolean().optional(),
+  any: z.literal(true).optional(),
+  /**
+   * The argument is the source of one async function that reaches the world only through `<client>({ method, url })`, and every such
+   * request matches one of `reads` (each a list of conditions on `method` and `url` that must all hold). Read strictly
+   * (`packages/api/src/agents/hitl/readScript.ts`): anything it cannot prove to be a read does not hold.
+   */
+  script: z
+    .object({
+      client: z.string().regex(/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/),
+      reads: z.array(z.array(toolApprovalTextConditionSchema).min(1).max(8)).min(1).max(16),
+    })
+    .optional(),
 });
 
 export type TToolApprovalReadCallCondition = z.infer<typeof toolApprovalReadCallConditionSchema>;
@@ -1492,8 +1512,92 @@ export const toolApprovalReadCallSchema = z.object({
 
 export type TToolApprovalReadCall = z.infer<typeof toolApprovalReadCallSchema>;
 
+const questionWordsSchema = z.object({
+  ask: z.string().min(1).max(400),
+  /** Sentences; one with a slot that cannot be filled is left out. */
+  line: z.array(z.string().max(400)).max(8),
+  yes: z.string().min(1).max(80),
+  done: z.string().min(1).max(400),
+});
+
+/**
+ * How one kind of call is asked about, in one plain sentence (`packages/api/src/agents/hitl/question.ts`): the first entry whose
+ * tool, server and `when` match and whose slots can all be filled is used.
+ */
+export const toolApprovalQuestionSchema = z.object({
+  /** A glob (`*`) on the server's name; any server when absent. */
+  server: z.string().max(256).optional(),
+  /** Globs on the tool's name as it is mounted, without its server. */
+  tool: z.array(z.string().min(1).max(256)).min(1).max(32),
+  /** Source (an argument, `class`, `request.method`...) to a case-insensitive expression it must match; `^$` is "absent". */
+  when: z.record(z.string(), z.string().max(512)).optional(),
+  en: questionWordsSchema,
+  it: questionWordsSchema,
+});
+
+export type TToolApprovalQuestion = z.infer<typeof toolApprovalQuestionSchema>;
+
+const localizedWordSchema = z.record(
+  z.string(),
+  z.object({ en: z.string().max(120), it: z.string().max(120) }),
+);
+
+export const toolApprovalQuestionsSchema = z.object({
+  /** `QUESTIONS_MAX` of the renderer, which trims to it. */
+  templates: z.array(toolApprovalQuestionSchema).max(4096),
+  /** The noun a REST path names, by its last word. */
+  resources: localizedWordSchema.optional(),
+  /** The same nouns for more than one of them. */
+  resourcesMany: localizedWordSchema.optional(),
+  /** How a value of an argument is said. */
+  words: localizedWordSchema.optional(),
+  /** The names of arguments in a question's details. */
+  labels: localizedWordSchema.optional(),
+});
+
+export type TToolApprovalQuestions = z.infer<typeof toolApprovalQuestionsSchema>;
+
+/**
+ * A call the product knows to be harmless. Its arguments are closed: every one that is given (not null, empty, `false` or an empty
+ * list) is named by a condition of `when` or `optional`, which it satisfies, or by `plain`, and then holds text with no mention,
+ * image, embed or formula in it (an object only with keys of `plain`). Every condition of `when` must hold.
+ */
+export const toolApprovalChatCallSchema = z.object({
+  tools: z.array(z.string().min(1).max(256)).min(1),
+  when: z.array(toolApprovalReadCallConditionSchema).max(16).optional(),
+  optional: z.array(toolApprovalReadCallConditionSchema).max(32).optional(),
+  plain: z.array(z.string().min(1).max(64)).max(256).optional(),
+});
+
+export type TToolApprovalChatCall = z.infer<typeof toolApprovalChatCallSchema>;
+
+/**
+ * What runs without a card in a chat, and only there: MCP App views, connected machines and checks read the rest of the policy.
+ * `reads` are tool names (`<tool>_mcp_<server>`), `readCalls` calls that only read, `writeCalls` calls that change what can be
+ * undone (they are receipted, so a retry does not run twice). `deny`, `ask` and the call rules still win.
+ */
+export const toolApprovalChatSchema = z.object({
+  reads: z.array(z.string()).optional(),
+  readCalls: z.array(toolApprovalChatCallSchema).optional(),
+  writeCalls: z.array(toolApprovalChatCallSchema).optional(),
+  /**
+   * Connectors whose own annotations are believed: a tool of one of them that its server declares `readOnlyHint: true` (and not
+   * `destructiveHint: true`), and that the changed-tool watch (the file `watch`) already knows, runs, unless `except` names it (a
+   * name or a glob). `servers` maps each server's name to the address it must be connected to.
+   */
+  hints: z
+    .object({
+      watch: z.string().max(4096),
+      servers: z.record(z.string(), z.string()),
+      except: z.array(z.string()).optional(),
+    })
+    .optional(),
+});
+
 export const toolApprovalPolicySchema = z
   .object({
+    /** The sentences calls are asked with; without them a call is asked with the tool's own name and arguments. */
+    questions: toolApprovalQuestionsSchema.optional(),
     enabled: z.boolean().optional(),
     /**
      * A file, on the head's own disk, of the connector tools nobody has looked at: each of them asks.
@@ -1552,6 +1656,8 @@ export const toolApprovalPolicySchema = z
      * asks too.
      */
     askCalls: z.array(toolApprovalReadCallSchema).max(256).optional(),
+    /** What a chat runs without a card on connectors the product knows; see {@link toolApprovalChatSchema}. */
+    chat: toolApprovalChatSchema.optional(),
   })
   .optional();
 

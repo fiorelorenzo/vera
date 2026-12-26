@@ -14,11 +14,14 @@
 //   usage-<provider>-<window>-<percent>  a usage-limit alert to the administrators
 //   memory-digest           the weekly memory digest: next week's replaces this one
 //   browser-ask-<toolUseId> a browser action waiting for his yes in the chat
+//   matter-<key>            a matter of Vera's rounds that cannot wait
 //   health-<check>          the installation's own check: a part stopped working, and the same part working again
 //
 // Pure: no I/O. The sender (`dispatch-mcp/librechat-say.mjs`) and the head's close route
 // (`api/server/routes/tenant.js` in the fork) both validate against the same shape.
 
+/** `matter-<key>`: a matter of Vera's rounds that cannot wait. */
+export const matterTag = (key) => `matter-${key}`;
 export const chatTag = (conversationId) => `chat-${conversationId}`;
 /** The `code` of the error `say` throws for a note with no conversation whose recipient has no device at all. */
 export const NO_DEVICE = "no-device";

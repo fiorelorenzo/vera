@@ -5,6 +5,7 @@
 //
 //   /c/<conversationId>?task=<runId>         the tasks panel on that run
 //   /c/new?task=<runId>                      the same, for a run that has no conversation
+//   /c/new?spec=<voice>&matter=<key>         a matter of Vera's rounds, on the new chat of its voice
 //   /c/new?browser=<profile>                 the browser panel on that profile
 //   /c/new?browser=<profile>&control=1       ... with the screen control open
 //   /c/new?browser=<profile>&ask=<gateId>    ... on that pending question (a password request, a browser question)
@@ -66,3 +67,6 @@ export const connectionsPath = (server) => withQuery("/settings", { area: "my-co
 
 /** The path the weekly memory digest opens: the Maintenance tab of the Memory page. */
 export const memoryMaintenancePath = () => "/memory?view=maintenance";
+
+/** A matter of Vera's rounds on the new chat of its voice, as the screen's own "Open in chat" goes. */
+export const matterPath = (voice, key) => withQuery("/c/new", { spec: voice, matter: key });

@@ -1,7 +1,7 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { useMatters, useOpenMatter } from '../matterRows';
 import temporaryStore from '~/store/temporary';
 
@@ -9,7 +9,15 @@ let mockEnabled = true;
 let mockAnswer: unknown;
 let mockFailed = false;
 let mockTyped = '';
-const mockQuery = jest.fn((_enabled: boolean) => ({ data: mockAnswer, isError: mockFailed }));
+let mockFetched: unknown;
+const mockRefetch = jest.fn(async () => {
+  mockAnswer = mockFetched ?? mockAnswer;
+});
+const mockQuery = jest.fn((_enabled: boolean) => ({
+  data: mockAnswer,
+  isError: mockFailed,
+  refetch: mockRefetch,
+}));
 jest.mock('~/Providers/ChatFormContext', () => ({
   useChatFormContext: () => ({ getValues: () => mockTyped }),
 }));
@@ -37,6 +45,7 @@ beforeEach(() => {
   mockEnabled = true;
   mockFailed = false;
   mockTyped = '';
+  mockFetched = undefined;
   mockQuery.mockClear();
   mockAnswer = { line: null, rows: [row], checked: [] };
 });
@@ -94,4 +103,30 @@ it('writes nothing over what the person typed, and forgets the request once the 
   mockAnswer = read;
   failed.rerender();
   expect(new URLSearchParams(failed.result.current).get('prompt')).toBeNull();
+});
+
+it('finds a matter grouped under another, and one the kept list did not have yet', async () => {
+  const open = (id: string) =>
+    draw(
+      () => {
+        useOpenMatter();
+        return useLocation().search;
+      },
+      { at: `/c/new?spec=acme&matter=${id}` },
+    );
+  mockAnswer = {
+    line: null,
+    rows: [{ ...row, also: [{ ...row, id: 'b', summary: 'The grouped one.' }] }],
+    checked: [],
+  };
+  expect(new URLSearchParams(open('b').result.current).get('prompt')).toContain('The grouped one.');
+  mockFetched = {
+    line: null,
+    rows: [{ ...row, id: 'c', summary: 'Arrived since.' }],
+    checked: [],
+  };
+  const { result } = open('c');
+  await waitFor(() =>
+    expect(new URLSearchParams(result.current).get('prompt')).toContain('Arrived since.'),
+  );
 });

@@ -1211,11 +1211,13 @@ describe('AgentClient - interrupt discovery persistence', () => {
     expect(client.pendingRequestReleased).toBe(true);
   });
 
-  it('announces an approval whose card words arrive after the client is disposed of', async () => {
+  it('adds a warning of the second read after the client is disposed of, and announces the pause at once', async () => {
     const { disposeClient } = require('~/server/cleanup');
-    let writeCard;
-    mockFinishCard.mockReturnValueOnce(new Promise((resolve) => (writeCard = resolve)));
+    let warn;
     const emit = jest.spyOn(GenerationJobManager, 'emitChunk').mockResolvedValue(undefined);
+    const amend = jest
+      .spyOn(GenerationJobManager.approvals, 'amendPending')
+      .mockImplementation(async (_streamId, _actionId, next) => next({ actionId: 'action-1' }));
     const user = { id: 'user-123' };
     const req = { user, body: {}, headers: {}, config: {} };
     const client = new AgentClient({
@@ -1238,17 +1240,29 @@ describe('AgentClient - interrupt discovery persistence', () => {
       streamId: 'conversation-paused',
       payload: { type: 'tool_approval', action_requests: [], review_configs: [] },
     };
-    client.stagedApproval = { streamId: 'conversation-paused', pendingAction, cardWords: {} };
+    client.stagedApproval = {
+      streamId: 'conversation-paused',
+      pendingAction,
+      secondRead: new Promise((resolve) => (warn = resolve)),
+    };
     client.pendingApproval = pendingAction;
 
     await client.exposePendingApproval();
-    disposeClient(client);
-    writeCard(true);
-    await new Promise((resolve) => setImmediate(resolve));
-
     expect(mockNotifyPauseAsked).toHaveBeenCalledWith(
       expect.objectContaining({ user, req, conversationId: 'conversation-paused' }),
     );
+    disposeClient(client);
+    warn({ tc1: 'The amount differs.' });
+    await client.secondReadDone;
+
+    expect(emit).toHaveBeenLastCalledWith(
+      'conversation-paused',
+      expect.objectContaining({
+        data: expect.objectContaining({ secondRead: { tc1: 'The amount differs.' } }),
+      }),
+      expect.anything(),
+    );
+    amend.mockRestore();
     emit.mockRestore();
   });
 
@@ -1445,14 +1459,13 @@ describe('AgentClient - interrupt discovery persistence', () => {
     expect(stored).not.toContain('private-session');
   });
 
-  it('exposes a pause at once with the card drawn from the call, and asks the composer for its words only afterwards, never waiting on it', async () => {
-    const streamId = 'conversation-card-pause';
+  it('publishes a pause with the sentence of each call already in it, in the person’s language', async () => {
+    const streamId = 'conversation-question-pause';
     const job = await GenerationJobManager.createJob(streamId, 'user-123', streamId);
-    const card = { id: 'card-1', toolCallId: 'tc1', status: 'composing', title: '', buttons: [] };
-    const binding = { cardId: 'card-1', toolCallId: 'tc1', argsHash: 'h', buttons: [] };
-    mockWaitingCardFor.mockReturnValueOnce({ card, binding });
-    /** The composer never answers: the pause must not depend on it. */
-    mockFinishCard.mockReturnValueOnce(new Promise(() => {}));
+    const questions = {
+      tc1: { ask: 'Cancello la nota?', line: '', yes: 'Cancella', done: 'Cancellata', facts: [] },
+    };
+    mockQuestionsFor.mockResolvedValueOnce(questions);
     const client = new AgentClient({
       req: {
         user: { id: 'user-123' },
@@ -1474,7 +1487,7 @@ describe('AgentClient - interrupt discovery persistence', () => {
       artifactPromises: [],
     });
     client.conversationId = streamId;
-    client.responseMessageId = 'response-card-pause';
+    client.responseMessageId = 'response-question-pause';
     client.jobCreatedAt = job.createdAt;
     const payload = {
       type: 'tool_approval',
@@ -1494,7 +1507,7 @@ describe('AgentClient - interrupt discovery persistence', () => {
 
     await client.handleRunInterrupt(
       {
-        getInterrupt: () => ({ interruptId: 'card-interrupt', threadId: streamId, payload }),
+        getInterrupt: () => ({ interruptId: 'question-interrupt', threadId: streamId, payload }),
         getDiscoveredTools: () => [],
         getRunMessages: () => [],
       },
@@ -1507,18 +1520,10 @@ describe('AgentClient - interrupt discovery persistence', () => {
     }
     delete process.env.SCHEDULES_SINGLE_PROCESS;
 
-    expect(mockWaitingCardFor).toHaveBeenCalledWith(expect.objectContaining({ language: 'it' }));
+    expect(mockQuestionsFor).toHaveBeenCalledWith(expect.objectContaining({ language: 'it' }));
     const paused = await GenerationJobManager.getJob(streamId);
     expect(paused?.status).toBe('requires_action');
-    expect(paused?.metadata.pendingAction.card).toEqual(card);
-    expect(paused?.metadata.pendingAction.cardBinding).toEqual(binding);
-    expect(mockFinishCard).toHaveBeenCalledTimes(1);
-    expect(mockFinishCard.mock.calls[0][0]).toMatchObject({
-      streamId,
-      expectedCreatedAt: job.createdAt,
-      language: 'it',
-      pendingAction: { actionId: paused.metadata.pendingAction.actionId },
-    });
+    expect(paused?.metadata.pendingAction.questions).toEqual(questions);
   });
 
   it('makes the run context meta durable when the run pauses', async () => {
@@ -2361,11 +2366,9 @@ jest.mock('~/server/services/MCP', () => ({
   resolveConfigServers: jest.fn().mockResolvedValue({}),
 }));
 
-const mockWaitingCardFor = jest.fn(() => null);
-const mockFinishCard = jest.fn();
-jest.mock('~/server/services/cardComposer', () => ({
-  waitingCardFor: (...args) => mockWaitingCardFor(...args),
-  finishCard: (...args) => mockFinishCard(...args),
+const mockQuestionsFor = jest.fn();
+jest.mock('~/server/services/approvalQuestions', () => ({
+  questionsFor: (...args) => mockQuestionsFor(...args),
 }));
 
 const mockNotifyPauseAsked = jest.fn();
@@ -10062,6 +10065,31 @@ describe('AgentClient - titleConvo', () => {
       );
     });
 
+    /** TENANT-ONLY: a temporary chat reads the memories and extracts none, the stored chat deciding. */
+    it.each([
+      ['a chat that begins temporary', { body: { isTemporary: true } }],
+      [
+        'a stored temporary chat whose message says otherwise',
+        { body: { isTemporary: false }, resolvedConversation: { isTemporary: true } },
+      ],
+    ])('extracts no memory from %s', async (_name, requestFields) => {
+      Object.assign(mockReq, requestFields);
+      mockCheckAccess.mockResolvedValue(true);
+      mockGetFormattedMemories.mockResolvedValue({
+        withKeys: 'k',
+        withoutKeys: 'v',
+        totalTokens: 1,
+      });
+
+      client = new AgentClient(mockOptions);
+      client.conversationId = 'convo-123';
+      client.responseMessageId = 'response-123';
+
+      await expect(client.useMemory()).resolves.toEqual({ withKeys: 'k', withoutKeys: 'v' });
+      expect(mockCreateMemoryProcessor).not.toHaveBeenCalled();
+      expect(client.processMemory).toBeUndefined();
+    });
+
     it('passes the shared linked-instructions resolver, without recording usage, so a linked memory agent still resolves its instructions', async () => {
       mockCheckAccess.mockResolvedValue(true);
       mockInitializeAgent.mockResolvedValue({
@@ -10085,105 +10113,95 @@ describe('AgentClient - titleConvo', () => {
       );
     });
 
-    it.each([
-      ['temporary request', { body: { isTemporary: true } }, true],
-      ['stored temporary conversation', { resolvedConversation: { isTemporary: true } }, true],
-      ['ordinary conversation', { body: {} }, false],
-    ])(
-      'forwards the request tracing policy for a %s',
-      async (_name, requestFields, isTemporary) => {
-        Object.assign(mockReq, requestFields);
-        mockReq.config.langfuse = { trace: { userIdField: 'email' } };
+    it('forwards the request tracing policy to the memory processor', async () => {
+      mockReq.body = {};
+      mockReq.config.langfuse = { trace: { userIdField: 'email' } };
+      mockCheckAccess.mockResolvedValue(true);
+      mockInitializeAgent.mockResolvedValue({ ...mockAgent, provider: EModelEndpoint.openAI });
+      mockCreateMemoryProcessor.mockResolvedValue(['', jest.fn()]);
+      client = new AgentClient({
+        ...mockOptions,
+        endpoint: EModelEndpoint.agents,
+        endpointType: EModelEndpoint.agents,
+        traceContext: { modelLabel: 'Chat Model' },
+        spec: 'spec-1',
+      });
+      client.conversationId = 'convo-123';
+      client.responseMessageId = 'response-123';
+
+      await client.useMemory();
+
+      expect(mockCreateMemoryProcessor).toHaveBeenCalledWith(
+        expect.objectContaining({
+          appConfig: mockReq.config,
+          isTemporary: false,
+          traceContext: {
+            endpoint: EModelEndpoint.agents,
+            endpointType: EModelEndpoint.agents,
+            modelLabel: 'Chat Model',
+            spec: 'spec-1',
+          },
+        }),
+      );
+    });
+
+    it('applies policy through useMemory, the real processor, and Run.create', async () => {
+      const { Run } = require('@librechat/agents');
+      const { HumanMessage } = require('@librechat/agents/langchain/messages');
+      const originalEnv = process.env;
+      process.env = {
+        ...originalEnv,
+        LANGFUSE_PUBLIC_KEY: 'pk-synthetic',
+        LANGFUSE_SECRET_KEY: 'sk-synthetic',
+        LANGFUSE_BASE_URL: 'https://central.example.com',
+        LANGFUSE_TRACING_ENABLED: 'true',
+        LANGFUSE_SAMPLE_RATE: '1',
+        LANGFUSE_FANOUT_ENABLED: 'false',
+        TENANT_ISOLATION_STRICT: 'false',
+      };
+      const create = jest.spyOn(Run, 'create').mockResolvedValue({
+        processStream: jest.fn().mockResolvedValue('done'),
+      });
+      try {
+        mockReq.body = {};
+        mockReq.user.email = 'memory@example.com';
+        mockReq.config.langfuse = {
+          trace: {
+            userIdField: 'email',
+            conversationMetadataFields: ['conversationId', 'endpoint', 'model', 'provider'],
+          },
+        };
         mockCheckAccess.mockResolvedValue(true);
-        mockInitializeAgent.mockResolvedValue({ ...mockAgent, provider: EModelEndpoint.openAI });
-        mockCreateMemoryProcessor.mockResolvedValue(['', jest.fn()]);
-        client = new AgentClient({
-          ...mockOptions,
-          endpoint: EModelEndpoint.agents,
-          endpointType: EModelEndpoint.agents,
-          traceContext: { modelLabel: 'Chat Model' },
-          spec: 'spec-1',
-        });
+        mockInitializeAgent.mockResolvedValue({ ...mockAgent });
+        mockCreateMemoryProcessor.mockImplementation(
+          jest.requireActual('@librechat/api').createMemoryProcessor,
+        );
+        client = new AgentClient({ ...mockOptions, endpoint: EModelEndpoint.agents });
         client.conversationId = 'convo-123';
         client.responseMessageId = 'response-123';
 
         await client.useMemory();
+        await client.processMemory([new HumanMessage('Synthetic memory input')]);
 
-        expect(mockCreateMemoryProcessor).toHaveBeenCalledWith(
-          expect.objectContaining({
-            appConfig: mockReq.config,
-            isTemporary,
-            traceContext: {
-              endpoint: EModelEndpoint.agents,
-              endpointType: EModelEndpoint.agents,
-              modelLabel: 'Chat Model',
-              spec: 'spec-1',
-            },
-          }),
-        );
-      },
-    );
-
-    it.each([false, true])(
-      'applies policy through useMemory, the real processor, and Run.create (temporary=%s)',
-      async (isTemporary) => {
-        const { Run } = require('@librechat/agents');
-        const { HumanMessage } = require('@librechat/agents/langchain/messages');
-        const originalEnv = process.env;
-        process.env = {
-          ...originalEnv,
-          LANGFUSE_PUBLIC_KEY: 'pk-synthetic',
-          LANGFUSE_SECRET_KEY: 'sk-synthetic',
-          LANGFUSE_BASE_URL: 'https://central.example.com',
-          LANGFUSE_TRACING_ENABLED: 'true',
-          LANGFUSE_SAMPLE_RATE: '1',
-          LANGFUSE_FANOUT_ENABLED: 'false',
-          TENANT_ISOLATION_STRICT: 'false',
-        };
-        const create = jest.spyOn(Run, 'create').mockResolvedValue({
-          processStream: jest.fn().mockResolvedValue('done'),
+        expect(create).toHaveBeenCalledTimes(1);
+        const run = create.mock.calls[0][0];
+        expect(run.langfuse).toMatchObject({
+          userId: 'memory@example.com',
+          deterministicTraceId: false,
+          metadata: {
+            'librechat.conversation.id': 'convo-123',
+            'librechat.endpoint': EModelEndpoint.agents,
+            'librechat.model': 'gpt-4',
+            'librechat.provider': EModelEndpoint.openAI,
+          },
         });
-        try {
-          mockReq.body = { isTemporary };
-          mockReq.user.email = 'memory@example.com';
-          mockReq.config.langfuse = {
-            trace: {
-              userIdField: 'email',
-              conversationMetadataFields: ['conversationId', 'endpoint', 'model', 'provider'],
-            },
-          };
-          mockCheckAccess.mockResolvedValue(true);
-          mockInitializeAgent.mockResolvedValue({ ...mockAgent });
-          mockCreateMemoryProcessor.mockImplementation(
-            jest.requireActual('@librechat/api').createMemoryProcessor,
-          );
-          client = new AgentClient({ ...mockOptions, endpoint: EModelEndpoint.agents });
-          client.conversationId = 'convo-123';
-          client.responseMessageId = 'response-123';
-
-          await client.useMemory();
-          await client.processMemory([new HumanMessage('Synthetic memory input')]);
-
-          expect(create).toHaveBeenCalledTimes(1);
-          const run = create.mock.calls[0][0];
-          expect(run.langfuse).toMatchObject({
-            userId: 'memory@example.com',
-            deterministicTraceId: false,
-            metadata: {
-              'librechat.conversation.id': 'convo-123',
-              'librechat.endpoint': EModelEndpoint.agents,
-              'librechat.model': 'gpt-4',
-              'librechat.provider': EModelEndpoint.openAI,
-            },
-          });
-          expect(run.langfuse.enabled === false).toBe(isTemporary);
-        } finally {
-          process.env = originalEnv;
-          create.mockRestore();
-          mockCreateMemoryProcessor.mockReset();
-        }
-      },
-    );
+        expect(run.langfuse.enabled).not.toBe(false);
+      } finally {
+        process.env = originalEnv;
+        create.mockRestore();
+        mockCreateMemoryProcessor.mockReset();
+      }
+    });
 
     it('should bind memory processing to the current generation epoch', async () => {
       mockReq._resumableStreamId = 'convo-123';

@@ -14,6 +14,8 @@ export interface StoredDecision {
   messageId: string | null;
   /** The write receipts did not run the approved call: refused, or an earlier outcome replayed. */
   withheld: 'replay' | 'refused' | null;
+  /** The sentence the call was asked with, and the line a done call keeps; absent on a row recorded before them. */
+  asked?: { ask: string; done: string };
 }
 
 /** The words before the changed fields, in the note of an edited call that ran and of one that failed. */

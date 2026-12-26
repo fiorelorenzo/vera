@@ -7,7 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 
-export type InitiativeAnswer = { available: boolean; enabled: boolean };
+export type InitiativeAnswer = { available: boolean; enabled: boolean; push?: boolean };
 
 export const INITIATIVE_KEY = ['tenant', 'initiative'] as const;
 
@@ -32,6 +32,21 @@ export function useInitiativeMutation() {
           available: old?.available ?? true,
           enabled,
         }));
+      },
+    },
+  );
+}
+
+/** Whether what cannot wait is pushed to the person's devices: theirs, on every device. */
+export function useInitiativePushMutation() {
+  const queryClient = useQueryClient();
+  return useMutation(
+    (push: boolean) => request.put(url(), { push }) as Promise<{ push: boolean }>,
+    {
+      onSuccess: ({ push }) => {
+        queryClient.setQueryData<InitiativeAnswer>(INITIATIVE_KEY, (old) =>
+          old ? { ...old, push } : old,
+        );
       },
     },
   );

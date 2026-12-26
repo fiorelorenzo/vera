@@ -4,13 +4,16 @@ const request = require('supertest');
 const mockUpdateUser = jest.fn();
 const mockFetchInitiative = jest.fn();
 const mockPersonWants = jest.fn();
+const mockSaveCheck = jest.fn();
 
 jest.mock('~/models', () => ({
   updateUser: (...args) => mockUpdateUser(...args),
   getUserById: async () => ({ personalization: { timezone: 'Europe/Rome' } }),
+  saveInitiativeCheck: (...args) => mockSaveCheck(...args),
 }));
 jest.mock('~/server/services/tenantChoices', () => ({
   fetchInitiative: (...args) => mockFetchInitiative(...args),
+  fetchInitiativeSources: async () => [{ id: 'chat' }],
 }));
 jest.mock('~/server/services/initiative', () => ({
   personWants: (...args) => mockPersonWants(...args),
@@ -20,7 +23,10 @@ const mockSetState = jest.fn();
 jest.mock('~/server/services/matters', () => ({
   answerMatter: (...args) => mockSetState(...args),
 }));
-jest.mock('~/server/services/initiative/feed', () => ({ feedFor: jest.fn() }));
+jest.mock('~/server/services/initiative/feed', () => ({
+  feedFor: async () => ({ line: null, rows: [], checked: [] }),
+}));
+jest.mock('~/server/services/Config/app', () => ({ getAppConfig: async () => ({}) }));
 jest.mock('~/server/services/initiative/asked', () => ({ askedRefs: async () => [] }));
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, _res, next) => {
@@ -29,6 +35,7 @@ jest.mock('~/server/middleware', () => ({
   },
 }));
 
+process.env.BROWSER_GATE_KEY = 'gate';
 const router = require('../tenantInitiative');
 
 const app = express();
@@ -44,7 +51,7 @@ describe('the initiative switch of the signed-in person', () => {
   it('answers whether the installation has it on and what they chose, asked of their own record', async () => {
     mockPersonWants.mockResolvedValue(false);
     const res = await request(app).get('/api/tenant/initiative');
-    expect(res.body).toEqual({ available: true, enabled: false });
+    expect(res.body).toEqual({ available: true, enabled: false, push: true });
     expect(mockPersonWants).toHaveBeenCalledWith('me');
     mockFetchInitiative.mockResolvedValue(null);
     expect((await request(app).get('/api/tenant/initiative')).body.available).toBe(false);
@@ -58,10 +65,27 @@ describe('the initiative switch of the signed-in person', () => {
     expect(mockUpdateUser).toHaveBeenCalledWith('me', { 'personalization.initiative': false });
   });
 
+  it('stores the switch of the push alone, one switch at a time', async () => {
+    const res = await request(app).put('/api/tenant/initiative').send({ push: false });
+    expect(res.body).toEqual({ push: false });
+    expect(mockUpdateUser).toHaveBeenCalledWith('me', { 'personalization.initiativePush': false });
+    await request(app)
+      .put('/api/tenant/initiative')
+      .send({ push: true, enabled: true })
+      .expect(400);
+  });
+
   it('refuses anything but true or false', async () => {
     const res = await request(app).put('/api/tenant/initiative').send({ enabled: 'no' });
     expect(res.status).toBe(400);
     expect(mockUpdateUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("the new chat's list", () => {
+  it('is noted as read when the person reads it', async () => {
+    await request(app).get('/api/tenant/initiative/matters').expect(200);
+    expect(mockSaveCheck).toHaveBeenCalledWith('me', { listedAt: expect.any(Date) });
   });
 });
 

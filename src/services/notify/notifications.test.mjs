@@ -8,6 +8,8 @@ const NOW = Date.parse("2026-12-24T10:00:00Z");
 
 /** One call of every builder, with `long` wherever a person, a model or a page writes the words. */
 const everyKind = (say, long) => [
+  say.urgent({ title: long, deadline: new Date(0), timeZone: "Europe/Rome" }),
+  say.urgent({ title: null }),
   say.reply({ title: long, line: long }),
   say.reply({ title: long, failed: true }),
   say.reply({ title: long, line: long, temporary: true }),

@@ -194,6 +194,8 @@ async function perform(name, a) {
       } catch {
         return fail("Error: the uid is from a stale snapshot");
       }
+      // The shim's look for a message being written before it lets a script run: the fake's pages have no message box.
+      if (String(a.function).includes("aria-readonly")) return text("Script ran on page and returned:\n```json\nfalse\n```");
       if (tracing) traced.push(a.function);
       const fn = vm.runInContext(`(${a.function})`, ctx);
       const result = await fn(...args);

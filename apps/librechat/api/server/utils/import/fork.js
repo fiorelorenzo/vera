@@ -11,7 +11,13 @@ const {
 } = require('@librechat/api');
 const { logger, tenantStorage } = require('@librechat/data-schemas');
 const { EModelEndpoint, Constants, ForkOptions } = require('librechat-data-provider');
-const { getConvo, getMessages, getSharedMessages } = require('~/models');
+const {
+  getConvo,
+  getMessages,
+  getSharedMessages,
+  findActiveSharedLink,
+  findShareConversationRetention,
+} = require('~/models');
 const { createImportBatchBuilder } = require('./importBatchBuilder');
 const { getAppConfig } = require('~/server/services/Config');
 const { resolveImportDefaultEndpoint } = require('./defaults');
@@ -407,6 +413,12 @@ async function forkSharedConversation({
     throw error;
   }
 
+  /** TENANT-ONLY: the shared payload does not say whether its source is temporary, so the source is read, in the owner's tenant. */
+  const link = await findActiveSharedLink(shareId);
+  const source = link?.user
+    ? await findShareConversationRetention(link.user, link.conversationId)
+    : null;
+
   /**
    * The shared payload includes sibling branches. Reduce to the direct path of
    * the viewer's active message so the fork continues exactly the branch that
@@ -480,6 +492,7 @@ async function forkSharedConversation({
             appConfig?.filters,
             appConfig.messageFilter.pii,
           );
+    importBatchBuilder.sourceIsTemporary = source != null && isTemporaryRecord(source);
     importBatchBuilder.startConversation(endpoint);
 
     cloneMessagesWithTimestamps(messagesToClone, importBatchBuilder, { nativeCopy: true });

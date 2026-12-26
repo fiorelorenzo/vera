@@ -285,6 +285,10 @@ const closePausePush = (user, pause) =>
 const reportReplyEnded = (user, reply) =>
   askCall(user, '/chat-reply/ended', reply, '/chat-reply/ended');
 
+/** A matter of the person's rounds that cannot wait: the service words it and pushes it. */
+const reportUrgent = (user, matter) =>
+  askCall(user, '/initiative/urgent', matter, '/initiative/urgent');
+
 /** A connected service's sign-in ended, or works again: the service tells the person once. */
 const reportSignIn = (user, report) =>
   askCall(user, '/connection/sign-in', report, '/connection/sign-in');
@@ -296,6 +300,7 @@ const reportOutside = (user, report) =>
 module.exports = {
   reportOutside,
   reportSignIn,
+  reportUrgent,
   announcePause,
   closePausePush,
   reportReplyEnded,

@@ -615,6 +615,7 @@ describe('listWaitingChats', () => {
         conversationId: 'c9',
         title: 'Seaview site',
         tools: ['CallWixSiteAPI'],
+        asks: [],
         since: '2026-12-15T18:46:00.000Z',
       },
     ]);

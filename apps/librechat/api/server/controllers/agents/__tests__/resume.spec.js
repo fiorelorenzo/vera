@@ -3267,6 +3267,98 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
     });
   });
 
+  /** TENANT-ONLY: messages decided in part, or answered by writing. */
+  describe('messages decided in part or answered by writing', () => {
+    const request = (tool_call_id) => ({
+      tool_call_id,
+      name: 'MessageSendText_mcp_chat',
+      arguments: { chatId: 'c1', text: tool_call_id },
+      message: {
+        channel: 'chat',
+        label: 'Chat',
+        fields: { to: ['chatId'], text: 'text' },
+        editable: ['text'],
+      },
+    });
+    const messageJob = () =>
+      makeToolApprovalJob({
+        metadata: {
+          pendingAction: {
+            payload: {
+              type: 'tool_approval',
+              action_requests: [request('tc1'), request('tc2')],
+              review_configs: ['tc1', 'tc2'].map((tool_call_id) => ({
+                tool_call_id,
+                allowed_decisions: ['approve', 'edit', 'reject'],
+              })),
+            },
+          },
+        },
+      });
+    const run = async (body) => {
+      mockGenerationJobManager.getJob.mockResolvedValue(messageJob());
+      mockGenerationJobManager.steering = { enqueueVersioned: jest.fn(async () => 1) };
+      const client = makeClient();
+      mockInitializeClient.mockResolvedValue({ client, userMCPAuthMap: {} });
+      const res = await post(approveBody(body));
+      if (res.status === 200) {
+        await settled;
+        await flush();
+      }
+      return { res, client, enqueue: mockGenerationJobManager.steering.enqueueVersioned };
+    };
+
+    it('takes one decision with partial, and refuses it without', async () => {
+      expect((await run({})).res.status).toBe(400);
+
+      const { res, client } = await run({ partial: true });
+      expect(res.status).toBe(200);
+      expect(client.resumeCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          resumeValue: {
+            tc1: { type: 'approve' },
+            tc2: { type: 'reject', reason: expect.stringContaining('[message held') },
+          },
+          approvedMessages: ['tc1'],
+          heldMessages: ['tc2'],
+        }),
+      );
+    });
+
+    it('sends nothing for words that are no go-ahead, and hands them to the voice', async () => {
+      const decisions = ['tc1', 'tc2'].map((tool_call_id) => ({
+        tool_call_id,
+        decision: 'approve',
+      }));
+      const { res, client, enqueue } = await run({ decisions, typed: 'wait, who is this to?' });
+
+      expect(res.body.typed).toBe('message');
+      expect(enqueue).toHaveBeenCalledWith(
+        CONVO_ID,
+        expect.objectContaining({ text: 'wait, who is this to?' }),
+        false,
+        1000,
+      );
+      expect(client.resumeCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({ approvedMessages: [], heldMessages: ['tc1', 'tc2'] }),
+      );
+    });
+
+    it('takes a plain go-ahead as the yes the card shows', async () => {
+      const decisions = ['tc1', 'tc2'].map((tool_call_id) => ({
+        tool_call_id,
+        decision: 'approve',
+      }));
+      const { res, client, enqueue } = await run({ decisions, typed: 'ok manda' });
+
+      expect(res.body.typed).toBe('sent');
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(client.resumeCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({ approvedMessages: ['tc1', 'tc2'] }),
+      );
+    });
+  });
+
   describe('remembered tool approvals', () => {
     it('stores the approved tool only after the resume fences pass', async () => {
       mockGenerationJobManager.getJob.mockResolvedValue(withAllowAlways(makeToolApprovalJob()));

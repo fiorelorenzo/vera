@@ -20,8 +20,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 /** Page-changing calls only. Reads (`take_snapshot`, `take_screenshot`, `list_pages`, the console and network tools,
- * `wait_for`) get none, and neither does `evaluate_script`: it is gated as a mutation, but nearly every call of it is a
- * read, and a picture after each one would be a copy of a page nothing changed. */
+ * `wait_for`) get none, and neither does `evaluate_script`: a script only reads, and a picture after each one would be
+ * a copy of a page nothing changed. */
 export const FRAME_TOOLS = new Set([
   "navigate_page", "new_page", "select_page", "click", "drag", "fill", "fill_form", "type_text", "press_key", "upload_file", "handle_dialog",
 ]);
@@ -61,7 +61,37 @@ export const frameProbeFn = `() => {
   // its autocomplete hint, or a name, id, placeholder or label that says so, with a value in it.
   const passwordFilled = Array.from(document.querySelectorAll("input")).some((i) => String(i.value) !== "" && (i.type === "password"
     || /password/i.test(i.autocomplete || "") || /pass(word|wd|code|phrase)?|passwort|contrase|mot de passe|parola/i.test([i.name, i.id, i.placeholder, i.getAttribute("aria-label")].join(" "))));
-  return { title: clip(document.title, 200), text, extras: frames.concat(widgets, scripts).join("\\n"), passwordFilled, host: /^https?:$/.test(location.protocol) ? clip(location.host, 200) : "" };
+  return { title: clip(document.title, 200), address: clip(location.href, 300), text, extras: frames.concat(widgets, scripts).join("\\n"), passwordFilled, host: /^https?:$/.test(location.protocol) ? clip(location.host, 200) : "" };
+}`;
+
+/** In-page, no arguments: what the page shows that keeps scripts off it, in it and in the frames of its own site.
+ * `"message"`: a message is being written (a box for one holds words, a box is named for a message, or an editor stands
+ * beside a subject field). `"money"`: it shows an account (an IBAN, or a balance and its figure), for a bank no list
+ * names. `false` otherwise. A read-only field is not a box. */
+export const draftProbeFn = `() => {
+  const docs = [document];
+  for (let i = 0; i < docs.length && docs.length < 30; i++) {
+    for (const frame of docs[i].querySelectorAll("iframe")) if (frame.contentDocument) docs.push(frame.contentDocument);
+  }
+  const named = (el) => [el.getAttribute("aria-label"), el.getAttribute("placeholder"), el.getAttribute("title"), el.getAttribute("name"), el.id].join(" ");
+  const shown = (el) => el.getClientRects().length > 0;
+  let editor = false;
+  let subject = false;
+  for (const doc of docs) {
+    const boxes = Array.from(doc.querySelectorAll('textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'));
+    if (doc.designMode === "on" && doc.body) boxes.push(doc.body);
+    for (const el of boxes) {
+      if (el.readOnly || el.disabled || el.getAttribute("aria-readonly") === "true" || !shown(el)) continue;
+      if (String(el.value ?? el.textContent).trim() !== "") return "message";
+      if (/message body|corpo del (messaggio|testo)|\\bcompose\\b|(write|type) (a |your )?(message|e-?mail)|(scrivi|digita) (un |il tuo )?(messaggio|e-?mail)/i.test(named(el))) return "message";
+      editor = true;
+    }
+    subject = subject || Array.from(doc.querySelectorAll("input")).some((el) => shown(el) && /(^| )(subject|oggetto)\\b/i.test(named(el)));
+  }
+  if (editor && subject) return "message";
+  const shows = (text) => /\\bIT\\d{2}\\s?[A-Z]\\s?\\d{4}|\\bIBAN\\b\\W{0,4}[A-Z]{2}\\d{2}/.test(text)
+    || /\\b(saldo( (disponibile|contabile|attuale))?|(available|account|current) balance)\\b\\s*:?\\s*([€$£]|EUR)?\\s*-?\\d/i.test(text);
+  return docs.some((doc) => shows(doc.body ? doc.body.innerText : "")) ? "money" : false;
 }`;
 
 /** What the record of a frame says about the page, from the answer of the in-page read: the site (a host and a port at most, so
@@ -78,11 +108,11 @@ export function probeSite(answer) {
   return { host, title };
 }
 
-/** The text a probe answer stands for, in the shape `detectChallenge` reads (title first, then the page, then the widgets),
+/** The text a probe answer stands for, in the shape `detectChallenge` reads (title first, then the address, the page and the widgets),
  * or `null` when the answer is not the shape the function returns. */
 export function probeText(answer) {
   if (!answer || typeof answer !== "object" || typeof answer.title !== "string" || typeof answer.text !== "string" || typeof answer.extras !== "string") return null;
-  return `${answer.title}\n${answer.text}\n${answer.extras}`;
+  return `${answer.title}\n${typeof answer.address === "string" ? answer.address : ""}\n${answer.text}\n${answer.extras}`;
 }
 
 /** Whether a probe answer means "do not take a picture of this page" for the password's sake: a field holds a value, or the

@@ -3300,6 +3300,41 @@ describe('createToolExecuteHandler', () => {
       });
     }
 
+    /** TENANT-ONLY: the stored chat decides, whatever the request says of itself. */
+    it('writes no skill from a temporary chat', async () => {
+      const createSkill = jest.fn();
+      const updateSkill = jest.fn();
+      const handler = makeAuthoringHandler(
+        { createSkill, updateSkill },
+        {
+          req: {
+            ...(req as unknown as Record<string, unknown>),
+            body: { isTemporary: false },
+            resolvedConversation: { isTemporary: true },
+          },
+        },
+      );
+
+      const results = await invokeHandler(handler, [
+        {
+          id: 'call_create',
+          name: 'create_file',
+          args: { path: 'skills/from-a-temporary-chat/SKILL.md', content: '# x' },
+        },
+        {
+          id: 'call_edit',
+          name: 'edit_file',
+          args: { path: 'skills/from-a-temporary-chat/SKILL.md', old_text: 'x', new_text: 'y' },
+        },
+      ]);
+
+      for (const result of results) {
+        expect(result.errorMessage).toContain('This is a temporary chat');
+      }
+      expect(createSkill).not.toHaveBeenCalled();
+      expect(updateSkill).not.toHaveBeenCalled();
+    });
+
     it.each([
       'allowed',
       'revoked',

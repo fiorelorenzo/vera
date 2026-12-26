@@ -26,6 +26,8 @@ export type LedgerRow = {
   state: LedgerState;
   /** A question of Vera Code the person answered: what was asked and the answer chosen. Such a row has no conversation. */
   question?: { title: string; card?: string; answer?: string };
+  /** The sentence the call was asked with; absent on rows recorded before it. */
+  asked?: { ask: string; done: string } | null;
   /** What the server answered once the approved call ran. */
   outcome: 'done' | 'failed' | 'unknown' | null;
   /** The call was approved but the receipts did not run it. */

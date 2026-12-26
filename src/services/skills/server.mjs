@@ -27,6 +27,7 @@ import { erasedSet } from "../../erasure/erased.mjs";
 import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 import { createService } from "./service.mjs";
 import { serveMcp } from "./mcp-http.mjs";
+import { TEMPORARY_READS } from "./tools.mjs";
 import { createTeamRoutes } from "./team-http.mjs";
 import { createLibraryRoutes } from "./library-http.mjs";
 import { createMaintenanceRoutes } from "./maintenance-http.mjs";
@@ -135,6 +136,7 @@ const server = serveMcp({
   serverName: "skills",
   tools: service.tools.definitions,
   call: service.tools.call,
+  temporaryReads: TEMPORARY_READS,
   status: () => service.status(),
   http: async (req, res) => (await libraryRoutes(req, res)) || (await maintenanceRoutes(req, res)) || teamRoutes(req, res),
   onListening: (addr) => log({ level: "info", msg: "skills MCP server listening", host: addr.address, port: addr.port, dir }),

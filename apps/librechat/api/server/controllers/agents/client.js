@@ -89,6 +89,9 @@ const {
   resolvePersistedCodeApprovalMode,
   getCodeApprovalPreservedFields,
   markNativeCodeToolApprovalRequests,
+  stampMessages,
+  describePausedMessages,
+  heldMessagesBeside,
   markToolApprovalAllowAlways,
   resolveRunToolApprovalAllows,
   getRunMCPToolAliases,
@@ -237,6 +240,7 @@ const {
   markCompactionOutcome,
   resolvePersistableCodeEnvironmentDecision,
   getChatProjectContextKey,
+  isTemporaryChat,
   isTemporaryTurn,
   recordEditedArguments,
   hasEntityEmbeddings,
@@ -284,7 +288,7 @@ const {
 } = require('~/server/services/Endpoints/agents/linkedInstructions');
 const { resolveConfigServers, getAccessibleMcpServerNames } = require('~/server/services/MCP');
 const { getMCPServerTools } = require('~/server/services/Config');
-const { waitingCardFor, finishCard } = require('~/server/services/cardComposer');
+const { questionsFor } = require('~/server/services/approvalQuestions');
 const { textWriterFor } = require('~/server/services/textWriter');
 const { secondReadFor } = require('~/server/services/secondRead');
 const { withoutModelOverride } = require('~/server/services/tenantModel');
@@ -461,12 +465,23 @@ function unsavedTurn(client) {
   ];
 }
 
-/** TENANT-ONLY: where a hook that asks says what class of action it asks about, for the second read of the pause. */
+/** TENANT-ONLY: where a hook that asks says what it read of the call: the question's words and the second read use it. */
 function askNoter(client) {
   return (toolCallId, ask) => {
-    client.askClasses ??= new Map();
-    client.askClasses.set(toolCallId, ask.class);
+    client.guardAsks ??= new Map();
+    client.guardAsks.set(toolCallId, ask);
   };
+}
+
+/** TENANT-ONLY: what this turn holds so far, a subagent's steps included (held apart from the voice's). */
+function turnSoFar(client) {
+  return [
+    ...unsavedTurn(client),
+    ...[...(client.subagentAggregatorsByToolCallId?.values() ?? [])].map((aggregator) => ({
+      isCreatedByUser: false,
+      content: aggregator.contentParts?.filter(Boolean),
+    })),
+  ];
 }
 
 /** TENANT-ONLY: the agents of the runs, subagents resolved on demand included, to know which model made a paused call. */
@@ -478,10 +493,12 @@ function agentNoter(client) {
 }
 
 /**
- * TENANT-ONLY: what a second model made of the payments and deletions of a pause, before its card is published
- * (docs/develop/write-approval-gate.md, "A second read of payments and deletions"). What a subagent read is in its own steps.
+ * TENANT-ONLY: what a second model warns of in the payments and deletions of a pause, asked while its question is on screen
+ * (docs/develop/write-approval-gate.md, "A second read of payments and deletions"). The turn is read now: the controller
+ * disposes of the client once the run is paused.
  */
 function readPause(client, payload) {
+  const turn = turnSoFar(client);
   return secondReadFor({
     payload,
     user: client.options.req?.user,
@@ -492,15 +509,9 @@ function readPause(client, payload) {
     leaves: [client.parentMessageId, client.options.req?.body?.parentMessageId],
     projectId: client.options.chatProjectId,
     language: personLanguage(client.options.req?.headers),
-    guardClass: (toolCallId) => client.askClasses?.get(toolCallId),
-    turn: () => [
-      ...unsavedTurn(client),
-      ...[...(client.subagentAggregatorsByToolCallId?.values() ?? [])].map((aggregator) => ({
-        isCreatedByUser: false,
-        content: aggregator.contentParts?.filter(Boolean),
-      })),
-    ],
-    onUsage: (spent) => client.emitSideUsage('second-read', spent),
+    guardClass: (toolCallId) => client.guardAsks?.get(toolCallId)?.class,
+    turn: () => turn,
+    onUsage: (spent) => client.options && client.emitSideUsage('second-read', spent),
   });
 }
 
@@ -3609,7 +3620,8 @@ class AgentClient extends BaseClient {
     const memoryAgentId = getMemoryAgentId(this.options.agent);
     this.processMemory = undefined;
 
-    if (!isMemoryAgentEnabled(memoryConfig)) {
+    /** TENANT-ONLY: a temporary chat reads the memories and extracts none. */
+    if (!isMemoryAgentEnabled(memoryConfig) || isTemporaryChat(this.options.req)) {
       try {
         const { withKeys, withoutKeys } = await getRequestMemories({
           req: this.options.req,
@@ -4695,48 +4707,41 @@ class AgentClient extends BaseClient {
     logger.debug(
       `[AgentClient] Paused ${staged.streamId} for ${staged.interruptType} (action ${staged.pendingAction.actionId})`,
     );
-    let composed = null;
-    let cardTitle;
-    if (staged.cardWords != null) {
-      // The words of the card on screen: asked after the pause is exposed, never before it, and never awaited by it.
-      composed = this.cardFinished = finishCard({
-        ...staged.cardWords,
-        streamId: staged.streamId,
-        pendingAction: staged.pendingAction,
-        approvals: GenerationJobManager.approvals,
-        expectedCreatedAt: this.jobCreatedAt,
-        emit: (data) => {
-          cardTitle = data.card?.title;
-          return GenerationJobManager.emitChunk(
-            staged.streamId,
-            { event: ApprovalEvents.ON_PENDING_ACTION, data },
-            { expectedCreatedAt: this.jobCreatedAt },
+    if (staged.secondRead != null) {
+      /** A warning comes after the question and never holds it: it is added where the question still waits. */
+      const { streamId, pendingAction } = staged;
+      const expectedCreatedAt = this.jobCreatedAt;
+      this.secondReadDone = staged.secondRead
+        .then(async (warnings) => {
+          if (warnings == null) {
+            return;
+          }
+          const amended = await GenerationJobManager.approvals.amendPending(
+            streamId,
+            pendingAction.actionId,
+            (current) => ({ ...current, secondRead: warnings }),
+            expectedCreatedAt,
           );
-        },
-      });
+          if (amended != null) {
+            await GenerationJobManager.emitChunk(
+              streamId,
+              { event: ApprovalEvents.ON_PENDING_ACTION, data: toClientPendingAction(amended) },
+              { expectedCreatedAt },
+            );
+          }
+        })
+        .catch((error) => logger.warn(`[secondRead] no warning on the question: ${error.message}`));
     }
-    /** A scheduled run announces its first pause itself; one after an answer is pushed here. An approval's push says what is approved,
-     * so it waits for the card's words (a few seconds at most); a question is its own words and is recorded at once. */
+    /** A scheduled run announces its first pause itself; one after an answer is pushed here. */
     if (this.options.req?._isScheduledFire !== true || this.options.req?._pushesOwnPause === true) {
-      const words = staged.pendingAction.payload?.type === 'tool_approval' ? composed : null;
-      /** Read now: the controller disposes of the client once the run is paused, and the words come later than that. */
       const { req } = this.options;
-      const user = req?.user;
-      const language = personLanguage(req?.headers);
-      const conversationId = this.conversationId;
-      /** A card that could not be written still leaves the push to go. */
-      void Promise.resolve(words)
-        .catch(() => null)
-        .then(() =>
-          notifyPauseAsked({
-            user,
-            conversationId,
-            pendingAction: staged.pendingAction,
-            language,
-            req,
-            cardTitle,
-          }),
-        );
+      void notifyPauseAsked({
+        user: req?.user,
+        conversationId: this.conversationId,
+        pendingAction: staged.pendingAction,
+        language: personLanguage(req?.headers),
+        req,
+      });
     }
     return true;
   }
@@ -4919,11 +4924,28 @@ class AgentClient extends BaseClient {
       )
         ? captureCodeExecutionApprovalBinding(reachableAgents)
         : undefined;
-    /** TENANT-ONLY: advice on the card, never a decision: the pause is the same whatever it says. */
-    const secondRead = await readPause(this, interruptPayload);
+    /** TENANT-ONLY: the sentence each call is asked with, written by code from the call, so it is on screen with the pause. */
+    const language = personLanguage(this.options.req?.headers);
+    const questions = await questionsFor({
+      payload: interruptPayload,
+      appConfig: this.options.req?.config,
+      language,
+      getServerConfigs,
+      guardAsk: (toolCallId) => this.guardAsks?.get(toolCallId),
+      userId: this.options.req?.user?.id,
+      conversationId: this.conversationId,
+      leaves: [this.parentMessageId, this.options.req?.body?.parentMessageId],
+      turn: () => turnSoFar(this),
+    });
     const toolApprovalBindings = captureRunToolApprovalBindings(run, interruptPayload);
+    /** TENANT-ONLY: a message says so, on the pause and on its saved part (docs/develop/head/approvals.md, "Messages leave first"). */
+    stampMessages(run, this.contentParts);
     const pendingAction = buildPendingAction(
-      describeRememberedToolApprovals(interruptPayload, toolApprovalBindings, run),
+      describeRememberedToolApprovals(
+        describePausedMessages(run, interruptPayload, this.contentParts),
+        toolApprovalBindings,
+        run,
+      ),
       {
         streamId,
         conversationId: this.conversationId,
@@ -4957,8 +4979,8 @@ class AgentClient extends BaseClient {
       },
     );
     pendingAction.toolApprovalBindings = toolApprovalBindings;
-    if (secondRead != null) {
-      pendingAction.secondRead = secondRead;
+    if (questions != null) {
+      pendingAction.questions = questions;
     }
     pendingAction.subagentDefinitions = getRunSubagentDefinitions(run);
     const subagentTools = getRunSubagentTools(run);
@@ -4983,16 +5005,8 @@ class AgentClient extends BaseClient {
     if (writtenTexts != null && Object.keys(writtenTexts).length > 0) {
       pendingAction.writtenTexts = writtenTexts;
     }
-
-    // The card composer: the pause goes out at once with the card code can draw from the call alone (the facts band and the plain
-    // yes and no, each bound to its effect here, server-only), and `finishCard` fills in the composer's words once the pause is on screen.
-    // The composer never decides whether the call asks (the pause is already here) and the call waits whatever it does.
-    const language = personLanguage(this.options.req?.headers);
-    const waiting = waitingCardFor({ payload: interruptPayload, language });
-    if (waiting != null) {
-      pendingAction.card = waiting.card;
-      pendingAction.cardBinding = waiting.binding;
-    }
+    /** TENANT-ONLY: a message left waiting while this pause asks about something else still comes back. */
+    pendingAction.heldMessages = heldMessagesBeside(run, interruptPayload);
 
     // Job-replacement guard: streamId == conversationId is reused per conversation, so a
     // newer request can replace this run's job. If this (older) run hits an interrupt
@@ -5023,10 +5037,8 @@ class AgentClient extends BaseClient {
     this.stagedApproval = {
       streamId,
       pendingAction,
-      cardWords:
-        waiting == null
-          ? undefined
-          : { payload: interruptPayload, person: this.options.req?.user, language },
+      secondRead:
+        interrupt.payload.type === 'tool_approval' ? readPause(this, interruptPayload) : undefined,
       interruptId: interrupt.interruptId,
       interruptType: interrupt.payload.type,
       discoveredTools,
@@ -5048,6 +5060,43 @@ class AgentClient extends BaseClient {
     if (await this.publishStagedApproval()) {
       await this.exposePendingApproval();
     }
+  }
+
+  /**
+   * TENANT-ONLY: written on the saved answer before an approved message leaves: should the server stop before it answers, the
+   * card reads that this one may have left and the ones behind it were not sent (docs/develop/head/approvals.md, "Messages
+   * leave first"). The answer's own save replaces it with what each call really answered.
+   */
+  async saveLeavingMessages(outputs) {
+    const userId = this.options.req?.user?.id;
+    if (!userId || !this.responseMessageId) {
+      return;
+    }
+    const content = filterMalformedContentParts(this.contentParts).map((part) => {
+      const output = outputs.get(part[ContentTypes.TOOL_CALL]?.id);
+      return output == null
+        ? part
+        : { ...part, tool_call: { ...part.tool_call, output, progress: 1 } };
+    });
+    await db.saveMessage(
+      {
+        userId,
+        isTemporary: isTemporaryTurn(this.options.req),
+        interfaceConfig: this.options.req?.config?.interfaceConfig,
+      },
+      {
+        messageId: this.responseMessageId,
+        conversationId: this.conversationId,
+        /** A row this creates hangs where the answer will. */
+        parentMessageId: this.parentMessageId,
+        sender: this.sender,
+        endpoint: this.options.endpoint,
+        content,
+        unfinished: true,
+        user: userId,
+      },
+      { context: 'api/server/controllers/agents/client.js - messages about to leave' },
+    );
   }
 
   async chatCompletion({ payload, userMCPAuthMap, abortController = null }) {
@@ -5590,6 +5639,7 @@ class AgentClient extends BaseClient {
           ),
           turnTimer: this.turnTimer, // TENANT-ONLY
           textWriter: buildTextWriter(this), // TENANT-ONLY
+          language: personLanguage(this.options.req?.headers), // TENANT-ONLY
           onAgent: agentNoter(this), // TENANT-ONLY
           agents,
           // Conversation-stable identity for the e2e run hook; a resumed run
@@ -5896,6 +5946,7 @@ class AgentClient extends BaseClient {
 
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
+      stampMessages(this.run, this.contentParts); // TENANT-ONLY
       await this.settleActivityLabels();
 
       /** Flush subagent usage emits the sink fired without awaiting, so their
@@ -5993,6 +6044,8 @@ class AgentClient extends BaseClient {
     paused,
     writing, // TENANT-ONLY
     edited, // TENANT-ONLY
+    approvedMessages, // TENANT-ONLY
+    heldMessages, // TENANT-ONLY
     authoredSkills,
     activityPhaseSnapshot,
     compactionSemanticIndex,
@@ -6443,6 +6496,10 @@ class AgentClient extends BaseClient {
         turnTimer: this.turnTimer, // TENANT-ONLY
         textWriter: buildTextWriter(this, writing), // TENANT-ONLY
         edited, // TENANT-ONLY
+        approvedMessages, // TENANT-ONLY
+        heldMessages, // TENANT-ONLY
+        onMessageLeaving: (outputs) => this.saveLeavingMessages(outputs), // TENANT-ONLY
+        language: personLanguage(this.options.req?.headers), // TENANT-ONLY
         onAgent: agentNoter(this), // TENANT-ONLY
         agents,
         conversationId: this.conversationId,
@@ -6646,6 +6703,7 @@ class AgentClient extends BaseClient {
 
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
+      stampMessages(this.run, this.contentParts); // TENANT-ONLY
       await this.settleActivityLabels();
 
       if (this.pendingSubagentEmits.length > 0) {

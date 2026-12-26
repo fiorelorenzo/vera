@@ -23,7 +23,7 @@ import { textIn } from "./tenant-text.mjs";
 import { legalPage } from "./render-legal.mjs";
 import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
-import { offersHandoff, profileOfMount, wantsWorkspaceTools, withShimFlag, WORKSPACE_TOOLS_FLAG } from "../services/browser-broker/profile-mount.mjs";
+import { offersHandoff, profileOfMount, wantsWorkspaceTools, withShimFlag, TURN_TABS_FLAG, WORKSPACE_TOOLS_FLAG } from "../services/browser-broker/profile-mount.mjs";
 import { identityPlaceholder, identityServers } from "../tenant/access-export.mjs";
 import { IDENTITY_HEADER } from "../secrets/identity.mjs";
 import { agentMode } from "../tenant/capabilities.mjs";
@@ -35,6 +35,10 @@ import { CREDENTIAL_ENV_ALIASES } from "./render-env.mjs";
 import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
+import { entryOf } from "../services/settings/tool-levels.mjs";
+import { CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
+import { QUESTIONS, scopeQuestions } from "../services/settings/connector-catalog/questions.mjs";
+import { chatPolicy } from "../services/settings/connector-catalog/chat.mjs";
 
 const DEFAULT_DOCS_DIR = "docs/develop/servers";
 
@@ -176,6 +180,8 @@ function buildServerEntry(server, tenant) {
     if (server.transport.args.some((a) => String(a).endsWith("browser-guard/mcp-shim.mjs"))) {
       // The key the service demands on /browser-gate/secret/* and /challenge, from the head's env (`secrets.env`).
       entry.env = { ...entry.env, BROWSER_INITIATOR: "person", BROWSER_GATE_KEY: "${BROWSER_GATE_KEY}" };
+      // The tabs a chat's turn opens are closed when it ends, on every browser mount.
+      if (isBrowserMount(server.name)) entry.args = withShimFlag(entry.args, TURN_TABS_FLAG);
     }
     // A mount that hands its own profile's screen over (`--handoff-tools`) is told which profile, where the escalation service is and who is asking,
     // by its environment and never by an argument or a tool argument: the URL names the profile, the bearer is the head's key the shim already holds
@@ -301,6 +307,10 @@ function buildServerEntry(server, tenant) {
   // OpenWA returns a message's media only as base64 inside the result; the head turns it into files
   // (`BaseOptionsSchema.inlineFiles`, read by `api/server/services/mcpInlineFiles.js`). Only the hosted openwa kind carries it.
   if (server.hosted?.kind === "openwa") entry.inlineFiles = true;
+  // The tools that send a message to a person, and which argument is what (`BaseOptionsSchema.messageTools`): the head sends a
+  // step's messages first and in order, and draws their card from this.
+  const messageTools = CATALOG_MESSAGES[entryOf(server)?.id];
+  if (messageTools) entry.messageTools = messageTools;
   // The workspace server's two chat-file tools are carried out by the head (`BaseOptionsSchema.workspaceChatFiles`, `api/server/services/mcpWorkspaceChat.js`).
   if (server.name === "workspace") entry.workspaceChatFiles = true;
   entry.timeout = server.timeout;
@@ -385,6 +395,10 @@ function browserPorts(servers) {
  * in `writeTools`, or the same click is confirmed twice through two UIs, the rule the
  * browser paragraph already states for `approval.ask`.
  */
+/** Which catalog connector each mounted server is; Wix is added by its address and has no catalog entry. */
+const mountedConnectors = (servers) =>
+  servers.map((server) => ({ name: server.name, connector: entryOf(server)?.id ?? (server.transport?.url && URL.parse(server.transport.url)?.hostname === "mcp.wix.com" ? "wix" : undefined) }));
+
 function buildToolApproval(servers) {
   const deny = [];
   const ask = [];
@@ -397,6 +411,8 @@ function buildToolApproval(servers) {
     for (const pattern of server.approval.ask) pushAsk(withServerSuffix(pattern, server.name));
     if (server.writeTools.length > 0) declaresWriteTools = true;
     for (const pattern of server.writeTools) pushAsk(withServerSuffix(pattern, server.name));
+    // Writing to a person in one's name is asked about, whatever else the tenant lists.
+    for (const tool of Object.keys(CATALOG_MESSAGES[entryOf(server)?.id] ?? {})) pushAsk(withServerSuffix(tool, server.name));
   }
   const unclassifiedGate = buildUnclassifiedGate(servers);
   const policy = unclassifiedGate
@@ -410,6 +426,9 @@ function buildToolApproval(servers) {
   // The head asks for any call that matches a rule, and for any call it cannot check (`docs/develop/write-approval-gate.md`, "Asking only for the calls that cannot be taken back").
   const askCalls = servers.flatMap((server) => server.askCalls.map((rule) => ({ tool: withServerSuffix(rule.tool, server.name), when: rule.when })));
   if (askCalls.length > 0) policy.askCalls = askCalls;
+  // What the product knows of a connector (`connector-catalog/chat.mjs`): read by the chat alone, so an installation gets it without editing its file.
+  const chat = chatPolicy(servers, HEAD_WATCH_FILE);
+  if (chat) policy.chat = chat;
   // `reason` is one endpoint-level template the card shows for every paused call; the SDK
   // interpolates `{tool}` (`createToolPolicyHook.mjs:14-17`). Emitted only when some server
   // actually declares `writeTools` (or opts into `gateUnclassified`), so a tenant curated the
@@ -572,7 +591,8 @@ const AGENT_CAPABILITIES_WITH_INTENTS = [
 function buildEndpoints(tenant, servers, { subscriptionProxyPort }) {
   // A second, independent closure of the builder with `access.agents: central` (the rail reads `disableBuilder` beside
   // the role's AGENTS.CREATE bit), so a role document that still holds the bit shows no builder either.
-  const agents = { toolApproval: buildToolApproval(servers), ...(agentMode(tenant) === "personal" ? {} : { disableBuilder: true }) };
+  // `questions`: the sentence each paused call is asked with, from the connector catalog.
+  const agents = { toolApproval: { ...buildToolApproval(servers), questions: scopeQuestions(QUESTIONS, mountedConnectors(servers)) }, ...(agentMode(tenant) === "personal" ? {} : { disableBuilder: true }) };
   if (tenant.voices.some((v) => v.describeIntent)) {
     agents.capabilities = AGENT_CAPABILITIES_WITH_INTENTS;
   }

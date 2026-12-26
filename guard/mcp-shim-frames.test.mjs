@@ -226,12 +226,13 @@ test("every page-changing tool is framed and no read is", async (t) => {
       assert.match(frameOf(result) ?? "", FRAME_ID, `${name} has a frame`);
     }
     const before = calls().length;
+    const captures = (c) => c.internal && ["take_screenshot", "select_page"].includes(c.name);
     for (const name of ["take_snapshot", "list_pages", "list_console_messages", "get_console_message", "list_network_requests", "get_network_request", "wait_for", "evaluate_script", "resize_page"]) {
       const result = await call(name, { pageId: 1, function: "() => 1" });
       assert.equal(frameOf(result), undefined, `${name} has none`);
       assert.equal(texts(result).some((l) => l.startsWith("frame:")), false);
     }
-    assert.deepEqual(calls().slice(before).filter((c) => c.internal), [], "a read costs the browser server nothing extra");
+    assert.deepEqual(calls().slice(before).filter(captures), [], "a read is never captured");
     setState({});
   });
 });
@@ -305,21 +306,22 @@ test("a handoff that opens while the picture is being taken withholds it, and no
   });
 });
 
-test("a bot challenge, in the call's result or on the page itself, withholds the frame", async (t) => {
+test("a bot challenge on the page itself withholds the frame", async (t) => {
   await withShim(t, {}, async ({ call, calls, setState, files }) => {
     // The page the call landed on is a wall, though the call's own text says nothing of it.
     setState({ probe: { title: "Just a moment...", text: "Verify you are human\nChecking your browser", extras: "" } });
     assert.equal(frameOf(await call("click", { pageId: 1 })), undefined);
     setState({ probe: { title: "Login", text: "Accedi", extras: 'iframe "reCAPTCHA" https://www.google.com/recaptcha/api2/anchor?k=x' } });
     assert.equal(frameOf(await call("click", { pageId: 1 })), undefined, "a widget on a short page");
-    // The wall is in the call's own text: a navigation, which also raises the handoff, and a click.
-    setState({ probe: CLEAN_PAGE, navText: "Successfully navigated.\nVerifying you are human. This may take a few seconds." });
+    // A navigation to a wall also raises the handoff.
+    setState({ probe: { title: "Just a moment...", text: "Verifying you are human. This may take a few seconds.", extras: "" } });
     const nav = await call("navigate_page", { pageId: 1, url: "https://x.example/" });
     assert.equal(frameOf(nav), undefined);
     assert.match(texts(nav).join("\n"), /A handoff was raised/);
-    setState({ probe: CLEAN_PAGE, result: "Clicked.\nVerify you are human" });
-    assert.equal(frameOf(await call("click", { pageId: 1 })), undefined);
     assert.deepEqual(files(), []);
+    // Another tab's title in the listing a call returns is not this page.
+    setState({ probe: CLEAN_PAGE, result: "Clicked.\n## Pages\n1: Portal (https://portal.client.example/) [selected]\n2: Just a moment... (https://dash.cloudflare.com/x)" });
+    assert.match(frameOf(await call("click", { pageId: 1 })), FRAME_ID);
     // A long ordinary page that happens to carry a captcha badge is not a wall.
     setState({ result: "ok", probe: { title: "Blog", text: `${"Lorem ipsum dolor sit amet. ".repeat(200)}`, extras: 'iframe "reCAPTCHA" https://www.google.com/recaptcha/api2/anchor?k=x', passwordFilled: false } });
     assert.match(frameOf(await call("click", { pageId: 1 })), FRAME_ID);
@@ -574,7 +576,7 @@ test("frames.mjs: kinds by magic bytes, the line a result carries, the page a ne
   assert.equal(selectedPageId("## Pages\n1: A (https://a/)\n2: B (https://b/) [selected] isolatedContext=work"), 2);
   assert.equal(selectedPageId("## Pages\n1: A [selected]\n2: B [selected]"), undefined);
   assert.equal(selectedPageId("no pages"), undefined);
-  assert.equal(probeText({ title: "t", text: "x", extras: "" }), "t\nx\n");
+  assert.equal(probeText({ title: "t", address: "https://a.example/", text: "x", extras: "" }), "t\nhttps://a.example/\nx\n");
   assert.equal(probeText({ title: "t" }), null);
   assert.equal(probeText(null), null);
 });
@@ -734,10 +736,8 @@ test("a frame that is withheld brings nothing to the front, and one whose page c
     setState({ probe: { title: "Just a moment...", text: "Verify you are human\nChecking your browser", extras: "" } });
     answers.control = { allowed: true };
     assert.equal(frameOf(await call("click", { pageId: 1 })), undefined, "the result is not a wall, the page is: still read first");
-    setState({ probe: CLEAN_PAGE, result: "Clicked.\nVerify you are human" });
-    assert.equal(frameOf(await call("click", { pageId: 1 })), undefined, "a wall in the result is refused before anything is asked of the page");
     assert.deepEqual(calls().filter((c) => c.internal && c.name === "select_page" && c.args.bringToFront).length, 1, "only the one whose page was looked at ran its capture that far");
-    setState({ result: "ok", failTool: "select_page" });
+    setState({ probe: CLEAN_PAGE, result: "ok", failTool: "select_page" });
     const failed = await call("click", { pageId: 1 });
     assert.equal(frameOf(failed), undefined);
     assert.equal(texts(failed)[0], "ok", "the call's own result still arrives");

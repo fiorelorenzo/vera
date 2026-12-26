@@ -367,6 +367,12 @@ export async function pushToEveryDevice(payload, { send = sendPush, now = Date.n
   return outcome;
 }
 
+/** Whether a page of the recipient is in front of them now: what would be pushed is then on their screen. */
+export function isLooking({ userId, now = Date.now(), tenant: given } = {}) {
+  const scope = forRecipient(routingTenant({ tenant: given }), userId);
+  return !shouldEscalate(presenceOf(readJson(presenceFile(), {}), scope), now);
+}
+
 /**
  * The user ids that have a push subscription, one each (null for the owner's: an entry with no `userId`), read from the same file
  * `pushToSubscribers` sends to. Who an artifact shared with everyone is pushed to (`src/services/escalation/artifacts-watch.mjs`).
