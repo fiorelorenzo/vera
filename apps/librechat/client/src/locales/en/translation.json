@@ -621,7 +621,7 @@
   "com_ui_send_card_maybe_sent_mail": "Check your sent mail: {{0}}",
   "com_ui_send_card_closed": "This question was already closed. Check the chat",
   "com_ui_send_card_closed_mail": "This question was already closed. Check your sent mail",
-  "com_ui_send_card_none_sent_many": "Not sent",
+  "com_ui_send_card_none_sent_all": "Not sent",
   "com_ui_send_card_kept_single": "the text stays here",
   "com_ui_send_card_left_out_single": "1 not sent",
   "com_ui_message_html_hidden": "hidden in the mail",

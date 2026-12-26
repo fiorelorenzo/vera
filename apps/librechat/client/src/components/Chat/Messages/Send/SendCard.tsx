@@ -117,7 +117,7 @@ function Fold({ items, titleId }: { items: SendItem[]; titleId: string }) {
     );
   } else if (sent.length === 0) {
     const many = items.length > 1;
-    title = localize(many ? 'com_ui_send_card_none_sent_many' : 'com_ui_send_card_none_sent');
+    title = localize(many ? 'com_ui_send_card_none_sent_all' : 'com_ui_send_card_none_sent');
     outcome = localize(many ? 'com_ui_send_card_kept' : 'com_ui_send_card_kept_single');
   } else if (allMail(sent)) {
     title =

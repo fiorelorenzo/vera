@@ -1876,7 +1876,7 @@
   "com_ui_send_card_maybe_sent_mail": "Controlla la posta inviata: {{0}}",
   "com_ui_send_card_closed": "Questa domanda è già stata chiusa. Controlla la chat",
   "com_ui_send_card_closed_mail": "Questa domanda è già stata chiusa. Controlla la posta inviata",
-  "com_ui_send_card_none_sent_many": "Non inviati",
+  "com_ui_send_card_none_sent_all": "Non inviati",
   "com_ui_send_card_kept_single": "il testo resta qui",
   "com_ui_send_card_left_out_single": "1 non inviato",
   "com_ui_message_html_hidden": "nascosto nella mail",
