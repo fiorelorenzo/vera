@@ -19,6 +19,8 @@ Say what you want. An action set to ask, such as sending a mail or deleting some
 
 A risky **browser** step, such as one that pays, sends or deletes, asks in the same way and shows **Waiting for your yes**. **No, leave it** stops it.
 
+An app you let in from outside is the exception: what you opened to it for writing or sending, it does without asking ([Language, theme and sign-in](your-settings.md)).
+
 ## If you are not at the screen
 
 With notifications on, the question reaches your phone ([Phone and notifications](phone-and-notifications.md)). Every decision is kept: press **Approvals** in the side bar to open the **Approval ledger**.

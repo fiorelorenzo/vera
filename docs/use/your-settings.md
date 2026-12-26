@@ -23,4 +23,4 @@ Under **This device**, **Speech**, set up **Speech to Text**. Then press **Use m
 
 ## Apps and programs that reach your things
 
-Where the installation allows access from outside, **Settings**, **Who can get in** lists what can reach what is yours, and lets you end it.
+Where the installation allows access from outside, **Settings**, **Who can get in** lists what can reach what is yours, and lets you end it. What you open to write or send, an app does without asking you: every such call is recorded.

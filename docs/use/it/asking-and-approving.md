@@ -19,6 +19,8 @@ Di' cosa vuoi. Un'azione impostata per chiedere, per esempio mandare una mail o 
 
 Un passo rischioso nel **browser**, per esempio uno che paga, invia o elimina, chiede allo stesso modo e mostra **In attesa del tuo sì**. **No, lascia stare** lo ferma.
 
+Fa eccezione un'app che fai entrare da fuori: quello che le hai aperto per scrivere o inviare lo fa senza chiedere ([Lingua, tema e accesso](your-settings.md)).
+
 ## Se non sei davanti allo schermo
 
 Con le notifiche attive, la domanda arriva sul telefono ([Telefono e notifiche](phone-and-notifications.md)). Ogni decisione resta: premi **Approvazioni** nella barra laterale per aprire il **Registro delle approvazioni**.

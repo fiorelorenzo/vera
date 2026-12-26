@@ -23,4 +23,4 @@ In **Questo dispositivo**, **Voce**, imposta **Da voce a testo**. Poi premi **Us
 
 ## App e programmi che raggiungono le tue cose
 
-Dove l'installazione permette l'accesso da fuori, **Impostazioni**, **Chi può entrare** elenca cosa può raggiungere ciò che è tuo e permette di chiuderlo.
+Dove l'installazione permette l'accesso da fuori, **Impostazioni**, **Chi può entrare** elenca cosa può raggiungere ciò che è tuo e permette di chiuderlo. Quello che apri per scrivere o inviare, un'app lo fa senza chiedertelo: ogni chiamata viene registrata.
