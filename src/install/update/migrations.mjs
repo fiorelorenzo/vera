@@ -53,7 +53,7 @@ export async function stampTenantRecords({ exec, tenantId, log }) {
 
 /** The migrations the product has, oldest first. A migration is added here in the pull request that needs it, with a test that runs it twice. */
 export const MIGRATIONS = Object.freeze([
-  { id: "tenant-on-records", since: "1.0.0-rc.96", description: "give every record of the head's database the installation's tenant", run: stampTenantRecords },
+  { id: "tenant-on-records", since: "1.0.0-rc.98", description: "give every record of the head's database the installation's tenant", run: stampTenantRecords },
 ]);
 
 const appliedFile = (state) => join(updatePaths(state).dir, "migrations.json");

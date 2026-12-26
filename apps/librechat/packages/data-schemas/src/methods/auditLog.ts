@@ -16,6 +16,7 @@ import type {
 } from '~/types';
 import type { IndexBuildOptions } from '~/utils/retry';
 import { GENESIS_HASH, PLATFORM_CHAIN_KEY } from '~/schema/auditLog';
+import { installationTenantId } from '~/config/installationTenant';
 import { createIndexesWithRetry } from '~/utils/retry';
 import { AUDIT_ACTION_CATEGORY } from '~/types/admin';
 import logger from '~/config/winston';
@@ -110,13 +111,20 @@ const TENANT_CHAIN_PREFIX = 'tenant:';
 /** Tenant scope → chain key. Blank/whitespace tenant is the platform chain;
  * tenant ids are namespaced so they can never collide with `PLATFORM_CHAIN_KEY`. */
 export function auditChainKey(tenantId?: string): string {
-  return typeof tenantId === 'string' && tenantId.trim().length > 0
-    ? `${TENANT_CHAIN_PREFIX}${tenantId}`
-    : PLATFORM_CHAIN_KEY;
+  const tenant = normalizeTenantId(tenantId);
+  return tenant === undefined ? PLATFORM_CHAIN_KEY : `${TENANT_CHAIN_PREFIX}${tenant}`;
 }
 
+/**
+ * Blank is no tenant. TENANT-ONLY: so is the installation's own: its history was written on the platform chain before
+ * isolation, and a hash chain cannot be moved, so it is written and read there for good.
+ */
 function normalizeTenantId(tenantId?: string): string | undefined {
-  return typeof tenantId === 'string' && tenantId.trim().length > 0 ? tenantId : undefined;
+  return typeof tenantId === 'string' &&
+    tenantId.trim().length > 0 &&
+    tenantId !== installationTenantId()
+    ? tenantId
+    : undefined;
 }
 
 /** Drop undefined values; collapse an empty map to `undefined` so the field is

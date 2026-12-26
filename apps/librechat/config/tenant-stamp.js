@@ -107,8 +107,6 @@ const SCOPED = [
 
 /** Collections that carry no tenant of the installation's, each with the reason. */
 const OUTSIDE = {
-  mcp_last_tool_lists:
-    "a cache of each account's tool lists, read by an account id that is unique across tenants; its pruning is installation-wide",
   auditlogs:
     'an append-only hash chain, one per tenant and one for the platform, read by its chain key; a tenant cannot be written into an entry without breaking its hash',
   channelscopes: 'deletion fences with no content, keyed by a hash that already holds the tenant',
@@ -128,7 +126,8 @@ const OUTSIDE = {
   agent_checkpoint_stores: 'the same, its store',
   agent_checkpoint_deletions: 'which of them are being deleted, by the same keys',
   agent_paused_jobs: 'keyed by stream and person; a paused run records its tenant itself',
-  mcp_last_tool_lists: 'what a server last listed, keyed by person and server',
+  mcp_last_tool_lists:
+    'what a server last listed, keyed by person and server, by an account id unique across tenants; its pruning is installation-wide',
   mcp_authorization_fence_retries: 'retries of a sign-out, keyed by person',
   tenantaddresses:
     'every address an account has had, read across tenants on purpose: an address another account anywhere had is never matched by an erasure',

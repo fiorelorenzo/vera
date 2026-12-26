@@ -80,6 +80,8 @@ describe.each(['index', 'experimental'])('%s entrypoint lifecycle wiring', (entr
               return {
                 logger: { info() {}, warn() {}, error: (...args) => errors.push(args) },
                 runAsSystem: async (fn) => fn(),
+                runAsInstallation: async (fn) => fn(),
+                runInTenant: async (_tenantId, fn) => fn(),
               };
             }
             if (id === '~/models') {

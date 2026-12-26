@@ -77,10 +77,12 @@ Which tenant a query is in:
 The collections are listed one by one in `apps/librechat/config/tenant-stamp.js`: those whose records carry the tenant, and those that do not, each with its reason. A spec fails when a model is in neither list. Three of them are worth knowing:
 
 - **The search index holds no tenant.** Every search filters on the signed-in person's id, and what it finds is read again from the database in their tenant.
-- **The audit log is scoped by its chain.** Entries written before isolation are on the platform chain and stay there, since a tenant cannot be written into an entry without breaking its hash. What is written from then on is on the tenant's chain, which is the one an administrator reads.
+- **The audit log is scoped by its chain, and the installation's tenant is the platform's.** Its history from before isolation is on the platform chain and cannot move, since a tenant cannot be written into an entry without breaking its hash, so the installation's tenant is written and read there for good. Another tenant has a chain of its own.
 - **System grants** carry the tenant except the `ADMIN` role's platform grants, which apply to every tenant.
 
 **Records written before** get the installation's tenant, by adding the field and nothing else: as the head starts, before it writes anything, and in an update's `migrate` step inside the head that is still running (`src/install/update/migrations.mjs`). Running it again changes nothing. A release from before reads the same records as it did, so `veractl rollback` needs nothing. A restored backup of before is stamped the same way.
+
+While the update runs, the older head still writes without a tenant where no signed-in account is involved (an account made by an invitation or a sign-up), so that person may only be able to sign in to the new head once it has started again in the older one's place.
 
 While an installation is rolled back, two things are less than they were. A record its timed jobs create (what Vera's rounds note, for one) has no tenant, so a signed-in request, which the older head already filters by the account's tenant, does not see it until a head of this release starts again. And a file it had uploaded to S3 before the update cannot be deleted there: the older head compares the record's tenant with one in the object's key, which such a key does not have. Both work again after the next update.
 

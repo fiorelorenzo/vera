@@ -18,4 +18,6 @@ Open **Settings**, then **Updates**.
 2. The installation keeps answering while it updates. A failed check puts the previous version back.
 3. If the new version gives trouble, press **Go back to** the previous one. No data is lost.
 
+The update that starts keeping tenants apart can leave one gap: someone who signs up or accepts an invitation while it runs may only be able to sign in once it has finished.
+
 Make a backup before an update.
