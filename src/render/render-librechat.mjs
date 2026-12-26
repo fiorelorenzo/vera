@@ -35,8 +35,7 @@ import { CREDENTIAL_ENV_ALIASES } from "./render-env.mjs";
 import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
-import { toolNames } from "../tenant/helpers.mjs";
-import { WORKSPACE_TRASH, withChatRules } from "../services/settings/connector-catalog/chat.mjs";
+import { chatPolicy } from "../services/settings/connector-catalog/chat.mjs";
 
 const DEFAULT_DOCS_DIR = "docs/develop/servers";
 
@@ -387,9 +386,7 @@ function browserPorts(servers) {
  * in `writeTools`, or the same click is confirmed twice through two UIs, the rule the
  * browser paragraph already states for `approval.ask`.
  */
-function buildToolApproval(tenantServers) {
-  // What the product knows of a connector (`connector-catalog/chat.mjs`) is added to a gated server's reads: an installation gets it without editing its file.
-  const servers = tenantServers.map(withChatRules);
+function buildToolApproval(servers) {
   const deny = [];
   const ask = [];
   const pushAsk = (pattern) => {
@@ -398,11 +395,9 @@ function buildToolApproval(tenantServers) {
   let declaresWriteTools = false;
   for (const server of servers) {
     for (const pattern of server.approval.deny) deny.push(withServerSuffix(pattern, server.name));
-    // A workspace deletion goes to a trash, so it never asks.
-    const trashed = (pattern) => server.name === "workspace" && toolNames(server, WORKSPACE_TRASH).includes(pattern);
-    for (const pattern of server.approval.ask) if (!trashed(pattern)) pushAsk(withServerSuffix(pattern, server.name));
+    for (const pattern of server.approval.ask) pushAsk(withServerSuffix(pattern, server.name));
     if (server.writeTools.length > 0) declaresWriteTools = true;
-    for (const pattern of server.writeTools) if (!trashed(pattern)) pushAsk(withServerSuffix(pattern, server.name));
+    for (const pattern of server.writeTools) pushAsk(withServerSuffix(pattern, server.name));
   }
   const unclassifiedGate = buildUnclassifiedGate(servers);
   const policy = unclassifiedGate
@@ -416,14 +411,9 @@ function buildToolApproval(tenantServers) {
   // The head asks for any call that matches a rule, and for any call it cannot check (`docs/develop/write-approval-gate.md`, "Asking only for the calls that cannot be taken back").
   const askCalls = servers.flatMap((server) => server.askCalls.map((rule) => ({ tool: withServerSuffix(rule.tool, server.name), when: rule.when })));
   if (askCalls.length > 0) policy.askCalls = askCalls;
-  // A known connector's own `readOnlyHint` is believed for the tools nobody sorted (`connector-catalog/chat.mjs`).
-  const believed = servers.filter((server) => server.hintsExcept && server.transport.url);
-  if (believed.length > 0) {
-    policy.hints = {
-      servers: Object.fromEntries(believed.map((server) => [server.name, server.transport.url])),
-      except: believed.flatMap((server) => server.hintsExcept.map((tool) => withServerSuffix(tool, server.name))),
-    };
-  }
+  // What the product knows of a connector (`connector-catalog/chat.mjs`): read by the chat alone, so an installation gets it without editing its file.
+  const chat = chatPolicy(servers, HEAD_WATCH_FILE);
+  if (chat) policy.chat = chat;
   // `reason` is one endpoint-level template the card shows for every paused call; the SDK
   // interpolates `{tool}` (`createToolPolicyHook.mjs:14-17`). Emitted only when some server
   // actually declares `writeTools` (or opts into `gateUnclassified`), so a tenant curated the
@@ -481,8 +471,6 @@ function buildUnclassifiedGate(servers) {
   for (const server of servers) {
     if (server.gateUnclassified) {
       for (const pattern of server.readTools) allow.push(withServerSuffix(pattern, server.name));
-      // Undoable, so it runs where the file gates the workspace.
-      if (server.name === "workspace") allow.push(withServerSuffix(WORKSPACE_TRASH, server.name));
     } else {
       allow.push(withServerSuffix("*", server.name));
     }

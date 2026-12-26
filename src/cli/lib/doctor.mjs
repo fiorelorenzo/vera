@@ -61,8 +61,8 @@ import { BEDROCK_CREDENTIALS_FILE, FORBIDDEN_HEAD_AWS, bedrockCredentialRef, bed
 import { parseAwsSecret } from "../../secrets/aws-secret.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { probeHealthcheck, listTools } from "./mcp-probe.mjs";
-import { unclassifiedTools } from "../../shared/tool-pattern.mjs";
-import { withChatRules } from "../../services/settings/connector-catalog/chat.mjs";
+import { toolPatternToRegex, unclassifiedTools } from "../../shared/tool-pattern.mjs";
+import { chatRules } from "../../services/settings/connector-catalog/chat.mjs";
 import { checkOpenHandoffs } from "./doctor-handoffs.mjs";
 import { checkAccess } from "./doctor-access.mjs";
 import { checkPeopleAddresses } from "./doctor-people.mjs";
@@ -221,8 +221,13 @@ export async function checkServer({ server, tenant, clientsDir, compose, checkEn
   const listed = await listTools({ url: server.transport.url, headers, timeoutMs: probeTimeoutMs });
   if (!listed.ok) return { name: server.name, status: "fail", reason: listed.reason };
   // What the product knows of the connector classifies too (`connector-catalog/chat.mjs`), and a believed server's read-only tools run.
-  const known = withChatRules(server);
-  const missing = unclassifiedTools(known, listed.tools).filter((tool) => !(known.hintsExcept && tool.readOnlyHint && !known.hintsExcept.includes(tool.name)));
+  const known = chatRules(server);
+  const covered = (tool) =>
+    known !== undefined &&
+    (known.reads.includes(tool.name) ||
+      [...known.readCalls, ...known.writeCalls].some((rule) => rule.tools.includes(tool.name)) ||
+      (known.hinted && tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true && !known.except.some((name) => toolPatternToRegex(name).test(tool.name))));
+  const missing = unclassifiedTools(server, listed.tools.filter((tool) => !covered(tool)));
   if (missing.length === 0) return { name: server.name, status: "pass", reason: `tools/call ok, ${listed.tools.length} tools classified` };
   const shown = missing.slice(0, 10).map((t) => (t.readOnlyHint ? `${t.name} (readOnlyHint, add to readTools)` : t.name));
   const more = missing.length > shown.length ? ` and ${missing.length - shown.length} more` : "";

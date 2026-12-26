@@ -180,22 +180,24 @@ How it works, and why it fails closed:
 
 ## What the product knows of a connector
 
-Where a tenant file sets `gateUnclassified` on a connector the product knows (a catalog entry, or Wix added by its address), the render adds what
-`src/services/settings/connector-catalog/chat.mjs` says of it, so an installation gets it without editing its file:
+Where a tenant file sets `gateUnclassified` on a connector the product knows (a catalog entry, or Wix added by its address), the render writes
+`toolApproval.chat` from `src/services/settings/connector-catalog/chat.mjs`, so an installation gets it without editing its file. Only the chat's own
+hook and the write receipts read it: MCP App views, connected machines and connector checks are answered by the rest of the policy, as before.
 
-- **Tools that always run**: the entry's reads, the tools `levels.mjs` calls `read` or `write` (undoable, a deletion to a trash included), and a few more the file names.
-- **Tools judged on their arguments**, as `readCalls` rules: a Drive file that is no spreadsheet and fetches no address, an event with no guests, a Linear card not handed to an agent or a Slack thread, a
-  Wix request that is a GET or a query. A rule's condition may also be `absent: true` (the argument is not given) or `script`.
+- **`readCalls` and `writeCalls`**: calls that read, or change what can be undone. A rule is closed: every argument given is named by its `when` or
+  `optional` conditions, which it satisfies, or by `plain`, and then holds text with no mention, link, image or formula (an object only with keys of
+  `plain`). A change run this way is receipted.
 - **`script`**: the argument is one async function (`ExecuteWixAPI`'s `code`) that reaches the service only through `wix.request({ method, url })`, and every
-  such request is a read. `packages/api/src/agents/hitl/readScript.ts` parses it and allows only the syntax, names and methods on its lists, a literal method and
-  a literal or template url, no header, no computed property that is not a number. Anything else asks. It is a guard over code the model wrote: what it cannot prove it does not run.
-- **The server's own word** (`toolApproval.hints`): a tool of that connector that nobody sorted runs when its latest `tools/list` declares `readOnlyHint` and not
-  `destructiveHint`, at the address the file names. A tool the catalog says sends or cannot be undone is excepted. A tool the head has not listed since it started asks.
+  such request is a read. `packages/api/src/agents/hitl/readScript.ts` parses it: allowed syntax, methods and globals only, every name resolved in its
+  lexical scope, no global or capability declared anywhere, a literal method and a literal or template url, no header, no computed property that is not a
+  number. Anything else asks. It is a guard over code the model wrote, not a sandbox.
+- **`hints`**: a tool of the connector that nobody sorted runs when its latest `tools/list` declares `readOnlyHint` and not `destructiveHint`, at the address
+  the file names, and the changed-tool watch already knows the name. A tool the catalog says sends, changes or cannot be undone is excepted, and so is a
+  catalog read the file left out. A tool the head has not listed since it started asks.
 
-A tool the tenant file names in `writeTools`, `approval`, `readCalls` or `askCalls` is left to the file. `workspace_delete` never asks. Every other tool asks at each call:
-a yes covers the arguments on the card, so it is not carried to the next call of the run.
-
-**Deploy rule: update the head with the render.** A head older than this drops `absent`, `script` and `hints`, so those calls ask; nothing runs that should not.
+A tool the tenant file names in `writeTools`, `approval`, `readCalls` or `askCalls` is left to the file; a Wix server whose file sorted its tools gets the call
+rules and no more. Every other tool asks at each call: a yes covers the arguments on the card, so it is not carried to the next call of the run.
+A head older than `toolApproval.chat` drops it, so those calls ask.
 
 ## A second read of payments and deletions
 

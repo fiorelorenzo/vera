@@ -1,11 +1,15 @@
-// What a chat runs without a card on a connector the product knows (`chat.mjs`), where the tenant file gates the unsorted.
+// What a chat runs without a card on a connector the product knows (`chat.mjs`). What each call then does is tested by its arguments in the
+// head (`apps/librechat/packages/api/src/agents/hitl/chat.spec.ts`), on the policy kept here: `VERA_UPDATE_FIXTURES=1 node --test <this file>` writes it again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { withChatRules } from "./chat.mjs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { chatPolicy, chatRules } from "./chat.mjs";
 import { ENTRIES } from "./entries.mjs";
 
-const gated = (url, fields = {}) => ({
-  name: "app",
+const FIXTURE = new URL("../../../../apps/librechat/packages/api/src/agents/hitl/chatPolicy.fixture.json", import.meta.url);
+
+const gated = (name, url, fields = {}) => ({
+  name,
   transport: { kind: "streamable-http", url },
   gateUnclassified: true,
   readTools: [],
@@ -13,47 +17,34 @@ const gated = (url, fields = {}) => ({
   approval: { ask: [], deny: [] },
   ...fields,
 });
-const catalog = (id, fields) => {
+const catalog = (id, name, fields) => {
   const entry = ENTRIES.find((each) => each.id === id);
-  return gated(entry.url ?? "http://127.0.0.1:8771/mcp", { ...(entry.url ? {} : { hosted: { kind: entry.auth.hosted } }), readTools: [...entry.readTools], ...fields });
+  return gated(name, entry.url ?? "http://127.0.0.1:8771/mcp", { ...(entry.url ? {} : { hosted: { kind: entry.auth.hosted } }), readTools: [...entry.readTools], ...fields });
 };
-const ruled = (server) => new Set((server.readCalls ?? []).map((rule) => rule.tool));
+const WIX = "https://mcp.wix.com/mcp";
 
-test("a deletion that goes to a trash runs, one that cannot be undone and anything that reaches a person asks", () => {
-  const linear = withChatRules(catalog("linear"));
-  for (const tool of ["DeleteIssue", "DeleteProject", "DeleteDocument", "UpdateProject", "List*"]) assert.ok(linear.readTools.includes(tool), tool);
-  for (const tool of ["DeleteIssueLabel", "DeleteComment", "PostComment", "ShareDocument", "MergePullRequest"]) {
-    assert.ok(!linear.readTools.includes(tool), tool);
-    assert.ok(linear.hintsExcept.includes(tool), `${tool} is not believed read-only`);
-  }
-  assert.ok(ruled(linear).has("CreateIssue"), "a card is judged by its arguments");
-
-  const google = withChatRules(catalog("google-workspace"));
-  for (const tool of ["create_doc", "modify_gmail_message_labels", "create_drive_folder"]) assert.ok(google.readTools.includes(tool), tool);
-  for (const tool of ["send_gmail_message", "set_publish_settings", "manage_gmail_filter", "manage_event", "create_drive_file"]) assert.ok(!google.readTools.includes(tool), tool);
-  assert.ok(ruled(google).has("manage_event") && ruled(google).has("create_drive_file"));
-
-  const whatsapp = withChatRules(catalog("whatsapp", { hosted: { kind: "openwa" }, transport: { kind: "streamable-http", url: "http://127.0.0.1:2785/mcp" }, auth: { kind: "header" } }));
-  assert.ok(!whatsapp.readTools.some((tool) => /^Message(Send|Reply|Forward)/.test(tool)), "no message leaves without a yes");
+test("the policy the head's specs judge calls with is the one the render writes", () => {
+  const policy = chatPolicy([catalog("google-workspace", "google"), catalog("linear", "linear"), catalog("atlassian", "jira"), gated("wix", WIX)], "/watch.json");
+  const text = `${JSON.stringify(policy, null, 1)}\n`;
+  if (process.env.VERA_UPDATE_FIXTURES) writeFileSync(FIXTURE, text);
+  assert.equal(readFileSync(FIXTURE, "utf8"), text);
 });
 
-test("Wix added by its address is known: its documentation runs, its generic tools are judged by what they call", () => {
-  const wix = withChatRules(gated("https://mcp.wix.com/mcp"));
-  assert.ok(wix.readTools.includes("SearchWixRESTDocumentation"));
-  for (const tool of ["CallWixSiteAPI", "ExecuteWixAPI", "UploadImageToWixSite"]) assert.ok(!wix.readTools.includes(tool), tool);
-  assert.deepEqual([...ruled(wix)].sort(), ["CallWixSiteAPI", "ExecuteWixAPI", "ManageWixSite"]);
+test("what the tenant file says wins: a tool it lists, a read it left out, a connector it sorted", () => {
+  const asked = chatRules(catalog("linear", "linear", { writeTools: ["Delete*"] }));
+  assert.ok(!asked.writeCalls.some((rule) => rule.tools.some((tool) => tool.startsWith("Delete"))));
+
+  const google = ENTRIES.find((entry) => entry.id === "google-workspace");
+  const narrowed = chatRules(catalog("google-workspace", "google", { readTools: google.readTools.filter((tool) => tool !== "search_gmail_messages") }));
+  assert.ok(narrowed.except.includes("search_gmail_messages"), "its own word does not bring it back");
+  assert.ok(!narrowed.reads.includes("search_gmail_messages"));
+  for (const link of ["get_gmail_attachment_content", "get_drive_file_download_url"]) assert.ok(!chatRules(catalog("google-workspace", "google", { readTools: [] })).reads.includes(link));
+
+  const sorted = chatRules(gated("wix", WIX, { readTools: ["ListWixSites"] }));
+  assert.deepEqual([sorted.reads, sorted.hinted], [[], false]);
 });
 
-test("what the tenant file says of a tool wins, and a server that is open or unknown is left as it is", () => {
-  const spoken = withChatRules(
-    gated("https://mcp.wix.com/mcp", { writeTools: ["Search*"], askCalls: [{ tool: "ExecuteWixAPI", when: [{ argument: "code", pattern: "^x$" }] }] }),
-  );
-  assert.ok(!spoken.readTools.includes("SearchWixRESTDocumentation"));
-  assert.ok(!ruled(spoken).has("ExecuteWixAPI"));
-  assert.ok(spoken.hintsExcept.includes("ExecuteWixAPI"));
-
-  const open = gated("https://mcp.wix.com/mcp", { gateUnclassified: false });
-  assert.equal(withChatRules(open), open);
-  const unknown = gated("https://mcp.example.com/mcp");
-  assert.equal(withChatRules(unknown), unknown);
+test("an open server and one the product does not know are left as they are", () => {
+  assert.equal(chatRules(gated("wix", WIX, { gateUnclassified: false })), undefined);
+  assert.equal(chatRules(gated("other", "https://mcp.example.com/mcp")), undefined);
 });

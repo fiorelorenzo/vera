@@ -70,6 +70,11 @@ function bareName(tool: string, server: string): string {
   return words.startsWith(prefix) ? words.slice(prefix.length) : words;
 }
 
+/** Whether the watch had already seen this tool of a server: one that appeared since is not. */
+export function isKnownTool(file: string, server: string, tool: string): boolean {
+  return watchedServers(file)?.get(server)?.known.has(bareName(tool, server)) === true;
+}
+
 /** Whether a call of this tool asks because nobody has looked at it. */
 export function toolWatchAsks(policy: TToolApprovalPolicy | undefined, toolName: string): boolean {
   if (!policy?.watch) {

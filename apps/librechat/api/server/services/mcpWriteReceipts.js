@@ -5,7 +5,7 @@ const { logger } = require('@librechat/data-schemas');
 const {
   askCallRules,
   isAskCall,
-  isHintedRead,
+  isChatRead,
   isReadCall,
   readCallRules,
 } = require('@librechat/api');
@@ -194,7 +194,7 @@ function isGatedByApprovalPolicy(policy, names, args) {
   if (askRuled.length > 0) {
     return askRuled.some((rules) => isAskCall(rules, args));
   }
-  if (candidates.some((n) => matches(policy.allow, n) || isHintedRead(policy, n))) {
+  if (candidates.some((n) => matches(policy.allow, n) || isChatRead(policy, n, args))) {
     return false;
   }
   return policy.mode !== 'bypass' && policy.mode !== 'dontAsk';

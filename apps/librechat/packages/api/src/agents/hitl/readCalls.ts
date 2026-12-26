@@ -117,7 +117,8 @@ function decodedUrl(value: string): string | null {
   }
 }
 
-const isAbsent = (value: unknown): boolean =>
+/** An argument given as nothing is not given. */
+export const isAbsent = (value: unknown): boolean =>
   value === undefined ||
   value === null ||
   value === '' ||
@@ -130,19 +131,18 @@ const isAbsent = (value: unknown): boolean =>
  * sets neither or both of `oneOf` and `pattern`): `false` for a rule that lists reads, since a call that cannot be shown to be a read
  * is not one, and `true` for a rule that lists calls that ask, since a call that cannot be shown to be harmless asks.
  */
-function conditionHolds(
+export function conditionHolds(
   condition: TToolApprovalReadCallCondition,
   input: Record<string, unknown>,
   unreadable: boolean,
 ): boolean {
-  const given = Object.prototype.hasOwnProperty.call(input, condition.argument);
-  if (condition.absent === true) {
-    return !given || isAbsent(input[condition.argument]);
-  }
-  if (!given) {
+  if (!Object.prototype.hasOwnProperty.call(input, condition.argument)) {
     return unreadable;
   }
   const value = input[condition.argument];
+  if (condition.any === true) {
+    return true;
+  }
   if (condition.script != null) {
     if (typeof value !== 'string' || value.length > MAX_SCRIPT_LENGTH) {
       return unreadable;

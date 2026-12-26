@@ -57,6 +57,15 @@ const GLOBALS: Record<string, ReadonlySet<string>> = {
   undefined: new Set(),
 };
 
+/** Names a script may never declare, beside the globals above: what would reach outside if a later use were not the script's own. */
+const CAPABILITIES = new Set(
+  (
+    'AsyncFunction Atomics Buffer Bun Deno EventSource FinalizationRegistry Function Headers Proxy Reflect Request Response Symbol WeakRef ' +
+    'WebAssembly WebSocket XMLHttpRequest arguments caches eval exports fetch global globalThis import importScripts module navigator ' +
+    'postMessage process queueMicrotask require self setImmediate setInterval setTimeout this window'
+  ).split(' '),
+);
+
 /** Globals that are safe handed to `.map`/`.filter` as they are. */
 const VALUE_GLOBALS = new Set(['Boolean', 'Number', 'String', 'undefined']);
 const CONSTRUCTORS = new Set(['Date', 'Error', 'Map', 'Set', 'URLSearchParams']);
@@ -77,7 +86,6 @@ const PLAIN_NODES = new Set([
   'ArrayExpression',
   'AwaitExpression',
   'BinaryExpression',
-  'BlockStatement',
   'BreakStatement',
   'ChainExpression',
   'ConditionalExpression',
@@ -85,19 +93,15 @@ const PLAIN_NODES = new Set([
   'DoWhileStatement',
   'EmptyStatement',
   'ExpressionStatement',
-  'ForStatement',
-  'ForOfStatement',
   'IfStatement',
   'LogicalExpression',
   'ReturnStatement',
   'SequenceExpression',
   'SpreadElement',
   'SwitchCase',
-  'SwitchStatement',
   'TemplateElement',
   'ThrowStatement',
   'TryStatement',
-  'VariableDeclaration',
   'WhileStatement',
 ]);
 
@@ -128,12 +132,19 @@ function propertyName(key: AnyNode, computed: unknown): string {
   return FORBIDDEN_PROPERTIES.has(name) ? refuse() : name;
 }
 
-/** Records the names a pattern declares; a default value inside it is walked like any expression. */
+/**
+ * The names a pattern declares, added to `names`. A global, the client or a capability is refused wherever it is declared: a
+ * parameter, a destructured key, a `catch` or a function's name. A default value inside it is walked like any expression.
+ */
 function declare(pattern: AnyNode, names: Set<string>, client: string): void {
   switch (pattern.type) {
     case 'Identifier': {
       const name = String(pattern.name);
-      if (name === client || Object.prototype.hasOwnProperty.call(GLOBALS, name)) {
+      if (
+        name === client ||
+        CAPABILITIES.has(name) ||
+        Object.prototype.hasOwnProperty.call(GLOBALS, name)
+      ) {
         refuse();
       }
       names.add(name);
@@ -167,23 +178,19 @@ function declare(pattern: AnyNode, names: Set<string>, client: string): void {
   }
 }
 
-/** Every name the script declares, wherever it does: scopes are not told apart, a name declared is one of its own. */
-function declaredNames(node: AnyNode, names: Set<string>, client: string): void {
-  if (node.type === 'VariableDeclarator') {
-    declare(node.id as AnyNode, names, client);
-  } else if (/Function/.test(node.type)) {
-    if (node.id != null) {
-      declare(node.id as AnyNode, names, client);
+/** What the statements of one block declare themselves (not what blocks inside them do). */
+function blockNames(statements: readonly AnyNode[], client: string): Set<string> {
+  const names = new Set<string>();
+  for (const statement of statements) {
+    if (statement.type === 'VariableDeclaration') {
+      for (const declarator of statement.declarations as AnyNode[]) {
+        declare(declarator.id as AnyNode, names, client);
+      }
+    } else if (statement.type === 'FunctionDeclaration') {
+      declare(statement.id as AnyNode, names, client);
     }
-    for (const param of node.params as AnyNode[]) {
-      declare(param, names, client);
-    }
-  } else if (node.type === 'CatchClause' && node.param != null) {
-    declare(node.param as AnyNode, names, client);
   }
-  for (const child of children(node)) {
-    declaredNames(child, names, client);
-  }
+  return names;
 }
 
 /** The text of a `url`: a literal, or a template whose `${...}` are each one `PART`. */
@@ -201,8 +208,16 @@ function urlText(node: AnyNode): string {
   return parts.join(PART);
 }
 
-function reader(names: ReadonlySet<string>, object: string, method: string) {
+function reader(object: string, method: string) {
   const requests: ScriptRequest[] = [];
+  /* The lexical scopes around the node being read, innermost last: a name is the script's own only where one of them declares it. */
+  const scopes: ReadonlySet<string>[] = [];
+  const own = (name: string): boolean => scopes.some((scope) => scope.has(name));
+  const within = (names: ReadonlySet<string>, read: () => void): void => {
+    scopes.push(names);
+    read();
+    scopes.pop();
+  };
 
   const request = (node: AnyNode): void => {
     const [options, ...rest] = node.arguments as AnyNode[];
@@ -241,7 +256,7 @@ function reader(names: ReadonlySet<string>, object: string, method: string) {
       return;
     }
     const name = propertyName(property, false);
-    if (target.type === 'Identifier' && !names.has(String(target.name))) {
+    if (target.type === 'Identifier' && !own(String(target.name))) {
       if (!GLOBALS[String(target.name)]?.has(name)) {
         refuse();
       }
@@ -262,7 +277,7 @@ function reader(names: ReadonlySet<string>, object: string, method: string) {
         request(node);
         return;
       }
-      const global = target.type === 'Identifier' && !names.has(String(target.name));
+      const global = target.type === 'Identifier' && !own(String(target.name));
       if (global ? !GLOBALS[String(target.name)]?.has(name) : !METHODS.has(name)) {
         refuse();
       }
@@ -272,7 +287,7 @@ function reader(names: ReadonlySet<string>, object: string, method: string) {
     } else if (callee.type === 'Identifier') {
       /* A function of the script's own, or a global that is one. A global never is a declared name. */
       const name = String(callee.name);
-      if (!names.has(name) && !Object.prototype.hasOwnProperty.call(GLOBALS, name)) {
+      if (!own(name) && !Object.prototype.hasOwnProperty.call(GLOBALS, name)) {
         refuse();
       }
     } else {
@@ -287,7 +302,7 @@ function reader(names: ReadonlySet<string>, object: string, method: string) {
         return;
       case 'Identifier': {
         const name = String(node.name);
-        if (!names.has(name) && !VALUE_GLOBALS.has(name)) {
+        if (!own(name) && !VALUE_GLOBALS.has(name)) {
           refuse();
         }
         return;
@@ -319,17 +334,44 @@ function reader(names: ReadonlySet<string>, object: string, method: string) {
       case 'TemplateLiteral':
         (node.expressions as AnyNode[]).forEach(walk);
         return;
-      case 'VariableDeclarator':
-        if (node.init != null) {
-          walk(node.init as AnyNode);
+      case 'VariableDeclaration':
+        /* `var` is hoisted past the blocks these scopes follow. */
+        if (node.kind !== 'const' && node.kind !== 'let') {
+          refuse();
         }
-        pattern(node.id as AnyNode);
+        for (const declarator of node.declarations as AnyNode[]) {
+          declare(declarator.id as AnyNode, new Set(), object);
+          if (declarator.init != null) {
+            walk(declarator.init as AnyNode);
+          }
+          pattern(declarator.id as AnyNode);
+        }
         return;
+      case 'BlockStatement':
+        within(blockNames(node.body as AnyNode[], object), () =>
+          (node.body as AnyNode[]).forEach(walk),
+        );
+        return;
+      case 'SwitchStatement': {
+        walk(node.discriminant as AnyNode);
+        const cases = node.cases as AnyNode[];
+        const statements = cases.flatMap((each) => each.consequent as AnyNode[]);
+        within(blockNames(statements, object), () =>
+          cases.forEach((each) => children(each).forEach(walk)),
+        );
+        return;
+      }
+      case 'ForStatement':
+      case 'ForOfStatement': {
+        const head = (node.type === 'ForStatement' ? node.init : node.left) as AnyNode | null;
+        within(blockNames(head == null ? [] : [head], object), () => children(node).forEach(walk));
+        return;
+      }
       case 'AssignmentExpression': {
         const left = node.left as AnyNode;
         if (left.type === 'MemberExpression') {
           member(left);
-        } else if (left.type !== 'Identifier' || !names.has(String(left.name))) {
+        } else if (left.type !== 'Identifier' || !own(String(left.name))) {
           refuse();
         }
         walk(node.right as AnyNode);
@@ -341,13 +383,29 @@ function reader(names: ReadonlySet<string>, object: string, method: string) {
         return;
       case 'ArrowFunctionExpression':
       case 'FunctionExpression':
-      case 'FunctionDeclaration':
-        (node.params as AnyNode[]).forEach(pattern);
-        walk(node.body as AnyNode);
+      case 'FunctionDeclaration': {
+        const names = new Set<string>();
+        if (node.id != null) {
+          declare(node.id as AnyNode, names, object);
+        }
+        const params = node.params as AnyNode[];
+        for (const param of params) {
+          declare(param, names, object);
+        }
+        within(names, () => {
+          params.forEach(pattern);
+          walk(node.body as AnyNode);
+        });
         return;
-      case 'CatchClause':
-        walk(node.body as AnyNode);
+      }
+      case 'CatchClause': {
+        const names = new Set<string>();
+        if (node.param != null) {
+          declare(node.param as AnyNode, names, object);
+        }
+        within(names, () => walk(node.body as AnyNode));
         return;
+      }
       default:
         if (!PLAIN_NODES.has(node.type)) {
           refuse();
@@ -356,7 +414,7 @@ function reader(names: ReadonlySet<string>, object: string, method: string) {
     }
   }
 
-  /** The default values a pattern holds: its names were declared, and its keys checked, on the first pass. */
+  /** The default values a pattern holds: its names and keys were checked when it was declared. */
   function pattern(node: AnyNode): void {
     if (node.type === 'AssignmentPattern') {
       walk(node.right as AnyNode);
@@ -383,9 +441,7 @@ export function scriptRequests(code: string, client: string): ScriptRequest[] | 
     ) {
       return null;
     }
-    const names = new Set<string>();
-    declaredNames(script, names, object);
-    const { walk, requests } = reader(names, object, method);
+    const { walk, requests } = reader(object, method);
     walk(script);
     return requests;
   } catch {

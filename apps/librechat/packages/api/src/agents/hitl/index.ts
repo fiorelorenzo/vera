@@ -27,5 +27,6 @@ export * from './unsaved';
 export * from './toolWords';
 export * from './watch';
 export * from './hints';
+export * from './chat';
 export * from './readScript';
 export * from './edited';

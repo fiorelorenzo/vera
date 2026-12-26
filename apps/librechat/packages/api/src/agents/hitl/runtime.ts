@@ -18,7 +18,7 @@ import { createAskCallsHook, createReadCallsHook } from './readCalls';
 import { WRITER_HOOK_TIMEOUT_MS } from '../writer/writer';
 import { PRESENT_TOOL_NAME } from './present';
 import { createToolWatchHook } from './watch';
-import { isHintedRead } from './hints';
+import { isChatFree } from './chat';
 import { EDIT_FILE_TOOL_NAME } from '../tools';
 import { normalizeEditArgs } from '../edits';
 
@@ -196,8 +196,8 @@ export function buildHITLRunWiring(
   // Static config-driven policy (mode/allow/deny/ask) — the baseline.
   onPreToolUse(
     withNormalizedEdits(async (input, signal) => {
-      /* A tool a believed connector declares read-only is allowed by name, as an `allow` entry would. */
-      const listed = isHintedRead(activePolicy, input.toolName)
+      /* A call the product knows to be harmless is allowed by name, as an `allow` entry would; `deny` and `ask` still win. */
+      const listed = isChatFree(activePolicy, input.toolName, input.toolInput)
         ? { ...activePolicy, allow: [...(activePolicy?.allow ?? []), input.toolName] }
         : activePolicy;
       return createToolPolicyHook(mapToolApprovalPolicy(listed, input.toolName) ?? {})(

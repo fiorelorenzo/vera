@@ -1,6 +1,7 @@
 import { Constants, normalizeServerName } from 'librechat-data-provider';
 import type { TToolApprovalPolicy } from 'librechat-data-provider';
-import { splitToolName } from './toolWords';
+import { globToRegex, splitToolName } from './toolWords';
+import { isKnownTool } from './watch';
 
 /**
  * What each connected server's own annotations say of its tools, as its latest `tools/list` had them (written by
@@ -38,18 +39,27 @@ export function recordToolHints(
 
 /** Whether a tool runs because its own server, one the policy believes, declares that it only reads. */
 export function isHintedRead(policy: TToolApprovalPolicy | undefined, toolName: string): boolean {
-  const hints = policy?.hints;
-  if (!hints || !toolName.includes(Constants.mcp_delimiter) || hints.except?.includes(toolName)) {
+  const hints = policy?.chat?.hints;
+  if (!hints || !toolName.includes(Constants.mcp_delimiter)) {
     return false;
   }
+  const except = (hints.except ?? []).map(globToRegex);
   return splitToolName(toolName).some(({ tool, server }) =>
     Object.entries(hints.servers).some(([name, url]) => {
       if (normalizeServerName(name) !== server) {
         return false;
       }
+      /* The head drops the server's own name in front of a tool's (`<server>_get` is `get`): both forms are one tool. */
+      const forms = [tool, `${server}_${tool}`];
+      const excepted = forms.some((form) =>
+        except.some((regex) => regex.test(`${form}${Constants.mcp_delimiter}${server}`)),
+      );
       const names = readOnly.get(keyOf(name, url));
-      /* The head drops the server's own name in front of a tool's (`<server>_get` is `get`). */
-      return names?.has(tool) === true || names?.has(`${server}_${tool}`) === true;
+      return (
+        !excepted &&
+        forms.some((form) => names?.has(form) === true) &&
+        isKnownTool(hints.watch, name, tool)
+      );
     }),
   );
 }
