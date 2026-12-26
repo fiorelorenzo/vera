@@ -1,4 +1,4 @@
-// The tools a voice reads a project's code with (docs/servers/code-reader.md, "The tools"). Who is asking, and in which project, comes
+// The tools a voice reads a project's code with, and tries it with (docs/servers/code-reader.md, "The tools"). Who is asking, and in which project, comes
 // only from the head's signed identity of audience `code-read`, never from an argument.
 //
 // Answers are text, kept short on purpose: every call pays for what it says. Each names the repository and the commit on a line of its
@@ -11,6 +11,7 @@
 // `{ code: [{ repository, commit, paths }] }` (`client/src/utils/codeCalls.ts`), which only this service writes.
 import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
 import { PAUSED } from "../projects/context.mjs";
+import { checkArgs, wordCheck } from "./check.mjs";
 import { CodeReaderError } from "./errors.mjs";
 
 /** The one tool loaded from the start; the others wait behind `tool_search`. */
@@ -96,6 +97,14 @@ export const TOOLS = [
   },
 ];
 
+/** Offered only where the installation runs checks (`features.codeChecks`); it waits behind `tool_search` like the other three. */
+export const CHECK_TOOL = {
+  name: "repo_check",
+  description:
+    "Run a shell command (the project's tests, a build, a linter, a version check) on a throwaway copy of the code this chat reads, to verify a claim instead of guessing it. The copy starts with no dependencies installed (install them in the same command, such as `pnpm install --frozen-lockfile && pnpm test`), has no git history, reaches only package registries to read, has no key, Docker or database, and is deleted after. The exit code is the result: do not pipe it away or add `|| true`. A run that was refused a host, or whose copy left files out, gets no verdict unless it exits 0, and then its pass is not verified. A run takes minutes.",
+  inputSchema: schema({ command: { type: "string", description: "A shell command, run at the root of the linked folder" }, repository: REPOSITORY, commit: AT, timeoutSeconds: { type: "integer", description: "A shorter time limit than the installation's" } }, ["command"]),
+};
+
 /** A name, or a message that may hold one, on a line of this answer: nothing in it can start another line. */
 // eslint-disable-next-line no-control-regex
 const oneLine = (value) => String(value).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]/g, "?");
@@ -144,9 +153,10 @@ const commitLine = (commit, each) => `${short(commit)} ${each.at.slice(0, 10)} $
  * @param {ReturnType<import("./reader.mjs").createReader>} deps.reader
  * @param {(headers: object) => { ok: boolean, caller?: { project?: string }, reason?: string }} deps.authorize
  * @param {ReturnType<import("./pulls.mjs").createPulls>} deps.pull
+ * @param {ReturnType<import("./check.mjs").createSandboxClient>} [deps.sandbox] how a check is run; without it there is no `repo_check`
  * @param {ReturnType<import("./research-tool.mjs").createRepoResearch>} [deps.research] without it `repo_research` is not offered.
  */
-export function createTools({ reader, authorize, pull, research, now = Date.now, log = () => {} }) {
+export function createTools({ reader, authorize, pull, research, sandbox = null, now = Date.now, log = () => {} }) {
   /** `<conversation>|<project>|<link>` -> the commit it reads, and since when. Lost with the process, which only reads the latest again. */
   const kept = new Map();
   /** The commit a session reads on a link: brought to the branch's head when it has none yet, or `fresh` is asked. */
@@ -396,6 +406,23 @@ export function createTools({ reader, authorize, pull, research, now = Date.now,
       return out;
     },
 
+    ...(sandbox && {
+      async repo_check(session, args) {
+        const { command, timeoutSeconds } = checkArgs(args);
+        const link = chosen(session, text(args, "repository"));
+        const identity = session.who.identity;
+        const { head, answer: made } = await at(session, link, text(args, "commit"), (commit) =>
+          reader.archive({ ...session.who, repository: link.id, commit, consume: (archive, folder) => sandbox({ identity, command, folder, timeoutSeconds, archive, signal: session.signal }) }),
+        );
+        const started = new Date(now()).toISOString();
+        const result = await made.response;
+        if (!result.ok) throw new CodeReaderError("unavailable", `the check did not run: ${result.error}`);
+        const { lines, check } = wordCheck({ repository: link.fullName, command, at: started, made, result });
+        session.extra.check = check;
+        return [...head, ...lines];
+      },
+    }),
+
     async repo_history(session, args) {
       const link = chosen(session, text(args, "repository"));
       const path = text(args, "path");
@@ -454,7 +481,7 @@ export function createTools({ reader, authorize, pull, research, now = Date.now,
   };
 
   return {
-    definitions: research ? TOOLS : TOOLS.filter((tool) => tool.name !== "repo_research"),
+    definitions: [...(research ? TOOLS : TOOLS.filter((tool) => tool.name !== "repo_research")), ...(sandbox ? [CHECK_TOOL] : [])],
     async call(name, args, ctx) {
       if (!Object.hasOwn(run, name) || (name === "repo_research" && !research)) return { isError: true, text: `unknown tool: ${oneLine(String(name).slice(0, 64))}` };
       const who = authorize(ctx?.headers ?? {});
@@ -482,7 +509,7 @@ export function createTools({ reader, authorize, pull, research, now = Date.now,
         };
         /** What the structured content of the answer holds besides the files shown. */
         const extra = {};
-        const session = { project, conversation: ctx.conversationId ?? "", caller: who.caller, links, who: { ...asked, listed: links }, show, extra };
+        const session = { project, conversation: ctx.conversationId ?? "", caller: who.caller, links, who: { ...asked, listed: links }, show, extra, signal: ctx.signal };
         const lines = await run[name](session, args && typeof args === "object" ? args : {}, ctx);
         const code = [...cited.values()].filter((entry) => entry.paths.size).map((entry) => ({ ...entry, paths: [...entry.paths] }));
         const structured = { ...(code.length ? { code } : {}), ...extra };

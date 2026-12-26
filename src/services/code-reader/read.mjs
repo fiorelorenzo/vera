@@ -2,8 +2,10 @@
 // nothing is on disk to follow: a link is its target's text, a submodule is a name. Each answer is bounded, carries the commit and says in
 // `leftOut` what it does not hold. Paths are the repository's own, and none leaves the linked folder.
 import { posix } from "node:path";
+import { CHECK } from "../../shared/code-check.mjs";
 import { CodeReaderError, complete } from "./errors.mjs";
 import { definitionTest } from "./definitions.mjs";
+import { TAR_END, tarHeader, tarPadding } from "./tar.mjs";
 
 export const READ_LIMITS = Object.freeze({
   entries: 1000,
@@ -130,9 +132,40 @@ function entriesOf(out) {
   for (let end = out.indexOf(0, at); end !== -1; at = end + 1, end = out.indexOf(0, at)) {
     const tab = out.indexOf(9, at);
     const [mode, , oid] = out.toString("latin1", at, tab).split(" ");
-    entries.push({ type: TYPES[mode] ?? "file", oid, name: out.subarray(tab + 1, end) });
+    entries.push({ mode, type: TYPES[mode] ?? "file", oid, name: out.subarray(tab + 1, end) });
   }
   return entries;
+}
+
+/** How much of the files of an archive is read from git at once. */
+const BATCH_BYTES = 8 * 1024 ** 2;
+const BATCH_FILES = 500;
+const LINK_DEPTH = 40;
+
+/**
+ * Whether a link of the tree ends inside it, following the tree's other links on the way as a filesystem would. `links` is path to
+ * target, both as latin1 text of git's bytes.
+ */
+function staysInside(path, links) {
+  const parts = path.split("/").slice(0, -1);
+  const queue = links.get(path).split("/");
+  if (queue[0] === "") return false;
+  for (let followed = 0; queue.length > 0; ) {
+    const part = queue.shift();
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (parts.length === 0) return false;
+      parts.pop();
+      continue;
+    }
+    parts.push(part);
+    const target = links.get(parts.join("/"));
+    if (target === undefined) continue;
+    if (target.startsWith("/") || (followed += 1) > LINK_DEPTH) return false;
+    parts.pop();
+    queue.unshift(...target.split("/"));
+  }
+  return true;
 }
 
 /**
@@ -173,6 +206,91 @@ export function createReading(git, { maxFileBytes }) {
     if (found.type === "submodule") return found;
     const [size] = await sizes(gitDir, [found.oid]);
     return { ...found, size };
+  }
+
+  /** The bytes of these blobs, in their order, a bounded batch at a time. */
+  async function* blobs(gitDir, files) {
+    for (let start = 0; start < files.length; ) {
+      let end = start;
+      let bytes = 0;
+      while (end < files.length && end - start < BATCH_FILES && (end === start || bytes + files[end].size <= BATCH_BYTES)) bytes += files[end++].size;
+      const batch = files.slice(start, end);
+      const out = complete(await git.read(gitDir, ["cat-file", "--batch"], { input: `${batch.map((each) => each.oid).join("\n")}\n`, maxBytes: bytes + batch.length * 128 }));
+      let at = 0;
+      for (const each of batch) {
+        at = out.stdout.indexOf(10, at) + 1;
+        const content = out.stdout.subarray(at, at + each.size);
+        if (at === 0 || content.length !== each.size) throw new CodeReaderError("unavailable", "the copy could not be read");
+        yield content;
+        at += each.size + 1;
+      }
+      start = end;
+    }
+  }
+
+  /**
+   * The tree of one commit, under the linked folder, as a tar archive made from git's objects: no checkout, so no hook, filter or
+   * attribute of the repository has a say. A link whose target leaves the tree, a submodule and a file too large to have been copied
+   * are left out and said. `chunks()` is the archive's bytes, `tarBytes` of them in all.
+   */
+  async function archive(gitDir, commit, { folder }) {
+    const root = within(folder, undefined);
+    const listed = complete(await git.read(gitDir, ["ls-tree", "-r", "-z", "--full-tree", `${commit}:${root}`], { maxBytes: 16 * 1024 * 1024 }), [0, 128]);
+    if (listed.code === 128) throw missing(`there is no ${root} at this commit`);
+    const tooMuch = () => new CodeReaderError("too_large", `this tree is over what a check copies (${CHECK.files} files, ${CHECK.bytes / 1024 ** 2} MB)`);
+    if (listed.truncated) throw tooMuch();
+    const all = entriesOf(listed.stdout).filter((each) => !each.name.toString("latin1").split("/").some((part) => part === "" || part === "." || part === ".."));
+    if (all.length > CHECK.files) throw tooMuch();
+
+    const blobEntries = all.filter((each) => each.type !== "submodule");
+    const held = await sizes(gitDir, blobEntries.map((each) => each.oid));
+    const kept = [];
+    const large = [];
+    let bytes = 0;
+    blobEntries.forEach((each, index) => {
+      if (held[index] === null) return void large.push(each);
+      bytes += held[index];
+      kept.push({ ...each, size: held[index] });
+    });
+    if (bytes > CHECK.bytes) throw tooMuch();
+
+    const linked = kept.filter((each) => each.type === "link");
+    const targets = [];
+    for await (const content of blobs(gitDir, linked)) targets.push(Buffer.from(content));
+    const links = new Map(linked.map((each, index) => [each.name.toString("latin1"), targets[index].toString("latin1")]));
+    const outside = new Set(linked.filter((each) => !staysInside(each.name.toString("latin1"), links)));
+
+    const prefix = Buffer.from(root ? `${root}/` : "");
+    const full = (name) => (prefix.length ? Buffer.concat([prefix, name]) : name);
+    const files = kept.filter((each) => each.type !== "link");
+    const headers = [
+      ...linked.filter((each) => !outside.has(each)).map((each) => tarHeader({ name: full(each.name), mode: 0o777, type: "2", link: Buffer.from(links.get(each.name.toString("latin1")), "latin1") })),
+      ...files.map((each) => tarHeader({ name: full(each.name), size: each.size, mode: each.mode === "100755" ? 0o755 : 0o644, type: "0" })),
+    ];
+    const symlinks = headers.length - files.length;
+    const fileBytes = files.reduce((sum, each) => sum + each.size, 0);
+    const tarBytes = headers.reduce((sum, each) => sum + each.length, 0) + files.reduce((sum, each) => sum + each.size + tarPadding(each.size).length, 0) + TAR_END.length;
+
+    const named = (list) => `${list.slice(0, 5).map((each) => full(each.name).toString("utf8")).join(", ")}${list.length > 5 ? ", ..." : ""}`;
+    const submodules = all.filter((each) => each.type === "submodule");
+    const leftOut = [
+      ...(large.length ? [`${large.length} ${large.length === 1 ? "file" : "files"} ${tooLarge}: ${named(large)}`] : []),
+      ...(submodules.length ? [`submodules: ${named(submodules)}`] : []),
+      ...(outside.size ? [`links that leave the tree: ${named([...outside])}`] : []),
+    ];
+
+    async function* chunks() {
+      yield* headers.slice(0, symlinks);
+      let index = symlinks;
+      for await (const content of blobs(gitDir, files)) {
+        yield headers[index++];
+        yield content;
+        yield tarPadding(content.length);
+      }
+      yield TAR_END;
+    }
+    const missing = [...large, ...submodules, ...outside].slice(0, 5).map((each) => full(each.name).toString("utf8"));
+    return { files: files.length + symlinks, bytes: fileBytes, tarBytes, leftOut, missing, chunks };
   }
 
   /**
@@ -219,6 +337,8 @@ export function createReading(git, { maxFileBytes }) {
   }
 
   return {
+    archive: ({ gitDir }, commit, options) => archive(gitDir, commit, options),
+
     /** `commit` when it is one of the branch's (its id, or the first 7 characters of it or more), else a refusal. */
     async resolve({ gitDir, head, history }, commit) {
       if (commit === undefined || commit === head) return head;

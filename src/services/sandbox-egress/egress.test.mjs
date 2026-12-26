@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { connect as netConnect, createServer as createNetServer, isIP } from "node:net";
-import { connect as tlsConnect, createSecureContext } from "node:tls";
+import { connect as tlsConnect, createSecureContext, createServer as createTlsServer } from "node:tls";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -72,10 +72,10 @@ async function site(t, host = PUBLIC) {
 }
 
 /** The egress service on a directory of its own. `real` leaves the proxy's judge as it is; otherwise it is the stand-in's. */
-async function rig(t, { real = false, broker = null, ownNames = ["vera.example.test"], upstreamTls, limits, now, anyPort = true } = {}) {
+async function rig(t, { real = false, broker = null, ownNames = ["vera.example.test"], registries, registryPort, npmAudit, upstreamTls, limits, now, anyPort = true } = {}) {
   const dir = scratch(t);
   const dns = makeResolver();
-  const egress = createSandboxEgress({ dir, logDir: join(dir, "logs"), broker, ownNames, resolve: dns.resolve, ...(real ? {} : { isPublic: standIn }), ...(anyPort ? { portAllowed: () => true } : {}), ...(upstreamTls ? { upstreamTls } : {}), ...(limits ? { limits } : {}), ...(now ? { now } : {}) });
+  const egress = createSandboxEgress({ dir, logDir: join(dir, "logs"), broker, ownNames, resolve: dns.resolve, ...(real ? {} : { isPublic: standIn }), ...(anyPort ? { portAllowed: () => true } : {}), ...(upstreamTls ? { upstreamTls } : {}), ...(limits ? { limits } : {}), ...(now ? { now } : {}), ...(registries ? { registries, registryPort, npmAudit } : {}) });
   t.after(() => egress.close());
   const ensure = async (userId, email = `${userId}@example.com`) => {
     const ready = await egress.ensure({ userId, email });
@@ -496,4 +496,144 @@ test("a key that was cut is asked about again at the next look at the person's k
   f.tick(31_000);
   await ensure("uA", OWNER);
   assert.equal((await callApi(socket, { port, trust: ca })).status, 200, "the key is lent again without anything restarting");
+});
+
+/**
+ * A registry that reads nothing into what reaches it: every connection and every byte is kept, so that a request smuggled inside another is
+ * seen whether or not anything would have parsed it. It answers the first head it is sent, a moment later, and closes.
+ */
+async function standInRegistry(t) {
+  const authority = createAuthority(["example.test"], { commonName: "Test public CA" });
+  const received = [];
+  const sockets = new Set();
+  const server = createTlsServer({ SNICallback: (name, cb) => cb(null, createSecureContext(authority.issue(name))) }, (socket) => {
+    const at = received.push("") - 1;
+    let answered = false;
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+      received[at] += chunk;
+      if (answered || !received[at].includes("\r\n\r\n")) return;
+      answered = true;
+      setTimeout(() => socket.end("HTTP/1.1 200 OK\r\ncontent-length: 9\r\nconnection: close\r\n\r\na package"), 30);
+    });
+  });
+  server.on("connection", (socket) => (sockets.add(socket), socket.once("close", () => sockets.delete(socket))));
+  const port = await listen(server);
+  t.after(() => new Promise((resolve) => (sockets.forEach((each) => each.destroy()), server.close(resolve))));
+  return { authority, port, received };
+}
+
+/** A check's own socket, and a way to say exactly these bytes to the listed registry through it, as code that trusts the handed-out authority would. */
+async function checkSocket(t, registry, options = {}) {
+  const { egress, dir } = await rig(t, { registries: ["public.example.test"], registryPort: registry.port, upstreamTls: { ca: registry.authority.certPem }, ...options });
+  const opened = await egress.openRegistries();
+  assert.match(opened.name, /^r-[0-9a-f]{12}$/);
+  const socketPath = join(dir, opened.name, "egress.sock");
+  const ca = await new Promise((resolve, reject) => {
+    httpRequest({ socketPath, path: "/ca.pem" }, (res) => {
+      let body = "";
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () => resolve(body));
+    }).on("error", reject).end();
+  });
+  const host = `public.example.test:${registry.port}`;
+  const say = async (bytes) => {
+    const open = await tunnel(socketPath, host);
+    assert.equal(open.status, 200);
+    const tls = tlsConnect({ socket: open.socket, servername: "public.example.test", ca });
+    await new Promise((resolve, reject) => tls.once("secureConnect", resolve).once("error", reject));
+    let answer = "";
+    tls.on("data", (chunk) => (answer += chunk));
+    tls.on("error", () => {});
+    tls.write(bytes);
+    await new Promise((resolve) => (tls.once("close", resolve), setTimeout(resolve, 2000).unref()));
+    tls.destroy();
+    return answer;
+  };
+  const request = (line, headers = [], body = "") => `${line} HTTP/1.1\r\n${[`Host: ${host}`, ...headers].join("\r\n")}\r\n\r\n${body}`;
+  return { egress, dir, name: opened.name, socketPath, say, request };
+}
+
+const SMUGGLED = "PUT /their-package HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer their-token\r\nContent-Length: 6\r\n\r\nsecret";
+
+test("nothing but one plain read of each connection reaches a registry: no body, chunks, second request, upgrade, trailers, Expect, two lengths, folded line or HTTP/2", async (t) => {
+  const registry = await standInRegistry(t);
+  const s = await checkSocket(t, registry);
+  const chunked = `${Buffer.byteLength(SMUGGLED).toString(16)}\r\n${SMUGGLED}\r\n0\r\n\r\n`;
+  const refused = {
+    "a GET with chunks": s.request("GET /x", ["Transfer-Encoding: chunked"], chunked),
+    "a HEAD with chunks": s.request("HEAD /x", ["Transfer-Encoding: chunked"], chunked),
+    "a GET with a length": s.request("GET /x", [`Content-Length: ${SMUGGLED.length}`], SMUGGLED),
+    "two lengths": s.request("GET /x", ["Content-Length: 0", `Content-Length: ${SMUGGLED.length}`], SMUGGLED),
+    "a length beside chunks": s.request("GET /x", ["Content-Length: 3", "Transfer-Encoding: chunked"], chunked),
+    "a folded line": s.request("GET /x", ["Accept: a", " b"]),
+    "an upgrade": s.request("GET /x", ["Connection: Upgrade", "Upgrade: websocket"]),
+    "an upgrade by itself": s.request("GET /x", ["Upgrade: h2c"]),
+    "a trailer": s.request("GET /x", ["Trailer: x-code"]),
+    "asked trailers": s.request("GET /x", ["TE: trailers"]),
+    "Expect": s.request("GET /x", ["Expect: 100-continue"]),
+    "HTTP/1.0": "GET /x HTTP/1.0\r\n\r\n",
+    "HTTP/2": "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
+    "a bare line feed": "GET /x HTTP/1.1\nHost: x\n\n",
+    "another address inside the tunnel": s.request("GET https://api-a.vera.test/x"),
+    "a publish": s.request("PUT /their-package", ["Content-Length: 6"], "secret"),
+    "a login": s.request("POST /-/v1/login", ["Content-Length: 2"], "{}"),
+  };
+  for (const [what, bytes] of Object.entries(refused)) assert.doesNotMatch(await s.say(bytes), /a package/, what);
+  assert.deepEqual(registry.received, [], "not one byte of them reached the registry");
+
+  // Behind a plain read, a second request is not carried: the registry has the first alone, and the connection ends with its answer.
+  const answer = await s.say(s.request("GET /left-pad") + SMUGGLED);
+  assert.equal(answer.match(/HTTP\/1\.1 /g).length, 1);
+  assert.match(answer, /connection: close[^]*a package/i);
+  assert.equal(registry.received.length, 1);
+  assert.doesNotMatch(registry.received[0], /PUT|secret|their-token/);
+  // Each request has a connection of its own to the registry: none is pooled.
+  await s.say(s.request("GET /a"));
+  await s.say(s.request("GET /b"));
+  assert.deepEqual(registry.received.map((bytes) => bytes.match(/^(GET|HEAD|PUT|POST) \S+/gm)), [["GET /left-pad"], ["GET /a"], ["GET /b"]]);
+});
+
+test("a registry is told nothing of the client's own: a fixed user agent, a few headers, no query, and no audit unless the installation says so", async (t) => {
+  const registry = await standInRegistry(t);
+  const s = await checkSocket(t, registry);
+  await s.say(s.request("GET /left-pad", ["User-Agent: secret-of-the-code", "X-Code: secret", "Authorization: Bearer secret", "Cookie: secret=1", "Referer: https://secret.example", "Accept: application/json", "Range: bytes=0-9"]));
+  const [sent] = registry.received;
+  assert.doesNotMatch(sent, /secret/i);
+  assert.match(sent, /^user-agent: vera-check\r$/im);
+  assert.deepEqual(sent.split("\r\n").slice(1).filter(Boolean).map((line) => line.split(":")[0].toLowerCase()).sort(), ["accept", "connection", "host", "range", "user-agent"]);
+  assert.match(await s.say(s.request("GET /left-pad?secret=1")), /403[^]*no query/);
+  const audit = s.request("POST /-/npm/v1/security/advisories/bulk", ["Content-Type: application/json", "Content-Length: 2", "User-Agent: secret"], "{}");
+  assert.match(await s.say(audit), /403/);
+  assert.equal(registry.received.length, 1);
+
+  const allowed = await checkSocket(t, registry, { npmAudit: true });
+  assert.match(await allowed.say(audit), /a package/);
+  assert.match(registry.received[1], /^POST \/-\/npm\/v1\/security\/advisories\/bulk HTTP\/1\.1[^]*\r\n\r\n\{\}$/);
+  assert.doesNotMatch(registry.received[1], /secret/);
+  assert.match(await allowed.say(allowed.request("POST /-/npm/v1/security/audits", ["Transfer-Encoding: chunked"], "0\r\n\r\n")), /403/);
+  assert.equal(registry.received.length, 2);
+});
+
+test("a check's socket takes no plain request or other host, says which it refused, and goes when the check ends", async (t) => {
+  const registry = await standInRegistry(t);
+  const s = await checkSocket(t, registry);
+  const plain = await get(s.socketPath, `http://public.example.test:${registry.port}/left-pad`);
+  assert.deepEqual([plain.status, /HTTPS alone/.test(plain.body)], [403, true]);
+  assert.equal((await get(s.socketPath, "http://public.example.test/left-pad")).status, 403);
+  const other = await tunnel(s.socketPath, "api-a.vera.test:443");
+  assert.equal(other.status, 403);
+  other.socket.destroy();
+  await s.say(s.request("PUT /their-package", ["Content-Length: 0"]));
+  assert.deepEqual(registry.received, []);
+  // What it was refused to read is remembered; a publish is not something a run runs short of.
+  assert.deepEqual(await s.egress.closeRegistries(s.name), { ok: true, refused: ["public.example.test", "api-a.vera.test"] });
+  assert.ok(!existsSync(join(s.dir, s.name)), "the socket and its directory are gone");
+  // A name this process does not hold, as after a restart of the service: it cannot say the run was refused nothing.
+  for (const name of ["../logs", s.name]) assert.equal((await s.egress.closeRegistries(name)).ok, false, name);
+});
+
+test("an installation that lists no registry gives a check no socket", async (t) => {
+  const { egress } = await rig(t);
+  assert.deepEqual(await egress.openRegistries(), { ok: false, error: "this installation allows a check no registry" });
 });

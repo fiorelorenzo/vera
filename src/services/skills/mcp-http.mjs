@@ -2,7 +2,8 @@
 // tested without a socket. It issues no `mcp-session-id`, holds nothing between requests and answers a standing GET stream with 405, so a process that was stopped and started again
 // (the request-only services are, `src/install/lazy-services.mjs`) answers the next call of a client that never reconnected: the head's MCP client does not start a new session on a 404. Nothing here knows what a skill is. `GET /status`, when a `status`
 // function is given, answers its result to the same bearer token: it is what `doctor` reads. An `http` handler, when given,
-// serves the paths under `/v1/` (the team skills' API, `team-http.mjs`) behind that same bearer. A `signed` handler answers the few requests
+// serves the paths under `/v1/` (the team skills' API, `team-http.mjs`) behind that same bearer, or behind a key of its own for a path
+// `keys` names, which then opens nothing else. A `signed` handler answers the few requests
 // another service makes with no bearer but an identity the head signed, which the handler checks itself.
 //
 // A tool that runs long may say how far it is: a call that carries a progress token is then answered as an event stream (the progress
@@ -52,13 +53,13 @@ export function createRpcHandler({ serverName, tools, call }) {
 }
 
 /** `erase` is the service's erasure route (`../../erasure/route.mjs`), which is judged by the signed identity alone, so it comes before the bearer. */
-export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, serverName, tools, call, status, http, erase, signed, caller, onListening }) {
+export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys = {}, serverName, tools, call, status, http, erase, signed, caller, onListening }) {
   const rpc = createRpcHandler({ serverName, tools, call });
-  /** `<whose>\0<request id>` -> what stops it. A request id is one client's, and each person has a client of their own. */
+  /** `<whose>\0<session, where the client names one>\0<request id>` -> what stops it. A request id is one client's, and each person has a client of their own. */
   const running = new Map();
   const runKey = (headers, id) => {
     const whose = caller?.(headers);
-    return whose && (typeof id === "string" || typeof id === "number") ? `${whose}\0${id}` : null;
+    return whose && (typeof id === "string" || typeof id === "number") ? `${whose}\0${headers["mcp-session-id"] ?? ""}\0${id}` : null;
   };
   const readBody = (req) =>
     new Promise((resolve, reject) => {
@@ -89,7 +90,8 @@ export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, serve
     if (req.url !== path && !isStatus && !isApi) return json(res, 404, { error: "not found" });
     const auth = req.headers.authorization || "";
     const presented = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-    if (!presented || !safeEqual(presented, token)) return json(res, 401, rpcError(null, -32000, "unauthorized"));
+    const expected = isApi && Object.hasOwn(keys, req.url) ? keys[req.url]() : token;
+    if (!presented || !expected || !safeEqual(presented, expected)) return json(res, 401, rpcError(null, -32000, "unauthorized"));
     if (isStatus) return json(res, 200, await status());
     if (isApi) {
       if (!(await http(req, res))) json(res, 404, { error: "not found" });
