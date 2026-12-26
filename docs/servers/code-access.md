@@ -14,10 +14,12 @@ One GitHub App per installation, `code.githubApp` in the tenant file: the same o
 An administrator (`settings.write`, `credentials.write` and `users.manage`) sets it up in Settings, Code, with `features.code`
 on or off:
 
-- **Created in one step** from a manifest: GitHub makes the App with `contents`, `issues`, `pull_requests` and `metadata`
-  read (write for the first three where Vera Code is on) and `organization_projects` read, private to the account or the
+- **Created in one step** from a manifest: GitHub makes the App with `contents`, `pull_requests` and `metadata` read (write
+  for the first two where Vera Code is on), `issues` and `organization_projects` write, private to the account or the
   organisation chosen, and answers its id, key, client id and client secret, which the service keeps (the two secrets sealed
-  in the vault).
+  in the vault). The two writes are for filing an approved plan as the person who approves it ([planning.md](planning.md));
+  a chat's token never writes. An App made before this needs `Issues: write` (and `Projects: write` for boards) added in its
+  settings on GitHub, and accepted where it is installed.
 - **An existing App** takes its id and `.pem` file, then its client id and a client secret, and needs
   `https://<domain>/api/tenant/github/callback` among its callback URLs.
 

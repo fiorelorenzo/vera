@@ -198,7 +198,10 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
       return { signedOut: true };
     },
 
-    /** What GitHub's page for a new App is sent: the manifest of an App that reads, and writes only where Vera Code already runs. */
+    /**
+     * What GitHub's page for a new App is sent: the manifest of an App that reads code and files a plan's issues as the person who
+     * approves it (and on their boards); it writes code and pull requests only where Vera Code already runs.
+     */
     async startApp(caller, { organization } = {}) {
       const found = await member(caller);
       const tenant = await tenantNow();
@@ -214,7 +217,7 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
         redirect_url: `${base}/api/tenant/github/app/callback`,
         callback_urls: [`${base}/api/tenant/github/callback`],
         public: false,
-        default_permissions: { contents: code ? "write" : "read", metadata: "read", issues: code ? "write" : "read", pull_requests: code ? "write" : "read", organization_projects: "read" },
+        default_permissions: { contents: code ? "write" : "read", metadata: "read", issues: "write", pull_requests: code ? "write" : "read", organization_projects: "write" },
       };
       return { action: `${GITHUB_WEB}${organization ? `/organizations/${organization}` : ""}/settings/apps/new?state=${state}`, manifest: JSON.stringify(manifest), binding };
     },

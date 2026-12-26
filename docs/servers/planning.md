@@ -25,7 +25,7 @@ voices:
 
 With `features.code` and `features.escalation` on, a voice on the `code` server and `features.planning` not written, all of this is there: the feature is on, the server and the credential are added where the file declares none, every voice with the `code` server has `planning` too, and `render` makes the key. `planning: false` turns it off.
 
-`features.artifacts` lets a plan take in the answers given on a drawing, and `features.code` lets it file an approved proposal; without either, that part is absent and the rest works.
+`features.artifacts` lets a plan take in the answers given on a drawing; without it that part is absent and the rest works. Filing an approved proposal needs nothing else: it goes to the tracker the project links, or to the project's pages (`features.projects`).
 
 ## How a voice plans
 
@@ -88,13 +88,38 @@ A list of plans carries no card's text; a page reads the plan it shows.
 
 It is drawn the same in the plan's chat, on the project's page and in Approvals. Its person drops and keeps cards, opens one, edits its title, text and points, moves it, picks what to do with an overlap, and asks in words for a change to a card or to the whole. What they changed is theirs: a redo leaves it and the voice is told. What a redo added, changed or removed since they last looked is marked. A change asked in words starts one turn in the plan's chat, as an answer does. Other members of the project read the tree and change nothing.
 
-One button says how many cards it creates and beside which card. It approves the version of the tree the person has looked at: a tree that changed meanwhile (the card to file beside included) is pointed at first, and the service refuses a yes to any version but the newest, or while a change that was asked is not made yet; where its turn failed, the tree says so and offers to try again or to leave the plan as it is, which takes the request back. A yes also sets going a plan that had stopped, since filing needs no chat. The head also gets a question (a row, a push) that says a proposal waits, opens the plan and can only drop it.
+Before the button the tree says where the cards go and what that tracker cannot hold. One button says how many cards it creates and updates. It approves the version of the tree the person has looked at: a tree that changed meanwhile is pointed at first, and the service refuses a yes to any version but the newest, or while a change that was asked is not made yet; where its turn failed, the tree says so and offers to try again or to leave the plan as it is, which takes the request back. A yes also sets going a plan that had stopped, since filing needs no chat. The head also gets a question (a row, a push) that says a proposal waits, opens the plan and can only drop it.
 
-On a yes the service asks Vera Code's service, the one holder of the trackers' tokens, to create the cards one at a time (`plan-card` on its head API), in the order shown, each under an id made of the plan and the card's id, so a lost answer or a restart makes no second card. Each card gets the labels a finding's card gets ([code.md](code.md), "What a run finds"), from the `kind` and `area` the voice names, and its points where the tracker has them; a plan with a card that would get no area, on a team that has area labels, is refused with their names before anyone is asked. A tracker that does not answer is asked again with a growing delay. One that refuses a card stops the plan, which names the card and says the tracker's words: its person corrects it or leaves it out on the tree, where what is not in the tracker yet can be edited again, and goes on with the rest. Where what is refused is the card to file beside (delegated no more), it says that instead and blames no card.
+## Filing
 
-Not created yet: milestones, dependencies, a new project (the cards go in the team, project and milestone of the card beside), and the update or link of an existing card, which is left as it is. The tree says so beside the button.
+One yes files the whole plan, as its person (`filing/`).
 
-A flat proposal that 1.0.0-rc.90 wrote is read as a tree with no milestones; its cards are filed under the names that release used, so none is filed twice, and a yes to its question still counts.
+**Where.** The trackers the project links (`trackerLinks`): the one the voice names (`destination`), else the one whose name is the plan's project, else the first Linear, Jira or GitHub link the person reaches (a GitHub repository's issues before a board). With no linked tracker the plan is written as a page of the project (`plans/<title>-<id>.md`); an installation with neither says so. `beside`, a card of that tracker, is optional: the new cards then take its team, project, milestone and labels.
+
+**What each tracker holds**, said on the tree before the yes:
+
+| | Linear | Jira | GitHub |
+| --- | --- | --- | --- |
+| New project | made, in the linked project's team | one epic that holds the cards, where there are no milestones | not made |
+| Milestones | milestones | each an epic | milestones, for who may triage |
+| Points | where the team estimates | where the screen has a points field | written on the card |
+| Dependencies | blocking relations | `Blocks` links; written on the card where an administrator denies `executeWrite` | issue dependencies |
+| Link to an existing card | related | `Relates`, else written on the card | written on the card |
+| Labels | the kind's and area's from the team's own | the area's where the board has it; the kind is the issue type | the kind's and area's, for who may triage |
+
+Order is the order the cards are made in. Titles and text are the tree's, in the board's language; what Vera adds (points, links, the line back to the plan) is in the language the cards are written in. A card to update gets a comment with the plan's text for it, and the fields the plan has that it lacks (labels, milestone) and the points; its title and description are never replaced. On a team with area labels, a plan with a new card that would get none is refused to the voice with their names.
+
+**Checked before anything is written**: that the person reaches the tracker, that the GitHub App may write issues, that a free Linear workspace has room for the new cards (250 issues not archived), and that GitHub's hourly calls are not nearly spent (then it waits for them). What stands in the way is said on the tree and looked at again on the yes.
+
+**Once.** Each step is written on the plan as it is done. Each card carries its marker (`plan-…/c1`) in a line linking back to the plan (on GitHub also in a hidden comment, on Jira also the plan's label), and is searched by it before it is made: a crash, a lost or late answer or a second process makes nothing twice. A tracker's connector takes no id of the caller's choosing (Linear's `CreateIssue` neither: a client id is the GraphQL API's, which a connector's sign-in does not reach), so the marker is the name. One process at a time holds a plan's filing (a lease of five minutes, renewed at each step). Then everything is read back and compared: title, text, points, milestone, labels, dependencies; a second copy that landed late is closed; what differs is listed on the tree. What was decided and why is also written as a page of the project.
+
+**A failure** stops where it is. A tracker that does not answer is asked again with a growing delay, eight times; a refusal, a sign-in that ended or access lost stops the plan, which says at which card, why and what is missing. Try again goes on from there. A card the tracker refuses can be corrected or left out first.
+
+**Undo**, for a day after filing (or where it stopped half way): the cards it made that nobody touched since (still not started, not changed) are cancelled, closed on GitHub as not planned, its milestones removed (closed on GitHub) and its new project deleted where nothing else is in them. The rest is listed with why: changed since, an existing card it updated, a milestone or project still in use.
+
+**Whose access.** The planning service holds no tracker token. It asks the head (`POST /api/tenant/plan-tracker`, with `PLANNING_API_KEY`), naming the person and the project; the head checks that the person still has access, reads the project's links, and calls the tool on that person's own connector (Linear, Jira), or asks the Settings service, which calls GitHub with that person's own sign-in to the installation's App (`POST /v1/github/tracker-call`). Only the tools a filing uses are run; a tool an administrator denied is never run; one that asks in a chat runs, since the yes to the plan is the yes to it. A member of a shared project writes only where their own connector shows the linked project. A plan is never filed as anybody else.
+
+A flat proposal that 1.0.0-rc.90 wrote is read as a tree with no milestones; a yes to its question still counts, and the cards Vera Code had already made for it are kept.
 
 The proposals `code_plan` had put to a person before `plan_propose` replaced it are finished by Vera Code's service: asked, answered while it was down or being created, a yes creates each card once.
 
@@ -126,7 +151,8 @@ Everyone who reads the project sees its plans on the project's page, with what t
 
 | Store | Holds | Erased |
 | --- | --- | --- |
-| the head's database, `veraplans` | each plan, with its person's user id and email | `erasePerson(userId)` of the service removes their plans and takes back the questions still out |
+| the head's database, `veraplans` | each plan, with its person's user id and email | `erasePerson(userId)` of the service removes their plans (filing state included) and takes back the questions still out; the board kept in memory goes with it |
+| the tracker the project links, and the project's pages | the cards a yes made, under the person's own account, and the plan's page | they are the project's work, like any card or page: not removed with the account |
 | the gate store | the questions, stamped with the person, and the one that says a proposal waits | answered ones are removed after `gates.resolvedTtlDays` |
 | the head's trigger deliveries | the turn's input | with the account, as every delivery |
 
