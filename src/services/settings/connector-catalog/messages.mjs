@@ -4,6 +4,7 @@
 // one entry here. A connector with no entry is judged by its tools' schemas, strictly.
 //
 //   channel, label   what the channel is, and what to call it
+//   labels           what the card calls each of the `details`, in en and it; added here from one table
 //   fields           names of arguments: `to` (the recipients, primary first), `cc`, `bcc`, `subject`, `text`, `attachments`,
 //                    `from` (the account), `reply` (the message answered or forwarded), `format` (the argument naming the text's
 //                    format), `at` (when a scheduled one leaves), `details` (anything else that leaves or changes who gets it, shown
@@ -33,7 +34,52 @@ export const SENDS_WITHOUT_MESSAGE = {
   telegram: names("send_reaction"),
 };
 
-const channel = (id, label, tools) => Object.fromEntries(Object.entries(tools).map(([tool, fields]) => [tool, { channel: id, label, fields }]));
+/** What the card calls each of the `details`, in the product's languages. */
+const DETAIL_WORDS = Object.fromEntries(
+  Object.entries({
+    linkPreview: ["Link preview", "Anteprima del link"],
+    customLinkPreview: ["Link preview", "Anteprima del link"],
+    mentions: ["Mentions", "Menzioni"],
+    fromChatId: ["Forwarded from", "Inoltrato da"],
+    from_chat_id: ["Forwarded from", "Inoltrato da"],
+    mimetype: ["File type", "Tipo di file"],
+    filename: ["File name", "Nome del file"],
+    ptt: ["Voice note", "Messaggio vocale"],
+    latitude: ["Latitude", "Latitudine"],
+    longitude: ["Longitude", "Longitudine"],
+    address: ["Address", "Indirizzo"],
+    contactName: ["Contact name", "Nome del contatto"],
+    contactNumber: ["Contact number", "Numero del contatto"],
+    templateName: ["Template", "Modello"],
+    templateId: ["Template ID", "ID del modello"],
+    vars: ["Template values", "Valori del modello"],
+    format_date: ["Date to add to calendar", "Data da mettere in calendario"],
+    custom_emojis: ["Custom emoji", "Emoji personalizzate"],
+    expand_album: ["Whole album", "Album intero"],
+    topic_id: ["Topic", "Argomento"],
+    send_as: ["Send as", "Invia come"],
+    drop_author: ["Hide original author", "Nascondi l'autore originale"],
+    silent: ["Without notification", "Senza notifica"],
+    reply_broadcast: ["Also post to the channel", "Pubblica anche nel canale"],
+    from_email: ["Send from address", "Indirizzo del mittente"],
+    from_name: ["Sender name", "Nome del mittente"],
+    reply_all: ["Reply to all", "Rispondi a tutti"],
+    forward_message_id: ["Forwarded email", "Email inoltrata"],
+    include_forwarded_attachments: ["Forward its attachments", "Inoltra i suoi allegati"],
+    in_reply_to: ["In reply to", "In risposta a"],
+    references: ["Earlier messages in the thread", "Messaggi precedenti della conversazione"],
+    quote_original: ["Quote the original", "Cita l'originale"],
+    include_signature: ["Add signature", "Aggiungi la firma"],
+  }).map(([argument, [en, it]]) => [argument, { en, it }]),
+);
+
+const channel = (id, label, tools) =>
+  Object.fromEntries(
+    Object.entries(tools).map(([tool, fields]) => {
+      const labels = Object.fromEntries((fields.details ?? []).map((argument) => [argument, DETAIL_WORDS[argument]]));
+      return [tool, { channel: id, label, fields, ...(fields.details ? { labels } : {}) }];
+    }),
+  );
 
 /** A WhatsApp send to a chat: the account and the retry key are the same on all of them. */
 const whatsappSend = (fields, ...details) => ({ to: ["chatId"], from: "sessionId", hidden: ["idempotencyKey"], ...fields, ...(details.length > 0 ? { details } : {}) });

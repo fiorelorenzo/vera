@@ -1,6 +1,7 @@
 /** TENANT-ONLY. Messages leave first (docs/develop/head/approvals.md, "Messages leave first"). */
 import type { LCTool } from '@librechat/agents';
 import type { MessageServer } from './describe';
+import type { ServerLanguage } from '../../utils/personLanguage';
 import type { TurnMessages } from './order';
 import type { EditedCall } from '../hitl/edited';
 import { createMessageDescriber } from './describe';
@@ -25,6 +26,7 @@ export function createTurnMessages({
   held,
   edited,
   keep,
+  language,
 }: {
   servers: Record<string, MessageServer | undefined> | undefined;
   agents: readonly SchemaAgent[];
@@ -33,6 +35,7 @@ export function createTurnMessages({
   held?: readonly string[];
   edited?: ReadonlyMap<string, EditedCall>;
   keep?: TurnMessages['keep'];
+  language?: ServerLanguage;
 }): { turn: TurnMessages; addAgent: (agent: SchemaAgent) => void } {
   const schemas = new Map<string, unknown>();
   const addAgent = (agent: SchemaAgent) => {
@@ -47,7 +50,7 @@ export function createTurnMessages({
   return {
     addAgent,
     turn: {
-      describe: createMessageDescriber(servers, (name) => schemas.get(name)),
+      describe: createMessageDescriber(servers, (name) => schemas.get(name), language),
       asks,
       approved: new Set(approved),
       held: new Set(held),

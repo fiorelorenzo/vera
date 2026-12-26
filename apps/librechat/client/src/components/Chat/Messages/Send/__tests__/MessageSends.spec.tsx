@@ -307,6 +307,7 @@ describe('the message card', () => {
         details: ['reply_all', 'mentions', 'silent'],
         hidden: ['retryKey'],
       },
+      labels: { mentions: 'Menzioni' },
     };
     const at = new Date(2026, 11, 28, 9, 30).getTime() / 1000;
     const calls = [
@@ -326,7 +327,8 @@ describe('the message card', () => {
     const card = screen.getByTestId('send-card');
     expect(screen.getByTestId('send-at')).toHaveTextContent('09:30');
     expect(card).toHaveTextContent('Reply all:Yes');
-    expect(card).toHaveTextContent('Mentions:ada, bo');
+    /** The connector's words where it has them, the argument's own name where not. */
+    expect(card).toHaveTextContent('Menzioni:ada, bo');
     expect(card).not.toHaveTextContent('Silent');
     expect(card).not.toHaveTextContent('k-123');
   });

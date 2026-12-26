@@ -331,7 +331,7 @@ export interface Detail {
   value: string | boolean;
 }
 
-/** `reply_all` and `replyAll` read as words: the head names no argument in the person's language. */
+/** `reply_all` and `replyAll` read as words, for an argument nobody gave words to. */
 const words = (arg: string): string => {
   const spaced = arg.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_+/g, ' ');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
@@ -341,15 +341,16 @@ const words = (arg: string): string => {
 export function detailsOf(item: SendItem): Detail[] {
   return (item.message.fields.details ?? []).flatMap((arg) => {
     const value = shownArgs(item)[arg];
+    const name = item.message.labels?.[arg] ?? words(arg);
     if (value == null || value === '' || (Array.isArray(value) && value.length === 0)) {
       return [];
     }
     if (typeof value === 'boolean') {
-      return [{ name: words(arg), value }];
+      return [{ name, value }];
     }
     const flat = Array.isArray(value) && value.every((each) => typeof each !== 'object');
     const said = flat ? value.join(', ') : asText(value) || JSON.stringify(value);
-    return [{ name: words(arg), value: visible(said) }];
+    return [{ name, value: visible(said) }];
   });
 }
 
