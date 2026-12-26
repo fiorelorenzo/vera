@@ -23,9 +23,10 @@ belong outside the repository.
 What runs: the invented pages on a loopback port; Chrome and chrome-devtools-mcp from the browser image, in one container that
 resolves no name; `guard/mcp-shim.mjs` of this checkout in front of them, so a change to the guard is measured by the same
 command; and, for each question, a conversation and a tab of its own. The model's tools are those the server lists through the
-shim, with their schemas, so a new argument of `take_snapshot` shows up by itself. Tools that neither read nor use the page at
-hand (traces, audits, heap snapshots, the console and network lists, opening, closing and resizing tabs, navigation, uploads,
-drags, dialogs) are left out, so that their definitions are not paid for on every call.
+shim, with their schemas, so a new argument of `take_snapshot` shows up by itself. `evaluate_script` and `take_screenshot` are
+left out because they read the page another way and would answer what a shorter reading lost. So are the tools that neither
+read nor use the page at hand (traces, audits, heap snapshots, the console and network lists, opening, closing and resizing
+tabs, navigation, uploads, drags, dialogs), so that their definitions are not paid for on every call.
 
 ## The questions
 
@@ -37,27 +38,27 @@ where each expected answer is read from the data the page is built of.
 An answer is the value on the model's last `ANSWER:` line, matched as a number, as a path, or as a text apart from case, quotes
 and a full stop. An action is right only when the page itself saw exactly that: it reports what was clicked or submitted to the
 server, and a line flagged too many, a wrong form or nothing at all is wrong whatever the model says. A question that only asks
-is wrong if the page was changed.
+is wrong if the page was changed, or if the site was asked for anything but that page and its icon: a followed link gives its
+address away without the reading. `report` says which of the two it was.
 
-`report` also names the questions answered with `evaluate_script`, and `compare` the ones whose set of tools changed. The model
-can get from the page what a reading no longer holds, so an answer that newly needs a script is one the reading lost, although
-it still counts as right.
+No answer can be given without the page's text: the values asked for are invented or unlikely (a garlic depth no gardener would
+guess, a fact under a heading that does not suggest it). A new question keeps to that.
 
 ## The baseline
 
-Two runs on 26 December 2026, `anthropic/claude-sonnet-5-6`, image `vera-browser:158.0.8127.36-mcp1.10.1`, before any change to
-how pages are read. Both answered every question; the figures of the first:
+One run on 26 December 2026, `anthropic/claude-sonnet-5-6`, image `vera-browser:158.0.8127.36-mcp1.10.1`, before any change to
+how pages are read:
 
 | Page | Right | Tool calls | Input tokens | Output tokens | Characters read |
 | --- | --- | --- | --- | --- | --- |
-| depot | 6/6 | 7 | 246118 | 706 | 313169 |
-| shop | 6/6 | 7 | 145111 | 712 | 160310 |
-| garden | 6/6 | 7 | 94066 | 841 | 98016 |
-| hall | 6/6 | 9 | 73977 | 1108 | 30101 |
-| all | 24/24 | 30 | 559272 | 3367 | 601596 |
+| depot | 6/6 | 7 | 234073 | 738 | 313169 |
+| shop | 6/6 | 7 | 133029 | 679 | 160310 |
+| garden | 6/6 | 7 | 99230 | 771 | 147404 |
+| hall | 6/6 | 9 | 63239 | 974 | 34776 |
+| all | 24/24 | 30 | 529571 | 3162 | 655659 |
 
-The second differed from it by 33 input tokens and 30 characters in all. In both, two address questions (`garden-address`,
-`hall-rules`) were answered with a script and no snapshot.
+A second run of the garden and hall pages alone answered all of them again. Characters and tokens move with what the model asks
+for: a snapshot with `verbose` is longer, so compare them over a page and not one question.
 
 ## Tests
 
