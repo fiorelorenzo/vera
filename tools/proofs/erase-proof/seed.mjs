@@ -1,3 +1,4 @@
+// Every script here leaves through `process.stdout.write('', ...)`: a pipe takes its answer asynchronously, and `process.exit` right after a long one cuts it at 64 KiB.
 // What runs INSIDE a container of the installation (piped to `node --input-type=module -`): puts Ada's and Bea's items into one store through the
 // product's own store code, at the path that service itself uses, so a layout that moves takes the proof with it. `SEED` is JSON: `{ kind, people:
 // [{ name, id, email, projects }] }`. Prints `SEEDED:<json>`: `{ <store>: { gone?, stays?, bea?, unfilled? } }`.
@@ -170,7 +171,7 @@ const kinds = {
 
 await kinds[kind]();
 console.log("SEEDED:" + JSON.stringify(done));
-process.exit(0);
+process.stdout.write('', () => process.exit(0));
 `;
 
 /** Every bank of Hindsight as one line of JSON each: the archive's own answer is searched, not its database files. */
@@ -189,7 +190,7 @@ const get = async (path) => {
 const listed = await get("/v1/default/banks");
 // What a bank says of itself; its counts and times are left out, which change under another person's feet.
 for (const bank of listed.banks ?? []) console.log(JSON.stringify([bank.bank_id, bank.name ?? null, bank.mission ?? null]));
-process.exit(0);
+process.stdout.write('', () => process.exit(0));
 `;
 
 /**
@@ -253,7 +254,7 @@ if (step === "list") {
   const plans = (await proxy.accounts()).map((account) => ({ name: account.name, note: account.note }));
   console.log("ACCOUNTS:" + JSON.stringify({ sessions, plans }));
 }
-process.exit(0);
+process.stdout.write('', () => process.exit(0));
 `;
 
 /** One run of the usage guard, with the environment its own container starts it with. */
@@ -292,9 +293,8 @@ const { connectDb } = require('~/db');
     const text = await res.text();
     let answer = text;
     try { answer = JSON.parse(text); } catch {}
-    // Exit once the answer is out: a long one written to a pipe is cut off where the pipe was full (64 KiB).
-    await new Promise((written) => process.stdout.write('ANSWER:' + JSON.stringify({ status: res.status, body: answer }) + '\n', written));
-    process.exit(0);
+    console.log('ANSWER:' + JSON.stringify({ status: res.status, body: answer }));
+    return process.stdout.write('', () => process.exit(0));
   }
   if (mode === 'leftover') {
     const { id } = JSON.parse(process.env.SEED);
@@ -302,11 +302,9 @@ const { connectDb } = require('~/db');
     const subscriptions = JSON.parse(fs.readFileSync(file, 'utf8'));
     subscriptions.push(device(id, 'zzada-devices-item'));
     fs.writeFileSync(file, JSON.stringify(subscriptions));
-    process.exit(0);
+    return process.stdout.write('', () => process.exit(0));
   }
   await connectDb();
-  const { tenantStorage, installationTenantId } = require('@librechat/data-schemas');
-  if (installationTenantId()) tenantStorage.enterWith({ tenantId: installationTenantId() });
   const models = require('~/models');
   const mongoose = require('mongoose');
   const db = mongoose.connection.db;
@@ -401,15 +399,13 @@ const { connectDb } = require('~/db');
       clientInfo: { client_id: 'proof', client_secret: 'invented' },
       metadata: { client_source: 'configured', server_url: 'http://127.0.0.1:9699/mcp', token_endpoint: 'http://127.0.0.1:9699/token', revocation_endpoint: 'http://127.0.0.1:9699/revoke' },
     });
-    /* What was written past the models names no tenant: it gets the installation's, as the head's start gives it. */
-    await require('/app/config/tenant-stamp').stampTenant(db, process.env.VERA_TENANT_ID);
     const both = { gone: true, bea: true };
     console.log('SEEDED:' + JSON.stringify({ projects, stores: {
       account: both, chats: both, usage: both, machines: both, channels: both, devices: both,
       creations: both, 'shared-projects': { gone: true, stays: true, bea: true }, grants: both,
     } }));
   }
-  process.exit(0);
+  process.stdout.write('', () => process.exit(0));
 })().catch((e) => { console.error('FAILED:' + e.stack); process.exit(1); });
 `;
 
