@@ -28,7 +28,7 @@ import { createWatchStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
 import { createErasureRoute, outcome } from "../../erasure/route.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
-import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
+import { readDerivationKey } from "../../secrets/identity-service.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -69,7 +69,7 @@ function currentTenant() {
 const authorize = (headers) => createAuthorizer({ tenant: currentTenant, tenantId, aud: "watch" })(headers);
 
 // The watches of erased people are never checked or alerted again (`../../erasure/erased.mjs`).
-const erased = erasedSet({ file: join(stateDir, "erased-accounts.json"), key: () => readServiceIdentityKey(tenantId) });
+const erased = erasedSet({ file: join(stateDir, "erased-accounts.json"), key: () => readDerivationKey(tenantId) });
 const engine = createEngine({
   gone: (userId) => erased.has(userId),
   store: createWatchStore(join(stateDir, "watch.json")),

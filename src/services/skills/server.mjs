@@ -24,7 +24,7 @@ import { skillsDirFor } from "../../tenant/skills-dir.mjs";
 import { createMongo, personOf } from "./mongo.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
-import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
+import { readDerivationKey } from "../../secrets/identity-service.mjs";
 import { createService } from "./service.mjs";
 import { serveMcp } from "./mcp-http.mjs";
 import { createTeamRoutes } from "./team-http.mjs";
@@ -94,7 +94,7 @@ const named = (headers, capability) => {
 };
 
 // Nothing is learned from, or written for, a person who was erased (`../../erasure/erased.mjs`).
-const erased = erasedSet({ file: join(stateDir, "skills", "erased-accounts.json"), key: () => readServiceIdentityKey(tenantId) });
+const erased = erasedSet({ file: join(stateDir, "skills", "erased-accounts.json"), key: () => readDerivationKey(tenantId) });
 const service = createService({
   gone: (key) => erased.has(key),
   tenant,

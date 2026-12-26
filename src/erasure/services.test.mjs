@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { signIdentity, IDENTITY_HEADER } from "../secrets/identity.mjs";
+import { testIdentity } from "../secrets/identity.fixture.mjs";
+import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
 import { createArtifactStore } from "../services/artifacts/store.mjs";
 import { eraseCodePerson, holdPerson, isBeingErased } from "../services/code/erase.mjs";
 import { createReports } from "../services/code-reader/research-tool.mjs";
@@ -149,7 +151,8 @@ test("the erasure door opens only to the head's erasure identity, for an account
   const tenant = { access: { owner: "owner@example.com", ownerUserId: OWNER } };
   const route = createErasureRoute({
     tenant: () => tenant,
-    key: () => KEY,
+    key: () => readServiceIdentityKey("t"),
+    secret: () => KEY,
     erased: { add: (userId) => calls.push(`hold ${userId}`), remove: (userId) => calls.push(`release ${userId}`) },
     erase: async (person) => (calls.push(person), { memory: { state: "done", count: 1 }, watches: { state: "nothing" } }),
     remaining: () => ({ memory: 1, watches: 0 }),
@@ -159,7 +162,8 @@ test("the erasure door opens only to the head's erasure identity, for an account
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
-  const ask = async (claims, key = KEY, method = "POST") =>
+  const keys = testIdentity("t");
+  const ask = async (claims, key = keys.head, method = "POST") =>
     fetch(`http://127.0.0.1:${server.address().port}/erase`, { method, headers: claims ? { [IDENTITY_HEADER]: signIdentity(claims, key) } : { authorization: `Bearer ${KEY}` } });
   const status = async (...args) => (await ask(...args)).status;
   const identity = { uid: ADA, email: ada.email, aud: "erasure" };
@@ -167,7 +171,7 @@ test("the erasure door opens only to the head's erasure identity, for an account
   assert.equal(await status(null), 401);
   assert.equal(await status({ uid: ADA, email: ada.email }), 401, "an identity for no service");
   assert.equal(await status({ ...identity, aud: "memory-gate" }), 401, "an identity for another service");
-  assert.equal(await status(identity, "z".repeat(64)), 401);
+  assert.equal(await status(identity, keys.signer("memory")), 401, "a service's own key erases nobody");
   assert.equal(await status({ ...identity, uid: "uA" }), 400);
   assert.equal(await status({ ...identity, uid: OWNER }), 403);
   assert.equal(await status({ ...identity, email: "Owner@example.com" }), 403);
@@ -178,7 +182,7 @@ test("the erasure door opens only to the head's erasure identity, for an account
   assert.deepEqual(calls, [`hold ${ADA}`, ada], "held before anything is erased");
 
   calls.length = 0;
-  assert.equal(await status(identity, KEY, "DELETE"), 200);
+  assert.equal(await status(identity, keys.head, "DELETE"), 200);
   assert.deepEqual(calls, [`release ${ADA}`]);
 });
 

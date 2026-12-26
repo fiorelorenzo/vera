@@ -29,7 +29,7 @@ import { served } from "./served.mjs";
 import { brokerHolds } from "../../browsers/broker.mjs";
 import { tenantId, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
-import { createAuthorizer, readServiceIdentityKey } from "../../secrets/identity-service.mjs";
+import { createAuthorizer, readDerivationKey } from "../../secrets/identity-service.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 // The push transport.
 import { pushToEveryDevice, pushToSubscribers, closeNotifications, notificationStanding, drainClosures, subscriberIds } from "../notify/librechat-say.mjs";
@@ -442,7 +442,7 @@ function controlFailureReport() {
 }
 
 // A person who was erased is told of nothing again (`../../erasure/erased.mjs`).
-const erased = erasedSet({ file: join(STATE_DIR, "erased-accounts.json"), key: () => readServiceIdentityKey(tenantId()) });
+const erased = erasedSet({ file: join(STATE_DIR, "erased-accounts.json"), key: () => readDerivationKey(tenantId()) });
 const ARTIFACTS_LEDGER = join(STATE_DIR, "artifacts-pushed.json");
 let artifactsWatch = null;
 /** The running watcher's records, or the file's where artifacts are off. */
