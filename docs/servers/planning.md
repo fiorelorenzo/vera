@@ -27,6 +27,12 @@ With `features.code` and `features.escalation` on, a voice on the `code` server 
 
 `features.artifacts` lets a plan take in the answers given on a drawing, and `features.code` lets it file an approved proposal; without either, that part is absent and the rest works.
 
+## How a voice plans
+
+The method is the product skill `planning-a-piece-of-work` (`skills/head`, [skills.md](../skills.md)): what to read and verify before answering, what to ask, when to draw, what to check before proposing, what a card holds, and when no plan is needed (a dictated card is created at once). The head shows every voice its one-line description, the voice loads the body when a request matches it, and `plan_start` points to it; loading it brings in the deferred tools it names. It works without the planning service too.
+
+`tools/evals/planning/` checks the mechanical half: the tools the skill names exist and fit what one skill may load. Its `requests.json` holds invented requests with what a proposal must ask or state, for a run on a real model: the model double only repeats its script, so it cannot judge a plan.
+
 ## A plan
 
 | Field | What it is |
