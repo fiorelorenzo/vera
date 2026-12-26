@@ -684,7 +684,14 @@ describe('the person’s switches', () => {
         level: 'closed',
         ...READ,
       },
-      { id: 'voice:nora', kind: 'voice', name: 'Nora', most: 'open', level: 'closed', served: [] },
+      {
+        id: 'voice:nora',
+        kind: 'voice',
+        name: 'Nora',
+        most: 'open',
+        level: 'closed',
+        served: ['closed', 'open'],
+      },
     ]);
   });
 

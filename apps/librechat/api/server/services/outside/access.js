@@ -27,6 +27,7 @@ const { choiceModel, lowerChoices } = require('./apps');
 const { callModel } = require('./calls');
 const { destroyGrant, forgetIssued, keyOf, tokenKeys } = require('./store');
 const { tell } = require('./notices');
+const programKeys = require('./programKeys');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SWEEP_EVERY_MS = 60 * 1000;
@@ -315,6 +316,7 @@ async function sweep() {
   for (const userId of await accessModel().distinct('userId', { endedAt: null })) {
     await endIfNoLongerAllowed(userId, await getUserById(userId, PERSON_FIELDS));
   }
+  await programKeys.sweep();
 }
 
 /** The feature is off: every open access ends, and nothing issued stays. */
@@ -333,6 +335,7 @@ async function eraseUser(userId) {
   await accessModel().deleteMany({ userId: id });
   await choiceModel().deleteMany({ userId: id });
   await callModel().deleteMany({ userId: id });
+  await programKeys.erase(id);
 }
 
 let timer = null;

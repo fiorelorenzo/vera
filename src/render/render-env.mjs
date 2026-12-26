@@ -233,10 +233,11 @@ function faceValue(tenant) {
  * installation's services, the browsers, the databases). One JSON object in single quotes like `TENANT_TEXTS`.
  */
 function outsideValue(tenant) {
-  const { maxDays, ...functions } = tenant.outside;
+  const { maxDays, keysWithoutEnd, ...functions } = tenant.outside;
   const never = (server) => isOwnService(server) || isProjectsService(server) || isDatabaseConnector(server);
   const value = {
     maxDays,
+    keysWithoutEnd,
     functions,
     connectors: tenant.servers
       // Not a person's (those are listed per person) and not one no app is ever offered.

@@ -148,5 +148,8 @@ describe('the initiative switch', () => {
     fireEvent.click(screen.getByRole('radio', { name: '3 hours' }));
     expect(screen.getByRole('radio', { name: '3 hours' })).toBeChecked();
     expect(screen.getByTestId('save-bar-restart')).toHaveTextContent('Nothing restarts');
+    expect(screen.getByRole('switch', { name: 'Initiative' }).closest('li')).toContainElement(
+      screen.getByTestId('initiative-settings'),
+    );
   });
 });
