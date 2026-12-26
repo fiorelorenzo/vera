@@ -1,3 +1,4 @@
+import type { TMessageContentParts } from 'librechat-data-provider';
 import { ContentTypes } from 'librechat-data-provider';
 import {
   BROWSER_BUSY_MS,
@@ -183,5 +184,107 @@ describe('the voice the work is handed to', () => {
     expect(activityFor({ name: 'subagent', args: '{"subagent_type":"self"}' })).not.toHaveProperty(
       'agent',
     );
+  });
+});
+
+describe('the step under way', () => {
+  const tool = (id: string, name: string, over: Record<string, unknown> = {}) =>
+    ({
+      type: ContentTypes.TOOL_CALL,
+      [ContentTypes.TOOL_CALL]: { id, name, args: '{}', progress: 0.1, ...over },
+    }) as unknown as TMessageContentParts;
+  const inputs = (
+    parts: TMessageContentParts[],
+    over: Partial<ActivityInputs> = {},
+  ): ActivityInputs => ({
+    submitting: true,
+    parts,
+    failed: false,
+    pendingAction: null,
+    asks: [],
+    feed: null,
+    now: 0,
+    ...over,
+  });
+  const working = (parts: TMessageContentParts[], over: Partial<ActivityInputs> = {}) =>
+    reduceActivity(IDLE_ACTIVITY, inputs(parts, over)).working;
+  const answer = { type: ContentTypes.TEXT, text: 'Done.' } as unknown as TMessageContentParts;
+
+  it.each([
+    ['navigate_page', '{}', 'navigate'],
+    ['navigate_page', '{"type":"back"}', 'back'],
+    ['fill', '{"uid":"1_2","value":"secret"}', 'fill'],
+    ['take_snapshot', '{}', 'snapshot'],
+    ['something_new', '{}', 'other'],
+  ])('reads a %s call as its kind of step alone', (name, args, verb) => {
+    expect(working([tool('a', `${name}_mcp_browser`, { args })])).toEqual({ browser: verb });
+  });
+
+  it('keeps the last step of a recorded turn between two calls, until the voice answers', () => {
+    const { steps } = replay(TURNS.browser);
+    const said = steps.map(({ state }) => state.working.browser);
+    expect(said).toContain('navigate');
+    const between = replay([
+      { at: 0, event: 'submit' },
+      { at: 10, event: 'on_run_step', id: 'c1', name: 'click_mcp_browser', server: 'browser' },
+      { at: 20, event: 'on_run_step_completed', id: 'c1', output: 'ok' },
+      { at: 20_000, event: 'on_reasoning_delta', text: 'Next.' },
+    ]);
+    expect(between.state.working).toEqual({ browser: 'click' });
+    const answered = replay([
+      { at: 0, event: 'submit' },
+      { at: 10, event: 'on_run_step', id: 'c1', name: 'click_mcp_browser', server: 'browser' },
+      { at: 20, event: 'on_run_step_completed', id: 'c1', output: 'ok' },
+      { at: 30, event: 'on_message_delta', text: 'Done.' },
+    ]);
+    expect(answered.state.working).toEqual({});
+  });
+
+  it("takes each helper's step from its transcript, for the profile it is on", () => {
+    const helpers = new Map([
+      [0, [tool('h1', 'fill_mcp_browser', { output: 'ok' }), tool('h2', 'click_mcp_browser')]],
+      [1, [tool('h3', 'take_screenshot_mcp_browser-work')]],
+    ]);
+    const parts = [tool('s1', 'subagent'), tool('s2', 'subagent')];
+    const state = reduceActivity(IDLE_ACTIVITY, inputs(parts, { helpers }));
+    expect(state.working).toEqual({ browser: 'click', 'browser-work': 'screenshot' });
+    expect(state.touched).toEqual(['browser', 'browser-work']);
+  });
+
+  it('reads the transcript saved on the call where the stream holds none', () => {
+    const parts = [tool('s1', 'subagent', { subagent_content: [tool('h1', 'hover_mcp_browser')] })];
+    expect(working(parts)).toEqual({ browser: 'hover' });
+  });
+
+  it('knows no step for a profile the chat did not call', () => {
+    const fed = { at: 1000, receivedAt: 0, profiles: [profile(900)] };
+    expect(working([answer], { feed: fed })).toEqual({ browser: null });
+  });
+
+  it('has nothing to say while the profile waits for the person', () => {
+    const parts = [tool('a', 'click_mcp_browser')];
+    expect(
+      working(parts, { pendingAction: pending({ id: 'a', name: 'click_mcp_browser' }) }),
+    ).toEqual({});
+    const held = {
+      at: 1000,
+      receivedAt: 0,
+      profiles: [profile(900, { handoff: true, handoffBy: 'other' })],
+    };
+    expect(working(parts, { feed: held })).toEqual({});
+  });
+
+  it("drops the line at the end of the turn, and says so again only for someone else's move", () => {
+    const parts = [tool('a', 'click_mcp_browser', { output: 'ok' })];
+    const fed = (changedAt: number) => ({
+      at: 1000,
+      receivedAt: 0,
+      profiles: [profile(changedAt)],
+    });
+    const during = reduceActivity(IDLE_ACTIVITY, inputs(parts, { feed: fed(900) }));
+    const ended = reduceActivity(during, inputs(parts, { submitting: false, feed: fed(900) }));
+    expect(ended.working).toEqual({});
+    const later = reduceActivity(ended, inputs(parts, { submitting: false, feed: fed(950) }));
+    expect(later.working).toEqual({ browser: null });
   });
 });

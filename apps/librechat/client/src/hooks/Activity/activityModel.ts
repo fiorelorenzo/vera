@@ -11,6 +11,9 @@
  * The value is derived from state (the messages' content, which a reload restores too) rather than folded from stream
  * events, so a turn resumed after a reload reads the same as one watched from its start.
  *
+ * A voice hands most browser work to a helper (a subagent), whose calls are not among the message's own parts: they are
+ * read too (`helpers`, the live transcript of each subagent call), so a helper's step counts as this chat's own.
+ *
  * Priority, highest first: waiting for the person, driving a browser, using a tool, writing or thinking (while the turn streams),
  * a browser a worker moves between turns, failed, idle. A turn that ended in an error reads `failed` until the next one starts.
  */
@@ -19,9 +22,13 @@ import type { Agents, TMessageContentParts } from 'librechat-data-provider';
 import { resolveToolCallPhase } from '@librechat/chat';
 import {
   browserServerOf,
+  browserStepOf,
   isBrowserServer,
   splitMountedTool,
 } from '~/components/Chat/Messages/Content/ToolResultCards/browserSessions';
+import type { BrowserVerb } from '~/components/Chat/Messages/Content/ToolResultCards/browserSessions';
+import { baselineOf, drivenByOthers } from '~/components/Chat/BrowserPanel/autoModel';
+import type { TurnBaseline } from '~/components/Chat/BrowserPanel/autoModel';
 import { isError } from '~/components/Chat/Messages/Content/ToolOutput/OutputRenderer';
 import { isRecord } from '~/components/Chat/Messages/Content/ToolResultCards/safe';
 
@@ -56,15 +63,26 @@ export interface ActivityState {
    */
   driven: readonly string[];
   /**
-   * The browser profiles the newest response has called, each once: the profiles this chat drove. The live feed also
-   * reports them busy for a few seconds after the turn, which is the chat's own last move and not someone else's.
+   * The browser profiles the newest response has called, its helpers' calls included, each once: the profiles this chat
+   * drove. The live feed also reports them busy for a few seconds after the turn, which is the chat's own last move and
+   * not someone else's.
    */
   touched: readonly string[];
+  /**
+   * The profiles a "step under way" line is drawn for, each with the kind of step, or `null` where it is not known (another
+   * chat or a worker drives it). A step of this chat stays until the turn ends or the voice goes on to answer, so the line
+   * does not flicker between two calls; a profile that waits for the person, or that they hold, has none.
+   */
+  working: Readonly<Record<string, BrowserVerb | null>>;
+  /** What the feed said of the chat's own profiles when its last turn ended, so their last moves are not read as someone else's. */
+  baseline: TurnBaseline;
   /** The profiles a person is asked to take over (an assistant's or a worker's handoff), kept for the panel to come forward. */
   handoffs: readonly string[];
   /** The profiles a pending browser approval is for. */
   approvals: readonly string[];
 }
+
+const NO_BASELINE: TurnBaseline = new Map();
 
 export const IDLE_ACTIVITY: ActivityState = {
   turn: 0,
@@ -72,6 +90,8 @@ export const IDLE_ACTIVITY: ActivityState = {
   activity: { kind: 'idle' },
   driven: [],
   touched: [],
+  working: {},
+  baseline: NO_BASELINE,
   handoffs: [],
   approvals: [],
 };
@@ -113,6 +133,8 @@ export interface ActivityInputs {
   feed: ActivityFeed | null;
   /** The page's clock. */
   now: number;
+  /** The live transcript of each subagent call of `parts`, by the call's index there. */
+  helpers?: ReadonlyMap<number, ActivityInputs['parts']>;
 }
 
 interface RunningCall {
@@ -177,23 +199,63 @@ function runningCall(parts: ActivityInputs['parts'], submitting: boolean): Runni
   return null;
 }
 
-/** The browser profiles the message's tool calls are on, in order, each once. */
-function browserProfilesOf(parts: ActivityInputs['parts']): string[] {
-  const names: string[] = [];
-  for (const part of parts) {
-    if (part == null || part.type !== ContentTypes.TOOL_CALL) {
-      continue;
-    }
-    const call: unknown = part[ContentTypes.TOOL_CALL];
-    if (!isRecord(call) || typeof call.name !== 'string') {
-      continue;
-    }
-    const mount = splitMountedTool(call.name, call.mcpServerName);
-    if (mount != null && isBrowserServer(mount.server) && !names.includes(mount.server)) {
-      names.push(mount.server);
-    }
+const textOf = (part: TMessageContentParts): string => {
+  if (part.type !== ContentTypes.TEXT) {
+    return '';
   }
-  return names;
+  return typeof part.text === 'string' ? part.text : (part.text?.value ?? '');
+};
+
+/** The last step the response took on a browser profile. */
+interface ChatStep {
+  verb: BrowserVerb;
+  /** The voice is still on that profile: its helper still runs, or it has not gone on to write since. */
+  held: boolean;
+  helper: boolean;
+}
+
+/**
+ * The last step of the response on each browser profile it called, in the order of the first call. A subagent call stands
+ * for the calls of its transcript, the live one where the stream holds it, else the one saved on the call.
+ */
+function chatSteps(
+  parts: ActivityInputs['parts'],
+  helpers: ActivityInputs['helpers'],
+): Map<string, ChatStep> {
+  const steps = new Map<string, ChatStep>();
+  const walk = (
+    list: ActivityInputs['parts'],
+    live: ActivityInputs['helpers'],
+    running: boolean,
+  ) => {
+    list.forEach((part, index) => {
+      if (part == null) {
+        return;
+      }
+      if (list === parts && textOf(part) !== '') {
+        for (const step of steps.values()) {
+          step.held = step.helper;
+        }
+        return;
+      }
+      if (part.type !== ContentTypes.TOOL_CALL) {
+        return;
+      }
+      const call: unknown = part[ContentTypes.TOOL_CALL];
+      if (!isRecord(call)) {
+        return;
+      }
+      const step = browserStepOf(call);
+      if (step != null) {
+        steps.set(step.server, { verb: step.verb, held: true, helper: running });
+      } else if (call.name === Constants.SUBAGENT) {
+        const saved = call.subagent_content as ActivityInputs['parts'] | undefined;
+        walk(live?.get(index) ?? saved ?? [], undefined, running || !call.output);
+      }
+    });
+  };
+  walk(parts, helpers, false);
+  return steps;
 }
 
 /** The text of the last part, or `null` when it is not a text part: what decides writing against thinking. */
@@ -203,8 +265,7 @@ function lastKind(parts: ActivityInputs['parts']): 'text' | 'think' | 'tool' | '
     return null;
   }
   if (last.type === ContentTypes.TEXT) {
-    const text = typeof last.text === 'string' ? last.text : (last.text?.value ?? '');
-    return text.length > 0 ? 'text' : 'other';
+    return textOf(last) !== '' ? 'text' : 'other';
   }
   if (last.type === ContentTypes.THINK) {
     return 'think';
@@ -311,6 +372,7 @@ export function activityOf(inputs: ActivityInputs): {
   activity: Activity;
   driven: string[];
   touched: string[];
+  working: Record<string, BrowserVerb | null>;
   handoffs: string[];
   approvals: string[];
 } {
@@ -345,28 +407,67 @@ export function activityOf(inputs: ActivityInputs): {
   } else {
     activity = { kind: 'idle' };
   }
+  const steps = chatSteps(inputs.parts, inputs.helpers);
+  const onTurn = inputs.submitting && inputs.pendingAction == null;
+  /** Profiles that wait for the person or are in their hands: no step is under way there. */
+  const stopped = new Set([
+    ...approvals,
+    ...(inputs.feed?.profiles ?? [])
+      .filter((profile) => profile.handoff || !profile.running)
+      .map((profile) => profile.name),
+  ]);
+  const held = onTurn ? [...steps].filter(([, step]) => step.held).map(([name]) => name) : [];
+  const working: Record<string, BrowserVerb | null> = {};
+  for (const name of [...driven, ...held]) {
+    if (!stopped.has(name)) {
+      working[name] = inputs.submitting ? (steps.get(name)?.verb ?? null) : null;
+    }
+  }
   return {
     activity,
     driven,
-    touched: browserProfilesOf(inputs.parts),
+    touched: [...steps.keys()],
+    working,
     handoffs,
     approvals,
   };
 }
+
+const sameSteps = (a: ActivityState['working'], b: ActivityState['working']) => {
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((name) => a[name] === b[name]);
+};
 
 /**
  * The next state. The turn counter moves when a turn starts (`submitting` goes from false to true); everything else is
  * read off the inputs. The previous state is returned itself when nothing changed, so a store can skip the write.
  */
 export function reduceActivity(previous: ActivityState, inputs: ActivityInputs): ActivityState {
-  const { activity, driven, touched, handoffs, approvals } = activityOf(inputs);
+  const { activity, driven, touched, working, handoffs, approvals } = activityOf(inputs);
   const turn = inputs.submitting && !previous.submitting ? previous.turn + 1 : previous.turn;
+  let baseline = previous.baseline;
+  if (inputs.submitting) {
+    baseline = NO_BASELINE;
+  } else if (previous.submitting) {
+    baseline = baselineOf({ touched }, inputs.feed);
+  }
+  // Between turns only what somebody else drives has a line: the feed still reports the chat's own last moves for a moment.
+  if (!inputs.submitting && baseline.size > 0) {
+    const others = drivenByOthers({ driven }, inputs.feed, baseline);
+    for (const name of Object.keys(working)) {
+      if (!others.includes(name)) {
+        delete working[name];
+      }
+    }
+  }
   if (
     turn === previous.turn &&
     inputs.submitting === previous.submitting &&
     sameActivity(activity, previous.activity) &&
     sameList(driven, previous.driven) &&
     sameList(touched, previous.touched) &&
+    sameSteps(working, previous.working) &&
+    baseline === previous.baseline &&
     sameList(handoffs, previous.handoffs) &&
     sameList(approvals, previous.approvals)
   ) {
@@ -378,6 +479,8 @@ export function reduceActivity(previous: ActivityState, inputs: ActivityInputs):
     activity,
     driven,
     touched,
+    working,
+    baseline,
     handoffs,
     approvals,
   };
