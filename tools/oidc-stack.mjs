@@ -34,6 +34,8 @@ import { composeEnvContent } from "../src/cli/lib/render.mjs";
 import { composeProfileLines } from "../src/install/render-compose.mjs";
 import { serviceValues } from "../src/install/service-spec.mjs";
 import { defaultBaseImage } from "../deploy/fork/base-image.mjs";
+import { ensureIdentityKeys } from "../src/secrets/identity-key.mjs";
+import { configHome } from "../src/tenant/install.mjs";
 import {
   BOOTED_SERVICES,
   BootFailure,
@@ -205,6 +207,8 @@ export async function startOidcStack({ base = defaultBaseImage(), apiPort = OIDC
     // are made by the render's own functions, as `veractl render` makes them; everything else is a stand-in nothing here dials.
     const { env: installEnv, ...where } = composeWhere({ runDir, tenantDir });
     writeStandInCredentialFiles(where.clientsDir, tenant);
+    // The keys compose mounts into the head.
+    ensureIdentityKeys(tenant.id, { home: configHome(installEnv, where.home) });
     const clientSecret = randomBytes(24).toString("base64url");
     const credentialFile = (ref) => resolveCredentialPath(where.clientsDir, tenant, tenant.credentials[ref]);
     writeFileSync(credentialFile("OIDC_CLIENT_ID"), `${CLIENT_ID}\n`, { mode: 0o600 });

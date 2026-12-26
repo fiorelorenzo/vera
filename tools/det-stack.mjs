@@ -33,6 +33,8 @@ import { textIn } from "../src/render/tenant-text.mjs";
 import { agentModelFields, agentToolKeys, offeredToolKeys } from "../src/providers/model-providers.mjs";
 import { autoEagerKeys } from "../src/tenant/auto-eager.mjs";
 import { composeEnvContent } from "../src/cli/lib/render.mjs";
+import { ensureIdentityKeys } from "../src/secrets/identity-key.mjs";
+import { configHome } from "../src/tenant/install.mjs";
 import { subscriptionProxyPort } from "../src/tenant/install.mjs";
 import { composeProfileLines } from "../src/install/render-compose.mjs";
 import { serviceValues } from "../src/install/service-spec.mjs";
@@ -226,7 +228,7 @@ async function createAgents(origin, headers, tenant) {
  *
  * `fixture` is the tenant file to boot, `people` are further accounts to register (beside the owner). `extend` adds what a run needs
  * beyond the double: it is called once the tenant and its stand-in credential files exist and before compose is asked anything, with
- * `{ project, runDir, stateDir, tenantDir, clientsDir, tenant, base }`, and answers `{ secrets, overlay, services, cleanup }`: lines
+ * `{ project, runDir, stateDir, tenantDir, clientsDir, tenant, base, identityDir }`, and answers `{ secrets, overlay, services, cleanup }`: lines
  * appended to the head's `secrets.env`, one more compose file, the services of it to start, and what `stop()` also undoes, after the
  * containers are gone (also when the start fails or is interrupted).
  *
@@ -300,6 +302,9 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
     // port among them, come from `composeProfileLines` against stand-in credential files; only the paths are throwaway.
     const { env: installEnv, ...where } = composeWhere({ runDir, tenantDir });
     writeStandInCredentialFiles(where.clientsDir, tenant);
+    // The keys the head signs identities with, where compose mounts them from; a `extend` whose services check them takes a copy of the directory.
+    const config = configHome(installEnv, where.home);
+    ensureIdentityKeys(tenant.id, { home: config });
     const stack = composeProfileLines(tenant, { ...where, env: installEnv, values: serviceValues(tenant, where), outDir: stateDir, data: dataDir });
     writeFileSync(
       join(stateDir, "compose.env"),
@@ -326,7 +331,7 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
 
     let extra = { secrets: [], overlay: null, services: [] };
     if (extend) {
-      extra = { ...extra, ...(await extend({ project, runDir, stateDir, tenantDir, clientsDir: where.clientsDir, tenant, base })) };
+      extra = { ...extra, ...(await extend({ project, runDir, stateDir, tenantDir, clientsDir: where.clientsDir, tenant, base, identityDir: join(config, "identity") })) };
       cleanup = extra.cleanup ?? null;
       appendFileSync(join(stateDir, "secrets.env"), extra.secrets.map((line) => `${line}\n`).join(""));
       if (extra.overlay) {
