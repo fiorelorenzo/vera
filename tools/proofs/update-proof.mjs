@@ -131,7 +131,8 @@ async function buildImages(headBase) {
   state.built.push(base.services, base.tools);
   await docker(["build", "-f", "deploy/install/Dockerfile", "--target", "services", "-t", base.services, "."], { cwd: REPO, must: true });
   out(`built ${base.services}`);
-  await docker(["tag", base.services, base.tools]);
+  // The proof's own steps run in a container of the services image, which ships no `tools/`.
+  await docker(["build", "-t", base.tools, "-f", "-", "tools"], { cwd: REPO, input: `FROM ${base.services}\nUSER root\nCOPY . /opt/vera/tools\nUSER 1000:1000\n`, must: true });
   if (FROM) {
     // The release people run: its services from its own checkout. The workspace needs the image sandbox runs execute in.
     state.built.push(base.from, base.sandbox);
