@@ -18,7 +18,7 @@ export function ownsCheckpointNamespace(
   namespace: string | undefined | null,
   userId: string,
   tenantId?: string,
-): boolean {
+): namespace is string {
   if (!namespace) {
     return false;
   }

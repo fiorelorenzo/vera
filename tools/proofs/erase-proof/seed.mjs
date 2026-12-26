@@ -292,7 +292,8 @@ const { connectDb } = require('~/db');
     const text = await res.text();
     let answer = text;
     try { answer = JSON.parse(text); } catch {}
-    console.log('ANSWER:' + JSON.stringify({ status: res.status, body: answer }));
+    // Exit once the answer is out: a long one written to a pipe is cut off where the pipe was full (64 KiB).
+    await new Promise((written) => process.stdout.write('ANSWER:' + JSON.stringify({ status: res.status, body: answer }) + '\n', written));
     process.exit(0);
   }
   if (mode === 'leftover') {

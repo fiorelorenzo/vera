@@ -30,7 +30,7 @@ import {
 } from '../hitl/policy';
 import { hasDurableAgentInterruptCheckpoint, resolveCheckpointerConfig } from '../checkpointer';
 import { getChatProjectContextKey, resolveChatProjectContext } from '~/projects/context';
-import { ownsCheckpointNamespace } from '~/stream/checkpoints';
+import { isFromBeforeIsolation, ownsCheckpointNamespace } from '~/stream/checkpoints';
 import { getResumeAgentSnapshot } from '../hitl/inspection';
 import { preflightResumeContent } from '../hitl/preflight';
 import { getLookupConcurrency } from '~/utils/concurrency';
