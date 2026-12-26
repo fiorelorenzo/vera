@@ -617,6 +617,8 @@ it('sends nothing more once the turn is stopped, and says which left', async () 
       held: new Set(),
       edited: new Map(),
       returned: new Map(),
+      named: new Map(),
+      read: new Map(),
     },
     { signal: stop.signal },
   );

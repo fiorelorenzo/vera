@@ -27,7 +27,7 @@ export interface Directory {
 export type MessageNames = Pick<ApprovalMessage, 'names' | 'self' | 'strangers' | 'account'>;
 
 /** A call of an answer as far as reading names out of it goes. */
-export interface ReadCall {
+export interface AnswerCall {
   name?: string;
   output?: unknown;
 }
@@ -136,7 +136,7 @@ const channelOf = (server: DirectoryServer | undefined): string | undefined =>
 function namesRead(
   toolName: string,
   wanted: Set<string>,
-  calls: readonly ReadCall[],
+  calls: readonly AnswerCall[],
 ): Record<string, string> {
   const server = splitToolName(toolName).slice(-1)[0]?.server;
   const names: Record<string, string> = {};
@@ -169,7 +169,7 @@ export async function namesOf({
   toolName: string;
   message: ApprovalMessage;
   args: Record<string, unknown>;
-  calls: readonly ReadCall[];
+  calls: readonly AnswerCall[];
   directory?: Directory;
   read: Map<string, Promise<string | undefined>>;
 }): Promise<MessageNames> {
