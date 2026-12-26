@@ -305,7 +305,7 @@ const telegram = {
 
 /**
  * The arguments of the tools judged on their arguments that a write is never made with, by connector, as their schemas list them
- * today: a call naming one is sent. The other names of those schemas are on each tool's list; `tool-arguments.fixture.json` keeps
+ * today: a call naming one is sent. The other names of those schemas are on each tool's list; the recorded arguments beside this file keep
  * them all, and a test fails on a name that is on neither.
  */
 export const SEND_ARGUMENTS = Object.freeze({
