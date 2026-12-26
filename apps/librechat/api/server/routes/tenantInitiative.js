@@ -47,7 +47,10 @@ router.get('/', async (req, res) => {
     return res.json({
       available: installation?.on === true,
       enabled,
-      push: found?.personalization?.initiativePush !== false,
+      /** A head with no key to the service that pushes has nothing to switch. */
+      ...(process.env.BROWSER_GATE_KEY && {
+        push: found?.personalization?.initiativePush !== false,
+      }),
     });
   } catch (error) {
     logger.error(`[tenant/initiative] could not be read: ${error?.message ?? error}`);

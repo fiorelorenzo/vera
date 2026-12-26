@@ -250,4 +250,4 @@ async function lastPass({ person, rows, call, language, zone, now = Date.now() }
   return { at: new Date(now), ...reduced(answer, given, zone) };
 }
 
-module.exports = { daysIn, lastPass };
+module.exports = { daysIn, lastPass, sentence };

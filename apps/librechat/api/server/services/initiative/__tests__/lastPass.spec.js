@@ -306,4 +306,15 @@ describe('the last pass', () => {
     const { brief } = await mongoose.models.InitiativeCheck.findOne({ user: 'alice' }).lean();
     expect(brief.urgent).toEqual([{ key: expect.stringMatching(/^[0-9a-f]{64}$/), private: true }]);
   });
+
+  it('keeps a mark not pushed yet when the next pass does not give it again', async () => {
+    await mongoose.connection.collection('matters').deleteMany({});
+    await note('acme', 'held-1', 'Sign the form', 'Today.', new Date(Date.now() + 3600_000));
+    answer({ order: [1], line: null, urgent: [{ matter: 1 }] });
+    await pass();
+    answer({ order: [1], line: null });
+    await pass();
+    const { brief } = await mongoose.models.InitiativeCheck.findOne({ user: 'alice' }).lean();
+    expect(brief.urgent).toHaveLength(1);
+  });
 });

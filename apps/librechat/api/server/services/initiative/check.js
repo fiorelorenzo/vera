@@ -181,10 +181,25 @@ function createInitiativeCheck({
     return { others: [...theirs].map(([owner, items]) => ({ voice: owner, items })), cost };
   };
 
+  async function urgent(person, voices) {
+    if (!pushUrgent || voices == null) {
+      return;
+    }
+    try {
+      await pushUrgent({ person, voices: voices.map((voice) => voice.id) });
+    } catch (error) {
+      log.warn(`[initiative] ${person.id}: what cannot wait was not looked at (${error?.message})`);
+    }
+  }
+
   /** One claimed check of one person; returns the outcome word the log carries. */
   async function checkPerson(person, state, at) {
     const answer = await initiativeFor(person);
     if (!answer.runs) {
+      /** The plan's window holds the rounds, which ask a model; a push asks none. */
+      if (answer.reason === 'window') {
+        await urgent(person, await fetchSources(person));
+      }
       return answer.reason;
     }
     const voices = await fetchSources(person);
@@ -427,11 +442,7 @@ function createInitiativeCheck({
       }
     }
     /** At every check, not only after rounds: what the night held back goes out in the morning. */
-    try {
-      await pushUrgent?.({ person, voices: voices.map((voice) => voice.id) });
-    } catch (error) {
-      log.warn(`[initiative] ${person.id}: what cannot wait was not looked at (${error?.message})`);
-    }
+    await urgent(person, voices);
     /** Looked at after the writes, so an account deleted meanwhile keeps nothing. */
     if ((await loadPerson(person.id)) == null) {
       await store.deleteInitiativeCheckByUser(person.id);

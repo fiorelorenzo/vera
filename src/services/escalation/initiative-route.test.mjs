@@ -8,7 +8,7 @@ const matter = { key: KEY, voice: "chat", deadline: "2026-12-26T23:59:00Z", time
 
 async function send(payload) {
   const pushed = [];
-  const route = createInitiativeRoute({ push: async (message, to) => pushed.push({ ...message, to }), locale: () => "en" });
+  const route = createInitiativeRoute({ push: async (message, to) => (pushed.push({ ...message, to }), { sent: to.userId === "alice" ? 1 : 0 }), looking: () => false, locale: () => "en" });
   return { answer: await route.urgent(payload, { userId: "alice" }), pushed };
 }
 
@@ -29,4 +29,12 @@ test("a request with no key, deadline or words pushes nothing", async () => {
     assert.equal(answer.ok, false);
     assert.equal(pushed.length, 0);
   }
+});
+
+test("ok only when a device took it, and nothing is sent to who is in Vera now", async () => {
+  const sent = [];
+  const route = (looking, took) => createInitiativeRoute({ push: async (message) => (sent.push(message), { sent: took }), looking: () => looking, locale: () => "en" });
+  assert.deepEqual(await route(false, 0).urgent({ ...matter, title: "x" }, { userId: "alice" }), { ok: false, reason: "no device took it" });
+  assert.deepEqual(await route(true, 1).urgent({ ...matter, title: "x" }, { userId: "alice" }), { ok: true, seen: true });
+  assert.equal(sent.length, 1);
 });

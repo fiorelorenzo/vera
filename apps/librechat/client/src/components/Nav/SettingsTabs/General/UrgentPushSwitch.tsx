@@ -2,7 +2,7 @@
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * The person's switch for the notification of what cannot wait. It is kept on the head, so it holds on every device, and it is
- * drawn only while the assistant's own rounds run for them.
+ * drawn only while the assistant's own rounds run for them and there is a service to send it.
  */
 import { Switch, useToastContext } from '@librechat/client';
 import { useInitiativeQuery, useInitiativePushMutation } from '~/data-provider';
@@ -15,7 +15,7 @@ export default function UrgentPushSwitch() {
   const { data } = useInitiativeQuery();
   const set = useInitiativePushMutation();
 
-  if (!data?.available || !data.enabled) {
+  if (!data?.available || !data.enabled || data.push == null) {
     return null;
   }
 
@@ -38,7 +38,7 @@ export default function UrgentPushSwitch() {
         </p>
       </div>
       <Switch
-        checked={set.isLoading ? set.variables === true : data.push !== false}
+        checked={set.isLoading ? set.variables === true : data.push}
         onCheckedChange={onToggle}
         disabled={set.isLoading}
         aria-labelledby="urgent-push-label"

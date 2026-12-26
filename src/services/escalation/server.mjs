@@ -32,7 +32,7 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { createAuthorizer, readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 // The push transport.
-import { pushToEveryDevice, pushToSubscribers, closeNotifications, notificationStanding, drainClosures, subscriberIds } from "../notify/librechat-say.mjs";
+import { pushToEveryDevice, pushToSubscribers, closeNotifications, notificationStanding, drainClosures, subscriberIds, isLooking } from "../notify/librechat-say.mjs";
 import { createStuckGates } from "./stuck-gates.mjs";
 // The classifier and the gate itself live next door, so the `/browser-gate` route
 // below is only a transport for them.
@@ -146,7 +146,7 @@ const POLL_INTERVAL_MS = 7000;
 const GATE_CLOSE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const STATE_DIR = join(homedir(), ".local/state/agent-escalation");
-const initiative = createInitiativeRoute({ push: pushToSubscribers, locale: tenantLocale });
+const initiative = createInitiativeRoute({ push: pushToEveryDevice, looking: isLooking, locale: tenantLocale });
 const connection = createConnectionRoute({
   push: pushToSubscribers,
   close: (tags, to) => closeNotifications({ tags, ...to }),
@@ -610,7 +610,9 @@ const server = createServer(async (req, res) => {
       return;
     }
     // Several users: the head also names whose question this is, signed (`x-vera-identity`, aud `escalation`).
-    const checked = authorizeHead(req.headers, req.url.startsWith("/chat-") ? undefined : "browser.use");
+    // A push of the person's own rounds asks no capability: whoever has rounds has it, a browser or not.
+    const open = req.url.startsWith("/chat-") || req.url === "/initiative/urgent";
+    const checked = authorizeHead(req.headers, open ? undefined : "browser.use");
     if (!checked.ok) return refuse(checked.status, checked.reason);
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify(await chatRoute(payload, checked.caller)));

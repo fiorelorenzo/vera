@@ -29,6 +29,7 @@ jest.mock('~/server/middleware', () => ({
   },
 }));
 
+process.env.BROWSER_GATE_KEY = 'gate';
 const router = require('../tenantInitiative');
 
 const app = express();

@@ -85,7 +85,7 @@ describe('what cannot wait', () => {
     expect(await at(EVENING)).toBe(2);
     expect(await at(EVENING + 60_000)).toBe(0);
     expect(sent.map((one) => one.title)).toEqual(['Matter a', 'Matter b']);
-    rows[2].deadline = new Date(CONVERSION.getTime() + 20 * 3600_000);
+    rows[2].deadline = new Date('2026-12-27T23:30:00Z');
     /** The next morning: the one left out is past, the one whose deadline moved goes again. */
     expect(await at(new Date('2026-12-27T07:00:00Z').getTime())).toBe(1);
     expect(sent[2].title).toBe('Matter a');
@@ -114,5 +114,41 @@ describe('what cannot wait', () => {
     const { at } = setup(rows, rows, { report });
     expect(await at(EVENING)).toBe(0);
     expect(await at(EVENING)).toBe(1);
+  });
+
+  it('counts nothing for what is on the screen, and does not push it later', async () => {
+    const report = jest.fn(async () => ({ status: 200, body: { ok: true, seen: true } }));
+    const rows = ['a', 'b', 'c'].map((letter) => row(letter, CONVERSION));
+    const { at, record } = setup(rows, rows, { report });
+    expect(await at(EVENING)).toBe(0);
+    expect(record.pushed.map((one) => one.seen)).toEqual([true, true, true]);
+    expect(await at(EVENING + 60_000)).toBe(0);
+    expect(report).toHaveBeenCalledTimes(3);
+  });
+
+  it('pushes a matter again only when its deadline moves to another day, once a day at most', async () => {
+    const rows = [row('a', new Date('2026-12-27T10:00:00Z'))];
+    const { at } = setup(rows);
+    expect(await at(EVENING)).toBe(1);
+    rows[0].deadline = new Date('2026-12-27T11:00:00Z');
+    expect(await at(new Date('2026-12-27T07:00:00Z').getTime())).toBe(0);
+    rows[0].deadline = new Date('2026-12-28T06:00:00Z');
+    expect(await at(new Date('2026-12-27T09:00:00Z').getTime())).toBe(1);
+    rows[0].deadline = new Date('2026-12-29T06:00:00Z');
+    expect(await at(new Date('2026-12-27T10:00:00Z').getTime())).toBe(0);
+  });
+
+  it('hides a title with a link, a phone number or an account to pay', async () => {
+    const titles = [
+      'Confirm at https://exchange.example/x',
+      'Call +39 333 123 4567',
+      'Pay IT60X0542811101000000123456',
+    ];
+    for (const title of titles) {
+      const { at, sent } = setup([row('a', CONVERSION, { title })]);
+      await at(EVENING);
+      expect(sent[0]).toMatchObject({ hidden: true });
+      expect(sent[0]).not.toHaveProperty('title');
+    }
   });
 });

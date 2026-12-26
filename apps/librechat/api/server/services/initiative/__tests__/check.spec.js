@@ -466,4 +466,14 @@ describe('the check for something new', () => {
     expect(pushUrgent).toHaveBeenCalledTimes(2);
     expect(pushUrgent).toHaveBeenLastCalledWith({ person, voices: VOICES.map(({ id }) => id) });
   });
+
+  it('looks at what cannot wait while the plan window holds the rounds', async () => {
+    const pushUrgent = jest.fn();
+    const { make } = setup({
+      pushUrgent,
+      initiativeFor: async () => ({ runs: false, reason: 'window' }),
+    });
+    await make().tick();
+    expect(pushUrgent).toHaveBeenCalledTimes(1);
+  });
 });

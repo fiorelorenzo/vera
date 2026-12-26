@@ -69,8 +69,8 @@ export interface IInitiativeCheck {
   pending?: IInitiativePending[];
   /** For the person's eyes only: no round is given it. */
   brief?: IInitiativeBrief;
-  /** The matters pushed to the person's devices, by the deadline they had. */
-  pushed?: Array<{ key: string; deadline: Date; at: Date }>;
+  /** The matters pushed to the person's devices, by the deadline they had; `seen` ones were on the screen and not sent. */
+  pushed?: Array<{ key: string; deadline: Date; at: Date; seen?: boolean }>;
   tenantId?: string;
 }
 

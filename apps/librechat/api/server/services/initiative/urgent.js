@@ -3,11 +3,13 @@
  *
  * What cannot wait is pushed to the phone, once. The last pass marks it; whether it is sent is decided here, in code, so a
  * model that marks too much changes nothing: only a matter whose deadline is within a day, never one that rests on chats
- * alone (a chat pushes by itself) or that already asks the person, at most two a day, once a matter unless its deadline moves,
- * and nothing at night where the person is. What night holds back is looked at again at the next check.
+ * alone (a chat pushes by itself) or that already asks the person, at most two a day, once a matter unless its deadline moves to
+ * another day and then not the same day, and nothing at night where the person is. What night holds back, and what no device
+ * took, is looked at again at the next check. What the person has on the screen is marked seen and counts for nothing.
  */
 const { logger } = require('@librechat/data-schemas');
 const { openMatters } = require('./feed');
+const { sentence } = require('./lastPass');
 const { MORNING_HOUR, localTime } = require('./timezone');
 
 const NIGHT_HOUR = 22;
@@ -28,7 +30,7 @@ const KEPT = 100;
  * @param {(person: object) => Promise<boolean>} deps.wants the person's own switch
  * @param {(person: object) => Promise<string>} deps.rootVoice the voice whose matters are the person's own
  * @param {(person: object) => Promise<string>} deps.languageOf
- * @param {(person: object, matter: object) => Promise<{ status: number, body: { ok?: boolean } | null }>} deps.report to the service that pushes
+ * @param {(person: object, matter: object) => Promise<{ status: number, body: { ok?: boolean, seen?: boolean } | null }>} deps.report to the service that pushes
  * @param {number} [args.now]
  * @returns {Promise<number>} how many were pushed
  */
@@ -44,12 +46,16 @@ async function pushUrgent({ person, voices, now = Date.now() }, deps) {
     return 0;
   }
   const pushed = [...(found.pushed ?? [])];
-  let left = MAX_A_DAY - pushed.filter((one) => localTime(zone, one.at).day === local.day).length;
+  const today = pushed.filter((one) => localTime(zone, one.at).day === local.day);
+  let left = MAX_A_DAY - today.filter((one) => !one.seen).length;
   if (left <= 0) {
     return 0;
   }
   const { open } = await openMatters(person.id, voices, await deps.askedRefs(person));
-  const told = new Set(pushed.map((one) => `${one.key}|${new Date(one.deadline).getTime()}`));
+  /** Once for each day a matter is due, and once a day whatever it is due. */
+  const dayOf = (key, deadline) => `${key}|${localTime(zone, deadline).day}`;
+  const told = new Set(pushed.map((one) => dayOf(one.key, one.deadline)));
+  const toldToday = new Set(today.map((one) => one.key));
   const due = open
     .filter((row) => {
       const at = row.deadline ? new Date(row.deadline).getTime() : NaN;
@@ -57,7 +63,8 @@ async function pushUrgent({ person, voices, now = Date.now() }, deps) {
         marks.has(row.key) &&
         at > now &&
         at - now <= DUE_MS &&
-        !told.has(`${row.key}|${at}`) &&
+        !toldToday.has(row.key) &&
+        !told.has(dayOf(row.key, at)) &&
         row.sources.some(({ kind }) => kind !== 'topic')
       );
     })
@@ -72,8 +79,15 @@ async function pushUrgent({ person, voices, now = Date.now() }, deps) {
     if (left <= 0) {
       break;
     }
-    /** A voice that works for someone else, or words not for a locked screen: that there is something, never what. */
-    const hidden = row.voice !== root || marks.get(row.key).private !== false;
+    /**
+     * A voice that works for someone else, words not for a locked screen, or a title with what a hostile mail would want the
+     * person to use: that there is something, never what.
+     */
+    const hidden =
+      row.voice !== root ||
+      marks.get(row.key).private !== false ||
+      sentence(row.title, row.title.length) === null;
+    let seen = false;
     try {
       const answer = await deps.report(person, {
         key: row.key,
@@ -84,17 +98,25 @@ async function pushUrgent({ person, voices, now = Date.now() }, deps) {
         language,
       });
       if (answer?.body?.ok !== true) {
-        throw new Error(`refused with ${answer?.status}`);
+        throw new Error(answer?.body?.reason ?? `refused with ${answer?.status}`);
       }
+      seen = answer.body.seen === true;
     } catch (error) {
       /** Not remembered, so the next check tries again. */
       logger.warn(`[initiative] ${person.id}: what cannot wait was not pushed (${error?.message})`);
       continue;
     }
-    pushed.push({ key: row.key, deadline: row.deadline, at: new Date(now) });
+    pushed.push({
+      key: row.key,
+      deadline: row.deadline,
+      at: new Date(now),
+      ...(seen ? { seen } : {}),
+    });
     await deps.remember(person.id, pushed.slice(-KEPT));
-    left -= 1;
-    sent += 1;
+    if (!seen) {
+      left -= 1;
+      sent += 1;
+    }
   }
   return sent;
 }

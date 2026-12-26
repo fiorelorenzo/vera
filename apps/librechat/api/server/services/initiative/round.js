@@ -309,6 +309,23 @@ async function runLastPass({ person, ref, voices }, { zoneOf, languageOf, loadPe
           zone: await zoneOf(person),
         });
   if ((await loadPerson(person.id)) != null) {
+    /** A mark not pushed yet (the night, an unreachable phone) holds while its matter is open, whatever this pass says. */
+    const record = await db.getInitiativeCheck(person.id);
+    const now = Date.now();
+    const marked = new Set((brief.urgent ?? []).map(({ key }) => key));
+    const done = new Set((record?.pushed ?? []).map(({ key }) => key));
+    const waiting = new Set(
+      open.filter((row) => new Date(row.deadline ?? 0).getTime() > now).map((row) => row.key),
+    );
+    const held = (record?.brief?.urgent ?? []).filter(
+      ({ key }) => waiting.has(key) && !marked.has(key) && !done.has(key),
+    );
+    if (held.length > 0) {
+      brief.urgent = [
+        ...(brief.urgent ?? []),
+        ...held.map(({ key, private: hidden }) => ({ key, private: hidden })),
+      ];
+    }
     await db.saveInitiativeCheck(person.id, { brief });
   }
 }

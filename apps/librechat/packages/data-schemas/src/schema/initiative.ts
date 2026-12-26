@@ -68,7 +68,7 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
     pushed: {
       type: [
         new Schema(
-          { key: String, deadline: Date, at: { type: Date, required: true } },
+          { key: String, deadline: Date, at: { type: Date, required: true }, seen: Boolean },
           { _id: false },
         ),
       ],
