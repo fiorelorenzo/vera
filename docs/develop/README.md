@@ -6,6 +6,7 @@ Start with [AGENTS.md](../../AGENTS.md) (what the repository is, its layout, the
 
 - [Architecture](architecture.md)
 - [Decisions](decisions.md)
+- [Evals: what a page reading must still answer](evals-browser-reading.md)
 - [Evals: the model double](evals-model-double.md)
 - [Evals: replaying past plans](evals-planning-replay.md)
 - [The LibreChat fork](fork.md)
