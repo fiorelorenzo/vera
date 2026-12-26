@@ -62,7 +62,8 @@ function responseHeaders(upstream) {
  * before any answer is sent once more.
  *
  * `maxBytes` caps the request's body: one that announces more is a 413 before anything is sent, and one that grows past it is cut off
- * (413, upstream aborted). `watch` is `{ everyMs, alive }` for a relay whose caller can lose its right while a stream is open: `alive`
+ * from the upstream, read to its end and answered 413 (a connection closed on a caller still sending is reset, and the caller sees a
+ * broken socket instead of the answer). One that goes on to twice the limit is answered and dropped. `watch` is `{ everyMs, alive }` for a relay whose caller can lose its right while a stream is open: `alive`
  * is asked every `everyMs` and, once it answers false, both sides of the relay are closed. A failing `alive` leaves the stream be.
  * @param {{ req: import('http').IncomingMessage, res: import('http').ServerResponse, origin: URL, path: string, headers: object, tag: string, unavailableCode: string, maxBytes?: number, watch?: { everyMs: number, alive: () => Promise<boolean> } }} options
  */
@@ -113,7 +114,7 @@ function pipeToUpstream({
     );
     request.on('timeout', () => request.destroy(new Error('timed out')));
     request.on('error', (error) => {
-      if (again && !answered && !res.destroyed && cutBeforeAnswer(error)) {
+      if (again && !cut && !answered && !res.destroyed && cutBeforeAnswer(error)) {
         again = false;
         upstream = send();
         upstream.end();
@@ -146,15 +147,28 @@ function pipeToUpstream({
   req.on('error', () => upstream.destroy());
   if (maxBytes !== undefined) {
     let received = 0;
+    const refuse = () => {
+      if (!res.headersSent) {
+        res.setHeader('Connection', 'close');
+        tooLarge();
+      }
+    };
     req.on('data', (chunk) => {
       received += chunk.length;
       if (received > maxBytes && !cut) {
         cut = true;
         req.unpipe(upstream);
         upstream.destroy();
-        res.setHeader('Connection', 'close');
-        tooLarge();
+        req.resume();
+      }
+      if (received > 2 * maxBytes && !res.headersSent) {
+        refuse();
         res.on('finish', () => req.destroy());
+      }
+    });
+    req.on('end', () => {
+      if (cut) {
+        refuse();
       }
     });
   }

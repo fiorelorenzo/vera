@@ -429,7 +429,10 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
 
   const renderProjectsBody = () => {
     if (isLoading && projects.length === 0) {
-      return <StillPlaceholder testId="projects-placeholder" className="m-4 h-24" />;
+      /* As tall as the "New project" row, the least the list can be: what is below must not move up when it answers. */
+      return (
+        <StillPlaceholder testId="projects-placeholder" className="h-theme-button-sm w-full" />
+      );
     }
 
     if (projects.length === 0) {
