@@ -16,7 +16,9 @@ import { normalizeEmail, ownerEmail, canUseConnector, can } from "./capabilities
 export function callerOf(tenant, identity) {
   const email = normalizeEmail(identity?.email);
   const isOwner = (email !== "" && email === ownerEmail(tenant)) || (Boolean(tenant?.access?.ownerUserId) && identity?.userId === tenant.access.ownerUserId);
-  return { userId: identity.userId, email, isOwner, via: identity.signer === "operator" ? "operator" : "identity", ...(identity.voice ? { voice: identity.voice } : {}), ...(identity.machine ? { machine: identity.machine } : {}), ...(identity.project ? { project: identity.project } : {}) };
+  // `via` names the key where it is not the person's own request: a job's (`skills`, `projects`, `memory`) or `operator`, for the audit.
+  const via = identity.signer === "head" || identity.signer === "shared" ? "identity" : identity.signer;
+  return { userId: identity.userId, email, isOwner, via, ...(identity.voice ? { voice: identity.voice } : {}), ...(identity.machine ? { machine: identity.machine } : {}), ...(identity.project ? { project: identity.project } : {}) };
 }
 
 /**
