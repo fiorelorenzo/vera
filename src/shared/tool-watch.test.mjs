@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { matchesAsking, respelled, toolPatternToRegex, unclassifiedTools } from "./tool-pattern.mjs";
-import { acceptedHint, markSeen, needsLooking, observe, readWatch, recordListed, rulesOf, seen, updateWatch } from "./tool-watch.mjs";
+import { acceptDigests, acceptedHint, changedOutside, changesOf, digestsUnreadable, markSeen, needsLooking, observe, readWatch, recordListed, rulesOf, seen, updateWatch } from "./tool-watch.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CASES = JSON.parse(readFileSync(join(HERE, "tool-words.cases.json"), "utf8"));
@@ -174,4 +174,36 @@ test("looking keeps what was known of tools the last list did not have", () => {
   const crm = server({ name: "crm" });
   const first = observe(undefined, crm, [], names("get_issue", "create_issue"));
   assert.deepEqual(seen(observe(first, crm, [], names("get_issue"))).known, ["create_issue", "get_issue"]);
+});
+
+test("a tool that says something else of itself is changed until somebody accepts the form they read", (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), "outside-digests-"));
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }));
+  const list = (digest, name = "list_events") => ({ connector: "calendar", name, digest, description: `says ${digest}`, inputs: "{}" });
+  assert.deepEqual(changedOutside(stateDir, [list("a"), list("x", "constructor")]), [false, false]);
+  assert.deepEqual(changesOf(stateDir, ["calendar"]), {});
+  assert.deepEqual(changedOutside(stateDir, [list("b"), list("x", "constructor")]), [true, false]);
+  const changed = [{ name: "list_events", digest: "b", description: "says b", inputs: "{}", before: { description: "says a", inputs: "{}" } }];
+  assert.deepEqual(changesOf(stateDir, ["calendar", "other"]), { calendar: { quiet: [], tools: [], changed } });
+  // It changed again after it was shown: what was read is not what it says now.
+  assert.deepEqual(changedOutside(stateDir, [list("c")]), [true]);
+  assert.equal(acceptDigests(stateDir, "calendar", { list_events: "b", other: "x", constructor: "x" }), 0);
+  assert.equal(acceptDigests(stateDir, "constructor", { list_events: "c" }), 0);
+  assert.equal(acceptDigests(stateDir, "calendar", { list_events: "c" }), 1);
+  assert.deepEqual(changedOutside(stateDir, [list("c"), list("a"), list("b")]), [false, false, true]);
+});
+
+test("a digest file that cannot be read keeps every tool closed and is left as it is", (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), "outside-digests-"));
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }));
+  const tool = { connector: "calendar", name: "list_events", digest: "a" };
+  changedOutside(stateDir, [tool]);
+  const file = join(stateDir, "tool-watch", "outside-digests.json");
+  writeFileSync(file, "{ half a");
+  t.mock.method(console, "error", () => {});
+  assert.deepEqual(changedOutside(stateDir, [tool]), [true]);
+  assert.equal(readFileSync(file, "utf8"), "{ half a");
+  assert.deepEqual(changesOf(stateDir, ["calendar"]), {});
+  assert.equal(digestsUnreadable(stateDir), true);
+  assert.throws(() => acceptDigests(stateDir, "calendar", { list_events: "a" }));
 });

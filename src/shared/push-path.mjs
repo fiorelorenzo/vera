@@ -61,6 +61,7 @@ export const usagePath = () => "/settings?area=usage";
 export const healthPath = () => "/settings?area=features";
 
 /** The path a push about an ended sign-in opens: the person's own connections, at that one. */
+export const whoIsInPath = () => "/settings?area=who-is-in";
 export const connectionsPath = (server) => withQuery("/settings", { area: "my-connections", tab: "connectors", connection: server });
 
 /** The path the weekly memory digest opens: the Maintenance tab of the Memory page. */

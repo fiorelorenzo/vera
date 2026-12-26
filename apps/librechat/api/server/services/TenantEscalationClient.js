@@ -289,7 +289,12 @@ const reportReplyEnded = (user, reply) =>
 const reportSignIn = (user, report) =>
   askCall(user, '/connection/sign-in', report, '/connection/sign-in');
 
+/** An app of theirs got in, still tries after it was closed, or calls far more than it does: the service tells the person. */
+const reportOutside = (user, report) =>
+  askCall(user, '/connection/outside', report, '/connection/outside');
+
 module.exports = {
+  reportOutside,
   reportSignIn,
   announcePause,
   closePausePush,

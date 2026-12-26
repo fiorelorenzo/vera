@@ -25,6 +25,7 @@ import { canReachServer } from "../../tenant/scope.mjs";
 import { toolWords } from "../../shared/tool-pattern.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { entryOf, listedFrom, toolLevel } from "./tool-levels.mjs";
+import { changedOutside } from "../../shared/tool-watch.mjs";
 
 const array = (value) => (Array.isArray(value) ? value : []);
 
@@ -122,7 +123,7 @@ function connectorsFor(tenant, email, wanted, unmountedToo) {
 /**
  * @param {{ current: () => Promise<{ tenant: object | null }> }} options
  */
-export function createMachineConnectors({ current }) {
+export function createMachineConnectors({ current, stateDir }) {
   const loaded = async () => (await current()).tenant;
   return {
     /** The connectors an app of the signed-in person may be served. */
@@ -130,18 +131,28 @@ export function createMachineConnectors({ current }) {
       const tenant = await loaded();
       return tenant === null ? { connectors: [] } : outsideConnectors(tenant, caller);
     },
-    /** Each tool's level of access from outside; `never` for a connector that is not the caller's to be served. */
+    /**
+     * Each tool's level of access from outside; `never` for a connector that is not the caller's to be served, `unknown` for one
+     * that no longer says of itself what was accepted (`digest`, `shared/tool-watch.mjs`).
+     */
     async levels(caller, tools) {
       const tenant = await loaded();
       const mine = new Set(tenant === null ? [] : outsideConnectors(tenant, caller).connectors.map((connector) => connector.name));
       const servers = new Map(array(tenant?.servers).map((server) => [server.name, server]));
-      return {
-        levels: array(tools).map(({ connector, name, annotations, args } = {}) => {
-          if (!mine.has(connector) || typeof name !== "string") return "never";
-          const server = servers.get(connector);
-          return args === undefined ? listedFrom(server, name, annotations ?? {}) : toolLevel(server, name, annotations ?? {}, args);
-        }),
-      };
+      const asked = array(tools);
+      const levels = asked.map(({ connector, name, annotations, args } = {}) => {
+        if (!mine.has(connector) || typeof name !== "string") return "never";
+        const server = servers.get(connector);
+        return args === undefined ? listedFrom(server, name, annotations ?? {}) : toolLevel(server, name, annotations ?? {}, args);
+      });
+      /* Only a tool that would be served is compared: what nobody is offered has nothing to accept. */
+      const compared = asked.flatMap((tool, index) => (["never", "unknown"].includes(levels[index]) || typeof tool.digest !== "string" ? [] : [index]));
+      if (stateDir !== undefined && compared.length > 0) {
+        changedOutside(stateDir, compared.map((index) => asked[index])).forEach((changed, at) => {
+          if (changed) levels[compared[at]] = "unknown";
+        });
+      }
+      return { levels };
     },
     /** The connectors of the signed-in person; none while the configuration does not load (nobody can be checked against it). */
     async list(caller, machineId = null) {
