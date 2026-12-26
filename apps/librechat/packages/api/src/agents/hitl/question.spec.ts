@@ -7,16 +7,16 @@ const QUESTIONS: TToolApprovalQuestions = {
     {
       tool: ['delete_label'],
       it: {
-        ask: 'Cancello l’etichetta «{id:name}»?',
+        ask: 'Cancello l’etichetta "{id:name}"?',
         line: ['Da {team:name}.', 'Non si può annullare.'],
         yes: 'Cancella',
-        done: 'Etichetta «{id:name}» cancellata',
+        done: 'Etichetta "{id:name}" cancellata',
       },
       en: {
-        ask: 'Delete the label “{id:name}”?',
+        ask: 'Delete the label "{id:name}"?',
         line: ['From {team:name}.', 'This cannot be undone.'],
         yes: 'Delete',
-        done: 'Deleted the label “{id:name}”',
+        done: 'Deleted the label "{id:name}"',
       },
     },
     {
@@ -39,13 +39,13 @@ const QUESTIONS: TToolApprovalQuestions = {
       when: { class: '^purchase$' },
       it: {
         ask: 'Pago {amount} a {host}?',
-        line: ['Premo «{label}».'],
+        line: ['Premo "{label}".'],
         yes: 'Paga {amount}',
         done: 'Pagati {amount} a {host}',
       },
       en: {
         ask: 'Pay {amount} to {host}?',
-        line: ['I press “{label}”.'],
+        line: ['I press "{label}".'],
         yes: 'Pay {amount}',
         done: 'Paid {amount} to {host}',
       },
@@ -76,7 +76,7 @@ describe('describeQuestions', () => {
     const named = ask(request, {
       reads: () => [JSON.stringify({ id: 'lbl_a1b2c3d4', name: 'Vecchi ordini' })],
     });
-    expect(named?.ask).toBe('Cancello l’etichetta «Vecchi ordini»?');
+    expect(named?.ask).toBe('Cancello l’etichetta "Vecchi ordini"?');
     expect(named?.line).toBe('Non si può annullare.');
 
     const torn = ask(request, {
@@ -102,7 +102,7 @@ describe('describeQuestions', () => {
     });
     expect(question).toMatchObject({
       ask: 'Pago 49 € a fatture.example?',
-      line: 'Premo «Paga ora».',
+      line: 'Premo "Paga ora".',
       yes: 'Paga 49 €',
     });
   });
@@ -140,7 +140,7 @@ describe('describeQuestions', () => {
         },
       ),
     );
-    expect(question?.line).toContain('«offerta.pdf» non è stato controllato.');
+    expect(question?.line).toContain('"offerta.pdf" non è stato controllato.');
   });
 
   it('asks nothing for a message, which its own card asks', () => {

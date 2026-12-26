@@ -4,20 +4,15 @@ import type { Route } from '@playwright/test';
 import type { ApprovalResumeResponse } from './approvals.helpers';
 import {
   APPROVAL_ERROR,
-  APPROVAL_REASON,
   APPROVAL_EXPIRED,
+  APPROVAL_QUESTION,
   BATCH_APPROVAL_PROMPT_MARKER,
   REWRITTEN_APPROVAL_PROMPT_MARKER,
-  RESTRICTED_APPROVAL_PROMPT_MARKER,
   uniqueLabel,
-  approvalCards,
-  approvalChip,
-  threadApprovalCards,
-  threadApprovalCard,
-  panelCard,
-  continueButton,
+  approvalDock,
+  approvalYes,
+  approvalNo,
   isResumeRequest,
-  composerApprovalPanel,
   clearApprovalInvocations,
   startApproval,
   submitAndCapture,
@@ -40,25 +35,10 @@ test.describe('tool approvals', () => {
 
     try {
       agentId = await createAndSelectApprovalAgent(page);
-      const panel = await startApproval(page, label);
-
-      await expect(panel.getByRole('button', { name: 'Approve' })).toBeVisible();
-      await expect(panel.getByRole('button', { name: 'Reject' })).toBeVisible();
-      await expect(panel.getByRole('button', { name: 'Edit' })).toBeVisible();
-      await expect(panel.getByRole('button', { name: 'Respond' })).toBeVisible();
-
-      // The thread's card is the record while the panel is open: no decision, no submit.
-      const record = threadApprovalCard(page, toolCallId);
-      await expect(record).toBeVisible();
-      await expect(record.getByRole('button')).toHaveCount(0);
-
-      const submit = continueButton(panel);
-      await expect(submit).toHaveCount(0);
-      await panel.getByRole('button', { name: 'Approve' }).click();
-      await expect(submit).toBeEnabled();
+      await startApproval(page, label);
 
       const conversationId = new URL(page.url()).pathname.replace('/c/', '');
-      const { body, response } = await submitAndCapture(page, submit);
+      const { body, response } = await submitAndCapture(page, approvalYes(page));
       expect(body.actionId).toBeTruthy();
       expect(body.agent_id).toBe(agentId);
       expect(body.conversationId).toBe(conversationId);
@@ -86,187 +66,35 @@ test.describe('tool approvals', () => {
         messagesView(page).locator(`[data-tool-call-output-id="${toolCallId}"]`),
       ).toContainText('[Approved in chat]');
       await expectApprovalInvocationCount(originalValue, 1);
-      await expect(approvalCards(page)).toHaveCount(0);
+      await expect(approvalDock(page)).toHaveCount(0);
     } finally {
       clearApprovalInvocations(originalValue);
       await cleanupAgent(page, agentId);
     }
   });
 
-  test('rejects with an optional reason without executing the tool', async ({ page }) => {
+  test('a no leaves the tool unexecuted', async ({ page }) => {
     test.setTimeout(120000);
     const label = uniqueLabel();
     const toolCallId = `call_e2e_approval_${label}`;
     const originalValue = `original-${label}`;
-    const reason = `do not run ${label}`;
     let agentId: string | undefined;
     clearApprovalInvocations(originalValue);
 
     try {
       agentId = await createAndSelectApprovalAgent(page);
-      const panel = await startApproval(page, label);
-      const submit = continueButton(panel);
+      await startApproval(page, label);
 
-      await panel.getByRole('button', { name: 'Reject' }).click();
-      await panel.getByRole('textbox', { name: 'Reject' }).fill(`  ${reason}  `);
-      await expect(submit).toBeEnabled();
+      const { body } = await submitAndCapture(page, approvalNo(page));
+      expect(body.decisions).toEqual([{ decision: 'reject', tool_call_id: toolCallId }]);
 
-      const { body } = await submitAndCapture(page, submit);
-      expect(body.decisions).toEqual([
-        expect.objectContaining({
-          decision: 'reject',
-          reason,
-          tool_call_id: toolCallId,
-        }),
-      ]);
-
-      // The card tells the person what they answered; the model reads that the person said no and it did
-      // not run, with the typed note after it.
-      await expectCompletedApprovalToolOutput(
-        page,
-        toolCallId,
-        `You answered no to this action in the chat and added: "${reason}". It did not run.`,
-      );
+      // The model reads that the person said no and it did not run.
+      await expectCompletedApprovalToolOutput(page, toolCallId, 'You answered no to this action');
       await expect(
-        messagesView(page).getByText(
-          `E2E approval outcomes: Blocked: ${approvalDeclinedReason(reason)}`,
-        ),
+        messagesView(page).getByText(`E2E approval outcomes: Blocked: ${approvalDeclinedReason()}`),
       ).toBeVisible();
       await expectApprovalInvocationCount(originalValue, 0);
-      await expect(approvalCards(page)).toHaveCount(0);
-    } finally {
-      clearApprovalInvocations(originalValue);
-      await cleanupAgent(page, agentId);
-    }
-  });
-
-  test('requires edited arguments to be a JSON object and executes only the edit', async ({
-    page,
-  }) => {
-    test.setTimeout(120000);
-    const label = uniqueLabel();
-    const toolCallId = `call_e2e_approval_${label}`;
-    const originalValue = `original-${label}`;
-    const editedValue = `edited-${label}`;
-    let agentId: string | undefined;
-    clearApprovalInvocations(originalValue, editedValue);
-
-    try {
-      agentId = await createAndSelectApprovalAgent(page);
-      const panel = await startApproval(page, label);
-      const submit = continueButton(panel);
-
-      await panel.getByRole('button', { name: 'Edit' }).click();
-      const editor = panel.getByRole('textbox', { name: 'Edit' });
-      await expect(editor).toHaveValue(new RegExp(`original-${label}`));
-
-      for (const invalid of ['{', 'null', '[]', '"text"']) {
-        await editor.fill(invalid);
-        await expect(panel.getByText('Invalid JSON')).toBeVisible();
-        await expect(submit).toHaveCount(0);
-      }
-
-      await editor.fill(JSON.stringify({ value: editedValue }));
-      await expect(panel.getByText('Invalid JSON')).toHaveCount(0);
-      await expect(submit).toBeEnabled();
-
-      const { body } = await submitAndCapture(page, submit);
-      expect(body.decisions).toEqual([
-        expect.objectContaining({
-          decision: 'edit',
-          editedArguments: { value: editedValue },
-          tool_call_id: toolCallId,
-        }),
-      ]);
-
-      await expectCompletedApprovalToolOutput(
-        page,
-        toolCallId,
-        `E2E approval probe executed: ${editedValue}`,
-      );
-      await expectApprovalInvocationCount(editedValue, 1);
-      await expectApprovalInvocationCount(originalValue, 0);
-    } finally {
-      clearApprovalInvocations(originalValue, editedValue);
-      await cleanupAgent(page, agentId);
-    }
-  });
-
-  test('requires a nonblank substitute response and skips tool execution', async ({ page }) => {
-    test.setTimeout(120000);
-    const label = uniqueLabel();
-    const toolCallId = `call_e2e_approval_${label}`;
-    const originalValue = `original-${label}`;
-    const responseText = `manual result ${label}`;
-    let agentId: string | undefined;
-    clearApprovalInvocations(originalValue);
-
-    try {
-      agentId = await createAndSelectApprovalAgent(page);
-      const panel = await startApproval(page, label);
-      const submit = continueButton(panel);
-
-      await panel.getByRole('button', { name: 'Respond' }).click();
-      const responseInput = panel.getByRole('textbox', { name: 'Respond' });
-      await responseInput.fill('   ');
-      await expect(submit).toHaveCount(0);
-      await responseInput.fill(`  ${responseText}  `);
-      await expect(submit).toBeEnabled();
-
-      const { body } = await submitAndCapture(page, submit);
-      expect(body.decisions).toEqual([
-        expect.objectContaining({
-          decision: 'respond',
-          responseText,
-          tool_call_id: toolCallId,
-        }),
-      ]);
-
-      await expectCompletedApprovalToolOutput(page, toolCallId, responseText);
-      await expectApprovalInvocationCount(originalValue, 0);
-    } finally {
-      clearApprovalInvocations(originalValue);
-      await cleanupAgent(page, agentId);
-    }
-  });
-
-  test('honors a hook-restricted decision set', async ({ page }) => {
-    test.setTimeout(120000);
-    const label = uniqueLabel();
-    const toolCallId = `call_e2e_approval_${label}`;
-    const originalValue = `original-${label}`;
-    let agentId: string | undefined;
-    clearApprovalInvocations(originalValue);
-
-    try {
-      agentId = await createAndSelectApprovalAgent(page);
-      const panel = await startApproval(
-        page,
-        label,
-        RESTRICTED_APPROVAL_PROMPT_MARKER,
-        APPROVAL_REASON,
-      );
-
-      await expect(panel.getByRole('button', { name: 'Approve' })).toBeVisible();
-      await expect(panel.getByRole('button', { name: 'Reject' })).toBeVisible();
-      await expect(panel.getByRole('button', { name: 'Edit' })).toHaveCount(0);
-      await expect(panel.getByRole('button', { name: 'Respond' })).toHaveCount(0);
-
-      const submit = continueButton(panel);
-      await panel.getByRole('button', { name: 'Approve' }).click();
-      const { body } = await submitAndCapture(page, submit);
-      expect(body.decisions).toEqual([
-        expect.objectContaining({
-          decision: 'approve',
-          tool_call_id: toolCallId,
-        }),
-      ]);
-      await expectCompletedApprovalToolOutput(
-        page,
-        toolCallId,
-        `E2E approval probe executed: ${originalValue}`,
-      );
-      await expectApprovalInvocationCount(originalValue, 1);
+      await expect(approvalDock(page)).toHaveCount(0);
     } finally {
       clearApprovalInvocations(originalValue);
       await cleanupAgent(page, agentId);
@@ -284,22 +112,13 @@ test.describe('tool approvals', () => {
 
     try {
       agentId = await createAndSelectApprovalAgent(page);
-      const panel = await startApproval(
-        page,
-        label,
-        REWRITTEN_APPROVAL_PROMPT_MARKER,
-        APPROVAL_REASON,
-      );
+      const dock = await startApproval(page, label, REWRITTEN_APPROVAL_PROMPT_MARKER);
+      await dock.getByTestId('yes-card-details-toggle').click();
+      const call = dock.getByTestId('yes-card-call');
+      await expect(call).toContainText(rewrittenValue);
+      await expect(call).not.toContainText(originalValue);
 
-      await panel.getByRole('button', { name: 'Edit' }).click();
-      const editor = panel.getByRole('textbox', { name: 'Edit' });
-      await expect(editor).toHaveValue(new RegExp(`rewritten-${label}`));
-      await expect(editor).not.toHaveValue(new RegExp(`original-${label}`));
-
-      await panel.getByRole('button', { name: 'Edit' }).click();
-      const submit = continueButton(panel);
-      await panel.getByRole('button', { name: 'Approve' }).click();
-      const { body } = await submitAndCapture(page, submit);
+      const { body } = await submitAndCapture(page, approvalYes(page));
       expect(body.decisions).toEqual([
         expect.objectContaining({
           decision: 'approve',
@@ -320,14 +139,15 @@ test.describe('tool approvals', () => {
     }
   });
 
-  test('submits a mixed batch once and preserves decisions through collapse', async ({ page }) => {
+  test('asks a batch one call at a time and sends the answers once, after a reload too', async ({
+    page,
+  }) => {
     test.setTimeout(120000);
     const label = uniqueLabel();
     const firstCallId = `call_e2e_approval_${label}_first`;
     const secondCallId = `call_e2e_approval_${label}_second`;
     const firstValue = `first-${label}`;
     const secondValue = `second-${label}`;
-    const responseText = `manual batch result ${label}`;
     let agentId: string | undefined;
     clearApprovalInvocations(firstValue, secondValue);
 
@@ -335,84 +155,30 @@ test.describe('tool approvals', () => {
       agentId = await createAndSelectApprovalAgent(page);
       await startApproval(page, label, BATCH_APPROVAL_PROMPT_MARKER);
       const conversationPath = new URL(page.url()).pathname;
-      await expect(threadApprovalCards(page)).toHaveCount(2);
 
-      // Reconstruct both pending calls from persisted state before making any
-      // decisions, not just the simpler one-call resume path.
+      // Both pending calls are rebuilt from persisted state before any answer.
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect.poll(() => new URL(page.url()).pathname).toBe(conversationPath);
-      const panel = composerApprovalPanel(page);
-      await expect(panel).toBeVisible({ timeout: 30000 });
-      await expect(panel.getByTestId('tool-approval')).toHaveCount(2);
+      const position = approvalDock(page).getByTestId('yes-card-position');
+      await expect(position).toHaveText('1 of 2', { timeout: 30000 });
+      await approvalYes(page).click();
+      await expect(position).toHaveText('2 of 2');
 
-      const firstCard = panelCard(panel, firstCallId);
-      const secondCard = panelCard(panel, secondCallId);
-      const submit = continueButton(panel);
-
-      await secondCard.getByRole('button', { name: 'Respond' }).click();
-      await secondCard.getByRole('textbox', { name: 'Respond' }).fill(responseText);
-      // One call is still undecided, so the composer has nothing to confirm yet.
-      await expect(submit).toHaveCount(0);
-      await firstCard.getByRole('button', { name: 'Approve' }).click();
-      await expect(submit).toBeEnabled();
-
-      // Collapsing the review holds the thread's cards (they do not show what will run) and keeps
-      // every decision, also through the thread folding and unfolding its group of calls; opening the
-      // review again from the chip brings the same decisions back.
-      await panel.getByRole('button', { name: 'Collapse', exact: true }).click();
-      await expect(composerApprovalPanel(page)).toHaveCount(0);
-      await expect(approvalChip(page)).toHaveAttribute('aria-expanded', 'false');
-      const heldFirst = threadApprovalCard(page, firstCallId);
-      await expect(heldFirst.getByRole('button', { name: 'Approve' })).toBeDisabled();
-      await expect(heldFirst.getByTestId('tool-approval-review-first')).toBeVisible();
-      await expect(messagesView(page).getByRole('button', { name: /^Submit/ })).toBeDisabled();
-
-      const groupToggle = messagesView(page).getByRole('button', {
-        name: /^Running 2 actions/,
-      });
-      await groupToggle.click();
-      await expect(groupToggle).toHaveAttribute('aria-expanded', 'false');
-      await groupToggle.click();
-      await expect(groupToggle).toHaveAttribute('aria-expanded', 'true');
-      await approvalChip(page).click();
-      await expect(panel).toBeVisible();
-
-      await expect(firstCard.getByRole('button', { name: 'Approve' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
-      await expect(secondCard.getByRole('button', { name: 'Respond' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
-      await expect(secondCard.getByRole('textbox', { name: 'Respond' })).toHaveValue(responseText);
-      await expect(submit).toBeEnabled();
-
-      const { body } = await submitAndCapture(page, submit);
-      expect(body.decisions).toHaveLength(2);
-      expect(body.decisions).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            decision: 'approve',
-            tool_call_id: firstCallId,
-          }),
-          expect.objectContaining({
-            decision: 'respond',
-            responseText,
-            tool_call_id: secondCallId,
-          }),
-        ]),
-      );
+      const { body } = await submitAndCapture(page, approvalNo(page));
+      expect(body.decisions).toEqual([
+        { decision: 'approve', tool_call_id: firstCallId },
+        { decision: 'reject', tool_call_id: secondCallId },
+      ]);
 
       await expectCompletedApprovalToolOutput(
         page,
         firstCallId,
         `E2E approval probe executed: ${firstValue}`,
       );
-      await expectCompletedApprovalToolOutput(page, secondCallId, responseText);
+      await expectCompletedApprovalToolOutput(page, secondCallId, 'You answered no');
       await expectApprovalInvocationCount(firstValue, 1);
       await expectApprovalInvocationCount(secondValue, 0);
-      await expect(approvalCards(page)).toHaveCount(0);
+      await expect(approvalDock(page)).toHaveCount(0);
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect.poll(() => new URL(page.url()).pathname).toBe(conversationPath);
@@ -421,10 +187,10 @@ test.describe('tool approvals', () => {
         firstCallId,
         `E2E approval probe executed: ${firstValue}`,
       );
-      await expectCompletedApprovalToolOutput(page, secondCallId, responseText);
+      await expectCompletedApprovalToolOutput(page, secondCallId, 'You answered no');
       await expectApprovalInvocationCount(firstValue, 1);
       await expectApprovalInvocationCount(secondValue, 0);
-      await expect(approvalCards(page)).toHaveCount(0);
+      await expect(approvalDock(page)).toHaveCount(0);
     } finally {
       clearApprovalInvocations(firstValue, secondValue);
       await cleanupAgent(page, agentId);
@@ -447,23 +213,17 @@ test.describe('tool approvals', () => {
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect.poll(() => new URL(page.url()).pathname).toBe(conversationPath);
-      const rehydrated = composerApprovalPanel(page);
-      await expect(rehydrated).toBeVisible({ timeout: 30000 });
-      await expect(rehydrated).toContainText(APPROVAL_REASON);
-      await expect(threadApprovalCard(page, toolCallId)).toBeVisible();
+      await expect(approvalDock(page)).toContainText(APPROVAL_QUESTION, { timeout: 30000 });
 
       await page.goto(NEW_CHAT_PATH, { waitUntil: 'domcontentloaded' });
-      await expect(approvalCards(page)).toHaveCount(0);
+      await expect(approvalDock(page)).toHaveCount(0);
       await page.goto(conversationPath, { waitUntil: 'domcontentloaded' });
-      const navigated = composerApprovalPanel(page);
-      await expect(navigated).toBeVisible({ timeout: 30000 });
-      await expect(navigated).toContainText(APPROVAL_REASON);
+      await expect(approvalDock(page)).toContainText(APPROVAL_QUESTION, { timeout: 30000 });
 
-      await navigated.getByRole('button', { name: 'Approve' }).click();
-      await submitAndCapture(page, continueButton(navigated));
+      await submitAndCapture(page, approvalYes(page));
       await expectCompletedApprovalToolOutput(page, toolCallId, executedText);
       await expectApprovalInvocationCount(originalValue, 1);
-      await expect(approvalCards(page)).toHaveCount(0);
+      await expect(approvalDock(page)).toHaveCount(0);
       // The text on screen came from the stream, ahead of the save: reload once the row is final.
       await expectResumedTurnSaved(page, conversationPath.replace('/c/', ''), toolCallId);
 
@@ -471,7 +231,7 @@ test.describe('tool approvals', () => {
       await expect.poll(() => new URL(page.url()).pathname).toBe(conversationPath);
       await expectCompletedApprovalToolOutput(page, toolCallId, executedText);
       await expectApprovalInvocationCount(originalValue, 1);
-      await expect(approvalCards(page)).toHaveCount(0);
+      await expect(approvalDock(page)).toHaveCount(0);
     } finally {
       clearApprovalInvocations(originalValue);
       await cleanupAgent(page, agentId);
@@ -511,19 +271,16 @@ test.describe('tool approvals', () => {
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect.poll(() => new URL(page.url()).pathname).toBe(conversationPath);
-      const panel = composerApprovalPanel(page);
-      await expect(panel).toBeVisible({ timeout: 30000 });
-      await expect(panelCard(panel, toolCallId)).toBeVisible();
+      await expect(approvalDock(page)).toContainText(APPROVAL_QUESTION, { timeout: 30000 });
       expect(strippedEpochs).toBeGreaterThan(0);
 
-      await panel.getByRole('button', { name: 'Approve' }).click();
-      const { body } = await submitAndCapture(page, continueButton(panel));
+      const { body } = await submitAndCapture(page, approvalYes(page));
       expect(body.actionId).toBeTruthy();
       expect(body.conversationId).toBe(conversationPath.replace('/c/', ''));
       expect(body).not.toHaveProperty('generationCreatedAt');
       await expectCompletedApprovalToolOutput(page, toolCallId, executedText);
       await expectApprovalInvocationCount(originalValue, 1);
-      await expect(approvalCards(page)).toHaveCount(0);
+      await expect(approvalDock(page)).toHaveCount(0);
     } finally {
       if (statusHandler) {
         await page.unroute('**/api/agents/chat/status/**', statusHandler);
@@ -546,10 +303,8 @@ test.describe('tool approvals', () => {
 
     try {
       agentId = await createAndSelectApprovalAgent(page);
-      const panel = await startApproval(page, label);
-      const submit = continueButton(panel);
-      await panel.getByRole('button', { name: 'Approve' }).click();
-      await expect(submit).toBeEnabled();
+      await startApproval(page, label);
+      const submit = approvalYes(page);
 
       let resumeRequests = 0;
       const resumeGate = new Promise<void>((resolve) => {
@@ -576,14 +331,12 @@ test.describe('tool approvals', () => {
       });
       await page.waitForTimeout(250);
       expect(resumeRequests).toBe(1);
-      await expect(continueButton(panel)).toHaveText(/Submitting/);
-      await expect(continueButton(panel)).toBeDisabled();
-      await expect(panel.getByRole('button', { name: 'Approve' })).toBeDisabled();
+      await expect(approvalNo(page)).toBeDisabled();
       releaseResume();
 
       await expectCompletedApprovalToolOutput(page, toolCallId, executedText);
       await expectApprovalInvocationCount(originalValue, 1);
-      await expect(approvalCards(page)).toHaveCount(0);
+      await expect(approvalDock(page)).toHaveCount(0);
     } finally {
       releaseResume();
       if (resumeHandler) {
@@ -594,25 +347,21 @@ test.describe('tool approvals', () => {
     }
   });
 
-  test('preserves a decision after a transient resume error and retries successfully', async ({
+  test('says a resume failed under the buttons and sends again on the next press', async ({
     page,
   }) => {
     test.setTimeout(120000);
     const label = uniqueLabel();
     const toolCallId = `call_e2e_approval_${label}`;
     const originalValue = `original-${label}`;
-    const responseText = `retry response ${label}`;
     let agentId: string | undefined;
     let resumeHandler: ((route: Route) => Promise<void>) | undefined;
     clearApprovalInvocations(originalValue);
 
     try {
       agentId = await createAndSelectApprovalAgent(page);
-      const panel = await startApproval(page, label);
-      const submit = continueButton(panel);
-      await panel.getByRole('button', { name: 'Respond' }).click();
-      const responseInput = panel.getByRole('textbox', { name: 'Respond' });
-      await responseInput.fill(responseText);
+      const dock = await startApproval(page, label);
+      const submit = approvalYes(page);
 
       let resumeRequests = 0;
       resumeHandler = async (route) => {
@@ -635,12 +384,7 @@ test.describe('tool approvals', () => {
         ),
         submit.click(),
       ]);
-      await expect(panel.getByText(APPROVAL_ERROR, { exact: true })).toBeVisible();
-      await expect(panel.getByRole('button', { name: 'Respond' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
-      await expect(responseInput).toHaveValue(responseText);
+      await expect(dock.getByText(APPROVAL_ERROR, { exact: true })).toBeVisible();
       await expect(submit).toBeEnabled();
 
       await Promise.all([
@@ -649,10 +393,14 @@ test.describe('tool approvals', () => {
         ),
         submit.click(),
       ]);
-      await expectCompletedApprovalToolOutput(page, toolCallId, responseText);
-      await expectApprovalInvocationCount(originalValue, 0);
+      await expectCompletedApprovalToolOutput(
+        page,
+        toolCallId,
+        `E2E approval probe executed: ${originalValue}`,
+      );
+      await expectApprovalInvocationCount(originalValue, 1);
       expect(resumeRequests).toBe(2);
-      await expect(approvalCards(page)).toHaveCount(0);
+      await expect(approvalDock(page)).toHaveCount(0);
     } finally {
       if (resumeHandler) {
         await unroute(page, '**/api/agents/chat/resume', resumeHandler);
@@ -684,10 +432,8 @@ test.describe('tool approvals', () => {
 
     try {
       agentId = await createAndSelectApprovalAgent(page);
-      const panel = await startApproval(page, label);
-      const approve = panel.getByRole('button', { name: 'Approve' });
-      const submit = continueButton(panel);
-      await approve.click();
+      const dock = await startApproval(page, label);
+      const submit = approvalYes(page);
       await page.route('**/api/agents/chat/resume', resumeHandler);
       routeInstalled = true;
 
@@ -697,12 +443,8 @@ test.describe('tool approvals', () => {
         ),
         submit.click(),
       ]);
-      await expect(panel.getByText(APPROVAL_EXPIRED, { exact: true })).toBeVisible();
-      await expect(approve).toHaveAttribute('aria-pressed', 'true');
-      await expect(approve).toBeDisabled();
-      await expect(panel.getByRole('button', { name: 'Reject' })).toBeDisabled();
-      await expect(panel.getByRole('button', { name: 'Edit' })).toBeDisabled();
-      await expect(panel.getByRole('button', { name: 'Respond' })).toBeDisabled();
+      await expect(dock.getByText(APPROVAL_EXPIRED, { exact: true })).toBeVisible();
+      await expect(approvalNo(page)).toBeDisabled();
       await expect(submit).toBeDisabled();
       expect(capturedResumeBody).toBeDefined();
 
@@ -718,7 +460,7 @@ test.describe('tool approvals', () => {
       backendResolved = true;
       await expectCompletedApprovalToolOutput(page, toolCallId, executedText);
       await expectApprovalInvocationCount(originalValue, 1);
-      await expect(approvalCards(page)).toHaveCount(0);
+      await expect(approvalDock(page)).toHaveCount(0);
     } finally {
       if (routeInstalled) {
         await unroute(page, '**/api/agents/chat/resume', resumeHandler);

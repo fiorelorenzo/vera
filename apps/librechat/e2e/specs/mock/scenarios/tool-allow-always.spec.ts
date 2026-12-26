@@ -3,12 +3,13 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext } from '@playwright/test';
 import type { RequestResult } from '../content-filters.helpers';
 import {
-  APPROVAL_REASON,
+  APPROVAL_QUESTION,
   APPROVAL_TOOL_ID,
   APPROVAL_PROMPT_MARKER,
   uniqueLabel,
   isResumeRequest,
-  composerApprovalPanel,
+  approvalDock,
+  approvalYes,
   clearApprovalInvocations,
   createAndSelectApprovalAgent,
   expectApprovalInvocationCount,
@@ -182,17 +183,15 @@ test.describe('remembered tool approvals', () => {
       await sendMessage(page, `${APPROVAL_PROMPT_MARKER}${label}`);
       await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
 
-      const panel = composerApprovalPanel(page);
-      await expect(panel).toBeVisible({ timeout: 30000 });
-      await expect(panel).toContainText(APPROVAL_REASON);
-      await expect(panel.getByRole('button', { name: 'Approve' })).toBeVisible();
-      await expect(panel.getByRole('button', { name: 'Always allow' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Always allow' })).toHaveCount(0);
+      const dock = approvalDock(page);
+      await expect(dock).toContainText(APPROVAL_QUESTION, { timeout: 30000 });
+      await dock.getByTestId('yes-card-details-toggle').click();
+      await expect(dock.getByTestId('yes-card-call')).toBeVisible();
+      await expect(dock.getByRole('checkbox')).toHaveCount(0);
 
-      await panel.getByRole('button', { name: 'Approve' }).click();
       const [response] = await Promise.all([
         page.waitForResponse((candidate) => isResumeRequest(candidate.request())),
-        panel.getByRole('button', { name: 'Continue', exact: true }).click(),
+        approvalYes(page).click(),
       ]);
       expect(response.status()).toBe(200);
       const body = response.request().postDataJSON() as {

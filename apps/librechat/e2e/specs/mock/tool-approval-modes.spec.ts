@@ -9,6 +9,7 @@ import {
   NEW_CHAT_PATH,
 } from './helpers';
 import { expect, test } from './fixtures';
+import { approvalDock, approveAll } from './approvals.helpers';
 
 for (const [theme, width] of [
   ['light', 1280],
@@ -155,12 +156,9 @@ test('a real MCP batch learns approval only after review, then reuses it in the 
     await form.getByRole('button', { name: 'Select Agent' }).click();
     const first = `first-${Date.now()}`;
     expect((await sendMessage(page, `E2E_ACTIVITY_REPLY:${first}`)).ok()).toBe(true);
-    const panel = page.locator('#pending-tool-approval-panel');
-    await expect(panel).toBeVisible();
-    await expect(panel.getByText(/Approving remembers this tool/).first()).toBeVisible();
-    for (const approve of await panel.getByRole('button', { name: 'Approve', exact: true }).all())
-      await approve.click();
-    await panel.getByRole('button', { name: 'Continue', exact: true }).click();
+    const dock = approvalDock(page);
+    await expect(dock.getByText(/Approving remembers this tool/)).toBeVisible();
+    await approveAll(page);
     const conversationId = new URL(page.url()).pathname.split('/').pop()!;
     await expect
       .poll(
@@ -178,13 +176,13 @@ test('a real MCP batch learns approval only after review, then reuses it in the 
     await expect(
       messagesView(page).getByText('E2E mock reply: pong', { exact: true }),
     ).toBeVisible();
-    await expect(panel).toHaveCount(0);
+    await expect(dock).toHaveCount(0);
     const second = `second-${Date.now()}`;
     expect((await sendMessage(page, `E2E_ACTIVITY_REPLY:${second}`)).ok()).toBe(true);
     await expect(
       messagesView(page).getByText(`E2E activity reply done ${second}`, { exact: true }),
     ).toBeVisible({ timeout: 20000 });
-    await expect(panel).toHaveCount(0);
+    await expect(dock).toHaveCount(0);
     const completed = await fetchJson<
       Array<{ content?: Array<{ tool_call?: { output?: string } }> }>
     >(page, `/api/messages/${conversationId}`, token);

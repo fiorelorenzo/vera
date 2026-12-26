@@ -16,7 +16,7 @@ const TONE_CLASS: Record<CardTone, string> = {
   done: 'border-border-light bg-surface-primary',
   closed: 'border-border-medium bg-surface-secondary',
   plain: 'border-border-light bg-surface-primary',
-  failed: 'border-status-error-border bg-status-error-subtle',
+  failed: 'border-border-light bg-surface-primary',
 };
 
 export interface CardFrameProps extends Omit<HTMLAttributes<HTMLElement>, 'children'> {

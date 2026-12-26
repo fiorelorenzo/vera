@@ -94,6 +94,12 @@ function items(value: unknown): string[] {
     .filter((item) => item !== '');
 }
 
+/** How many of something a text counts: the number before one of `nouns` ("214 messaggi"), when it is more than one. */
+function numberBefore(text: string, nouns: string): string {
+  const found = new RegExp(`(\\d[\\d.,]*)\\s+(?:${nouns})(?!\\p{L})`, 'iu').exec(text)?.[1] ?? '';
+  return found === '1' ? '' : found;
+}
+
 /** Whether a value reads as an identifier a person could not tell anything from. */
 const readsAsId = (value: string): boolean =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ||
@@ -439,6 +445,9 @@ class Call {
         case 'folder':
           value = value.split(/[\\/]/).filter(Boolean).slice(0, -1).join('/');
           break;
+        case 'number':
+          value = numberBefore(value, argument);
+          break;
         case 'host':
           value = URL.canParse(value) ? new URL(value).host : '';
           break;
@@ -476,7 +485,8 @@ class Call {
       missing ||= value === '';
       return value;
     });
-    return missing ? null : text;
+    /* A value that ends its own sentence (a dialog's question) takes no second stop. */
+    return missing ? null : text.replace(/([.?!…])\.(?=\s|$)/g, '$1');
   }
 
   matches(entry: TToolApprovalQuestion): boolean {
@@ -525,6 +535,10 @@ function fromCatalog(call: Call, entries: readonly TToolApprovalQuestion[]): Wor
 const DELETE_VERB = /^(delete|remove|destroy|erase|purge|trash|wipe|truncate|drop)$/i;
 const PUBLISH_VERB = /^(publish|deploy|release)$/i;
 
+/** First words of a tool's name that read as an order on a button. */
+const ORDER_VERB =
+  /^(add|apply|approve|archive|assign|book|cancel|close|create|disable|enable|execute|export|generate|import|install|invite|merge|move|open|pay|post|refund|rename|reset|restart|restore|revoke|run|send|set|share|start|stop|submit|sync|transfer|trigger|unarchive|update|upload|write)$/i;
+
 const PLAIN = {
   it: {
     delete: 'Cancello',
@@ -532,9 +546,9 @@ const PLAIN = {
     something: 'qualcosa',
     on: (server: string) => (server === '' ? '' : ` su ${server}`),
     use: (tool: string, server: string) =>
-      server === '' ? `Uso «${tool}»` : `Uso «${tool}» di ${server}`,
-    about: (subject: string) => ` su «${subject}»`,
-    action: (tool: string) => `Azione «${tool}».`,
+      server === '' ? `Uso "${tool}"` : `Uso "${tool}" di ${server}`,
+    about: (subject: string) => ` su "${subject}"`,
+    action: (tool: string) => `Azione "${tool}".`,
     unsure: 'Non so se si può annullare.',
     unknown: 'Non so cosa cambia né se si può annullare.',
     yesDelete: 'Cancella',
@@ -550,7 +564,7 @@ const PLAIN = {
     sharedAsk: (subject: string) =>
       subject === ''
         ? 'Scrivo in una pagina di un progetto condiviso?'
-        : `Scrivo «${subject}» in un progetto condiviso?`,
+        : `Scrivo "${subject}" in un progetto condiviso?`,
     sharedLine: 'Lo leggono tutti quelli con cui il progetto è condiviso.',
     yesWrite: 'Scrivi',
     written: 'Scritto nel progetto condiviso',
@@ -574,9 +588,9 @@ const PLAIN = {
     something: 'something',
     on: (server: string) => (server === '' ? '' : ` on ${server}`),
     use: (tool: string, server: string) =>
-      server === '' ? `Use “${tool}”` : `Use “${tool}” of ${server}`,
-    about: (subject: string) => ` on “${subject}”`,
-    action: (tool: string) => `Action “${tool}”.`,
+      server === '' ? `Use "${tool}"` : `Use "${tool}" of ${server}`,
+    about: (subject: string) => ` on "${subject}"`,
+    action: (tool: string) => `Action "${tool}".`,
     unsure: 'I do not know whether it can be undone.',
     unknown: 'I do not know what it changes or whether it can be undone.',
     yesDelete: 'Delete',
@@ -592,7 +606,7 @@ const PLAIN = {
     sharedAsk: (subject: string) =>
       subject === ''
         ? 'Write in a page of a shared project?'
-        : `Write “${subject}” in a shared project?`,
+        : `Write "${subject}" in a shared project?`,
     sharedLine: 'Everyone the project is shared with reads it.',
     yesWrite: 'Write',
     written: 'Written in the shared project',
@@ -612,7 +626,7 @@ const PLAIN = {
   },
 } as const;
 
-const quoted = (lang: Lang, value: string): string => (lang === 'it' ? `«${value}»` : `“${value}”`);
+const quoted = (value: string): string => `"${value}"`;
 
 /** A call the catalog has no sentence for, in the tool's own words and arguments. */
 function plainWords(call: Call, description: string | undefined): Words {
@@ -633,11 +647,11 @@ function plainWords(call: Call, description: string | undefined): Words {
   }
   if (description?.includes(GROUP_MEMORY_REASON) === true) {
     const content = cut(scalar(call.args.content ?? call.args.text), ASK_MAX);
-    const line = content === '' ? '' : quoted(call.lang, content);
+    const line = content === '' ? '' : quoted(content);
     return { ask: say.groupAsk, line, yes: say.yesSave, done: say.saved };
   }
   const verb = toolTitle(call.tool).split(' ')[0];
-  const what = subject === '' ? say.something : quoted(call.lang, subject);
+  const what = subject === '' ? say.something : quoted(subject);
   const line = `${say.action(title)} ${say.unsure}`;
   if (DELETE_VERB.test(verb)) {
     return {
@@ -655,12 +669,13 @@ function plainWords(call: Call, description: string | undefined): Words {
       done: `${say.published}: ${what}`,
     };
   }
+  const order = ORDER_VERB.test(verb) && title.length <= SHORT_MAX ? title : say.yes;
   /* With no name to say what it acts on, the first readable arguments say it. */
   const given = subject === '' ? readableArguments(call) : '';
   return {
     ask: `${say.use(title, server)}${subject === '' ? '' : say.about(subject)}?`,
     line: given === '' ? say.unknown : `${given}. ${say.unknown}`,
-    yes: say.yes,
+    yes: order,
     done: `${say.done}: ${title}${say.on(server)}`,
   };
 }
@@ -743,7 +758,7 @@ function withNotes(words: Words, request: Agents.ToolApprovalRequest, call: Call
   }
   const decimals = new Intl.NumberFormat(call.lang, { maximumFractionDigits: 1 });
   for (const file of request.files ?? []) {
-    const name = quoted(call.lang, cut(oneLine(file.name ?? file.argument), VALUE_MAX));
+    const name = quoted(cut(oneLine(file.name ?? file.argument), VALUE_MAX));
     if (file.unverified === true) {
       notes.push(say.unverifiedFile(name));
     } else if (file.error != null) {

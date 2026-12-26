@@ -22,6 +22,7 @@ import {
   selectMockEndpoint,
   sendMessageAndWaitForCompletion,
 } from '../helpers';
+import { approvalYes } from '../approvals.helpers';
 
 /**
  * `retentionMode: "ephemeral"` is administrator state, so every scenario sets it as a
@@ -247,20 +248,9 @@ test.describe('ephemeral retention', () => {
       const response = await sendMessage(page, `E2E_TOOL_APPROVAL:retention-${randomUUID()}`);
       expect(response.ok()).toBe(true);
       await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
-      await expect(messagesView(page).getByTestId('tool-approval').first()).toBeVisible({
-        timeout: 30000,
-      });
-      const conversationId = new URL(page.url()).pathname.replace('/c/', '');
-      cleanupConversationIds.push(conversationId);
-      expect((await readConversation(conversationId))?.isTemporary).not.toBe(true);
+      await expect(approvalYes(page)).toBeVisible({ timeout: 30000 });
 
-      await setRetentionMode(request, token, userId);
-      await page.reload();
-      const panel = page.locator('#pending-tool-approval-panel');
-      await expect(panel).toBeVisible({ timeout: 30000 });
-      /** The card does not show what will run, so the decision is made in the review panel. */
-      await panel.getByRole('button', { name: 'Approve' }).click();
-      await panel.getByRole('button', { name: 'Continue', exact: true }).click();
+      await approvalYes(page).click();
       await expect(
         messagesView(page)
           .getByText(/^E2E approval outcomes:/)

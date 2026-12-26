@@ -2532,7 +2532,7 @@
   "com_ui_yes_card_details_hide": "Hide details",
   "com_ui_yes_card_position": "{{0}} of {{1}}",
   "com_ui_yes_card_call": "The call",
-  "com_ui_yes_card_fallback": "Use “{{0}}”?",
+  "com_ui_yes_card_fallback": "Use \"{{0}}\"?",
   "com_ui_yes_card_fallback_yes": "Go ahead",
   "com_ui_yes_card_region": "Waiting for your yes",
   "com_ui_yes_card_always": "Do not ask again in this chat",

@@ -6947,7 +6947,7 @@
   "com_ui_yes_card_details_hide": "Nascondi i dettagli",
   "com_ui_yes_card_position": "{{0}} di {{1}}",
   "com_ui_yes_card_call": "La chiamata",
-  "com_ui_yes_card_fallback": "Uso «{{0}}»?",
+  "com_ui_yes_card_fallback": "Uso \"{{0}}\"?",
   "com_ui_yes_card_fallback_yes": "Procedi",
   "com_ui_yes_card_region": "Aspetta il tuo sì",
   "com_ui_yes_card_always": "Non chiedermelo più in questa chat",

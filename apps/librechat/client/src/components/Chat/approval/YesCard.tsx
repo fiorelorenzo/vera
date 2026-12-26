@@ -102,13 +102,14 @@ export default function YesCard({
               <span>{warning}</span>
             </p>
           )}
+          {/* What a yes will be remembered for is read before pressing it, never behind the fold. */}
+          {note != null && <p className="text-text-secondary mt-2 text-xs">{note}</p>}
         </div>
         <Details
           open={open}
           onToggle={() => setOpen((current) => !current)}
           testId="yes-card-details"
         >
-          {note != null && <p className="text-text-secondary mb-2 text-xs">{note}</p>}
           {question.facts.length > 0 && (
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 gap-y-1 text-sm">
               {question.facts.map((fact) => (
@@ -150,7 +151,7 @@ export default function YesCard({
           <CardButton
             intent="primary"
             className="h-auto min-h-12 min-w-0 flex-1 font-semibold [overflow-wrap:anywhere] whitespace-normal"
-            disabled={locked && pressed !== 'yes'}
+            disabled={state === 'expired' || (busy && pressed !== 'yes')}
             loading={busy && pressed === 'yes'}
             aria-describedby={question.line === '' ? undefined : lineId}
             data-question-yes=""
@@ -163,7 +164,7 @@ export default function YesCard({
         <CardButton
           intent="secondary"
           className={cn('h-auto min-h-12 px-6', !canApprove && 'flex-1')}
-          disabled={locked && pressed !== 'no'}
+          disabled={state === 'expired' || (busy && pressed !== 'no')}
           loading={busy && pressed === 'no'}
           data-testid="yes-card-no"
           onClick={onNo}

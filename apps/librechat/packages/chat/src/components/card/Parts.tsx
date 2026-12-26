@@ -227,7 +227,9 @@ export function CardFolded({
         className={cn(
           'group-data-[changed]/card:motion-safe:zoom-in-50 size-4 shrink-0',
           CARD_DRAWS_IN,
-          state === 'done' ? 'text-status-success' : 'text-text-secondary',
+          state === 'done' && 'text-status-success',
+          state === 'failed' && 'text-status-error',
+          state !== 'done' && state !== 'failed' && 'text-text-secondary',
         )}
       />
       <span className="text-text-primary min-w-0 flex-1 truncate text-sm font-medium">
