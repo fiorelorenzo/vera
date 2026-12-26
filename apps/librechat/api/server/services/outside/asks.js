@@ -132,7 +132,10 @@ async function outcome(record, deadline) {
     };
   }
   if (state.status === 'failed') {
-    return { ...said, next: `The voice stopped before answering. The person can see why at ${chat}.` };
+    return {
+      ...said,
+      next: `The voice stopped before answering. The person can see why at ${chat}.`,
+    };
   }
   return said;
 }
@@ -314,7 +317,10 @@ async function askOf(req) {
  * those Vera's own rounds may call. A list that cannot be told adds nothing, so its tools ask.
  */
 async function readsOf(user, voice) {
-  const { fetchInitiativeReads, fetchInitiativeSources } = require('~/server/services/tenantChoices');
+  const {
+    fetchInitiativeReads,
+    fetchInitiativeSources,
+  } = require('~/server/services/tenantChoices');
   const { getMCPServerTools } = require('~/server/services/Config');
   const found = (await fetchInitiativeSources(user))?.find((each) => each.id === voice);
   if (!found) {
