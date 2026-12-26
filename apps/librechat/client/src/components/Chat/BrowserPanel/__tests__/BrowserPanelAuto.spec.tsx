@@ -2,12 +2,18 @@ import React from 'react';
 import { RecoilRoot, useRecoilState, useRecoilValue, useSetRecoilState } from 'recoil';
 import { Provider as JotaiProvider, createStore, useSetAtom } from 'jotai';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ContentTypes, QueryKeys } from 'librechat-data-provider';
 import type { Agents, TMessage } from 'librechat-data-provider';
 import { AuthContext } from '~/hooks/AuthContext';
 import { ChatContext } from '~/Providers/ChatContext';
-import { isSubmittingFamily, pendingApprovalActionFamily } from '@librechat/chat/react';
+import {
+  isSubmittingFamily,
+  pendingApprovalActionFamily,
+  reduceSubagentProgress,
+  subagentProgressByToolCallId,
+  subagentProgressKey,
+} from '@librechat/chat/react';
 import ApprovalProvider from '~/components/Chat/Messages/Content/ApprovalContext';
 import { RightPanelProvider } from '~/components/RightPanel/RightPanelContext';
 import ActivitySync from '~/hooks/Activity/ActivitySync';
@@ -38,6 +44,9 @@ jest.mock('~/hooks/MCP', () => ({ useMCPServerTitles: () => new Map<string, stri
 jest.mock('~/data-provider', () => ({
   useSubmitToolApprovalMutation: () => ({ mutate: jest.fn() }),
   useSubmitAskAnswerMutation: () => ({ mutate: jest.fn() }),
+  useGetStartupConfig: () => ({
+    data: { modelSpecs: { list: [{ name: 'studio', label: 'Nova', softDefault: true }] } },
+  }),
 }));
 let mockAsks: Array<{ status: string; profile: string | null }> = [];
 jest.mock('~/hooks/useTenantAsks', () => ({ useTenantAsks: () => ({ asks: mockAsks }) }));
@@ -109,7 +118,7 @@ const STATE = parseLiveState({
   ],
 });
 
-type Call = { id: string; name: string; server: string; output?: string };
+type Call = { id: string; name: string; server?: string; output?: string; args?: string };
 const assistant = (calls: Call[], text = ''): TMessage =>
   ({
     messageId: 'm2',
@@ -122,8 +131,8 @@ const assistant = (calls: Call[], text = ''): TMessage =>
         tool_call: {
           id: call.id,
           name: call.name,
-          args: '{}',
-          mcpServerName: call.server,
+          args: call.args ?? '{}',
+          ...(call.server == null ? {} : { mcpServerName: call.server }),
           progress: call.output == null ? 0.1 : 1,
           ...(call.output == null ? {} : { output: call.output }),
         },
@@ -150,6 +159,8 @@ interface Controls {
   messages: (list: TMessage[]) => void;
   pending: (action: Agents.PendingAction | null) => void;
   person: (panel: 'browser' | 'questions' | null) => void;
+  /** The stream folds a helper's own updates for the subagent call at `index` of the response. */
+  helper: (callId: string, index: number, calls: Array<{ id: string; name: string }>) => void;
 }
 let controls: Controls;
 const readout: {
@@ -188,11 +199,31 @@ function Wiring({ client, jotai }: { client: QueryClient; jotai: ReturnType<type
     messages: (list) => client.setQueryData([QueryKeys.messages, CONVO], list),
     pending: (action) => jotai.set(pendingApprovalActionFamily(CONVO), action),
     person: (panel) => setPanel(panel),
+    helper: (callId, index, calls) =>
+      jotai.set(subagentProgressByToolCallId(subagentProgressKey('m2', callId, index)), (prev) =>
+        reduceSubagentProgress(
+          prev,
+          calls.map((call) => ({
+            runId: 'run-1',
+            subagentRunId: callId,
+            subagentType: 'browser_helper',
+            subagentAgentId: 'agent_helper',
+            phase: 'run_step' as const,
+            timestamp: '2026-01-01T00:00:00Z',
+            data: {
+              id: `step-${call.id}`,
+              stepDetails: { type: 'tool_calls', tool_calls: [{ ...call, args: '{}' }] },
+            },
+          })),
+          'parent',
+          true,
+        ),
+      ),
   };
   return null;
 }
 
-function mount() {
+function mount(spec?: string) {
   const client = new QueryClient();
   client.setQueryData([QueryKeys.startupConfig, true, 'default'], { browserPanelEnabled: true });
   client.setQueryData([QueryKeys.messages, CONVO], [assistant([])]);
@@ -207,7 +238,9 @@ function mount() {
         <JotaiProvider store={jotai}>
           <AuthContext.Provider value={{ token: 'tok' } as never}>
             <ApprovalProvider pendingAction={jotai.get(pendingApprovalActionFamily(CONVO))}>
-              <ChatContext.Provider value={{ conversation: { conversationId: CONVO } } as never}>
+              <ChatContext.Provider
+                value={{ conversation: { conversationId: CONVO, spec } } as never}
+              >
                 <RightPanelProvider>
                   <BrowserLiveProvider>
                     <Wiring client={client} jotai={jotai} />
@@ -462,5 +495,81 @@ describe('the head brings the panel forward for a question', () => {
     await step(() => controls.messages([assistant([click])]));
     await step(() => controls.pending(approval('call-2', 'click_mcp_browser')));
     expect(readout.panel).toBeNull();
+  });
+});
+
+describe('the step under way is said in words, with the voice as its subject', () => {
+  const fill: Call = {
+    id: 'call-3',
+    name: 'fill_mcp_browser',
+    server: 'browser',
+    args: '{"uid":"7_41","value":"hunter2-secret","url":"https://bank.example/pay?id=9"}',
+  };
+  const helper: Call = { id: 'sub-1', name: 'subagent' };
+  const line = () => screen.getByTestId('browser-live-step').textContent;
+
+  it('says the kind of step under the picture, with a still dot, and nothing of the page', async () => {
+    mount('studio');
+    await step(() => controls.submitting(true));
+    await step(() => controls.messages([assistant([fill])]));
+    expect(line()).toBe('Nova fills in a field');
+    expect(screen.getByTestId('browser-live-step').innerHTML).not.toMatch(
+      /hunter2|bank\.example|7_41/,
+    );
+    expect(
+      within(screen.getByTestId('browser-live-step')).getByTestId('browser-still-dot'),
+    ).toBeTruthy();
+    // The loading mark is for loading: nothing moves where the assistant drives.
+    expect(document.querySelector('[class*="animate-mark-draw"]')).toBeNull();
+  });
+
+  it('keeps the last step between two calls, and drops it when the turn ends', async () => {
+    mount();
+    await step(() => controls.submitting(true));
+    await step(() => controls.messages([assistant([navigate])]));
+    expect(line()).toBe('Vera opens a page');
+    await step(() => controls.messages([assistant([done(navigate)])]));
+    expect(line()).toBe('Vera opens a page');
+    await step(() => controls.submitting(false));
+    // The head closed what it opened; a panel the person opens now has nothing under way to say.
+    await step(() => controls.person('browser'));
+    expect(line()).toBe('');
+  });
+
+  it('says in the strip the step a helper takes, and keeps the name of the strip stable', async () => {
+    mockPhone = true;
+    mount('studio');
+    await step(() => controls.submitting(true));
+    await step(() => controls.messages([assistant([navigate])]));
+    const strip = screen.getByTestId('browser-strip');
+    const name = strip.getAttribute('aria-label');
+    expect(strip.textContent).toContain('Nova opens a page');
+    await step(() => controls.messages([assistant([done(navigate), helper])]));
+    await step(() => controls.helper('sub-1', 1, [{ id: 'h1', name: 'fill_form_mcp_browser' }]));
+    expect(strip.textContent).toContain('Nova fills in a form');
+    expect(strip.getAttribute('aria-label')).toBe(name);
+    expect(strip.querySelector('[aria-live], [role="status"]')).toBeNull();
+    expect(strip.querySelector('[class*="animate-mark-draw"]')).toBeNull();
+  });
+
+  it('gives each of two driven profiles its own step', async () => {
+    mount();
+    await step(() => controls.person('browser'));
+    await step(() => controls.submitting(true));
+    await step(() => controls.messages([assistant([helper, { ...helper, id: 'sub-2' }])]));
+    await step(() => controls.helper('sub-1', 0, [{ id: 'h1', name: 'click_mcp_browser' }]));
+    await step(() =>
+      controls.helper('sub-2', 1, [{ id: 'h2', name: 'take_snapshot_mcp_browser-work' }]),
+    );
+    expect(line()).toBe('Vera clicks on the page');
+    fireEvent.click(screen.getByRole('tab', { name: /Work/ }));
+    expect(line()).toBe('Vera reads the page');
+  });
+
+  it('says only that the voice is working where the step is not known', async () => {
+    const view = mount();
+    await step(() => controls.person('browser'));
+    await step(() => view.refeed(feedOf({ name: 'browser', movedMs: 100 })));
+    expect(line()).toBe('Vera is working here');
   });
 });
