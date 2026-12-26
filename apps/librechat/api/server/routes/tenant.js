@@ -26,6 +26,7 @@ const {
 } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
 const { watch: watchConnection } = require('~/server/services/liveConnections');
+const { keepSentEndpoints } = require('~/server/services/tenantPushLedger');
 const {
   leafOf,
   createInboxOrder,
@@ -803,7 +804,7 @@ router.delete('/push/subscribe', requireJwtAuth, express.json({ limit: '8kb' }),
 
 /**
  * Ending a person's access (`services/tenantEndAccess.js`): their push subscriptions and the presence of their devices go, so nothing is pushed to a
- * phone that now belongs to nobody. Both files are the host sender's input.
+ * phone that now belongs to nobody, and their endpoints leave the pushes not yet closed. All are the host sender's input.
  * @returns {number} how many subscriptions were removed
  */
 function forgetUserPushState(userId) {
@@ -813,6 +814,8 @@ function forgetUserPushState(userId) {
   if (kept.length !== all.length) {
     writeSubscriptions(kept);
   }
+  /** Whoever removed the subscriptions, an end of access before this erasure included. */
+  keepSentEndpoints(PUSH_DIR, new Set(kept.map((s) => s.endpoint)));
   let touched = false;
   for (const [id, entry] of presence) {
     if (String(entry.userId) === key) {

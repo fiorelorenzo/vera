@@ -27,6 +27,7 @@ import { STS_MIN_SECONDS, parseAwsSecret } from "../../secrets/aws-secret.mjs";
 import { normalizeEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { BrokerError } from "../../secrets/broker-client.mjs";
 import { withheldReason } from "../settings/secret-withheld.mjs";
+import { fieldReplacer } from "../../erasure/forget.mjs";
 
 /** How long a lease lives, in seconds, by who holds it: the default it is given, and the most a caller may ask for. A caller asks again when its lease ends. */
 export const TTL = Object.freeze({
@@ -523,6 +524,21 @@ export function createBroker({ current, read, audit, ledger, now = Date.now, min
         }
       }
       return { approval: approvalView(ledger.approval(id)) };
+    },
+
+    /**
+     * A person being erased (`../../erasure`): their live leases are revoked and their approvals withdrawn, their records leave the ledger, and the
+     * audit chain keeps what happened under an opaque id (`replace`).
+     */
+    async forget({ addresses, userId, opaque }) {
+      const who = Array.isArray(addresses) ? addresses.map(normalizeEmail) : null;
+      if (!who || !who.every((address) => EMAIL.test(address)) || typeof userId !== "string" || typeof opaque !== "string" || !/^erased-[0-9a-f]{12}$/.test(opaque)) throw fail(400, "invalid", "say whom to forget: addresses, userId and opaque");
+      sweep();
+      const theirs = new Set(who);
+      for (const lease of ledger.leases()) if (!lease.endedAt && theirs.has(lease.holder.person)) end(lease, "revoked", "the person was erased");
+      for (const approval of ledger.approvals()) if (!approval.endedAt && theirs.has(approval.person)) endApproval(approval, "withdrawn");
+      const records = who.reduce((sum, address) => sum + ledger.forget(address), 0);
+      return { records, entries: audit.redact(fieldReplacer({ userId, addresses: who, opaque })) };
     },
 
     /**

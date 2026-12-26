@@ -50,6 +50,7 @@ const PERSON_BUDGET_MS = 10 * MINUTE_MS;
  * @param {(person: object, voice: string, day: string, zone: string) => Promise<boolean>} deps.hasMatters whether the voice has
  * a matter the start of `day` is worth a round for
  * @param {object} deps.store the `InitiativeCheck` methods
+ * @param {(userId: string) => Promise<boolean>} [deps.gone] whether the person was erased meanwhile
  * @param {() => number} [deps.now]
  * @param {{ info: Function, warn: Function }} [deps.log]
  */
@@ -66,6 +67,7 @@ function createInitiativeCheck({
   hasMatters,
   sortItems,
   store,
+  gone = async () => false,
   now = Date.now,
   log = logger,
 }) {
@@ -402,6 +404,10 @@ function createInitiativeCheck({
             continue;
           }
           const outcome = await checkPerson(person, state, at);
+          /** Erased while their sources were read: the record the check just wrote goes too. */
+          if (await gone(userId)) {
+            await store.deleteInitiativeCheckByUser(userId);
+          }
           outcomes.push({ userId, outcome });
           log.info(`[initiative] ${userId}: checked, ${outcome}`);
         } catch (error) {

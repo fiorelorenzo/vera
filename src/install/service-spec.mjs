@@ -130,7 +130,7 @@ export const SERVICES = {
   "secrets-broker": { image: "services", script: "src/services/secrets-broker/service.mjs", env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}`, BROKER_PORT: String(v.ports.secretsBroker), ...TMP(v, home) }) },
   // The gate between every agent and Hindsight. It reads the real key and the head's key from the credentials it is given, never from its command line.
   "memory-gate": { image: "services", script: "src/services/memory-gate/server.mjs", args: (v) => ["--port", String(v.ports.memoryGate)], push: true },
-  // It reads the spend ledger from the head's database.
+  // It reads the spend ledger and which accounts still exist from the head's database.
   "budget-guard": { image: "services", script: "src/services/budget-guard/budget-guard.mjs", env: mongoEnv, push: true },
   // Vera Code's service (docs/servers/code.md): loopback only, its claims and queue under the services' home.
   code: { image: "services", script: "src/services/code/server.mjs", args: (v) => ["--port", String(v.ports.code)], env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/code`, ...TMP(v, home) }) },

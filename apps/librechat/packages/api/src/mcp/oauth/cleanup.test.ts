@@ -366,6 +366,29 @@ describe('cleanupMCPServerOAuth', () => {
       expect(deleteTokens).toHaveBeenCalled();
     });
 
+    it('says in strict mode that a grant stands when the provider cannot be asked at all', async () => {
+      const revokeOAuthToken = jest.fn();
+      const { deleteTokens, dependencies } = createRevocationDependencies(revokeOAuthToken);
+      dependencies.tokenStorage.getClientInfoAndMetadata = jest.fn(async () => ({
+        clientInfo: { client_id: 'client' },
+        clientMetadata: {
+          credential_set_id: 'generation-1',
+          server_url: 'https://example.com/mcp',
+          token_endpoint: 'https://auth.example.com/token',
+          client_source: 'dynamic',
+        },
+      }));
+
+      await expect(
+        cleanupMCPServerOAuth({ ...params, dependencies, teardown: { strictRevocation: true } }),
+      ).rejects.toMatchObject({
+        code: MCP_OAUTH_REVOCATION_REFUSED,
+        tokenTypes: ['access', 'refresh'],
+      });
+      expect(revokeOAuthToken).not.toHaveBeenCalled();
+      expect(deleteTokens).toHaveBeenCalled();
+    });
+
     it('clears local credentials and then rejects in strict mode', async () => {
       const revokeOAuthToken = jest
         .fn()

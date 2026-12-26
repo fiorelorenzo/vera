@@ -29,7 +29,7 @@ import { served } from "./served.mjs";
 import { brokerHolds } from "../../browsers/broker.mjs";
 import { tenantId, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
-import { createAuthorizer } from "../../secrets/identity-service.mjs";
+import { createAuthorizer, readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 // The push transport.
 import { pushToEveryDevice, pushToSubscribers, closeNotifications, notificationStanding, drainClosures, subscriberIds } from "../notify/librechat-say.mjs";
@@ -45,7 +45,11 @@ import { createConnectionRoute } from "./connection-route.mjs";
 // process does for it is close the handoffs nothing supports any more, on the same cadence it
 // already polls gates on. `pollGates` below needs no change for it: a handoff's gate is
 // delivered and resolved through the exact same generic path.
-import { createArtifactsWatch } from "./artifacts-watch.mjs";
+import { artifactsLedger, createArtifactsWatch } from "./artifacts-watch.mjs";
+import { createErasureRoute } from "../../erasure/route.mjs";
+import { erasedSet } from "../../erasure/erased.mjs";
+import { eraseEscalationPerson, escalationRemaining } from "./erase.mjs";
+import { listRecords as listHandoffRecords, profileFile as handoffFile } from "./handoff-lock.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, hasOpenHandoffIn, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, handoffNoticeOf, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
 import { decideGate } from "./approval-decisions.mjs";
@@ -181,6 +185,7 @@ function loadState() {
         ...(rec.resolvedKey ? { resolvedKey: rec.resolvedKey } : {}),
         ...(rec.resolvedBy ? { resolvedBy: rec.resolvedBy } : {}),
         ...(closedAt ? { closedAt } : {}),
+        ...(rec.userId ? { userId: rec.userId } : {}),
       };
     }
     return { postedGates };
@@ -436,7 +441,40 @@ function controlFailureReport() {
   return { ...controlFailures, recent: controlFailureTimes.length, windowMs: CONTROL_FAILURE_WINDOW_MS };
 }
 
+// A person who was erased is told of nothing again (`../../erasure/erased.mjs`).
+const erased = erasedSet({ file: join(STATE_DIR, "erased-accounts.json"), key: () => readServiceIdentityKey(tenantId()) });
+const ARTIFACTS_LEDGER = join(STATE_DIR, "artifacts-pushed.json");
+let artifactsWatch = null;
+/** The running watcher's records, or the file's where artifacts are off. */
+const artifacts = () => artifactsWatch ?? artifactsLedger(ARTIFACTS_LEDGER);
+const gatePosts = {
+  names: (userId) => Object.values(state.postedGates).filter((rec) => rec.userId === userId).length,
+  forget(userId) {
+    const theirs = Object.keys(state.postedGates).filter((id) => state.postedGates[id].userId === userId);
+    for (const id of theirs) delete state.postedGates[id];
+    if (theirs.length > 0) saveState();
+    return theirs.length;
+  },
+};
+const escalationStores = {
+  gates: gateBroker,
+  secrets: secretStore,
+  handoffs: { list: listHandoffRecords, file: handoffFile },
+  signIns: join(STATE_DIR, "sign-ins.json"),
+  ledgers: [gatePosts, { names: (userId) => artifacts().names(userId), forget: (userId) => artifacts().forget(userId) }],
+};
+const erasureRoute = createErasureRoute({
+  tenant: currentTenant,
+  tenantId: tenantId(),
+  erased,
+  log: (line) => log(JSON.stringify(line)),
+  erase: (person) => eraseEscalationPerson(escalationStores, person),
+  remaining: (person) => escalationRemaining(escalationStores, person),
+});
+
 const server = createServer(async (req, res) => {
+  // A person being erased: the signed erasure identity is the whole of it (`../../erasure/route.mjs`).
+  if (await erasureRoute(req, res)) return;
   // Every /browser-gate route is for the shim, a Node process on this machine, never for a
   // page. The model drives a browser on this host and can run a fetch from a page that was
   // redirected here, so two cheap checks run before any route reads the request: a browser states
@@ -867,9 +905,10 @@ const closeTimer = setInterval(() => {
 const ARTIFACTS_POLL_MS = 15_000;
 let artifactsTimer;
 if (tenantFeature("artifacts")) {
-  const artifactsWatch = createArtifactsWatch({
+  artifactsWatch = createArtifactsWatch({
     dir: tenantArtifactsDir(),
-    statePath: join(STATE_DIR, "artifacts-pushed.json"),
+    statePath: ARTIFACTS_LEDGER,
+    gone: (userId) => erased.has(userId),
     // The chat's own routing, as for a browser question: a phone is held behind an active desktop.
     // To the person the artifact is for (its manifest names them, none is the owner's).
     push: (payload, { userId }) => pushToSubscribers(payload, { userId }),

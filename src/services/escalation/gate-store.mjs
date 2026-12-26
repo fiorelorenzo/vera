@@ -26,7 +26,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isAbout } from "../../shared/question.mjs";
-import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
 
 export const KINDS = Object.freeze(["gate", "handoff", "password", "plan", "ask"]);
 const RUN_ID = /^[A-Za-z0-9._-]{1,64}$/;
@@ -371,7 +371,24 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     return { removed, expired };
   }
 
-  return { create, list, resolve, prune, dir, recordDelivery, deliveries };
+  /** Removes a gate, its answer and its delivery records (a person being erased); true when there was one. */
+  async function remove(gateId) {
+    const d = dir();
+    if (typeof gateId !== "string" || !/^[A-Za-z0-9_-]+$/.test(gateId)) throw new Error("a gate id");
+    let names = [];
+    try {
+      names = readdirSync(d);
+    } catch (error) {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    }
+    const theirs = names.filter((name) => name === `${gateId}.json` || name.startsWith(`${gateId}.`));
+    // The record last: a removal stopped half way is found and finished by the next.
+    for (const name of theirs.sort((a, b) => Number(a === `${gateId}.json`) - Number(b === `${gateId}.json`))) rmSync(join(d, name), { force: true });
+    return theirs.length > 0;
+  }
+
+  return { create, list, resolve, prune, remove, dir, recordDelivery, deliveries };
 }
 
 /** @type {ReturnType<typeof createGateBroker>} */

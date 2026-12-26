@@ -4,6 +4,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { add } from "./outbox.mjs";
 import { blocked, holdBack, ordered, pendingReady, unmarked } from "./queue.mjs";
+import { isBeingErased } from "./erase.mjs";
 
 export const HEARTBEAT_MS = 30_000;
 /** A run token is good this long at most; a claim that lives on is given a new one an hour before. */
@@ -597,7 +598,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
-        if (known?.deliveries.includes(delivery)) return { key, queued: false };
+        if (known?.deliveries.includes(delivery) || isBeingErased(state, person)) return { key, queued: false };
         // A person's delegation frees the card, and makes of one Vera had not started a delegated one.
         delete state.held?.[key];
         const first = state.firsts?.[key];
@@ -624,7 +625,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
       const key = `${installation}:${id}`;
       store.update((state) => {
         const known = state.cards[key];
-        if (known && known.state !== "done") return;
+        if ((known && known.state !== "done") || isBeingErased(state, person)) return;
         state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch: branchOf(known, identifier ?? id), team, priority, due: due ?? undefined, position, blockedBy, createdAt, attempt: known?.attempt, replaced: known?.replaced, language: known?.language, detected: known?.detected, delegatedAt: now(), state: "queued", epoch: known?.epoch ?? 0, run: `ready-${now()}`, deliveries: known?.deliveries ?? [], taken: "ready" };
       });
     },

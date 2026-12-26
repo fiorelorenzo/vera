@@ -39,7 +39,7 @@ import { createCredentials } from "./credentials.mjs";
 import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
 import { CODE_KEYS_KIND, CODE_READER_REF, CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
-import { describeChange, languageOf, say, subjectFor } from "./text.mjs";
+import { accessEndedSubject, addressChangedSubject, describeChange, languageOf, say, subjectFor } from "./text.mjs";
 import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
 import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
 import { StoreError } from "./store.mjs";
@@ -118,7 +118,7 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list, `openidFetch` for the one toward a sign-in provider's discovery document (the check after a change to the OAuth client),
  *   `signInFetch` for the requests of a sign-in test (discovery, token, userinfo).
  */
-export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), signInFetch, storageFetch, codeFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
+export function createSettings({ tenantId, tenantDir, store, audit, jobs, erasedEntries = null, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), signInFetch, storageFetch, codeFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
   const lock = new Mutex();
   const credentials = createCredentials({ env });
   const signIn = createSignIn({ current: () => current(), readSecret: (tenant, ref) => credentials.readValue(tenant, ref), checkValue: credentials.checkValue, can, audit, ...(signInFetch ? { fetchFn: signInFetch } : {}) });
@@ -584,6 +584,11 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     throw err;
   }
 
+  /** Whoever is added by an address of somebody being erased would be erased with them: an imported file is bound by this too. */
+  function refuseHeld(before, after) {
+    if (after !== undefined && erasedEntries?.namesHeld?.({ before, after })) throw new ChangeError("that names an address that is being erased; it can be added again once the erasure is over", { code: "erasing", status: 409 });
+  }
+
   /**
    * A change from the head: operations on `tenant.yaml`, files, credentials.
    *
@@ -624,6 +629,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : completeStorageOps(cur.config, request.ops ?? [], creds);
         const verdict = await prepareChange({ text: cur.text, ops, afterText: trusted ? request.afterText : undefined, files: request.files ?? [], replacedRefs: creds.filter((c) => c.action === "set").map((c) => c.ref), trusted: trusted || internal !== null, actor: caller.email, personal: personal !== null, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, creds.length > 0, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         internal?.guard?.(cur, verdict);
+        refuseHeld(cur.text, verdict.afterText);
         if (personal) {
           // A person's own change sets or removes the keys of their own connectors, and no other.
           const own = new Set([...refsOfPersonal(cur.config, caller.email), ...refsOfPersonal(verdict.tenant, caller.email)]);
@@ -682,6 +688,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (plan.conflicts.length > 0) throw new ChangeError(`later changes touch the same settings as this one (${plan.conflicts.join(", ")}); undo the later ones first`, { code: "conflict", status: 409 });
         const afterText = plan.files.has("tenant.yaml") ? keepOutside(cur.text, plan.files.get("tenant.yaml").toString("utf8")) : cur.text;
         const checkedFiles = [...plan.files.entries()].filter(([path]) => path !== "tenant.yaml").map(([path, bytes]) => ({ path, bytes, kind: path.endsWith(".md") ? "text" : "image" }));
+        if (erasedEntries?.brings({ before: cur.text, after: afterText, commit: entry.id, history: entries })) throw new ChangeError("that change would put back the access of an account that was erased; it cannot be undone", { code: "erased", status: 409 });
+        refuseHeld(cur.text, afterText);
         const verdict = await prepareChange({ text: cur.text, afterText, checkedFiles, trusted, actor: caller.email, personal, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, false, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         return await commitChange({ caller, cur, verdict, note, kind: "undo", action, extraTrailers: { Undoes: entry.id, ...(personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}) }, subject: say(languageOf(cur.tenant), "undo", { subject: entry.fields?.length ? subjectFor(entry.fields, languageOf(cur.tenant)) : entry.subject }).slice(0, 100), trusted });
       } catch (err) {
@@ -1013,7 +1021,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       }
       return ops;
     };
-    return change(caller, {}, { internal: { action, plan, kind: "access", subject: say(languageOf(cur.tenant), "access_ended", { email }).slice(0, 100) } });
+      return change(caller, {}, { internal: { action, plan, kind: "access", subject: accessEndedSubject(languageOf(cur.tenant), email) } });
   }
 
   /**
@@ -1135,9 +1143,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         throw err;
       }
     }
-    // The new address stays visible in History whatever the length of the old one.
-    const overflow = Math.max(0, say(languageOf(cur.tenant), "address_changed", { from, to }).length - 100);
-    const subject = say(languageOf(cur.tenant), "address_changed", { from: overflow > 0 ? `${from.slice(0, Math.max(6, from.length - overflow - 1))}…` : from, to }).slice(0, 100);
+    const subject = addressChangedSubject(languageOf(cur.tenant), from, to);
     let committed = false;
     let result;
     try {
@@ -1348,5 +1354,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  /** Runs `fn` under the lock every change holds, so nothing writes the tenant file or its history meanwhile. */
+  const exclusive = (fn) => lock.run(fn);
+
+  return { exclusive, signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

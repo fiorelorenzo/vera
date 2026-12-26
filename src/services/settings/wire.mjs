@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { identityKeyFile, readIdentityKey, IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { clientsDir, configHome, subscriptionProxyPort } from "../../tenant/install.mjs";
-import { credentialRootFor, subscriptionProxyAuthDir } from "../../render/render-env.mjs";
+import { credentialRootFor, resolveCredentialPath, subscriptionProxyAuthDir } from "../../render/render-env.mjs";
 import { defaultDataDir } from "../../cli/lib/render.mjs";
 import { keptDoc, keptTenant } from "./tenant-read.mjs";
 import { createAccounts } from "./accounts.mjs";
@@ -22,8 +22,14 @@ import { createJobs } from "./jobs.mjs";
 import { createSettings } from "./settings.mjs";
 import { openStore } from "./store.mjs";
 import { catalog } from "./connector-catalog/index.mjs";
+import { parse as parseYaml } from "yaml";
+import { createSettingsEraser } from "./erase.mjs";
+import { createErasedEntries } from "./erased-entries.mjs";
+import { createBrokerClient } from "../../secrets/broker-client.mjs";
+import { installContext } from "../../install/backup/context.mjs";
 import { challengeCounts, defaultChallengeFile } from "../escalation/challenge-count.mjs";
 import { createGitHubAccounts } from "./github-accounts.mjs";
+import { createPlanStore } from "../planning/store.mjs";
 import { createRepositories, personIn } from "./repositories.mjs";
 import { createMongo } from "../skills/mongo.mjs";
 import { mongoUri } from "../../shared/mongo-uri.mjs";
@@ -44,7 +50,9 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   const audit = openAudit({ file: join(state, "audit.jsonl"), keyFile: env.VERA_AUDIT_KEY_FILE || join(configHome(env), "audit", `${tenant.id}.key`) });
   const runner = executor ?? executorFor({ tenantId: tenant.id, env });
   const jobs = createJobs({ dir: join(state, "jobs"), executor: runner, rebuild: tenant.settings.rebuild, hold: () => holdMaintenance(defaultOutDir(tenant.id), "settings") });
-  const settings = createSettings({ tenantId: tenant.id, tenantDir, store, audit, jobs, executor: runner, scratchDir: state, stateDir: stateRoot, can, env, resolveHost, browserProfilesFor, connectorCatalog: catalog, challengeCounts: () => challengeCounts(defaultChallengeFile()) });
+  // What an undo may not put back: the entries of erased accounts (`erased-entries.mjs`).
+  const erasedEntries = createErasedEntries({ file: join(state, "erased-entries.json"), key: () => readIdentityKey(env[IDENTITY_KEY_FILE_ENV] ?? identityKeyFile(tenant.id, configHome(env))) });
+  const settings = createSettings({ tenantId: tenant.id, tenantDir, store, audit, jobs, erasedEntries, executor: runner, scratchDir: state, stateDir: stateRoot, can, env, resolveHost, browserProfilesFor, connectorCatalog: catalog, challengeCounts: () => challengeCounts(defaultChallengeFile()) });
   // The accounts a person signs in to (the subscription proxy's): the tenant file is read fresh, like the settings core does.
   const accounts = createAccounts({
     audit,
@@ -131,5 +139,24 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     },
   };
   const repositories = createRepositories({ tenantNow, credential, mongo, accounts: github, person, reader, audit });
-  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, store, audit, jobs, where, stateRoot };
+  // What erasing a person does here (`erase.mjs`). The broker runs wherever this service does.
+  const eraser = createSettingsEraser({
+    settings,
+    accounts,
+    linkedAccounts,
+    store,
+    audit,
+    erasedEntries,
+    repositories,
+    plans: createPlanStore({ mongo }),
+    broker: createBrokerClient({ env }),
+    tenantNow,
+    configNow: async () => parseYaml(await readFile(join(tenantDir, "tenant.yaml"), "utf8")) ?? {},
+    context: () => installContext({ stateDir: stateRoot }),
+    stateDir: state,
+    dataDir: env.VERA_DATA ?? defaultDataDir(tenant),
+    clientsDir: clientsDir(env),
+    fileOfCredential: (current, ref) => (current?.credentials?.[ref] === undefined ? null : resolveCredentialPath(clientsDir(env), current, current.credentials[ref])),
+  });
+  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, store, audit, jobs, where, stateRoot, eraser };
 }

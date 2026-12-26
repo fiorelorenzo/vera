@@ -27,7 +27,7 @@ export const COOLDOWN_MS = 10 * 60_000;
  *
  * @param {{ hindsightUrl: string, hindsightKey: string, dir: string, loadTenant: () => object, modelFor?: (tenant: object, bank: string) => { call?: Function, reason?: string, resetsAt?: string | null } | Promise<{ call?: Function, reason?: string, resetsAt?: string | null }>, library?: object|null, now?: () => number, log?: (entry: object) => void }} options
  */
-export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenant, modelFor = () => ({ reason: "no memory model is wired" }), library = null, marks = null, now = Date.now, log = () => {} }) {
+export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenant, modelFor = () => ({ reason: "no memory model is wired" }), library = null, marks = null, now = Date.now, log = () => {}, gone = () => false }) {
   const said = new Set();
   const since = now();
   /** bank -> the promise of its run in progress. */
@@ -80,6 +80,7 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
    * hand within `COOLDOWN_MS` of the bank's last run).
    */
   function start(bank, trigger = "manual") {
+    if (gone(bank)) return "recent";
     if (running.has(bank)) return "running";
     const finished = Date.parse(readState(dir).banks[bank]?.last?.finishedAt ?? "");
     if (trigger === "manual" && Number.isFinite(finished) && now() - finished < COOLDOWN_MS) return "recent";
@@ -107,7 +108,7 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
     if (scheduled) return scheduled;
     const own = settings();
     for (const [bank, entry] of Object.entries(readState(dir).banks)) {
-      if (entry.owed && Date.parse(entry.owed) <= now() && !running.has(bank)) {
+      if (entry.owed && Date.parse(entry.owed) <= now() && !running.has(bank) && !gone(bank)) {
         const run = runOne(bank, "schedule").finally(() => running.delete(bank));
         running.set(bank, run);
         await run.catch(() => {});
@@ -135,7 +136,7 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
       marked.lastScheduled = new Date(slot).toISOString();
       writeState(dir, marked);
       for (const bank of banks) {
-        if (running.has(bank)) continue;
+        if (running.has(bank) || gone(bank)) continue;
         const run = runOne(bank, "schedule").finally(() => running.delete(bank));
         running.set(bank, run);
         await run.catch(() => {});

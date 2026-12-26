@@ -858,7 +858,12 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
   const claimsContext = { username, tokenset, claims, userinfo, resolvedOverageGroups };
   let claimsRole;
   if (user) {
+    const before = user.email;
     user = applyOpenIDProfile(user, profile);
+    /** TENANT: the address the provider just replaced is still theirs for an erasure to match (`services/tenantErasureRecords.js`). */
+    if (before && user._id && before !== user.email) {
+      await require('~/server/services/tenantErasureRecords').rememberAddress(user._id, before);
+    }
   } else {
     const newUserClaimsRole = await resolveOpenIdClaimsRole(
       { role: SystemRoles.USER },
