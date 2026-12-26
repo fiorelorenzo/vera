@@ -1,4 +1,4 @@
-// A compose service whose code reads the head's identity key at run time must be given it. The skills service verified every call of the team skills' API
+// A compose service whose code checks an identity at run time must be given the public keys. The skills service verified every call of the team skills' API
 // with a key it was never mounted, so the Settings area's Skills page answered "identity refused: no identity key" on every installation; the web search
 // service, on a plan, could not tell which account was given to it for the same reason.
 import { test } from "node:test";
@@ -36,9 +36,9 @@ function closure(entry) {
 }
 
 const mountsKey = (service) =>
-  (service.volumes ?? []).some((volume) => String(volume).endsWith(":/run/vera/identity.key:ro") || /^\$\{VERA_HOME[^}]*\}:\$\{VERA_HOME/.test(String(volume)));
+  (service.volumes ?? []).some((volume) => String(volume).endsWith(":/run/vera/identity.d:ro") || /^\$\{VERA_HOME[^}]*\}:\$\{VERA_HOME/.test(String(volume)));
 
-test("every compose service whose code reads the identity key is given it", () => {
+test("every compose service whose code checks an identity is given the public keys", () => {
   const missing = [];
   for (const [name, spec] of Object.entries(SERVICES)) {
     const service = compose.services[name];
