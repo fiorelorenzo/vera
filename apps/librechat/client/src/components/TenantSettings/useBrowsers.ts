@@ -3,7 +3,7 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import { useSecretCall } from './useSecretCall';
 import { usePersonalScope } from './personalScope';
 
-/** The Browsers area's calls (`docs/servers/settings.md`): the service owns every rule; the head draws what it answers. */
+/** The Browsers area's calls (`docs/develop/servers/settings.md`): the service owns every rule; the head draws what it answers. */
 const KEY = ['tenant-settings', 'browsers'] as const;
 const CONNECTIONS_KEY = ['tenant-settings', 'connections'] as const;
 const url = (path: string) => `${apiBaseUrl()}/api/tenant/settings${path}`;

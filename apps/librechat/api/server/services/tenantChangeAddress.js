@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("A person's address changes").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("A person's address changes").
  *
  * What the head does when an administrator changes a person's address (`routes/tenantPeople.js`, `POST /change-address`). The tenant file keys a person's role and
  * everything that is theirs by their email address (`roles[].members`, the owners of voices and servers, the inbox sender that routes pushes to them), and the head

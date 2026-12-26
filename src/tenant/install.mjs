@@ -11,7 +11,7 @@
 //   VERA_CLIENTS_DIR   the directory a tenant's credential files live under, one subdirectory
 //                           per tenant (default `<config home>/credentials`)
 //   VERA_SUBSCRIPTION_PROXY_PORT  the loopback port of the subscription proxy (the Claude and ChatGPT plans the head's `subscription`
-//                           providers spend, docs/servers/subscription-proxy.md; default `DEFAULT_SUBSCRIPTION_PROXY_PORT`)
+//                           providers spend, docs/operate/subscription-proxy.md; default `DEFAULT_SUBSCRIPTION_PROXY_PORT`)
 //   VERA_TENANT_DIR    one tenant's own directory, when a process serves exactly that one: it
 //                           wins over the tenants root (the compose project's services set it)
 //

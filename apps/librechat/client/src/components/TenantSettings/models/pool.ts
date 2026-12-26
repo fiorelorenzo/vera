@@ -52,7 +52,7 @@ export const isSection = (value: unknown): value is Section =>
 
 /**
  * The old Accounts and Usage areas, now parts of the Models area. Their addresses keep working, and the ones that were
- * parts of it scroll to their part: the limit-alert push opens `/settings?area=usage` (`docs/usage.md`). `models` is the area's own id,
+ * parts of it scroll to their part: the limit-alert push opens `/settings?area=usage` (`docs/develop/usage.md`). `models` is the area's own id,
  * not an old address: it opens the area from its top, where the preview of what a person sees is.
  */
 const ALIASES: Record<string, Section> = { accounts: 'accounts', usage: 'spend' };

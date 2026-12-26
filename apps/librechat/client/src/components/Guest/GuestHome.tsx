@@ -10,7 +10,7 @@ import useLang from '~/hooks/useLang';
 import { formatDay } from '~/utils/format';
 
 /**
- * TENANT-ONLY (`docs/multi-user.md`, "Guests"). What a guest sees when it signs in with no address to go back to: the artifacts that were shared with it by name, and a
+ * TENANT-ONLY (`docs/administer/multi-user.md`, "Guests"). What a guest sees when it signs in with no address to go back to: the artifacts that were shared with it by name, and a
  * line saying that a shared chat is opened by the link it came with (the head lists no chats for a guest: a chat is a link). Nothing else of the app is its own.
  */
 export default function GuestHome() {

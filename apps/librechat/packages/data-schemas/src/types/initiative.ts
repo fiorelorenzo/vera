@@ -1,6 +1,6 @@
 import type { Document, Types } from 'mongoose';
 
-/** TENANT-ONLY (docs/head/new-chat.md, "Initiative"). What one voice's source held when last looked at: hashes, never a word of it. */
+/** TENANT-ONLY (docs/develop/head/new-chat.md, "Initiative"). What one voice's source held when last looked at: hashes, never a word of it. */
 export interface IInitiativeCursor {
   key: string;
   seen: string[];

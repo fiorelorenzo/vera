@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * A route that calls a host service for the signed-in person must be able to sign who they are. Behind `requireJwtAuth`,
  * this answers 401 when the session cannot be signed for `aud` (no `VERA_IDENTITY_KEY`, no usable id or email)

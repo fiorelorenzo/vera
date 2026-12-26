@@ -1,5 +1,5 @@
 // How the code reader asks for the repositories of a chat's project and for a read token on one of them: two calls to the Settings
-// service, which alone holds the App's key and the people's GitHub sign-ins (docs/servers/code-access.md). The caller presents the
+// service, which alone holds the App's key and the people's GitHub sign-ins (docs/develop/servers/code-access.md). The caller presents the
 // reader's own key and forwards the head's signed identity of audience `code-read`, so who and where are never an argument of a model.
 
 const TIMEOUT_MS = 30_000;

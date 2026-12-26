@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Text that leaves in the person's name is written by the installation's writing model (docs/head/approvals.md, "Text in your name"): a
+ * TENANT-ONLY. Text that leaves in the person's name is written by the installation's writing model (docs/develop/head/approvals.md, "Text in your name"): a
  * message, mail, post, comment or document, at the first place it can be read, which is a draft surface or the call itself before
  * its card. The voice's arguments are the draft and the facts; only their text fields are rewritten, from the person's own words and
  * no second copy of the conversation. A text the person has already read or dictated is never rewritten, a rewrite is remembered by

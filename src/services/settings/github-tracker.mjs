@@ -1,5 +1,5 @@
 // What a plan reads and writes on a GitHub tracker link, as the person, with their own sign-in to the installation's App
-// (docs/servers/planning.md, "Whose access"): GitHub holds every call to what both the person and the App may do. The head asks
+// (docs/develop/servers/planning.md, "Whose access"): GitHub holds every call to what both the person and the App may do. The head asks
 // (`POST /v1/github/tracker-call`, their signed identity) for the planning service; nothing else reaches this. A link is a
 // repository's issues (`r<repository id>`) or a Projects board (`PVT_…`), whose issues are made in the first repository the
 // Vera project links and then added to the board.

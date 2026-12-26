@@ -1,5 +1,5 @@
 /**
- * Data by reference (docs/decisions.md): a surface says where in its data model a tool result, an artifact, a file or a held call's
+ * Data by reference (docs/develop/decisions.md): a surface says where in its data model a tool result, an artifact, a file or a held call's
  * arguments go, and the head resolves each for the signed-in person. A reference that person cannot read resolves to nothing. Pure.
  */
 import { SURFACE_LIMITS } from './catalog';

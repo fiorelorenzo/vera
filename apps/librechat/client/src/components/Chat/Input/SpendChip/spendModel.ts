@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * What the composer's chips show of the account and the cost, as pure rules: the conversation's cost as money really spent (an API key)
  * and as what a plan would have cost, and which window of the next turn's plan account is the one to show. The ledger's own answer

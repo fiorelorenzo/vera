@@ -99,7 +99,7 @@
       "source": { "kind": "floating-tag" },
       "image": { "ref": "docker", "tag": "29-dind" },
       "changelog": "https://hub.docker.com/_/docker/tags?name=29-dind",
-      "notes": "The host the isolation proof runs in. CI no longer runs that proof (docs/install.md, \"Proof\"): run it by hand with the new digest before this lands.",
+      "notes": "The host the isolation proof runs in. CI no longer runs that proof on a pull request (CONTRIBUTING.md, \"Proofs of the install path\"): run it by hand with the new digest before this lands.",
       "sites": [
         { "file": "tools/proofs/isolation-image.mjs", "pattern": "DIND_DIGEST = \"sha256:(?<digest>[0-9a-f]{64})\"" }
       ]
@@ -128,7 +128,7 @@
       "source": { "kind": "github-release", "repo": "taylorwilsdon/google_workspace_mcp", "tagPrefix": "v" },
       "image": { "ref": "ghcr.io/taylorwilsdon/google_workspace_mcp", "tag": "{version}" },
       "changelog": "https://github.com/taylorwilsdon/google_workspace_mcp/compare/v{from}...v{version}",
-      "notes": "Several Google accounts are isolated by one property of one release (the session store's binding of a session to an email), which a bump can undo silently: follow docs/servers/gws.md, \"Upgrade procedure\" (`src/cli/compose.test.mjs`, then steps 4, 7 and 8 of the runbook) before this lands.",
+      "notes": "Several Google accounts are isolated by one property of one release (the session store's binding of a session to an email), which a bump can undo silently: follow docs/develop/servers/gws.md, \"Upgrade procedure\" (`src/cli/compose.test.mjs`, then steps 4, 7 and 8 of the runbook) before this lands.",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "google_workspace_mcp:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
         { "file": "src/tenant/hosted-servers.mjs", "pattern": "google_workspace_mcp:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
@@ -139,7 +139,7 @@
       "source": { "kind": "github-release", "repo": "router-for-me/CLIProxyAPI", "tagPrefix": "v" },
       "image": { "ref": "eceasy/cli-proxy-api", "tag": "v{version}" },
       "changelog": "https://github.com/router-for-me/CLIProxyAPI/compare/v{from}...v{version}",
-      "notes": "The subscription proxy (docs/servers/subscription-proxy.md). Read the notes for the credential file format, `force-model-prefix`, the usage statistics and what it does when a refresh token is revoked.",
+      "notes": "The subscription proxy (docs/operate/subscription-proxy.md). Read the notes for the credential file format, `force-model-prefix`, the usage statistics and what it does when a refresh token is revoked.",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "eceasy/cli-proxy-api:v(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
         { "file": "src/providers/subscription-proxy.mjs", "pattern": "eceasy/cli-proxy-api:v(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
@@ -150,11 +150,11 @@
       "source": { "kind": "github-release", "repo": "rmyndharis/OpenWA", "tagPrefix": "v" },
       "image": { "ref": "ghcr.io/rmyndharis/openwa", "tag": "{version}" },
       "changelog": "https://github.com/rmyndharis/OpenWA/compare/v{from}...v{version}",
-      "notes": "The WhatsApp gateway (docs/servers/openwa.md): read the notes for the session, API key and webhook routes the product calls.",
+      "notes": "The WhatsApp gateway (docs/develop/servers/openwa.md): read the notes for the session, API key and webhook routes the product calls.",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "openwa:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
         { "file": "src/tenant/hosted-servers.mjs", "pattern": "openwa:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
-        { "file": "docs/servers/openwa.md", "pattern": "OpenWA\\]\\(https://github.com/rmyndharis/OpenWA\\) (?<version>[0-9.]+) \\(MIT\\)" }
+        { "file": "docs/develop/servers/openwa.md", "pattern": "OpenWA\\]\\(https://github.com/rmyndharis/OpenWA\\) (?<version>[0-9.]+) \\(MIT\\)" }
       ]
     },
     "hindsight": {
@@ -162,7 +162,7 @@
       "source": { "kind": "github-release", "repo": "vectorize-io/hindsight", "tagPrefix": "v" },
       "image": { "ref": "ghcr.io/vectorize-io/hindsight", "tag": "{version}" },
       "changelog": "https://github.com/vectorize-io/hindsight/compare/v{from}...v{version}",
-      "notes": "Memory's database migrates on start and starting the old image again does not undo it: take `veractl backup` first and follow docs/servers/hindsight.md, \"Upgrading\" (the environment names, the REST and MCP routes the memory gate and the head call, the model calls, the data). An update copies Hindsight's data before the new image starts and refuses a later rollback past it (docs/install.md). The embedding model is not part of the image: it is `EMBEDDINGS` in `src/services/memory-gate/hindsight-compose.mjs`, and a bump that changes the image's defaults must keep that pin (the vectors in the database belong to it; changing it re-embeds in the update, docs/servers/hindsight.md, \"Embeddings and ranking\").",
+      "notes": "Memory's database migrates on start and starting the old image again does not undo it: take `veractl backup` first and follow docs/develop/servers/hindsight.md, \"Upgrading\" (the environment names, the REST and MCP routes the memory gate and the head call, the model calls, the data). An update copies Hindsight's data before the new image starts and refuses a later rollback past it (docs/self-host/install.md). The embedding model is not part of the image: it is `EMBEDDINGS` in `src/services/memory-gate/hindsight-compose.mjs`, and a bump that changes the image's defaults must keep that pin (the vectors in the database belong to it; changing it re-embeds in the update, docs/develop/servers/hindsight.md, \"Embeddings and ranking\").",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "vectorize-io/hindsight:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
         { "file": "src/services/memory-gate/hindsight-compose.mjs", "pattern": "vectorize-io/hindsight:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
@@ -172,7 +172,7 @@
       "scope": "mcp",
       "source": { "kind": "github-tag", "repo": "chigwell/telegram-mcp", "tagPrefix": "v" },
       "changelog": "https://github.com/chigwell/telegram-mcp/compare/v{from}...v{version}",
-      "notes": "Upstream publishes no image: compose builds it from the exact commit of the tag, and that container holds Telegram logins. Read the diff of the range: every tool upstream marks destructive must stay unregistered (`TELEGRAM_EXPOSED_TOOLS`, docs/servers/telegram.md) and `sidecars/telegram/accounts.py` starts upstream's `main.py`.",
+      "notes": "Upstream publishes no image: compose builds it from the exact commit of the tag, and that container holds Telegram logins. Read the diff of the range: every tool upstream marks destructive must stay unregistered (`TELEGRAM_EXPOSED_TOOLS`, docs/develop/servers/telegram.md) and `sidecars/telegram/accounts.py` starts upstream's `main.py`.",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "telegram-mcp\\.git#(?<commit>[0-9a-f]{40})" },
         { "file": "deploy/compose/compose.yml", "pattern": "telegram-mcp:(?<version>\\d+\\.\\d+\\.\\d+)-(?<commit7>[0-9a-f]{7})" },
@@ -180,8 +180,8 @@
         { "file": "src/tenant/hosted-servers.mjs", "pattern": "telegram-mcp\\.git#(?<commit>[0-9a-f]{40})" },
         { "file": "src/tenant/hosted-servers.mjs", "pattern": "telegram-mcp:(?<version>\\d+\\.\\d+\\.\\d+)-(?<commit7>[0-9a-f]{7})" },
         { "file": "src/tenant/hosted-servers.mjs", "pattern": "telegram-mcp \\(Apache-2\\.0\\) v(?<version>\\d+\\.\\d+\\.\\d+)" },
-        { "file": "docs/servers/telegram.md", "pattern": "telegram-mcp\\]\\(https://github.com/chigwell/telegram-mcp\\) v(?<version>\\d+\\.\\d+\\.\\d+) \\(Apache-2\\.0" },
-        { "file": "docs/servers/telegram.md", "pattern": "commit of its v(?<version>\\d+\\.\\d+\\.\\d+) tag" }
+        { "file": "docs/develop/servers/telegram.md", "pattern": "telegram-mcp\\]\\(https://github.com/chigwell/telegram-mcp\\) v(?<version>\\d+\\.\\d+\\.\\d+) \\(Apache-2\\.0" },
+        { "file": "docs/develop/servers/telegram.md", "pattern": "commit of its v(?<version>\\d+\\.\\d+\\.\\d+) tag" }
       ]
     },
     "chrome-for-testing": {
@@ -192,7 +192,7 @@
         "sha256Shell": { "url": "https://storage.googleapis.com/chrome-for-testing-public/{version}/linux64/chrome-headless-shell-linux64.zip" }
       },
       "changelog": "https://chromereleases.googleblog.com/search/label/Stable%20updates",
-      "notes": "The Chrome of the browser image (and its `chrome-headless-shell`, the same version, which a profile runs until a handoff needs a screen), whose tag names it (`vera-browser:<chrome>-mcp<mcp>`): a new tag makes the next update recreate each profile's container (docs/install.md, \"Updating\"). Chrome for Testing keeps every version at a fixed URL, so the archive's sha256 is what the build checks.",
+      "notes": "The Chrome of the browser image (and its `chrome-headless-shell`, the same version, which a profile runs until a handoff needs a screen), whose tag names it (`vera-browser:<chrome>-mcp<mcp>`): a new tag makes the next update recreate each profile's container (docs/operate/running.md, \"Updating\"). Chrome for Testing keeps every version at a fixed URL, so the archive's sha256 is what the build checks.",
       "sites": [
         { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_SHA256=(?<sha256>[0-9a-f]{64})$" },
@@ -202,7 +202,7 @@
         { "file": "deploy/browser-container/Dockerfile", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },
         { "file": "src/browsers/config.mjs", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },
         { "file": "src/install/install.mjs", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },
-        { "file": "docs/servers/browser-container.md", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" }
+        { "file": "docs/develop/servers/browser-container.md", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" }
       ]
     },
     "chrome-devtools-mcp": {
@@ -216,14 +216,14 @@
         { "file": "deploy/browser-container/Dockerfile", "pattern": "vera-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
         { "file": "src/browsers/config.mjs", "pattern": "vera-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
         { "file": "src/install/install.mjs", "pattern": "vera-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
-        { "file": "docs/servers/browser-container.md", "pattern": "vera-browser:[0-9.]+-mcp(?<version>[0-9.]+)" }
+        { "file": "docs/develop/servers/browser-container.md", "pattern": "vera-browser:[0-9.]+-mcp(?<version>[0-9.]+)" }
       ]
     },
     "aimock": {
       "scope": "evals",
       "source": { "kind": "npm", "package": "@copilotkit/aimock" },
       "changelog": "https://www.npmjs.com/package/@copilotkit/aimock?activeTab=versions",
-      "notes": "The model double of the deterministic suite, pinned exactly because its outbound code was read: docs/evals-model-double.md (\"Telemetry\") records that audit for the pinned version, so read the new version's code for outbound calls again before this lands and update that section.",
+      "notes": "The model double of the deterministic suite, pinned exactly because its outbound code was read: docs/develop/evals-model-double.md (\"Telemetry\") records that audit for the pinned version, so read the new version's code for outbound calls again before this lands and update that section.",
       "post": [{ "cwd": ".", "run": ["pnpm", "install", "--lockfile-only", "--ignore-scripts"] }],
       "sites": [
         { "file": "package.json", "pattern": "\"@copilotkit/aimock\": \"(?<version>[0-9.]+)\"" }

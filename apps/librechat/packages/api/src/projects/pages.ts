@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The pages a project chat carries (`features.projects`): the brief, the current status and an index of the other pages, composed
  * and capped by the projects service. This package cannot sign the person's identity, so the api registers the one provider at

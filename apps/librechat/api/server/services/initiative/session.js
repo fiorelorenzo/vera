@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * A person's own MCP connections, with nobody there to answer: each server is connected once, and a call the tool policy would
  * ask about or refuse is not made.

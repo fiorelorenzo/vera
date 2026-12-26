@@ -1,5 +1,5 @@
 // The media type of a workspace file, from its extension: what a tool that takes a file's bytes also wants to be told (`fileRefs` of the
-// tenant file, docs/servers/workspace.md). Small on purpose: an extension this table does not know is `application/octet-stream`.
+// tenant file, docs/develop/servers/workspace.md). Small on purpose: an extension this table does not know is `application/octet-stream`.
 const TYPES = {
   pdf: "application/pdf",
   png: "image/png",

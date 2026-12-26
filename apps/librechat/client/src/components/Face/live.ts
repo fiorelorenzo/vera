@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * The one way the lazy chunk of the live faces (`LiveFace`) is loaded. A chunk that does not arrive (an old tab after an update,
  * a network gone) renders `plain` in its place, never the error page.

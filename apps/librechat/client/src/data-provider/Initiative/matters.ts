@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * What Vera's rounds hold for the signed-in person (`GET /api/tenant/initiative/matters`) and what the person says of one. The
  * answer is empty where the rounds are off.

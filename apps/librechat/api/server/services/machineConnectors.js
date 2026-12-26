@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: the connectors").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("Machines: the connectors").
  *
  * The connectors a connected machine's person has in Vera, served to the machine's coding agents through the relay
  * (`routes/machinesRemote.js`, `GET /connectors` and `POST /connectors/<name>/mcp`). Vera is the one source: the person adds, signs in to and

@@ -1,4 +1,4 @@
-// The model test of an install that starts on Bedrock or on an OpenAI-compatible endpoint (docs/install.md, "The command"): one tiny call to each model the tenant about to be written names,
+// The model test of an install that starts on Bedrock or on an OpenAI-compatible endpoint (docs/self-host/install.md, "The command"): one tiny call to each model the tenant about to be written names,
 // before anything is written. A wrong region, address, key or model id stops the install with a sentence.
 //
 // Bedrock is asked by the check `veractl doctor` runs (`providers/bedrock-check.mjs`), with the host's instance role. A compatible endpoint is asked with the client the services use, not with the

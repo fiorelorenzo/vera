@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * Whether Vera's own rounds run for a person, on which model, how often, and why not. Everything is read at the moment it is
  * asked, so a change in Settings applies to the next check: the installation's switch and frequency and the model (the

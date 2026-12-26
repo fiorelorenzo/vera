@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/approvals.md ("Approval cards a model composes").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/approvals.md ("Approval cards a model composes").
  *
  * The head's half of the approval card composer: what the tenant file says about it (`TENANT_CARD_COMPOSER`, `{ model }`,
  * written only where `models.services.cards` or the title model is set), the card drawn at once from the call alone (`waitingCardFor`),

@@ -310,7 +310,7 @@ function overLimitName(file: IMongoFile, why: string | undefined): string {
 }
 
 /**
- * Product patch (docs/head/tool-files.md, "A document longer than the provider takes"): what the model reads in place of a document its
+ * Product patch (docs/develop/head/tool-files.md, "A document longer than the provider takes"): what the model reads in place of a document its
  * provider would refuse. The person's message goes through, now and on every later turn that resends it, and the model is told
  * how to open the file by its id.
  */
@@ -427,7 +427,7 @@ export async function encodeAndFormatDocuments(
         throw new Error(`Document validation failed: ${validation.error}`);
       }
 
-      /* Product patch (docs/head/tool-files.md, "A scan or a photo a person attaches"): Converse reads a PDF's text layer only, so a scan
+      /* Product patch (docs/develop/head/tool-files.md, "A scan or a photo a person attaches"): Converse reads a PDF's text layer only, so a scan
        * would reach the model blank. It gets the pages as pictures, the way a scan a tool fetched does. */
       const scanned =
         mimeType === 'application/pdf'

@@ -6,7 +6,7 @@ const machines = require('~/server/services/machines');
 const { withdrawAsks } = require('~/server/services/machineAsks');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("Machines: pairing and the relay").
  *
  * The signed-in person's machines, behind the session and the `connections` section, which listing and closing do not need (`GET /`,
  * `DELETE /:id`, `DELETE /tickets`, `DELETE /tickets/:id`). Whose machines these are is the session's, never a parameter: another

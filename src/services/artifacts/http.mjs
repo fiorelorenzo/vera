@@ -16,7 +16,7 @@
 //   GET /health                        `{ ok: true }`, no key: is something listening here
 //
 // The bearer is not enough: the head says who is calling in a signed `x-vera-identity` header (audience `artifacts`,
-// `docs/multi-user.md`), a request with none is a 401, and an artifact is private to the person it was published for (a
+// `docs/administer/multi-user.md`), a request with none is a 401, and an artifact is private to the person it was published for (a
 // record with no stamp is the owner's) until they share it (`POST /artifacts/:id/share`): a person it is shared with
 // lists and opens it read only (`role: "reader"`), and answering, posting, closing and sharing are refused to them with a 403
 // `read_only`. A person it is not shared with gets "not found" on every route and in every tool, and `/mcp` reads the person

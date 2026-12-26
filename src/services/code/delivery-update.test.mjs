@@ -1,4 +1,4 @@
-// Merging on top of what is there (docs/servers/code.md): the real service and GitHub client over a double of one repository, whose base moves
+// Merging on top of what is there (docs/develop/servers/code.md): the real service and GitHub client over a double of one repository, whose base moves
 // under the branches that passed their handoff.
 import { test } from "node:test";
 import assert from "node:assert/strict";

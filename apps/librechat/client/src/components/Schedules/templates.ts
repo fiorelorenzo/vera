@@ -5,7 +5,7 @@ import type { TranslationKeys } from '~/hooks';
  * The ready tasks a new schedule can start from (LOR-1437). Each fills the name, the words, the frequency and the time; the voice is the installation's
  * assistant voice (the start voice) and the zone, the project and everything else stay the person's. They name no client, no person and no tool: a
  * briefing says "the connected calendar and mail" and says so when there is none, and a check that has nothing to say answers with the notifier's quiet
- * marker (`Nothing to report` / `Niente da segnalare`, docs/scheduling.md), which keeps the phone silent.
+ * marker (`Nothing to report` / `Niente da segnalare`, docs/develop/scheduling.md), which keeps the phone silent.
  */
 export type ScheduleTemplate = {
   id: string;

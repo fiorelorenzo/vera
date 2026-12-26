@@ -115,5 +115,5 @@ function summarize(result, parsed, log) {
     for (const warning of result.preflight) log(`    - ${warning}`);
   }
   log(`  Files: ${result.layout.root} (tenant ${result.layout.tenantDir}, credentials ${result.layout.credentialDir}).`);
-  log("  Firewall: only ports 80 and 443 need to be reachable from outside (docs/install.md).");
+  log("  Firewall: only ports 80 and 443 need to be reachable from outside (docs/self-host/install.md).");
 }

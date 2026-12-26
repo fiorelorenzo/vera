@@ -35,7 +35,7 @@ export const switchPaths = (stateDir) => ({ dir: join(stateDir, "head-switch"), 
 export function renderSwitchCaddyfile({ port }) {
   if (![HEAD_PORT, NEXT_PORT].includes(port)) throw new Error(`head-switch: ${port} is not one of the two head ports (${HEAD_PORT}, ${NEXT_PORT})`);
   return [
-    "# Rendered by `veractl render`; moved by `veractl update` (docs/install.md, \"Updating\"). Do not edit: the next render writes `active`'s port back.",
+    "# Rendered by `veractl render`; moved by `veractl update` (docs/operate/running.md, \"Updating\"). Do not edit: the next render writes `active`'s port back.",
     "{",
     `\tadmin ${SWITCH_ADMIN}`,
     "\tauto_https off",

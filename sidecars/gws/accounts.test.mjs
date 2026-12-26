@@ -1,6 +1,6 @@
 // The supervisor and the guard that run the hosted Google accounts inside the Google Workspace image. They are Python and run in that image, so this runs them
 // with the box's own python3 for the parts that need nothing of the image (the plan of what is started, the client file, the sibling lookup of a refusal);
-// the whole path through the real image is the Docker-in-Docker proof in docs/servers/gws.md.
+// the whole path through the real image is the Docker-in-Docker proof in docs/develop/servers/gws.md.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";

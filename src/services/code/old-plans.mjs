@@ -1,4 +1,4 @@
-// What is left of `code_plan`, which `plan_propose` replaced (docs/servers/planning.md): the plans it had put to a person are
+// What is left of `code_plan`, which `plan_propose` replaced (docs/develop/servers/planning.md): the plans it had put to a person are
 // finished here as it would have, so that no yes is lost in the update. Nothing adds one, and once the last is settled the
 // board keeps no trace of them.
 import { fileBeside } from "./card-labels.mjs";

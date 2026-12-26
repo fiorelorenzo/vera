@@ -216,7 +216,7 @@ export const router = createBrowserRouter(
             dashboardRoutes,
             codeSetupRoute,
             {
-              /** TENANT-ONLY: a guest's own pages (`docs/multi-user.md`, "Guests"): what was shared with it, outside the app's layout. */
+              /** TENANT-ONLY: a guest's own pages (`docs/administer/multi-user.md`, "Guests"): what was shared with it, outside the app's layout. */
               path: 'guest',
               element: <GuestShell />,
               children: [

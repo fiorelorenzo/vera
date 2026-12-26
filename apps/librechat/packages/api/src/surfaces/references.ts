@@ -1,5 +1,5 @@
 /**
- * What a surface's references resolve to, for the signed-in person (docs/decisions.md, "Data goes by reference"). Every source is
+ * What a surface's references resolve to, for the signed-in person (docs/develop/decisions.md, "Data goes by reference"). Every source is
  * already scoped to that person by the caller; anything it does not give back resolves to nothing, never to an error that would say
  * whether it exists.
  */

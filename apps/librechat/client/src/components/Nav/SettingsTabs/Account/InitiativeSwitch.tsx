@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * The person's own switch for Vera's rounds, in their Account settings. Drawn only where the installation has them on (the
  * row's `show`): with them off for everyone there is nothing to turn off.

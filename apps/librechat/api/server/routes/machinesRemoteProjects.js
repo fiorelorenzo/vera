@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/projects.md, "Importing a folder".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/projects.md, "Importing a folder".
  *
  * A paired machine sends a folder into one of its person's projects (`vera project import`). `POST /` finds the project of that
  * name among the person's own, or makes it, and sets its instructions when it has none; `PUT /:id/file` writes one page or document

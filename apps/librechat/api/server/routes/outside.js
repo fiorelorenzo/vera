@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md.
  *
  * What an app outside Vera calls, with no session of the head: the sign-in's metadata and endpoints, and `/mcp`. Mounted before the
  * body parsers, since the authorization server reads its own bodies. With `features.outside` off every one of these paths answers

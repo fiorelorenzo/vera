@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/planning.md in the Vera repo.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/planning.md in the Vera repo.
  *
  * The turn a plan goes on with when the person has answered. The planning service (`src/services/planning`) claims a
  * round, writes down what the voice is told and asks here, as often as it likes, where that round stands. The first ask

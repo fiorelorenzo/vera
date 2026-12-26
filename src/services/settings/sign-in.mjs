@@ -1,4 +1,4 @@
-// How people sign in, as Settings shows it and as the owner tests it (docs/sign-in.md, "From Settings"). The method is only shown: changing it is a command
+// How people sign in, as Settings shows it and as the owner tests it (docs/administer/sign-in.md, "From Settings"). The method is only shown: changing it is a command
 // (it links accounts and deletes passwords). What Settings changes, the owner alone: the allowed domains, who may join and the OAuth client.
 //
 // A test of the sign-in runs the provider's authorization code flow with values that need not be saved, on the head's one registered redirect address, with a

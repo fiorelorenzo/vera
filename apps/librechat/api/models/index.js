@@ -48,6 +48,6 @@ module.exports = {
   initializeMessageBudget: messageBudget.initialize,
   initializeChannelStorageConfig: channelStorageConfig.initialize,
   seedDatabase,
-  /** TENANT-ONLY (docs/outside-doors.md): what the sign-in for apps keeps about a person goes with their account. */
+  /** TENANT-ONLY (docs/develop/outside-doors.md): what the sign-in for apps keeps about a person goes with their account. */
   eraseOutsideUser: (userId) => require('~/server/services/outside/access').eraseUser(userId),
 };

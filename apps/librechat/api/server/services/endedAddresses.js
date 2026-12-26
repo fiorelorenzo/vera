@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Ending a person's access").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Ending a person's access").
  *
  * An address whose access was ended before it had an account: a person listed in a role who never signed in, whom company sign-in would otherwise
  * create the moment they do. The mark an account carries (`accessEndedAt`) cannot exist yet, so it is kept here, by address, and the company

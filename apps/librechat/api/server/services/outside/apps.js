@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md.
  *
  * What the request screen says of an app that asks to come in, and what it would reach.
  */

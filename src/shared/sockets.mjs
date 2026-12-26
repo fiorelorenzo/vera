@@ -6,7 +6,7 @@
 //
 //   <root>/run/sockets/memory/   Hindsight's model relay (the gate's process). The `hindsight-relay` service forwards a port of Hindsight's bridge to it.
 //   <root>/run/sockets/sandbox/  The sandbox egress service's control socket (the workspace service asks it for a person's socket) and one directory `u-<id>` per person with that person's
-//                                egress socket in it, the only part of this directory a sandbox run is given, read-only (`src/services/sandbox-egress`, docs/servers/workspace.md).
+//                                egress socket in it, the only part of this directory a sandbox run is given, read-only (`src/services/sandbox-egress`, docs/develop/servers/workspace.md).
 //
 // The directories belong to uid 1000, as every service does; the installer and `veractl up` make them (`ensureSocketDirs`).
 import { chmodSync, mkdirSync } from "node:fs";

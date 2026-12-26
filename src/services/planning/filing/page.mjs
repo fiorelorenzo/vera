@@ -1,4 +1,4 @@
-// A plan as a page of its project (docs/servers/planning.md, "Filing"): where the project links no tracker, the plan itself; where
+// A plan as a page of its project (docs/develop/servers/planning.md, "Filing"): where the project links no tracker, the plan itself; where
 // its cards went to one, the record of what was decided and why, with each card's address. Written once, found again by the
 // plan's marker, never over what a person wrote there.
 import { ordered } from "../tree.mjs";

@@ -15,7 +15,7 @@ git clone https://github.com/fiorelorenzo/vera vera && cd vera
 pnpm install --frozen-lockfile
 ```
 
-The product's own code is plain Node ES modules with no build step. [AGENTS.md](AGENTS.md) is the map of the repository: what each directory does, how a deployment runs, and the traps that have cost time before. [docs/architecture.md](docs/architecture.md) draws the layers.
+The product's own code is plain Node ES modules with no build step. [AGENTS.md](AGENTS.md) is the map of the repository: what each directory does, how a deployment runs, and the traps that have cost time before. [docs/develop/architecture.md](docs/develop/architecture.md) draws the layers.
 
 Work on a branch of your own, never on `main`. A git worktree keeps your branch out of a checkout you use for something else:
 
@@ -57,7 +57,7 @@ The chat interface is a fork of LibreChat that lives in `apps/librechat` as plai
 
 For a change under `apps/librechat`, CI runs the `fork-gate` job: `npm ci` there, `npm run build:packages`, ESLint, `npm run typecheck`, and the Jest specs related to the files you changed. You can run the same steps locally from `apps/librechat`.
 
-Upstream comes in by merge, never by rebase, with `node deploy/fork/sync.mjs` ([docs/fork.md](docs/fork.md)). A fix for a bug that is also in upstream LibreChat is best sent to LibreChat first.
+Upstream comes in by merge, never by rebase, with `node deploy/fork/sync.mjs` ([docs/develop/fork.md](docs/develop/fork.md)). A fix for a bug that is also in upstream LibreChat is best sent to LibreChat first.
 
 ## Commits and pull requests
 
@@ -82,7 +82,7 @@ A pull request merges with a merge commit once `ci` is green.
 ## What to leave out
 
 - Personal names, real client names and real addresses in code, prompts, docs and tests. A tenant is a file in a directory outside this repository; the product knows no person.
-- Credentials, in any form. A tenant file names a credential, and the value lives on the machine that runs it ([docs/tenants.md](docs/tenants.md)).
+- Credentials, in any form. A tenant file names a credential, and the value lives on the machine that runs it ([docs/self-host/tenants.md](docs/self-host/tenants.md)).
 - Documentation of how you worked. Docs say what is true now, in the repository's own words.
 
 ## License

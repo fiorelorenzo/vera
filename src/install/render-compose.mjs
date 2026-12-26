@@ -250,7 +250,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
  * Mongo's authentication. The compose profile runs the head's database with `--auth` and one user, so a coding agent or a service on the host's
  * network namespace cannot read the conversations without the password (the password is in the head's connection string and in the copies of the three services
  * that read the database, and in no other). It is turned on only for a database that is new, or that this function turned on before: an existing data directory
- * made with `--noauth` has no user, and `--auth` over it would lock the head out, so it keeps `--noauth` until the operator migrates it (docs/install.md).
+ * made with `--noauth` has no user, and `--auth` over it would lock the head out, so it keeps `--noauth` until the operator migrates it (docs/self-host/install.md).
  * The decision is remembered in `<state>/mongo-auth`.
  *
  * @returns {string[]} `compose.env` lines: the authenticated ones, or the explicit unauthenticated ones when the tenant has no `MONGO_PASSWORD` credential or the database is an existing one made without.

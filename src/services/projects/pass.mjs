@@ -1,6 +1,6 @@
 // The pass over project chats that have gone quiet: what was decided, who joined and what changed, proposed as dated entries of the
 // project's pages with the sentence each came from. Nothing is written without the person's yes on the project page
-// (docs/decisions.md, "Projects"). It reads what the person and the assistant wrote and nothing a tool answered, and keeps only
+// (docs/develop/decisions.md, "Projects"). It reads what the person and the assistant wrote and nothing a tool answered, and keeps only
 // entries whose sentence is really in the chat.
 //
 // The person whose chat it is pays, on their own model and account (`modelFor`). Nobody is waiting for the notes, so they are held while

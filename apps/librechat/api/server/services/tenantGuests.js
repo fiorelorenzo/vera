@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Guests").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Guests").
  *
  * A guest is a person from outside the installation who reads what was shared with them, read only, for a limited time. A person whose role holds
  * `sharing.guests` (administrators until a role is given it) invites one from a share dialog; the guest is:

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Vera's app in a Linear workspace (`actor=app`; docs/servers/code.md, "Vera's app in Linear"): its OAuth tokens, kept sealed in the service's
+// Vera's app in a Linear workspace (`actor=app`; docs/develop/servers/code.md, "Vera's app in Linear"): its OAuth tokens, kept sealed in the service's
 // state and renewed one at a time. The app's client id and secrets are the tenant's credentials; the tokens are the service's own file,
 // because Linear replaces the refresh token at every use.
 //

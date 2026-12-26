@@ -2,7 +2,7 @@ import { classifySkill, readersOf } from '~/components/TenantSettings/skills/ori
 
 /**
  * What the Skills page knows about a person's library and how it reads it. The shapes are the head's own
- * (`routes/tenantLibrary.js`, which passes the skills service's answers through, `docs/skills.md`); where a skill came from and who
+ * (`routes/tenantLibrary.js`, which passes the skills service's answers through, `docs/develop/skills.md`); where a skill came from and who
  * gets it is worked out here from them and from the page's own list, never sent by the head.
  */
 

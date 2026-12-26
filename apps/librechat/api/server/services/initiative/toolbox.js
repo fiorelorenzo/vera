@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * Everything a round's reader can call, built here in code: the voice's tools that only read (the Settings service says which),
  * its memory's `recall` with the voice's own tags, the person's recent chats with the voice, and the web's search and page

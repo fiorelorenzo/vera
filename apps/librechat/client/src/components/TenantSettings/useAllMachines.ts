@@ -8,7 +8,7 @@ export type OwnedMachine = Machine & {
 };
 
 /**
- * Everyone's machines, for whoever holds `users.manage` (`GET /api/tenant/machines`, `docs/head/machines.md`, "Machines: everyone's, for the administrators"). Anyone else is refused, and
+ * Everyone's machines, for whoever holds `users.manage` (`GET /api/tenant/machines`, `docs/develop/head/machines.md`, "Machines: everyone's, for the administrators"). Anyone else is refused, and
  * the Machines area is then not listed at all, as Backup is not for a person who cannot read it. Read only: the row's actions are its person's.
  */
 export const useAllMachines = (enabled: boolean) =>

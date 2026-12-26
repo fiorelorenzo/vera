@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Keys for programs".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "Keys for programs".
  *
  * Asked before `features.outside` is turned on: every program key made before the access rules stops answering with it.
  */

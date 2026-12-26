@@ -307,7 +307,7 @@ const MEMORY_INPUT_CHARS_PER_TOKEN = 8;
 
 /**
  * Product patch: tells the approval ledger how a tool that is not an MCP call ended once the person approved it in a
- * card (docs/head/approval-ledger.md). `createRun` reports each call of a finished batch to it.
+ * card (docs/develop/head/approval-ledger.md). `createRun` reports each call of a finished batch to it.
  *
  * @param {string | undefined} userId
  * @param {string | undefined} conversationId
@@ -479,7 +479,7 @@ function agentNoter(client) {
 
 /**
  * TENANT-ONLY: what a second model made of the payments and deletions of a pause, before its card is published
- * (docs/write-approval-gate.md, "A second read of payments and deletions"). What a subagent read is in its own steps.
+ * (docs/develop/write-approval-gate.md, "A second read of payments and deletions"). What a subagent read is in its own steps.
  */
 function readPause(client, payload) {
   return secondReadFor({
@@ -505,7 +505,7 @@ function readPause(client, payload) {
 }
 
 /**
- * TENANT-ONLY: the writer of what leaves in the person's name for a run of this turn (docs/head/approvals.md, "Text in your name"),
+ * TENANT-ONLY: the writer of what leaves in the person's name for a run of this turn (docs/develop/head/approvals.md, "Text in your name"),
  * undefined where the tenant names no writing model. `carried` is what a pause carried over.
  */
 function buildTextWriter(client, carried) {
@@ -4079,7 +4079,7 @@ class AgentClient extends BaseClient {
     if (typeof turnModel === 'string' && turnModel !== '') {
       metadata.model = turnModel;
     }
-    /** TENANT-ONLY: which model wrote the text of which call (`[{ toolCallId, model }]`, docs/head/approvals.md, "Text in your name"). */
+    /** TENANT-ONLY: which model wrote the text of which call (`[{ toolCallId, model }]`, docs/develop/head/approvals.md, "Text in your name"). */
     const writing = this.textWriter?.models();
     if (writing?.length) {
       metadata.writing = writing;
@@ -4899,7 +4899,7 @@ class AgentClient extends BaseClient {
         await resolveConfigServers(this.options.req),
         this.options.req?.user?.role,
       );
-    /** A call that hands a workspace file to a tool names the file and its size on the card, never the bytes (docs/head/tool-files.md, "A workspace file handed to a tool"). */
+    /** A call that hands a workspace file to a tool names the file and its size on the card, never the bytes (docs/develop/head/tool-files.md, "A workspace file handed to a tool"). */
     const filedPayload = await describeApprovalFiles({
       payload: reviewedPayload,
       user: this.options.req?.user,

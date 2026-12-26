@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * What a logo is for the page (`docs/decisions.md` 2026-10-30): a reference to a connector or to a site, the address the
+ * What a logo is for the page (`docs/develop/decisions.md` 2026-10-30): a reference to a connector or to a site, the address the
  * head answers it at, and the picture fetched with the session and kept as a data URL (an `<img src>` cannot carry the session, and a data
  * URL needs no object URL to revoke). The page never asks a site or a connector for its picture: the head's own origin serves it, from
  * what the install fetched from that one site or server. A reference with no picture (a 404, a type that is not an image, a failure) is

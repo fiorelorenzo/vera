@@ -1,4 +1,4 @@
-// The one definition of a sandbox run's container (docs/servers/workspace.md, "Running code"): the workspace service builds its create body here and the sandbox
+// The one definition of a sandbox run's container (docs/develop/servers/workspace.md, "Running code"): the workspace service builds its create body here and the sandbox
 // guard (`src/install/docker-guard.mjs`, `DOCKER_GUARD_MODE=sandbox`) judges the same shape, so what the service asks for and what the guard allows cannot drift.
 //
 // A run is one container of the sandbox image, as uid 1000 (the service's own, so the files it writes are the person's to move and trash), with no capability, no privilege

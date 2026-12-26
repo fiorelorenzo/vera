@@ -1,6 +1,6 @@
 /**
  * TENANT-ONLY. Which arguments of a call are text that leaves in the person's name, and what of it the person has already seen
- * (docs/head/approvals.md, "Text in your name"). Pure: it reads a call's arguments and a conversation's stored messages, and changes neither.
+ * (docs/develop/head/approvals.md, "Text in your name"). Pure: it reads a call's arguments and a conversation's stored messages, and changes neither.
  */
 import {
   APPROVED_IN_CHAT_MARK,

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * What an agent is told about the tools behind `tool_search`. The SDK keeps a deferred tool's schema out of the model's tool list until a
  * search finds it, and nothing else names it: the model sees `tool_search` itself and whatever its prompt or a skill says in shorthand ("the

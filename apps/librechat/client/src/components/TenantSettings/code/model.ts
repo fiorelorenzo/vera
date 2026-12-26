@@ -174,7 +174,7 @@ const PROTOCOLS: Partial<Record<string, 'anthropic' | 'openai'>> = {
 };
 
 /**
- * The models a run can be given, each as a run writes it, `<protocol>/<model id>` (`docs/servers/code.md`, "What a run is given").
+ * The models a run can be given, each as a run writes it, `<protocol>/<model id>` (`docs/develop/servers/code.md`, "What a run is given").
  * One model that both a plan and a key serve is one choice. `configured` is `models.providers` of the file, which says a plan's service.
  */
 export function runModels(

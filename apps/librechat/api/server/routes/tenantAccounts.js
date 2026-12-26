@@ -1,8 +1,8 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The person's own Claude and ChatGPT plan accounts, the head's half of the Accounts area: a proxy to the Settings
- * service's `/v1/accounts` routes (`TENANT_SETTINGS_URL`, loopback, `docs/servers/settings.md`). The head holds no
+ * service's `/v1/accounts` routes (`TENANT_SETTINGS_URL`, loopback, `docs/develop/servers/settings.md`). The head holds no
  * account, no token and no prefix: it says WHO is asking, with the signed identity of the signed-in person
  * (`tenantIdentity.js`, audience `settings`, signed per request), and the service decides
  * what that person may see, add and remove. Every endpoint is behind the deployment's own session auth

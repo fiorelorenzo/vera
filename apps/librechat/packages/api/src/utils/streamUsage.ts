@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * Custom OpenAI-compatible endpoints are asked for a streamed turn's token counts (`stream_options`), which a few servers refuse
  * with a 400 naming the field. The turn is then sent once more without it, the endpoint is remembered while the head runs so it is

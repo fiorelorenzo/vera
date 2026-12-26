@@ -3,7 +3,7 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import { useSecretCall } from './useSecretCall';
 
 /**
- * The Storage area's calls (`docs/servers/file-storage.md`, "From Settings"). Under the Settings area's own cache key, so a save refreshes it. The
+ * The Storage area's calls (`docs/develop/servers/file-storage.md`, "From Settings"). Under the Settings area's own cache key, so a save refreshes it. The
  * service decides who may change or test the store and how many files each holds; the head draws what it answers.
  */
 const KEY = ['tenant-settings', 'storage'] as const;

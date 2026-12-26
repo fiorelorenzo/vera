@@ -1,4 +1,4 @@
-// A person's own WhatsApp and Telegram (docs/servers/settings.md, "Linked accounts"). Each person links their own accounts from the Connections page, on an install that hosts the servers
+// A person's own WhatsApp and Telegram (docs/develop/servers/settings.md, "Linked accounts"). Each person links their own accounts from the Connections page, on an install that hosts the servers
 // (`hosted: { kind: openwa | telegram }`): a person's account is a server of the tenant file with their email as its `owner` and an `account` of theirs inside the one container (an OpenWA session,
 // a directory of the Telegram volume). The state shown on a row is read back from the server every time, never from a record of having linked.
 //
