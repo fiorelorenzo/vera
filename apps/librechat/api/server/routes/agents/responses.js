@@ -93,7 +93,7 @@ router.use(checkRemoteAgentsFeature);
  * }
  */
 router.post('/', checkAgentPermission, background.create);
-router.post('/:id/cancel', background.cancel);
+router.post('/:id/cancel', programKeys.voiceGate, background.cancel);
 
 /**
  * @route GET /v1/responses/models

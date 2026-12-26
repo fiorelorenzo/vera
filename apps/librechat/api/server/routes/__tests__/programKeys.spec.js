@@ -6,6 +6,14 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const mockNotice = jest.fn(async () => ({ ok: true }));
+const mockRecords = new Map();
+jest.mock('@librechat/data-schemas', () => ({
+  ...jest.requireActual('@librechat/data-schemas'),
+  createResponseStorage: () => ({
+    read: async (owner, id) =>
+      mockRecords.get(id)?.userId === owner.userId ? mockRecords.get(id) : null,
+  }),
+}));
 jest.mock('~/server/services/TenantEscalationClient', () => ({
   reportOutside: (...args) => mockNotice(...args),
 }));
@@ -87,6 +95,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  mockRecords.clear();
   await mongoose.connection.db.dropDatabase();
   person = { id: String(new mongoose.Types.ObjectId()), email: 'ada@example.com', role: 'USER' };
   mockNotice.mockClear();
@@ -136,6 +145,19 @@ it('K2: goes on from no conversation, and reads back none, of a voice it does no
   expect(await gate(request(undefined, { params: { id: 'resp-otto' } }))).toBe(403);
 });
 
+it('judges a response made in the background by its own record, and refuses one nothing tells of', async () => {
+  await open({ 'voice:nora': 'open' });
+  for (const voice of ['nora', 'otto']) {
+    mockRecords.set(`bg-${voice}`, { userId: person.id, agentId: `agent_${voice}` });
+  }
+  const reading = (id) => gate(request(undefined, { params: { id } }));
+  expect(await reading('bg-nora')).toBe('next');
+  expect(await reading('bg-otto')).toBe(403);
+  expect(await reading('resp-nobody-knows')).toBe(403);
+  const goingOn = { model: 'agent_nora', previous_response_id: 'resp-nobody-knows' };
+  expect(await gate(request(goingOn))).toBe(403);
+});
+
 it('narrows nothing with the feature off, a key bound to a channel, or a request with no key', async () => {
   const bound = request(
     { model: 'agent_otto' },
@@ -168,26 +190,26 @@ it('D1: asks a new key for an end within a year, unless the administrator allows
   expect(answer()).toBe('next');
 });
 
-it('a key made before the rules is marked old, gets its date only with the feature on, and closes on it', async () => {
+it('a key made before the rules stops with the feature on, is counted before, and comes back with it off', async () => {
   feature(false);
   const before = await makeKey('script');
   expect(await listed()).toEqual([expect.objectContaining({ id: before.id, old: true })]);
-  expect((await listed())[0]).not.toHaveProperty('closesAt');
+  expect((await listed())[0]).not.toHaveProperty('closed');
   expect(await keys.isClosed(before.id)).toBe(false);
+  const bound = await models.createAgentApiKey({ userId: person.id, name: 'channel' });
+  await mongoose.models.AgentApiKey.updateOne({ _id: bound.id }, { keyPrefix: 'sk-bound-abc' });
+  await models.createAgentApiKey({ userId: String(new mongoose.Types.ObjectId()), name: 'theirs' });
+  expect(await keys.closing()).toEqual({ keys: 2, people: 2 });
 
   feature(true);
+  expect(await keys.isClosed(before.id)).toBe(true);
   const after = await makeKey('new one', new Date(Date.now() + 90 * DAY));
-  const bound = await models.createAgentApiKey({ userId: person.id, name: 'plain' });
-  await mongoose.models.AgentApiKey.updateOne({ _id: bound.id }, { keyPrefix: 'sk-bound-abc' });
+  expect(await keys.isClosed(after.id)).toBe(false);
   const byId = new Map((await listed()).map((key) => [key.id, key]));
-  const days = (byId.get(before.id).closesAt - Date.now()) / DAY;
-  expect(Math.round(days)).toBe(keys.GRACE_DAYS);
+  expect(byId.get(before.id)).toMatchObject({ old: true, closed: true });
   expect(byId.get(after.id)).not.toHaveProperty('old');
   expect(byId.get(bound.id)).not.toHaveProperty('old');
-  expect(await keys.isClosed(before.id)).toBe(false);
-  await keys.keyModel().updateOne({ keyId: before.id }, { closesAt: new Date(Date.now() - 1) });
-  expect(await keys.isClosed(before.id)).toBe(true);
-  expect(await keys.isClosed(after.id)).toBe(false);
+
   feature(false);
   expect(await keys.isClosed(before.id)).toBe(false);
 });

@@ -139,7 +139,10 @@ describe('who is in', () => {
         functions: [{ ...switches[1], level: 'open', served: ['closed', 'open'] }],
       },
       '/api-keys': {
-        keys: [{ id: 'k1', name: 'Old script', createdAt: ago(9), old: true, closesAt: soon() }],
+        keys: [
+          { id: 'k1', name: 'Old script', createdAt: ago(9), old: true },
+          { id: 'k2', name: 'Stopped script', createdAt: ago(9), old: true, closed: true },
+        ],
       },
     });
     render(<WhoIsInPage />);
@@ -147,7 +150,11 @@ describe('who is in', () => {
     const row = screen.getByTestId('who-key-k1');
     expect(row).toHaveTextContent('Asking Nora');
     expect(row).toHaveTextContent('made before the access rules');
-    expect(row).not.toHaveTextContent('No end date');
+    /* One the rules closed is no longer in, and says what to do. */
+    expect(screen.queryByTestId('who-key-k2')).toBeNull();
+    expect(screen.getByText('Stopped script').closest('li')).toHaveTextContent(
+      'Closed: made before the access rules. Make a new one.',
+    );
     /* Apps cannot ask a voice yet, so none is said to reach one. */
     expect(screen.getByTestId('who-app-g1')).toHaveTextContent('Nothing for now');
   });

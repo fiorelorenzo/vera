@@ -20,6 +20,7 @@ jest.mock('~/server/services/outside/programKeys', () => ({
   creating: (create) => create,
   listing: (list) => list,
 }));
+jest.mock('~/server/services/tenantAccess', () => ({ can: (user) => user.role === 'ADMIN' }));
 jest.mock('~/models', () => ({
   getAgentApiKeyById: jest.fn(),
   createAgentApiKey: jest.fn(),

@@ -6,8 +6,8 @@
  * a key made before these rules gets a date it closes on. With the feature off a key works as it always did. A key bound to a
  * channel (`sk-bound-`) is the channel's, and none of this touches it.
  *
- * What is kept of a key is beside upstream's own record, in `TenantProgramKey`: that it was made under the rules, or the date it
- * closes on, and whether its end was told. Never the key or its hash.
+ * What is kept of a key is beside upstream's own record, in `TenantProgramKey`: that it was made under the rules, and whether its
+ * end was told. Never the key or its hash. A key with no such record was made before the rules.
  */
 const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
@@ -16,8 +16,6 @@ const { reachOf } = require('./apps');
 const { tell } = require('./notices');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** How long a key made before the rules still works once the feature is on. */
-const GRACE_DAYS = 30;
 /** How long before its end a key's person is told. */
 const NOTICE_DAYS = 7;
 /** The longest end offered: a year, leap day included. */
@@ -32,8 +30,6 @@ function keyModel() {
     {
       keyId: { type: String, required: true, unique: true },
       userId: { type: String, required: true, index: true },
-      underRules: { type: Boolean, default: false },
-      closesAt: { type: Date, default: null },
       toldAt: { type: Date, default: null },
     },
     { versionKey: false },
@@ -69,69 +65,43 @@ function requireEnd(req, res, next) {
 const creating = (createAgentApiKey) => async (params) => {
   const made = await createAgentApiKey(params);
   if (outsideConfig()) {
-    await keyModel().create({
-      keyId: String(made.id),
-      userId: String(params.userId),
-      underRules: true,
-    });
+    await keyModel().create({ keyId: String(made.id), userId: String(params.userId) });
   }
   return made;
 };
 
-/** `listAgentApiKeys`, each key made before the rules marked `old`, with the date it closes on once the feature is on. */
+/** `listAgentApiKeys`, each key made before the rules marked `old`, and `closed` while they apply. */
 const listing = (listAgentApiKeys) => async (userId) => {
   const keys = await listAgentApiKeys(userId);
-  if (outsideConfig()) {
-    await stamp({ userId });
-  }
   const records = await keyModel()
-    .find({ userId: String(userId) })
+    .find({ userId: String(userId) }, 'keyId')
     .lean();
-  const byKey = new Map(records.map((record) => [record.keyId, record]));
-  return keys.map((key) => {
-    const record = byKey.get(key.id);
-    if (key.keyPrefix.startsWith(BOUND) || record?.underRules) {
-      return key;
-    }
-    const closesAt = outsideConfig() ? record?.closesAt : null;
-    return { ...key, old: true, ...(closesAt ? { closesAt } : {}) };
-  });
+  const underRules = new Set(records.map((record) => record.keyId));
+  return keys.map((key) =>
+    key.keyPrefix.startsWith(BOUND) || underRules.has(key.id)
+      ? key
+      : { ...key, old: true, ...(outsideConfig() ? { closed: true } : {}) },
+  );
 };
 
-const personal = (filter) =>
-  mongoose.models.AgentApiKey.find({ ...filter, keyPrefix: { $not: /^sk-bound-/ } });
+const personal = () => mongoose.models.AgentApiKey.find({ keyPrefix: { $not: /^sk-bound-/ } });
 
-/** Gives every key made before the rules, that has none yet, the date it closes on. */
-async function stamp(filter = {}) {
-  const keys = await personal(filter).select('_id userId').lean();
-  const known = new Set(
-    await keyModel().distinct('keyId', { keyId: { $in: keys.map((key) => String(key._id)) } }),
-  );
-  const fresh = keys.filter((key) => !known.has(String(key._id)));
-  if (fresh.length === 0) {
-    return;
-  }
-  const closesAt = new Date(Date.now() + GRACE_DAYS * DAY_MS);
-  await keyModel().bulkWrite(
-    fresh.map((key) => ({
-      updateOne: {
-        filter: { keyId: String(key._id) },
-        update: { $setOnInsert: { userId: String(key.userId), closesAt } },
-        upsert: true,
-      },
-    })),
-  );
-}
-
-/** Whether a personal key is past the date it closes on. Never while the feature is off. */
+/** Whether a personal key answers no more: one made before the rules, while they apply. */
 async function isClosed(keyId) {
   if (!outsideConfig()) {
     return false;
   }
-  const record = await keyModel()
-    .findOne({ keyId: String(keyId) }, 'closesAt')
-    .lean();
-  return record?.closesAt != null && record.closesAt.getTime() <= Date.now();
+  return (await keyModel().exists({ keyId: String(keyId) })) == null;
+}
+
+/** How many personal keys, of how many people, stop when the rules start to apply. */
+async function closing() {
+  const keys = await personal().select('_id userId').lean();
+  const underRules = new Set(
+    await keyModel().distinct('keyId', { keyId: { $in: keys.map((key) => String(key._id)) } }),
+  );
+  const old = keys.filter((key) => !underRules.has(String(key._id)));
+  return { keys: old.length, people: new Set(old.map((key) => String(key.userId))).size };
 }
 
 /** Whether the request was made with a personal key of the agent API. */
@@ -165,12 +135,27 @@ async function agentsOf(req) {
   );
 }
 
-/** Whether the conversation behind `id` (its own, or a response of it) is one of those agents', or none at all yet. */
-async function ofAgents(userId, id, agents) {
+let responses = null;
+/** The record of a response made in the background, which names the agent that made it. */
+function backgroundRecord(user, id) {
+  const { createResponseStorage } = require('@librechat/data-schemas');
+  responses ??= createResponseStorage(mongoose);
+  return responses.read({ userId: user.id, tenantId: user.tenantId || undefined }, id);
+}
+
+/**
+ * Whether what `id` names is of one of those agents: a response made in the background by its own record, else the conversation
+ * behind a conversation's or a response's id. `unknown` is answered when nothing says whose it is.
+ */
+async function ofAgents(user, id, agents, unknown) {
+  const record = await backgroundRecord(user, id);
+  if (record) {
+    return agents.has(record.agentId);
+  }
   const db = require('~/models');
-  const message = await db.getMessage({ user: userId, messageId: id });
-  const conversation = await db.getConvo(userId, message?.conversationId ?? id);
-  return conversation == null || agents.has(conversation.agent_id);
+  const message = await db.getMessage({ user: user.id, messageId: id });
+  const conversation = await db.getConvo(user.id, message?.conversationId ?? id);
+  return conversation ? agents.has(conversation.agent_id) : unknown;
 }
 
 const REFUSED = {
@@ -195,9 +180,14 @@ async function voiceGate(req, res, next) {
     if (asked !== undefined && !agents.has(asked)) {
       return res.status(403).json(REFUSED);
     }
-    const earlier = [req.body?.conversation_id, req.body?.previous_response_id, req.params?.id];
-    for (const id of earlier) {
-      if (typeof id === 'string' && !(await ofAgents(req.user.id, id, agents))) {
+    /* A conversation id may name a chat not begun yet; an id to go on from or read back names something there already. */
+    const earlier = [
+      [req.body?.conversation_id, true],
+      [req.body?.previous_response_id, false],
+      [req.params?.id, false],
+    ];
+    for (const [id, unknown] of earlier) {
+      if (typeof id === 'string' && !(await ofAgents(req.user, id, agents, unknown))) {
         return res.status(403).json(REFUSED);
       }
     }
@@ -208,27 +198,25 @@ async function voiceGate(req, res, next) {
   }
 }
 
-/** Tells each person, once, of a key that ends within the notice. Keys made under the rules and before them alike. */
+/** Tells each person, once, of a key that ends within the notice. */
 async function sweep() {
-  await stamp();
-  const soon = new Date(Date.now() + NOTICE_DAYS * DAY_MS);
-  const keys = await personal({}).select('_id userId name expiresAt').lean();
-  const records = await keyModel()
-    .find({ keyId: { $in: keys.map((key) => String(key._id)) }, toldAt: null })
-    .lean();
-  const byId = new Map(records.map((record) => [record.keyId, record]));
-  for (const key of keys) {
-    const record = byId.get(String(key._id));
-    const ends = [key.expiresAt, record?.closesAt].filter((date) => date != null);
-    if (!record || !ends.some((date) => date <= soon && date > new Date())) {
-      continue;
-    }
+  const records = await keyModel().find({ toldAt: null }, 'keyId userId').lean();
+  const ending = await mongoose.models.AgentApiKey.find(
+    {
+      _id: { $in: records.map((record) => record.keyId) },
+      expiresAt: { $gt: new Date(), $lte: new Date(Date.now() + NOTICE_DAYS * DAY_MS) },
+    },
+    'name',
+  ).lean();
+  const owners = new Map(records.map((record) => [record.keyId, record.userId]));
+  for (const key of ending) {
+    const keyId = String(key._id);
     const claimed = await keyModel().updateOne(
-      { keyId: record.keyId, toldAt: null },
+      { keyId, toldAt: null },
       { $set: { toldAt: new Date() } },
     );
     if (claimed.modifiedCount === 1) {
-      await tell('ending', { userId: record.userId, grantId: record.keyId, name: key.name });
+      await tell('ending', { userId: owners.get(keyId), grantId: keyId, name: key.name });
     }
   }
 }
@@ -236,8 +224,8 @@ async function sweep() {
 const erase = (userId) => keyModel().deleteMany({ userId: String(userId) });
 
 module.exports = {
-  GRACE_DAYS,
   keyModel,
+  closing,
   requireEnd,
   creating,
   listing,

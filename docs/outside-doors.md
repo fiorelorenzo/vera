@@ -216,7 +216,7 @@ Vera words them (`connection-route.mjs`) and the head keeps what was told on the
 | # | The head refuses | Test (card) |
 | --- | --- | --- |
 | D1 | an app's access or a program key past its date (90 days at most) | `routes/__tests__/outside.spec.js`, "D1: refuses a length past ...", "D1: on its day ...", "D1: past a longest access lowered since ..."; a program key is LOR-1846 |
-| D2 | a program key made before these rules, from 30 days after the feature is turned on | `routes/__tests__/programKeys.spec.js`, "a key made before the rules ..." |
+| D2 | a program key made before these rules, from the moment the feature is turned on | `routes/__tests__/programKeys.spec.js`, "a key made before the rules ..." |
 | D3 | a machine key that was not used until its end date; a machine in use renews it and notices nothing | LOR-1846 |
 | D4 | a shared link past its end: a chat link after `sharing.expiryDays`, a public artifact link made after the update after 90 days. Its owner can remove the end, except on a chat anyone can open. A link made before keeps the lifetime it was made with | `routes/__tests__/share.spec.js`, "gives the link the installation lifetime ...", "cannot be removed from a link anyone can open ..."; `src/services/artifacts/multiuser.test.mjs`, "a public link ends 90 days after it is made ..." |
 | D5 | the next request of the one tool a person closed, and a stream of its in progress within a bound; their other tools go on | `routes/__tests__/outsideApps.spec.js`, "D5: closing one ...", "closes all of one person’s at once ..."; `/mcp` holds no stream past a request |
@@ -231,12 +231,12 @@ Vera words them (`connection-route.mjs`) and the head keeps what was told on the
 
 A program key is a key of the agent API. With `features.outside` on:
 
-* it asks only the voices its person opened on Who can get in, within what the administrator allows (`voices[].outside: open`), checked at every call, and nothing for a person who may not let anything in (P3). A conversation it goes on from or reads must be one of those voices'. A voice it asks can hand work to the voices that voice can call, as in a chat;
+* it asks only the voices its person opened on Who can get in, within what the administrator allows (`voices[].outside: open`), checked at every call, and nothing for a person who may not let anything in (P3). A conversation or response it goes on from or reads must be one of those voices' (a background response by its own record), and one nothing says the voice of is refused. A voice it asks can hand work to the voices that voice can call, as in a chat;
 * it is made with an end, 30, 90 (selected) or 365 days, and without one only where the administrator allows it (`outside.keysWithoutEnd`);
-* a key made before these rules gets a date 30 days after the feature was turned on, shown beside it, and stops answering then;
+* a key made before these rules stops answering the moment the feature is turned on. Settings asks first and says how many keys, of how many people, stop; each person sees theirs as closed, to make a new one. Turning the feature off brings them back as before (changed from the file or with `veractl`, it is not asked);
 * its person is told once, a week before it ends.
 
-With the feature off a key works and is made as before; keys are marked as made before the rules. A key bound to a channel is the channel's and none of this touches it. Machine keys have no end yet (D3).
+With the feature off a key works and is made as before; keys are marked as made before the rules. A key bound to a channel is the channel's and none of this touches it. Machine keys have no end: D3 is not built, and a paired machine's key lives until it is disconnected or its person's access ends.
 
 ## The attacks, and what stops them
 

@@ -51,25 +51,18 @@ export default function Item({ apiKey }: ItemProps) {
               ? localize('com_ui_api_key_last_used', { 0: formatAgo(apiKey.lastUsedAt, lang) })
               : localize('com_ui_api_key_never_used')}
           </span>
-          {/* A key that closes on a date is not one that never ends. */}
-          {apiKey.expiresAt || !apiKey.closesAt ? (
-            <>
-              <span aria-hidden="true" className="text-text-tertiary">
-                ·
-              </span>
-              <span>
-                {apiKey.expiresAt
-                  ? localize('com_ui_api_key_expires_on', { 0: formatDay(apiKey.expiresAt, lang) })
-                  : localize('com_ui_api_key_no_expiration')}
-              </span>
-            </>
-          ) : null}
+          <span aria-hidden="true" className="text-text-tertiary">
+            ·
+          </span>
+          <span>
+            {apiKey.expiresAt
+              ? localize('com_ui_api_key_expires_on', { 0: formatDay(apiKey.expiresAt, lang) })
+              : localize('com_ui_api_key_no_expiration')}
+          </span>
         </div>
         {apiKey.old ? (
           <p className="text-status-warning text-xs">
-            {apiKey.closesAt
-              ? localize('com_ui_api_key_old_closes', { 0: formatDay(apiKey.closesAt, lang) })
-              : localize('com_ui_api_key_old', { 0: 30 })}
+            {localize(apiKey.closed ? 'com_ui_api_key_old_closed' : 'com_ui_api_key_old')}
           </p>
         ) : null}
       </div>

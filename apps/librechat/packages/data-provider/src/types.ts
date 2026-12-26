@@ -390,9 +390,9 @@ export type TAgentApiKeyListItem = {
   lastUsedAt?: string;
   expiresAt?: string;
   createdAt: string;
-  /** TENANT-ONLY: made before the rules of everything outside, and the date it closes on once they apply. */
+  /** TENANT-ONLY: made before the rules of everything outside, and closed while they apply. */
   old?: boolean;
-  closesAt?: string;
+  closed?: boolean;
 };
 
 export type TAgentApiKeyListResponse = {

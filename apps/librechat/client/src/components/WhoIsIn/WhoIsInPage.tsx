@@ -68,6 +68,7 @@ const ENDED: Record<string, TranslationKeys> = {
   closed: 'com_who_ended_closed',
   expired: 'com_who_ended_expired',
   app: 'com_who_ended_app',
+  rules: 'com_who_ended_rules',
   not_allowed: 'com_who_ended_not_allowed',
 };
 
