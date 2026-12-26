@@ -8,7 +8,7 @@ import { credentialOf, providerOfRef } from "../providers/model-providers.mjs";
 import { bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
 import { CODE_KEY_FILE } from "../services/code/key.mjs";
-import { MODEL_RELAY_KEY_FILE } from "../services/websearch/model-relay.mjs";
+import { MODEL_RELAY_KEY_FILE, RELAY_SPEND_FILE } from "../services/websearch/model-relay.mjs";
 import { isCodeService, appCredentials } from "../tenant/tenant.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "../tenant/hosted-servers.mjs";
 import { SCHEDULES } from "./schedule.mjs";
@@ -45,7 +45,7 @@ export const SERVICES = {
   // checks the Host header of every request against the address its clients use (`BROWSER_LIVE_PORT`), so it is told that one and where to listen.
   "browser-live": { image: "services", script: "src/services/browser-live/live-server.mjs", env: (v) => ({ VERA_TENANT: v.tenant, BROWSER_LIVE_PORT: String(v.ports.live), BROWSER_LIVE_LISTEN_PORT: String(backendPortOf("browser-live")) }) },
   // Runs no omp: a page reader and calls to the model provider of the person who asked, so it needs no coding agent and no agent environment.
-  websearch: { image: "services", script: "src/services/websearch/server.mjs", env: () => ({ WEBSEARCH_PORT: String(backendPortOf("websearch")) }) },
+  websearch: { image: "services", script: "src/services/websearch/server.mjs", env: (v, home) => ({ WEBSEARCH_PORT: String(backendPortOf("websearch")), VERA_RELAY_SPEND_FILE: `${home}/.local/state/${RELAY_SPEND_FILE}` }) },
   skills: { image: "services", script: "src/services/skills/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ...mongoEnv(v), ...TMP(v, home) }) },
   "routine-notify": { image: "services", script: "src/services/routine-notify/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ROUTINE_NOTIFY_USER_ID: v.ownerUserId, ...mongoEnv(v), ...TMP(v, home) }), push: true },
   watch: {

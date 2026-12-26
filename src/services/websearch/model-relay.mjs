@@ -4,15 +4,23 @@
 // What a caller must present: the relay's own key (`model-relay.key`, given to this service and the code reader and accepted nowhere
 // else) and the identity of the person whose research it is, audience `code-read`. What it gets is one plain model call on the
 // research job's model and account of that person, booked to them and the project: no tool, no web search, no choice of model, the
-// answer's length capped. Calls at once and money in an hour are bounded per person here, so a caller that is not what it should be
-// cannot spend without end. The provider's call is given up when the connection closes.
+// answer's length capped. The provider's call is given up when the connection closes.
+//
+// Calls at once and money in an hour are bounded here, outside the process that asks. A caller that is not what it should be holds the
+// identity key and can name anybody, so the bound that holds against it is the installation's own; a person's is a second one, by the
+// address their model access follows, not by the id. A call's dearest price is set aside before it is made and replaced by what it
+// cost: one that starts and never comes back keeps it.
 import { timingSafeEqual } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { IDENTITY_HEADER, verifyIdentity } from "../../secrets/identity.mjs";
 import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 import { unpricedUsd } from "../../shared/research/steps.mjs";
 
 export const RELAY_PATH = "/v1/research/model";
 export const MODEL_RELAY_KEY_FILE = "model-relay.key";
+/** The installation's spend of the last hour, in the services' state (no person in it); left out of a backup. */
+export const RELAY_SPEND_FILE = "research-relay-spend.json";
 /** Where this service answers on the installation's loopback (`values.ports.websearch`). */
 export const RELAY_URL = "http://127.0.0.1:8320";
 
@@ -21,10 +29,12 @@ export const RELAY_LIMITS = Object.freeze({
   timeoutMs: 90_000,
   bodyBytes: 256 * 1024,
   messages: 4,
-  /** Calls of one person in flight: a run has at most five readers. */
+  /** Calls of one person in flight (a run has at most five readers), and of everybody (three runs at once). */
   atOnce: 5,
-  /** The runs' worth of money one person may spend in an hour, each run being every reader at its own limit. */
+  atOnceInAll: 15,
+  /** The runs' worth of money one person, and everybody, may spend in an hour, each run being every reader at its own limit. */
   runsAnHour: 4,
+  runsAnHourInAll: 12,
 });
 const HOUR_MS = 3600_000;
 
@@ -62,6 +72,18 @@ function plainCall(body) {
   };
 }
 
+/** The entries `{ at, usd }` of the last hour that a file holds, or none. */
+function spentIn(file) {
+  try {
+    const held = JSON.parse(readFileSync(file, "utf8"));
+    return held.filter((each) => Number.isFinite(each?.at) && Number.isFinite(each?.usd) && each.usd >= 0).map(({ at, usd }) => ({ at, usd }));
+  } catch {
+    return [];
+  }
+}
+
+const sum = (entries) => entries.reduce((total, each) => total + each.usd, 0);
+
 /**
  * The handler of `POST RELAY_PATH`.
  *
@@ -70,18 +92,36 @@ function plainCall(body) {
  * @param {{ open: Function }} deps.jobs this service's `createPersonJobs`.
  * @param {() => string | null} deps.key the relay's key, or null where research on code is not on.
  * @param {(tenantId: string) => string | null} [deps.identityKey]
+ * @param {string} [deps.spendFile] where the installation's hour is kept across restarts (the service idles out); in memory without it.
  */
-export function createModelRelay({ tenant: tenantNow, jobs, key, identityKey = readServiceIdentityKey, now = Date.now, log = () => {} }) {
-  /** `userId` -> `{ running, spent: [{ at, usd }] }`, in memory: a restart forgets an hour of it. */
+export function createModelRelay({ tenant: tenantNow, jobs, key, identityKey = readServiceIdentityKey, spendFile, now = Date.now, log = () => {} }) {
+  const lastHour = (entries) => entries.filter((each) => now() - each.at < HOUR_MS);
+  const everybody = { running: 0, spent: spendFile ? spentIn(spendFile) : [] };
+  /** Address -> `{ running, spent }`, in memory: a restart forgets a person's own hour, never the installation's. */
   const people = new Map();
-  const of = (userId) => {
-    const held = people.get(userId) ?? { running: 0, spent: [] };
-    held.spent = held.spent.filter((each) => now() - each.at < HOUR_MS);
-    people.set(userId, held);
+  const of = (email) => {
+    const held = people.get(email) ?? { running: 0, spent: [] };
+    held.spent = lastHour(held.spent);
+    people.set(email, held);
     return held;
   };
+  function keep() {
+    everybody.spent = lastHour(everybody.spent);
+    if (!spendFile) return;
+    try {
+      mkdirSync(dirname(spendFile), { recursive: true, mode: 0o700 });
+      writeFileSync(`${spendFile}.new`, JSON.stringify(everybody.spent.map(({ at, usd }) => ({ at, usd }))), { mode: 0o600 });
+      renameSync(`${spendFile}.new`, spendFile);
+    } catch (error) {
+      log(`the research spend could not be written: ${error.message}`);
+    }
+  }
+  const drop = (entries, entry) => {
+    const at = entries.indexOf(entry);
+    if (at !== -1) entries.splice(at, 1);
+  };
 
-  relay.erasePerson = (userId) => people.delete(userId);
+  relay.erasePerson = (email) => people.delete(String(email).toLowerCase());
   return relay;
 
   async function relay(req, res) {
@@ -106,17 +146,27 @@ export function createModelRelay({ tenant: tenantNow, jobs, key, identityKey = r
 
     const { userId, email, voice, project } = who.identity;
     const { readers, usd } = tenant.codeReader.research;
-    const mine = of(userId);
+    const mine = of(email);
+    everybody.spent = lastHour(everybody.spent);
+    // No await from these checks to the reservation: calls that arrive together see each other.
     if (mine.running >= RELAY_LIMITS.atOnce) return send(429, { message: "too many research calls of yours at once" });
-    if (mine.spent.reduce((sum, each) => sum + each.usd, 0) >= readers * usd * RELAY_LIMITS.runsAnHour) {
-      return send(429, { message: "your research has spent what an hour allows: try again later" });
-    }
+    if (everybody.running >= RELAY_LIMITS.atOnceInAll) return send(429, { message: "too many research calls at once: try again in a moment" });
+    if (sum(mine.spent) >= readers * usd * RELAY_LIMITS.runsAnHour) return send(429, { message: "your research has spent what an hour allows: try again later" });
+    if (sum(everybody.spent) >= readers * usd * RELAY_LIMITS.runsAnHourInAll) return send(429, { message: "research has spent what an hour allows here: try again later" });
+    const chars = call.messages.reduce((total, each) => total + each.content.length, call.system.length);
+    const reserved = { at: now(), usd: unpricedUsd({ inputTokens: Math.ceil(chars / 4), outputTokens: call.maxTokens }) };
+    mine.spent.push(reserved);
+    everybody.spent.push(reserved);
     mine.running += 1;
+    everybody.running += 1;
+    keep();
+    let started = false;
     try {
       const session = await jobs.open({ job: "research", person: { userId, email }, voice, projectId: project });
       if (stop.signal.aborted) return;
+      started = true;
       const out = await session.call({ ...call, signal: stop.signal });
-      mine.spent.push({ at: now(), usd: out.costUsd ?? unpricedUsd(out.usage) });
+      reserved.usd = out.costUsd ?? unpricedUsd(out.usage);
       send(200, {
         content: out.content.filter((block) => block.type === "text"),
         stopReason: out.stopReason,
@@ -130,7 +180,14 @@ export function createModelRelay({ tenant: tenantNow, jobs, key, identityKey = r
       log(`research call failed: ${String(error.message).slice(0, 200)}`);
       send(error.name === "JobWaitingError" ? 429 : 502, { message: String(error.message).slice(0, 300) });
     } finally {
+      // Nothing was asked of a provider: nothing is owed. A call that started and did not come back may still be billed.
+      if (!started) {
+        drop(mine.spent, reserved);
+        drop(everybody.spent, reserved);
+      }
       mine.running -= 1;
+      everybody.running -= 1;
+      keep();
     }
   }
 }

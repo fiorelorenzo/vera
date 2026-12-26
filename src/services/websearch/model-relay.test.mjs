@@ -1,16 +1,21 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { BACKUP_LEFT_OUT } from "../../install/coding-data.mjs";
+import { serviceSpec } from "../../install/service-spec.mjs";
 import { ADA, GRACE, IDENTITY_KEY, identityHeaders, personJobsDouble } from "../../providers/person-jobs.fixture.mjs";
 import { ANTHROPIC, serviceTenant } from "../../tenant/tenant-service-models.fixture.mjs";
-import { RELAY_LIMITS, RELAY_PATH, createModelRelay } from "./model-relay.mjs";
+import { RELAY_LIMITS, RELAY_PATH, RELAY_SPEND_FILE, createModelRelay } from "./model-relay.mjs";
 
 const KEY = "r".repeat(64);
 const PROJECT = "f".repeat(24);
 const CALL = { system: "You read code.", messages: [{ role: "user", content: "What does it do?" }], maxTokens: 1_000, timeoutMs: 30_000 };
 
 /** The relay on a socket of its own, over the person jobs of the websearch service and a provider that answers `answer`. */
-async function relayed(t, { answer, research } = {}) {
+async function relayed(t, { answer, research, spendFile, now, people = [] } = {}) {
   const tenant = serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5" });
   if (research) tenant.codeReader.research = { ...tenant.codeReader.research, ...research };
   const sent = [];
@@ -18,14 +23,14 @@ async function relayed(t, { answer, research } = {}) {
   const paid = personJobsDouble({
     tenant,
     aud: "websearch",
-    people: { [ADA.email]: given, [GRACE.email]: given },
+    people: Object.fromEntries([ADA, GRACE, ...people].map((person) => [person.email, given])),
     model: async (_url, init) => {
       sent.push({ body: JSON.parse(init.body), signal: init.signal });
       await answer?.(init.signal);
       return { ok: true, status: 200, json: async () => ({ content: [{ type: "text", text: "It refunds." }], stop_reason: "end_turn", usage: { input_tokens: 900, output_tokens: 100 } }), text: async () => "" };
     },
   });
-  const relay = createModelRelay({ tenant: () => tenant, jobs: paid.jobs, key: () => KEY, identityKey: () => IDENTITY_KEY });
+  const relay = createModelRelay({ tenant: () => tenant, jobs: paid.jobs, key: () => KEY, identityKey: () => IDENTITY_KEY, spendFile, now });
   const server = createServer((req, res) => relay(req, res));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -89,8 +94,80 @@ test("a person's money in an hour is bounded here, an unpriced call counted dear
   assert.match(third.body.message, /an hour allows/);
   assert.equal((await post(CALL, GRACE)).status, 200);
   // Erasing a person drops what is held of them here.
-  relay.erasePerson(ADA.userId);
+  relay.erasePerson(ADA.email);
   assert.equal((await post()).status, 200);
+});
+
+const someone = (n) => ({ userId: String(n).repeat(24).slice(0, 24), email: `p${n}@example.com` });
+
+test("a person's bounds follow their address, whatever id the caller signs, and everybody's hold whoever it names", async (t) => {
+  const others = [1, 2, 3, 4, 5, 6].map(someone);
+  const { post } = await relayed(t, { research: { readers: 1, usd: 0.01 }, people: others });
+  const ask = (person) => post(CALL, person);
+  assert.equal((await ask(ADA)).status, 200);
+  assert.equal((await ask({ ...ADA, userId: "9".repeat(24) })).status, 200);
+  assert.equal((await ask({ ...ADA, userId: "8".repeat(24) })).status, 429, "a made-up id has no hour of its own");
+  // Twelve runs of one reader at a cent in all: after four more calls of 2.1 cents, no new name gets one.
+  for (const person of others.slice(0, 4)) assert.equal((await ask(person)).status, 200, person.email);
+  const refused = await ask(others[4]);
+  assert.equal(refused.status, 429);
+  assert.match(refused.body.message, /an hour allows here/);
+});
+
+test("at most fifteen calls are in flight for everybody", async (t) => {
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const others = [1, 2, 3].map(someone);
+  const { post, sent } = await relayed(t, { answer: () => held, people: others, research: { usd: 20 } });
+  const running = [ADA, others[0], others[1]].flatMap((person) => Array.from({ length: RELAY_LIMITS.atOnce }, () => post(CALL, person)));
+  while (sent.length < RELAY_LIMITS.atOnceInAll) await new Promise((resolve) => setTimeout(resolve, 5));
+  const over = await post(CALL, others[2]);
+  assert.equal(over.status, 429);
+  assert.match(over.body.message, /at once/);
+  release();
+  await Promise.all(running);
+});
+
+test("a call that started and did not come back keeps the money set aside for it; one that never started keeps none", async (t) => {
+  let fail = true;
+  const { post } = await relayed(t, {
+    research: { readers: 1, usd: 0.01 },
+    answer: () => {
+      if (fail) throw new Error("socket hang up");
+    },
+  });
+  const nobody = someone(7);
+  // No model for this person: nothing was asked of a provider, however often they try.
+  for (let n = 0; n < 8; n += 1) assert.match((await post(CALL, nobody)).body.message, /no account or key/);
+  // 1,000 tokens out at the dearest price are over the person's four cents on their own.
+  assert.equal((await post()).status, 502);
+  fail = false;
+  const second = await post();
+  assert.equal(second.status, 429);
+  assert.match(second.body.message, /an hour allows/);
+  assert.equal((await post(CALL, GRACE)).status, 200);
+});
+
+test("the installation's hour outlives the service, holds no person and is left out of a backup", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "relay-spend-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const spendFile = join(dir, "state", RELAY_SPEND_FILE);
+  let clock = Date.now();
+  const options = { research: { readers: 1, usd: 0.002 }, spendFile, now: () => clock, people: [someone(1)] };
+  const first = await relayed(t, options);
+  assert.equal((await first.post()).status, 200);
+  assert.equal((await first.post(CALL, GRACE)).status, 200);
+  const held = readFileSync(spendFile, "utf8");
+  assert.ok(!held.includes("example.com") && !held.includes(ADA.userId), held);
+  // The service idled out and started again.
+  const again = await relayed(t, options);
+  assert.equal((await again.post(CALL, someone(1))).status, 429);
+  clock += 3600_000;
+  assert.equal((await again.post(CALL, someone(1))).status, 200);
+
+  const env = serviceSpec("websearch", { tenant: "t", ports: { websearch: 8320 }, features: {} }, { repo: "/repo", home: "/home/svc" }).env;
+  assert.equal(env.VERA_RELAY_SPEND_FILE, `/home/svc/.local/state/${RELAY_SPEND_FILE}`);
+  assert.ok(BACKUP_LEFT_OUT["svc-state"].includes(`./${RELAY_SPEND_FILE}`));
 });
 
 test("the provider's call is given up when the connection closes", async (t) => {

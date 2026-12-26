@@ -184,6 +184,7 @@ const relay = createModelRelay({
   tenant: tenantNow,
   jobs,
   key: () => readServiceKey(join(clientsDir(), tenantNow().id), MODEL_RELAY_KEY_FILE),
+  spendFile: process.env.VERA_RELAY_SPEND_FILE,
   log: (line) => process.stderr.write(`[websearch] ${line}\n`),
 });
 
