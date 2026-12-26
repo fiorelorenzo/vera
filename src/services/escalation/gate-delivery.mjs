@@ -57,6 +57,9 @@ export function createGateDelivery({ push, persona = () => "Vera", locale = () =
 
   /** The path the tap opens and the tag the notification lives under, for a gate that is not a screen handoff. */
   function standalone(gate) {
+    // A plan's proposal is read and approved where the plan is drawn: in its chat.
+    const chat = gate.form?.plan && gate.form.about?.kind === "plan" ? gate.form.about.facts.find((fact) => fact.type === "plan")?.chat : null;
+    if (chat) return { path: appPath({ conversationId: chat }), tag: gateTag(gate.id) };
     if (gate.kind === "password") {
       const ask = askOf(gate);
       // The secret store is in memory: after a restart of this service the request is gone, and nobody could answer it.

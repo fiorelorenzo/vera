@@ -6,7 +6,8 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { ListChecks } from 'lucide-react';
 import { Button } from '@librechat/client';
-import type { Plan, PlanStage } from '~/hooks/usePlans';
+import type { Plan, PlanAct, PlanStage } from '~/hooks/usePlans';
+import { isChangeNotMade } from '~/hooks/usePlans';
 import type { TranslationKeys } from '~/hooks';
 import useAskInProject from '~/hooks/useAskInProject';
 import { useLocalize } from '~/hooks';
@@ -48,6 +49,10 @@ export function usePlanWaits(plan: Plan): string {
   }
   if (!plan.mine && waits.kind !== 'turn' && waits.kind !== 'filing') {
     return localize('com_ui_plan_waits_someone');
+  }
+  /* A turn on a plan with a proposal is the change the person asked for. */
+  if (waits.kind === 'turn' && plan.requests?.some((request) => request.sent !== true)) {
+    return localize('com_ui_plan_tree_changing');
   }
   if (waits.kind === 'answers') {
     return localize('com_ui_plan_waits_answers', { count: waits.count ?? 1 });
@@ -95,7 +100,7 @@ export default function PlanHeader({
   children,
 }: {
   plan: Plan;
-  act: (planId: string, action: 'retry' | 'drop') => Promise<void>;
+  act: PlanAct;
   /** Actions of the surface that draws it. */
   children?: ReactNode;
 }) {
@@ -130,11 +135,15 @@ export default function PlanHeader({
             {waits}
           </p>
         </div>
-        {stopped != null && !chatLost && (
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={retry}>
-            {localize('com_ui_plan_try_again')}
-          </Button>
-        )}
+        {/* A refused card and a change that was not made are gone on from in the tree. */}
+        {stopped != null &&
+          !chatLost &&
+          plan.proposal?.refused == null &&
+          !isChangeNotMade(plan) && (
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={retry}>
+              {localize('com_ui_plan_try_again')}
+            </Button>
+          )}
         {children}
       </div>
       {chatLost && (

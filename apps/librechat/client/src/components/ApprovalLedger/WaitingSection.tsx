@@ -6,12 +6,13 @@ import { MessagesSquare, Shapes } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { InitiativeRow } from '../Chat/Initiative/types';
-import { rowOfPassword, useQuestionRows } from '../Chat/Asks/questionRows';
+import { isProposal, planOf, rowOfPassword, useQuestionRows } from '../Chat/Asks/questionRows';
 import { useBrowserPanelEnabled } from '~/hooks/useBrowserLive';
 import { useWaiting, useWaitingChats } from './useWaiting';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
 import { useGetStartupConfig } from '~/data-provider';
 import RowList from '../Chat/Initiative/RowList';
+import PlanApproval from '../Plans/PlanApproval';
 import { useLocalize } from '~/hooks';
 import { LEDGER_QUERY_KEY } from './useApprovalLedger';
 import { toolTitle } from './summary';
@@ -25,7 +26,14 @@ export default function WaitingSection() {
   const { asks, answerGate, chatIds, artifacts, count, known, failed } =
     useWaiting(artifactsEnabled);
   const { data: waiting, isError: titlesFailed } = useWaitingChats(chatIds);
-  const questions = useQuestionRows(asks, answerGate);
+  /* A plan's proposal is drawn as its tree, where it is approved. */
+  const questions = useQuestionRows(
+    asks.filter((ask) => !isProposal(ask)),
+    answerGate,
+  );
+  const proposals = asks.flatMap((ask) =>
+    ask.status === 'pending' && isProposal(ask) ? [planOf(ask)!.id] : [],
+  );
   const browserPanel = useBrowserPanelEnabled();
   const passwords = asks.flatMap((ask) =>
     ask.kind === 'password' && ask.status === 'pending'
@@ -104,6 +112,11 @@ export default function WaitingSection() {
           {localize('com_ui_waiting_failed')}
         </p>
       )}
+      {proposals.map((planId) => (
+        <div key={planId} className="mt-3">
+          <PlanApproval planId={planId} />
+        </div>
+      ))}
       <RowList
         rows={drawn.current ? [...questions, ...passwords, ...chats, ...pages] : []}
         label={localize('com_ui_waiting_title')}

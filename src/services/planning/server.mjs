@@ -84,7 +84,7 @@ setInterval(async () => {
 }, TICK_MS).unref();
 
 const reports = tenant.features.codeReader ? codeReports({ url: `http://127.0.0.1:${tenant.codeReader.port ?? DEFAULT_CODE_READER_PORT}` }) : undefined;
-const tools = createTools({ plans, authorize: access.authorize, filing: Boolean(filing), strings, reports });
+const tools = createTools({ plans, authorize: access.authorize, filing: Boolean(filing), reports });
 const server = serveMcp({
   port,
   token,

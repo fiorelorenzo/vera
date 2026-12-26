@@ -3,7 +3,9 @@
 // by itself in its chat. A yes to a proposal is filed by Vera Code's service. Every step is written down before it is done
 // elsewhere, so a restart at any point does it again under the same names and nothing happens twice.
 import { plainText } from "../../shared/question.mjs";
-import { LIMITS, PlanError, cardsOf, dueToGoOn, findingsOf, isDone, isOpen, newPlanId, questionsOf, turnInput, viewOf } from "./plan.mjs";
+import { PlanError } from "./error.mjs";
+import { LIMITS, dueToGoOn, findingsOf, isDone, isOpen, newPlanId, questionsOf, turnInput, viewOf } from "./plan.mjs";
+import { editTree, revise, toFile } from "./tree.mjs";
 
 const MAX_RETRY_MS = 3600_000;
 /** How often a plan that waits for its person is checked to still have its project and its chat. */
@@ -96,23 +98,24 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     };
   }
 
+  /**
+   * That a proposal waits: its question opens the plan, where it is read and approved. It offers no yes, since a yes names
+   * the version the person saw and only the tree sends one.
+   */
   function gateOfProposal(plan) {
-    const { title, cards } = plan.proposal;
-    const options = [strings.create, strings.drop];
-    const room = Math.floor(3400 / cards.length);
+    const { title } = plan.proposal;
     return {
-      // The cards follow the sentence: who reads only this text must see what they say yes to.
-      question: [title, strings.createQuestion(cards.length), "", ...cards.map((card) => `- ${plainText(card.title, room) ?? "-"}`)].join("\n"),
-      options,
+      question: [title, strings.proposalReady(toFile(plan.proposal).length)].join("\n"),
+      options: [strings.drop],
       userId: plan.by,
       form: {
         about: {
           v: 1,
           kind: "plan",
           title: plainText(title, 200) ?? plan.id,
-          facts: [{ type: "cards", titles: cards.map((card) => plainText(card.title, 200) ?? "-") }, factOf(plan)],
+          facts: [factOf(plan)],
           links: [],
-          answers: [{ value: options[0], label: options[0], consequence: "cards-created" }, { value: options[1], label: options[1], consequence: "nothing-created" }],
+          answers: [{ value: strings.drop, label: strings.drop, consequence: "nothing-created" }],
         },
         plan: { id: plan.id, question: PROPOSAL },
       },
@@ -206,14 +209,22 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     const { proposal } = plan;
     if (proposal && !proposal.decision && proposal.gate) {
       const gate = byId.get(proposal.gate);
-      if (gate === null || gate?.closed === "expired") {
+      // Gone, lapsed or taken back with nothing decided, as by a redo that then failed: asked again.
+      if (gate === null || gate?.closed) {
         delete proposal.gate;
         changed = true;
-      } else if (gate?.status === "resolved" && !gate.closed) {
+      } else if (gate?.status === "resolved") {
         changed = true;
-        // Anything but a yes leaves the tracker alone.
-        proposal.decision = gate.resolution === gate.options[0] ? "create" : "drop";
-        if (proposal.decision === "drop") plan.stage = "dropped";
+        if (gate.resolution === gate.options.at(-1)) {
+          proposal.decision = "drop";
+          plan.stage = "dropped";
+        } else if (gate.options.length === 2 && gate.resolution === gate.options[0] && proposal.version === 1) {
+          // The yes of 1.0.0-rc.90's question, which listed the cards it was said to: they are still those.
+          proposal.decision = "create";
+          // As a yes on the tree does: what had stopped the plan does not hold the cards back.
+          delete plan.halted;
+          plan.wake = null;
+        } else delete proposal.gate;
       }
     }
     return changed;
@@ -309,6 +320,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         if (isOpen(question) && !question.artifact) question.skipped = true;
         if (question.told === undefined && (question.answeredAt !== undefined || question.skipped || question.lapsed)) question.told = round;
       }
+      for (const request of next.requests ?? []) request.told ??= round;
       next.round = round;
       delete next.again;
       // The voice reads again with what it was told, until it asks or proposes.
@@ -350,7 +362,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         failed = true;
         next.wake = { round, since, state: "failed", reason: outcome.reason ?? "error", failedAt: now() };
         // Nobody was told: the next round carries these again.
-        for (const question of next.questions) if (question.told === round) delete question.told;
+        for (const said of [...next.questions, ...(next.requests ?? [])]) if (said.told === round) delete said.told;
       } else {
         if (next.wake.state === outcome.state) return false;
         next.wake.state = outcome.state;
@@ -361,9 +373,10 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
   }
 
   /** Stops a plan and says so once: nothing of it moves again until the person asks. */
-  async function halt(id, reason) {
+  async function halt(id, reason, also) {
     const halted = await store.change(id, (next) => {
       next.halted = reason;
+      also?.(next);
     });
     stop(halted, reason);
     return halted;
@@ -405,17 +418,19 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
   async function file(plan) {
     if (!(await reaches(plan.by, plan.project))) return halt(plan.id, "access");
     if (!filing) return halt(plan.id, "filing");
-    const { beside, cards } = plan.proposal;
-    for (const [index, card] of cards.entries()) {
-      if (plan.proposal.created[index]) continue;
+    const { beside } = plan.proposal;
+    for (const card of toFile(plan.proposal)) {
+      if (plan.proposal.created[card.id]) continue;
       try {
-        const identifier = await filing.card(plan.email, beside, `${plan.id}/${index}`, card);
+        const identifier = await filing.card(plan.email, beside, `${plan.id}/${card.key ?? card.id}`, card);
         plan = await store.change(plan.id, (next) => {
-          next.proposal.created[index] = identifier;
+          next.proposal.created[card.id] = identifier;
         });
       } catch (error) {
         log({ level: "warn", msg: "a plan's card was not created", plan: plan.id, error: error.message });
-        if (error.permanent) return halt(plan.id, "filing");
+        // Said with the tracker's words, so that the person corrects the card or leaves it out.
+        // A refusal of the card to file beside is no fault of the one in hand.
+        if (error.permanent) return halt(plan.id, "filing", (next) => (next.proposal.refused = { ...(error.beside ? {} : { card: card.id }), reason: plainText(error.message, 300) ?? "" }));
         await store.change(plan.id, (next) => {
           next.proposal.tries = (next.proposal.tries ?? 0) + 1;
           next.proposal.notBefore = now() + Math.min(MAX_RETRY_MS, 30_000 * 2 ** next.proposal.tries);
@@ -484,6 +499,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         // The voice works on it here and reads, with what this call gives back, what was answered or closed: no turn is owed for that.
         for (const question of next.questions) if (question.told === undefined && (question.lapsed || (moves && (question.answeredAt !== undefined || question.skipped)))) question.told = next.round;
         if (!moves) return true;
+        // A change asked and not made stays untold: the turn in the new chat carries it.
         next.conversationId = conversationId;
         next.voice = caller.voice ?? next.voice;
         next.wake = null;
@@ -503,6 +519,21 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     const found = await readable(caller, id);
     if (found.by !== caller.userId) throw new PlanError("Only the person who started the plan can do that.", 403);
     return found;
+  }
+
+  const closed = () => new PlanError("The plan can no longer be changed.", 409, "closed");
+  const undecided = (plan) => Boolean(plan.proposal) && !plan.proposal.decision && !isDone(plan);
+  /** Also after the yes, once the tracker refused a card: what is not in it yet is theirs to correct. */
+  const correctable = (plan) => undecided(plan) || (!isDone(plan) && plan.halted === "filing" && Boolean(plan.proposal?.refused));
+
+  /** A change to the person's own proposal, on the plan as it is by then: a yes that landed in between closes it. */
+  async function changeOwn(caller, id, allowed, apply) {
+    if (!allowed(await own(caller, id))) throw closed();
+    const after = await store.change(id, (next) => {
+      if (!allowed(next)) throw closed();
+      return apply(next);
+    });
+    return viewOf(after, caller.userId);
   }
 
   return {
@@ -576,21 +607,115 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       return ensureGates(after.id);
     },
 
+    /**
+     * Proposes the tree, or redoes a part of it by id. Answers `{ plan, kept, changed }`: `kept` says what the person had
+     * changed that the call would have. A tree that changed is put to the person again.
+     */
     async propose(caller, input, conversationId) {
       if (!filing) throw new PlanError("This installation cannot file cards from a plan: write the plan in the project's pages instead.");
       const found = await mine(caller, conversationId, input.plan);
       if (found.proposal?.decision) throw new PlanError("This plan's cards are already being created.", 409);
-      const cards = cardsOf(input.cards);
-      const beside = text(input.beside, 60);
+      const beside = text(input.beside, 60) || found.proposal?.beside;
       if (!beside) throw new PlanError("Name in `beside` one of the person's delegated cards: the new ones take its team and project.");
-      const refused = await filing.check(caller.email, beside, cards);
+      const part = { ...input, beside, ...(found.proposal ? {} : { title: input.title ?? found.title }) };
+      // Tried on the tree as it is, to refuse what is wrong before anything is asked or taken back.
+      const tried = revise(found.proposal, part);
+      const refused = await filing.check(caller.email, beside, toFile(tried.proposal));
       if (refused) throw new PlanError(refused);
-      // A new proposal replaces the one still asked.
+      if (!tried.changed) return { plan: found, kept: tried.kept, changed: false };
+      // A new version replaces the question still asked.
       if (found.proposal?.gate && !(await withdraw(found.proposal.gate))) throw new PlanError("The person has just answered the last proposal: read plan_status.", 409);
+      let kept;
       await store.change(found.id, (next) => {
-        next.proposal = { title: plainText(text(input.title, LIMITS.title), LIMITS.title) ?? next.title, beside, cards, created: {} };
+        if (next.proposal?.decision) throw new PlanError("This plan's cards are already being created.", 409);
+        // Made on the tree as it is now, so that an edit landing meanwhile is kept.
+        const result = revise(next.proposal, part);
+        kept = result.kept;
+        next.proposal = { ...result.proposal, created: result.proposal.created ?? {} };
+        delete next.proposal.gate;
+        return true;
       });
-      return ensureGates(found.id);
+      return { plan: await ensureGates(found.id), kept, changed: true };
+    },
+
+    /** One change of the person to their own proposal (`tree.mjs`, `editTree`). `edited` says whether it changed anything. */
+    async edit(caller, id, change) {
+      let edited = false;
+      const view = await changeOwn(caller, id, correctable, (next) => (edited = editTree(next.proposal, change)));
+      return { ...view, edited };
+    },
+
+    /** The person asks the voice to redo a part: it is told in the plan's chat, as an answer is. */
+    async change(caller, id, input) {
+      const asked = plainText(text(input?.text, LIMITS.request + 1), LIMITS.request + 1);
+      if (!asked || asked.length > LIMITS.request) throw new PlanError(`Say what to change, in at most ${LIMITS.request} characters.`);
+      return changeOwn(caller, id, undecided, (next) => {
+        const card = next.proposal.cards.find((each) => each.id === input.card);
+        if (input.card !== undefined && !card) throw new PlanError("That card is no longer in the plan.", 409, "gone");
+        const requests = (next.requests ??= []);
+        // The same words sent twice, as a double tap does, are asked once.
+        if (requests.some((each) => each.told === undefined && each.text === asked && each.card === card?.id)) return false;
+        if (requests.length >= LIMITS.requests) throw new PlanError("Too many changes were asked of this plan: say it in its chat.", 409);
+        requests.push({ id: `r${requests.length + 1}`, text: asked, ...(card ? { card: card.id } : {}), at: now() });
+        return true;
+      });
+    },
+
+    /** Takes back the changes a stopped plan has not made: the tree stays as its person saw it, theirs to approve. */
+    async keep(caller, id) {
+      return changeOwn(caller, id, undecided, (next) => {
+        const failed = next.wake?.state === "failed";
+        if (!failed && !next.halted) throw new PlanError("A change you asked for is being made.", 409, "changing");
+        next.requests = (next.requests ?? []).filter((each) => each.told !== undefined);
+        // Answers the failed turn carried are still to be told: the plan stays stopped for those.
+        if (failed && !next.questions.some((each) => each.answeredAt !== undefined && each.told === undefined)) next.wake = null;
+        return true;
+      });
+    },
+
+    /** A yes to the version of the proposal the person saw: a newer one is not approved by it. */
+    async approve(caller, id, input) {
+      if (!(await own(caller, id)).proposal) throw closed();
+      return locked(id, async () => {
+        let gate;
+        const after = await store.change(id, (next) => {
+          const { proposal } = next;
+          // Said twice, as on two devices, it is one yes.
+          if (proposal.decision === "create") return false;
+          if (!undecided(next)) throw closed();
+          if ((next.wake && next.wake.state !== "failed") || (next.requests ?? []).some((each) => each.told === undefined)) {
+            throw new PlanError("A change you asked for is not made yet.", 409, "changing");
+          }
+          if (input?.version !== proposal.version) throw new PlanError("The plan changed since you looked: read it again.", 409, "changed");
+          if (!toFile(proposal).length) throw new PlanError("There is no card to create.", 409, "empty");
+          proposal.decision = "create";
+          gate = proposal.gate;
+          // Filing needs no chat and no turn: what had stopped the plan does not hold the cards back.
+          delete next.halted;
+          next.wake = null;
+          return true;
+        });
+        await withdraw(gate);
+        return viewOf(after, caller.userId);
+      });
+    },
+
+    /** The version the person has looked at: what the voice changes after it is marked. */
+    async seen(caller, id, input) {
+      const found = await own(caller, id);
+      if (!found.proposal || !Number.isInteger(input?.version)) return viewOf(found, caller.userId);
+      const after = await store.change(found.id, (next) => {
+        const upTo = Math.min(input.version, next.proposal.version);
+        if (upTo <= next.proposal.seen) return false;
+        next.proposal.seen = upTo;
+        return true;
+      });
+      return viewOf(after, caller.userId);
+    },
+
+    /** One plan of a project the person reads. */
+    async one(caller, id) {
+      return viewOf(await readable(caller, id), caller.userId);
     },
 
     /** A person's answers to erase: their plans, and the questions still out for them. */
@@ -604,14 +729,15 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
      * plans of the project it is in: what a plan found in a project's code stays there.
      */
     async status(caller, input, conversationId) {
+      const bodies = Array.isArray(input.cards) ? input.cards.map(String) : [];
       if (input.plan) {
         const found = await readable(caller, input.plan);
         if (found.project !== caller.project) throw new PlanError("There is no such plan in this project.", 404);
-        return { plan: viewOf(found, caller.userId) };
+        return { plan: viewOf(found, caller.userId, { bodies }) };
       }
       if (!caller.project || !(await reaches(caller.userId, caller.project))) return { plans: [] };
       const own = conversationId ? (await store.find({ conversationId, by: caller.userId })).find((plan) => plan.project === caller.project) : null;
-      if (own) return { plan: viewOf(own, caller.userId) };
+      if (own) return { plan: viewOf(own, caller.userId, { bodies }) };
       const plans = await this.list(caller, { project: caller.project });
       return { plans: plans.map(({ id, title, stage, waitsFor, mine: yours }) => ({ id, title, stage, waitsFor, mine: yours })) };
     },
@@ -626,7 +752,8 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         const readableNow = new Set((await records.list(caller.userId)).map(({ id }) => id));
         found = found.filter((plan) => readableNow.has(plan.project));
       }
-      return found.map((plan) => viewOf(plan, caller.userId));
+      // A list carries no card's body: a page reads the one plan it has open.
+      return found.map((plan) => viewOf(plan, caller.userId, { bodies: [] }));
     },
 
     async drop(caller, id) {
@@ -660,7 +787,10 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         delete next.halted;
         probed.delete(next.id);
         next.wake = null;
-        if (next.proposal) Object.assign(next.proposal, { tries: 0, notBefore: 0 });
+        if (next.proposal) {
+          Object.assign(next.proposal, { tries: 0, notBefore: 0 });
+          delete next.proposal.refused;
+        }
         return true;
       });
       return viewOf(after, caller.userId);

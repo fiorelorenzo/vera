@@ -3,12 +3,13 @@
 // ticks or two replicas never overwrite each other.
 import { createMongo } from "../skills/mongo.mjs";
 import { settle } from "./plan.mjs";
+import { fromFlat } from "./tree.mjs";
 
 export const COLLECTION = "veraplans";
 const MOST = 200;
 const ATTEMPTS = 8;
 
-const toPlan = ({ _id, ...doc }) => ({ id: _id, ...doc });
+const toPlan = ({ _id, ...doc }) => ({ id: _id, ...doc, ...(doc.proposal ? { proposal: fromFlat(doc.proposal) } : {}) });
 
 /**
  * @param {object} [deps]

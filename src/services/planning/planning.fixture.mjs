@@ -135,13 +135,13 @@ export function world(t) {
   const made = new Map();
   const filing = {
     fail: null,
-    check: async (email, beside) => (email === ADA.email && beside === "APP-1" ? null : "Name in `beside` one of the person's delegated cards."),
+    check: async (email, beside) => (email === ADA.email && ["APP-1", "OPS-3"].includes(beside) ? null : "Name in `beside` one of the person's delegated cards."),
     async card(email, beside, key, card) {
       if (filing.fail) {
         const error = filing.fail(key);
         if (error) throw error;
       }
-      if (!made.has(key)) made.set(key, { identifier: `APP-${made.size + 2}`, title: card.title });
+      if (!made.has(key)) made.set(key, { identifier: `APP-${made.size + 2}`, title: card.title, estimate: card.estimate });
       return made.get(key).identifier;
     },
   };
