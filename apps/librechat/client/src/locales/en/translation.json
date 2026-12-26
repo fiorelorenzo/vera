@@ -8666,6 +8666,7 @@
   "com_tenant_settings_code_app_create": "Create the App on GitHub",
   "com_tenant_settings_code_app_create_help": "One step: GitHub makes it with what Vera needs and brings you back here.",
   "com_tenant_settings_code_app_existing": "Use an App you already have",
+  "com_tenant_settings_code_app_offer_sign_in": "People can sign in: add the client secret",
   "com_tenant_settings_code_app_organization": "Organization (optional)",
   "com_tenant_settings_code_app_permissions_read": "The App needs to read Contents, Issues, Pull requests and Organization projects, and to be installed on the repositories to read.",
   "com_tenant_settings_code_app_ready": "People can sign in and link repositories to their projects.",
