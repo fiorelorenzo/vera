@@ -6,6 +6,8 @@ const COLLECTION_NAME = 'mcp_last_tool_lists';
 export interface MCPLastToolListScope {
   userId: string;
   serverName: string;
+  /** Which client capabilities the list was read with; each profile has its own row. What removes rows removes both. */
+  capabilityProfile?: string;
 }
 
 export interface MCPLastToolList extends MCPLastToolListScope {
@@ -74,8 +76,22 @@ type ListDocument = MCPLastToolListScope & { _id: string; key: string } & Partia
     Pick<MCPLastToolList, 'tools' | 'credential'> & MCPServerHoldRow
   >;
 
-const listId = (userId: string, serverName: string): string =>
-  JSON.stringify([String(userId), serverName]);
+/**
+ * A connection without MCP Apps (a runner's connector list, the head reading on its own, the sync) asks the same person's server as
+ * their chats do, under another key: in one row it would take the chats' list with it. The row without a suffix is the MCP Apps one,
+ * which is what chats read where Apps is on.
+ */
+const listId = (userId: string, serverName: string, capabilityProfile?: string): string =>
+  JSON.stringify(
+    capabilityProfile === 'standard'
+      ? [String(userId), serverName, capabilityProfile]
+      : [String(userId), serverName],
+  );
+
+const everyListId = (userId: string, serverName: string): string[] => [
+  listId(userId, serverName),
+  listId(userId, serverName, 'standard'),
+];
 
 /** TENANT-ONLY (LOR-1704): the last tool list each person got from each MCP server, one row per pair, kept across restarts. */
 export function createMCPLastToolListMethods(
@@ -106,13 +122,13 @@ export function createMCPLastToolListMethods(
 
   /** Writes a person's row for a server, leaving of it only what was written. */
   async function write(
-    { userId, serverName }: MCPLastToolListScope,
+    { userId, serverName, capabilityProfile }: MCPLastToolListScope,
     set: { key: string } & Partial<
       Pick<MCPLastToolList, 'tools' | 'credential'> & MCPServerHoldRow
     >,
     unset: Partial<Record<'tools' | 'credential' | keyof MCPServerHoldRow, ''>>,
   ): Promise<void> {
-    const _id = listId(userId, serverName);
+    const _id = listId(userId, serverName, capabilityProfile);
     await collection().updateOne(
       { _id },
       { $set: { userId: String(userId), serverName, ...set }, $unset: unset },
@@ -125,18 +141,18 @@ export function createMCPLastToolListMethods(
   }
 
   return {
-    async findMCPKeptRow({ userId, serverName }) {
+    async findMCPKeptRow({ userId, serverName, capabilityProfile }) {
       const found = await collection().findOne(
-        { _id: listId(userId, serverName) },
+        { _id: listId(userId, serverName, capabilityProfile) },
         { projection: { key: 1, credential: 1, expireAt: 1 } },
       );
       return found
         ? { key: found.key, credential: found.credential, list: found.expireAt == null }
         : null;
     },
-    async findMCPServerHold({ userId, serverName }, key) {
+    async findMCPServerHold({ userId, serverName, capabilityProfile }, key) {
       const found = await collection().findOne({
-        _id: listId(userId, serverName),
+        _id: listId(userId, serverName, capabilityProfile),
         key,
         expireAt: { $gt: new Date() },
       });
@@ -149,7 +165,7 @@ export function createMCPLastToolListMethods(
           }
         : null;
     },
-    async saveMCPServerHold({ userId, serverName, key, needsSignIn, failures, retryAt, expireAt }) {
+    async saveMCPServerHold({ key, needsSignIn, failures, retryAt, expireAt, ...scope }) {
       /** Only rows with `expireAt` expire: a kept list has none. */
       expiryIndexed ??= buildIndexWithRetry(
         () => collection().createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }),
@@ -160,41 +176,41 @@ export function createMCPLastToolListMethods(
       });
       await expiryIndexed;
       await write(
-        { userId, serverName },
+        scope,
         { key, needsSignIn, failures, retryAt, expireAt },
         { tools: '', credential: '' },
       );
     },
     async deleteMCPServerHold({ userId, serverName }) {
-      await collection().deleteOne({
-        _id: listId(userId, serverName),
+      await collection().deleteMany({
+        _id: { $in: everyListId(userId, serverName) },
         retryAt: { $exists: true },
       });
     },
     async deleteMCPListUnlessUnder({ userId, serverName }, credential) {
-      await collection().deleteOne({
-        _id: listId(userId, serverName),
+      await collection().deleteMany({
+        _id: { $in: everyListId(userId, serverName) },
         credential: { $ne: credential },
       });
     },
     async deleteMCPKeptList({ userId, serverName }, unless) {
-      await collection().deleteOne({
-        _id: listId(userId, serverName),
+      await collection().deleteMany({
+        _id: { $in: everyListId(userId, serverName) },
         tools: { $exists: true },
         ...(unless != null && { credential: { $ne: unless } }),
       });
     },
-    async findMCPLastToolList({ userId, serverName }, key, credential) {
+    async findMCPLastToolList({ userId, serverName, capabilityProfile }, key, credential) {
       const found = await collection().findOne({
-        _id: listId(userId, serverName),
+        _id: listId(userId, serverName, capabilityProfile),
         key,
         ...(credential != null && { credential }),
       });
       return found?.tools ?? null;
     },
-    async saveMCPLastToolList({ userId, serverName, key, tools, credential }) {
+    async saveMCPLastToolList({ key, tools, credential, ...scope }) {
       await write(
-        { userId, serverName },
+        scope,
         { key, tools, ...(credential != null && { credential }) },
         {
           needsSignIn: '',
@@ -211,7 +227,7 @@ export function createMCPLastToolListMethods(
         .toArray();
       const held = new Map<string, string[]>();
       for (const { userId, serverName } of rows) {
-        held.set(userId, [...(held.get(userId) ?? []), serverName]);
+        held.set(userId, [...new Set([...(held.get(userId) ?? []), serverName])]);
       }
       const people = new Map(
         (await peopleWithAccess([...held.keys()])).map((person) => [String(person._id), person]),
@@ -225,7 +241,7 @@ export function createMCPLastToolListMethods(
     async deleteMCPLastToolLists(userId, serverNames) {
       await collection().deleteMany(
         serverNames
-          ? { _id: { $in: serverNames.map((serverName) => listId(userId, serverName)) } }
+          ? { _id: { $in: serverNames.flatMap((serverName) => everyListId(userId, serverName)) } }
           : { userId: String(userId) },
       );
     },

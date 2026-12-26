@@ -14,6 +14,7 @@ import {
   refreshAfterFirstCall,
   startDeferredRefreshes,
 } from './lastTools';
+import { MCP_APPS_CAPABILITY_PROFILE, STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
 import { createMCPCatalogStore } from './catalog/store';
 import { MCPTokenStorage } from './oauth/tokens';
 import { createMCPToolCacheService, formatMCPServerTools } from './tools';
@@ -150,6 +151,48 @@ describe('the list of a service somebody else runs', () => {
     expect(isOfAnotherService(at('https://mcp.example.com/mcp'))).toBe(true);
     expect(isOfAnotherService(at('http://127.0.0.1:8333/mcp'))).toBe(false);
     expect(isOfAnotherService({ command: 'node' } as unknown as ParsedServerConfig)).toBe(false);
+  });
+});
+
+describe('a person and a server, asked under both capability profiles', () => {
+  const chats = {
+    ...scope,
+    configGeneration: 'apps-gen',
+    capabilityProfile: MCP_APPS_CAPABILITY_PROFILE,
+  };
+  const other = {
+    ...scope,
+    configGeneration: 'standard-gen',
+    capabilityProfile: STANDARD_MCP_CAPABILITY_PROFILE,
+  };
+
+  it('keeps the chats list when a connection without MCP Apps writes its own or a note', async () => {
+    const kept = lists();
+    await kept.save({ ...chats, tools: tools('a') });
+
+    await kept.save({ ...other, tools: tools('b') });
+    await expect(kept.load(chats)).resolves.toEqual(tools('a'));
+    await expect(kept.load(other)).resolves.toEqual(tools('b'));
+
+    await kept.saveHold({
+      ...other,
+      hold: { needsSignIn: false, failures: 1, retryAt: 0, expireAt: Date.now() + 60_000 },
+    });
+    await expect(kept.load(chats)).resolves.toEqual(tools('a'));
+  });
+
+  it('removes both with the person', async () => {
+    const kept = lists();
+    await kept.save({ ...chats, tools: tools('a') });
+    await kept.save({ ...other, tools: tools('b') });
+    await expect(kept.holders()).resolves.toEqual([
+      expect.objectContaining({ serverNames: [scope.serverName] }),
+    ]);
+
+    await kept.remove(scope.userId, [scope.serverName]);
+
+    await expect(kept.load(chats)).resolves.toBeNull();
+    await expect(kept.load(other)).resolves.toBeNull();
   });
 });
 

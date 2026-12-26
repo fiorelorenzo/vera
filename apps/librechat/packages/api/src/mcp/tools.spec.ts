@@ -452,6 +452,7 @@ describe('createMCPToolCacheService', () => {
         userId: 'u1',
         serverName: 'tenant',
         configGeneration: getMCPToolCatalogGeneration(tenantConfig),
+        capabilityProfile: 'standard',
         publicationGeneration: 'connection-generation',
         keepAcrossRestarts: true,
         underSignIn: false,
