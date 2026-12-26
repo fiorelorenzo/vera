@@ -341,20 +341,23 @@ describe('the erasure job', () => {
   it.each([
     ['the Settings service, which holds their connected accounts and entries', 'settings'],
     ['the projects service, which alone says which projects others wrote in', 'projects'],
-  ])('keeps the address and the account while %s has not answered, however long', async (_, service) => {
-    answers = { [service]: Array.from({ length: 4 }, () => new Error('down')) };
-    const jobs = erasures();
-    const { ref } = await ask(jobs);
-    await jobs.run(ref);
-    clock += 3 * 3_600_000;
-    await jobs.tick();
+  ])(
+    'keeps the address and the account while %s has not answered, however long',
+    async (_, service) => {
+      answers = { [service]: Array.from({ length: 4 }, () => new Error('down')) };
+      const jobs = erasures();
+      const { ref } = await ask(jobs);
+      await jobs.run(ref);
+      clock += 3 * 3_600_000;
+      await jobs.tick();
 
-    expect((await jobs.get(ref)).releasable).toBeUndefined();
-    expect(await jobs.release(ref)).toMatchObject({ ok: false, code: 'too_early' });
-    expect(eraseHead).not.toHaveBeenCalled();
-    expect(released).toEqual([]);
-    expect([...(await erasingAddresses())]).toContain('ada@example.com');
-  });
+      expect((await jobs.get(ref)).releasable).toBeUndefined();
+      expect(await jobs.release(ref)).toMatchObject({ ok: false, code: 'too_early' });
+      expect(eraseHead).not.toHaveBeenCalled();
+      expect(released).toEqual([]);
+      expect([...(await erasingAddresses())]).toContain('ada@example.com');
+    },
+  );
 
   it('leaves a switched-off part waiting, never nothing there, until the Settings service has looked', async () => {
     answers = { settings: [new Error('down')] };
