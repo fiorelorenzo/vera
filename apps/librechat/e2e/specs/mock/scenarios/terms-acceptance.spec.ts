@@ -107,7 +107,9 @@ async function startOAuth(
     {
       method,
       headers: session.headers,
-      params: mcp ? { userId: session.userId, flowId: `tenant:${E2E_TENANT_ID}:${session.userId}:e2e-server` } : {},
+      params: mcp
+        ? { userId: session.userId, flowId: `tenant:${E2E_TENANT_ID}:${session.userId}:e2e-server` }
+        : {},
       failOnStatusCode: false,
       maxRedirects: 0,
     },
