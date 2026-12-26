@@ -105,9 +105,6 @@
      "argument": "sourceDocUrl",
      "any": true
     }
-   ],
-   "plain": [
-    ""
    ]
   },
   {
@@ -148,9 +145,6 @@
      "argument": "sourceDocUrl",
      "any": true
     }
-   ],
-   "plain": [
-    ""
    ]
   },
   {
@@ -205,9 +199,6 @@
      "argument": "sourceDocUrls",
      "any": true
     }
-   ],
-   "plain": [
-    ""
    ]
   }
  ],

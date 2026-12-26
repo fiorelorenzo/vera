@@ -7,6 +7,7 @@ import { chatPolicy, chatRules } from "./chat.mjs";
 import { ENTRIES } from "./entries.mjs";
 
 const FIXTURE = new URL("../../../../apps/librechat/packages/api/src/agents/hitl/chatPolicy.fixture.json", import.meta.url);
+const EVERY = new URL("../../../../apps/librechat/packages/api/src/agents/hitl/chatPolicyEvery.fixture.json", import.meta.url);
 
 const gated = (name, url, fields = {}) => ({
   name,
@@ -28,6 +29,13 @@ test("the policy the head's specs judge calls with is the one the render writes"
   const text = `${JSON.stringify(policy, null, 1)}\n`;
   if (process.env.VERA_UPDATE_FIXTURES) writeFileSync(FIXTURE, text);
   assert.equal(readFileSync(FIXTURE, "utf8"), text);
+});
+
+test("the policy of a tenant with every connector of the catalog is the one the head's schema is tested on: a head refuses its whole file for one bad field", () => {
+  const policy = chatPolicy([...ENTRIES.map((entry) => catalog(entry.id, entry.id)), gated("wix", WIX)], "/watch.json");
+  const text = `${JSON.stringify(policy, null, 1)}\n`;
+  if (process.env.VERA_UPDATE_FIXTURES) writeFileSync(EVERY, text);
+  assert.equal(readFileSync(EVERY, "utf8"), text);
 });
 
 test("what the tenant file says wins: a tool it lists, a read it left out, a connector it sorted", () => {
