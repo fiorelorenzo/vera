@@ -26,6 +26,10 @@
 //   connectors.add_custom     add a connector by its address, one the catalog does not list
 //   browsers.add       make a new, empty browser profile
 //   secrets.write      name a machine key, grant it to machines and set its value; a machine reads one only through its grant, never by this capability
+//
+// Connecting one's OWN accounts is not a grant: it is everybody's, unless the installation says otherwise (`ACCOUNT_KINDS`, `accountAccess` below). The capabilities
+// above that are about connectors keep what only an administrator hands out: a connector for everybody (Settings) and one by its address or a command.
+//
 //   sharing            share one of one's own chats, read only, with chosen colleagues or a role of the installation (`sections.mjs` writes it into the head's SHARED_LINKS bits);
 //                      opening what was shared with one needs no grant, and it never makes a link anyone can open
 //   sharing.public     open a chat one shares to anyone who has the link, without signing in; held by administrators until a role is given it, does nothing without
@@ -71,6 +75,83 @@ const withImplied = (grants) => {
   return held;
 };
 
+/**
+ * The kinds of account a person connects for themselves, which everybody may unless it is refused: `access.notAllowed` (everybody but the administrators), and
+ * `notAllowed` of their role (`access.member.notAllowed` for those in no role). Each is theirs alone: nobody else's chat reaches it.
+ */
+export const ACCOUNT_KINDS = Object.freeze(["google", "services", "whatsapp", "telegram", "browser", "machine", "plan", "github"]);
+
+/**
+ * The grant a kind took before connecting one's own was everybody's. A role written then, with a `grants` list and no `notAllowed`, keeps being judged by it: what the
+ * file says explicitly stays. The kinds not listed never took one.
+ */
+const GRANT_OF_ACCOUNT = Object.freeze({
+  google: "connectors.add_supported",
+  services: "connectors.add_supported",
+  whatsapp: "connectors.add_supported",
+  telegram: "connectors.add_supported",
+  browser: "browsers.add",
+});
+
+/** What the personal browser is made of: using one's own profiles (`browser.use`) and making one (`browsers.add`). */
+const BROWSER_GRANTS = Object.freeze(["browser.use", "browsers.add"]);
+
+/**
+ * How the people of `source` (a declared role, or `access.member`) may connect their own account of `kind`: `"open"` (everybody's), `"grant"` (a role written before,
+ * which holds the grant it took), or null (not allowed).
+ */
+export function sourceAccount(tenant, source, kind) {
+  if (!ACCOUNT_KINDS.includes(kind)) throw new Error(`unknown account kind "${kind}" (known: ${ACCOUNT_KINDS.join(", ")})`);
+  // A file with no `access` block names no installation anybody is in.
+  if (!tenant?.access || tenant.access.notAllowed?.includes(kind) || source?.notAllowed?.includes(kind)) return null;
+  const grant = GRANT_OF_ACCOUNT[kind];
+  if (grant === undefined || source?.notAllowed !== undefined || source?.grants === undefined) return "open";
+  return withImplied(source.grants).has(grant) ? "grant" : null;
+}
+
+/** The declared role whose lists judge `found` (`roleOf`), or the built-in member role. */
+const sourceOf = (tenant, found) => (found.kind === "custom" ? found.role : tenant?.access?.member ?? {});
+
+/** `sourceAccount` for `who`; an administrator is never limited. */
+export function accountAccess(tenant, who, kind) {
+  const found = roleOf(tenant, who);
+  return found.kind === "admin" ? "open" : sourceAccount(tenant, sourceOf(tenant, found), kind);
+}
+
+/** Whether a `notAllowed` list names `kind` for `who`, as against a role written before whose grants never held it. An administrator is never limited. */
+export function accountRefused(tenant, who, kind) {
+  const found = roleOf(tenant, who);
+  if (found.kind === "admin") return false;
+  return Boolean(tenant?.access?.notAllowed?.includes(kind) || sourceOf(tenant, found).notAllowed?.includes(kind));
+}
+
+/** The kinds that are a connector of the tenant file (the rest are not servers). */
+export const CONNECTOR_KINDS = Object.freeze(["google", "services", "whatsapp", "telegram"]);
+
+/** Whether `who` may connect a connector of their own of any kind from the list. */
+export const mayConnectSome = (tenant, who) => CONNECTOR_KINDS.some((kind) => accountAccess(tenant, who, kind) !== null);
+
+/** The kinds `who` may not connect. */
+export const accountsNotAllowed = (tenant, who) => ACCOUNT_KINDS.filter((kind) => accountAccess(tenant, who, kind) === null);
+
+/** The grants of the people of `source`: its list, what that implies, and the browser of their own where it is allowed. */
+export function sourceGrants(tenant, source) {
+  const held = withImplied(source?.grants ?? []);
+  const browser = sourceAccount(tenant, source, "browser");
+  if (browser === "open") for (const grant of BROWSER_GRANTS) held.add(grant);
+  else if (browser === null) for (const grant of BROWSER_GRANTS) held.delete(grant);
+  return held;
+}
+
+/** The grants the people of `source` hold only because connecting one's own is everybody's: nothing anyone gave them. */
+export function sourceOwnGrants(tenant, source) {
+  const listed = withImplied(source?.grants ?? []);
+  return [...sourceGrants(tenant, source)].filter((grant) => !listed.has(grant));
+}
+
+/** The kinds the people of `source` may not connect. */
+export const sourceRefusals = (tenant, source) => ACCOUNT_KINDS.filter((kind) => sourceAccount(tenant, source, kind) === null);
+
 /** In a `voices` or `connectors` list: every voice, every server. */
 export const ALL = "*";
 
@@ -114,7 +195,8 @@ function pickerOf(tenant, who) {
 }
 
 /**
- * What a person holds: `{ email, role, kind, grants: Set<string>, voices: string[], connectors: string[], models: string[], voicePicker: boolean }`.
+ * What a person holds: `{ email, role, kind, grants: Set<string>, ownGrants: Set<string>, voices: string[], connectors: string[], models: string[], voicePicker: boolean }`.
+ * `ownGrants` are the grants they hold only because connecting one's own is everybody's (the browser): nothing anyone gives them.
  * `voices` and `connectors` are `["*"]` for everything, else the ids and server names allowed. `models` is the model
  * references (`<provider id>/<model id>`) the person may pick besides their voice's own: `["*"]` for an administrator, else
  * the role's list, which is empty (the voice's own model only) when it names none. `voicePicker` is whether they see the
@@ -124,9 +206,9 @@ export function accessOf(tenant, who) {
   const found = roleOf(tenant, who);
   const email = emailOf(who);
   const voicePicker = pickerOf(tenant, who);
-  if (found.kind === "admin") return { email, role: found.name, kind: found.kind, grants: new Set(CAPABILITIES), voices: [ALL], connectors: [ALL], models: [ALL], voicePicker };
-  const source = found.kind === "custom" ? found.role : tenant?.access?.member ?? {};
-  return { email, role: found.name, kind: found.kind, grants: withImplied(source.grants ?? []), voices: listOf(source.voices), connectors: listOf(source.connectors), models: [...(source.models ?? [])], voicePicker };
+  if (found.kind === "admin") return { email, role: found.name, kind: found.kind, grants: new Set(CAPABILITIES), ownGrants: new Set(), voices: [ALL], connectors: [ALL], models: [ALL], voicePicker };
+  const source = sourceOf(tenant, found);
+  return { email, role: found.name, kind: found.kind, grants: sourceGrants(tenant, source), ownGrants: new Set(sourceOwnGrants(tenant, source)), voices: listOf(source.voices), connectors: listOf(source.connectors), models: [...(source.models ?? [])], voicePicker };
 }
 
 /** Whether `who` sees the voice picker (`accessOf().voicePicker`). */

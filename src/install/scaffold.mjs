@@ -336,7 +336,7 @@ export function buildTenant(answers) {
     features,
     credentials,
     deploy: { ingress: ingressBlock(ingress, credentials, need) },
-    ...(features.inboxPush ? { inbox: { senders: [{ name: "inbox", tokenRef: "INBOX_TOKEN", userId }] } } : {}),
+    ...(features.inboxPush ? { inbox: { senders: [{ name: "inbox", tokenRef: "INBOX_TOKEN", userId, email: answers.adminEmail.trim().toLowerCase() }] } } : {}),
   };
   if (features.inboxPush) need("INBOX_TOKEN");
   if (baseUrl) need("ANTHROPIC_ENDPOINT_URL");

@@ -232,6 +232,8 @@ export type SettingsState = {
   toolUse?: Record<string, ConnectorToolUse>;
   jobs: Job[];
   capabilities: string[];
+  /** On the person's own page: they set the keys of their own accounts, with or without `credentials.write`. */
+  ownKeys?: boolean;
   /** The connectors people added for themselves, by name and owner only; their entries in `config.servers` are stubs flagged `personal`. Administrators only. */
   personal?: PersonalConnector[];
   /** The servers that are the installation's own services or a person's browser: not connectors a role picks. */

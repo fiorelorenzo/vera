@@ -9,10 +9,10 @@
 // profile: who made it, for whom, when, and what was imported into it). A profile of the machine that is neither is not listed,
 // not described and not reachable: asking for it is a 404, the same answer as for one that does not exist.
 //
-// Who may manage a profile (`mayManage`, the one rule): whoever holds `settings.write`, or whoever holds `browser.use`
-// and is the profile's owner. Listing needs `settings.read` like the rest of /v1 and shows a caller
-// without `settings.write` only the profiles they may manage. Who may MAKE one (`mayCreate`) is the `browsers.add` capability, which
-// `settings.write` and `browser.use` hold already.
+// Who may manage a profile (`mayManage`, the one rule): whoever holds `settings.write`, or its owner holding `browser.use` or
+// `browsers.add` (whoever may make a browser of their own may put their accounts in it). Listing needs `settings.read` like the rest of
+// /v1 and shows a caller without `settings.write` only the profiles they may manage. Who may MAKE one (`mayCreate`) is the `browsers.add`
+// capability, which `settings.write` and `browser.use` hold, and everybody unless `notAllowed` refuses `browser` (`capabilities.mjs`).
 //
 // A cookie's name and value pass through this file once, on their way to the harness: they are never written to the record, the
 // audit trail, a log or an answer. What is kept is counts and domain names.
@@ -70,8 +70,11 @@ export function peopleOf(tenant) {
 export function mayManage({ tenant, can, email, owner }) {
   if (!email) return false;
   if (can(tenant, email, CAPABILITY.write)) return true;
-  return can(tenant, email, BROWSER_USE) && owner !== null && normalizeEmail(owner) === normalizeEmail(email);
+  return hasBrowser({ tenant, can, email }) && owner !== null && normalizeEmail(owner) === normalizeEmail(email);
 }
+
+/** Whether `email` has a browser of their own at all: using one (`browser.use`) or making one (`browsers.add`). */
+const hasBrowser = ({ tenant, can, email }) => can(tenant, email, BROWSER_USE) || can(tenant, email, CAPABILITY.addBrowser);
 
 /**
  * Whether `email` may make a profile: the `browsers.add` capability of their role. `settings.write` and `browser.use` hold it
@@ -82,8 +85,8 @@ export function mayCreate({ tenant, can, email }) {
   return can(tenant, email, CAPABILITY.addBrowser);
 }
 
-/** Whether `email` works with profiles at all: `settings.write` or `browser.use`. The first gate of a call on a profile that exists; which one is theirs is `mayManage`'s. */
-const mayWork = ({ tenant, can, email }) => Boolean(email) && (can(tenant, email, CAPABILITY.write) || can(tenant, email, BROWSER_USE));
+/** Whether `email` works with profiles at all: `settings.write` or a browser of their own. The first gate of a call on a profile that exists; which one is theirs is `mayManage`'s. */
+const mayWork = ({ tenant, can, email }) => Boolean(email) && (can(tenant, email, CAPABILITY.write) || hasBrowser({ tenant, can, email }));
 
 /** `{ <debugging port>: { server, owner } }` for every browser mount of the tenant, from the mount's own `--browserUrl`. */
 export function mountsOf(tenant) {

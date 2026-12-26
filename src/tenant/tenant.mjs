@@ -44,7 +44,7 @@ import { DEFAULT_NEVER_PICTURE_HOSTS, DEFAULT_NEVER_PICTURE_WORDS, HOST_PATTERN 
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { isOwnService, serviceGate } from "./service-servers.mjs";
 import { HANDOFF_TOOLS_FLAG, WORKSPACE_TOOLS_FLAG, offersHandoff, profileOfMount, writesWorkspaceFlag } from "../services/browser-broker/profile-mount.mjs";
-import { CAPABILITIES, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabilities.mjs";
+import { CAPABILITIES, ACCOUNT_KINDS, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabilities.mjs";
 import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-schema.mjs";
 import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TELEGRAM_PORT, hostedOf, portOf } from "./hosted-servers.mjs";
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
@@ -1870,8 +1870,11 @@ const RoleSchema = z
     admin: z.boolean().default(false),
     // The product capabilities this role holds (`capabilities.mjs`), the voices (ids) and connectors (server
     // names) its members get, `["*"]` for every one. A member of the role marked `admin` holds everything, so
-    // `checkRoles` refuses `grants` there.
-    grants: z.array(z.enum(CAPABILITIES)).default([]),
+    // `checkRoles` refuses `grants` there. Unset is none; written without `notAllowed`, the list also judges which of their own
+    // accounts its members connect, as it did before those were everybody's (`sourceAccount`).
+    grants: z.array(z.enum(CAPABILITIES)).optional(),
+    // The kinds of their own account the role's members may not connect. Unset, none, unless `grants` is written.
+    notAllowed: z.array(z.enum(ACCOUNT_KINDS)).optional(),
     voices: z.array(nonEmpty()).min(1).default([SCOPE_ALL]),
     connectors: z.array(nonEmpty()).min(1).default([SCOPE_ALL]),
     // Whether this role's members see the voice picker. Off (the default): they see none, every new chat starts on the
@@ -1895,7 +1898,9 @@ const RoleSchema = z
 // what their role grants (`capabilities.mjs`).
 const MemberAccessSchema = z
   .object({
-    grants: z.array(z.enum(CAPABILITIES)).default([]),
+    // As `roles[].grants` and `roles[].notAllowed`.
+    grants: z.array(z.enum(CAPABILITIES)).optional(),
+    notAllowed: z.array(z.enum(ACCOUNT_KINDS)).optional(),
     voices: z.array(nonEmpty()).min(1).default([SCOPE_ALL]),
     connectors: z.array(nonEmpty()).min(1).default([SCOPE_ALL]),
     sections: z.array(z.enum(SECTIONS)).optional(),
@@ -1927,6 +1932,8 @@ const AccessSchema = z
     // the head, an administrator included. `personal`: the roles whose sections hold `agents` also build their own, beside the
     // voices; a synced voice is never editable there.
     agents: z.enum(AGENT_MODES).default("central"),
+    // The kinds of their own account nobody but an administrator may connect, on top of each role's `notAllowed`.
+    notAllowed: z.array(z.enum(ACCOUNT_KINDS)).optional(),
     // The built-in member role: everyone signed in who is in no declared role.
     member: MemberAccessSchema.prefault({}),
   })
@@ -2033,7 +2040,7 @@ function checkRoles(tenant, ctx) {
     // document is provably never consulted, so both maps are refused rather than ignored.
     if (role.admin) {
       adminRoles += 1;
-      if (Object.keys(role.capabilities).length > 0 || role.system.length > 0 || role.grants.length > 0 || role.sections !== undefined) {
+      if (Object.keys(role.capabilities).length > 0 || role.system.length > 0 || (role.grants?.length ?? 0) > 0 || (role.notAllowed?.length ?? 0) > 0 || role.sections !== undefined) {
         ctx.addIssue({
           code: "custom",
           path: ["roles", index],

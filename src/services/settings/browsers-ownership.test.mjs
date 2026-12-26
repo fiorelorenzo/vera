@@ -214,14 +214,14 @@ test("giving a profile away is settings.write's: the owner may not, and a strang
   assert.equal(same.profile.owner, "alice@example.com");
 });
 
-test("who may ask at all: a profile that is not theirs is the usual 404, a reader or somebody with no role the usual 403, and each is audited", async (t) => {
+test("who may ask at all: a profile that is not theirs is the usual 404, a reader the usual 403, somebody with no role a browser of their own and no other, and each is audited", async (t) => {
   const { browsers, entries } = await setup(t);
   await browsers.create(ALICE, { name: "alice-made" });
   await reject(browsers.update(BOB, "alice-made", { purpose: "mine now" }), { status: 404, code: "not_found" });
   await reject(browsers.update(BOB, "elsewhere", { purpose: "x" }), { status: 404, code: "not_found" });
   await reject(browsers.update(BOB, "Bad Name", { purpose: "x" }), { status: 404, code: "not_found" });
   await reject(browsers.update(READER, "alice-made", { purpose: "x" }), { status: 403, code: "forbidden" });
-  await reject(browsers.update({ email: "nobody@example.com" }, "alice-made", { purpose: "x" }), { status: 403, code: "forbidden" });
+  await reject(browsers.update({ email: "nobody@example.com" }, "alice-made", { purpose: "x" }), { status: 404, code: "not_found" });
   assert.deepEqual(entries("browser.update").map((e) => e.outcome), ["denied", "denied", "denied", "denied", "denied"]);
 });
 

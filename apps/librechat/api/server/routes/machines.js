@@ -1,7 +1,7 @@
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
-const { requireSection } = require('~/server/services/tenantAccess');
+const { requireSection, accountsNotAllowed } = require('~/server/services/tenantAccess');
 const machines = require('~/server/services/machines');
 const { withdrawAsks } = require('~/server/services/machineAsks');
 
@@ -119,7 +119,15 @@ router.put('/hook-settings', async (req, res) => {
   }
 });
 
+/** Pairing a machine is connecting something of one's own: refused where the installation does not allow it (`notAllowed: [machine]`). */
+const machineRefused = (req, res) =>
+  accountsNotAllowed(req.user).includes('machine') &&
+  Boolean(res.status(403).json({ code: 'ACCOUNT_NOT_ALLOWED', kind: 'machine' }));
+
 router.post('/tickets', async (req, res) => {
+  if (machineRefused(req, res)) {
+    return undefined;
+  }
   const name = machines.cleanName(req.body?.name);
   const asked = machines.parseFlags(req.body?.receives, true);
   if (name === null) {
@@ -159,6 +167,9 @@ for (const decision of ['approve', 'refuse']) {
   router.post(`/requests/:id/${decision}`, async (req, res) => {
     if (!REQUEST_ID.test(req.params.id)) {
       return res.status(404).json({ code: 'REQUEST_NOT_FOUND' });
+    }
+    if (decision === 'approve' && machineRefused(req, res)) {
+      return undefined;
     }
     try {
       const decided = await machines.decideRequest(req.user, req.params.id, decision);

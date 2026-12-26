@@ -35,7 +35,7 @@ test("access is required, and needs an owner, which is lowercased and an email",
   assert.equal(load(team).tenant.access.owner, "owner@example.com");
   const head = accessForHead(load(team).tenant);
   assert.equal(head.owner, "owner@example.com");
-  assert.deepEqual(head.member.grants, []);
+  assert.deepEqual(head.member.grants, ["browser.use", "browsers.add"], "a browser of one's own is everybody's");
   assert.ok(!("multiUser" in head), "the head is no longer told a flag");
 });
 
@@ -141,9 +141,9 @@ test("what the head is told is the owner, the roles' grants and members, and the
   assert.equal(head.owner, "owner@example.com");
   assert.deepEqual(head.roles.map((r) => [r.name, r.admin, r.members, r.grants]), [
     ["ops", true, ["boss@example.com"], []],
-    ["sales", false, ["sam@example.com"], ["browser.use"]],
+    ["sales", false, ["sam@example.com"], ["browser.use", "browsers.add"]],
   ]);
-  assert.deepEqual(head.member, { grants: [], voices: ["*"], connectors: ["*"], models: [], voicePicker: false }, "no sections listed: none exported, every section; no models listed: the voice's own only; the voice picker is off");
+  assert.deepEqual(head.member, { grants: ["browser.use", "browsers.add"], ownGrants: ["browser.use", "browsers.add"], notAllowed: [], voices: ["*"], connectors: ["*"], models: [], voicePicker: false }, "no sections listed: none exported, every section; no models listed: the voice's own only; the voice picker is off");
   assert.equal(head.agents, "central");
   assert.doesNotMatch(JSON.stringify(head), /token|secret|key/i, "nothing secret is exported");
 });

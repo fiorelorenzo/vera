@@ -79,16 +79,22 @@ export function GrantsPicker({
   outside: boolean;
 }) {
   const t = useLocalize();
+  /* A browser of one's own is everybody's: "What people may connect" says who may not, so it is no switch here. What a role already lists stays listed. */
+  const personal = (grant: string) => grant === 'browser.use' || grant === 'browsers.add';
   const options = useCapabilityOptions(everything ? [] : value).filter(
-    (option) => outside || option.value !== 'outside.connect' || value.includes(option.value),
+    (option) =>
+      !personal(option.value) &&
+      (outside || option.value !== 'outside.connect' || value.includes(option.value)),
   );
   return (
     <Checklist
       legend={t('com_tenant_settings_people_can')}
       help={everything ? t('com_tenant_settings_people_can_admin') : undefined}
       options={options}
-      value={everything ? options.map((option) => option.value) : value}
-      onChange={(next) => onChange(orderGrants(next))}
+      value={
+        everything ? options.map((option) => option.value) : value.filter((each) => !personal(each))
+      }
+      onChange={(next) => onChange(orderGrants([...next, ...value.filter(personal)]))}
       disabled={disabled || everything}
     />
   );

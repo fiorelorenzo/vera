@@ -21,7 +21,9 @@
 // on branch `product`), reachable only on loopback, authenticated with a bearer token from a
 // `tenant.inbox.senders` entry (a tokens->userId map, not a single fixed pair). The
 // target user is resolved server-side from the presented token: a caller that could choose
-// the user would be an impersonation primitive.
+// the user would be an impersonation primitive. A person with no sender of their own (anyone
+// invited) is posted to with their notice token, made here from the key the head keeps beside the
+// push subscriptions: it names that one person and posts a note into their own chat, nothing else.
 //
 // Usage:
 //   librechat-say.mjs --text "..." [--from "task-a1b2c3d4"] [--conversation <id>] [--json]
@@ -48,7 +50,7 @@ import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
 import { sendPush } from "./web-push.mjs";
 import { planPush, shouldEscalate, DEFAULT_MOBILE_DELAY_MS } from "./push-routing.mjs";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { chatTag, runTag, noteTag, NO_DEVICE, closePayload, isTag } from "../../shared/push-tags.mjs";
 import { appPath, isAppPath } from "../../shared/push-path.mjs";
 import { clipLine, TEXT_MAX, TITLE_MAX } from "./notifications.mjs";
@@ -143,12 +145,27 @@ function forRecipient(tenant, userId) {
 /** Presence entries (`{ [deviceId]: { ..., userId } }`) of the recipient alone. */
 const presenceOf = (presence, scope) => Object.fromEntries(Object.entries(presence ?? {}).filter(([, p]) => scope.keep(p)));
 
-/** The inbox sender token of the recipient: the sender entry whose `userId` is the recipient's, never another user's
- * (a recipient with none is refused, saying who). */
+/** The notice token of `userId` (`p1.<id>.<HMAC>`, what the head's inbox route checks), or null when the head has left no key here. */
+export function noticeToken(userId) {
+  let key;
+  try {
+    key = fs.readFileSync(path.join(path.dirname(subscriptionFile()), "notice.key"), "utf8").trim();
+  } catch {
+    return null;
+  }
+  return key.length >= 32 ? `p1.${userId}.${createHmac("sha256", key).update(`vera-notice.v1.${userId}`).digest("base64url")}` : null;
+}
+
+/** The inbox token of the recipient: the sender entry whose `userId` is the recipient's, else their own notice token, never another
+ * user's (a recipient with neither is refused, saying who). */
 function tokenFor(tenant, userId) {
   const recipient = recipientOf(tenant, userId);
   const sender = recipient === null ? undefined : (tenant.inbox?.senders ?? []).find((s) => s.userId === recipient);
-  if (!sender) throw new Error(`no inbox sender for user ${recipient ?? "(the owner, unknown)"}: this installation has several users and a message is posted only with the recipient's own sender token`);
+  if (!sender) {
+    const own = recipient === null ? null : noticeToken(recipient);
+    if (own) return own;
+    throw new Error(`no inbox sender for user ${recipient ?? "(the owner, unknown)"}: this installation has several users and a message is posted only with the recipient's own sender token or notice token`);
+  }
   const file = resolveCredentialPath(clientsDir(), tenant, tenant.credentials[sender.tokenRef]);
   try {
     const token = fs.readFileSync(file, "utf8").trim();
@@ -376,6 +393,22 @@ export function subscriberIds() {
   const ids = new Set();
   for (const entry of Array.isArray(stored) ? stored : []) ids.add(entry?.userId === undefined || entry?.userId === null || entry?.userId === "" ? null : String(entry.userId));
   return [...ids];
+}
+
+/** The people who have a device here, with the address they signed in with: `[{ userId, email }]`, how a service that knows someone by address alone finds them. */
+export function devicePeople() {
+  let file;
+  try {
+    file = subscriptionFile();
+  } catch {
+    return []; // no tenant to find the push directory of
+  }
+  const stored = readJson(file, []);
+  const people = new Map();
+  for (const entry of Array.isArray(stored) ? stored : []) {
+    if (entry?.userId && typeof entry.email === "string") people.set(String(entry.userId), entry.email.trim().toLowerCase());
+  }
+  return [...people].map(([userId, email]) => ({ userId, email }));
 }
 
 /**

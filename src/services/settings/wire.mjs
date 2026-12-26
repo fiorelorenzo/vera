@@ -105,7 +105,12 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     can,
     tenantNow,
     browserProfilesFor,
-    profilesOf: async (caller) => (await settings.browsers.list(caller)).profiles ?? [],
+    // Who reads the settings picks among every profile they manage; anyone else among their own.
+    profilesOf: async (caller) => {
+      const tenant = await tenantNow();
+      return (await settings.browsers.list(caller, { own: !can(tenant, caller.email, "settings.read") })).profiles ?? [];
+    },
+    nameTaken: settings.googleNameTaken,
     keepCheck: settings.keepCheck,
     env,
     log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`),

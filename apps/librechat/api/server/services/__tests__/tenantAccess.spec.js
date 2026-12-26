@@ -576,3 +576,32 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.bankOf(plain)).toBeNull();
   });
 });
+
+describe('what a person may not connect', () => {
+  const before = process.env.TENANT_ACCESS;
+  afterEach(() => {
+    process.env.TENANT_ACCESS = before;
+  });
+
+  it('keeps a refused browser refused whatever else a grant implies, and counts nobody’s own as something held over them', () => {
+    process.env.TENANT_ACCESS = JSON.stringify({
+      owner: 'owner@example.com',
+      member: { grants: ['browser.use', 'browsers.add'], ownGrants: ['browser.use', 'browsers.add'] },
+      roles: [
+        {
+          name: 'ops',
+          members: ['ops@example.com'],
+          grants: ['settings.write', 'users.manage'],
+          notAllowed: ['browser', 'machine'],
+        },
+      ],
+    });
+    const ops = { email: 'ops@example.com' };
+    expect(access.can(ops, 'browsers.add')).toBe(false);
+    expect(access.can(ops, 'connectors.add_custom')).toBe(true);
+    expect(access.accountsNotAllowed(ops)).toEqual(['browser', 'machine']);
+    expect(access.accountsNotAllowed({ email: 'owner@example.com' })).toEqual([]);
+    /* `ops` holds no browser, and may still manage a member who has their own. */
+    expect(access.mayManagePerson(ops, 'new@example.com')).toEqual({ ok: true });
+  });
+});

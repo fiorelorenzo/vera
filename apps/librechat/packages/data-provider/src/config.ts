@@ -4224,6 +4224,8 @@ export type TStartupConfig = {
    * in the tenant file. Absent on a head that predates the list: every section is shown.
    */
   sections?: string[];
+  /** Product patch: the kinds of their own account the signed-in person may not connect. Absent: none. */
+  accountsNotAllowed?: string[];
   /**
    * Product patch: the head adds a person's own skills to the catalog of every agent on top of its allowlist (the tenant
    * layer is on). The `$` picker offers them on an agent whose allowlist does not name them. Absent or false: only the allowlist.

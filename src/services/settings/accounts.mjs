@@ -47,6 +47,8 @@ import { ACCOUNT_SERVICE_IDS, RETIRED_HOLDERS, SERVICE_HOLDER_PREFIX, serviceHol
 import { backgroundHold } from "../../providers/usage-windows.mjs";
 import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey, createRenewalCheck, sweepRefreshReceipts } from "../../providers/subscription-proxy.mjs";
 import { ChangeError } from "./changes.mjs";
+import { accountRefused } from "../../tenant/capabilities.mjs";
+import { refusedMessage } from "./own-accounts.mjs";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -192,6 +194,11 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
   async function holdsAccountOf(tenant, caller, service) {
     const proxy = await proxyOf(tenant);
     return proxy.state === "up" && proxy.accounts.some((account) => account.service === service && holds(tenant, account, caller));
+  }
+  /** Whether the caller signed an account of `service` in themselves. */
+  async function ownsAccountOf(tenant, caller, service) {
+    const proxy = await proxyOf(tenant);
+    return proxy.state === "up" && proxy.accounts.some((account) => account.service === service && isMine(account, caller));
   }
   /** An account whose renewal is refused reads as expired in the list, hours before it stops answering; nothing that picks an account for a turn reads this. */
   const renewalRefused = createRenewalCheck();
@@ -765,6 +772,11 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const service = body.service;
     if (!PROXY_SERVICES.includes(service)) throw fail(`Name the service to sign in to: ${PROXY_SERVICES.join(" or ")}.`, "invalid", 400);
     if (!caller?.userId) throw fail("This request does not say whose it is, so an account cannot be made yours.", "invalid", 400);
+    // Signing in again to an account one already has is not connecting a new one.
+    if (accountRefused(tenant, caller.email, "plan") && !(await ownsAccountOf(tenant, caller, service))) {
+      audit.record({ actor: caller, action, target: service, outcome: "denied", detail: { reason: "not allowed here" } });
+      throw fail(refusedMessage("plan"), "forbidden", 403);
+    }
     if (!reachesService(tenant, caller.email, service, { admin: isAdmin(tenant, caller) }) && !(await holdsAccountOf(tenant, caller, service))) {
       audit.record({ actor: caller, action, target: service, outcome: "denied", detail: { reason: "no model on this service" } });
       throw fail(`Your role does not reach a ${SERVICE_NAME[service]} model.`, "forbidden", 403);

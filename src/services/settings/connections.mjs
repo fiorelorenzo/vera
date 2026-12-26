@@ -13,7 +13,7 @@
 //
 // Nothing here takes who the person is from a request: the caller comes from the signed identity, and `owner` is written by the service.
 import { isDeepStrictEqual } from "node:util";
-import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
+import { accountsNotAllowed, canUseVoice, mayConnectSome, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
 import { ChangeError } from "./changes.mjs";
 import { checkProblem } from "./connector-checks.mjs";
@@ -166,7 +166,10 @@ export function createConnections({ current, can, change, undo, head, toolWatch 
       signIns,
       voices: usable.map((voice) => ({ id: voice.id, label: voice.label, client: isClientVoice(voice, servers) })),
       mounts: Object.fromEntries(mine.map((name) => [name, usable.filter((voice) => array(voice.servers).includes(name)).map((voice) => voice.id)])),
-      may: { supported: can(cur.tenant, email, CAPABILITY.addSupported), custom: can(cur.tenant, email, CAPABILITY.addCustom), browser: can(cur.tenant, email, CAPABILITY.addBrowser) },
+      may: { supported: mayConnectSome(cur.tenant, email), custom: can(cur.tenant, email, CAPABILITY.addCustom), browser: can(cur.tenant, email, CAPABILITY.addBrowser) },
+      // The kinds of their own account this person may not connect, and whether the key of one they may is theirs to set.
+      notAllowed: accountsNotAllowed(cur.tenant, email),
+      ownKeys: mayConnectSome(cur.tenant, email),
       browsers: await browsers.list(caller, { own: true }),
     };
   }
@@ -191,14 +194,14 @@ export function createConnections({ current, can, change, undo, head, toolWatch 
   }
 
   /**
-   * Who may use the change and the undo at all, asked before anything is written (a change first commits the hand edits of the tenant's folder): a person who may add a
-   * connector, or who has one of their own, or who made a change of this kind. Anyone else is told what they lack, and it is audited.
+   * Who may use the change and the undo at all, asked before anything is written (a change first commits the hand edits of the tenant's folder): a person who may connect
+   * an account or add a connector, or who has one of their own, or who made a change of this kind. Anyone else is told what they lack, and it is audited.
    */
   async function gate(caller, action) {
     const cur = await current();
     if (cur.tenant === null) throw notLoading();
     const email = normalizeEmail(caller?.email);
-    const adds = email !== "" && [CAPABILITY.addSupported, CAPABILITY.addCustom].some((capability) => can(cur.tenant, email, capability));
+    const adds = email !== "" && (mayConnectSome(cur.tenant, email) || [CAPABILITY.addSupported, CAPABILITY.addCustom].some((capability) => can(cur.tenant, email, capability)));
     if (adds || array(cur.config?.servers).some((server) => isMine(server, email)) || (email !== "" && (await history()).some((entry) => entry.personal && normalizeEmail(entry.author?.email) === email))) return;
     audit.record({ actor: caller, action, outcome: "denied", detail: { capability: CAPABILITY.addSupported } });
     throw refuse(`this account does not hold ${CAPABILITY.addSupported}`);

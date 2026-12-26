@@ -45,6 +45,7 @@ const { filterModelSpecs, filterTenantTexts } = require('~/server/services/tenan
 const {
   settingsAccess,
   sectionsOf,
+  accountsNotAllowed,
   canPickVoice,
   can,
   tenantActive,
@@ -471,6 +472,8 @@ router.get('/', async function (req, res) {
        * client. A route of a section answers 403 to a person without it, whatever this list says.
        */
       sections: sectionsOf(req.user),
+      /** TENANT-ONLY: the kinds of their own account this person may not connect (`notAllowed`), so the pages offer no door the server refuses. */
+      accountsNotAllowed: accountsNotAllowed(req.user),
       /**
        * TENANT-ONLY: with the tenant layer a database skill is its author's alone, and the head adds a person's own
        * skills to the catalog of every agent on top of its allowlist (`resolveAgentScopedSkillIds`). The `$` picker reads this to

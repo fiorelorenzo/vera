@@ -40,7 +40,7 @@ import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
 import { CODE_KEYS_KIND, CODE_READER_REF, CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
 import { accessEndedSubject, addressChangedSubject, describeChange, languageOf, say, subjectFor } from "./text.mjs";
-import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
+import { accessOf, accountAccess, accountRefused, mayConnectSome, normalizeEmail, ownerEmail, sourceRefusals } from "../../tenant/capabilities.mjs";
 import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
 import { StoreError } from "./store.mjs";
 import { pathToString } from "./ops.mjs";
@@ -64,6 +64,9 @@ import { loginFileOf, readLogin } from "../../install/oidc-accounts.mjs";
 import { createSignIn } from "./sign-in.mjs";
 import { listProxyModels, readApiKey } from "../../providers/subscription-proxy.mjs";
 import { isOwnService } from "../../tenant/service-servers.mjs";
+import { accountKindOf, entryIsOpen, refusedMessage } from "./own-accounts.mjs";
+import { googleClientFileFor } from "../../tenant/hosted-servers.mjs";
+import { isMessagingServer } from "./servers.mjs";
 import { notEnabled } from "../../shared/not-enabled.mjs";
 import { checkStorageChange, completeStorageOps, createStorage } from "./storage.mjs";
 
@@ -98,7 +101,22 @@ function grantedBeyond(before, after, actorHolds) {
   const beyond = new Set();
   for (const email of people) {
     const was = accessOf(before, email).grants;
-    for (const cap of accessOf(after, email).grants) if (!was.has(cap) && !actorHolds(cap)) beyond.add(cap);
+    const now = accessOf(after, email);
+    // What everybody holds of their own is not given by anyone.
+    for (const cap of now.grants) if (!was.has(cap) && !now.ownGrants.has(cap) && !actorHolds(cap)) beyond.add(cap);
+  }
+  return [...beyond];
+}
+
+/** The kinds of account this change stops refusing, to everybody or to a role that was there before, which the actor may not connect either. */
+function liftedBeyond(before, after, actorMay) {
+  const audiences = (tenant) => new Map([["", tenant.access?.member], ...(tenant.roles ?? []).map((role) => [role.name, role])]);
+  const were = audiences(before);
+  const beyond = new Set();
+  for (const [name, source] of audiences(after)) {
+    if (!were.has(name)) continue;
+    const still = new Set(sourceRefusals(after, source));
+    for (const kind of sourceRefusals(before, were.get(name))) if (!still.has(kind) && !actorMay(kind)) beyond.add(kind);
   }
   return [...beyond];
 }
@@ -467,12 +485,13 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       // no promotion to the administrators, and not a new owner.
       if (verdict.paths.some((path) => path[0] === "roles" || path[0] === "access")) {
         const beyond = grantedBeyond(tenantNow, verdict.tenant, (cap) => can(tenantNow, caller.email, cap));
+        beyond.push(...liftedBeyond(tenantNow, verdict.tenant, (kind) => accountAccess(tenantNow, caller.email, kind) !== null));
         if (beyond.length > 0) throw new ChangeError(`you can only give what you hold yourself; this change would give ${beyond.join(", ")}`, { code: "forbidden", status: 403, problems: beyond.map((cap) => ({ path: "roles", message: `${cap} is not yours to give` })) });
       }
     }
     if (!trusted) checkStorageChange({ caller, before: tenantNow, after: verdict.tenant, paths: verdict.paths, creds, read: (ref) => credentials.readValue(tenantNow, ref) });
     const caps = new Set(verdict.capabilities);
-    if (creds.length > 0) caps.add(CAPABILITY.credentials);
+    if (creds.length > 0 && !verdict.ownKeys) caps.add(CAPABILITY.credentials);
     if (!trusted) for (const cap of caps) need(caller, tenantNow, cap, action);
     // How people sign in is the owner's, and a new OAuth client is one a test passed with; read before anything is written.
     const signInChange = trusted ? null : signIn.guard(caller, tenantNow, verdict.paths, creds);
@@ -590,6 +609,36 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   }
 
   /**
+   * Whether an earlier version of the file gave a hosted Google account the name `name` to somebody else (or to the installation). The container keeps
+   * an account's sign-in in a store of its name, so a new account under that name would answer with the old one's.
+   */
+  async function googleNameTaken(name, email) {
+    for (const version of await store.versionsNaming("tenant.yaml", googleClientFileFor(name))) {
+      const was = (parseYaml(version)?.servers ?? []).find((server) => server?.name === name && server.hosted?.kind === "google-workspace");
+      if (was && normalizeEmail(was.owner) !== normalizeEmail(email)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * What a change that adds a connector owned by a person must hold besides its capabilities, from whichever page it is made: a refused kind is refused
+   * (the Connections page's change has said so already), a messaging account comes from linking it, and a Google account takes no name that was another's.
+   */
+  async function ownAccountGuard(caller, tenant, after, personal) {
+    const had = new Set((tenant.servers ?? []).map((server) => server.name));
+    for (const server of after.servers ?? []) {
+      if (had.has(server.name)) continue;
+      const kind = accountKindOf(server, connectorCatalog);
+      if (!personal && kind !== null && normalizeEmail(server.owner) === normalizeEmail(caller.email)) {
+        const account = kind === "database" ? "services" : kind;
+        if (accountRefused(tenant, caller.email, account)) throw new ChangeError(refusedMessage(account), { code: "forbidden", status: 403 });
+      }
+      if (!personal && isMessagingServer(server) && !can(tenant, caller.email, CAPABILITY.write)) throw new ChangeError("a WhatsApp or Telegram account is added by linking it, from the Connections page", { code: "forbidden", status: 403 });
+      if (server.hosted?.kind === "google-workspace" && (await googleNameTaken(server.name, server.owner))) throw new ChangeError(`the name "${server.name}" was used by another account here: choose another name`, { code: "name_taken", status: 409 });
+    }
+  }
+
+  /**
    * A change from the head: operations on `tenant.yaml`, files, credentials.
    *
    * `internal` is the service's own change on behalf of a caller (today: the classification of a connector's tools, `classifyConnector`): its
@@ -627,8 +676,9 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
           if (creds.some((c) => foreign.has(c.ref))) throw new ChangeError("that key belongs to another person's own connector: only its owner changes it", { code: "forbidden", status: 403 });
         }
         const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : completeStorageOps(cur.config, request.ops ?? [], creds);
-        const verdict = await prepareChange({ text: cur.text, ops, afterText: trusted ? request.afterText : undefined, files: request.files ?? [], replacedRefs: creds.filter((c) => c.action === "set").map((c) => c.ref), trusted: trusted || internal !== null, actor: caller.email, personal: personal !== null, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, creds.length > 0, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
+        const verdict = await prepareChange({ text: cur.text, ops, afterText: trusted ? request.afterText : undefined, files: request.files ?? [], replacedRefs: creds.filter((c) => c.action === "set").map((c) => c.ref), trusted: trusted || internal !== null, actor: caller.email, personal: personal !== null, authorize: (caps, ownKeys) => authorizeChange(caller, cur.tenant, caps, creds.length > 0 && !ownKeys, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         internal?.guard?.(cur, verdict);
+        if (!trusted && !internal) await ownAccountGuard(caller, cur.tenant, verdict.tenant, personal !== null);
         refuseHeld(cur.text, verdict.afterText);
         if (personal) {
           // A person's own change sets or removes the keys of their own connectors, and no other.
@@ -737,6 +787,12 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   // eslint-disable-next-line no-control-regex
   const toolName = (text) => text.length >= 1 && text.length <= 120 && !/[\u0000-\u001f\u007f]/.test(text);
 
+  /** A catalog entry is used by who may add the supported connectors, and by anybody connecting their own account of a kind that is everybody's. */
+  function needEntry(caller, tenant, entry, action) {
+    if (tenant !== null && caller?.email && entry && entryIsOpen(tenant, caller.email, entry)) return;
+    need(caller, tenant, CAPABILITY.addSupported, action);
+  }
+
   /** The capability a connector is added, and so tested and checked, under: the catalog's for one it lists, the custom one's for any other. */
   const capabilityOfServer = (server) => (connectorCatalog.match(server) ? CAPABILITY.addSupported : CAPABILITY.addCustom);
 
@@ -808,8 +864,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       }
     } else if (body.catalog !== undefined) {
       if (typeof body.catalog !== "string") throw invalid("send the catalog entry's id as `catalog`");
-      need(caller, cur.tenant, CAPABILITY.addSupported, action);
       const entry = connectorCatalog.get?.(body.catalog);
+      needEntry(caller, cur.tenant, entry, action);
       if (!entry) throw new ChangeError("there is no such connector in the catalog", { code: "not_found", status: 404 });
       if (entry.auth.kind === "hosted" || entry.auth.kind === "database") throw invalid("this connector has no address of its own to test: the installation runs it, and it is checked once it is added");
       url = entry.url;
@@ -854,15 +910,17 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
 
   /**
    * The catalog of supported connectors for the wizard (`GET /v1/connectors/catalog`): each entry as the page draws it (no sources), and the names of the
-   * connectors of the tenant that are exactly that entry (`added`). Needs `connectors.add_supported`.
+   * connectors of the tenant that are exactly that entry (`added`). Who holds `connectors.add_supported` gets every entry; anyone else the ones of the kinds they may
+   * connect their own account of (`needEntry`).
    * @param {{email: string, name?: string, userId?: string}} caller
    */
   async function connectorCatalogView(caller) {
     const cur = await current();
-    need(caller, cur.tenant, CAPABILITY.addSupported, "connector.catalog");
+    const all = cur.tenant !== null && Boolean(caller?.email) && can(cur.tenant, caller.email, CAPABILITY.addSupported);
+    if (!all && !(cur.tenant !== null && caller?.email && mayConnectSome(cur.tenant, caller.email))) need(caller, cur.tenant, CAPABILITY.addSupported, "connector.catalog");
     const servers = cur.tenant.servers ?? [];
     // A hosted entry and a person's own WhatsApp or Telegram are containers of the installation's own compose project, and they have no address of their own.
-    const entries = (connectorCatalog.entries?.() ?? []).map((entry) => ({
+    const entries = (connectorCatalog.entries?.() ?? []).filter((entry) => all || entryIsOpen(cur.tenant, caller.email, entry)).map((entry) => ({
       id: entry.id,
       name: entry.name,
       summary: entry.summary,
@@ -879,10 +937,10 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     return { entries };
   }
 
-  /** The product's own logo of a catalog entry, `{ type, bytes }`, or null for an id the catalog does not have. Needs `connectors.add_supported`. */
+  /** The product's own logo of a catalog entry, `{ type, bytes }`, or null for an id the catalog does not have. For who may add or connect something of the list. */
   async function connectorCatalogLogo(caller, id) {
     const cur = await current();
-    need(caller, cur.tenant, CAPABILITY.addSupported, "connector.catalog");
+    if (!(cur.tenant !== null && caller?.email && mayConnectSome(cur.tenant, caller.email))) need(caller, cur.tenant, CAPABILITY.addSupported, "connector.catalog");
     return connectorCatalog.logo?.(id) ?? null;
   }
 
@@ -997,7 +1055,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       const mine = accessOf(now.tenant, caller.email);
       if (mine.kind !== "admin") {
         const theirs = accessOf(now.tenant, email);
-        if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much ends their access");
+        if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability) && !theirs.ownGrants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much ends their access");
       }
       const ops = [];
       (now.tenant.roles ?? []).forEach((role, index) => {
@@ -1103,7 +1161,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       if (mine.kind !== "admin") {
         if (from === ownerEmail(now.tenant)) throw refuseWith("only an administrator changes the owner's address", "forbidden", 403);
         const theirs = accessOf(now.tenant, from);
-        if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much changes their address", "forbidden", 403);
+        if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability) && !theirs.ownGrants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much changes their address", "forbidden", 403);
       }
       // What is a person's own (voices, servers, keys) moves to whatever account takes the address, so it takes more than `users.manage` unless the head vouches for the move:
       // the account at the old address exists and is renamed, or the file ties the account that holds the new one to the person, or an earlier attempt renamed it. Without that
@@ -1357,5 +1415,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   /** Runs `fn` under the lock every change holds, so nothing writes the tenant file or its history meanwhile. */
   const exclusive = (fn) => lock.run(fn);
 
-  return { exclusive, signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { exclusive, googleNameTaken, signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

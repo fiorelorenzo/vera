@@ -33,3 +33,15 @@ export default function useTenantSections() {
     [sections],
   );
 }
+
+/** The kinds of their own account a person may be refused (`ACCOUNT_KINDS` in `src/tenant/capabilities.mjs`) that a page offers a button for. */
+export type RefusableAccount = 'machine' | 'plan' | 'github';
+
+/**
+ * Whether the person may connect their own account of `kind` (`/api/config`'s `accountsNotAllowed`). The server refuses whatever this says; this
+ * only keeps a page from offering it.
+ */
+export function useAccountAllowed(kind: RefusableAccount): boolean {
+  const { data: startupConfig } = useGetStartupConfig();
+  return !startupConfig?.accountsNotAllowed?.includes(kind);
+}

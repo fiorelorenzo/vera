@@ -33,7 +33,7 @@ async function start(t, mutate) {
 const sign = (uid, email, aud = "escalation") => signIdentity({ uid, email, aud }, ID_KEY);
 
 test("no identity, another audience, a forged signature and an account without browser.use are refused; the owner reaches the route", async (t) => {
-  const post = await start(t, (tenant) => { tenant.access = { owner: "owner@example.com" }; });
+  const post = await start(t, (tenant) => { tenant.access = { owner: "owner@example.com", member: { notAllowed: ["browser"] } }; });
   for (const path of ["preflight", "chat-decision"]) {
     assert.equal((await post(path)).status, 401, `${path} with no identity`);
     assert.equal((await post(path, sign("u1", "owner@example.com", "dispatch"))).status, 401, `${path} with another audience`);

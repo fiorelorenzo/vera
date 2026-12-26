@@ -70,6 +70,15 @@ const SECTIONS = Object.freeze([
 ]);
 
 const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
+/** The grants of a role as the host resolved them (`sourceGrants`): a browser it was refused stays refused whatever another grant implies. */
+function grantsIn(source) {
+  const held = withImplied(source?.grants ?? []);
+  if (source?.notAllowed?.includes('browser')) {
+    held.delete('browser.use');
+    held.delete('browsers.add');
+  }
+  return held;
+}
 const listOf = (value) => (Array.isArray(value) && value.length > 0 ? value : [ALL]);
 /** A role's `models` list: the model references it names, `[]` (the voice's own model only) when it names none. */
 const modelList = (value) =>
@@ -191,7 +200,9 @@ function roleAccess(access, user) {
     }
     return {
       kind: 'custom',
-      grants: withImplied(role.grants ?? []),
+      grants: grantsIn(role),
+      ownGrants: role.ownGrants ?? [],
+      notAllowed: role.notAllowed ?? [],
       voices: listOf(role.voices),
       connectors: listOf(role.connectors),
       sections: Array.isArray(role.sections) ? role.sections : null,
@@ -202,7 +213,9 @@ function roleAccess(access, user) {
   const member = access.member ?? {};
   return {
     kind: 'member',
-    grants: withImplied(member.grants ?? []),
+    grants: grantsIn(member),
+    ownGrants: member.ownGrants ?? [],
+    notAllowed: member.notAllowed ?? [],
     voices: listOf(member.voices),
     connectors: listOf(member.connectors),
     sections: Array.isArray(member.sections) ? member.sections : null,
@@ -248,6 +261,14 @@ function holdsGrant(user, whos) {
   );
   return whos.includes(email) || whos.includes(`role:${role?.name ?? 'member'}`);
 }
+
+/**
+ * The kinds of their own account `user` may not connect (`ACCOUNT_KINDS` in `src/tenant/capabilities.mjs`): none for an administrator, else what
+ * the host resolved for their role.
+ * @param {{ email?: string } | null | undefined} user the verified session's user
+ * @returns {string[]}
+ */
+const accountsNotAllowed = (user) => accessOf(user).notAllowed ?? [];
 
 /** Whether `user` holds `capability`. An unknown capability name is a bug and throws. */
 function can(user, capability) {
@@ -676,9 +697,12 @@ function mayManagePerson(actor, email) {
     return { ok: true };
   }
   const theirs = accessOf({ email: target });
+  /* What everybody holds of their own (the browser) is nothing one needs to hold to manage a person. */
   if (
     theirs.kind === 'admin' ||
-    [...theirs.grants].some((capability) => !mine.grants.has(capability))
+    [...theirs.grants].some(
+      (capability) => !mine.grants.has(capability) && !theirs.ownGrants?.includes(capability),
+    )
   ) {
     return { ok: false, reason: 'beyond' };
   }
@@ -694,6 +718,7 @@ module.exports = {
   accessOf,
   holdsGrant,
   can,
+  accountsNotAllowed,
   grantsOf,
   canUseVoice,
   canPickVoice,

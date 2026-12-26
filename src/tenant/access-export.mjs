@@ -4,7 +4,8 @@
 // holds in the clear. The head resolves a person's role from this object by the same rule `capabilities.mjs` applies (the
 // owner and the members of the admin role are administrators, a member of a declared role holds its grants, everyone else
 // holds `member`), so the two cannot disagree on a fixture: `docs/administer/multi-user.md` carries the rule and the tests carry vectors.
-import { normalizeEmail } from "./capabilities.mjs";
+// `grants`, `ownGrants` and `notAllowed` are resolved here (`sourceGrants`, `sourceOwnGrants`, `sourceRefusals`): the head does not judge the file's lists itself.
+import { normalizeEmail, sourceGrants, sourceOwnGrants, sourceRefusals } from "./capabilities.mjs";
 import { ownerUserIdOf } from "./scope.mjs";
 import { personalServer } from "./memory-bank.mjs";
 import { serviceGates } from "./service-servers.mjs";
@@ -59,12 +60,14 @@ export function accessForHead(tenant) {
     agents: tenant.access.agents,
     // The models a person may pick besides their voice's own (`models`: a list of `<provider id>/<model id>`, empty = the voice's own only).
     // Whether a person sees the voice picker (`voicePicker`, off unless the role says so; the administrator role carries it too).
-    member: { grants: tenant.access.member.grants, voices: tenant.access.member.voices, connectors: tenant.access.member.connectors, models: tenant.access.member.models, voicePicker: tenant.access.member.voicePicker === true, ...sectionsKey(tenant.access.member) },
+    member: { grants: [...sourceGrants(tenant, tenant.access.member)], ownGrants: sourceOwnGrants(tenant, tenant.access.member), notAllowed: sourceRefusals(tenant, tenant.access.member), voices: tenant.access.member.voices, connectors: tenant.access.member.connectors, models: tenant.access.member.models, voicePicker: tenant.access.member.voicePicker === true, ...sectionsKey(tenant.access.member) },
     roles: tenant.roles.map((role) => ({
       name: role.name,
       admin: role.admin === true,
       members: role.members.map(normalizeEmail),
-      grants: role.admin ? [] : role.grants,
+      grants: role.admin ? [] : [...sourceGrants(tenant, role)],
+      ownGrants: role.admin ? [] : sourceOwnGrants(tenant, role),
+      notAllowed: role.admin ? [] : sourceRefusals(tenant, role),
       voices: role.voices,
       connectors: role.connectors,
       models: role.admin ? [] : role.models,

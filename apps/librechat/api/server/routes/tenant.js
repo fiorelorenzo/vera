@@ -17,7 +17,13 @@
 const express = require('express');
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID, createHash, timingSafeEqual } = require('node:crypto');
+const {
+  randomUUID,
+  randomBytes,
+  createHash,
+  createHmac,
+  timingSafeEqual,
+} = require('node:crypto');
 const { logger } = require('@librechat/data-schemas');
 const {
   GenerationJobManager,
@@ -135,13 +141,52 @@ function lookupToken(tokens, presented) {
   return matched;
 }
 
-function authorizeSource(req, res) {
+/**
+ * The key of the notices for people with no sender of their own (`notice.key`, beside the push subscriptions): made by the head,
+ * read by the host's senders (`src/services/notify/librechat-say.mjs`), so a person invited today is told of their schedules with no
+ * line of theirs in the tenant file. Null where the directory cannot be written.
+ */
+function noticeKey() {
+  const file = path.join(PUSH_DIR, 'notice.key');
+  try {
+    fs.mkdirSync(PUSH_DIR, { recursive: true });
+    fs.writeFileSync(file, randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if (error.code !== 'EEXIST') {
+      return null;
+    }
+  }
+  const key = fs.readFileSync(file, 'utf8').trim();
+  return key.length >= 32 ? key : null;
+}
+/** Made as the head starts, so it is there before anybody's first notice. */
+noticeKey();
+
+const NOTICE_TOKEN = /^p1\.([0-9a-f]{24})\.([A-Za-z0-9_-]{43})$/;
+
+/** The person a notice token speaks to (`p1.<user id>.<HMAC of it>`), or null. It posts a note into their own chat and does nothing else. */
+function noticeRecipient(presented) {
+  const [, userId, mac] = NOTICE_TOKEN.exec(presented) ?? [];
+  const key = userId ? noticeKey() : null;
+  if (!key) {
+    return null;
+  }
+  const expected = createHmac('sha256', key).update(`vera-notice.v1.${userId}`).digest('base64url');
+  return timingSafeEqual(digest(mac), digest(expected)) ? userId : null;
+}
+
+/** The person the request's token posts to. `notices` also takes a person's own notice token; without it, a sender's token alone. */
+function authorizeSource(req, res, { notices = false } = {}) {
+  const presented = req.get('x-tenant-token');
+  const person = notices && typeof presented === 'string' ? noticeRecipient(presented) : null;
+  if (person) {
+    return person;
+  }
   const tokens = loadTokenMap();
   if (!tokens || Object.keys(tokens).length === 0) {
     res.status(503).json({ error: 'tenant inbox is not configured' });
     return null;
   }
-  const presented = req.get('x-tenant-token');
   if (typeof presented !== 'string' || !presented) {
     logger.warn('[tenant/inbox] rejected a post with a missing token');
     res.status(401).json({ error: 'unauthorized' });
@@ -281,7 +326,7 @@ async function postNote(post) {
 }
 
 router.post('/inbox', express.json({ limit: '256kb' }), async (req, res) => {
-  const userId = authorizeSource(req, res);
+  const userId = authorizeSource(req, res, { notices: true });
   if (!userId) {
     return;
   }
@@ -609,6 +654,8 @@ router.post('/push/subscribe', requireJwtAuth, express.json({ limit: '8kb' }), (
       endpoint,
       keys: { p256dh: String(keys.p256dh), auth: String(keys.auth) },
       userId: req.user?.id ?? null,
+      /* Who the device is, for the host's services that know a person by their address alone (a browser's owner). */
+      email: req.user?.email ?? null,
       deviceId: device,
       kind: kind === 'mobile' || kind === 'desktop' ? kind : undefined,
       userAgent: (req.get('user-agent') ?? '').slice(0, 160),

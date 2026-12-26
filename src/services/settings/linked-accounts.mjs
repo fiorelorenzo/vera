@@ -3,7 +3,7 @@
 // a directory of the Telegram volume). The state shown on a row is read back from the server every time, never from a record of having linked.
 //
 // Adding. `add` makes the server for the caller (the catalog's entry builds it, `connector-catalog`; the name is `whatsapp-<key>` or `telegram-<key>`, the key a slug of their email) and mounts it on the voices
-// they may use as any connector of their own is (`planOps`), as the service's own change (`change` with `internal`): the person needs `connectors.add_supported` and nothing else, and the change goes through the
+// they may use as any connector of their own is (`planOps`), as the service's own change (`change` with `internal`): everybody may unless `notAllowed` refuses the kind (`accountAccess`), and the change goes through the
 // pipeline every other change does (schema, commit as the person, apply job, audit). The service writes what the person could not type: OpenWA's first-start key when the installation has none, and the door of
 // the account (an empty credential file for OpenWA, which the first link fills; a random bearer for Telegram's gate).
 //
@@ -17,7 +17,7 @@
 // dropped: they are in no view, no log, no audit entry, no job. The API id and hash of the Telegram application (the installation's one, entered once by an administrator) are written to the two files
 // `hosted.apiIdFile` and `hosted.apiHashFile` name, which is what `veractl render` reads them from. The account's process (`sidecars/telegram/accounts.py`) starts on the session by itself.
 //
-// Who may: a person links, links again and removes their own account and no one else's, whatever role anyone holds; adding one needs `connectors.add_supported`; saving the Telegram application is
+// Who may: a person links, links again and removes their own account and no one else's, whatever role anyone holds; adding one is refused where the kind is not allowed (`accountAccess`); saving the Telegram application is
 // `settings.write` and `credentials.write`. Seeing everyone's accounts, read only and with their owner, is `settings.read` (the Settings area's overview). One open flow per account: a person's own flow is theirs
 // alone, and another person cannot read or answer it.
 import { execFile, spawn as nodeSpawn } from "node:child_process";
@@ -25,7 +25,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizeEmail } from "../../tenant/capabilities.mjs";
+import { accountAccess, accountRefused, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { ACCOUNT_ID, OPENWA_ADMIN_KEY_FILE, OPENWA_PORT, TELEGRAM_API_HASH_FILE, TELEGRAM_API_ID_FILE, TELEGRAM_DATA_DIR, TELEGRAM_PORT, doorCredential, freeAccount, hostedOf, personKeyOf } from "../../tenant/hosted-servers.mjs";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
@@ -34,6 +34,7 @@ import { ChangeError } from "./changes.mjs";
 import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { planOps } from "./connections.mjs";
 import { CAPABILITY } from "./fields.mjs";
+import { refusedMessage } from "./own-accounts.mjs";
 
 const READ = "settings.read";
 const WRITE = "settings.write";
@@ -645,10 +646,10 @@ export function createLinkedAccounts({ audit, can, tenantNow, change, catalog = 
       });
     }
     const pending = keyJob && jobs?.get(keyJob) ? ["queued", "running"].includes(jobs.get(keyJob).status) : false;
-    const adds = can(tenant, caller.email, CAPABILITY.addSupported);
+    const adds = (kind) => email !== "" && accountAccess(tenant, email, kind) !== null && !mineOf(tenant, kind, email);
     return {
       accounts,
-      may: { add: { whatsapp: adds && email !== "" && !mineOf(tenant, "whatsapp", email), telegram: adds && email !== "" && !mineOf(tenant, "telegram", email) } },
+      may: { add: { whatsapp: adds("whatsapp"), telegram: adds("telegram") } },
       telegram: { needsKey: needsKey(tenant), keyPending: pending, canSaveKey: mayKey },
     };
   }
@@ -680,7 +681,11 @@ export function createLinkedAccounts({ audit, can, tenantNow, change, catalog = 
     const tenant = await tenantOrThrow(caller, action);
     const kind = typeof body.kind === "string" && Object.hasOwn(KINDS, body.kind) ? body.kind : null;
     if (kind === null) throw fail("Say which account to add.", "invalid", 400);
-    need(tenant, caller, CAPABILITY.addSupported, action, kind);
+    if (accountRefused(tenant, caller.email, kind)) {
+      audit.record({ actor: caller, action, target: kind, outcome: "denied", detail: { reason: "not allowed here" } });
+      throw fail(refusedMessage(kind), "forbidden", 403);
+    }
+    if (accountAccess(tenant, caller.email, kind) === null) need(tenant, caller, CAPABILITY.addSupported, action, kind);
     const email = emailOf(caller);
     if (email === "") throw fail("This needs a signed-in person.", "forbidden", 403);
     const entry = catalog.get(KINDS[kind].entry);

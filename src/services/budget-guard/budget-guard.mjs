@@ -148,10 +148,10 @@ async function goneAccounts(ids, deps, stamp) {
 }
 
 /** Who is told an account needs a new sign-in: whoever signed it in, everyone it is given to, and the administrators. */
-function signInRecipients(tenant, account) {
+function signInRecipients(tenant, account, devices) {
   const pool = poolOfNote(account.note);
-  const given = pool ? peopleOf(tenant).filter((p) => p.email && pool.grants.some((grant) => grantApplies(tenant, p.email, grant.who))) : [];
-  return [...new Set([ownerOfNote(account.note)?.id, ...given.map((p) => p.userId), ...adminRecipients(tenant)].filter(Boolean))];
+  const given = pool ? peopleOf(tenant, devices).filter((p) => p.email && pool.grants.some((grant) => grantApplies(tenant, p.email, grant.who))) : [];
+  return [...new Set([ownerOfNote(account.note)?.id, ...given.map((p) => p.userId), ...adminRecipients(tenant, devices)].filter(Boolean))];
 }
 
 /** One notification for each account whose renewal is refused for good, once per sign-in: its last renewal names the sign-in, so a new one is told of again. */
@@ -168,7 +168,7 @@ async function warnRefused(tenant, { client, accounts }, deps, stamp) {
       tag: usageTag(`signin-${account.name.replace(/[^A-Za-z0-9_.:-]/g, "_")}`.slice(0, 60), "renewal", 0),
     };
     try {
-      const recipients = signInRecipients(tenant, account);
+      const recipients = signInRecipients(tenant, account, await deps.devices());
       if (recipients.length === 0) throw new Error("nobody with a known user id to tell");
       for (const userId of recipients) await deps.push(payload, { userId, tenant });
       told[account.name] = signIn;
@@ -186,7 +186,7 @@ async function readBudget(tenant, deps, stamp, now) {
   const { start, end } = budgetWindow(tenant.spend.perUser.interval, now);
   try {
     const spentByUser = await deps.spend({ from: start, to: end });
-    const readings = budgetReadings({ spend: tenant.spend, spentByUser, people: peopleOf(tenant), now });
+    const readings = budgetReadings({ spend: tenant.spend, spentByUser, people: peopleOf(tenant, await deps.devices()), now });
     for (const r of readings) log(`${stamp} budget who=${r.who ?? r.userId} used=${r.limits[0].usedFraction.toFixed(3)} resets=${r.limits[0].resetsAt}`);
     return readings;
   } catch (err) {
@@ -214,6 +214,12 @@ function alertMessage(tenant, { reading, limit, threshold }, now) {
   return { ...words, path: usagePath(), tag: usageTag(reading.accountId ? `${reading.providerId}-${reading.accountId.replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 60)}` : reading.providerId, limit.id, Math.round(threshold * 100)) };
 }
 
+/** The people with a device here: how an alert finds somebody `inbox.senders` does not name. */
+async function defaultDevices() {
+  const { devicePeople } = await import("../notify/librechat-say.mjs");
+  return devicePeople();
+}
+
 async function defaultPush(payload, opts) {
   const { pushToEveryDevice } = await import("../notify/librechat-say.mjs");
   return pushToEveryDevice(payload, opts);
@@ -221,10 +227,10 @@ async function defaultPush(payload, opts) {
 
 /**
  * One measurement. `deps` are the test seams: `tenant` (the served tenant, or null for none), `fetch` (the subscription proxy's), `spend`
- * (the ledger), `accounts` (which of some account ids the head still has), `push` (`pushToEveryDevice`), `now`, `renewalRefused`.
+ * (the ledger), `accounts` (which of some account ids the head still has), `push` (`pushToEveryDevice`), `devices` (`devicePeople`), `now`, `renewalRefused`.
  */
 export async function run(deps = {}) {
-  const d = { tenant: undefined, fetch, spend: readSpend, accounts: readAccounts, push: defaultPush, now: () => Date.now(), ...deps };
+  const d = { tenant: undefined, fetch, spend: readSpend, accounts: readAccounts, push: defaultPush, devices: defaultDevices, now: () => Date.now(), ...deps };
   d.renewalRefused ??= createRenewalCheck({ now: d.now });
   const now = d.now();
   const stamp = new Date(now).toISOString();
@@ -256,7 +262,7 @@ export async function run(deps = {}) {
   for (const alert of alerts.filter((each) => each.threshold >= told)) {
     const payload = alertMessage(tenant, alert, now);
     try {
-      const recipients = recipientsOf(tenant, alert.reading);
+      const recipients = recipientsOf(tenant, alert.reading, await d.devices());
       if (recipients.length === 0) throw new Error(alert.reading.kind === "subscription" ? "the account has no owner to tell" : "no administrator with a known user id to tell");
       for (const userId of recipients) await d.push(payload, userId ? { userId, tenant } : { tenant });
       log(`${stamp} alert ${alert.key} threshold=${alert.threshold} used=${alert.limit.usedFraction.toFixed(3)}`);

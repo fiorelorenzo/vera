@@ -20,10 +20,13 @@ jest.mock('~/server/middleware', () => ({
 }));
 /** The sections a test hides from every person (`canSee` is the head's own check, which a spec of its own covers). */
 const mockSections = { hidden: new Set() };
+/** The kinds of their own account every person is refused (`accountsNotAllowed`, covered by the access spec). */
+const mockRefused = [];
 jest.mock('~/server/services/tenantAccess', () => {
   const canSee = (_user, section) => !mockSections.hidden.has(section);
   return {
     canSee,
+    accountsNotAllowed: () => mockRefused,
     requireSection: (section) => (req, res, next) =>
       canSee(req.user, section)
         ? next()
@@ -207,6 +210,21 @@ describe('tickets', () => {
     mockSections.hidden = new Set(['connections']);
     expect((await makeTicket(ADA)).status).toBe(403);
     expect((await request(app).get('/api/machines/requests').set(asUser(ADA))).status).toBe(403);
+  });
+
+  it('refuses a ticket and an approval where connecting a machine is not allowed', async () => {
+    mockRefused.push('machine');
+    try {
+      const ticket = await makeTicket(ADA);
+      expect([ticket.status, ticket.body.code]).toEqual([403, 'ACCOUNT_NOT_ALLOWED']);
+      const approval = await request(app)
+        .post('/api/machines/requests/65f0c0ffee0123456789abce/approve')
+        .set(asUser(ADA));
+      expect(approval.body.code).not.toBeUndefined();
+      expect(approval.status).toBe(403);
+    } finally {
+      mockRefused.length = 0;
+    }
   });
 
   it('makes a ticket of ten minutes that receives everything unless told otherwise', async () => {

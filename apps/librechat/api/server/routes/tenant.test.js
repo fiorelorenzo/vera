@@ -126,6 +126,60 @@ describe('POST /api/tenant/inbox, multi-sender token map', () => {
   });
 });
 
+describe('POST /api/tenant/inbox with a notice token (a person with no sender of their own)', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { pathToFileURL } = require('node:url');
+  const { execFileSync } = require('node:child_process');
+  const PERSON = '65f0c0ffee0123456789abcd';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notice-'));
+  let served;
+
+  /** The token the host's sender makes (`librechat-say.mjs`), by the module itself: the two halves cannot drift. */
+  const hostToken = (userId) => {
+    const sender = pathToFileURL(
+      path.resolve(__dirname, '../../../../../src/services/notify/librechat-say.mjs'),
+    ).href;
+    const script = `const { noticeToken } = await import(${JSON.stringify(sender)}); process.stdout.write(noticeToken(${JSON.stringify(userId)}) ?? '');`;
+    return execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+      env: { ...process.env, LIBRECHAT_PUSH_FILE: path.join(dir, 'subscriptions.json') },
+      encoding: 'utf8',
+    });
+  };
+
+  beforeAll(() => {
+    process.env.TENANT_PUSH_DIR = dir;
+    jest.isolateModules(() => {
+      served = express();
+      served.use('/api/tenant', require('./tenant'));
+    });
+  });
+  beforeEach(() => jest.clearAllMocks());
+  afterAll(() => {
+    delete process.env.TENANT_PUSH_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const post = (route, token, body = { text: 'Run done', conversationId: 'convo-1' }) =>
+    request(served).post(`/api/tenant/${route}`).set('x-tenant-token', token).send(body);
+
+  it('posts into that person’s own conversation and nobody else’s', async () => {
+    const res = await post('inbox', hostToken(PERSON));
+    expect(res.status).toBe(201);
+    expect(mockGetConvo).toHaveBeenCalledWith(PERSON, 'convo-1');
+    expect(mockSaveMessage.mock.calls[0][0]).toMatchObject({ userId: PERSON });
+  });
+
+  it('refuses a token made for one person and presented as another, and never starts a turn', async () => {
+    setTokens({ 'token-a': 'user-a' });
+    const forged = hostToken(PERSON).replace(PERSON, '65f0c0ffee0123456789abce');
+    expect((await post('inbox', forged)).status).toBe(401);
+    expect((await post('resume', hostToken(PERSON), { conversationId: 'convo-1' })).status).toBe(401);
+    expect(mockSaveMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe('postNote, the in-process post the artifacts page makes', () => {
   const { postNote } = require('./tenant');
   const note = {

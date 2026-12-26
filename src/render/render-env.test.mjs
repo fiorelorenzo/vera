@@ -918,7 +918,7 @@ test("TENANT_ACCESS is rendered for every tenant, carrying no secret, and TENANT
   const access = JSON.parse(/^TENANT_ACCESS='(.*)'$/m.exec(team)?.[1]);
   assert.equal(access.owner, "owner@example.com");
   assert.deepEqual(access.roles[0].members, ["sam@example.com"]);
-  assert.deepEqual(access.member.grants, ["browser.use"]);
+  assert.deepEqual(access.member.grants, ["browser.use", "browsers.add"], "what the list implies is resolved for the head");
 });
 
 // With `servers[].scope: user` the memory page's bank is the signed-in user's: the URL carries the placeholder

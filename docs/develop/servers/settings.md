@@ -83,7 +83,7 @@ nothing.
 | `users.manage` | change roles and the `access` block |
 | `skills.create` | write personal skills on the head's skills page; the Settings service itself asks nothing of it, the head and `docs/administer/multi-user.md` do |
 | `browser.use` | see and manage one's own browser profiles (the ones whose owner they are); holds `browsers.add` |
-| `connectors.add_supported` | add a connector the catalog lists: the catalog, its logos and the test of an entry; not an edit of anything that exists, not a connector by address |
+| `connectors.add_supported` | add a connector the catalog lists for everyone: the catalog, its logos and the test of an entry; not an edit of anything that exists, not a connector by address. One's own account takes no capability (below) |
 | `connectors.add_custom` | add a connector by its address: the probe, the default proposal and the test of an address, and classify the tools of one just added; likewise |
 | `browsers.add` | make a new, empty browser profile: `POST /v1/browsers`, and `canCreate` in the list |
 | `sharing.public` | open a shared chat to anyone with the link: the Settings service asks nothing of it, the head does |
@@ -612,7 +612,7 @@ Each person's own WhatsApp and Telegram are added, linked and removed from the C
 
 **The state is read, not remembered.** Every read of the list asks the server: OpenWA's own session of the account (found by its name, never another person's; `ready` is linked, with the phone it is linked to; `disconnected`, `failed` or `action_required` on a session that had a phone is expired; no answer is "service not running"), and for Telegram `get_me` through the gate with the person's own bearer (linked as the username); when it does not answer, a session file in the person's directory of the volume means expired, none means not linked, and a container that is not running is "service not running". A page that was reloaded finds its own open flow on the row and takes it up.
 
-**Capabilities.** A person links, links again and removes their own account and nobody else's, whatever role anyone holds (another's is "not found"); adding needs `connectors.add_supported`; seeing everyone's is `settings.read`; saving the API id and hash is `settings.write` and `credentials.write`. A refusal is a 403 and an audit entry (`denied`) with no value in it. Each account has its own open flow, so one person's link never blocks another's, and nobody can read, answer or cancel another's (404). A flow ends after 10 minutes.
+**Capabilities.** A person links, links again and removes their own account and nobody else's, whatever role anyone holds (another's is "not found"); adding one is refused where `notAllowed` names the kind ("Connecting one's own accounts" below); seeing everyone's is `settings.read`; saving the API id and hash is `settings.write` and `credentials.write`. A refusal is a 403 and an audit entry (`denied`) with no value in it. Each account has its own open flow, so one person's link never blocks another's, and nobody can read, answer or cancel another's (404). A flow ends after 10 minutes.
 
 **WhatsApp** calls OpenWA's REST API on `127.0.0.1:2785` with the installation's key (`hosted.adminKeyFile`, made by the service when the first account is added; without it the row says the account cannot be linked, `blocked: "no-admin-key"`). It finds the person's session by the account's name (or makes it, after checking that no session of that name belongs to somebody the tenant file does not know), starts it and, on every read of the flow, looks at the session: `qr_ready` gives the QR PNG OpenWA draws (it rotates about every 20 seconds, so the page reads the flow every two seconds and the service fetches the current one each time; only a `data:image/png;base64,` value is passed on), or, for linking with a phone number, a pairing code asked of OpenWA once the session can pair (`POST /sessions/:id/pairing-code`, retried while it answers 409); `ready` is linked. On a first link (or when the session is a new one) an operator key named `mcp-<account>` and limited to that session is minted, written to the credential the server's `servers[].auth.ref` names (sealed by the vault) and the install rendered (a job without the closing doctor). A linked account is linked again only with `replace: true`, which unlinks it first.
 
@@ -835,8 +835,16 @@ sent only when the entry takes one.
 Two pages of the area add a connector: one from the **catalog** of the products this one supports, one **by address** for any other. The service
 side of both is the routes below; the pages are in `apps/librechat/client/src/components/TenantSettings` and keep their state in the address bar.
 
+**Connecting one's own accounts.** A connector a person adds for themselves (from the Connections page, a linked WhatsApp or Telegram, a Google account) takes no
+capability: everybody may, unless `access.notAllowed` or their role's `notAllowed` names its kind (`accountAccess`, `src/tenant/capabilities.mjs`;
+`own-accounts.mjs` says which kind a catalog entry is). A role written with `grants` and no `notAllowed` still needs what it needed before. A database and a connector
+the catalog does not list keep their capability (`connectors.add_supported`, `connectors.add_custom`): the installation connects to an address the person typed. The
+keys such a change sets are those of the person's own new connectors, which take no `credentials.write`; a key already in the file that was not theirs is refused, and
+so are a messaging account added other than by linking it and a Google account name that was somebody else's in an earlier version of the file (the container keeps
+a sign-in in a store of that name). See [multi-user.md](../../administer/multi-user.md), "Connecting one's own accounts".
+
 **What a door lets a person do.** Each route asks for the capability of the kind of connector it concerns, from the signed identity and `can`
-(`settings.write` holds all three):
+(`settings.write` holds all three), except where the connector is the person's own and its kind is everybody's:
 
 | Route | Needs |
 | --- | --- |
@@ -906,7 +914,7 @@ account of the installation's own `gws-accounts` container (`docs/develop/server
 one account; the card reads "Added" once there is one and can be picked again. `catalog.match` recognises the account only when it is exactly `serverFor(entry, { name, port, email, label })`: the loopback address `http://127.0.0.1:<port>/mcp`
 with a port from 8771 to 8779 (`GWS_ACCOUNT_PORTS`, so a person who may add supported connectors cannot take another service's port), `auth: none`, `fileLinks: [/attachments/]`, `hosted: { kind, clientFile, email }` where the file is
 `google-client-<server name>.secret` (never another credential file of the installation), `gateUnclassified: true` and exactly the entry's `readTools`, the tools of the Google server that only read; every tool that sends, creates,
-shares or changes asks first. A change that adds it needs `connectors.add_supported` and, because the account carries a client file, `credentials.write` (`changes.mjs`, `connectorProblems`); the public-address policy of other connectors
+shares or changes asks first. A change that adds it for everyone needs `connectors.add_supported` and, because the account carries a client file, `credentials.write` (`changes.mjs`, `connectorProblems`); a person's own takes neither (above); the public-address policy of other connectors
 does not apply to its loopback address, and one that is not exactly the entry's falls back to that policy and is refused. Such a server is a connector a person manages (`isInstallServer` is false for it), so its check is recorded like any other.
 
 `src/services/settings/google-accounts.mjs` is what a change cannot do:
@@ -921,7 +929,7 @@ does not apply to its loopback address, and one that is not exactly the entry's 
 | `POST /v1/google-accounts/sign-ins/:id/address` | `{ address }`: the address the person's own browser ended on |
 | `DELETE /v1/google-accounts/sign-ins/:id` | cancels it |
 
-Every route needs `connectors.add_supported` and `credentials.write`. `flow` is `{ id, server, email, status: waiting | linking | signed-in | failed | cancelled | expired, link, profile, code, as, expiresAt }`, with `code` one of `not_ready`,
+Every route is everybody's for their own account unless `notAllowed` names `google`; a role written before that rule needs `connectors.add_supported` and `credentials.write`, and signing in again to an account one already has is never refused. `flow` is `{ id, server, email, status: waiting | linking | signed-in | failed | cancelled | expired, link, profile, code, as, expiresAt }`, with `code` one of `not_ready`,
 `wrong_account`, `denied`, `bad_address` (soft: the flow goes on waiting), `failed`, `timeout`. A flow lasts ten minutes; one is open per account and another person's is refused (409 `flow_busy`).
 
 **Why the screen.** Google sends the browser back to `http://localhost:<port>/oauth2callback`, an address of the browser's own machine. Signed in from a phone, or from the head's browser container, that address reaches nothing of the installation.

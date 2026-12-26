@@ -18,6 +18,8 @@ import {
   scopeList,
   scopeOf,
 } from '../people/ops';
+import { refusedTo } from '../people/accounts';
+import { EMPTY_STAGED } from '../ops';
 import type { Scope } from '../people/ops';
 
 const config = {
@@ -220,6 +222,30 @@ describe('add a person', () => {
   });
 });
 
+describe('what people may connect', () => {
+  const role = ['roles', 0];
+
+  it('refuses nothing where the file says nothing', () => {
+    expect(refusedTo({ roles: [{ name: 'a' }] }, EMPTY_STAGED, role)).toEqual([]);
+    expect(refusedTo({}, EMPTY_STAGED, ['access', 'member'])).toEqual([]);
+  });
+
+  it('judges a role written with grants and no list as before, and by its list once it has one', () => {
+    const config = { roles: [{ name: 'a', grants: ['settings.read'] }] };
+    expect(refusedTo(config, EMPTY_STAGED, role)).toEqual([
+      'google',
+      'services',
+      'whatsapp',
+      'telegram',
+      'browser',
+    ]);
+    const writer = { roles: [{ name: 'a', grants: ['settings.write'] }] };
+    expect(refusedTo(writer, EMPTY_STAGED, role)).toEqual([]);
+    const listed = { roles: [{ name: 'a', grants: [], notAllowed: ['whatsapp'] }] };
+    expect(refusedTo(listed, EMPTY_STAGED, role)).toEqual(['whatsapp']);
+  });
+});
+
 describe('add a role', () => {
   const everything: Scope = { mode: 'all', ids: [] };
 
@@ -235,6 +261,7 @@ describe('add a role', () => {
       capabilities: {},
       members: [],
       grants: ['settings.read', 'browser.use'],
+      notAllowed: [],
       voices: ['vera'],
       connectors: ['*'],
     });

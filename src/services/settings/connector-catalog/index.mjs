@@ -23,8 +23,8 @@ import { databaseShape, databaseTransport } from "./database.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const ID = /^[a-z][a-z0-9-]{1,30}$/;
 
-/** Every field a server the wizard writes may carry. */
-const ALLOWED = new Set(["name", "title", "transport", "auth", "chatMenu", "timeout", "identity", "approval", "writeTools", "gateUnclassified", "readTools"]);
+/** Every field a server the wizard writes may carry. `owner` is the service's stamp on a person's own: it says whose it is, nothing of where it goes or how. */
+const ALLOWED = new Set(["name", "title", "transport", "auth", "chatMenu", "timeout", "identity", "approval", "writeTools", "gateUnclassified", "readTools", "owner"]);
 /** What the parsed tenant fills in on its own: these are no field of the wizard's when they hold the default. */
 const PARSED_DEFAULTS = { scope: (value) => value === "install", fileLinks: (value) => Array.isArray(value) && value.length === 0, fileLinkTools: (value) => Array.isArray(value) && value.length === 0, imageHosts: (value) => Array.isArray(value) && value.length === 0, fileRefs: (value) => Array.isArray(value) && value.length === 0, readCalls: (value) => Array.isArray(value) && value.length === 0, askCalls: (value) => Array.isArray(value) && value.length === 0 };
 
@@ -109,8 +109,8 @@ function sameTools(server, readTools) {
   return true;
 }
 
-/** What a messaging entry's server carries beyond the fields of the others: its owner (the person it is made for) and its `hosted` block. */
-const MESSAGING_FIELDS = new Set(["owner", "hosted"]);
+/** What a messaging entry's server carries beyond the fields of the others: its `hosted` block. */
+const MESSAGING_FIELDS = new Set(["hosted"]);
 /** The fields of the `hosted` block each messaging kind may carry; `kind` and `account` are always there. */
 const MESSAGING_HOSTED = { openwa: ["kind", "account", "adminKeyFile"], telegram: ["kind", "account", "apiIdFile", "apiHashFile", "userTokenFile", "expectedUsername"] };
 const MESSAGING_PORT = { openwa: OPENWA_PORT, telegram: TELEGRAM_PORT };

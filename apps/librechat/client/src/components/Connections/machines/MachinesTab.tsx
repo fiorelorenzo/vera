@@ -16,16 +16,34 @@ type Props = {
   lang: string;
   /** Whether this person's role can give a machine anything: a role that sees neither memory nor skills has nothing to connect. */
   canConnect: boolean;
+  /** The installation does not allow this person to connect a machine. */
+  refused?: boolean;
   /** Opens the wizard. */
   onConnect: () => void;
   /** The person's own Google accounts (Vera connector names): the mailboxes the hooks' settings can name. */
   googleAccounts: GoogleAccount[];
 };
 
+/** What the empty list says: why there is nothing to connect, when there is a reason. */
+function emptyKey(canConnect: boolean, refused: boolean | undefined) {
+  if (refused) {
+    return 'com_account_not_allowed';
+  }
+  return canConnect ? 'com_machines_empty' : 'com_machines_empty_denied';
+}
+
 /**
  * The person's machines: where their coding agents run. A table of them with what each is doing, and a Details row on each. With none, one sentence and the button.
  */
-export function MachinesTab({ data, isError, lang, canConnect, onConnect, googleAccounts }: Props) {
+export function MachinesTab({
+  data,
+  isError,
+  lang,
+  canConnect,
+  refused,
+  onConnect,
+  googleAccounts,
+}: Props) {
   const localize = useLocalize();
   const [open, setOpen] = useState<string | null>(null);
 
@@ -53,7 +71,7 @@ export function MachinesTab({ data, isError, lang, canConnect, onConnect, google
       {data.machines.length === 0 ? (
         <EmptyState
           icon={Monitor}
-          description={localize(canConnect ? 'com_machines_empty' : 'com_machines_empty_denied')}
+          description={localize(emptyKey(canConnect, refused))}
           action={connect}
         />
       ) : (
