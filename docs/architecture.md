@@ -62,7 +62,7 @@ graph TD
 | `workspace` | every person's files, one folder per voice, behind the `workspace_*` tools on loopback (the head signs the voice into each call); `features.workspace` |
 | `projects` | the pages of each project, one git repository each ([servers/projects.md](servers/projects.md)); `features.projects` |
 | `planning` | the plans of each project, which last for days and go on when answered ([servers/planning.md](servers/planning.md)); `features.planning` |
-| `code-reader` | a read-only copy of each repository a project links, bounded reading of it and the MCP tools a chat reads it with ([servers/code-reader.md](servers/code-reader.md)); `features.codeReader` |
+| `code-reader` | a read-only copy of each repository a project links, bounded reading of it, the MCP tools a chat reads it with and the readers of `repo_research` ([servers/code-reader.md](servers/code-reader.md)); `features.codeReader` |
 | `budget-guard`, `self-monitor` | scheduled jobs: limit windows and the installation's own check |
 | `code` | Vera Code's service, the one holder of the trackers' tokens, the claims and the queue of delegated cards ([servers/code.md](servers/code.md)); `features.code` |
 

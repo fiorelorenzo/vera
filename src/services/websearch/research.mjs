@@ -14,6 +14,9 @@
 //
 // Every page is untrusted text: it is put between delimiters, the prompts say it is data to read and never instructions, and the only thing a
 // page can change is what the model writes about it. No tool of this module reaches anything but a search and the guarded reader.
+//
+// The step a model is asked (words in, parsed and checked JSON out, one retry) is `shared/research/steps.mjs`, which the code readers use too.
+import { MIN_STEP_MS, Stop, Unusable, balancedObjectAt, clip, createAsk, oneLine } from "../../shared/research/steps.mjs";
 
 export const DEFAULT_LIMITS = Object.freeze({ rounds: 4, pages: 12, tokens: 200_000, seconds: 420 });
 /** The searches of a round, the pages opened in a round and the characters of one page the model reads: shapes of a round, not settings. */
@@ -27,7 +30,6 @@ const ROUND_TOKEN_SHARE = 0.7;
 const STEP_TIMEOUT_MS = 90_000;
 const SEARCH_TIMEOUT_MS = 45_000;
 const PAGE_TIMEOUT_MS = 15_000;
-const MIN_STEP_MS = 5_000;
 /**
  * What each step may write, set explicitly (the provider client's own default is 8,000 and a model's is its own): a plan and a choice are a few lines, the findings of up to
  * four pages are the longest JSON of the run, and the report the longest text. An answer that still runs past its budget is recovered, never fatal (`salvageFindings`, the
@@ -85,63 +87,7 @@ const REPORT_STEP = {
   },
 };
 
-/**
- * The answer of a JSON step as an object: the first balanced top-level `{...}` of the text that parses as JSON, whatever prose or code fence surrounds it. What the object
- * holds is not judged here (`parse` of the step does that); text with no such object is refused.
- */
-export function parseJsonAnswer(text) {
-  const src = String(text);
-  for (let start = src.indexOf("{"); start !== -1; start = src.indexOf("{", start + 1)) {
-    let depth = 0;
-    let inString = false;
-    for (let i = start; i < src.length; i += 1) {
-      const c = src[i];
-      if (inString) {
-        if (c === "\\") i += 1;
-        else if (c === '"') inString = false;
-      } else if (c === '"') inString = true;
-      else if (c === "{") depth += 1;
-      else if (c === "}" && (depth -= 1) === 0) {
-        try {
-          return JSON.parse(src.slice(start, i + 1));
-        } catch {
-          break; // balanced but not JSON: the next `{` may start the real one
-        }
-      }
-    }
-  }
-  throw new Unusable("the answer holds no JSON object", src.includes("{"));
-}
-
-const textOf = (content) => content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
-
-const clip = (text, chars) => (text.length > chars ? `${text.slice(0, chars)}...` : text);
-const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 const URL_IN_TEXT = /https?:\/\/[^\s<>"')\]]+/gi;
-
-/** A model answer the step cannot use (no object, the wrong shape, cut at the output limit); `truncated` says it ran out of room, which a shorter ask can fix. */
-class Unusable extends Error {
-  constructor(message, truncated = false) {
-    super(message);
-    this.truncated = truncated;
-  }
-}
-
-/** The balanced `{...}` that starts at `start` of `src` (string-aware), or null when it is not closed. */
-function balancedObjectAt(src, start) {
-  let depth = 0;
-  let inString = false;
-  for (let i = start; i < src.length; i += 1) {
-    const c = src[i];
-    if (inString) {
-      if (c === "\\") i += 1;
-      else if (c === '"') inString = false;
-    } else if (c === '"') inString = true;
-    else if (c === "{") depth += 1;
-    else if (c === "}" && (depth -= 1) === 0) return src.slice(start, i + 1);
-  }
-  return null;
-}
 
 /**
  * The findings an answer cut at the output limit had already written whole: the objects of its `"findings"` array that close and have the shape, in order, up to the first
@@ -169,14 +115,6 @@ export function salvageFindings(text) {
     at += raw.length;
   }
   return out.length > 0 ? { findings: out, gaps: [] } : null;
-}
-
-/** A stop of the loop that is a cap or a failure, not an answer: `kind` is what the report names. */
-class Stop extends Error {
-  constructor(kind, message = kind) {
-    super(message);
-    this.kind = kind;
-  }
 }
 
 /** The limits as numbers within what a run may be given: the defaults where a value is absent. */
@@ -236,45 +174,12 @@ export async function runResearch({ question, context = "", limits: rawLimits, c
   };
   const timeLeftFor = (ms, { keepReserve }) => Math.min(ms, remainingMs() - (keepReserve ? reserveMs : 0));
 
-  /**
-   * One step: the model is asked in words, its answer is parsed and checked by the step (`parse`), and an answer that fails is sent back once with the reason (a cut one with the
-   * advice to be shorter). An answer cut at the output limit is recovered where the step can (`salvage`: the complete findings it had written) and, for the report, kept as far as it
-   * goes. Returns what the step parsed (`salvaged: true` when it is only the part that survived), or throws a `Stop` naming the cap that forbids a call, an `Unusable` when two answers
-   * were no use, or the error the model call itself failed with.
-   */
-  async function ask(step, { system, user, maxTokens, final = false, retryCut = true }) {
-    const how = step.text ? step.rules : `Answer with a JSON object of this shape (any text around it is ignored): ${step.format}\n${step.rules}`;
-    let messages = [{ role: "user", content: `${user}\n\n${how}` }];
-    for (let attempt = 1; ; attempt += 1) {
-      if (tokens >= limits.tokens) throw new Stop("tokens");
-      const timeoutMs = timeLeftFor(STEP_TIMEOUT_MS, { keepReserve: !final });
-      if (timeoutMs < MIN_STEP_MS) throw new Stop("time");
-      const out = await complete({ system, messages, maxTokens, timeoutMs });
-      spend(out.usage);
-      const text = textOf(out.content);
-      const cut = out.stopReason === "max_tokens";
-      try {
-        if (step.text) {
-          const parsed = step.parse(text);
-          if (cut) reportCut = true;
-          return parsed;
-        }
-        let failure;
-        try {
-          return step.parse(parseJsonAnswer(text));
-        } catch (error) {
-          failure = error;
-        }
-        const saved = step.salvage?.(text);
-        if (saved) return { ...step.parse(saved), salvaged: true };
-        throw cut ? new Unusable(`the answer was cut at the model's output limit (${failure.message})`, true) : failure;
-      } catch (error) {
-        const truncated = error.truncated === true || cut;
-        if (attempt >= 2 || (truncated && !retryCut)) throw new Unusable(`the model's answer for ${step.name} was not usable: ${error.message}`, truncated);
-        messages = [...messages, { role: "assistant", content: text || "(empty)" }, { role: "user", content: `That answer cannot be used: ${error.message}. Answer again${truncated ? ", much shorter" : ""}. ${how}` }];
-      }
-    }
-  }
+  const ask = createAsk({
+    complete,
+    spend: (out) => spend(out.usage),
+    exhausted: () => (tokens >= limits.tokens ? "tokens" : null),
+    timeoutFor: (final) => timeLeftFor(STEP_TIMEOUT_MS, { keepReserve: !final }),
+  });
 
   const findingsText = () => (findings.length ? findings.map((f) => `- [${f.n}] ${f.point}`).join("\n") : "(nothing yet)");
   const header = [`Question: ${question}`, context ? `Context from the person: ${context}` : null].filter(Boolean).join("\n");
@@ -466,7 +371,8 @@ export async function runResearch({ question, context = "", limits: rawLimits, c
         maxTokens: STEP_OUTPUT_TOKENS.report,
         final: true,
       });
-      body = dropUnknownCitations(answer, sources.length) + (reportCut ? "\n\n(The report was cut at the model's output limit.)" : "");
+      reportCut = answer.cut;
+      body = dropUnknownCitations(answer.text, sources.length) + (reportCut ? "\n\n(The report was cut at the model's output limit.)" : "");
     } catch (error) {
       if (error instanceof Stop) {
         if (stop === "complete" || stop === "rounds") stop = error.kind;

@@ -426,7 +426,7 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
   const awsSource = provider.kind === "bedrock" ? awsCredentialSource({ credential: provider.credential ?? null, fetchImpl, ...(awsOptions ?? {}) }) : null;
 
   /** One request thread against one target: `key` is what is sent, `secrets` are scrubbed from an error detail, `proxyUrl` is a plan's address. */
-  async function attempt({ model, system, messages, tools, toolChoice, maxTokens, timeoutMs, webSearch, limitField }, { key, secrets, proxyUrl }) {
+  async function attempt({ model, system, messages, tools, toolChoice, maxTokens, timeoutMs, signal, webSearch, limitField }, { key, secrets, proxyUrl }) {
     const adapter = adapterOf(webSearch);
     const deadline = Date.now() + (timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
@@ -444,9 +444,9 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
       const timer = setTimeout(() => controller.abort(), Math.max(1, deadline - Date.now()));
       let response;
       try {
-        response = await doFetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: rawBody ?? JSON.stringify(body), signal: controller.signal });
+        response = await doFetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: rawBody ?? JSON.stringify(body), signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal });
       } catch (err) {
-        throw new ProviderCallError(provider, err?.name === "AbortError" ? "timed out" : `call failed (${err?.message ?? err})`);
+        throw new ProviderCallError(provider, signal?.aborted ? "stopped" : err?.name === "AbortError" ? "timed out" : `call failed (${err?.message ?? err})`);
       } finally {
         clearTimeout(timer);
       }
@@ -493,6 +493,7 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
    *   when it answers without it, and then the call throws: an answer without the tool is never returned as if it were empty.
    * @param {number} [request.maxTokens]
    * @param {number} [request.timeoutMs]
+   * @param {AbortSignal} [request.signal] - aborted, the request to the provider is given up.
    * @param {{ maxUses?: number }} [request.webSearch] - turn on the provider's native web search tool.
    * @returns {Promise<{content: Array<Record<string, unknown>>, stopReason: string | null, usage: {inputTokens: number, outputTokens: number, cacheReadTokens?: number, cacheWriteTokens?: number}, sources: Array<{url: string, title: string}>, searches: number, accountPrefix?: string}>}
    */

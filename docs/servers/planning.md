@@ -52,7 +52,7 @@ The method is the product skill `planning-a-piece-of-work` (`skills/head`, [skil
 | Tool | What it does |
 | --- | --- |
 | `plan_start` | starts the plan of this chat, or answers the one it has. Loaded with the voice; the others are found by `tool_search` |
-| `plan_note` | records findings, says the voice is drawing, takes back questions no longer needed |
+| `plan_note` | records findings (or, with `research`, those of a `repo_research` report, by its id), says the voice is drawing, takes back questions no longer needed |
 | `plan_ask` | asks up to six questions at once; the voice ends its turn |
 | `plan_status` | the plan, or the plans of the project; a card's text only when the voice names it |
 | `plan_propose` | proposes the tree, or redoes a part of it by id, beside one of the person's delegated cards, with `features.code` |

@@ -7,9 +7,15 @@ import { parseLinearIssues } from './linear';
 import type { LinearCardData } from './linear';
 import { parseStripeList } from './stripe';
 import type { StripeCardData } from './stripe';
+import { parseCodeReport } from './codeReport';
+import type { CodeReportData } from './codeReport';
 import { isRecord } from './safe';
 
-export type ToolResultCardData = LinearCardData | CalendarCardData | StripeCardData;
+export type ToolResultCardData =
+  | LinearCardData
+  | CalendarCardData
+  | StripeCardData
+  | CodeReportData;
 
 /** One parser per card of the shared list (`librechat-data-provider`, `drawnTools.ts`), which also keeps their results whole. */
 export const RESULT_CARD_PARSERS: Record<
@@ -19,6 +25,7 @@ export const RESULT_CARD_PARSERS: Record<
   linearIssues: parseLinearIssues,
   calendarEvents: parseCalendarEvents,
   stripeList: parseStripeList,
+  codeReport: parseCodeReport,
 };
 
 /** Whether a mounted tool name (`<tool>_mcp_<server>`) is one a card exists for. */

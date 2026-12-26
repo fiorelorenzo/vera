@@ -16,6 +16,8 @@
 //     (provider-search.mjs), on the research model and account of the signed-in person who asked. For a voice on a provider with no native
 //     search (an openai-compatible endpoint, the omp gateway). Nothing is spawned: this unit never runs omp.
 //
+//   POST /v1/research/model            -> one capped model call for the code reader research, on its own key (model-relay.mjs).
+//
 //   web_research({ question, context? }) -> a multi-round research run: plans searches, searches, opens the pages itself through the same
 //     reader as `web_fetch`, iterates within caps (rounds, pages, tokens, seconds) and answers a markdown report with numbered sources, as the
 //     signed-in person (their identity header, their accounts of the plan; research.mjs, research-tool.mjs). Nothing is spawned here either.
@@ -33,12 +35,15 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { clientsDir } from "../../tenant/install.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { credentialReader } from "../../secrets/credential-reader.mjs";
+import { readServiceKey } from "../../secrets/service-key.mjs";
 import { createJobLedger } from "../../providers/job-ledger.mjs";
 import { createPersonJobs } from "../../providers/person-jobs.mjs";
+import { MODEL_RELAY_KEY_FILE, RELAY_PATH, createModelRelay } from "./model-relay.mjs";
 import { createWebSearch } from "./provider-search.mjs";
 import { createWebResearch } from "./research-tool.mjs";
 import { webFetchTool } from "./web-fetch.mjs";
@@ -175,7 +180,23 @@ function readBody(req) {
   });
 }
 
+const relay = createModelRelay({
+  tenant: tenantNow,
+  jobs,
+  key: () => readServiceKey(join(clientsDir(), tenantNow().id), MODEL_RELAY_KEY_FILE),
+  spendFile: process.env.VERA_RELAY_SPEND_FILE,
+  log: (line) => process.stderr.write(`[websearch] ${line}\n`),
+});
+
 const server = createServer(async (req, res) => {
+  // The code reader's model calls have their own key and check it themselves.
+  if (req.url === RELAY_PATH) {
+    relay(req, res).catch((error) => {
+      process.stderr.write(`[websearch] research relay: ${error.message}\n`);
+      res.destroy();
+    });
+    return;
+  }
   if (req.url !== PATH) {
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "not found" }));

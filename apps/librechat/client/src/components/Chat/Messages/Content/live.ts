@@ -28,6 +28,7 @@ import type { SpanOutcome, SpanSummary, ConnectorTitles } from '@librechat/chat'
 import type { TOptions } from 'i18next';
 import type { TranslationKeys } from '~/hooks';
 import { hasPendingAuthInPart } from '~/utils/groupToolCalls';
+import { codeCallSentence } from '~/utils/codeCalls';
 
 export { firstErrorLine };
 
@@ -157,8 +158,11 @@ function toolCallLine(
       generic: true,
     };
   }
-  if (intent != null) {
-    return { text: intent, generic: false };
+  /** TENANT-ONLY: what a code reader call's arguments say it does, as on its own row (`ToolCall`). */
+  const { mcpServer, toolName } = parseToolName(toolCall.name ?? '', serverNames);
+  const said = codeCallSentence(toolName, mcpServer, toolCall.args, localize) ?? intent;
+  if (said != null) {
+    return { text: said, generic: false };
   }
   if (toolCall.name === Constants.CHECK_BACKGROUND_TASK) {
     return {

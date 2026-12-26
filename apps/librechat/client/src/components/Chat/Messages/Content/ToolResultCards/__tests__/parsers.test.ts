@@ -816,3 +816,23 @@ describe('collectToolResultCards', () => {
     expect(items.map((item) => item.key)).toEqual(['a', 'b']);
   });
 });
+
+describe('the report of a code research', () => {
+  const report =
+    '## Code research: how are refunds limited\\?\n\n> Read by helpers.\n\n- Over the limit is refused. `api/refund.ts:3`\n\nIn a plan, call plan_note once with research: "research-0" to record these findings with their sources.';
+
+  it('is its body, without the title and what it tells the model alone', () => {
+    for (const output of [report, JSON.stringify([{ type: 'text', text: report }])]) {
+      expect(parseToolResultCard('repo_research_mcp_code-reader', output)).toEqual({
+        kind: 'codeReport',
+        body: '> Read by helpers.\n\n- Over the limit is refused. `api/refund.ts:3`',
+      });
+    }
+  });
+
+  it('is no card for a failed or refused call, or for a shared copy', () => {
+    for (const output of ['the code could not be read', 'Code read in a project is not shared.']) {
+      expect(parseToolResultCard('repo_research_mcp_code-reader', output)).toBeNull();
+    }
+  });
+});

@@ -6,6 +6,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHeadAsks } from "../escalation/head-ask-route.mjs";
 import { OPTIONAL_GRACE_MS } from "./plan.mjs";
+import { createTools } from "./tools.mjs";
 import { TREE } from "./tree.mjs";
 import { ADA, BO, CHAT, CY, HOUR, OTHER_CHAT, world } from "./planning.fixture.mjs";
 
@@ -815,4 +816,25 @@ test("a change not made yet goes with the plan to another chat, and is told ther
   await it.settle();
   await it.settle();
   assert.match(it.head.notes(OTHER_CHAT)[0].text, /Split the second\./);
+});
+
+test("a plan takes a research report's findings by its id, so no model copies a commit or a line", async (t) => {
+  const it = world(t);
+  const found = { claim: "Refunds over the limit are refused.", sources: [{ repository: "shop/api", commit: "abc123def456", path: "api/refund.ts", line: 3 }], verified: true };
+  const asked = [];
+  const reports = async (id, identity) => {
+    asked.push([id, identity]);
+    return id === "research-1" ? [found] : null;
+  };
+  const caller = { ...ADA };
+  const tools = createTools({ plans: it.plans, authorize: () => ({ ok: true, caller }), filing: false, reports });
+  const call = (name, args) => tools.call(name, args, { headers: { "x-vera-identity": "signed" }, conversationId: CHAT });
+  await call("plan_start", { title: "Refunds" });
+  const noted = await call("plan_note", { research: "research-1", findings: [{ claim: "The button is in web." }] });
+  assert.equal(noted.isError, false, noted.text);
+  assert.deepEqual(JSON.parse(noted.text).plan.findings, [found, { claim: "The button is in web.", sources: [], verified: false }]);
+  assert.deepEqual(asked, [["research-1", "signed"]]);
+  const gone = await call("plan_note", { research: "research-2" });
+  assert.equal(gone.isError, true);
+  assert.match(gone.text, /not kept any more/);
 });
