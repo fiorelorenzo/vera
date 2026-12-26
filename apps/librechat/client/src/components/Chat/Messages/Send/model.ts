@@ -43,8 +43,7 @@ export interface SendItem extends SendCall {
 
 /**
  * What became of one message. The pause is the truth while it holds the call and that pause was not answered for it; then the
- * call's own result; a call with neither is on its way while the run lives. A failure a posted call still holds is the last
- * try's: the run says what became of this one.
+ * call's own result; a call with neither is on its way while the run lives.
  */
 export function statusOf({
   output,
@@ -67,8 +66,10 @@ export function statusOf({
   }
   if (output != null && output !== '') {
     const state = messageState(output);
-    const stale = posted != null && live && (state === 'failed' || state === 'not_sent');
-    if (!stale) {
+    /* A call a pause held may still carry the last try's failure while the run goes on to ask again. */
+    const older =
+      live && (posted != null || asked) && (state === 'failed' || state === 'not_sent');
+    if (!older) {
       return state;
     }
   }
