@@ -41,11 +41,12 @@ const PROBES = {
   // The inbox, not the list of cards: it holds what others did that concerns the person, never their own changes (or Vera's as them).
   // Its answer is TOON, not JSON: an entry is a "-" line, then its id and its time.
   linear: [{ kind: "tracker", tools: [{ tool: "ListInboxNotifications", args: { limit: 50 } }], pattern: "^ *-\\n +id: (\\S+)\\n +createdAt: (\\S+)" }],
+  // The v2 server: its resources name `cloudId` beside each product's `id` ("jira"), and its search takes `view` and `fields`.
   atlassian: [
     {
       kind: "tracker",
-      prepare: { tool: "getAccessibleAtlassianResources", args: {}, pattern: "\"id\"\\s*:\\s*\"([^\"]+)\"", as: "cloudId" },
-      tools: [{ tool: "searchJiraIssuesUsingJql", args: { cloudId: "{cloudId}", jql: "updated >= -2d ORDER BY updated DESC", fields: ["updated", "summary"], maxResults: 50 } }],
+      prepare: { tool: "getAccessibleAtlassianResources", args: {}, pattern: "\"(?:cloudId|id)\"\\s*:\\s*\"([0-9a-f]{8}-[0-9a-f-]{27})\"", as: "cloudId" },
+      tools: [{ tool: "searchJiraIssuesUsingJql", args: { cloudId: "{cloudId}", jql: "updated >= -2d ORDER BY updated DESC", view: "full", fields: ["summary", "updated", "created"] } }],
     },
   ],
 };

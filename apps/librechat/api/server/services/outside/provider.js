@@ -140,6 +140,11 @@ async function buildProvider(
   /** Behind the installation's proxy, which is the one the head trusts. */
   provider.proxy = true;
 
+  /* A refresh token that holds nothing any more may be a closed app's. */
+  provider.on('grant.error', (ctx) => {
+    access.retried(ctx.oidc?.params?.refresh_token);
+  });
+
   provider.on('grant.revoked', (ctx, grantId) => {
     const reason = ctx.oidc.route === 'revocation' ? 'app' : 'reuse';
     access

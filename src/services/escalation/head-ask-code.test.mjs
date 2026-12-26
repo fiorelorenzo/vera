@@ -82,3 +82,11 @@ test("a retry of an answer that landed says again what was answered, and one tak
   const listed = (await asks.list(member)).body.asks;
   assert.equal(listed.find((ask) => ask.id === "stopped").status, "cancelled");
 });
+
+test("a long question of a run is listed whole, its context included", async () => {
+  const question = `APP-1: ${"q".repeat(8000)}\n\n${"c".repeat(8000)}`;
+  const gates = [{ ...gate("long", "u-bo", { code: true }), question }];
+  const asks = createHeadAsks({ tenant: () => tenant, secrets: { list: () => [] }, listGates: async () => gates, state: { postedGates: {} }, claims: new Set(), save: () => {} });
+  const { body } = await asks.list(member, { password: false, gate: false });
+  assert.equal(body.asks[0].question, question);
+});

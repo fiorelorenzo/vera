@@ -142,6 +142,18 @@ test("a question in one language only is refused once, then the session says whe
   assert.equal(await run.shown(), `APP-1: I have a question for you. Read and answer it in Vera: https://vera.example.com/c/new?ask=${gate.id}`);
 });
 
+test("the card's comment carries the context too, in the card's language, and a context too long ends with a mark", async (t) => {
+  const run = await running(t);
+  const context = `Il contesto. ${"x".repeat(9000)}`;
+  const refused = await run.service.tools.ask(run.claim, { ...BOTH, context });
+  assert.equal(refused.ok, false);
+  assert.match(refused.say, /cardContext/);
+  assert.equal((await run.service.tools.ask(run.claim, { ...BOTH, context, cardContext: "The first is cheaper." })).ok, true);
+  assert.match(await run.shown(), /Which of the two\?\n\nThe first is cheaper\.\n\n- The first\n- The second$/);
+  const [gate] = await run.gates();
+  assert.ok(gate.question.endsWith("x…"), "the cut is marked");
+});
+
 test("a reply names an option only where one and no other has its words, and the words go along", () => {
   const ask = { options: ["Remove", "Delete"], cardOptions: ["Elimina", "Elimina"] };
   assert.equal(replyTo(ask, "Elimina"), "Elimina");

@@ -209,3 +209,45 @@ it.each([
   expect(row.textContent).toContain(said);
   expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
 });
+
+it('titles a run’s long question with its first sentence and reads the rest and its context under it', () => {
+  const question =
+    'Which currency for Swiss clients? The price page shows euros only, and the card says nothing.';
+  draw([
+    gate('long', {
+      code: true,
+      question: `DEMO-7: ${question}\n\nThe last invoice was in francs.`,
+      about: {
+        v: 1,
+        kind: 'choice',
+        title: 'Price page',
+        card: 'DEMO-7',
+        summary: 'Which currency for Swiss clients? The price page shows…',
+        facts: [],
+        links: [],
+        answers: [],
+      },
+    }),
+  ]);
+  const line = screen.getByRole('button', { name: /Which currency for Swiss clients\?/ });
+  expect(line.textContent).not.toContain('euros');
+  fireEvent.click(line);
+
+  expect(screen.getByTestId('row-body').querySelector('p')?.textContent).toBe(
+    'The price page shows euros only, and the card says nothing.\n\nThe last invoice was in francs.\n\nPrice page',
+  );
+});
+
+it('folds a long text of a row open in place behind a press', () => {
+  const tall = jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400);
+  draw([gate('tall', { question: 'Is it fine? Here is a great deal more to read.' })]);
+  open(/Is it fine\?/);
+
+  const text = screen.getByTestId('row-body').querySelector('p') as HTMLElement;
+  expect(text.classList.contains('line-clamp-8')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Show All' }));
+
+  expect(text.classList.contains('line-clamp-8')).toBe(false);
+  expect(screen.queryByRole('button', { name: 'Show All' })).toBeNull();
+  tall.mockRestore();
+});

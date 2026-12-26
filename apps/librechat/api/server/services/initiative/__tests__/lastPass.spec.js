@@ -232,4 +232,26 @@ describe('the last pass', () => {
     expect(narrowed.rows).toHaveLength(before.rows.length);
     expect(narrowed.rows.map((row) => row.id)).not.toContain(asked);
   });
+
+  it('says no line and no note once the day they were written in has ended', async () => {
+    answer({
+      order: [1, 2],
+      groups: [{ matters: [1, 2], note: 'Both at eleven' }],
+      line: { text: 'Acme first.', about: [1] },
+    });
+    await pass();
+    const at = (now) =>
+      feedFor({
+        userId: 'alice',
+        voices: ['acme', 'rebase'],
+        labels: {},
+        zone: 'Europe/Rome',
+        now,
+      });
+    const written = Date.now();
+    expect((await at(written)).line.text).toBe('Acme first.');
+    const later = await at(written + 24 * 60 * 60 * 1000);
+    expect(later.line).toBeNull();
+    expect(later.rows.every((row) => row.note === undefined)).toBe(true);
+  });
 });

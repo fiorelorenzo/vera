@@ -50,7 +50,7 @@ export function createTools({ plans, authorize, filing }) {
       description:
         "Start a plan for work the person wants done, in a chat of a project: use it before reading code or asking, whenever the work is more than one answer. The plan keeps what you find, the questions and their answers for days, and goes on by itself in this chat when the person answers, so nothing is lost when they close it. Answers the chat's plan if there is one already.",
       inputSchema: schema({ title: { type: "string", description: "What is being planned, a few words in the person's language." }, goal: { type: "string", description: "What they want, as they said it." } }, ["title"]),
-      run: async (args, caller, conversationId) => told(await plans.start(caller, args, conversationId), caller, "Record what you find with plan_note and ask with plan_ask."),
+      run: async (args, caller, conversationId) => told(await plans.start(caller, args, conversationId), caller, "Record what you find with plan_note and ask with plan_ask. The skill planning-a-piece-of-work says how to plan: load it if you have not."),
     },
     {
       name: "plan_note",
