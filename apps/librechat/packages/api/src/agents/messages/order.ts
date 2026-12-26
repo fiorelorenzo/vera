@@ -202,6 +202,8 @@ const whyNot = (output: string): string =>
     .replace(MESSAGE_FAILED_MARK, '')
     .replace(MESSAGE_NOT_SENT_MARK, '')
     .replace(/\s*Please fix your mistakes\.?\s*$/, '')
+    /** How many left is the voice's to know; the card shows each. */
+    .replace(/\s*\(\d+ of the \d+ left before it;[^)]*\)/, '')
     .trim();
 
 /** The calls with the arguments the person left them with. */

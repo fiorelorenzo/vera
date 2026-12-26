@@ -49,6 +49,8 @@ const {
   bindScheduledMCPBearerInvocation,
   createMCPPermissionDeniedError,
   createMCPStructuredTool,
+  isMCPToolResultError,
+  markMCPToolResultError,
   buildMCPDomainValidationConfig,
   OpenIDReauthRequiredError,
   MCPAuthenticationRefreshError,
@@ -1623,10 +1625,14 @@ function createToolInstance({
         }),
       );
 
+      /** TENANT-ONLY: the server said the call failed. That is known by the result's identity, which what follows may copy. */
+      const failed = isMCPToolResultError(result);
+
       /** A call the person approved in the chat says so in its result: the model never sees the
        *  card, and told nothing it reports that the call passed without one. A replay
-       *  did not run, so it is not annotated. */
-      const approved = approvedInChat && receipt.replay == null ? withApprovalNote(result) : result;
+       *  did not run, so it is not annotated, and neither did one that failed. */
+      const approved =
+        approvedInChat && receipt.replay == null && !failed ? withApprovalNote(result) : result;
       /**
        * Product patch: a server that declares `fileLinks` hands files back by a link only it
        * can open. Turn each into a file of the conversation and take the link out of the result
@@ -1670,7 +1676,7 @@ function createToolInstance({
         config: capturedServerConfig,
         answer: inlineAnswer,
       });
-      return inlineAnswer;
+      return failed ? markMCPToolResultError(inlineAnswer, true) : inlineAnswer;
     } catch (error) {
       noticeGoogleSignIn({
         user: effectiveUser,

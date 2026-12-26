@@ -356,7 +356,8 @@ it('stops at a failure, brings back what did not leave and never sends twice', a
   const second = await decide(first, yes('tc_1', 'tc_2', 'tc_3'));
   expect(ran).toEqual(['MessageSendText:one', 'MessageSendText:two']);
   expect(asked(second)).toEqual(['tc_2', 'tc_3']);
-  expect(second!.action_requests[0].message?.failed).toContain('no network');
+  /** The server's reason alone: the card is what says how many left. */
+  expect(second!.action_requests[0].message?.failed).toBe('no network');
   expect(second!.action_requests[1].message?.stopped).toBe(true);
   expect(seen).toHaveLength(1);
 
