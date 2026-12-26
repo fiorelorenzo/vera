@@ -55,7 +55,7 @@ test("every description names a recipient, and nothing is both a message and non
 test("a card's names are read with the connector's own read tools", () => {
   for (const [id, directory] of Object.entries(CATALOG_DIRECTORIES)) {
     const { readTools } = ENTRIES.find((entry) => entry.id === id);
-    for (const { tool } of [...(directory.people ?? []), directory.accounts].filter(Boolean)) {
+    for (const { tool } of [...(directory.people ?? []), directory.accounts, directory.numbers].filter(Boolean)) {
       assert.ok(readTools.includes(tool), `${id}: ${tool} is not a read`);
     }
   }

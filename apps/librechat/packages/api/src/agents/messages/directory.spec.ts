@@ -137,3 +137,60 @@ describe('who a message card is for', () => {
     expect(named).toEqual({});
   });
 });
+
+describe('an id is never what a card shows', () => {
+  const LID = '100000000000001@lid';
+  const hidden: DirectoryServer = {
+    ...server,
+    messageDirectory: {
+      ...server.messageDirectory,
+      numbers: {
+        tool: 'ContactResolvePhone',
+        arguments: { sessionId: '$from', contactId: '$to' },
+        name: [],
+        number: ['phone'],
+        ending: '@lid',
+      },
+      ids: [{ pattern: '@lid$', kind: 'hidden' }],
+    },
+  };
+  const readHidden = (phone: string | null) =>
+    namesOf({
+      toolName: 'MessageSendText_mcp_whatsapp-ann',
+      message,
+      args: { sessionId: 's-1', chatId: LID },
+      calls: [],
+      directory: {
+        servers: async () => ({ 'whatsapp-ann': hidden }),
+        call: async (_server, tool) => {
+          if (tool === 'ContactResolvePhone') {
+            return framed({ contactId: LID, phone });
+          }
+          return framed(
+            tool === 'SessionFindAll'
+              ? [session]
+              : { id: LID, name: 'Ada Rossi', pushName: 'Adina', isMyContact: true },
+          );
+        },
+      },
+      read: new Map(),
+      holds: () => true,
+      deadline: AbortSignal.timeout(1000),
+    });
+
+  test('reads the number behind it', async () => {
+    expect(await readHidden('393330000002')).toEqual({
+      names: { [LID]: 'Ada Rossi' },
+      addresses: { [LID]: '+393330000002' },
+      ids: { [LID]: { kind: 'hidden' } },
+    });
+  });
+
+  test('says it is hidden, and what tells the contact apart', async () => {
+    expect(await readHidden(null)).toEqual({
+      names: { [LID]: 'Ada Rossi' },
+      aliases: { [LID]: 'Adina' },
+      ids: { [LID]: { kind: 'hidden' } },
+    });
+  });
+});

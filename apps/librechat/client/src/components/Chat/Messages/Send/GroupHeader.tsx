@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { MessageSquare, TriangleAlert } from 'lucide-react';
 import { useLogo } from '~/components/Logo/logo';
 import { resolveConnector, useMCPConnectors } from '~/hooks/MCP/useMCPConnectors';
-import { canEdit, serverOf, subjectOf, warningsOf } from './model';
+import { canEdit, personWords, serverOf, subjectOf, warningsOf } from './model';
 import { visible } from './addresses';
 import type { Person, SendGroup, SendItem, Warning } from './model';
 import type { TranslationKeys } from '~/hooks';
@@ -78,14 +78,20 @@ export default function GroupHeader({ group, locked, onEdit }: GroupHeaderProps)
   const [first] = items;
   const { message } = first;
   const { cc, bcc, from } = recipients;
-  const to = recipients.to.map((person) =>
-    person.self ? { ...person, name: localize('com_ui_you') } : person,
-  );
+  const to = recipients.to.map((person) => personWords(person, localize));
   const toArg = message.fields.to[0];
   const subjectArg = message.fields.subject;
   const subject = items.length === 1 ? subjectOf(first) : undefined;
   const editsTo = !locked && canEdit(first, toArg);
   const names = to.map((person) => person.name ?? person.address).join(', ');
+  const aliases = to.map(
+    ({ raw, address, alias }) =>
+      alias != null && (
+        <span key={raw ?? address} className="block">
+          {localize('com_ui_send_card_alias', { 0: alias })}
+        </span>
+      ),
+  );
   const warnings = warningsOf(group);
 
   /** A change of recipient or subject belongs to every message the header stands for. */
@@ -126,24 +132,23 @@ export default function GroupHeader({ group, locked, onEdit }: GroupHeaderProps)
     under = (
       <span className="block [overflow-wrap:anywhere]">
         {to.map((person) => person.address).join(', ')}
+        {aliases}
       </span>
     );
   } else if (to.some((person) => person.stranger)) {
     under = (
       <span className="block [overflow-wrap:anywhere]">
         {localize('com_ui_send_card_stranger')}
-        {to.map(
-          ({ address, alias }) =>
-            alias != null && (
-              <span key={address} className="block">
-                {localize('com_ui_send_card_alias', { 0: alias })}
-              </span>
-            ),
-        )}
+        {aliases}
       </span>
     );
   } else {
-    under = <span className="block">{message.label}</span>;
+    under = (
+      <span className="block">
+        {message.label}
+        {aliases}
+      </span>
+    );
   }
 
   return (

@@ -135,14 +135,31 @@ export const CATALOG_DIRECTORIES = {
   whatsapp: {
     // `name` is what the person saved, `pushName` what the other side calls themselves.
     people: [
-      { tool: "GroupFindOne", arguments: { sessionId: "$from", groupId: "$to" }, name: ["name"], ending: "@g.us" },
+      { tool: "GroupFindOne", arguments: { sessionId: "$from", groupId: "$to" }, name: ["name"], members: ["participants"], ending: "@g.us" },
       { tool: "ContactFindOne", arguments: { sessionId: "$from", contactId: "$to" }, name: ["name"], alias: ["pushName"] },
     ],
     // A session's `name` is its slug, never a person's: the profile's name is `pushName`.
     accounts: { tool: "SessionFindAll", arguments: {}, name: ["pushName"] },
+    // `@lid` is WhatsApp's own id for someone whose number it hides.
+    numbers: { tool: "ContactResolvePhone", arguments: { sessionId: "$from", contactId: "$to" }, name: [], number: ["phone"], ending: "@lid" },
+    ids: [
+      { pattern: "@g\\.us$", kind: "group" },
+      { pattern: "@lid$", kind: "hidden" },
+      { pattern: "@newsletter$", kind: "group" },
+    ],
   },
   telegram: {
-    people: [{ tool: "get_chat", arguments: { chat_id: "$to", account: "$from" }, name: ["name", "title"] }],
+    people: [{ tool: "get_chat", arguments: { chat_id: "$to", account: "$from" }, name: ["name", "title"], number: ["phone"], handle: ["username"], members: ["participants"] }],
     accounts: { tool: "get_me", arguments: { account: "$from" }, name: ["name"] },
+    ids: [
+      { pattern: "^-\\d+$", kind: "group" },
+      { pattern: "^\\d+$", kind: "person" },
+    ],
+  },
+  slack: {
+    ids: [
+      { pattern: "^[CG][A-Z0-9]{7,}$", kind: "group" },
+      { pattern: "^[UWDB][A-Z0-9]{7,}$", kind: "person" },
+    ],
   },
 };

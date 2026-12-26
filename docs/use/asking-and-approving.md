@@ -8,7 +8,7 @@ A message Vera means to send from a connected account appears as a card, **Messa
 
 ![Two mails waiting to be sent](img/messages.en.png)
 
-- Above each one is who gets it; a mail shows its subject too. Check where it goes: the name comes first with the number or address under it, your own number reads **You**, and a number you have not saved says **Not in your contacts**, with the name its owner chose under it. **From** appears only if you have more than one account of that kind.
+- Above each one is who gets it; a mail shows its subject too. Check where it goes: the name comes first with the number or address under it, your own number reads **You**, and a number you have not saved says **Not in your contacts**, with the name its owner chose under it. A group says **Group**, and a WhatsApp contact whose number is hidden says so; you never see a technical id. **From** appears only if you have more than one account of that kind.
 - Change the text or the subject in place. Empty a message to take it out.
 - Press **Send**, **Send both** or **Send all 3** (the button counts them). The arrow beside a message sends that one only. **Never mind** sends nothing.
 - Or type just "send" in the chat. Anything else you type is an ordinary message: Vera answers it and the messages go on waiting. If you ask her for a change, a new message to the same people takes the old one's place.

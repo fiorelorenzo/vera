@@ -31,7 +31,7 @@ export interface Directory {
 
 export type MessageNames = Pick<
   ApprovalMessage,
-  'names' | 'self' | 'strangers' | 'aliases' | 'account'
+  'names' | 'self' | 'strangers' | 'aliases' | 'account' | 'addresses' | 'ids'
 >;
 
 /** A call of an answer as far as reading names out of it goes. */
@@ -193,6 +193,19 @@ function within<T>(promise: Promise<T>, deadline: AbortSignal): Promise<T | unde
   });
 }
 
+/** A number as a lookup writes it, in digits. */
+function numberIn(record: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  const said = keys.map((key) => record[key]).find((entry) => typeof entry === 'string');
+  const digits = typeof said === 'string' ? said.replace(/\D/g, '') : '';
+  return /^\d{5,15}$/.test(digits) ? digits : undefined;
+}
+
+function membersIn(record: Record<string, unknown>, keys: readonly string[]): number | undefined {
+  const said = keys.map((key) => record[key]).find((entry) => entry != null);
+  const count = Array.isArray(said) ? said.length : said;
+  return typeof count === 'number' && count > 0 ? count : undefined;
+}
+
 /**
  * @param read the lookups of this turn already made, so a second card of the same person asks nothing
  * @param holds whether the run's voices have a tool: a lookup is never a tool they were not given
@@ -218,10 +231,11 @@ export async function namesOf({
   deadline: AbortSignal;
 }): Promise<MessageNames> {
   const { to, cc, bcc, from } = message.fields;
-  const wanted = strings(
+  const recipients = strings(
     [...to, cc, bcc].map((field) => (field == null ? undefined : args[field])),
   );
-  const fromReads = namesRead(toolName, new Set(wanted), calls);
+  /** What else the card shows may name people too: a forward's source, the mentioned. */
+  const others = strings((message.fields.details ?? []).map((field) => args[field]));
   const account = from == null ? undefined : strings([args[from]])[0];
   /** An address the person reads is the account's name where no read says more: a mail's. */
   const address = account?.includes('@') ? account : undefined;
@@ -230,6 +244,18 @@ export async function namesOf({
   const server = serverOf(toolName, servers);
   const channel = channelOf(server?.config);
   const several = Object.values(servers).filter((each) => channelOf(each) === channel).length > 1;
+  const lookups = server?.config.messageDirectory;
+  const shapes = (lookups?.ids ?? []).map(
+    ({ pattern, kind }) => [new RegExp(pattern), kind] as const,
+  );
+  const kindOf = (value: string) => shapes.find(([shape]) => shape.test(value))?.[1];
+  const wanted = [
+    ...new Set([
+      ...recipients,
+      ...others.filter((value) => kindOf(value) != null || PHONE_CHAT.test(value)),
+    ]),
+  ];
+  const fromReads = namesRead(toolName, new Set(wanted), calls);
   const mount = toolName.slice(toolName.lastIndexOf(Constants.mcp_delimiter));
 
   const ask = async (lookup: MessageLookup, to?: string): Promise<unknown> => {
@@ -251,15 +277,47 @@ export async function namesOf({
     return text.length > MAX_READ ? undefined : jsonIn(text);
   };
 
-  const lookups = server?.config.messageDirectory;
   const accounts = lookups?.accounts;
   const names: Record<string, string> = {};
   const aliases: Record<string, string> = {};
   const strangers = new Set<string>();
+  const addresses: Record<string, string> = {};
+  const ids: NonNullable<MessageNames['ids']> = {};
+  const fits = ({ ending }: MessageLookup, value: string) =>
+    ending == null || value.endsWith(ending);
+  const phoneOf = async (value: string) => {
+    const lookup = lookups?.numbers;
+    if (lookup == null || !fits(lookup, value)) {
+      return;
+    }
+    const [record] = recordsOf(await ask(lookup, value));
+    const digits = record == null ? undefined : numberIn(record, lookup.number ?? []);
+    if (digits != null) {
+      addresses[value] = `+${digits}`;
+    }
+  };
   /** A connector's own answer outranks what this answer read earlier, which may be old or another account's. */
   const person = async (value: string) => {
-    const lookup = lookups?.people?.find(({ ending }) => ending == null || value.endsWith(ending));
-    const [record] = lookup == null ? [] : recordsOf(await ask(lookup, value));
+    const lookup = lookups?.people?.find((each) => fits(each, value));
+    const [answer] = await Promise.all([
+      lookup == null ? undefined : ask(lookup, value),
+      phoneOf(value),
+    ]);
+    const [record] = recordsOf(answer);
+    const kind = kindOf(value);
+    if (kind != null) {
+      const members = record == null ? undefined : membersIn(record, lookup?.members ?? []);
+      ids[value] = { kind, ...(members != null && { members }) };
+    }
+    if (record != null && lookup != null) {
+      const number = numberIn(record, lookup.number ?? []);
+      const handle = nameIn(record, lookup.handle ?? [], value);
+      if (number != null) {
+        addresses[value] = `+${number}`;
+      } else if (handle != null) {
+        addresses[value] = `@${handle}`;
+      }
+    }
     if (lookup == null || record == null) {
       if (fromReads[value] != null) {
         names[value] = fromReads[value];
@@ -267,15 +325,20 @@ export async function namesOf({
       return;
     }
     const name = record.isMyContact === false ? undefined : nameIn(record, lookup.name, value);
+    const alias = nameIn(record, lookup.alias ?? [], value);
+    /** With no number to read, what they call themselves is what tells two saved names apart. */
+    if (
+      alias != null &&
+      alias !== name &&
+      (name == null || (ids[value]?.kind === 'hidden' && addresses[value] == null))
+    ) {
+      aliases[value] = alias;
+    }
     if (name != null) {
       names[value] = name;
       return;
     }
-    const alias = nameIn(record, lookup.alias ?? [], value);
-    if (alias != null) {
-      aliases[value] = alias;
-    }
-    if (PHONE_CHAT.test(value)) {
+    if (PHONE_CHAT.test(value) || addresses[value]?.startsWith('+')) {
       strangers.add(value);
     }
   };
@@ -286,7 +349,10 @@ export async function namesOf({
   const own =
     listed.find((record) => record.id === account) ?? (listed.length === 1 ? listed[0] : undefined);
   const phone = typeof own?.phone === 'string' ? own.phone.replace(/\D/g, '') : '';
-  const self = wanted.filter((value) => phone !== '' && PHONE_CHAT.exec(value)?.[1] === phone);
+  const self = wanted.filter(
+    (value) =>
+      phone !== '' && (PHONE_CHAT.exec(value)?.[1] === phone || addresses[value] === `+${phone}`),
+  );
   for (const value of self) {
     delete names[value];
     delete aliases[value];
@@ -306,6 +372,12 @@ export async function namesOf({
   }
   if (self.length > 0) {
     result.self = self;
+  }
+  if (Object.keys(addresses).length > 0) {
+    result.addresses = addresses;
+  }
+  if (Object.keys(ids).length > 0) {
+    result.ids = ids;
   }
   if (strangers.size > 0) {
     result.strangers = [...strangers];
