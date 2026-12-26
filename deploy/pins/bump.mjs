@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The manual pin bumps: for every tool `deploy/pins/manifest.json` lists, finds its newest release and, when it is newer than the pin on main, opens ONE pull request that
 // moves the pin (and its checksum or digest) in every file that carries it, so CI and the proofs run on the change. Nothing is applied to an installation: a bump is a proposal until a
-// person merges it and a release carries it. Run by hand with the local `gh` login when a Vera release is being prepared, never on a schedule; `docs/install.md`, "Pins", is the how-to.
+// person merges it and a release carries it. Run by hand with the local `gh` login when a Vera release is being prepared, never on a schedule; `docs/develop/pins.md`, "Pins", is the how-to.
 //
 //   node deploy/pins/bump.mjs [--tool <id>]... [--dry-run] [--card LOR-n] [--base main] [--github-repo owner/name]
 //
@@ -111,7 +111,7 @@ export function isNewer(current, latest) {
   return compareVersions(latest.version, current.values.version) > 0;
 }
 
-const LEFTOVER_EXCLUDES = [":(exclude)docs/decisions.md", ":(exclude)*lock*", ":(exclude)*.fixture.json"];
+const LEFTOVER_EXCLUDES = [":(exclude)docs/develop/decisions.md", ":(exclude)*lock*", ":(exclude)*.fixture.json"];
 
 /** GitHub stores a body with the line ends it was given or its own; a comparison does not care. */
 const normal = (text) => String(text ?? "").replace(/\r\n/g, "\n").trimEnd();

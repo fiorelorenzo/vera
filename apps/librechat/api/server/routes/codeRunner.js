@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/code.md, "Runners".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/code.md, "Runners".
  *
  * What a paired machine's runner asks of Vera Code's service, carried with the head's key. The machine's key has been checked by the relay
  * (`machinesRemote.js`); which machine asks and whose it is are written here over whatever its body says, so a key acts as its person only.

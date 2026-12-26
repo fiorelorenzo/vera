@@ -1,4 +1,4 @@
-// What `storage.files` of a tenant file means to the renderers (`docs/servers/file-storage.md`), in one place: the head's file strategies
+// What `storage.files` of a tenant file means to the renderers (`docs/develop/servers/file-storage.md`), in one place: the head's file strategies
 // for `librechat.yaml`, the environment the S3 client and the signed links read, and the names of the bucket user's key.
 // `null` is "files stay on the host": nothing is rendered, which is what an installation without the block has always had.
 

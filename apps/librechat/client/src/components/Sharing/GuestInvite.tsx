@@ -5,6 +5,8 @@ import { useGetStartupConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 import useLang from '~/hooks/useLang';
 import { formatDay } from '~/utils/format';
+import { MailNote } from '~/components/TenantSettings/people/MailNote';
+import type { MailState } from '~/components/TenantSettings/people/MailNote';
 import { guestErrorCode, useEndGuest, useGuests, useInviteGuest } from './useGuests';
 import type { Guest, GuestLimits, GuestScope } from './useGuests';
 
@@ -19,11 +21,18 @@ const ERROR_KEYS = {
   limit: 'com_guest_invite_error_limit',
   bad_days: 'com_guest_invite_error_bad_days',
   bad_email: 'com_guest_invite_error_bad_email',
+  erasing: 'com_guest_invite_error_erasing',
   forbidden: 'com_guest_invite_error_forbidden',
 } as const;
 
+/** What the form says once it is done: an own guest added again, or a new one whose link was mailed or has to be passed on. */
+function doneKey(made: { link: string | null; mail?: MailState }) {
+  if (made.link == null) return 'com_guest_invite_existing';
+  return made.mail?.state === 'sent' ? 'com_guest_invite_mailed' : 'com_guest_invite_done';
+}
+
 /**
- * Guests from outside the installation, in a share dialog (`docs/multi-user.md`, "Guests"): the person's own guests to add with one press, and a form to invite a new one by
+ * Guests from outside the installation, in a share dialog (`docs/administer/multi-user.md`, "Guests"): the person's own guests to add with one press, and a form to invite a new one by
  * address for a number of days. Offered only to a person whose role holds `sharing.guests` (the head says so in its startup configuration); the head decides at every call.
  * `kind` is what is being shared, so the guest's scope notes it. A new guest comes with a single-use link that sets its password, shown once with a Copy button.
  */
@@ -58,7 +67,11 @@ function GuestInviteForm({
   const [ending, setEnding] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [days, setDays] = useState<string>(String(limits.days));
-  const [made, setMade] = useState<{ email: string; link: string | null } | null>(null);
+  const [made, setMade] = useState<{
+    email: string;
+    link: string | null;
+    mail?: MailState;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
   const [code, setCode] = useState<string | null>(null);
 
@@ -83,7 +96,7 @@ function GuestInviteForm({
       { email: email.trim(), days: count, scope: [kind] },
       {
         onSuccess: (result) => {
-          setMade({ email: result.guest.email, link: result.link });
+          setMade({ email: result.guest.email, link: result.link, mail: result.mail });
           setEmail('');
           onPick(result.guest);
         },
@@ -257,10 +270,9 @@ function GuestInviteForm({
           className="border-border-light bg-surface-secondary flex flex-col gap-2 rounded-lg border p-3"
         >
           <p className="text-text-primary text-sm">
-            {localize(made.link == null ? 'com_guest_invite_existing' : 'com_guest_invite_done', {
-              email: made.email,
-            })}
+            {localize(doneKey(made), { email: made.email })}
           </p>
+          {made.mail?.state === 'sent' ? null : <MailNote mail={made.mail} />}
           {made.link != null ? (
             <>
               <p

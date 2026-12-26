@@ -1,0 +1,14 @@
+[
+  {
+    "key": "CL-20",
+    "title": "Send appointment reminders by text message",
+    "body": "**Needed.** The day before, a patient with a mobile number gets a text message.",
+    "createdAt": "2026-03-02T09:30:00Z"
+  },
+  {
+    "key": "CL-21",
+    "title": "Ask for a mobile number when an appointment is booked",
+    "body": "**Needed.** The booking form takes a mobile number, optional.",
+    "createdAt": "2026-03-02T09:31:00Z"
+  }
+]

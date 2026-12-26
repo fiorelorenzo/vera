@@ -14,11 +14,11 @@ const EXPIRED = "expired";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-// What a question is about, beside its plain text (docs/servers/code.md, "What a question carries"). The gate store takes only a valid one, and
+// What a question is about, beside its plain text (docs/develop/servers/code.md, "What a question carries"). The gate store takes only a valid one, and
 // the head is given only a valid one.
 
 export const ABOUT_VERSION = 1;
-export const ABOUT_KINDS = Object.freeze(["merge", "preview", "release", "revert", "workflows", "plan", "finding", "round", "choice"]);
+export const ABOUT_KINDS = Object.freeze(["merge", "preview", "release", "revert", "workflows", "plan", "plan-question", "finding", "round", "choice"]);
 const LINKS = new Set(["change", "card", "preview"]);
 const CODE = /^[a-z][a-z-]{0,39}$/;
 
@@ -125,3 +125,6 @@ export function answerOf(gate) {
   const resolution = String(gate.resolution ?? "");
   return gate.closed || resolution.startsWith(EXPIRED) ? { action: "cancel" } : { action: "accept", content: { answer: resolution } };
 }
+
+/** `text` in at most `max` characters, a cut said by an ellipsis so that nobody reads it as the end. */
+export const cutMarked = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);

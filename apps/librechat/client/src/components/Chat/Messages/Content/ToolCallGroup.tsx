@@ -42,6 +42,7 @@ import type { PartWithIndex } from './ParallelContent';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize, scheduleMessageContentLayoutReconcile } from '~/hooks';
 import { toolStepLabel } from '~/utils/toolSteps';
+import { codeCallSentence } from '~/utils/codeCalls';
 import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { useMCPConnectors, useMCPServerNames } from '~/hooks/MCP';
@@ -397,14 +398,33 @@ export default function ToolCallGroup({
     if (mcpServer === '' || toolName === '') {
       return label;
     }
-    const step = toolStepLabel(
-      toolName,
-      (key) => localize(key as TranslationKeys),
-      i18n.language,
-      mcpServer,
-    );
+    const call = parts.find(({ part }) => part.type === ContentTypes.TOOL_CALL)?.part;
+    const made =
+      call?.type === ContentTypes.TOOL_CALL
+        ? (call[ContentTypes.TOOL_CALL] as { args?: unknown; id?: string } | undefined)
+        : undefined;
+    const said = made
+      ? codeCallSentence(
+          toolName,
+          mcpServer,
+          made.args,
+          (key, values) => localize(key, values),
+          attachmentsByToolCallId[made.id ?? ''],
+        )
+      : undefined;
+    const step =
+      said ??
+      toolStepLabel(toolName, (key) => localize(key as TranslationKeys), i18n.language, mcpServer);
     return `${label} · ${step}`;
-  }, [toolMetadata, localize, mcpServerNames, connectors, i18n.language]);
+  }, [
+    toolMetadata,
+    parts,
+    localize,
+    mcpServerNames,
+    connectors,
+    i18n.language,
+    attachmentsByToolCallId,
+  ]);
 
   const autoExpand = useMessagePartsHost().useAutoExpandTools();
   /** A labeled activity block is summarized by its header, so it collapses

@@ -186,6 +186,64 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     };
   }
 
+  /**
+   * The profiles that are the person's: their mounts', and the ones made here for them that no mount gives to somebody else. With no browsers on this
+   * installation nothing lists them, so their mounts count by name: what they held may still be on the disk.
+   */
+  async function profilesOf(tenant, addresses) {
+    const theirs = new Set(addresses);
+    const records = readRecords();
+    const adapter = await adapterFor(tenant);
+    const listed = await adapter.list();
+    const mounts = mountsOf(tenant);
+    const names = new Set(Object.keys(records).filter((name) => theirs.has(normalizeEmail(records[name]?.owner))));
+    for (const profile of listed?.profiles ?? []) {
+      const mount = mounts.get(portOf(profile.cdpUrl));
+      // A mounted profile is its mount's owner's, whatever an older record says.
+      if (!mount) continue;
+      if (theirs.has(mount.owner)) names.add(profile.name);
+      else names.delete(profile.name);
+    }
+    const off = listed?.enabled === false;
+    if (off) for (const mount of mounts.values()) if (theirs.has(mount.owner)) names.add(mount.server);
+    return { names: [...names], off, adapter, records };
+  }
+
+  /**
+   * Removes every profile of one person (their mounts', and the ones made here for them), logins and all, and its record; how many had anything. The
+   * caller erases the person (`erase.mjs`): there is no capability to check. Throws `off` when browsers are switched off and a profile of theirs may
+   * still be on the disk.
+   */
+  async function erasePerson(addresses) {
+    return lock.run(async () => {
+      const tenant = await tenantNow();
+      if (tenant === null) throw new Error("the configuration does not load");
+      const { names, off, adapter, records } = await profilesOf(tenant, addresses);
+      if (off && names.length > 0) throw new Error("off");
+      let removed = 0;
+      for (const name of names) {
+        const done = await adapter.erase({ name });
+        if (done?.removed !== false || Object.hasOwn(records, name)) removed += 1;
+        delete records[name];
+        writeRecords(records);
+      }
+      return removed;
+    });
+  }
+
+  /** How many profiles of theirs still hold anything: asked again of the docker side, and of the records. */
+  async function countPerson(addresses) {
+    return lock.run(async () => {
+      const tenant = await tenantNow();
+      if (tenant === null) throw new Error("the configuration does not load");
+      const { names, off, adapter, records } = await profilesOf(tenant, addresses);
+      if (off) return names.length;
+      let count = 0;
+      for (const name of names) if ((await adapter.erase({ name }))?.removed === true || Object.hasOwn(records, name)) count += 1;
+      return count;
+    });
+  }
+
   // ---- who and what --------------------------------------------------------------------------------------------------
 
   async function tenantOrThrow(caller, action) {
@@ -755,5 +813,5 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     });
   }
 
-  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner };
+  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner, erasePerson, countPerson };
 }

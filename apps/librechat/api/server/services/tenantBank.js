@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * Whose memory bank the signed-in person reads. Same rule as `src/tenant/memory-bank.mjs` `bankFor`
  * (a spec cross-checks the two): on a memory server declared `scope: user` the owner keeps the bare `<identity>`

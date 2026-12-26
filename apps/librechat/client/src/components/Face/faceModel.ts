@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * What a face does, from what the assistant is doing (`ActivityState`). Pure, like the activity model it reads:
  * `reduceFace(previous, inputs)` is a function of its arguments, so a recorded turn can be replayed and the answer does not depend

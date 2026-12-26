@@ -1,5 +1,5 @@
 /**
- * Every route the booted head registers, walked as a guest (docs/multi-user.md, "Guests"): the head's route surface is mostly
+ * Every route the booted head registers, walked as a guest (docs/administer/multi-user.md, "Guests"): the head's route surface is mostly
  * upstream's, so the guarantee is that a route NOBODY listed is refused, not that someone remembered to refuse each one. The routes
  * come from the Express routers the real `server/index.js` builds (their paths are recorded as they are registered, since a router
  * keeps no path of its own), and each is requested with a guest's bearer token.
@@ -75,6 +75,11 @@ const EXPECTED_AHEAD = [
   '/api/agents/chat agentStartupIngressMiddleware',
   '/ metricsMiddleware',
   '/ noIndex',
+  /* The sign-in of apps outside Vera (`routes/outside.js`): no session of the head reaches these, an app's own token does. */
+  '/mcp,/.well-known/oauth-protected-resource/mcp,/.well-known/oauth-authorization-server/oauth,/.well-known/openid-configuration/oauth,/oauth/auth,/oauth/token,/oauth/jwks,/oauth/.well-known <anonymous>',
+  '/oauth/auth <anonymous>',
+  '/oauth/token <anonymous>',
+  '/oauth <anonymous>',
   '/ jsonParser',
   '/ urlencodedParser',
   '/ <anonymous>',
@@ -153,6 +158,17 @@ const REMOTE_AHEAD = [
   'put /api/machines/remote/secrets/x',
   'patch /api/machines/remote/secrets/x',
   'delete /api/machines/remote/secrets/x',
+];
+/** The routes of apps outside Vera (their metadata and `/mcp`, an app's own token and never a session), mounted ahead of the gate too. */
+const OUTSIDE_AHEAD = [
+  'get /.well-known/oauth-authorization-server/oauth',
+  'get /.well-known/openid-configuration/oauth',
+  'get /.well-known/oauth-protected-resource/mcp',
+  'get /mcp',
+  'post /mcp',
+  'put /mcp',
+  'patch /mcp',
+  'delete /mcp',
 ];
 
 const EXPECTED_THROUGH = [
@@ -431,6 +447,7 @@ describe('a guest session across every route of the head', () => {
         'get /connect.sh',
         'get /connect/vera.mjs',
         ...REMOTE_AHEAD,
+        ...OUTSIDE_AHEAD,
       ].sort(),
     );
   });

@@ -1,11 +1,12 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The model a project and a conversation pick for themselves. A model is a reference `<provider id>/<model id>`, as
  * the tenant names it, or `<provider id>/<model id>#<account id>` when the person picked that plan account's copy of it (an old
  * reference with no account means any of the person's accounts that grants the model). The head resolves a turn's model in this order: the conversation's choice, the project's, then the
- * voice's: its own (its stored agent), which is where the tenant's routing already put it, or, on a plan the person has no account
- * for, the one the Settings service finds among theirs (`voiceModelFor`). A choice is honoured only when the
+ * voice's: the one the person chose for that voice in Settings, else its own (its stored agent), which is where the tenant's routing
+ * already put it, or, on a plan the person has no account for, the one the Settings service finds among theirs (all `voiceModelFor`).
+ * A choice is honoured only when the
  * signed-in person was granted it (the Settings service's `choices` for that person, `tenantChoices.js`): the check runs at execution on
  * every turn, so a value written straight to the database, sent by API, or left over from a grant that was taken away never runs. A Settings service
  * that cannot be asked grants nothing. A
@@ -26,13 +27,8 @@
 const { logger } = require('@librechat/data-schemas');
 const { personLanguage, getModelMaxTokens } = require('@librechat/api');
 const { humanizeModelId, EModelEndpoint } = require('librechat-data-provider');
-const {
-  fetchChoices,
-  fetchPicker,
-  fetchJobModel,
-  keepRoute,
-  settingsConfigured,
-} = require('./tenantChoices');
+const { fetchChoices, fetchPicker, keepRoute, settingsConfigured } = require('./tenantChoices');
+const { askTurn, turnAnswer } = require('./tenantTurnModels');
 
 /** An account id as the proxy's credential carries it (the same rule `tenantAccounts.js` and `subscriptionPrefix.ts` apply). */
 const ACCOUNT_ID = /^[A-Za-z0-9._@+-]{1,200}$/;
@@ -68,7 +64,7 @@ const speaksAnthropic = (target) =>
 /**
  * Whether the target is a Claude model on Bedrock. Its client carries `thinking` (and its budget), `effort`
  * (as `output_config.effort`), `promptCache` and `promptCacheTtl` (as `cachePoint` blocks) and `topK` (as `top_k`); the
- * search tool it does not. `bedrockInputParser` drops what a given Claude model does not take. docs/tenants.md.
+ * search tool it does not. `bedrockInputParser` drops what a given Claude model does not take. docs/self-host/tenants.md.
  * @param {{ providerKind?: string, modelId?: string }} target
  */
 const isBedrockClaude = (target) =>
@@ -227,22 +223,28 @@ const voiceIdOf = (appConfig, agentId) =>
 
 /**
  * What `/api/config` says of models for `user`: `modelChoices`, the Settings service's groups for them (one per plan account or key,
- * with the models they hold on it), cut down to what the registry lists, and `voiceModels`, `{ <agent id>: reference }`, the model
- * each voice on a plan answers them with where they chose none. Both empty when nothing is granted or the service cannot be asked.
+ * with the models they hold on it), cut down to what the registry lists, `voiceModels`, `{ <agent id>: reference }`, the model
+ * each voice on a plan, or with a model they chose, answers them with, and `chosenVoiceModels`, those of them they chose. All empty
+ * when nothing is granted or the service cannot be asked.
  * @param {{ email?: string } | null | undefined} user
  * @param {object} [appConfig] the app config holding `modelSpecs`
  */
 async function pickerOf(user, appConfig) {
   const picker = await fetchPicker(user);
   const voices = picker?.voices ?? {};
-  const voiceModels = Object.fromEntries(
-    (appConfig?.modelSpecs?.list ?? []).flatMap((entry) =>
-      entry?.preset?.agent_id && Object.hasOwn(voices, entry.name)
-        ? [[entry.preset.agent_id, voices[entry.name]]]
-        : [],
-    ),
-  );
-  return { modelChoices: listedGroups(picker?.groups), voiceModels };
+  const byAgent = (names) =>
+    Object.fromEntries(
+      (appConfig?.modelSpecs?.list ?? []).flatMap((entry) =>
+        entry?.preset?.agent_id && names.includes(entry.name)
+          ? [[entry.preset.agent_id, voices[entry.name]]]
+          : [],
+      ),
+    );
+  return {
+    modelChoices: listedGroups(picker?.groups),
+    voiceModels: byAgent(Object.keys(voices)),
+    chosenVoiceModels: byAgent(picker?.chosen ?? []),
+  };
 }
 
 /**
@@ -371,34 +373,40 @@ const onModel = (agent, target) => ({
 });
 
 /**
- * The model a voice answers `user` with where nobody chose one, or null where there is nothing to ask: a voice on an API key answers on
- * its own model, and so does everything without a Settings service. For a voice on a plan the service answers, with that plan's accounts
- * in the same request: the model the chat is already on (`kept`), the voice's while it is theirs, else the best they have
- * (`resolveModel`). `{ agent, ref }`: the run's copy of the agent, and the reference where it is not the voice's own, which the
- * conversation keeps. Nothing usable leaves the voice's own, and tells the model client why (`subscriptionFetch`). With no answer (the
- * service or the proxy away) the chat stays on `kept`: on a plan `route` still decides who pays, on a key only while it is granted.
+ * The model a voice answers `user` with where this chat and its project chose none, or null where there is nothing to ask: everything
+ * without a Settings service, and an agent that is no voice, answers on its own model. The service answers, with a plan's accounts
+ * in the same request: the person's own choice for the voice, else the model the chat is already on (`kept`), the voice's while it
+ * is theirs, else the best they have (`resolveModel`). `{ agent, ref }`: the run's copy of the agent, and the reference where Vera
+ * picked another than the voice's own, which the conversation keeps (never the person's choice, which they may take back). Nothing
+ * usable leaves the voice's own, and tells the model client why (`subscriptionFetch`). With no answer (the service or the proxy
+ * away) the chat stays on `kept`: on a plan `route` still decides who pays, on a key only while it is granted.
  * @param {object} params
  * @param {object} params.user the verified session's user, the object the model clients are built from
  * @param {object} params.agent the stored agent of the voice
  * @param {object | undefined} params.appConfig the app config holding `modelSpecs`
  * @param {string} [params.kept] the model Vera picked for this chat
+ * @param {object[]} [params.beside] the other jobs of the turn, asked in the same question (`askTurn`)
  */
-async function voiceModelFor({ user, agent, appConfig, kept }) {
+async function voiceModelFor({ user, agent, appConfig, kept, beside = [] }) {
   const own = refOfAgent(agent);
-  if (resolveRef(own)?.providerKind !== 'subscription' || !settingsConfigured()) {
+  if (own == null || !settingsConfigured()) {
     return null;
   }
   const voice = voiceIdOf(appConfig, agent.id);
   if (voice == null) {
     return null;
   }
-  const answer = await fetchJobModel(user, `voice:${voice}`, { talking: true, kept, route: true });
-  if (answer?.reason != null) {
-    user.subscriptionRefusal = answer.reason;
-  }
+  const job = `voice:${voice}`;
+  askTurn(user, [{ job, talking: true, kept, route: true }, ...beside]);
+  const { answer } = await turnAnswer(user, job);
   const silent = answer == null || answer.reason === 'proxy_unreachable';
   const ref = silent ? kept : answer.ref;
   const target = resolveRef(ref);
+  /* Only a plan's model is refused by its model client, which reads why here; a key's model runs. */
+  const onPlan = [own, ref].some((each) => resolveRef(each)?.providerKind === 'subscription');
+  if (answer?.reason != null && onPlan) {
+    user.subscriptionRefusal = answer.reason;
+  }
   if (
     target == null ||
     (silent && target.providerKind !== 'subscription' && !(await mayPick(user, ref)))
@@ -406,7 +414,10 @@ async function voiceModelFor({ user, agent, appConfig, kept }) {
     return { agent };
   }
   keepRoute(user, target, answer?.route);
-  return ref === own ? { agent } : { agent: onModel(agent, target), ref };
+  if (ref === own) {
+    return { agent };
+  }
+  return { agent: onModel(agent, target), ref: answer?.source === 'person' ? undefined : ref };
 }
 
 /**
@@ -562,6 +573,12 @@ async function resolveTurnModel({
   const keptOwn =
     applied == null &&
     [turnRef, conversationRef, projectRef].some((ref) => ref?.split('#')[0] === own);
+  /** What else this turn asks the service a model for: the summaries and, for a new conversation, the title, which is judged on the
+   *  voice's model whatever the chat chose (`titleModelFor`): with no `chat`, on what the voice is answered. */
+  const beside = (chat, account) => [
+    ...(req.config?.summarization?.enabled === false ? [] : [{ job: 'summaries', account }]),
+    ...(isNew ? [{ job: 'titles', chat, own, account, route: true }] : []),
+  ];
   /** A choice of the voice's own model is not looked for elsewhere: on a plan where nothing of the person's serves it, the turn is
    *  refused, and the title is not asked for (`titleConvo`). */
   if (
@@ -581,7 +598,14 @@ async function resolveTurnModel({
           agent: storedAgent,
           appConfig: req.config,
           kept: auto?.agent_id === storedAgent.id ? auto.ref : undefined,
+          beside: beside(),
         });
+  if (voice == null && req.user != null && own != null && settingsConfigured()) {
+    const others = beside(own, applied?.account ?? undefined);
+    if (others.length > 0) {
+      askTurn(req.user, others);
+    }
+  }
   const agent = voice?.agent ?? result.agent;
   if (agent !== storedAgent && endpointOption.model_parameters?.model != null) {
     endpointOption.model_parameters = {

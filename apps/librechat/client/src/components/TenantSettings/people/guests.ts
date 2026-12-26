@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
+import type { MailState } from './MailNote';
 
 /**
- * The guests from outside the installation, as the people administrator sees them (`docs/multi-user.md`, "Guests"): every active one and those that ended or ran
+ * The guests from outside the installation, as the people administrator sees them (`docs/administer/multi-user.md`, "Guests"): every active one and those that ended or ran
  * out in the last 30 days, extended within the longest a guest lasts and ended now. Both are actions with their own confirmation, not staged changes: they change
  * the head's accounts, not the tenant file, and History is told of each by the head.
  */
@@ -20,6 +21,8 @@ export type AdminGuest = {
   status: 'active' | 'expired' | 'ended';
   /** Whole days it may still be given before it reaches the longest a guest lasts, counted from its invitation. */
   extendableDays: number;
+  /** Where mail is configured: what became of the last mail to them. */
+  mail?: MailState;
 };
 export type AdminGuestList = {
   guests: AdminGuest[];

@@ -2,7 +2,7 @@
 // plan, a ChatGPT plan, both, an API key, nothing), and for each the model, the account that paid and the ledger row. Every model call of
 // the run reaches the proxy double, so a job that takes a model or an account outside the person's own shows there, whichever person it
 // was for: a job passes only when the calls of each account and the rows of each person are exactly the expected ones.
-// Run by `tools/evals/run-det.mjs` (`pnpm run eval:det`, `--scenario payers` for these alone); `docs/evals-model-double.md`.
+// Run by `tools/evals/run-det.mjs` (`pnpm run eval:det`, `--scenario payers` for these alone); `docs/develop/evals-model-double.md`.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -279,8 +279,33 @@ const setAccount = (stack, id, status, message = "") => {
   stack.proxy("/accounts/status", post({ name: account.name, status, message }));
 };
 
+/** Sets the person's own model for one job, as Settings, Your models does; `null` goes back to automatic. */
+async function choose(stack, person, job, ref) {
+  const res = await fetch(`${stack.origin}/api/tenant/accounts/jobs`, { method: "PUT", headers: person.headers, body: JSON.stringify({ job, ref }) });
+  if (!res.ok) throw new Error(`choosing ${ref} for ${job} answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+}
+
 /** The cases that are not one job for everybody, each on the state the one before left. */
 const CASES = [
+  {
+    name: "a person who chose a model for one job: that job takes it, in the head and in a service",
+    run: async (stack, report, name) => {
+      const { claude } = SPENDS;
+      const person = stack.people.claude;
+      // The small model for both, where automatic takes the strong one: the chat, which the head runs, and the search, which a service does.
+      await choose(stack, person, "voice:chat", `claude/${claude.cheap}`);
+      await choose(stack, person, "research", `claude/${claude.cheap}`);
+      try {
+        const { refusal } = await turn(stack, person, "chat", "[payers:chosen] hello");
+        const search = webSearch(stack, person);
+        const rows = rowsOf(claude, ["message", claude.cheap], ["title", claude.cheap], ["research", claude.cheap, claude.account]);
+        await check(stack, name, report, { calls: callsOf(claude, claude.cheap), rows: { claude: rows }, refusal: refusal ?? (search.failed ? search.said : null) });
+      } finally {
+        await choose(stack, person, "voice:chat", null);
+        await choose(stack, person, "research", null);
+      }
+    },
+  },
   {
     name: "a voice with no model runs on the person's own",
     run: async (stack, report, name) => {
@@ -339,7 +364,7 @@ const CASES = [
       const half = async (label, person, conversationId, expected) => {
         await quiet(stack);
         reset(stack);
-        stack.proxy("/settings/mute", post({ path: "/v1/accounts/model" }));
+        stack.proxy("/settings/mute", post({ path: "/v1/accounts/models" }));
         const { refusal } = await followUp(stack, person, "chat", conversationId, "[payers:silent] and now");
         const failed = stack.proxy("/settings/dropped").dropped > 0 ? [] : ["the head never asked the muted question, so this shows nothing about its silence"];
         await check(stack, `${name} (${label})`, report, { ...expected, refusal, failed });

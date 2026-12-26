@@ -8,7 +8,7 @@
 // sha256 of what was saved, never the bytes. A save is not a send to anyone: it writes the voice's own folder, where the trash undoes an overwrite, so no approval card is asked for it.
 //
 // Who is saving comes from the call, not from the model. The head signs the identity for the workspace audience (the person from the session, the voice from the agent whose tool this is) and puts it
-// in the call's `_meta` (`vera/identity`, a patch of the head that applies to a stdio server started with `--workspace-tools`, docs/head/mcp-calls.md); the shim hands it on as `x-vera-identity` and
+// in the call's `_meta` (`vera/identity`, a patch of the head that applies to a stdio server started with `--workspace-tools`, docs/develop/head/mcp-calls.md); the shim hands it on as `x-vera-identity` and
 // signs nothing itself, so it holds no identity key for this. A call without it is refused. The workspace address, its bearer and the mount's own name come from the environment the renderer
 // gave this process; no argument names a profile, a voice or a person, and the service checks all three against the tenant file.
 //

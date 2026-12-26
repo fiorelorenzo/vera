@@ -1,10 +1,11 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
- * What a scheduled chat runs on. Its schedule may name a model and an effort; otherwise the installation's choice for scheduled chats
- * (`TENANT_SCHEDULE_JOB`, rendered by the host) applies, and with neither it runs as its voice does. A schedule's model is the person's
- * choice, held to what they may pick, like a conversation's; the installation's needs no listing, like a delegated voice's model, and is
- * left aside where the person's plan does not serve it. The effort is the same on every turn of the run.
+ * What a scheduled chat runs on. Its schedule may name a model and an effort; otherwise the model the Settings service answers for the
+ * person's scheduled chats applies (their choice, else the installation's, `TENANT_SCHEDULE_JOB`, rendered by the host), and with neither
+ * it runs as its voice does. A schedule's model is the person's choice, held to what they may pick, like a conversation's; with no
+ * Settings service or no answer the installation's is left aside where their plan does not serve it. The effort is the same on every turn
+ * of the run.
  */
 const { logger } = require('@librechat/data-schemas');
 const { isScheduleFireRequest } = require('@librechat/api');
@@ -16,7 +17,8 @@ const {
   resolveRef,
   onModel,
 } = require('./tenantModel');
-const { planServes } = require('./tenantDelegatedModel');
+const { planServes, targetFor } = require('./tenantDelegatedModel');
+const { settingsConfigured } = require('./tenantChoices');
 
 function scheduleJob() {
   try {
@@ -80,15 +82,27 @@ async function scheduledAgent({ req, agent, voiceAgent, chosen, getScheduleById 
     /** The voice's own model, chosen by name. */
     run = voiceAgent;
   } else if (!chosen) {
-    const target = resolveRef(job.model);
-    if (
-      target != null &&
-      (target.providerKind !== 'subscription' || (await planServes(req.user, target)))
-    ) {
+    const target = await jobTarget(req.user, job, agent);
+    if (target != null) {
       run = onModel(agent, target);
     }
   }
   return withEffort(run, schedule?.effort ?? job.effort);
+}
+
+/** The model of `user`'s scheduled chats where their schedule names none, or null to run as the voice does. */
+async function jobTarget(user, job, agent) {
+  if (settingsConfigured()) {
+    const theirs = await targetFor(user, 'schedules', { chat: refOfAgent(agent) });
+    if (theirs !== undefined) {
+      return theirs;
+    }
+  }
+  const installed = resolveRef(job.model);
+  return installed != null &&
+    (installed.providerKind !== 'subscription' || (await planServes(user, installed)))
+    ? installed
+    : null;
 }
 
 /** What the schedule form needs: the model chosen for scheduled chats, and the models that have an effort setting. */

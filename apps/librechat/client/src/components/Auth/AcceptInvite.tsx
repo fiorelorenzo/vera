@@ -9,17 +9,17 @@ import useLang from '~/hooks/useLang';
 import { formatDay } from '~/utils/format';
 
 /**
- * TENANT-ONLY (`docs/multi-user.md`, "Adding a person with a link"). The page behind an invite or reset link an administrator made:
+ * TENANT-ONLY (`docs/administer/multi-user.md`, "Adding a person with a link"). The page behind an invite or reset link an administrator made:
  * `/invite#<token>`. The token is in the fragment, so it never reaches a server, a proxy or a referrer; the page reads it, asks
  * the head who the link is for, and posts the token with the password in a body. One page for both: an invite makes the account
  * (and signs the person in, landing them in the app), a reset changes the password and sends them to sign in. Under Google
- * sign-in there is no password: the page says who to sign in as and goes to Google. A guest's link (`docs/multi-user.md`, "Guests") is the third kind: the person is from
+ * sign-in there is no password: the page says who to sign in as and goes to Google. A guest's link (`docs/administer/multi-user.md`, "Guests") is the third kind: the person is from
  * outside the installation, so there is no company sign-in for them whatever the installation uses: the page sets the password of the account the invitation made, says when
  * it ends, and lands them on the guest page.
  */
 
 type Seen = {
-  kind: 'invite' | 'reset' | 'guest';
+  kind: 'invite' | 'reset' | 'guest' | 'verify';
   email: string;
   role: string | null;
   passwords: boolean;
@@ -30,7 +30,8 @@ type Phase =
   | { name: 'checking' }
   | { name: 'invalid' }
   | { name: 'ready'; link: Seen }
-  | { name: 'reset-done' };
+  | { name: 'reset-done' }
+  | { name: 'confirmed' };
 type Form = { name: string; password: string; confirm_password: string };
 
 /** A full page load (the app reads the session cookie the head just set, and Google's sign-in is another site); a seam a test replaces. */
@@ -98,7 +99,9 @@ export default function AcceptInvite() {
       setHeaderText('com_tenant_invite_header_invalid');
     } else if (phase.name === 'ready') {
       const { kind, passwords } = phase.link;
-      if (!passwords) {
+      if (kind === 'verify') {
+        setHeaderText('com_tenant_invite_header_verify');
+      } else if (!passwords) {
         setHeaderText('com_tenant_invite_header_google');
       } else {
         if (kind === 'guest') {
@@ -111,8 +114,28 @@ export default function AcceptInvite() {
       }
     } else if (phase.name === 'reset-done') {
       setHeaderText('com_auth_reset_password_success');
+    } else if (phase.name === 'confirmed') {
+      setHeaderText('com_tenant_invite_header_verified');
     }
   }, [phase, setHeaderText]);
+
+  /** Confirming an address sets nothing but the fact that mail reaches it. */
+  const confirm = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await request.post(url('/redeem'), { token });
+      setPhase({ name: 'confirmed' });
+    } catch (error) {
+      if (statusOf(error) === 404) {
+        setPhase({ name: 'invalid' });
+      } else {
+        setError('com_tenant_invite_error_failed');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [token, setError]);
 
   const submit = useCallback(
     async (data: Form) => {
@@ -163,6 +186,19 @@ export default function AcceptInvite() {
     );
   }
 
+  if (phase.name === 'confirmed') {
+    return (
+      <Alert variant="success" icon={false} className="mt-6">
+        <div className="flex flex-col space-y-4">
+          <p>{localize('com_tenant_invite_verified')}</p>
+          <Button onClick={() => navigate('/login')} variant="submit">
+            {localize('com_auth_sign_in')}
+          </Button>
+        </div>
+      </Alert>
+    );
+  }
+
   if (phase.name === 'reset-done') {
     return (
       <Alert variant="success" icon={false} className="mt-6 px-6 py-4 shadow-sm">
@@ -177,6 +213,25 @@ export default function AcceptInvite() {
   }
 
   const { kind, email, role, passwords, guestUntil } = phase.link;
+
+  if (kind === 'verify') {
+    return (
+      <div className="mt-6 flex flex-col gap-4">
+        <p className="text-text-secondary text-center text-sm break-words">
+          {localize('com_tenant_invite_intro_verify', { email })}
+        </p>
+        <Button
+          type="button"
+          variant="submit"
+          loading={busy}
+          className="h-12 w-full"
+          onClick={confirm}
+        >
+          {localize('com_tenant_invite_submit_verify')}
+        </Button>
+      </div>
+    );
+  }
 
   if (!passwords) {
     return (

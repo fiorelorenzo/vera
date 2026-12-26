@@ -23,7 +23,7 @@
 // does not have the maintenance routes yet; the bank's person is resolved the same way and the passages and the shortlist are the same code.
 //
 // It reads the same configuration as the memory gate (`server.mjs`): the tenant, the install's environment, the Hindsight key through the vault reader, the
-// memory model the tenant chose. In the compose install run it inside the gate's container, as that container's `memory-gate` service would run (docs/servers/hindsight.md).
+// memory model the tenant chose. In the compose install run it inside the gate's container, as that container's `memory-gate` service would run (docs/develop/servers/hindsight.md).
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";

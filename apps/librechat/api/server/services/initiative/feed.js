@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * What the new chat screen shows of the matters: the open ones in the last pass's order, those it grouped as one row, its
  * opening line while what it speaks of is still open, and what was found settled lately. Read fresh, so a matter closed since
@@ -7,6 +7,8 @@
  */
 const db = require('~/models');
 const matters = require('~/server/services/matters');
+const { matcherOf } = require('./asked');
+const { localTime } = require('./timezone');
 
 /** How long a matter found settled is still listed as checked. */
 const CHECKED_MS = 48 * 60 * 60 * 1000;
@@ -20,7 +22,7 @@ const ofRounds = (row) => row.prepared?.some((entry) => entry.kind === 'brief') 
  * @param {string} userId
  * @param {string[]} voices the voices the person may use now
  */
-async function openMatters(userId, voices) {
+async function openMatters(userId, voices, asked = []) {
   const allowed = new Set(voices);
   const rows = (await db.getPersonMatters(userId)).filter(
     (row) => allowed.has(row.voice) && ofRounds(row),
@@ -29,7 +31,16 @@ async function openMatters(userId, voices) {
     userId,
     rows.map((row) => row.key),
   );
-  return { rows, open: rows.filter((row) => !closed.has(row.key)) };
+  /** A matter resting only on what now asks the person itself is not shown beside it. */
+  const asking = matcherOf(asked);
+  const open = rows.filter(
+    (row) =>
+      !closed.has(row.key) &&
+      !asking.covers(
+        row.sources.map(({ kind, ref }) => ({ kind: kind === 'topic' ? 'chat' : kind, ref })),
+      ),
+  );
+  return { rows, open };
 }
 
 /** One matter as the screen needs it; `voice` is the voice's id, `voiceLabel` what the person reads. */
@@ -57,9 +68,12 @@ function entryOf(row, labels) {
  * @param {Record<string, string>} args.labels the label of each voice
  * @param {number} [args.now]
  */
-async function feedFor({ userId, voices, labels, now = Date.now() }) {
-  const { rows, open } = await openMatters(userId, voices);
-  const brief = (await db.getInitiativeCheck(userId))?.brief;
+async function feedFor({ userId, voices, labels, asked, zone = 'UTC', now = Date.now() }) {
+  const { rows, open } = await openMatters(userId, voices, asked);
+  const written = (await db.getInitiativeCheck(userId))?.brief;
+  /** The line and the notes are of the day they were written: once it ends where the person is, they wait for the next pass. */
+  const stale = written && localTime(zone, written.at).day !== localTime(zone, now).day;
+  const brief = written && stale ? { ...written, line: null, groups: [] } : written;
   const byKey = new Map(open.map((row) => [row.key, row]));
   const ordered = [
     ...(brief?.order ?? []).filter((key) => byKey.has(key)),

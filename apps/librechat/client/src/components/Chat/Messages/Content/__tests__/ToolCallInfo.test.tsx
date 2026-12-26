@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { CODE_NOT_SHARED } from 'librechat-data-provider';
 import ToolCallInfo from '~/components/Chat/Messages/Content/ToolCallInfo';
 
 jest.mock('~/hooks', () => ({
@@ -37,6 +38,12 @@ jest.mock('lucide-react', () => ({
 }));
 
 describe('ToolCallInfo', () => {
+  it('words what a shared copy holds in place of a code reading, and shows no parameters', () => {
+    render(<ToolCallInfo input={CODE_NOT_SHARED} output={CODE_NOT_SHARED} />);
+    expect(screen.getByTestId('output-renderer')).toHaveTextContent('com_ui_repo_not_shared');
+    expect(screen.queryByText('Parameters')).toBeNull();
+  });
+
   const baseProps = { input: '{"query": "test"}' };
 
   beforeEach(() => {

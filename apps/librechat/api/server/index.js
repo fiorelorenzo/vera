@@ -362,7 +362,7 @@ const startServer = async () => {
   });
 
   /* Product patch: the deployment's own language, between the person's choice and the
-     browser's (docs/head/language.md, "The head opens in the tenant's language"). */
+     browser's (docs/develop/head/language.md, "The head opens in the tenant's language"). */
   indexHTML = injectTenantLocaleBootstrap(indexHTML, process.env.TENANT_DEFAULT_LOCALE);
   indexHTML = injectColorModeHandoff(indexHTML, appConfig.interfaceConfig?.colorModeFromUrl);
   const indexShell = createDeploymentThemeShell(
@@ -396,6 +396,11 @@ const startServer = async () => {
       res.set(csp.headerName, csp.headerValue);
       updatedIndexHtml = applyCspNonce(updatedIndexHtml, csp.nonce);
     }
+    /** TENANT-ONLY: a page that must never be framed (the request screen) adds its own policy beside the installation's. */
+    if (res.locals.neverFramed) {
+      res.append('Content-Security-Policy', "frame-ancestors 'none'");
+      res.set('X-Frame-Options', 'DENY');
+    }
 
     res.type('html');
     res.send(updatedIndexHtml);
@@ -419,14 +424,19 @@ const startServer = async () => {
   app.use(noIndex);
   /**
    * TENANT-ONLY: what a person's machine calls with no session: pairing with a ticket, and the relay to the memory gate and
-   * the skills service with a machine key. Before the body parsers and the compression: it pipes raw bodies and answers that are event streams (docs/fork.md).
+   * the skills service with a machine key. Before the body parsers and the compression: it pipes raw bodies and answers that are event streams (docs/develop/fork.md).
    */
   app.use('/api/machines/remote', require('./routes/machinesRemote'));
   /**
    * TENANT-ONLY: the installer and the client a machine downloads to connect (`/connect.sh`, `/connect/vera.mjs`), no session,
-   * from the head's own image, `/app/connect` (docs/head/machines.md, "Machines: the client").
+   * from the head's own image, `/app/connect` (docs/develop/head/machines.md, "Machines: the client").
    */
   app.use(require('./routes/connectAssets'));
+  /**
+   * TENANT-ONLY: the sign-in of apps outside Vera and `/mcp`, with no session of the head (`features.outside`, docs/develop/outside-doors.md).
+   * Before the body parsers: the authorization server reads its own bodies.
+   */
+  app.use(require('./routes/outside'));
   app.use(express.json({ limit: '3mb' }));
   app.use(express.urlencoded({ extended: true, limit: '3mb' }));
   app.use(excludeRumBodyParser(express.json({ limit: '3mb' })));
@@ -493,6 +503,13 @@ const startServer = async () => {
    */
   app.use(guestGate);
 
+  /**
+   * TENANT-ONLY: the request screen of an app that asks to come in, and its answer (`routes/outsideConsent.js`). Ahead of the
+   * sign-in routes below, whose login limiter counts every request that reaches them.
+   */
+  app.get('/oauth/interaction/:uid', routes.outsideConsent.page, sendIndexHtml);
+  app.use('/oauth/interaction', routes.outsideConsent);
+
   /* Pre-auth tenant context for unauthenticated routes that need tenant scoping.
    * The reverse proxy / auth gateway sets `X-Tenant-Id` header for multi-tenant deployments. */
   app.use('/oauth', preAuthTenantMiddleware, routes.oauth);
@@ -530,6 +547,12 @@ const startServer = async () => {
   app.use('/api/tenant/invites', routes.tenantInvites);
   /** TENANT-ONLY: a person's guests from outside the installation: invite one from a share dialog, list and end one's own. */
   app.use('/api/tenant/guests', routes.tenantGuests);
+  /** TENANT-ONLY: what the Email page of Settings asks the head, which alone sends mail (its test, the domain's records). */
+  app.use('/api/tenant/mail', routes.tenantMail);
+  /** TENANT-ONLY: the person's switches for what tools outside Vera may reach. */
+  app.use('/api/tenant/outside/functions', routes.outsideFunctions);
+  /** TENANT-ONLY: the apps a person let in, and closing them. */
+  app.use('/api/tenant/outside/apps', routes.outsideApps);
   /** TENANT-ONLY: the out-of-band message channel for this deployment. */
   app.use('/api/tenant', routes.tenant);
   /** TENANT-ONLY: the live browser panel's stream, pictures and handoff (404 unless TENANT_BROWSER_PANEL). */
@@ -551,8 +574,12 @@ const startServer = async () => {
   app.use('/api/tenant/team-skills', routes.tenantTeamSkills);
   /** TENANT-ONLY: the pages of a project, a proxy to the projects service. */
   app.use('/api/tenant/project-pages', routes.tenantProjectPages);
+  /** TENANT-ONLY: the plans of a project and of a chat, a proxy to the planning service. */
+  app.use('/api/tenant/plans', routes.tenantPlans);
   /** TENANT-ONLY: the open work of the tracker projects a project links, read with the person's own connector. */
   app.use('/api/tenant/project-work', routes.tenantProjectWork);
+  /** TENANT-ONLY: GitHub sign-in and the repositories a project links, a proxy to the Settings service (404 unless TENANT_SETTINGS_URL). */
+  app.use('/api/tenant/github', routes.tenantGithub);
   /** TENANT-ONLY: the Skills page's reads and writes in the signed-in person's library besides the skills: rules, notes, proposals, history, undo, audience. */
   app.use('/api/tenant/library', routes.tenantLibrary);
   /** TENANT-ONLY: what was spent and on what, from the spend ledger. */
@@ -700,6 +727,10 @@ const startServer = async () => {
       require('./services/initiative/start').startInitiativeCheck();
       /** TENANT-ONLY: ends the guests whose days ran out (sessions, grants), once a minute; a request or a sign-in is refused from the first moment either way. */
       require('./services/tenantGuests').startGuestSweep();
+      /** TENANT-ONLY: takes up the erasures a restart or a failure left unfinished, every half minute (`services/tenantErasure.js`). */
+      require('./services/tenantErasure').startErasureRunner();
+      /** TENANT-ONLY: records the end of an app's access whose day has passed, where apps may be let in. */
+      require('./services/outside/access').startOutsideSweep();
       serverReady = true;
       logger.info('Server readiness checks passing.');
     } catch (initErr) {

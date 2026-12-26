@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/code.md, "Model calls".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/code.md, "Model calls".
  *
  * The models of a Vera Code run: `POST /anthropic/v1/messages` and `POST /openai/v1/responses` under the machine relay. The caller is a
  * run, not a machine: its only credential is the run token the code service gave with the claim, sent where a provider key would go. Every

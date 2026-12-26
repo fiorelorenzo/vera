@@ -80,8 +80,11 @@ const google = {
     batch_modify_gmail_message_labels create_calendar create_doc create_form create_presentation create_sheet create_spreadsheet create_table_with_data find_and_replace_doc
     format_sheet_range insert_doc_elements modify_doc_text modify_gmail_message_labels move_sheet_rows resize_sheet_dimensions update_doc_headers_footers update_paragraph_style`),
   send: names("send_gmail_message set_publish_settings"),
-  never: names("manage_gmail_filter start_google_auth"),
+  // The last two answer a link to the file on the installation, which its proxy serves to whoever holds it, no sign-in asked.
+  never: names("manage_gmail_filter start_google_auth get_gmail_attachment_content get_drive_file_download_url"),
   calls: {
+    // With `full` the message is written to such a file; a client's "true" or 1 is taken as true.
+    get_gmail_message_content: call("read", "never", (args) => (args.full === undefined || args.full === null || args.full === false ? "read" : "never")),
     manage_event: calendarEvent,
     manage_focus_time: timeBlock,
     manage_out_of_office: timeBlock,

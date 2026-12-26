@@ -1,12 +1,14 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/settings.md ("Invite and reset links").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/settings.md ("Invite and reset links").
  *
- * Adding a person with a link, and resetting a lost password the same way (`docs/multi-user.md`). Mounted at
+ * Adding a person with a link, and resetting a lost password the same way (`docs/administer/multi-user.md`). Mounted at
  * `/api/tenant/invites`; every call answers 404 unless the tenant layer is on (`TENANT_ACCESS`).
  *
  *   POST   /                { email, kind: 'invite' | 'reset' }   `users.manage`: makes a link, answers `{ link, ... }` once; the
- *                           token is not stored, only its hash, so the link cannot be shown again
- *   GET    /                `users.manage`: the links still pending and which listed people have an account
+ *                           token is not stored, only its hash, so the link cannot be shown again. Where mail is configured the link is
+ *                           mailed too and `mail` says what became of that (`tenantMail.js`)
+ *   GET    /                `users.manage`: the links still pending, which listed people have an account and, with mail, what became of
+ *                           the last mail to each
  *   DELETE /?email=&kind=    `users.manage`: stops a pending link
  *   POST   /inspect         { token }   no session: who the link is for, so the page can say it; one 404 for any link that does not work
  *   POST   /redeem          { token, password, name? }   no session: uses the link. An invite signs the person in (the refresh
@@ -20,6 +22,8 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const { tenantActive } = require('~/server/services/tenantAccess');
 const { defaultInvites } = require('~/server/services/tenantInvites');
+const { defaultMailer, mailOn } = require('~/server/services/tenantMail');
+const { defaultAccountMail } = require('~/server/services/tenantAccountMail');
 const tenantInviteLimiter = require('~/server/middleware/limiters/tenantInviteLimiter');
 
 const MAX_BODY = '8kb';
@@ -34,14 +38,17 @@ const reply = (res, result) =>
   res.status(result.status).json({ code: result.code, message: result.code });
 
 /**
- * @param {{ invites?: () => ReturnType<typeof defaultInvites>, signIn?: (userId: unknown, res: object, req: object) => Promise<unknown>, limiter?: import('express').RequestHandler }} [options]
- *   what a spec replaces: the invites service, the head's sign-in and the rate limit.
+ * @param {{ invites?: () => ReturnType<typeof defaultInvites>, signIn?: (userId: unknown, res: object, req: object) => Promise<unknown>, limiter?: import('express').RequestHandler,
+ *   mailer?: () => ReturnType<typeof defaultMailer>, accountMail?: () => ReturnType<typeof defaultAccountMail> }} [options]
+ *   what a spec replaces: the invites service, the head's sign-in, the rate limit and the mail.
  */
 function createRouter({
   invites = defaultInvites,
   signIn = (userId, res, req) =>
     require('~/server/services/AuthService').setAuthTokens(userId, res, null, req),
   limiter = tenantInviteLimiter,
+  mailer = defaultMailer,
+  accountMail = defaultAccountMail,
 } = {}) {
   const router = express.Router();
 
@@ -117,6 +124,10 @@ function createRouter({
         return reply(res, result);
       }
       const { ok: _ok, ...state } = result;
+      if (mailOn()) {
+        const addresses = [...state.accounts, ...state.pending.map((link) => link.email)];
+        state.mail = { last: await mailer().lastSends(addresses) };
+      }
       return res.json(state);
     } catch (error) {
       logger.error(`[tenant/invites] the links could not be listed: ${error?.message ?? error}`);
@@ -134,12 +145,14 @@ function createRouter({
       if (!result.ok) {
         return reply(res, result);
       }
+      const mail = mailOn() ? await accountMail().link(result) : undefined;
       return res.status(201).json({
         link: `${linkBase(req)}/invite#${result.token}`,
         kind: result.kind,
         email: result.email,
         role: result.role,
         expiresAt: result.expiresAt,
+        ...(mail ? { mail } : {}),
       });
     } catch (error) {
       logger.error(`[tenant/invites] a link could not be made: ${error?.message ?? error}`);

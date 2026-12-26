@@ -1,6 +1,6 @@
 import type { Document, Types } from 'mongoose';
 
-/** TENANT-ONLY (docs/head/new-chat.md, "Matters"). */
+/** TENANT-ONLY (docs/develop/head/new-chat.md, "Matters"). */
 export type MatterState = 'open' | 'shown' | 'used' | 'put_off' | 'refused' | 'settled';
 
 /** What a matter rests on: a conversation, a mail, a memory, by its id in the place it lives. */

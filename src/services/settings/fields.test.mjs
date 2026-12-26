@@ -24,6 +24,13 @@ test("the broadest class of a set of paths wins, and the services are collected"
   assert.equal(classify([["roles", 0, "members", 2]]).restart, "render");
   for (const key of ["name", "admin", "sections"]) assert.equal(classify([["roles", 0, key]]).restart, "render", `roles[].${key} is in TENANT_ACCESS too`);
 });
+test("what an app may be let into reaches the head only when it is recreated", () => {
+  // The head is told in `TENANT_OUTSIDE`, which it reads from the environment it starts with.
+  for (const path of [["features", "outside"], ["outside", "maxDays"], ["outside", "functions", "memory"], ["servers", 0, "outside"], ["voices", 0, "outside"]]) {
+    assert.equal(classify([path]).restart, "render", path.join("."));
+  }
+});
+
 
 test("what the head may write is a short allowlist", () => {
   const yes = (...path) => policyFor(path);

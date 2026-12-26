@@ -133,6 +133,15 @@ export type ToolCallChrome = {
   toolStepLabel: (toolName: string, serverName?: string) => string;
   /** A short sentence for a tool that has one, in the person's language; undefined for a tool without one. Stands in for a raw command when a step carries no `intent`. */
   toolStepSentence: (toolName: string, serverName?: string) => string | undefined;
+  /** TENANT-ONLY: what one call did, told from its arguments, for a tool whose arguments say it, and from what it attached where the end matters. It is the row's sentence then. */
+  toolCallSentence?: (
+    toolName: string,
+    serverName: string,
+    args: string | Record<string, unknown>,
+    attachments?: TAttachment[],
+  ) => string | undefined;
+  /** TENANT-ONLY: what a call that is still running has to show under its row (who reads what, for a research of the code). */
+  renderRunningDetail?: (call: { name: string; toolCallId?: string }) => ReactNode;
   bindMCPOAuth: (serverName: string) => Promise<unknown>;
   bindActionOAuth: (actionId: string) => Promise<unknown>;
   /** Opens a URL in a new tab. Called synchronously inside the sign-in click. */

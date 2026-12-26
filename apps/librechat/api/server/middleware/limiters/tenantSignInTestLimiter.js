@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/sign-in.md ("From Settings").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/sign-in.md ("From Settings").
  *
  * The callback of a sign-in test is public and comes before the login limiter, and each one is relayed to the Settings service with its key. A test has a state
  * nobody can guess, so this is not what keeps it safe; it keeps a script from hammering the service through the head. Thirty answers per address in ten minutes

@@ -1,4 +1,4 @@
-// What Vera's own check asks the connectors of each voice (docs/head/new-chat.md, "Initiative"): "what is there now", with tools that
+// What Vera's own check asks the connectors of each voice (docs/develop/head/new-chat.md, "Initiative"): "what is there now", with tools that
 // only read, for the head to compare with what it saw before. A probe belongs to a kind of connector (a catalog entry), never to a server's
 // name, so any installation's mail, calendar or tracker is covered once it is one the catalog knows.
 //
@@ -14,6 +14,7 @@
 // A tool is offered only when the voice holds it (`deny`, `keep`) and it is known to only read (`isRead`): nothing else is ever named.
 // `tools` are candidates, the first one the server lists is called. `pattern` cuts a text answer into items; without it the answer is JSON.
 // Pure: no I/O.
+import { createHash } from "node:crypto";
 import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { catalogEntry, isListedUnsafe, isRead, toolNames } from "../../tenant/helpers.mjs";
@@ -27,21 +28,38 @@ import { holdsTool } from "./machine-connectors.mjs";
 /** `{now}`, `{week}` (seven days on) and `{since}` (two days ago) are filled by the head with instants; `{cloudId}` by `prepare`. */
 const PROBES = {
   "google-workspace": [
-    { kind: "mail", tools: [{ tool: "search_gmail_messages", args: { query: "in:inbox newer_than:3d", page_size: 50 } }], pattern: "Message ID: (\\w+)" },
+    {
+      kind: "mail",
+      tools: [{ tool: "search_gmail_messages", args: { query: "in:inbox newer_than:3d", page_size: 50 } }],
+      pattern: "Message ID: (\\w+)",
+      // Sender and subject of the new mails, asked only where several voices read the box (`triage.js`). At most 25 a call.
+      head: { tool: "get_gmail_messages_content_batch", args: { message_ids: "{ids}", format: "metadata" }, pattern: "Message ID: (\\w+)\\nSubject: (.*)\\nFrom: (.*)" },
+    },
     // The whole line of an event, so one that moved counts as new.
     { kind: "calendar", tools: [{ tool: "get_events", args: { time_min: "{now}", time_max: "{week}", max_results: 50 } }], pattern: "^.*\\bID: [^|\\n]+\\| Link:.*$" },
   ],
   // The inbox, not the list of cards: it holds what others did that concerns the person, never their own changes (or Vera's as them).
   // Its answer is TOON, not JSON: an entry is a "-" line, then its id and its time.
   linear: [{ kind: "tracker", tools: [{ tool: "ListInboxNotifications", args: { limit: 50 } }], pattern: "^ *-\\n +id: (\\S+)\\n +createdAt: (\\S+)" }],
+  // The v2 server: its resources name `cloudId` beside each product's `id` ("jira"), and its search takes `view` and `fields`.
   atlassian: [
     {
       kind: "tracker",
-      prepare: { tool: "getAccessibleAtlassianResources", args: {}, pattern: "\"id\"\\s*:\\s*\"([^\"]+)\"", as: "cloudId" },
-      tools: [{ tool: "searchJiraIssuesUsingJql", args: { cloudId: "{cloudId}", jql: "updated >= -2d ORDER BY updated DESC", fields: ["updated"], maxResults: 50 } }],
+      prepare: { tool: "getAccessibleAtlassianResources", args: {}, pattern: "\"(?:cloudId|id)\"\\s*:\\s*\"([0-9a-f]{8}-[0-9a-f-]{27})\"", as: "cloudId" },
+      tools: [{ tool: "searchJiraIssuesUsingJql", args: { cloudId: "{cloudId}", jql: "updated >= -2d ORDER BY updated DESC", view: "full", fields: ["summary", "updated", "created"] } }],
     },
   ],
 };
+
+/**
+ * Which account `server` reads, as the file tells it: its address (or command), its hosted account, the account it says it acts
+ * as and the credential it uses. Never its name: two entries may be one mailbox cut down for two voices. Hashed: the head only
+ * compares them.
+ */
+function accountOf(server) {
+  const at = server.transport?.url ?? [server.transport?.command, server.transport?.args, server.transport?.env];
+  return createHash("sha256").update(JSON.stringify([at, server.hosted?.account, server.identity, server.auth?.ref])).digest("base64url").slice(0, 16);
+}
 
 /**
  * The probes of `server` for one voice, the tools it may not use left out.
@@ -56,7 +74,8 @@ function probesOf(tenant, voice, server) {
   return (PROBES[entry.id] ?? []).flatMap((probe) => {
     const tools = probe.tools.filter(({ tool }) => may(tool));
     if (tools.length === 0 || (probe.prepare && !may(probe.prepare.tool))) return [];
-    return [{ server: server.name, ...probe, tools }];
+    const { head, ...rest } = probe;
+    return [{ server: server.name, account: accountOf(server), ...rest, ...(head && may(head.tool) ? { head } : {}), tools }];
   });
 }
 

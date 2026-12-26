@@ -20,6 +20,7 @@ jest.mock('~/server/services/quickPrompts/model', () => ({
 
 const matters = require('~/server/services/matters');
 const { knownMatters, runLastPass } = require('../round');
+const { daysIn } = require('../lastPass');
 const { feedFor } = require('../feed');
 
 const person = { id: 'alice' };
@@ -85,6 +86,24 @@ describe('the last pass', () => {
     const [messages] = mockCall.mock.calls[0];
     expect(messages[0].content).toContain('Italian');
     expect(messages[0].content).not.toContain('quarterly');
+  });
+
+  it('ends a line that runs long within 120 characters, and keeps a note of 180 whole', async () => {
+    const note = `${'Due impegni insieme '.repeat(9).trim()}.`;
+    const line = 'Rispondi oggi alla proposta di Acme '.repeat(9).slice(0, 300);
+    answer({
+      order: [1, 2],
+      groups: [{ matters: [1, 2], note }],
+      line: { text: line, about: [1] },
+    });
+    await pass();
+    const read = await feed();
+    expect(note).toHaveLength(180);
+    expect(line).toHaveLength(300);
+    expect(read.rows[0].note).toBe(note);
+    expect(read.line.text.length).toBeLessThanOrEqual(120);
+    expect(read.line.text.endsWith('…')).toBe(true);
+    expect(line.startsWith(read.line.text.slice(0, -1))).toBe(true);
   });
 
   it('never enters a voice: a round is given its own matters and nothing of the pass', async () => {
@@ -197,5 +216,85 @@ describe('the last pass', () => {
     /** Nor is a round handed it, which would give it a brief and bring it back. */
     const known = await knownMatters({ person, voice: 'acme' });
     expect(known.map((matter) => matter.title)).not.toContain('An old suggestion');
+  });
+
+  it('shows no matter beside the question that now asks about what it rests on', async () => {
+    const before = await feed();
+    const asked = await matters.noteMatter('alice', {
+      voice: 'acme',
+      sources: [{ kind: 'tracker', ref: 'ACME-7' }],
+      title: 'Merge it',
+      prepared: [{ kind: 'brief', text: 'why' }],
+    });
+    const list = (refs) =>
+      feedFor({ userId: 'alice', voices: ['acme', 'rebase'], labels: {}, asked: refs });
+    expect((await list([])).rows.map((row) => row.id)).toContain(asked);
+    const narrowed = await list([{ ref: 'ACME-7' }]);
+    expect(narrowed.rows).toHaveLength(before.rows.length);
+    expect(narrowed.rows.map((row) => row.id)).not.toContain(asked);
+  });
+
+  it('says no line and no note once the day they were written in has ended', async () => {
+    answer({
+      order: [1, 2],
+      groups: [{ matters: [1, 2], note: 'Both at eleven' }],
+      line: { text: 'Acme first.', about: [1] },
+    });
+    await pass();
+    const at = (now) =>
+      feedFor({
+        userId: 'alice',
+        voices: ['acme', 'rebase'],
+        labels: {},
+        zone: 'Europe/Rome',
+        now,
+      });
+    const written = Date.now();
+    expect((await at(written)).line.text).toBe('Acme first.');
+    const later = await at(written + 24 * 60 * 60 * 1000);
+    expect(later.line).toBeNull();
+    expect(later.rows.every((row) => row.note === undefined)).toBe(true);
+  });
+
+  it('takes the title where the line names a day the matters do not have', async () => {
+    answer({ order: [1, 2], line: { text: 'Do it by 31/12.', about: [1] } });
+    await pass();
+    const made = (await feed()).line.text;
+    expect(made).not.toContain('31/12');
+    expect((await feed()).rows.map((row) => row.title)).toContain(made);
+  });
+
+  it('reads the days a line names, and no hours of service as one', () => {
+    const days = (text) => daysIn(text).map(({ day }) => day);
+    expect(days('26 dic, Dec 27, 1° gennaio, 26-28 dicembre, May 3 to 5')).toEqual([
+      '26/12',
+      '1/1',
+      '26/12',
+      '28/12',
+      '27/12',
+      '3/5',
+      '5/5',
+    ]);
+    expect(days('Support 24/7, at 3:30, 5 days ago')).toEqual([]);
+  });
+
+  it('takes the title where the line says to act by a day that is not the deadline', async () => {
+    await mongoose.connection.collection('matters').deleteMany({});
+    await matters.noteMatter('alice', {
+      voice: 'acme',
+      sources: [{ kind: 'mail', ref: 'withdraw-1' }],
+      title: 'Withdraw the balance',
+      deadline: new Date('2026-12-28T12:00:00Z'),
+      prepared: [{ kind: 'brief', text: 'The conversion is on 26/12, withdrawals end on 28/12.' }],
+    });
+    const only = async (text) => {
+      answer({ order: [1], line: { text, about: [1] } });
+      await pass();
+      return (await feed()).line.text;
+    };
+    expect(await only('Preleva il saldo entro le 23:59 UTC del 26/12.')).toBe(
+      'Withdraw the balance',
+    );
+    expect(await only('Il 26/12 converte tutto, preleva entro il 28/12.')).toContain('26/12');
   });
 });

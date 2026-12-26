@@ -1,5 +1,5 @@
 // What the memory gate's cleanup asks of the skills service when it compares a person's memories with their rules and skills (`../memory-gate/library-conflicts.mjs`,
-// docs/skills.md, "Memories that contradict a rule or a skill"). A service-to-service API: it rides on the skills service's loopback port behind the service's own bearer
+// docs/develop/skills.md, "Memories that contradict a rule or a skill"). A service-to-service API: it rides on the skills service's loopback port behind the service's own bearer
 // (`SKILLS_API_KEY`) and carries no signed identity, because the cleanup runs on a schedule, with nobody signed in. The person is named in the path, and what the caller may do
 // is narrower than what the person may do from the head:
 //

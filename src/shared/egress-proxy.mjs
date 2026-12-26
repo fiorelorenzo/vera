@@ -20,7 +20,7 @@ import { createServer as createHttpServer } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { TLSSocket } from "node:tls";
 import { timingSafeEqual } from "node:crypto";
-import { createEgressProxy } from "../../deploy/browser-container/egress-proxy.mjs";
+import { answerHeaders, createEgressProxy, plainlyFramed } from "../../deploy/browser-container/egress-proxy.mjs";
 import { Denied } from "./egress-leases.mjs";
 
 // `expect` too: the body is piped as it arrives, and an `Expect: 100-continue` would make the upstream wait for a handshake this proxy has already had with the run.
@@ -38,6 +38,7 @@ export const proxyAuthorization = (token) => `Basic ${Buffer.from(`run:${token}`
  *   resolve?: (host: string) => Promise<string[]>,
  *   isPublic?: (address: string) => boolean,
  *   refuse?: (host: string, port: number) => string | null | Promise<string | null>,
+ *   inspect?: { terminate: (host: string, port: number) => boolean, refuse: (req: import("node:http").IncomingMessage) => string | null, headers: (req: import("node:http").IncomingMessage) => Record<string, string> } | null,
  *   logAllow?: boolean,
  *   upstreamTls?: { ca?: string | string[], rejectUnauthorized?: boolean },
  *   log?: (line: string) => void,
@@ -45,8 +46,12 @@ export const proxyAuthorization = (token) => `Basic ${Buffer.from(`run:${token}`
  *   idleMs?: number,
  * }} options `resolve`, `isPublic` and `upstreamTls` are the seams of a test that has no public address and no public certificate; the sidecar passes none. `refuse` and `logAllow` are the proxy's
  * own (`createEgressProxy`): they are asked and written for what a terminated host asks as well as for what is only tunnelled.
+ *
+ * With `inspect` the proxy is closed to everything else: nothing is tunnelled blind and no plain-http request is carried. The hosts `terminate` names (each one `ca` permits) have their TLS
+ * ended, and of each connection ONE request is carried: `refuse` answers why it is not, `headers` what of it is sent, and it goes on a connection of its own, never a pooled one. A POST's body
+ * is carried (`refuse` must hold it to a `Content-Length`); no other method has one.
  */
-export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isPublic, refuse: refuseHost, logAllow, upstreamTls = {}, log = () => {}, connectTimeoutMs = 15_000, idleMs = 300_000 }) {
+export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isPublic, refuse: refuseHost, inspect = null, logAllow, upstreamTls = {}, log = () => {}, connectTimeoutMs = 15_000, idleMs = 300_000 }) {
   const wanted = token === null ? null : Buffer.from(proxyAuthorization(token));
   const authorized = (header) => {
     if (wanted === null) return true;
@@ -82,6 +87,13 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
       return void res.writeHead(200, { "content-type": "application/x-pem-file", "cache-control": "no-store" }).end(ca.certPem);
     }
     if (!authorized(req.headers["proxy-authorization"])) return needAuth(res);
+    if (inspect) {
+      const named = /^https?:\/\/([^/?#:]+|\[[^\]]*\])(?::(\d+))?/i.exec(req.url ?? "");
+      const why = "a registry is reached over HTTPS alone, never by a plain request";
+      log(`deny host=${named?.[1].toLowerCase() ?? "-"} port=${named?.[2] ?? 80} reason=${why}`);
+      req.resume();
+      return void refuse(res, 403, why, { connection: "close" });
+    }
     passRequest(req, res);
   });
 
@@ -95,7 +107,13 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
     const host = m ? hostKey(m[1]).toLowerCase().replace(/\.$/, "") : "";
     const port = m ? Number(m[2]) : 0;
     const found = host ? bindingsOf(host, port) : [];
-    if (found.length === 0) return void passConnect(req, socket, head);
+    if (found.length === 0 && !inspect?.terminate(host, port)) {
+      if (!inspect) return void passConnect(req, socket, head);
+      socket.on("error", () => {});
+      const reason = (await admit(host, port)).reason ?? "not a host this proxy carries";
+      log(`deny host=${host || "-"} port=${port} reason=${reason}`);
+      return void socket.end(`HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\negress denied: ${reason}\n`);
+    }
     socket.on("error", () => {});
     try {
       if (!ca) throw new Denied(502, "this run has no authority to end TLS with");
@@ -126,12 +144,54 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
   /** What each decrypted connection is for: the host CONNECT named and the keys that go on its requests. */
   const terminated = new WeakMap();
   const open = new Set();
-  const inner = createHttpServer(guarded(async (req, res) => {
+  /** The one request of a connection to an inspected host, rebuilt from what `inspect` lets through. */
+  async function carry(req, res, target) {
+    // A request sent behind the first is not carried: the connection closes with the first one's answer.
+    if (target.asked) return;
+    target.asked = true;
+    res.shouldKeepAlive = false;
+    const { host, port } = target;
+    const deny = (status, why) => {
+      log(`deny host=${host} port=${port} reason=${why}`);
+      req.resume();
+      refuse(res, status, why, { connection: "close" });
+    };
+    const why = inspect.refuse(req);
+    if (why) return void deny(403, why);
+    const verdict = await admit(host, port);
+    if (!verdict.ok) return void deny(403, verdict.reason);
+    const headers = { ...inspect.headers(req), host: port === 443 ? host : `${host}:${port}` };
+    // `agent: false`: a connection of this request's own, so that nothing left on it is ever read as the answer to somebody else's.
+    const out = httpsRequest({ host: verdict.address, port, servername: host, method: req.method, path: req.url, headers, setHost: false, agent: false, timeout: connectTimeoutMs, ...upstreamTls }, (up) => {
+      const answer = { ...up.headers };
+      for (const name of HOP_BY_HOP) delete answer[name];
+      res.writeHead(up.statusCode ?? 502, answer);
+      up.on("error", () => res.destroy());
+      up.pipe(res);
+    });
+    out.on("timeout", () => out.destroy(new Error("upstream timeout")));
+    out.on("error", () => {
+      // The run gave up on the request: nothing was refused it.
+      if (res.destroyed) return;
+      if (!res.headersSent) deny(502, "upstream unreachable");
+      else res.destroy();
+    });
+    res.on("close", () => out.destroy());
+    if (req.method === "POST") return void req.pipe(out);
+    req.resume();
+    out.end();
+  }
+  // The strict parser, whatever the process was started with: a header folded over lines, two lengths or a length beside chunks end the connection.
+  const inner = createHttpServer({ insecureHTTPParser: false }, guarded(async (req, res) => {
     const target = terminated.get(req.socket);
     if (!target) return void refuse(res, 400, "no host");
+    if (inspect) return void (await carry(req, res, target));
     const { host, port, bindings: toAdd } = target;
+    if (!plainlyFramed(req)) return void refuse(res, 400, "the request's length is not plainly said");
     const headers = { ...req.headers };
     for (const name of HOP_BY_HOP) delete headers[name];
+    // The body goes on framed as the run framed it: without this a GET's chunks would be written raw, and read upstream as the next request.
+    if (req.headers["transfer-encoding"] !== undefined) headers["transfer-encoding"] = "chunked";
     // What the run wrote under a name the proxy sets is not sent: the key is the proxy's, never a second one beside it.
     for (const binding of toAdd) delete headers[binding.header.toLowerCase()];
     try {
@@ -154,8 +214,10 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
     // The upstream is asked for the host CONNECT named, whatever the request's own Host said.
     headers.host = port === 443 ? host : `${host}:${port}`;
     const path = String(req.url ?? "/").startsWith("/") ? req.url : "/";
-    const out = httpsRequest({ host: verdict.address, port, servername: host, method: req.method, path, headers, setHost: false, timeout: connectTimeoutMs, ...upstreamTls }, (up) => {
-      res.writeHead(up.statusCode ?? 502, up.headers);
+    // A connection of its own for each request (`agent: false`): every person's proxy is in this process, and a pooled connection would put one
+    // person's request, with their key on it, after whatever another's left there.
+    const out = httpsRequest({ host: verdict.address, port, servername: host, method: req.method, path, headers, setHost: false, agent: false, timeout: connectTimeoutMs, ...upstreamTls }, (up) => {
+      res.writeHead(up.statusCode ?? 502, answerHeaders(up.headers));
       up.pipe(res);
     });
     out.on("timeout", () => out.destroy(new Error("upstream timeout")));

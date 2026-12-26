@@ -1,4 +1,4 @@
-// What a runner needs to work the card it claimed (docs/servers/code.md, "What a run is given"): the card as its brief, the repository and the
+// What a runner needs to work the card it claimed (docs/develop/servers/code.md, "What a run is given"): the card as its brief, the repository and the
 // branch, the project's checks, how its agent is configured and which image it runs in. And the keys a run leases, in the protocol `vera-lease`
 // speaks, so git inside the container asks when it needs one and nothing of the run holds it before: tokens of the runs' GitHub App
 // (`github-app.mjs`), of the one repository, never the credential the service delivers with.
@@ -26,7 +26,7 @@ export function briefOf({ card, repo, branch, checks, replaced, takeover = false
       ...(checks.length ? [`- These commands must pass on your last commit: ${checks.map((command) => `\`${command}\``).join(", ")}.`] : []),
       "- Then call `handoff_ready`. If you cannot go on without the owner's decision, call `ask_owner` and end your turn.",
       ...(write ? [`- Write what stays on the card and the repository in ${write}: commit messages, the pull request, comments, the \`summary\`, \`validation\`, \`risks\` and \`followups\` of \`handoff_ready\`, and findings.`] : []),
-      ...(write && language && write !== language ? [`- \`ask_owner\`: write \`question\` and \`options\` in ${language}, and in \`cardQuestion\` and \`cardOptions\` the same in ${write}, which the card's own session shows.`] : []),
+      ...(write && language && write !== language ? [`- \`ask_owner\`: write \`question\` and \`options\` in ${language}, and in \`cardQuestion\`, \`cardOptions\` and \`cardContext\` the same in ${write}, which the card's own session shows.`] : []),
       ...(language ? [`- The person is asked about your change with your \`askTitle\` and \`askSummary\` of \`handoff_ready\`: write both in ${language}, in plain words.`] : []),
     ].join("\n"),
   ].join("\n\n");
@@ -62,10 +62,10 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
     try {
       const { branches, tags } = guardedRefs(project);
       for (const branch of branches) {
-        if (!(await app.protects(repo, branch))) return `the branch \`${branch}\` of ${repo} takes pushes or merges from the runs' GitHub App: restrict its updates with a ruleset (docs/servers/code.md, "What a run is given")`;
+        if (!(await app.protects(repo, branch))) return `the branch \`${branch}\` of ${repo} takes pushes or merges from the runs' GitHub App: restrict its updates with a ruleset (docs/develop/servers/code.md, "What a run is given")`;
       }
       for (const tag of tags) {
-        if (!(await app.protectsTag(repo, tag))) return `the runs' GitHub App can make a tag like \`${tag}\` in ${repo}, which delivers: restrict the creation and update of those tags with a ruleset (docs/servers/code.md, "What a run is given")`;
+        if (!(await app.protectsTag(repo, tag))) return `the runs' GitHub App can make a tag like \`${tag}\` in ${repo}, which delivers: restrict the creation and update of those tags with a ruleset (docs/develop/servers/code.md, "What a run is given")`;
       }
     } catch (error) {
       // GitHub may answer in a moment.

@@ -42,6 +42,8 @@ const dependencies = {
       getEffectivePermissions,
     }).then((result) => result.permissions),
   isPrincipalActive: db.isAgentTriggerPrincipalActive,
+  /* TENANT: background work is held to what its key reaches at the moment it runs, not when it was accepted. */
+  mayUseKey: (input) => require('./outside/programKeys').stillReaches(input),
   getMessage: db.getMessage,
   getConvoRetention: db.getConvoRetention,
   enqueue: producer.enqueue,

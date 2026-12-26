@@ -52,14 +52,14 @@ export function rollbackRefusal(fromText, toText, { leaving, reembedded = false 
   if (reembedded && !changed.length) {
     return (
       `this cannot go back past ${release}: it moved Hindsight's embedding model and re-embedded every memory with it, and the earlier release asks the database with the old one, which would answer every recall with the wrong memories. ` +
-      "A rollback keeps the data as it is and does not restore it; restore a backup taken before that update (docs/install.md, \"Backup and restore\") to go back, or update to a newer release. Nothing was changed"
+      "A rollback keeps the data as it is and does not restore it; restore a backup taken before that update (docs/operate/running.md, \"Backup and restore\") to go back, or update to a newer release. Nothing was changed"
     );
   }
   if (!changed.length) return null;
   const moved = changed.map((c) => `${c.service} ${imageLabel(c.from)} to ${imageLabel(c.to)}`).join(", ");
   return (
     `this cannot go back past ${release}: it moved ${moved}, and the data ${changed.length > 1 ? "they keep was" : "it keeps was"} migrated by the newer image, which the earlier one does not read. ` +
-    "A rollback keeps the data as it is and does not restore it; restore a backup taken before that update (docs/install.md, \"Backup and restore\") to go back, or update to a newer release. Nothing was changed"
+    "A rollback keeps the data as it is and does not restore it; restore a backup taken before that update (docs/operate/running.md, \"Backup and restore\") to go back, or update to a newer release. Nothing was changed"
   );
 }
 

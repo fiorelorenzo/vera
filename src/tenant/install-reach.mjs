@@ -51,11 +51,13 @@ export function installPorts(tenant) {
   own("watch", named("watch") ?? base.watch, "the watch service");
   own("pages", named("pages") ?? base.pages, "the pages service");
   own("projects", named("projects") ?? base.projects, "the projects service");
+  own("planning", named("planning"), "the planning service");
   own("workspace", named("workspace") ?? base.workspace, "the workspace service");
   own("artifacts", named("artifacts") ?? base.artifacts, "the artifacts service");
   own("browserPanel", base.live, "the live browser reader");
   own("settings", tenant.settings?.port ?? base.settings, "the settings service");
   own("code", tenant.code?.port ?? base.code, "the code service");
+  own("codeReader", named("code-reader") ?? tenant.codeReader?.port ?? base.codeReader, "the code reader");
   own("memory", MEMORY_GATE_PORT, "the memory gate");
   for (const account of hostedAccounts(tenant)) if (account.port) ports.set(account.port, `the hosted Google account "${account.name}"`);
   // The per-user authorization server (`gws`, profile `gws`): a server declaring `auth.kind: oauth-user` turns it on (`composeEnvContent`).

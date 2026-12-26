@@ -2,7 +2,7 @@ name: CI
 
 # What a pull request and a push to main wait for is short on purpose: three jobs and `ci`, the one required check.
 #
-#   check  the secret scan, the kit and PR-text lint, the example tenant, the syntax and locale checks, and the whole host suite, in one job.
+#   check  the secret scan, the kit and PR-text lint, a warning for a change with no page, the example tenant, the syntax, locale and documentation checks, and the whole host suite, in one job.
 #   fork   when the fork (`apps/librechat`) changed: its ESLint on the changed files, the type-check of every workspace, and jest on the specs jest relates to the changed
 #          files (`--changedSince`), plus the spec that keeps dates and numbers in one format.
 #   e2e    when the fork changed: a short list of smoke specs (SMOKE_SPECS below) plus the e2e specs the change edited, against a throwaway head.
@@ -87,6 +87,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 .github/kit/bin/pr_lint.py --github
 
+      # A warning only: a screen or a word a person sees changed, and no page for who uses or administers did.
+      - name: A change a person sees has its page
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: node deploy/ci/docs-reminder.mjs "origin/${{ github.base_ref }}"
+
       # From here on a draft stops: pnpm/action-setup reads the version from package.json's "packageManager" field, and actions/setup-node resolves Node from .nvmrc and caches
       # the pnpm store keyed on the lockfile.
       - uses: pnpm/action-setup@v6
@@ -114,8 +120,9 @@ jobs:
           VERA_TENANTS_ROOT="$PWD/examples/tenants" VERA_CLIENTS_DIR="$RUNNER_TEMP/no-credentials" \
             node src/cli/bin/veractl.mjs render librechat --tenant example --out "$out"
 
-      # Cheapest first: a syntax error in any package fails in well under a second, before any test spawns. The client half of the locale parity guard is part of it.
-      - name: Syntax and locale checks
+      # Cheapest first: a syntax error in any package fails in well under a second, before any test spawns. The client half of the locale parity guard is part of it,
+      # and so is the check that the documentation names only what the sources still have (`deploy/ci/docs-check.mjs`).
+      - name: Syntax, locale and documentation checks
         if: env.HEAVY == 'true'
         run: pnpm run check
 

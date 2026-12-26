@@ -1,4 +1,4 @@
-// What a runner asks of the service (docs/servers/code.md, "Runners"). The head is the only caller: it has checked the machine's key and says
+// What a runner asks of the service (docs/develop/servers/code.md, "Runners"). The head is the only caller: it has checked the machine's key and says
 // which machine (`runner`) and whose (`person`) every request is, so nothing a machine writes in a body chooses either. A runner works its
 // person's cards alone.
 

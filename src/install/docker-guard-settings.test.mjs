@@ -101,6 +101,17 @@ test("`docker run` of an arbitrary image is refused, whatever else the body says
   assert.match(refusal(judge({ method: "POST", url: "/v1.56/images/create?fromImage=vera-librechat-evil&tag=v1" })), /not one this install runs/);
 });
 
+test("an image the compose file pins by tag and digest can be pulled, as the CLI names it, so a part turned on later starts; another digest is not", () => {
+  const digest = `sha256:${"a".repeat(64)}`;
+  const p = settingsPolicyFromTenant(tenant, settingsOptionsFromEnv({ ...ENV, DOCKER_GUARD_IMAGES: `ghcr.io/owner/server:1.2.0@${digest},eceasy/proxy:v1@${digest}` }));
+  const pull = (from, tag) => judge({ method: "POST", url: `/v1.56/images/create?fromImage=${encodeURIComponent(from)}&tag=${encodeURIComponent(tag)}` }, p);
+  assert.equal(pull("ghcr.io/owner/server", digest).allow, true);
+  assert.equal(pull("docker.io/eceasy/proxy", digest).allow, true);
+  assert.match(refusal(pull("ghcr.io/owner/server", `sha256:${"b".repeat(64)}`)), /not one this install runs/);
+  assert.match(refusal(pull("ghcr.io/owner/other", digest)), /not one this install runs/);
+  assert.match(refusal(pull("ghcr.io/owner/server", "latest")), /not one this install runs/);
+});
+
 test("a bare container id is judged by the name the daemon gave it: an id nobody resolved is refused, and an id of a container that is not the project's is too", () => {
   const id = "ab".repeat(32);
   const verdict = (p) => judge({ method: "DELETE", url: `/v1.56/containers/${id}?force=1` }, p);

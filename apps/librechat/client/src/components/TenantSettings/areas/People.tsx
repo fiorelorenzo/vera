@@ -11,6 +11,9 @@ import { ChangeAddressDialog } from '../people/ChangeAddressDialog';
 import { useInvites } from '../people/invites';
 import type { LinkKind } from '../people/invites';
 import { EndAccessDialog } from '../people/EndAccessDialog';
+import { EraseDialog } from '../people/EraseDialog';
+import { ErasuresBlock } from '../people/ErasuresBlock';
+import { useErasures } from '~/components/Erasure/erasure';
 import { GuestsPanel } from '../people/GuestsPanel';
 import { LinkDialog } from '../people/LinkDialog';
 import { browsersWithoutOwner, ownerOf } from '../people/ops';
@@ -35,6 +38,9 @@ const NO_ADDRESS: AddressTarget = { n: 0, open: false, email: '', role: null };
 /** Ending a person's access: who, and the role they are in. */
 type EndTarget = { n: number; open: boolean; email: string; role: string };
 const NO_END: EndTarget = { n: 0, open: false, email: '', role: '' };
+/** Erasing a person: whose. */
+type EraseTarget = { n: number; open: boolean; email: string };
+const NO_ERASE: EraseTarget = { n: 0, open: false, email: '' };
 
 /**
  * Users and roles: the owner, each role with its people and what it may do and reach, what everyone else may do, and
@@ -51,6 +57,9 @@ export default function People(p: AreaProps) {
   const [role, setRole] = useState<Dialog>(CLOSED);
   const [link, setLink] = useState<LinkTarget>(NO_LINK);
   const [ending, setEnding] = useState<EndTarget>(NO_END);
+  const [erasing, setErasing] = useState<EraseTarget>(NO_ERASE);
+  const erasures = useErasures(canManage).data;
+  const openErase = (email: string) => setErasing((d) => ({ n: d.n + 1, open: true, email }));
   const [address, setAddress] = useState<AddressTarget>(NO_ADDRESS);
   const openAddress = (email: string, roleName: string | null) =>
     setAddress((d) => ({ n: d.n + 1, open: true, email, role: roleName }));
@@ -204,6 +213,10 @@ export default function People(p: AreaProps) {
         </Block>
       ) : null}
 
+      {canManage && erasures ? (
+        <ErasuresBlock list={erasures} language={i18n.language} onErase={openErase} />
+      ) : null}
+
       {orphans.length === 0 ? null : (
         <Callout tone="warn" className="mb-5">
           {t('com_tenant_settings_people_multi_need_browsers', {
@@ -284,6 +297,20 @@ export default function People(p: AreaProps) {
         email={ending.email}
         roleName={ending.role}
         onJob={p.onJob}
+        onErase={
+          erasures?.available
+            ? (email) => {
+                setEnding((d) => ({ ...d, open: false }));
+                openErase(email);
+              }
+            : undefined
+        }
+      />
+      <EraseDialog
+        key={`erase-${erasing.n}`}
+        open={erasing.open}
+        onClose={() => setErasing((d) => ({ ...d, open: false }))}
+        email={erasing.email}
       />
       <ChangeAddressDialog
         key={`address-${address.n}`}

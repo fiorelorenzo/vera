@@ -111,3 +111,16 @@ it.each(['_', '__SYSTEM__'])(
     expect(deps.findUser).not.toHaveBeenCalled();
   },
 );
+
+it('asks whether the key still reaches the agent each time queued work runs', async () => {
+  const { deps, authorize } = fixture();
+  const mayUseKey = jest.fn().mockResolvedValue(true);
+  const narrowed = createBackgroundResponseAuthority({ ...deps, mayUseKey });
+  expect(await narrowed(owner, 'agent', 'original-key')).toBe(true);
+  expect(mayUseKey).toHaveBeenCalledWith(
+    expect.objectContaining({ keyId: 'original-key', agentId: 'agent' }),
+  );
+  mayUseKey.mockResolvedValue(false);
+  expect(await narrowed(owner, 'agent', 'original-key')).toBe(false);
+  expect(await authorize(owner, 'agent', 'original-key')).toBe(true);
+});

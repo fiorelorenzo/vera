@@ -1,4 +1,4 @@
-/** TENANT-ONLY: who writes what leaves in a person's name, within their grants (docs/head/approvals.md, "Text in your name"). */
+/** TENANT-ONLY: who writes what leaves in a person's name, within their grants (docs/develop/head/approvals.md, "Text in your name"). */
 jest.mock('~/server/services/tenantChoices', () => ({
   fetchJobModel: jest.fn(),
   settingsConfigured: jest.fn(),

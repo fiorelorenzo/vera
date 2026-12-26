@@ -1,4 +1,4 @@
-// The watch on the rules of a tenant's connectors (`docs/write-approval-gate.md`, "When a connector changes its tools").
+// The watch on the rules of a tenant's connectors (`docs/develop/write-approval-gate.md`, "When a connector changes its tools").
 //
 // A rule is a name or pattern written for the tools a server lists: `approval.ask`, `approval.deny`, `writeTools`, `readTools`, the tool of a
 // `readCalls` or `askCalls` rule, and a voice's `keep`, `deny` and `eager`. Its maker can rename those tools at any time. At each sync and self
@@ -62,6 +62,119 @@ export function writeWatch(stateDir, state) {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, text, { mode: 0o644 });
   renameSync(tmp, file);
+}
+
+/*
+ * For apps outside Vera a tool is more than its name: what it says of itself (its description and its input schema) is what an app's
+ * model reads and obeys. The head sends a digest of the two, and the two as text, with every tool it would serve
+ * (`POST /v1/outside/levels`); the first form seen is the accepted one, and a different one keeps the tool from every app until
+ * somebody who read it accepts that very form (LOR-1989). Kept beside the watch in a file of its own: the head's chats take no part,
+ * and an entry in the watch file would make them ask.
+ */
+const digestsFile = (stateDir) => join(stateDir, "tool-watch", "outside-digests.json");
+/** How many accepted forms of one tool are kept: two accounts of one connector can each be told a different one. */
+const DIGESTS_KEPT = 8;
+const key = (name) => `tool:${name}`;
+const nameOf = (stored) => stored.slice("tool:".length);
+const said = ({ description, inputs }) => ({ description: String(description ?? ""), inputs: String(inputs ?? "") });
+
+/** What was served so far: empty before the first time. A file that is there and cannot be read throws. */
+function readDigests(stateDir) {
+  let text;
+  try {
+    text = readFileSync(digestsFile(stateDir), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return { version: 1, servers: {} };
+    throw error;
+  }
+  const data = JSON.parse(text);
+  if (data?.version !== 1 || !data.servers) throw new Error("outside-digests.json is not of a known form");
+  return data;
+}
+
+function writeDigests(stateDir, data) {
+  const file = digestsFile(stateDir);
+  mkdirSync(dirname(file), { recursive: true, mode: 0o755 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o644 });
+  renameSync(tmp, file);
+}
+
+const entryOfDigests = (data, server) => (Object.hasOwn(data.servers, server) ? data.servers[server] : (data.servers[server] = { accepted: {}, changed: {} }));
+
+/**
+ * For each tool, whether what it says of itself is not what was accepted. A tool seen for the first time is accepted as it is.
+ * With a file that cannot be read every tool counts as changed: nothing says what was accepted.
+ * @param {string} stateDir
+ * @param {{ connector: string, name: string, digest: string, description?: string, inputs?: string }[]} tools
+ * @returns {boolean[]}
+ */
+export function changedOutside(stateDir, tools) {
+  let data;
+  try {
+    data = readDigests(stateDir);
+  } catch (error) {
+    console.error(`outside tools are kept closed: ${digestsFile(stateDir)} cannot be read (${error.message})`);
+    return tools.map(() => true);
+  }
+  let dirty = false;
+  const changed = tools.map((tool) => {
+    const entry = entryOfDigests(data, tool.connector);
+    const at = key(tool.name);
+    const accepted = entry.accepted[at];
+    if (accepted === undefined) {
+      entry.accepted[at] = { digests: [tool.digest], said: said(tool) };
+      dirty = true;
+      return false;
+    }
+    if (accepted.digests.includes(tool.digest)) return false;
+    if (entry.changed[at]?.digest !== tool.digest) {
+      entry.changed[at] = { digest: tool.digest, ...said(tool) };
+      dirty = true;
+    }
+    return true;
+  });
+  if (dirty) writeDigests(stateDir, data);
+  return changed;
+}
+
+/** Whether the file of what tools said is there and cannot be read: every connector tool is then kept from apps. */
+export function digestsUnreadable(stateDir) {
+  try {
+    readDigests(stateDir);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** The changed tools of a connector, each with what it says now and what was accepted before. */
+function changedTools(data, server) {
+  if (!Object.hasOwn(data.servers, server)) return [];
+  const { accepted, changed } = data.servers[server];
+  return Object.keys(changed)
+    .sort()
+    .map((at) => ({ name: nameOf(at), ...changed[at], before: accepted[at]?.said }));
+}
+
+/**
+ * Somebody read the changed form of some tools and accepts it: `tools` is `{ name: digest }` as they were shown. A tool that says
+ * something else again since then is not accepted. Answers how many were.
+ */
+export function acceptDigests(stateDir, name, tools) {
+  const data = readDigests(stateDir);
+  if (!Object.hasOwn(data.servers, name)) return 0;
+  const { accepted, changed } = data.servers[name];
+  let count = 0;
+  for (const [tool, digest] of Object.entries(tools)) {
+    const at = key(tool);
+    if (!Object.hasOwn(changed, at) || changed[at].digest !== digest) continue;
+    accepted[at] = { digests: [...(accepted[at]?.digests ?? []), digest].slice(-DIGESTS_KEPT), said: said(changed[at]) };
+    delete changed[at];
+    count += 1;
+  }
+  if (count > 0) writeDigests(stateDir, data);
+  return count;
 }
 
 /** A tool's name without its server's own name in front, which the head takes off (`<server>_get_issue` is `get_issue` there). */
@@ -242,10 +355,19 @@ const some = (names) => (names.length > SHOWN ? `${names.slice(0, SHOWN).join(",
 /** What there is to look at on the named connectors, as Settings shows it. */
 export function changesOf(stateDir, names) {
   const { servers } = readWatch(stateDir);
+  let digests = { servers: {} };
+  try {
+    digests = readDigests(stateDir);
+  } catch {
+    // Said where the tools are judged; this list is what Settings draws, and it draws the rest.
+  }
   return Object.fromEntries(
-    names
-      .filter((name) => Object.hasOwn(servers, name) && needsLooking(servers[name]))
-      .map((name) => [name, { quiet: servers[name].quiet.map(({ rule }) => rule), tools: servers[name].unclassified, ...(servers[name].hinting?.length ? { reads: servers[name].hinting } : {}) }]),
+    names.flatMap((name) => {
+      const entry = Object.hasOwn(servers, name) && needsLooking(servers[name]) ? servers[name] : undefined;
+      const changed = changedTools(digests, name);
+      if (entry === undefined && changed.length === 0) return [];
+      return [[name, { quiet: entry?.quiet.map(({ rule }) => rule) ?? [], tools: entry?.unclassified ?? [], ...(entry?.hinting?.length ? { reads: entry.hinting } : {}), ...(changed.length > 0 ? { changed } : {}) }]];
+    }),
   );
 }
 

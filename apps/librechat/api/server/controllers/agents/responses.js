@@ -118,6 +118,7 @@ const {
   findAccessibleResources,
   getEffectivePermissions,
 } = require('~/server/services/PermissionService');
+const programKeys = require('~/server/services/outside/programKeys');
 const {
   getSkillToolDeps,
   getSkillDbMethods,
@@ -843,7 +844,8 @@ const executeResponse = async (envelope, { req, res }) => {
           memoryAvailable,
         };
         const discoveryDeps = {
-          getAgent: db.getAgent,
+          /* TENANT: a program key finds no voice behind a handoff or a subagent that it does not reach. */
+          getAgent: programKeys.narrowing(req)(db.getAgent),
           checkPermission: async ({ userId, role, resourceId, requiredPermission }) => {
             const permissions = await getRemoteAgentPermissions(
               { getEffectivePermissions },
@@ -1639,6 +1641,11 @@ const listModels = async (req, res) => {
     let agents = [];
     if (accessibleAgentIds.length > 0) {
       agents = await db.getAgentModelSummaries(accessibleAgentIds);
+    }
+    /* TENANT: a program key sees the voices it reaches. */
+    const reach = await programKeys.agentsOf(req);
+    if (reach) {
+      agents = agents.filter((agent) => reach.has(agent.id));
     }
 
     // Convert to models format

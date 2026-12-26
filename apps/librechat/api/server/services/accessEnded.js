@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Ending a person's access", "Guests").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Ending a person's access", "Guests").
  *
  * Whether this person's access is over: an administrator ended it (`accessEndedAt` on their account), or they are a guest whose days ran out
  * (`guestExpiresAt`). Every place that lets a person in asks it: the bearer strategies (a request already in flight), the password and company

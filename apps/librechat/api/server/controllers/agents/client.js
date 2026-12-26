@@ -307,7 +307,7 @@ const MEMORY_INPUT_CHARS_PER_TOKEN = 8;
 
 /**
  * Product patch: tells the approval ledger how a tool that is not an MCP call ended once the person approved it in a
- * card (docs/head/approval-ledger.md). `createRun` reports each call of a finished batch to it.
+ * card (docs/develop/head/approval-ledger.md). `createRun` reports each call of a finished batch to it.
  *
  * @param {string | undefined} userId
  * @param {string | undefined} conversationId
@@ -479,7 +479,7 @@ function agentNoter(client) {
 
 /**
  * TENANT-ONLY: what a second model made of the payments and deletions of a pause, before its card is published
- * (docs/write-approval-gate.md, "A second read of payments and deletions"). What a subagent read is in its own steps.
+ * (docs/develop/write-approval-gate.md, "A second read of payments and deletions"). What a subagent read is in its own steps.
  */
 function readPause(client, payload) {
   return secondReadFor({
@@ -505,7 +505,7 @@ function readPause(client, payload) {
 }
 
 /**
- * TENANT-ONLY: the writer of what leaves in the person's name for a run of this turn (docs/head/approvals.md, "Text in your name"),
+ * TENANT-ONLY: the writer of what leaves in the person's name for a run of this turn (docs/develop/head/approvals.md, "Text in your name"),
  * undefined where the tenant names no writing model. `carried` is what a pause carried over.
  */
 function buildTextWriter(client, carried) {
@@ -4079,7 +4079,7 @@ class AgentClient extends BaseClient {
     if (typeof turnModel === 'string' && turnModel !== '') {
       metadata.model = turnModel;
     }
-    /** TENANT-ONLY: which model wrote the text of which call (`[{ toolCallId, model }]`, docs/head/approvals.md, "Text in your name"). */
+    /** TENANT-ONLY: which model wrote the text of which call (`[{ toolCallId, model }]`, docs/develop/head/approvals.md, "Text in your name"). */
     const writing = this.textWriter?.models();
     if (writing?.length) {
       metadata.writing = writing;
@@ -4899,7 +4899,7 @@ class AgentClient extends BaseClient {
         await resolveConfigServers(this.options.req),
         this.options.req?.user?.role,
       );
-    /** A call that hands a workspace file to a tool names the file and its size on the card, never the bytes (docs/head/tool-files.md, "A workspace file handed to a tool"). */
+    /** A call that hands a workspace file to a tool names the file and its size on the card, never the bytes (docs/develop/head/tool-files.md, "A workspace file handed to a tool"). */
     const filedPayload = await describeApprovalFiles({
       payload: reviewedPayload,
       user: this.options.req?.user,
@@ -5653,7 +5653,8 @@ class AgentClient extends BaseClient {
           user: createSafeUser(this.options.req?.user),
           traceContext: buildTraceContext(this.options),
           tenantId: resolveRequestTenantId(this.options.req ?? {}),
-          summarizationConfig: appConfig?.summarization,
+          /** TENANT-ONLY: on the person's own model for summaries (`summarizationFor`). */
+          summarizationConfig: this.options.summarizationConfig ?? appConfig?.summarization,
           summarizeOnly: this.isCompactionTurn(),
           appConfig,
           tokenCounter,
@@ -6503,7 +6504,7 @@ class AgentClient extends BaseClient {
         user: createSafeUser(this.options.req?.user),
         traceContext: buildTraceContext(this.options),
         tenantId: resolveRequestTenantId(this.options.req ?? {}),
-        summarizationConfig: appConfig?.summarization,
+        summarizationConfig: this.options.summarizationConfig ?? appConfig?.summarization,
         appConfig,
         tokenCounter,
         subagentUsageSink: createSubagentUsageSink(
@@ -6789,20 +6790,18 @@ class AgentClient extends BaseClient {
 
     /** TENANT-ONLY: whether Vera moved this run to a model of the person's (`autoModel`). */
     const moved = this.options.autoModel != null;
-    if (moved || (titleConfig.titleModel && titleConfig.titleModel !== Constants.CURRENT_MODEL)) {
-      /** TENANT-ONLY: a title model on a plan this person cannot be routed to is one they have instead (`titleModelFor`). */
-      const title = await titleModelFor({
-        user: req?.user,
-        endpoint,
-        model: titleConfig.titleModel,
-        own: { endpoint: agent.endpoint, model: clientOptions.model },
-        moved,
-      });
-      clientOptions.model = title.model;
-      if (title.endpoint !== endpoint) {
-        endpoint = title.endpoint;
-        titleProviderConfig = getProviderConfig({ provider: endpoint, appConfig });
-      }
+    /** TENANT-ONLY: the title is written on the person's model for titles (`titleModelFor`). */
+    const title = await titleModelFor({
+      user: req?.user,
+      endpoint,
+      model: titleConfig.titleModel,
+      own: { endpoint: agent.endpoint, model: clientOptions.model },
+      moved,
+    });
+    clientOptions.model = title.model;
+    if (title.endpoint !== endpoint) {
+      endpoint = title.endpoint;
+      titleProviderConfig = getProviderConfig({ provider: endpoint, appConfig });
     }
 
     const options = await titleProviderConfig.getOptions({

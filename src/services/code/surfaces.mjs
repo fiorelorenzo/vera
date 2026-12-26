@@ -1,4 +1,4 @@
-// The cards the chat draws for Vera Code (docs/servers/code.md, "In the chat"), in Vera's card language: what `code_status` and `code_run` show
+// The cards the chat draws for Vera Code (docs/develop/servers/code.md), in Vera's card language: what `code_status` and `code_run` show
 // beside the words the model reads. A server's surface only shows: its buttons open the pull request and nothing answers or starts anything.
 // Every value comes from the service's board, and the text a run wrote is drawn as text.
 
@@ -77,15 +77,4 @@ export function ticketSurface(ticket, strings) {
       : null,
   ];
   return document(strings.title, column(parts));
-}
-
-/** A plan waiting for the person's yes. */
-export function planSurface(plan, strings) {
-  const rows = plan.cards.map((card, i) => ({ n: String(i + 1), card: card.title }));
-  const parts = [
-    [{ id: "title", component: "Text", text: plan.title }],
-    [{ id: "cards", component: "vera.Table", columns: [{ key: "n", label: "#" }, { key: "card", label: strings.columns.card }], rows: { "@path": "/cards" } }],
-    [{ id: "note", component: "Text", variant: "caption", text: strings.planNote }],
-  ];
-  return document(strings.title, column(parts), { cards: rows });
 }

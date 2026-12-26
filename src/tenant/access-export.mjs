@@ -3,7 +3,7 @@
 // Nothing secret: emails, role names, capability names, voice ids and server names, all of which the tenant file already
 // holds in the clear. The head resolves a person's role from this object by the same rule `capabilities.mjs` applies (the
 // owner and the members of the admin role are administrators, a member of a declared role holds its grants, everyone else
-// holds `member`), so the two cannot disagree on a fixture: `docs/multi-user.md` carries the rule and the tests carry vectors.
+// holds `member`), so the two cannot disagree on a fixture: `docs/administer/multi-user.md` carries the rule and the tests carry vectors.
 import { normalizeEmail } from "./capabilities.mjs";
 import { ownerUserIdOf } from "./scope.mjs";
 import { personalServer } from "./memory-bank.mjs";
@@ -29,6 +29,8 @@ export function identityServers(tenant) {
     // Not by name alone: a third party's server called `projects` is never handed a signed identity.
     else if (server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY") out[server.name] = "projects";
     else if (server.name === "code" && server.auth?.ref === "CODE_API_KEY") out[server.name] = "code";
+    else if (server.name === "planning" && server.auth?.ref === "PLANNING_API_KEY") out[server.name] = "planning";
+    else if (server.name === "code-reader" && server.auth?.ref === "CODE_READER_API_KEY") out[server.name] = "code-read";
     else if (server.name === "artifacts") out[server.name] = "artifacts";
     else if (server.name === "skills") out[server.name] = "skills";
     else if (server.name === "workspace") out[server.name] = "workspace";

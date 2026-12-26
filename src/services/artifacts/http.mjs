@@ -16,7 +16,7 @@
 //   GET /health                        `{ ok: true }`, no key: is something listening here
 //
 // The bearer is not enough: the head says who is calling in a signed `x-vera-identity` header (audience `artifacts`,
-// `docs/multi-user.md`), a request with none is a 401, and an artifact is private to the person it was published for (a
+// `docs/administer/multi-user.md`), a request with none is a 401, and an artifact is private to the person it was published for (a
 // record with no stamp is the owner's) until they share it (`POST /artifacts/:id/share`): a person it is shared with
 // lists and opens it read only (`role: "reader"`), and answering, posting, closing and sharing are refused to them with a 403
 // `read_only`. A person it is not shared with gets "not found" on every route and in every tool, and `/mcp` reads the person
@@ -138,7 +138,7 @@ async function readBody(req, max, drainLimit) {
  * @param {() => string|null} [deps.operatorKey] the operator key, read per request; a call that presents it acts as the owner (`access.operator`)
  * @param {{ authorize: (headers: object) => object, operator: () => object }} deps.access who is calling (`serviceAccess`); must be the access the store was built with
  */
-export function createArtifactsServer({ store, key, operatorKey = () => null, maxBytes, baseUrl = "", retentionDays = 14, access, strings }) {
+export function createArtifactsServer({ store, key, operatorKey = () => null, maxBytes, baseUrl = "", retentionDays = 14, access, strings, erase }) {
   const bodyCap = requestCap(maxBytes);
   const drainLimit = Math.max(DRAIN_MIN_BYTES, bodyCap * 8);
   /** Who a request is: the owner for the operator key, else the person its signed identity names. */
@@ -265,6 +265,8 @@ export function createArtifactsServer({ store, key, operatorKey = () => null, ma
     try {
       const url = new URL(req.url, "http://localhost");
       if (url.pathname === "/health" && req.method === "GET") return send(res, 200, { ok: true });
+      // Judged by the signed erasure identity alone (`../../erasure/route.mjs`): no key of this service opens it.
+      if (erase && (await erase(req, res))) return;
       const via = keyOf(req, key, operatorKey);
       if (!via) return await problem(req, res, 401, "unauthorized", "a valid bearer key is required");
       if (url.pathname === "/mcp") return await mcp(req, res, via);

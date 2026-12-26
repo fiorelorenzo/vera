@@ -57,6 +57,8 @@ type ErasureMethods = Pick<
 >;
 
 export interface UserErasureDeps extends ErasureMethods {
+  /** TENANT-ONLY: the person's accesses of apps outside Vera, their switches and what was issued to them. */
+  eraseOutsideUser: (userId: string) => Promise<void>;
   openCheckpointDeletion: (
     userId: string,
     tenantId: string | undefined,
@@ -384,6 +386,7 @@ export async function eraseUserData(
     deps.deleteAllUserMemories(userId),
     deps.deleteMattersByUser(userId),
     deps.deleteInitiativeCheckByUser(userId),
+    deps.eraseOutsideUser(userId),
     deps.deleteMCPLastToolLists(userId),
   ]);
   await deps.deleteSharedLinks(userId);

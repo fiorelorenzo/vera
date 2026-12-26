@@ -4,6 +4,7 @@ import { CircleCheck, CircleX, Clock } from 'lucide-react';
 import { Callout } from '../ui';
 import { ExtendGuestDialog, EndGuestDialog } from './GuestDialogs';
 import { useAdminGuests } from './guests';
+import { MailNote } from './MailNote';
 import type { AdminGuest } from './guests';
 import { useLocalize } from '~/hooks';
 import { formatDay } from '~/utils/format';
@@ -31,7 +32,7 @@ const STATUS = {
 } as const;
 
 /**
- * The guests from outside the installation, for whoever holds `users.manage` (`docs/multi-user.md`, "Guests"): who invited each, what was shared, when it ends, and
+ * The guests from outside the installation, for whoever holds `users.manage` (`docs/administer/multi-user.md`, "Guests"): who invited each, what was shared, when it ends, and
  * the two things an administrator may do, give an active one more days (never past the longest a guest lasts) and end it now. A status is a colour, an icon and a word.
  */
 export function GuestsPanel({ language }: { language: string }) {
@@ -87,6 +88,7 @@ export function GuestsPanel({ language }: { language: string }) {
                   <p className="text-text-secondary text-xs">
                     {t(`com_tenant_settings_guests_when_${guest.status}` as never, { date: day })}
                   </p>
+                  <MailNote mail={guest.status === 'active' ? guest.mail : undefined} />
                 </div>
                 <span
                   data-testid={`guest-status-${guest.id}`}

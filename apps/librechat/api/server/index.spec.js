@@ -352,6 +352,38 @@ describe('Server Configuration', () => {
     expect(response.headers['content-security-policy-report-only']).toBeUndefined();
   });
 
+  it('answers 404 on every path of the sign-in for apps while features.outside is off', async () => {
+    for (const path of [
+      '/mcp',
+      '/.well-known/oauth-protected-resource/mcp',
+      '/.well-known/oauth-authorization-server/oauth',
+      '/oauth/auth',
+      '/oauth/interaction/abc',
+    ]) {
+      const response = await request(app).get(path);
+      expect([path, response.status]).toEqual([path, 404]);
+    }
+  });
+
+  it('serves the request screen as a page nobody can frame, and asks /mcp callers to sign in', async () => {
+    process.env.TENANT_OUTSIDE = JSON.stringify({ maxDays: 90 });
+    const before = process.env.DOMAIN_SERVER;
+    process.env.DOMAIN_SERVER = 'http://127.0.0.1:3080';
+    try {
+      const page = await request(app).get('/oauth/interaction/abc');
+      expect(page.status).toBe(200);
+      expect(page.text).toContain('<div id="root"></div>');
+      expect(page.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+      expect(page.headers['x-frame-options']).toBe('DENY');
+      const anonymous = await request(app).post('/mcp').send({});
+      expect(anonymous.status).toBe(401);
+      expect((await request(app).get('/oauth/interaction/abc/details')).status).toBe(401);
+    } finally {
+      delete process.env.TENANT_OUTSIDE;
+      process.env.DOMAIN_SERVER = before ?? '';
+    }
+  });
+
   it('should not cache index page', async () => {
     const response = await request(app).get('/');
     expect(response.status).toBe(200);

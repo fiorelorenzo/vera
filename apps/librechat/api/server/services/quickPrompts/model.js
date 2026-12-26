@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Quick prompts").
  *
  * The one model call the quick prompts job makes: a short completion on the model the tenant names
  * (`models.services.quickPrompts`, by default the title model), reached the way the head reaches any model: the LibreChat endpoint
@@ -23,6 +23,7 @@ const {
   accountPrefixes,
   countTokens,
 } = require('@librechat/api');
+const { inputTokensIncludesCache } = require('librechat-data-provider');
 const { effortModels, resolveRef } = require('~/server/services/tenantModel');
 const { getAppConfig } = require('~/server/services/Config/app');
 const db = require('~/models');
@@ -61,11 +62,22 @@ function textOf(content) {
   return '';
 }
 
-/** The token counts of an answer, whatever the provider calls them. */
-function usageOf(response) {
+/**
+ * The token counts of an answer, whatever the provider calls them. `promptTokens` is the whole prompt: a provider whose
+ * `input_tokens` leaves out what was written to or read from the cache (Bedrock) has it added.
+ */
+function usageOf(response, provider) {
   const meta = response?.usage_metadata;
   if (meta != null) {
-    return { promptTokens: meta.input_tokens ?? 0, completionTokens: meta.output_tokens ?? 0 };
+    /** What was written to and read from the cache is billed at its own rates. */
+    const cacheWrite = meta.input_token_details?.cache_creation ?? 0;
+    const cacheRead = meta.input_token_details?.cache_read ?? 0;
+    const uncounted = inputTokensIncludesCache(provider) ? 0 : cacheWrite + cacheRead;
+    return {
+      promptTokens: (meta.input_tokens ?? 0) + uncounted,
+      completionTokens: meta.output_tokens ?? 0,
+      ...(cacheWrite || cacheRead ? { cacheWrite, cacheRead } : {}),
+    };
   }
   const raw = response?.response_metadata?.usage ?? response?.response_metadata?.tokenUsage ?? {};
   return {
@@ -194,7 +206,7 @@ async function completeForPerson(request, person, routes = accountPrefixes) {
     }
     throw error;
   }
-  const usage = usageOf(response);
+  const usage = usageOf(response, provider);
   await spend(person, target, usage, appConfig, context, request.ledger).catch((error) => {
     logger.warn(`[${context}] the call could not be metered: ${error?.message ?? error}`);
   });
@@ -232,7 +244,9 @@ async function spend(person, target, usage, appConfig, context, ledger = {}) {
   if (!usage.promptTokens && !usage.completionTokens) {
     return;
   }
-  await db.spendTokens(
+  const cached = (usage.cacheWrite ?? 0) + (usage.cacheRead ?? 0);
+  const record = cached > 0 ? db.spendStructuredTokens : db.spendTokens;
+  await record(
     {
       user: String(person._id ?? person.id),
       model: target.modelId,
@@ -246,7 +260,17 @@ async function spend(person, target, usage, appConfig, context, ledger = {}) {
         target.modelId,
       ),
     },
-    { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens },
+    {
+      promptTokens:
+        cached > 0
+          ? {
+              input: Math.max(usage.promptTokens - cached, 0),
+              write: usage.cacheWrite ?? 0,
+              read: usage.cacheRead ?? 0,
+            }
+          : usage.promptTokens,
+      completionTokens: usage.completionTokens,
+    },
   );
 }
 

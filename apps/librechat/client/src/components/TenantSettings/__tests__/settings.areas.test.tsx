@@ -512,6 +512,7 @@ describe('the one Impostazioni page', () => {
     expect(person.heading).toBe('Your settings');
     expect(person.names).toEqual([
       'Account',
+      'Your models',
       'This device',
       'Connections',
       'Memory',

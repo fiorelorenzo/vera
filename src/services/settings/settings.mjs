@@ -38,8 +38,8 @@ import { reconcileIndex } from "./secret-census.mjs";
 import { createCredentials } from "./credentials.mjs";
 import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
-import { CODE_KEYS_KIND, CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
-import { describeChange, languageOf, say, subjectFor } from "./text.mjs";
+import { CODE_KEYS_KIND, CODE_READER_REF, CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
+import { accessEndedSubject, addressChangedSubject, describeChange, languageOf, say, subjectFor } from "./text.mjs";
 import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
 import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
 import { StoreError } from "./store.mjs";
@@ -50,7 +50,7 @@ import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { MAX_TOOLS, classifyTools, createDiscover } from "./connector-discover.mjs";
 import { checkProblem, openConnectorChecks, openConnectorPending } from "./connector-checks.mjs";
-import { changesOf, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
+import { acceptDigests, changesOf, digestsUnreadable, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
 import { createLogos } from "../../render/logos.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
@@ -66,6 +66,7 @@ import { listProxyModels, readApiKey } from "../../providers/subscription-proxy.
 import { isOwnService } from "../../tenant/service-servers.mjs";
 import { notEnabled } from "../../shared/not-enabled.mjs";
 import { checkStorageChange, completeStorageOps, createStorage } from "./storage.mjs";
+import { checkMailChange, checkOwnerChange, completeMailOps } from "./mail.mjs";
 
 const MAX_NOTE = 300;
 
@@ -118,7 +119,7 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list, `openidFetch` for the one toward a sign-in provider's discovery document (the check after a change to the OAuth client),
  *   `signInFetch` for the requests of a sign-in test (discovery, token, userinfo).
  */
-export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), signInFetch, storageFetch, codeFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
+export function createSettings({ tenantId, tenantDir, store, audit, jobs, erasedEntries = null, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), signInFetch, storageFetch, codeFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
   const lock = new Mutex();
   const credentials = createCredentials({ env });
   const signIn = createSignIn({ current: () => current(), readSecret: (tenant, ref) => credentials.readValue(tenant, ref), checkValue: credentials.checkValue, can, audit, ...(signInFetch ? { fetchFn: signInFetch } : {}) });
@@ -232,6 +233,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         connectorChecks: connectorChecks.read(connectors),
         // What each connector changed since somebody last looked: the rules that match nothing and the tools nobody sorted (`shared/tool-watch.mjs`).
         toolWatch: changesOf(stateDir, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)).map((server) => server.name)),
+        ...(digestsUnreadable(stateDir) ? { toolDigestsUnreadable: true } : {}),
         // How many tools of each connector Vera's own rounds use, and why the rest are skipped.
         toolUse: cur.tenant.features.initiative === true ? toolUse(cur.tenant, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)), readWatch(stateDir)) : {},
         // The servers that are the installation's own services or a person's browser: not connectors, so a role's picker leaves them out.
@@ -258,6 +260,25 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     if (entry === undefined) throw new ChangeError("there is nothing to look at for a connector of that name", { code: "not_found", status: 404 });
     audit.record({ actor: caller, action, target: name.slice(0, 64), outcome: "ok", detail: { rules: before[name].quiet.length, tools: before[name].unclassified.length } });
     return { ok: true };
+  }
+
+  /**
+   * Somebody read what tools of a connector now say of themselves and lets apps outside Vera have them again (`POST
+   * /v1/connectors/<name>/accept`, `{ tools: { name: digest } }`): only the form that was shown is accepted. Who may is as for
+   * `markToolsSeen`, which never does this: it was pressed about other things.
+   */
+  async function acceptTools(caller, name, body) {
+    const action = "connector.tools_accepted";
+    const cur = await current();
+    const server = (cur.tenant?.servers ?? []).find((each) => each.name === name);
+    if (server && isPersonal(server)) savedConnector(caller, cur, name, action);
+    else need(caller, cur.tenant, CAPABILITY.write, action);
+    const tools = body?.tools;
+    if (tools === null || typeof tools !== "object" || Array.isArray(tools)) throw new ChangeError("send the tools to accept", { code: "invalid", status: 400 });
+    const accepted = server ? acceptDigests(stateDir, name, tools) : 0;
+    if (accepted === 0) throw new ChangeError("those tools changed again or are not waiting: look once more", { code: "conflict", status: 409 });
+    audit.record({ actor: caller, action, target: name.slice(0, 64), outcome: "ok", detail: { tools: accepted } });
+    return { ok: true, accepted };
   }
 
   async function schema(caller) {
@@ -399,8 +420,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
    * The shared tail of `change`, `undo` and `importText`: everything after the caller said what the new files are.
    * Runs inside the lock.
    */
-  /** A credential the service makes the value of itself, for a change of its own: a generated browser mount's bearer, and the one of Vera Code's chat tools. */
-  const isOwnRef = (ref) => isBearerRef(ref) || ref === CODE_TOOLS_REF;
+  /** A credential the service makes the value of itself, for a change of its own: a generated browser mount's bearer, the one of Vera Code's chat tools and the code reader's. */
+  const isOwnRef = (ref) => isBearerRef(ref) || ref === CODE_TOOLS_REF || ref === CODE_READER_REF;
 
   async function commitChange({ caller, cur, verdict, creds = [], note = "", kind, action, extraTrailers = {}, subject, trusted = false, internal = false, onCommitted }) {
     const tenantNow = cur.tenant;
@@ -451,6 +472,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       }
     }
     if (!trusted) checkStorageChange({ caller, before: tenantNow, after: verdict.tenant, paths: verdict.paths, creds, read: (ref) => credentials.readValue(tenantNow, ref) });
+    if (!trusted) checkMailChange({ caller, before: tenantNow, paths: verdict.paths, creds });
+    if (!trusted) checkOwnerChange({ caller, before: tenantNow, after: verdict.tenant });
     const caps = new Set(verdict.capabilities);
     if (creds.length > 0) caps.add(CAPABILITY.credentials);
     if (!trusted) for (const cap of caps) need(caller, tenantNow, cap, action);
@@ -564,6 +587,11 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     throw err;
   }
 
+  /** Whoever is added by an address of somebody being erased would be erased with them: an imported file is bound by this too. */
+  function refuseHeld(before, after) {
+    if (after !== undefined && erasedEntries?.namesHeld?.({ before, after })) throw new ChangeError("that names an address that is being erased; it can be added again once the erasure is over", { code: "erasing", status: 409 });
+  }
+
   /**
    * A change from the head: operations on `tenant.yaml`, files, credentials.
    *
@@ -601,9 +629,10 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
           const foreign = refsOfPersonal(cur.config, caller.email, { others: true });
           if (creds.some((c) => foreign.has(c.ref))) throw new ChangeError("that key belongs to another person's own connector: only its owner changes it", { code: "forbidden", status: 403 });
         }
-        const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : completeStorageOps(cur.config, request.ops ?? [], creds);
+        const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : completeMailOps(cur.config, completeStorageOps(cur.config, request.ops ?? [], creds), creds);
         const verdict = await prepareChange({ text: cur.text, ops, afterText: trusted ? request.afterText : undefined, files: request.files ?? [], replacedRefs: creds.filter((c) => c.action === "set").map((c) => c.ref), trusted: trusted || internal !== null, actor: caller.email, personal: personal !== null, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, creds.length > 0, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         internal?.guard?.(cur, verdict);
+        refuseHeld(cur.text, verdict.afterText);
         if (personal) {
           // A person's own change sets or removes the keys of their own connectors, and no other.
           const own = new Set([...refsOfPersonal(cur.config, caller.email), ...refsOfPersonal(verdict.tenant, caller.email)]);
@@ -662,6 +691,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (plan.conflicts.length > 0) throw new ChangeError(`later changes touch the same settings as this one (${plan.conflicts.join(", ")}); undo the later ones first`, { code: "conflict", status: 409 });
         const afterText = plan.files.has("tenant.yaml") ? keepOutside(cur.text, plan.files.get("tenant.yaml").toString("utf8")) : cur.text;
         const checkedFiles = [...plan.files.entries()].filter(([path]) => path !== "tenant.yaml").map(([path, bytes]) => ({ path, bytes, kind: path.endsWith(".md") ? "text" : "image" }));
+        if (erasedEntries?.brings({ before: cur.text, after: afterText, commit: entry.id, history: entries })) throw new ChangeError("that change would put back the access of an account that was erased; it cannot be undone", { code: "erased", status: 409 });
+        refuseHeld(cur.text, afterText);
         const verdict = await prepareChange({ text: cur.text, afterText, checkedFiles, trusted, actor: caller.email, personal, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, false, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         return await commitChange({ caller, cur, verdict, note, kind: "undo", action, extraTrailers: { Undoes: entry.id, ...(personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}) }, subject: say(languageOf(cur.tenant), "undo", { subject: entry.fields?.length ? subjectFor(entry.fields, languageOf(cur.tenant)) : entry.subject }).slice(0, 100), trusted });
       } catch (err) {
@@ -695,9 +726,9 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   const logos = createLogos({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
   const browsers = createBrowsers({ file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, challengeCounts, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
   // What a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
-  const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
+  const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), toolDigestsUnreadable: () => digestsUnreadable(stateDir), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
   // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
-  const machineConnectors = createMachineConnectors({ current });
+  const machineConnectors = createMachineConnectors({ current, stateDir });
   const storage = createStorage({ current, need, credentials, audit, ...(storageFetch ? { fetch: storageFetch } : {}) });
   const secrets = createSecrets({ current, can, audit, credentials, change, stateFile: join(scratchDir, "secret-reads.json"), broker, reindex: async () => { const { tenant } = await current(); if (tenant) reconcileIndex({ tenant, env, settingsDir: scratchDir }); }, env });
   const codeSetup = createCodeSetup({ change, current, can, credentials, audit, ...(codeFetch ? { fetch: codeFetch } : {}) });
@@ -943,7 +974,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   }
 
   /**
-   * The file's half of ending a person's access (`docs/multi-user.md`, "Ending a person's access"), asked by the head once it has locked the person out
+   * The file's half of ending a person's access (`docs/administer/multi-user.md`, "Ending a person's access"), asked by the head once it has locked the person out
    * (`api/server/routes/tenantPeople.js`): the address leaves every role's members and the inbox senders that deliver to it, in one change made as the
    * caller, with a subject that says what it is, so History names who did it and when. Needs `users.manage`; never the owner, never the caller
    * themselves, and nobody who holds more than the caller does (`mayManagePerson` in the head, the same rule). A person the file no longer lists is
@@ -993,11 +1024,11 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       }
       return ops;
     };
-    return change(caller, {}, { internal: { action, plan, kind: "access", subject: say(languageOf(cur.tenant), "access_ended", { email }).slice(0, 100) } });
+      return change(caller, {}, { internal: { action, plan, kind: "access", subject: accessEndedSubject(languageOf(cur.tenant), email) } });
   }
 
   /**
-   * A guest invited, extended or ended (`docs/multi-user.md`, "Guests"), told to History by the head once the head has done it (`api/server/routes/tenantGuests.js`). A guest is an
+   * A guest invited, extended or ended (`docs/administer/multi-user.md`, "Guests"), told to History by the head once the head has done it (`api/server/routes/tenantGuests.js`). A guest is an
    * account of the head's, not a line of the tenant file, so there is no change to commit: the event is one audit entry, made as the caller, which History shows with the other
    * actions (who, when, which address, how long). Needs `sharing.guests` or `users.manage` to invite, `users.manage` to extend or to end a guest that is not one's own, and nothing
    * more than the head's word to end one's own (`by: "inviter"`). Records names, days and
@@ -1027,7 +1058,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
 
   /**
    * A person's address changed (at the provider, or because they asked): every place the file keys them by address moves to the new one in one change, so they
-   * keep their role and what is theirs (`docs/multi-user.md`, "A person's address changes"). Asked by the head (`POST /api/tenant/people/change-address`), which
+   * keep their role and what is theirs (`docs/administer/multi-user.md`, "A person's address changes"). Asked by the head (`POST /api/tenant/people/change-address`), which
    * then gives the person's head account the new address. One change under the settings lock, of kind `access`, made as the caller with a subject that says what it is:
    * `access.owner`, every role's members, the voices and servers the address owns, the inbox senders that deliver to it (push routing), the model grants and the
    * secrets that name it, and the browser profiles this service made for it. Needs `users.manage` (not `settings.write`: the change touches voices and servers only to
@@ -1115,9 +1146,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         throw err;
       }
     }
-    // The new address stays visible in History whatever the length of the old one.
-    const overflow = Math.max(0, say(languageOf(cur.tenant), "address_changed", { from, to }).length - 100);
-    const subject = say(languageOf(cur.tenant), "address_changed", { from: overflow > 0 ? `${from.slice(0, Math.max(6, from.length - overflow - 1))}…` : from, to }).slice(0, 100);
+    const subject = addressChangedSubject(languageOf(cur.tenant), from, to);
     let committed = false;
     let result;
     try {
@@ -1328,5 +1357,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  /** Runs `fn` under the lock every change holds, so nothing writes the tenant file or its history meanwhile. */
+  const exclusive = (fn) => lock.run(fn);
+
+  return { exclusive, signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

@@ -97,7 +97,7 @@ function Tabs({
 }
 
 /**
- * The always-on rules, in the Skills page's main pane when its pinned entry is chosen (docs/decisions.md, 2026-11-20): how much
+ * The always-on rules, in the Skills page's main pane when its pinned entry is chosen (docs/develop/decisions.md, 2026-11-20): how much
  * of the budget the always-on text uses, then tabs for the agents' proposals, the three rules files and each machine's notes.
  */
 export default function RulesView() {

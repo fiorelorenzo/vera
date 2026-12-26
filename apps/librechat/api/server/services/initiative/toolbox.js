@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * Everything a round's reader can call, built here in code: the voice's tools that only read (the Settings service says which),
  * its memory's `recall` with the voice's own tags, the person's recent chats with the voice, and the web's search and page
@@ -13,16 +13,26 @@
 const mongoose = require('mongoose');
 const { createHash } = require('node:crypto');
 const { logger } = require('@librechat/data-schemas');
+const { matcherOf } = require('./asked');
 const { SourceError, createSession, textOf } = require('./session');
 const { records } = require('./sources');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MAX_TOOLS = 100;
-const MAX_RESULT_CHARS = 20_000;
+/** The most connector tools a round may open: each is a line until it does. */
+const MAX_TOOLS = 300;
+const MAX_OPENED = 15;
+/**
+ * A long answer is read once and sent again with every later call: only its start and its end are (a thread read oldest first
+ * ends with its last reply), and `read_more` reads what is between.
+ */
+const HEAD_CHARS = 3_000;
+const TAIL_CHARS = 2_000;
+const MAX_RESULT_CHARS = HEAD_CHARS + TAIL_CHARS;
 const MAX_CHATS = 20;
 const MAX_CHAT_CHARS = 1_000;
 /** The most web searches of one round. */
 const MAX_SEARCHES = 10;
+const OPENS_MAIL = /__(?:get|read)\w*(?:mail|message|thread)\w*content/i;
 
 /** An address that says how to get there: any scheme, or `//host`. */
 const URL_ADDRESS =
@@ -141,8 +151,43 @@ function sawFiles(files, tool, args, text) {
   }
 }
 
-const clip = (text) =>
-  text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[cut]` : text;
+const clipped = (value) => (typeof value === 'string' ? value.slice(0, 80) : value);
+
+/** A schema without what a call does not need: titles, examples, and all but the start of each description. */
+function compact(schema) {
+  if (Array.isArray(schema)) {
+    return schema.map(compact);
+  }
+  if (schema === null || typeof schema !== 'object') {
+    return schema;
+  }
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(([key]) => !['$schema', 'title', 'examples'].includes(key))
+      .map(([key, value]) => {
+        if (key === 'description') {
+          return [key, clipped(value)];
+        }
+        /** A map of names to schemas: a name may be `title` or `description`. */
+        if (key === 'properties' || key === '$defs' || key === 'definitions') {
+          return [
+            key,
+            Object.fromEntries(Object.entries(value).map(([name, one]) => [name, compact(one)])),
+          ];
+        }
+        return [key, compact(value)];
+      }),
+  );
+}
+
+/** A tool in one line: its name and the first sentence of what it says of itself. */
+const lineOf = ({ name, description }) => {
+  const first = description
+    .trim()
+    .split(/(?<=[.!?])\s|\n/)[0]
+    .slice(0, 60);
+  return first === '' ? name : `${name}: ${first}`;
+};
 
 /** A memory answer with what a client's voice wrote taken out; nothing of an answer that cannot be read that way. */
 function withoutClients(text) {
@@ -214,11 +259,30 @@ async function recentChats(person, agentId, now) {
  * @param {(user: object) => Promise<object | null>} args.contextOf
  * @param {(person: object, voice: string, tools: object) => Promise<Record<string, string[]> | null>} args.fetchReads
  * @param {number} args.now
+ * @param {Array<{ ref: string, artifact?: true }>} [args.asked] what already asks the person (`asked.js`): an answer that
+ * names one says so
  * @param {AbortSignal} [args.signal] the round's time, which connecting counts in
  * @returns {Promise<{ definitions: object[], use: (name: string, args: object, signal?: AbortSignal) => Promise<string>,
  *   cited: (url: string) => boolean, hasRead: (ref: string) => boolean, versionOf: (ref: string) => string | null }>}
  */
-async function createToolbox({ person, voice, agentId, contextOf, fetchReads, now, signal }) {
+async function createToolbox({
+  person,
+  voice,
+  agentId,
+  contextOf,
+  fetchReads,
+  now,
+  asked = [],
+  signal,
+}) {
+  const asking = matcherOf(asked);
+  /** Only what an answer itself names is said of it: a ref of another voice's work reaches no round that did not read it. */
+  const noted = (text) => {
+    const named = asking.named(text);
+    return named.length > 0
+      ? `\n[already asked on the person's screen, so no matter rests only on these: ${named.join(', ')}]`
+      : '';
+  };
   /** Every call is the voice's: the workspace refuses one that names none, and the web search picks its model by it. */
   const session = createSession({ person, contextOf, agentId });
   /** A connector that does not answer in the round's time is left out, like one that is down. */
@@ -241,6 +305,24 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
   const versions = new Map();
   let searches = 0;
   let cut = 0;
+  /** The answers that were cut, whole, for `read_more`, with whether what is read of one counts as having read a source. */
+  const long = [];
+  /** What of an answer the model is shown, which is all a source can have been read from. */
+  const shown = (text, counts, asked) => {
+    if (text.length <= MAX_RESULT_CHARS) {
+      return { parts: [text], text };
+    }
+    long.push({ text, counts, asked });
+    const head = text.slice(0, HEAD_CHARS);
+    const tail = text.slice(-TAIL_CHARS);
+    const missing = text.length - MAX_RESULT_CHARS;
+    return {
+      parts: [head, tail],
+      text: `${head}\n[cut: ${missing} characters left out here; read them with read_more {"answer": ${long.length}, "offset": ${HEAD_CHARS}}]\n${tail}`,
+    };
+  };
+  /** The connectors' tools: their schemas are read on demand, so a voice with many costs a line each. */
+  const deferred = [];
   const add = (name, description, parameters, run) => {
     const unique = name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
     if (tools.has(unique)) {
@@ -322,6 +404,12 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
     }
   }
 
+  add(
+    'read_more',
+    'Read what was cut out of a long answer, from an offset.',
+    object({ answer: { type: 'integer' }, offset: { type: 'integer' } }, ['answer', 'offset']),
+    async () => '',
+  );
   const listed = new Map();
   const lists = await Promise.all(voice.servers.map(toolsOf));
   for (const [index, server] of voice.servers.entries()) {
@@ -348,8 +436,12 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
   for (const [server, list] of listed) {
     const may = new Set(reads?.[server] ?? []);
     for (const tool of list.filter((entry) => may.has(entry.name))) {
+      const full = `${server}__${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+      if (!tools.has(full)) {
+        deferred.push(full);
+      }
       add(
-        `${server}__${tool.name}`,
+        full,
         String(tool.description ?? '').slice(0, 1_000),
         tool.inputSchema ?? object({}, []),
         async (args, signal) => {
@@ -383,15 +475,73 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
     }
   }
 
+  const connectors = deferred.filter((name) => tools.has(name));
+  const definitions = [...tools.values()]
+    .map((tool) => tool.definition)
+    .filter((definition) => !connectors.includes(definition.name));
+  if (connectors.length > 0) {
+    definitions.push(
+      {
+        name: 'open_tools',
+        description: `Read what connector tools take, up to ${MAX_OPENED} at a time, before calling them with use_tool.`,
+        parameters: object({ names: { type: 'array', items: string } }, ['names']),
+      },
+      {
+        name: 'use_tool',
+        description: 'Call one of the connector tools listed under open_tools.',
+        parameters: object({ name: string, arguments: { type: 'object' } }, ['name']),
+      },
+    );
+  }
+
   return {
-    definitions: [...tools.values()].map((tool) => tool.definition),
+    definitions,
+    /** The connectors' tools, a line each, for the instructions: too long for one tool's description on some providers. */
+    catalog: connectors.map((name) => lineOf(tools.get(name).definition)).join('\n'),
     cited: (url) => listedPages.has(url),
+    asked: asking.covers,
     remember: (text) => recorded.push(text.toLowerCase()),
     hasRead: (ref) => sawSource(answers, ref),
+    /** Whether the voice has a tool that opens a mail. */
+    opensMail: connectors.some((name) => OPENS_MAIL.test(name)),
+    /** Whether a call asked for this item by its id: a list that only names it has not looked at it. */
+    lookedAt: (id) => answers.some(({ asked }) => asked.includes(String(id).toLowerCase())),
     /** A file source: a mail or a page that names a path does not make it a file of the person's. */
     opened: (ref) => files.has(asPath(ref)),
     versionOf: (ref) => versions.get(ref) ?? null,
     async use(name, args, signal) {
+      if (name === 'open_tools') {
+        const opened = (Array.isArray(args?.names) ? args.names : [])
+          .filter((one) => connectors.includes(one))
+          .slice(0, MAX_OPENED)
+          .map((one) => tools.get(one).definition)
+          .map(({ name: tool, description, parameters }) => ({
+            name: tool,
+            description: description.slice(0, 300),
+            parameters: compact(parameters),
+          }));
+        return opened.length > 0
+          ? JSON.stringify(opened)
+          : 'error: name tools listed under open_tools';
+      }
+      if (name === 'use_tool') {
+        return connectors.includes(args?.name)
+          ? this.use(args.name, args.arguments ?? {}, signal)
+          : 'error: there is no such tool';
+      }
+      if (name === 'read_more') {
+        const { text: whole, counts, asked } = long[args?.answer - 1] ?? {};
+        const from = Math.max(Number(args?.offset) || 0, 0);
+        const part = whole?.slice(from, from + MAX_RESULT_CHARS);
+        if (!part) {
+          return 'error: nothing was cut there';
+        }
+        if (counts) {
+          answers.push({ text: part.toLowerCase(), asked });
+        }
+        const left = whole.length - from - part.length;
+        return left > 0 ? `${part}\n[${left} more characters: offset ${from + part.length}]` : part;
+      }
       const tool = tools.get(name);
       if (!tool) {
         return 'error: there is no such tool';
@@ -406,14 +556,18 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
       }
       try {
         const answer = await tool.run(args ?? {}, signal);
+        /** A page is read for what it says, never as proof of a source: only its address is. */
+        const counts = name !== 'web_search' && name !== 'web_fetch';
+        const asked = counts ? stringsOf(args) : [];
+        const seen = shown(answer, counts, asked);
         if (name !== 'web_search') {
           read.push(answer.toLowerCase());
-          if (name !== 'web_fetch') {
-            answers.push({ text: answer.toLowerCase(), asked: stringsOf(args) });
+          if (counts) {
+            answers.push(...seen.parts.map((part) => ({ text: part.toLowerCase(), asked })));
           }
           note(answer);
         }
-        return clip(answer);
+        return `${seen.text}${noted(answer)}`;
       } catch (error) {
         return `error: ${error instanceof SourceError ? error.message : 'call_failed'}`;
       }

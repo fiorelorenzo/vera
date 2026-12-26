@@ -43,8 +43,12 @@ function setup(overrides = {}) {
     if (world.down.has(source.server)) {
       throw new Error('needs_sign_in');
     }
-    return source.kind === 'chats' ? [] : world.items[source.server];
+    return source.kind === 'chats'
+      ? []
+      : world.items[source.server].map((id) => ({ hash: id, id }));
   });
+  read.heads = async (_source, ids) =>
+    new Map(ids.map((id) => [id, { from: 'a@example.com', subject: `about ${id}` }]));
   const make = () =>
     createInitiativeCheck({
       candidates: async () => [person.id],
@@ -230,13 +234,17 @@ describe('the check for something new', () => {
     expect(runRound).toHaveBeenCalledTimes(1);
   });
 
-  it('asks once more a round that ended on a limit', async () => {
+  it('asks once more a round that ran out with nothing, and none that handed over', async () => {
     const { world, runRound, after } = setup();
     world.matters = new Set();
     await after(0);
     world.items.post = ['m2', 'm1'];
     runRound.mockResolvedValue({ ended: 'steps' });
     expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
+    expect(await after(HOUR)).toEqual([]);
+    world.items.post = ['m3', 'm2', 'm1'];
+    runRound.mockResolvedValue({ ended: 'handed_over', limit: 'steps', matters: 0 });
     expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
     expect(await after(HOUR)).toEqual([]);
   });
@@ -261,5 +269,190 @@ describe('the check for something new', () => {
     });
     await check.tick();
     expect(world.lastPass).not.toHaveBeenCalled();
+  });
+
+  /** Two voices reading one inbox through two connector entries of the same account. */
+  const shared = () => {
+    const inbox = (server) => ({ server, kind: 'mail', account: 'acc' });
+    const sortItems = jest.fn(async ({ items }) => ({
+      voices: items.map(({ subject }) => (subject.includes('m2') ? 'acme' : 'chat')),
+      cost: { calls: 1, promptTokens: 10, completionTokens: 2 },
+    }));
+    const built = setup({
+      fetchSources: async () => [
+        { id: 'chat', sources: [inbox('post')] },
+        { id: 'acme', sources: [inbox('copy')] },
+      ],
+      hasMatters: async () => false,
+      sortItems,
+    });
+    built.world.items = { post: ['m1'], copy: ['m1'] };
+    return { ...built, sortItems, inbox };
+  };
+  const give = (world, ids) => {
+    world.items = { post: ids, copy: ids };
+  };
+
+  it('gives each new mail of a shared inbox to one voice, asked once, before any round', async () => {
+    const { world, after, runRound, sortItems } = shared();
+    await after(0);
+    give(world, ['m3', 'm2', 'm1']);
+    await after(HOUR);
+    expect(sortItems).toHaveBeenCalledTimes(1);
+    expect(sortItems.mock.calls[0][0].items).toEqual([
+      { subject: 'about m3', from: 'a@example.com' },
+      { subject: 'about m2', from: 'a@example.com' },
+    ]);
+    expect(
+      runRound.mock.calls.map(([round]) => [round.voice.id, round.items, round.others, round.cost]),
+    ).toEqual([
+      [
+        'chat',
+        [{ kind: 'mail', id: 'm3' }],
+        [{ kind: 'mail', id: 'm2' }],
+        { calls: 1, promptTokens: 10, completionTokens: 2 },
+      ],
+      ['acme', [{ kind: 'mail', id: 'm2' }], [{ kind: 'mail', id: 'm3' }], undefined],
+    ]);
+  });
+
+  it('asks no round of a voice with nothing left to it', async () => {
+    const { world, after } = shared();
+    await after(0);
+    give(world, ['m3', 'm1']);
+    expect(await after(HOUR)).toEqual([['chat', 'new', [{ kind: 'mail', count: 1 }]]]);
+  });
+
+  it('counts a voice among a box’s only once its own read worked', async () => {
+    const { world, after, sortItems } = shared();
+    world.down.add('copy');
+    await after(0);
+    give(world, ['m2', 'm1']);
+    expect(await after(HOUR)).toEqual([['chat', 'new', [{ kind: 'mail', count: 1 }]]]);
+    expect(sortItems).not.toHaveBeenCalled();
+  });
+
+  it('tells a voice that shares nothing no item, and asks the sorting of none', async () => {
+    const { world, after, runRound } = setup();
+    await after(0);
+    world.items.post = ['m2', 'm1'];
+    await after(HOUR);
+    expect(runRound.mock.calls[0][0]).toMatchObject({ items: [], others: [], shared: {} });
+  });
+
+  it('describes the new items through the voice of the box that may read their headers', async () => {
+    const { world, after, inbox, sortItems, read } = shared();
+    const head = { tool: 'batch' };
+    const heads = read.heads;
+    read.heads = jest.fn(heads);
+    const built = setup({
+      fetchSources: async () => [
+        { id: 'chat', sources: [{ ...inbox('post'), head }] },
+        { id: 'acme', sources: [inbox('copy')] },
+      ],
+      readerFor: async () => built.read,
+      hasMatters: async () => false,
+      sortItems,
+    });
+    built.read.heads = jest.fn(built.read.heads);
+    built.world.items = { post: ['m1'], copy: ['m1'] };
+    await built.after(0);
+    give(built.world, ['m2', 'm1']);
+    await built.after(HOUR);
+    expect(built.read.heads.mock.calls[0][0]).toMatchObject({ server: 'post', head });
+    expect(world).toBeDefined();
+  });
+
+  it('gives what a round at its limit never looked at back to one later check, never again', async () => {
+    const { world, after, runRound } = shared();
+    await after(0);
+    give(world, ['m3', 'm1']);
+    runRound.mockImplementation(async (round) => ({
+      ended: 'handed_over',
+      limit: 'tokens',
+      unseen: round.items,
+    }));
+    await after(HOUR);
+    await after(HOUR);
+    expect(runRound.mock.calls.map(([round]) => round.items)).toEqual([
+      [{ kind: 'mail', id: 'm3', again: true }],
+    ]);
+    expect(await after(HOUR)).toEqual([]);
+  });
+
+  it('compares a voice with no other once it also reads a second source of the kind', async () => {
+    const built = setup({
+      fetchSources: async () => [
+        { id: 'chat', sources: [{ server: 'post', kind: 'tracker', account: 'a' }] },
+        {
+          id: 'acme',
+          sources: [
+            { server: 'copy', kind: 'tracker', account: 'a' },
+            { server: 'own', kind: 'tracker', account: 'b' },
+          ],
+        },
+        { id: 'rebase', sources: [{ server: 'twin', kind: 'tracker', account: 'a' }] },
+      ],
+      hasMatters: async () => true,
+      sortItems: async () => ({ voices: [], cost: {} }),
+    });
+    built.world.items = { post: [], copy: [], own: [], twin: [] };
+    await built.after(0);
+    const shared = Object.fromEntries(
+      built.runRound.mock.calls.map(([round]) => [round.voice.id, round.shared]),
+    );
+    expect(shared).toEqual({
+      chat: { tracker: ['rebase'] },
+      acme: {},
+      rebase: { tracker: ['chat'] },
+    });
+  });
+
+  it('gives what a round cited of another voice’s to that voice’s round, of this check or the next', async () => {
+    const { world, after, runRound } = shared();
+    await after(0);
+    give(world, ['m2', 'm1']);
+    runRound.mockImplementation(async (round) =>
+      round.voice.id === 'acme'
+        ? {
+            ended: 'handed_over',
+            handed: [{ voice: 'chat', items: [{ kind: 'mail', id: 'old-1' }] }],
+          }
+        : { ended: 'handed_over' },
+    );
+    await after(HOUR);
+    await after(HOUR);
+    expect(runRound.mock.calls.map(([round]) => [round.voice.id, round.items])).toEqual([
+      ['chat', [{ kind: 'mail', id: 'old-1' }]],
+    ]);
+  });
+
+  it('sorts for a round only the cited items its shared box can describe', async () => {
+    const inbox = (server) => ({ server, kind: 'mail', account: 'acc', head: { tool: 'batch' } });
+    const sortItems = jest.fn(async ({ items }) => ({
+      voices: items.map(() => 'chat'),
+      cost: { calls: 1, promptTokens: 1, completionTokens: 1 },
+    }));
+    const built = setup({
+      fetchSources: async () => [
+        { id: 'chat', sources: [inbox('post')] },
+        { id: 'acme', sources: [inbox('copy')] },
+      ],
+      readerFor: async () => built.read,
+      hasMatters: async (_person, voice) => voice === 'acme',
+      sortItems,
+    });
+    built.read.heads = async (_source, ids) =>
+      new Map(ids.filter((id) => id !== 'foreign').map((id) => [id, { subject: id }]));
+    built.world.items = { post: [], copy: [] };
+    let sorted;
+    built.runRound.mockImplementation(async (round) => {
+      sorted = await round.sortCited([
+        { kind: 'mail', id: 'here' },
+        { kind: 'mail', id: 'foreign' },
+      ]);
+    });
+    await built.after(0);
+    expect(sorted.others).toEqual([{ voice: 'chat', items: [{ kind: 'mail', id: 'here' }] }]);
   });
 });

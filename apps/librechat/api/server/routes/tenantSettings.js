@@ -2,7 +2,7 @@
  * TENANT-ONLY. Never goes upstream.
  *
  * The Settings area's server half: a proxy to the host's Settings service (`TENANT_SETTINGS_URL`, loopback,
- * `docs/servers/settings.md`). The head holds no capability logic and writes no host file: it says WHO is asking, with the
+ * `docs/develop/servers/settings.md`). The head holds no capability logic and writes no host file: it says WHO is asking, with the
  * signed identity of the signed-in person (`tenantIdentity.js`, audience `settings`), and the service decides what that
  * person may see and change. Every endpoint is behind the deployment's own session auth (`requireJwtAuth`) and answers 404
  * unless `TENANT_SETTINGS_URL` and `TENANT_SETTINGS_API_KEY` are both set, read per request.
@@ -16,7 +16,7 @@
  * The one thing the head adds to a request is `x-vera-files`, how many files each store holds (`tenantFileCounts.js`), which the service cannot count and
  * needs before it lets where they are kept change.
  *
- * What is proxied (the exact shapes are `ROUTES` below; `docs/servers/settings.md`, "API", has what each does): the state, schema,
+ * What is proxied (the exact shapes are `ROUTES` below; `docs/develop/servers/settings.md`, "API", has what each does): the state, schema,
  * tools, a prompt or legal file and a brand image (reads); how people sign in and the owner's test of it; changes, undo, history, the audit trail and jobs (with a job's retry);
  * credentials (set, remove); the browser profiles and their cookie import; the connector and model
  * tests, the model refresh, plan list and catalog; the connector wizards' catalog of supported connectors, probe by address, default proposal for a
@@ -70,7 +70,7 @@ const ROUTES = [
   ['GET', /^\/tools$/],
   // How people sign in, and the owner's test of it (the answer of the provider comes back on the sign-in's own callback, `tenantSignInTest.js`, not here).
   // Setting up Vera Code (`code-setup.mjs`): an administrator's, judged by the service.
-  ['POST', /^\/code\/(?:linear|github-app|voices)$/],
+  ['POST', /^\/code\/(?:linear|github-app|github-sign-in|reading|voices)$/],
   ['POST', /^\/code\/projects\/[a-z0-9][a-z0-9-]{0,40}\/token$/],
   ['GET', /^\/sign-in$/],
   ['POST', /^\/sign-in\/test$/],
@@ -113,6 +113,7 @@ const ROUTES = [
   ['POST', /^\/connectors\/discover$/],
   ['POST', new RegExp(`^/connectors/${SERVER}/classify$`)],
   ['POST', new RegExp(`^/connectors/${SERVER}/seen$`)],
+  ['POST', new RegExp(`^/connectors/${SERVER}/accept$`)],
   ['POST', /^\/models\/refresh$/],
   ['POST', /^\/models\/plan$/],
   ['POST', /^\/models\/catalog$/],
@@ -237,6 +238,39 @@ router.get('/logos/site/:profile/:host', (req, res) => {
     return res.status(404).json({ error: 'no logo' });
   }
   return logo(req, res, `/logos/site/${profile}/${host}`);
+});
+
+/** Whether any value of `body` is exactly one of these addresses. */
+const names = (body, addresses) => {
+  if (typeof body === 'string') {
+    return addresses.has(body.trim().toLowerCase());
+  }
+  return (
+    body !== null &&
+    typeof body === 'object' &&
+    Object.values(body).some((each) => names(each, addresses))
+  );
+};
+
+/** An address being erased is not added to the configuration again until that is over (`tenantErasure.js`). */
+router.use(async (req, res, next) => {
+  if ((req.method !== 'POST' && req.method !== 'PUT') || !req.body) {
+    return next();
+  }
+  try {
+    const erasing = await require('~/server/services/tenantErasure').erasingAddresses();
+    if (erasing.size > 0 && names(req.body, erasing)) {
+      return res.status(409).json({
+        ok: false,
+        code: 'erasing',
+        message:
+          'This address is being erased. It can be added again once that is over, or once the erasure is cancelled.',
+      });
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
 });
 
 router.use(async (req, res) => {

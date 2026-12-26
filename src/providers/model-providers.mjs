@@ -100,7 +100,7 @@ export const providerOfKind = (tenant, kind) => tenant.models.providers.find((pr
  * `skills` (the learner's reflection and review), `research` (the websearch service's search model), `titles` (conversation titles, rendered into
  * the head), `quickPrompts` (each person's suggested first messages, written by a job of the head), `cards` (the card composer: the title and
  * wording of an approval card, written inside a person's turn), `summaries` (what a long conversation's older turns are condensed into) and
- * `writing` (the text that leaves in a person's name, written inside their turn, docs/head/approvals.md, "Text in your name") and
+ * `writing` (the text that leaves in a person's name, written inside their turn, docs/develop/head/approvals.md, "Text in your name") and
  * `secondRead` (the model that re-reads a payment or a deletion before its card). What each runs on when the file names none is
  * `model-jobs.mjs`'s.
  */
@@ -133,7 +133,7 @@ export const serviceModelRef = (tenant, id) => tenant.models.services?.[id]?.mod
  * The kinds a provider's OWN web search can be called from by the websearch service, with the tenant's key (or, for a plan, the
  * accounts given to the service) and no head in between: Anthropic `web_search`, OpenAI Responses `web_search`, Google `googleSearch`,
  * and a plan through the subscription proxy (a Claude plan sends Anthropic's server tool to `/v1/messages`, answered 2026-10-23; a
- * ChatGPT plan `{ type: "web_search" }` to `/v1/responses`, answered 2026-10-26, `docs/servers/subscription-proxy.md`). What
+ * ChatGPT plan `{ type: "web_search" }` to `/v1/responses`, answered 2026-10-26, `docs/operate/subscription-proxy.md`). What
  * `models.services.research` must sit on for the `web_search` tool to exist at all (`webSearchToolOffered`).
  */
 export const NATIVE_SEARCH_KINDS = ["anthropic", "openai", "google", "subscription"];
@@ -173,6 +173,8 @@ export const PICTURE_TOOL_KEY = "generate_picture";
 export const WEB_SEARCH_TOOL_KEY = "web_search_mcp_websearch";
 /** The agent tool key of the websearch server's `web_research` tool. */
 export const WEB_RESEARCH_TOOL_KEY = "web_research_mcp_websearch";
+/** The agent tool key of the code reader's `repo_research` tool: the same research job as `web_research`, on a project's code. */
+export const REPO_RESEARCH_TOOL_KEY = "repo_research_mcp_code-reader";
 
 /**
  * The tools an agent is created with: the mounted ones, `ask_user_question` for a voice that may ask and show cards (`voices[].asks`, resolved against
@@ -186,9 +188,10 @@ export const agentToolKeys = (voice, mounted) => {
 /**
  * `keys`, the tool keys a voice mounts, without the websearch `web_search` tool where the voice is not offered it (`webSearchToolOffered`), and without `web_research`
  * where the tenant has no research model that can search (every voice that mounts the server is otherwise offered it, whatever its own model: the run uses the research model).
+ * The code reader's `repo_research` runs as the same job, so it goes with it.
  */
 export const offeredToolKeys = (tenant, voice, keys) =>
-  keys.filter((key) => (key === WEB_SEARCH_TOOL_KEY ? webSearchToolOffered(tenant, voice) : key === WEB_RESEARCH_TOOL_KEY ? researchCanSearch(tenant) : true));
+  keys.filter((key) => (key === WEB_SEARCH_TOOL_KEY ? webSearchToolOffered(tenant, voice) : key === WEB_RESEARCH_TOOL_KEY || key === REPO_RESEARCH_TOOL_KEY ? researchCanSearch(tenant) : true));
 
 /** The built-in LibreChat endpoints the tenant's providers render, in provider order, each once. */
 export function nativeEndpoints(tenant) {

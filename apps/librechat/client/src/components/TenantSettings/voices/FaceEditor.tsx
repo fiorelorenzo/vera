@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * A voice's face on its page: the faces by group (the main voice takes only the women's), colour, accessories and glasses, the
  * drawing style all the voices share, and a preview that moves, can be tried in each state and shows the face as the sidebar and

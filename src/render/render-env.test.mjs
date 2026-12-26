@@ -886,6 +886,26 @@ test("the identity key is rendered for every tenant, 64 hex characters, and a se
   }
 });
 
+test("TENANT_OUTSIDE is rendered only with features.outside, with the levels and no connector of a person or service of the installation", () => {
+  assert.doesNotMatch(renderEnv(fixtureTenant()), /^TENANT_OUTSIDE=/m);
+  const tenant = fixtureTenant();
+  tenant.features.outside = true;
+  tenant.outside = { maxDays: 30, memory: "read" };
+  tenant.servers.find((server) => server.name === "linear-acme").outside = "write";
+  tenant.voices.find((voice) => voice.id === "acme").outside = "open";
+  const outside = JSON.parse(/^TENANT_OUTSIDE='(.*)'$/m.exec(renderEnv(tenant))[1]);
+  assert.equal(outside.maxDays, 30);
+  assert.deepEqual(outside.functions, { memory: "read" });
+  assert.equal(outside.connectors.find((connector) => connector.name === "linear-acme").max, "write");
+  assert.equal(outside.voices.find((voice) => voice.id === "acme").max, "open");
+  const listed = outside.connectors.map((connector) => connector.name);
+  for (const server of tenant.servers) {
+    if (server.owner !== undefined || ["memory", "dispatch", "watch", "browser"].includes(server.name)) assert.ok(!listed.includes(server.name), server.name);
+  }
+  // A person's browser is theirs, and still no connector an app is offered.
+  for (const name of ["memory", "dispatch", "watch", "browser", "browser-studio"]) assert.ok(outside.never.includes(name), name);
+});
+
 test("TENANT_ACCESS is rendered for every tenant, carrying no secret, and TENANT_MULTI_USER is not rendered at all", () => {
   const base = renderEnv(fixtureTenant());
   assert.doesNotMatch(base, /^TENANT_MULTI_USER=/m);
@@ -919,7 +939,8 @@ test("the memory page reads on Hindsight's origin, cleans up and asks the gate f
   const tenant = fixtureTenant();
   const text = renderEnv(tenant);
   assert.match(text, /^TENANT_GROUP_MEMORY_URL=http:\/\/172\.30\.6\.10:8888\/v1\/default\/banks\/team-homebase$/m);
-  assert.deepEqual(text.match(/^[A-Z_]+=.*:8333.*$/gm), ["TENANT_MEMORY_CLEANUP_URL=http://127.0.0.1:8333/cleanup/{{VERA_USER_BANK}}", "TENANT_MEMORY_GATE_URL=http://127.0.0.1:8333"], "the cleanup and the gate's origin are what the page asks the gate");
+  // `TENANT_ERASURE` names every service's own door, the gate's among them: it is no setting of the page.
+  assert.deepEqual(text.match(/^(?!TENANT_ERASURE=)[A-Z_]+=.*:8333.*$/gm), ["TENANT_MEMORY_CLEANUP_URL=http://127.0.0.1:8333/cleanup/{{VERA_USER_BANK}}", "TENANT_MEMORY_GATE_URL=http://127.0.0.1:8333"], "the cleanup and the gate's origin are what the page asks the gate");
   assert.deepEqual(groupMemoryBank(tenant), { url: "http://172.30.6.10:8888/v1/default/banks/team-homebase", ref: "HINDSIGHT_API_KEY" });
 });
 

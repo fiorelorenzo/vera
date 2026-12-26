@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * The drawing helpers, and the drawing style as a layer over every shape: `ink` outlines, `line` and `duo` repaint each colour,
  * `flat` leaves them. The style being painted is module state (`Y`), set by each face before it draws.

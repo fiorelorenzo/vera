@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/projects.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/projects.md.
  *
  * A project's pages, through the head's proxy to the projects service. A write names the version it was made from.
  */

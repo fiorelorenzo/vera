@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Quick prompts").
  *
  * The background job that writes each person's quick prompts, in the head's process beside the scheduler. It never runs
  * for a screen: the new chat screen reads one small document and calls no model.
@@ -187,6 +187,8 @@ function createQuickPromptsJob({
     try {
       const user = await loadUser(userId);
       if (user == null) {
+        /** The claim above may have made the document anew for a person who is gone. */
+        await collection.deleteOne({ user: userId, cleared: { $ne: true } });
         return 'no_person';
       }
       /** Vera's rounds look for this person: nobody pays for the same thing twice. */
@@ -220,6 +222,12 @@ function createQuickPromptsJob({
         voice,
         complete: (request) => complete(request, user),
       });
+      /** The person may have been erased while the model wrote: nothing of the pass stays then. */
+      if ((await loadUser(userId)) == null) {
+        await collection.deleteOne({ user: userId });
+        await clearMatters(userId);
+        return 'no_person';
+      }
       if (result.outcome === 'written') {
         await record(collection, userId, result.matters, at);
       }

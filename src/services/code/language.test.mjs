@@ -77,7 +77,7 @@ test("a card keeps the language it was given, whatever its words become", async 
   assert.match(await run.failed("c1"), /^The run/);
 });
 
-test("a finding beside an English card is filed in English and asked about in Italian; a plan's cards are as they were written", async (t) => {
+test("a finding beside an English card is filed in English and asked about in Italian", async (t) => {
   const run = await setup(t, { cards: { c1: ENGLISH } });
   run.tracker.searchIssues = async () => [];
   run.service.board.enqueue({ installation: "lin", project: "app", delivery: "d", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
@@ -88,12 +88,6 @@ test("a finding beside an English card is filed in English and asked about in It
   assert.match(asked.question, /Creo una scheda/);
   assert.equal(asked.options[0], "Crea la scheda");
   assert.match(asked.form.requestedSchema.properties.description.default, /^\*\*Observed\.\*\* There is none\./);
-
-  await run.service.propose({ email: "ada@example.com" }, { beside: "APP-1", title: "Il passo dopo", cards: [{ title: "Import a file", description: "From the same page." }] });
-  const plan = (await run.questions.list({})).gates.find((gate) => gate.form.about.kind === "plan");
-  await run.questions.resolve({ gateId: plan.id, resolution: plan.options[0] });
-  await run.service.tick();
-  assert.deepEqual([run.made.at(-1).title, run.made.at(-1).description], ["Import a file", "From the same page."]);
 });
 
 const ASKED = { question: "Quale dei due?", options: ["Il primo", "Il secondo"] };
@@ -146,6 +140,18 @@ test("a question in one language only is refused once, then the session says whe
   assert.equal((await run.service.tools.ask(run.claim, ASKED)).ok, true);
   const [gate] = await run.gates();
   assert.equal(await run.shown(), `APP-1: I have a question for you. Read and answer it in Vera: https://vera.example.com/c/new?ask=${gate.id}`);
+});
+
+test("the card's comment carries the context too, in the card's language, and a context too long ends with a mark", async (t) => {
+  const run = await running(t);
+  const context = `Il contesto. ${"x".repeat(9000)}`;
+  const refused = await run.service.tools.ask(run.claim, { ...BOTH, context });
+  assert.equal(refused.ok, false);
+  assert.match(refused.say, /cardContext/);
+  assert.equal((await run.service.tools.ask(run.claim, { ...BOTH, context, cardContext: "The first is cheaper." })).ok, true);
+  assert.match(await run.shown(), /Which of the two\?\n\nThe first is cheaper\.\n\n- The first\n- The second$/);
+  const [gate] = await run.gates();
+  assert.ok(gate.question.endsWith("x…"), "the cut is marked");
 });
 
 test("a reply names an option only where one and no other has its words, and the words go along", () => {

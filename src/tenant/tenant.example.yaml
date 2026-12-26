@@ -86,7 +86,7 @@ brand:
 domain: vera.example.com
 
 # BCP 47 locale: the language the head opens in for a person who has not chosen one, and the
-# language the tenant's own texts are written in. A plain tag, or `{ default, supported }` (docs/tenants.md).
+# language the tenant's own texts are written in. A plain tag, or `{ default, supported }` (docs/self-host/tenants.md).
 locale: en-US
 
 legal:
@@ -95,7 +95,7 @@ legal:
   # `legal/<language>/privacy.md` (and `terms.md`), every language in `locale.supported`, the
   # default one required. The same map form (language tag to text) is valid for `welcome`,
   # `footer`, `brand.pwa.name`/`shortName`/`description` and each voice's `label` and
-  # `description` (docs/tenants.md, "`domain`, `locale`, texts, `legal`").
+  # `description` (docs/self-host/tenants.md, "`domain`, `locale`, texts, `legal`").
   privacy: legal/privacy.md
   terms: legal/terms.md
 
@@ -113,11 +113,11 @@ footer: "Vera · a daily-driver agent platform"
 
 # Exactly one of:
 #   { kind: email-only }
-#   { kind: oidc, provider: google | entra | generic, allowedDomains: [<the email domains allowed to sign in>] }   (docs/tenants.md, "Company sign-in")
+#   { kind: oidc, provider: google | entra | generic, allowedDomains: [<the email domains allowed to sign in>] }   (docs/administer/sign-in.md)
 auth:
   kind: email-only
 
-# Required (docs/multi-user.md). How the installation tells its users apart: every run, question,
+# Required (docs/administer/multi-user.md). How the installation tells its users apart: every run, question,
 # notification, memory and browser profile belongs to the person it was made for, a call with no signed identity is
 # refused, and what a person may do is what their role grants. `owner` is an administrator and the person
 # everything recorded before the installation had several users belongs to.
@@ -133,7 +133,7 @@ access:
 #     voices: ["*"]
 #     connectors: ["*"]
 #     # Whether the voice picker is shown (off unless set): a role and `member` each carry the switch, the administrator
-#     # role's too. Off: every new chat starts on the default voice. See docs/multi-user.md.
+#     # role's too. Off: every new chat starts on the default voice. See docs/administer/multi-user.md.
 #     voicePicker: false
 #
 # A server may also say whose it is (`owner: <email>`: a browser profile or an account that is one person's alone, required
@@ -170,7 +170,7 @@ models:
     language: conversation
   # The jobs beside the voices and memory that call a model, each with a model of its own (`<provider id>/<model id>`): `skills`,
   # `research`, `titles`, `quickPrompts`, `cards` and `summaries`. Each is optional: one left out runs on Vera's default, worked out from
-  # the providers above (docs/tenants.md, "The model of every job"), and `summaries` on the conversation's own model. A job on an API-key
+  # the providers above (docs/self-host/tenants.md, "The model of every job"), and `summaries` on the conversation's own model. A job on an API-key
   # provider pays with that provider's key; on a `subscription` provider research and the learner pay with the accounts given to them in
   # Settings, Models and accounts, the others with the plan of the person whose chat it is.
   services:
@@ -218,7 +218,7 @@ servers:
     # deny list); use `approval` when you also need `deny`. Same pattern shape: bare names or
     # globs, no `_mcp_<server>` suffix. Defaults to empty. A browser-shim write must NOT
     # appear here: it already gets its click through the escalation gate, and a second card
-    # for the same call is noise, not safety (docs/write-approval-gate.md).
+    # for the same call is noise, not safety (docs/develop/write-approval-gate.md).
     # writeTools:
     #   - create_note
     #   - update_*
@@ -226,7 +226,7 @@ servers:
     # `readTools` does not name raise the same card, so a tool the server ships tomorrow is a
     # write until listed. `readTools` takes the same pattern shape as `writeTools` and is a
     # load error without `gateUnclassified`. Opting in moves the whole endpoint from
-    # `mode: bypass` to `mode: default` (docs/tenants.md).
+    # `mode: bypass` to `mode: default` (docs/self-host/tenants.md).
     # gateUnclassified: true
     # readTools:
     #   - list_*
@@ -268,7 +268,7 @@ servers:
     # Optional. A short, plain-language caveat about what this server can and
     # cannot do, rendered as the per-server `description` LibreChat shows in its own MCP
     # picker. Its namesake use is a server whose credential is NOT per user (Brevo's shared
-    # API key, `docs/servers/shared-key-readonly.md`): the one sentence a user reads before
+    # API key, `docs/administer/shared-key-readonly.md`): the one sentence a user reads before
     # reaching for it, in the language they read everything else in.
 
   # Example 4: a server THIS deployment runs itself, authorizing per user. The
@@ -277,7 +277,7 @@ servers:
   # lands in the rendered config. The two refs are the SERVER's own upstream OAuth credential
   # (for Google Workspace, the tenant's Google OAuth client) and are required by this arm.
   # Declaring a server of this kind is also the gate that starts its compose service: there is
-  # no separate `features` flag. See docs/servers/gws.md for the live instance of this shape.
+  # no separate `features` flag. See docs/develop/servers/gws.md for the live instance of this shape.
   - name: example-workspace
     transport:
       kind: streamable-http
@@ -381,32 +381,36 @@ features:
   meilisearch: false
   # tells the owner on his phone what his scheduled chats did
   # (`routine-notify` service). Needs one inbox user (see `inbox:` below); refused
-  # when `inbox.senders` names several. docs/scheduling.md.
+  # when `inbox.senders` names several. docs/develop/scheduling.md.
   routineNotify: false
   # watch a URL or a price and push one alert per change (`watch` service).
   # Needs a `watch` server entry on http://127.0.0.1:<port>/mcp, the `WATCH_API_KEY`
-  # credential and one inbox user. docs/servers/watch.md.
+  # credential and one inbox user. docs/develop/servers/watch.md.
   watch: false
   # Vera Code (`code` service): takes the tracker cards delegated to Vera and keeps their claims and
-  # queue. Settings in a `code:` block (docs/servers/code.md). Off, nothing of it exists.
+  # queue. Settings in a `code:` block (docs/develop/servers/code.md). Off, nothing of it exists.
   code: false
   # saved drafts and documents with version-checked writes
   # (`pages` service). Needs a `pages` server entry on http://127.0.0.1:<port>/mcp
-  # and the `PAGES_API_KEY` credential; no inbox user. docs/servers/pages.md.
+  # and the `PAGES_API_KEY` credential; no inbox user. docs/develop/servers/pages.md.
   pages: false
   # a folder of pages for each project, with a history and an undo, which its chats read (`projects` service). Needs a
-  # `projects` server entry on http://127.0.0.1:<port>/mcp and the `PROJECTS_API_KEY` credential. docs/servers/projects.md.
+  # `projects` server entry on http://127.0.0.1:<port>/mcp and the `PROJECTS_API_KEY` credential. docs/develop/servers/projects.md.
   projects: false
+  # plans made in a project chat that last for days and go on by themselves when answered (`planning` service). Needs
+  # `escalation`, a `planning` server entry on http://127.0.0.1:8338/mcp and the `PLANNING_API_KEY` credential. Left out, with
+  # `code` and `escalation` on and a voice on the `code` server, it is on and both are added for you. docs/develop/servers/planning.md.
+  planning: false
   # a file area per person with a folder per voice (`workspace` service). Needs a `workspace` server
-  # entry on http://127.0.0.1:<port>/mcp and the `WORKSPACE_API_KEY` credential. docs/servers/workspace.md.
+  # entry on http://127.0.0.1:<port>/mcp and the `WORKSPACE_API_KEY` credential. docs/develop/servers/workspace.md.
   workspace: false
   # The installation checks itself every minute and pushes the owner once when a part stops working and once when it works
-  # again (`vera-self-monitor`). It asks the compose project which containers run. docs/install.md.
+  # again (`vera-self-monitor`). It asks the compose project which containers run. docs/operate/running.md.
   selfMonitor: false
   # The head's Artifacts page and the artifacts service (`artifacts` service, an HTTP API and
   # an MCP endpoint over the artifacts directory). Needs an `artifacts` server entry on http://127.0.0.1:<port>/mcp (header
   # auth on `ARTIFACTS_API_KEY`, healthcheck `list_artifacts`, `close_artifact` in `writeTools`) and that credential. The
-  # `artifacts:` block holds the directory, the days kept and the size cap. docs/servers/artifacts.md.
+  # `artifacts:` block holds the directory, the days kept and the size cap. docs/develop/servers/artifacts.md.
   artifacts: false
   # The browser panel in the head: a fixed, collapsible panel with every browser profile, its
   # tabs, the front tab's picture and each tab's history, live (`browser-live` service).
@@ -427,7 +431,7 @@ features:
   face: true
   # Each person signs in to their own Claude or ChatGPT plan from Settings (the subscription proxy, a container on loopback);
   # a `subscription` provider spends only the plan of the person whose turn it is. A `subscription` provider needs it.
-  # docs/servers/subscription-proxy.md.
+  # docs/operate/subscription-proxy.md.
   subscriptionProxy: false
 
 # Read only with `features.initiative`: how often Vera looks for something new, `30m`, `1h` (the default), `3h` or `1d`.
@@ -463,7 +467,7 @@ credentials:
 
 # Optional. Vera runs only as a compose installation: every
 # service of the product is a container of one compose project and a reverse proxy of its own terminates TLS.
-# `ingress` is how the head is reached from outside (docs/install.md): `acme` (the default: a public
+# `ingress` is how the head is reached from outside (docs/self-host/install.md): `acme` (the default: a public
 # certificate, ports 80 and 443 reachable), `internal` (the proxy's own CA, for a LAN or a test), `private` (plain HTTP
 # behind a load balancer) or `none` (the head stays on loopback).
 # deploy:
@@ -509,7 +513,7 @@ credentials:
 #     interval:
 #       value: 1
 #       unit: weeks
-# Optional. How a shared chat behaves (`sharing` in a role's `grants` decides who may share one, docs/multi-user.md). `expiryDays` is how long a
+# Optional. How a shared chat behaves (`sharing` in a role's `grants` decides who may share one, docs/administer/multi-user.md). `expiryDays` is how long a
 # link to a shared chat stays open, 1 to 365, 30 unless set. There is no switch for public links here: they are a separate decision. A guest from outside
 # (`sharing.guests` in a role's `grants`, administrators until a role is given it) lasts `guestDays` days unless its inviter picks another length, at most
 # `guestMaxDays`, and one person may have `guestsPerPerson` at a time (30, 90 and 10 unless set).
@@ -520,7 +524,7 @@ credentials:
 #   guestDays: 30
 #   guestMaxDays: 90
 #   guestsPerPerson: 10
-# Optional. Where the head keeps its files (docs/servers/file-storage.md). Unset: on the host. `kind: s3` puts uploads, pictures and what a tool hands back in the
+# Optional. Where the head keeps its files (docs/develop/servers/file-storage.md). Unset: on the host. `kind: s3` puts uploads, pictures and what a tool hands back in the
 # installation's own bucket; a voice's avatar always stays on the host. `credentials` names two entries of `credentials` below (the bucket user's access key id and
 # secret); leave it out to use the instance or pod role. `urlExpirySeconds` is how long a signed link lives (300 to 604800, 600 unless set): the head signs a new one each
 # time a chat is read, so keep it short. `types` keeps a kind of file (`image`, `document`, `skills`) on the host or sends it to the bucket whatever `kind` says.
@@ -535,7 +539,7 @@ credentials:
 #     # types: { image: local }
 #     # credentials: { accessKeyId: FILES_S3_ACCESS_KEY_ID, secretAccessKey: FILES_S3_SECRET_ACCESS_KEY }
 # Optional. SharePoint and OneDrive files in the attach menu, for a company that signs in with Microsoft Entra ID (`auth.provider: entra`; refused otherwise). The
-# app registration needs permissions of its own first: docs/sign-in.md, "SharePoint files". Unset: off.
+# app registration needs permissions of its own first: docs/administer/sign-in.md, "SharePoint files". Unset: off.
 # documents:
 #   sharepoint:
 #     url: https://example.sharepoint.com
@@ -557,7 +561,7 @@ credentials:
 #       AGENTS: [USE]
 #       MEMORIES: [USE, READ]
 #     system: []
-#     # What the role may do in the product (docs/multi-user.md); `sharing` lets its members share their own chats, read only, with colleagues or a role.
+#     # What the role may do in the product (docs/administer/multi-user.md); `sharing` lets its members share their own chats, read only, with colleagues or a role.
 #     grants: [sharing]
 #     members:
 #       - rep1@example.com

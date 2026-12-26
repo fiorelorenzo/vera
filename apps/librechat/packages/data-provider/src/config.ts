@@ -4176,6 +4176,12 @@ export type TStartupConfig = {
   helpAndFaqURL: string;
   /** Product patch: this deployment renders a memory bank for the read-only memory view. */
   memoryBrowserEnabled?: boolean;
+  /** Product patch: apps outside Vera may be let in (`features.outside`), so the settings offer the page of who is in. */
+  outsideEnabled?: boolean;
+  /** Product patch: a password link can be mailed (`tenantMailReset.js`). */
+  mailResetEnabled?: boolean;
+  /** TENANT-ONLY: with apps and programs let in, whether a program key may be made without an end. */
+  outsideKeys?: { withoutEnd: boolean };
   /** The tenant has a group memory next to each person's own (the memory view's second tab). */
   memoryGroupEnabled?: boolean;
   /** Product patch: this deployment mounts the box's artifacts directory, so the head offers the artifacts page. */
@@ -4189,6 +4195,8 @@ export type TStartupConfig = {
   /** Product patch: this deployment has the escalation service, so the head shows the person's open questions in cards. */
   escalationEnabled?: boolean;
   codeEnabled?: boolean;
+  /** Product patch: plans are on (`routes/tenantPlans.js`). */
+  plansEnabled?: boolean;
   /** Product patch: this deployment has a live browser service, so the browser shows in a panel beside the chat. */
   browserPanelEnabled?: boolean;
   /** The deployment has the Settings service (`TENANT_SETTINGS_URL`); the menu entry still waits for `/state` to answer. */
@@ -4234,10 +4242,12 @@ export type TStartupConfig = {
    */
   modelChoices?: TModelChoiceGroup[];
   /**
-   * Product patch: the model each voice on a plan answers the signed-in person with where they chose none, `<provider id>/<model id>`
-   * by agent id: the voice's own while it is theirs, else the best they have.
+   * Product patch: the model each voice on a plan, or with a model the signed-in person chose, answers them with,
+   * `<provider id>/<model id>` by agent id: their choice, else the voice's own while it is theirs, else the best they have.
    */
   voiceModels?: Record<string, string>;
+  /** Product patch: those of `voiceModels` the person chose, which go before the model a chat is already on. */
+  chosenVoiceModels?: Record<string, string>;
   /** TENANT-ONLY: the model scheduled chats run on, when one is chosen, and the models that have an effort setting. */
   scheduleModels?: { model: string | null; effort: string[] };
   /**
@@ -4245,11 +4255,6 @@ export type TStartupConfig = {
    * person's role may pick. A voice runs on a model the role does not list, and the model chip names it by its label, not its id.
    */
   modelLabels?: Record<string, Record<string, string>>;
-  /**
-   * Product patch: the delegated voices this person may talk to, with the name of the model the installation runs their delegated work
-   * on. The person's own choice for each is `user.personalization.delegatedModels`.
-   */
-  delegatedVoices?: Array<{ voice: string; label: string | null }>;
   /** Product patch: the IANA zone a new schedule starts in, when the tenant names one; absent: the browser's. */
   defaultTimezone?: string;
   /** Admin panel link, only present for users with admin access */

@@ -48,6 +48,7 @@ test("a shared page is edited by a member under their own name, hidden from othe
     chatprojects: [{ _id: new ObjectId(PROJECT), name: "Rollout", user: ADA }],
     users: [{ _id: new ObjectId(GRACE), role: "USER" }, { _id: new ObjectId(EVE), role: "USER" }],
     aclentries: [{ resourceType: "project", resourceId: new ObjectId(PROJECT), principalType: "user", principalId: new ObjectId(GRACE), permBits: 3 }],
+    tenantsharedprojects: [],
   };
   const dir = mkdtempSync(join(tmpdir(), "projects-sharing-"));
   writeFileSync(join(dir, "identity.key"), `${KEY}\n`);

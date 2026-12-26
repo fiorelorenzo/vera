@@ -108,6 +108,21 @@ describe('guests from outside the installation', () => {
   const accountOf = (email) => User.findOne({ email }).select('+password').lean();
 
   describe('inviting one', () => {
+    it('is not made for an address that is being erased, until that is over', async () => {
+      const jobs = mongoose.connection.collection('tenanterasures');
+      await jobs.insertOne({ ref: 'r', state: 'waiting', email: 'gwen@outside.test' });
+      expect(await invite('Gwen@Outside.test')).toEqual({
+        ok: false,
+        status: 409,
+        code: 'erasing',
+      });
+      expect(await accountOf('gwen@outside.test')).toBeNull();
+
+      await jobs.updateOne({ ref: 'r' }, { $set: { state: 'done' }, $unset: { email: '' } });
+      expect(await invite('gwen@outside.test')).toMatchObject({ ok: true });
+      await jobs.deleteMany({});
+    });
+
     it('makes a GUEST account that ends on its date, a record of who invited it, and a link that sets its password', async () => {
       const made = await invite('Gwen@Outside.test', { days: 1, scope: ['chats'] });
       expect(made).toMatchObject({ ok: true, existing: false });
@@ -160,6 +175,8 @@ describe('guests from outside the installation', () => {
         code: 'bad_scope',
       });
       expect(await invite('not an address')).toMatchObject({ ok: false, code: 'bad_email' });
+      /* A mail library would send this to somebody else, past the checks on who it names. */
+      expect(await invite('x<boss@example.com>')).toMatchObject({ ok: false, code: 'bad_email' });
     });
 
     it('is for administrators and the roles given the capability, and for no one else', async () => {
@@ -429,7 +446,7 @@ describe('guests from outside the installation', () => {
       removeGrants.mockClear();
       expect(
         await guests.end({ actor: as('hana@example.com'), userId: made.guest.id }),
-      ).toMatchObject({ ok: true, failures: [] });
+      ).toMatchObject({ ok: true, first: true, failures: [] });
       expect(await accountOf('gwen@outside.test')).toBeNull();
       expect(removeGrants).toHaveBeenCalledWith(String(account._id));
       expect(await Session.countDocuments({ user: account._id })).toBe(0);
@@ -645,10 +662,28 @@ describe('guests from outside the installation', () => {
 
     it('lets only one of two administrators extending at once add their days, and leaves the account and the record agreeing', async () => {
       const made = await invite('gwen@outside.test', { days: 30 });
+      /* Both have read the record before either writes: without that the second may read what the first wrote, and then it is a second extension, rightly let in. */
+      const findById = User.findById.bind(User);
+      let arrived = 0;
+      let both;
+      const together = new Promise((resolve) => {
+        both = resolve;
+      });
+      const held = jest.spyOn(User, 'findById').mockImplementation((...args) => ({
+        lean: async () => {
+          arrived += 1;
+          if (arrived === 2) {
+            both();
+          }
+          await together;
+          return findById(...args).lean();
+        },
+      }));
       const [one, two] = await Promise.all([
         guests.extend({ ...admin(), userId: made.guest.id, days: 7 }),
         guests.extend({ ...admin(), userId: made.guest.id, days: 7 }),
       ]);
+      held.mockRestore();
       expect([one.ok, two.ok].sort()).toEqual([false, true]);
       const loser = one.ok ? two : one;
       expect(loser).toMatchObject({ ok: false, status: 409, code: 'changed' });

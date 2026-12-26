@@ -1,4 +1,4 @@
-// The person's own view of the workspace, over HTTP: what the head's Files page asks (docs/servers/workspace.md, "The Files page's routes").
+// The person's own view of the workspace, over HTTP: what the head's Files page asks (docs/develop/servers/workspace.md, "The Files page's routes").
 //
 //   GET  /v1/person/list?path=<path>     the folder's entries `{ name, type, size, modifiedAt }` (a folder also says `empty`); no path is the top: one folder per voice the person uses
 //                                        (a voice with no file yet included, so it is a place to move a file to)

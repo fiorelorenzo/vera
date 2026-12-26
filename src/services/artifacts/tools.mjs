@@ -7,7 +7,7 @@ import { chatStrings } from "../../render/chat-strings.mjs";
 
 const ok = (value) => ({ isError: false, text: JSON.stringify(value, null, 2) });
 const fail = (text) => ({ isError: true, text });
-/** The preview the head draws under a publish: the artifact as it is now, and a button to its page (`docs/head/mcp-calls.md`, "A surface in a tool result"). */
+/** The preview the head draws under a publish: the artifact as it is now, and a button to its page (`docs/develop/head/mcp-calls.md`, "A surface in a tool result"). */
 function previewOf(published, { title, project, question }, strings) {
   const card = {
     id: "root",

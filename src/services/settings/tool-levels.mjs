@@ -1,4 +1,4 @@
-// Which level of access from outside each tool of a connector belongs to (`../../tenant/outside.mjs`, docs/outside-doors.md): `read`, `write`,
+// Which level of access from outside each tool of a connector belongs to (`../../tenant/outside.mjs`, docs/develop/outside-doors.md): `read`, `write`,
 // `send`, `never` or `unknown`. A tool is offered to an outside tool when its level is at most the one the connector is open at; `never` and
 // `unknown` are offered to nobody. What the catalog says of a connector it knows comes first (`connector-catalog/levels.mjs`, and the entry's
 // `readTools`); a tenant file can only add reads and refusals, since `writeTools` says that a tool asks in the chat, not how far it reaches.
@@ -35,6 +35,9 @@ export function entryOf(server) {
 
 const listed = (rules, tool) => array(rules).some((rule) => toolPatternToRegex(rule).test(tool));
 
+/** Offered to nobody whatever else says: the tenant denies it, or its answer carries the server's links to files (`fileLinkTools`). */
+const refused = (server, tool) => array(server?.approval?.deny).some((rule) => matchesAsking(rule, tool)) || array(server?.fileLinkTools).includes(tool);
+
 /** What the catalog says, or undefined when it says nothing of the tool. `args` undefined asks for the strict answer. */
 function fromCatalog(server, tool, declared, args) {
   const entry = entryOf(server);
@@ -58,7 +61,7 @@ function fromCatalog(server, tool, declared, args) {
  * @returns {"read" | "write" | "send" | "never" | "unknown"}
  */
 export function toolLevel(server, tool, declared = {}, args) {
-  if (array(server?.approval?.deny).some((rule) => matchesAsking(rule, tool))) return "never";
+  if (refused(server, tool)) return "never";
   const known = fromCatalog(server, tool, declared, args);
   if (known !== undefined) return known;
   const asks = [...array(server?.approval?.ask), ...array(server?.writeTools)].some((rule) => matchesAsking(rule, tool)) || array(server?.askCalls).some((call) => call.tool === tool);
@@ -69,9 +72,8 @@ export function toolLevel(server, tool, declared = {}, args) {
 
 /** The lowest level at which the tool is listed at all, since some call of it is within it: `toolLevel` still judges each call. */
 export function listedFrom(server, tool, declared = {}) {
-  const denied = array(server?.approval?.deny).some((rule) => matchesAsking(rule, tool));
   const call = CATALOG_LEVELS[entryOf(server)?.id]?.calls;
-  return !denied && call && Object.hasOwn(call, tool) ? call[tool].from : toolLevel(server, tool, declared);
+  return !refused(server, tool) && call && Object.hasOwn(call, tool) ? call[tool].from : toolLevel(server, tool, declared);
 }
 
 /** Whether the connector has any tool that sends: what a `send` level would add to `write`. */

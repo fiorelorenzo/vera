@@ -39,7 +39,7 @@ test("an installation that never turned it on has it off, and no level", async (
   const { s } = await installation(t);
   const tenant = parseTenantText(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), "tenant.yaml");
   assert.equal(tenant.features.outside, false);
-  assert.deepEqual(tenant.outside, { maxDays: 90 });
+  assert.deepEqual(tenant.outside, { maxDays: 90, keysWithoutEnd: false });
   assert.ok(tenant.servers.every((server) => server.outside === undefined) && tenant.voices.every((voice) => voice.outside === undefined));
 });
 

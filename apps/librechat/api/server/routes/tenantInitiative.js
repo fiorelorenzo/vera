@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * The signed-in person's own switch for Vera's rounds:
  *
@@ -18,6 +18,7 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const { fetchInitiative, fetchInitiativeSources } = require('~/server/services/tenantChoices');
 const { feedFor } = require('~/server/services/initiative/feed');
+const { askedRefs } = require('~/server/services/initiative/asked');
 const { initiativeOn, personWants } = require('~/server/services/initiative');
 const { MORNING_HOUR, localTime, zoneOf } = require('~/server/services/initiative/timezone');
 const { answerMatter } = require('~/server/services/matters');
@@ -57,7 +58,13 @@ router.get('/matters', async (req, res) => {
       (appConfig?.modelSpecs?.list ?? []).map((spec) => [spec.name, spec.label]),
     );
     return res.json(
-      await feedFor({ userId: req.user.id, voices: voices.map((voice) => voice.id), labels }),
+      await feedFor({
+        userId: req.user.id,
+        voices: voices.map((voice) => voice.id),
+        labels,
+        asked: await askedRefs(req.user),
+        zone: await zoneOf(req.user),
+      }),
     );
   } catch (error) {
     logger.error(`[tenant/initiative] the matters could not be read: ${error?.message ?? error}`);

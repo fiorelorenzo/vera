@@ -3,11 +3,12 @@ const https = require('node:https');
 const { logger } = require('@librechat/data-schemas');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("Machines: pairing and the relay").
  *
  * What the relay that takes a key and no session uses (`routes/machinesRemote.js`): the request goes to
  * one upstream as bytes, and the answer comes back as it arrives, an event stream included. The caller builds the upstream headers
- * itself, so nothing of the incoming request travels unless it put it there.
+ * itself, so nothing of the incoming request travels unless it put it there. Every request goes on a connection of its own, its body
+ * framed as it came: the relay is everyone's, and on a shared connection one person's unfinished request would take in the next one's.
  */
 
 const UPSTREAM_TIMEOUT_MS = 300_000;
@@ -61,7 +62,8 @@ function responseHeaders(upstream) {
  * before any answer is sent once more.
  *
  * `maxBytes` caps the request's body: one that announces more is a 413 before anything is sent, and one that grows past it is cut off
- * (413, upstream aborted). `watch` is `{ everyMs, alive }` for a relay whose caller can lose its right while a stream is open: `alive`
+ * from the upstream, read to its end and answered 413 (a connection closed on a caller still sending is reset, and the caller sees a
+ * broken socket instead of the answer). One that goes on to twice the limit is answered and dropped. `watch` is `{ everyMs, alive }` for a relay whose caller can lose its right while a stream is open: `alive`
  * is asked every `everyMs` and, once it answers false, both sides of the relay are closed. A failing `alive` leaves the stream be.
  * @param {{ req: import('http').IncomingMessage, res: import('http').ServerResponse, origin: URL, path: string, headers: object, tag: string, unavailableCode: string, maxBytes?: number, watch?: { everyMs: number, alive: () => Promise<boolean> } }} options
  */
@@ -80,6 +82,11 @@ function pipeToUpstream({
   if (maxBytes !== undefined && Number(req.headers['content-length']) > maxBytes) {
     return tooLarge();
   }
+  /** The body's length is read one way only: a plain `chunked` or `Content-Length`. The parser already refuses both at once. */
+  const coding = req.headers['transfer-encoding'];
+  if (coding !== undefined && coding.trim().toLowerCase() !== 'chunked') {
+    return res.status(400).json({ code: 'BAD_FRAMING' });
+  }
   const transport = origin.protocol === 'https:' ? https : http;
   let answered = false;
   let cut = false;
@@ -93,7 +100,8 @@ function pipeToUpstream({
         port: origin.port || undefined,
         method: req.method,
         path,
-        headers,
+        headers: coding === undefined ? headers : { ...headers, 'transfer-encoding': 'chunked' },
+        agent: false,
         timeout: UPSTREAM_TIMEOUT_MS,
       },
       (answer) => {
@@ -106,7 +114,7 @@ function pipeToUpstream({
     );
     request.on('timeout', () => request.destroy(new Error('timed out')));
     request.on('error', (error) => {
-      if (again && !answered && !res.destroyed && cutBeforeAnswer(error)) {
+      if (again && !cut && !answered && !res.destroyed && cutBeforeAnswer(error)) {
         again = false;
         upstream = send();
         upstream.end();
@@ -139,15 +147,28 @@ function pipeToUpstream({
   req.on('error', () => upstream.destroy());
   if (maxBytes !== undefined) {
     let received = 0;
+    const refuse = () => {
+      if (!res.headersSent) {
+        res.setHeader('Connection', 'close');
+        tooLarge();
+      }
+    };
     req.on('data', (chunk) => {
       received += chunk.length;
       if (received > maxBytes && !cut) {
         cut = true;
         req.unpipe(upstream);
         upstream.destroy();
-        res.setHeader('Connection', 'close');
-        tooLarge();
+        req.resume();
+      }
+      if (received > 2 * maxBytes && !res.headersSent) {
+        refuse();
         res.on('finish', () => req.destroy());
+      }
+    });
+    req.on('end', () => {
+      if (cut) {
+        refuse();
       }
     });
   }

@@ -12,8 +12,11 @@ const {
   completePromotedSteerHandoff,
   AGENT_QUEUED_TURN_SOURCE,
   GenerationJobManager,
+  AgentTriggerExecutionError,
 } = require('@librechat/api');
 const methods = require('~/models');
+const { leafOf } = require('~/server/services/tenantInboxTurn');
+const { PLAN_SOURCE, createPlanTurnResolver } = require('~/server/services/tenantPlanTurn');
 
 const getGenerationAdmissionEvidence = (userId, clientRequestId, streamId, conversationId) =>
   GenerationJobManager.getGenerationAdmissionEvidence(
@@ -71,6 +74,9 @@ const queuedTurnLifecycle = createAgentQueuedTurnLifecycle({
 service = createAgentTriggerService({
   sourceDispatchers: require('../Responses').backgroundResponseSourceDispatchers,
   methods,
+  /* TENANT: an event a program key sent runs only while the key still reaches its voice. */
+  authorizeSource: (envelope) =>
+    require('~/server/services/outside/programKeys').authorizeDelivery(envelope),
   reclaimCheckpointDeletions: createCheckpointDeletionReclaimer((userId, tenantId) =>
     GenerationJobManager.getAccountCleanupJobIdsForUser(userId, tenantId),
   ),
@@ -84,6 +90,17 @@ service = createAgentTriggerService({
       [SUBAGENT_COMPLETION_SOURCE, subagentCompletionAdapter],
       [BACKGROUND_TOOL_COMPLETION_SOURCE, backgroundToolCompletionAdapter],
       [AGENT_QUEUED_TURN_SOURCE, queuedTurnLifecycle.prepareContinue],
+      /* Product patch: the turn a plan goes on with (`services/tenantPlanTurn.js`). */
+      [
+        PLAN_SOURCE,
+        createPlanTurnResolver({
+          getJob: (conversationId) => GenerationJobManager.getJob(conversationId),
+          getConvo: methods.getConvo,
+          getMessages: methods.getMessages,
+          leafOf,
+          ExecutionError: AgentTriggerExecutionError,
+        }),
+      ],
     ]),
   }),
 });

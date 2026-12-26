@@ -10,7 +10,7 @@
 // function that writes.
 import { embeddingIsLocal } from "../services/memory-gate/embedding-model.mjs";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveCredentialPath } from "../render/render-env.mjs";
@@ -38,7 +38,10 @@ export function withoutOwned(env) {
   return out;
 }
 import { credentialAad, loadVaultKey, readCredential, vaultRingDir, writeFileAtomic } from "../secrets/vault.mjs";
+import { ensureServiceKey } from "../secrets/service-key.mjs";
 import { ensureCodeKey } from "../services/code/key.mjs";
+import { CHECK_KEY_FILE } from "../shared/code-check.mjs";
+import { MODEL_RELAY_KEY_FILE } from "../services/websearch/model-relay.mjs";
 import { ensureBrokerKey, ensureSandboxEgressKey, ensureSandboxJobsKey } from "../secrets/broker-key.mjs";
 import { loadInstallEnv } from "../tenant/install.mjs";
 
@@ -228,7 +231,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   const routes = routesDigest(tenant);
   if (routes) lines.push(`${routes.variable}=${routes.digest}`);
   // Vera Code leaves no trace in an installation that does not have it on, not even this line.
-  for (const name of INPUT_SERVICES) if ((name !== "code" || tenant.features.code) && (name !== "projects" || tenant.features.projects)) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir })}`);
+  for (const name of INPUT_SERVICES) if ((name !== "code" || tenant.features.code) && (name !== "projects" || tenant.features.projects) && (name !== "code-reader" || tenant.features.codeReader) && (name !== "planning" || tenant.features.planning)) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir })}`);
   const profiles = [...profilesFor(tenant, values), "head-switch"];
   // The subscription proxy is a third party's container with no `SERVICES` row: `COMPOSE_PROFILES` gets its profile from `features.subscriptionProxy`
   // (`src/cli/lib/render.mjs`), not from here, and its port is what compose.yml interpolates.
@@ -247,7 +250,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
  * Mongo's authentication. The compose profile runs the head's database with `--auth` and one user, so a coding agent or a service on the host's
  * network namespace cannot read the conversations without the password (the password is in the head's connection string and in the copies of the three services
  * that read the database, and in no other). It is turned on only for a database that is new, or that this function turned on before: an existing data directory
- * made with `--noauth` has no user, and `--auth` over it would lock the head out, so it keeps `--noauth` until the operator migrates it (docs/install.md).
+ * made with `--noauth` has no user, and `--auth` over it would lock the head out, so it keeps `--noauth` until the operator migrates it (docs/self-host/install.md).
  * The decision is remembered in `<state>/mongo-auth`.
  *
  * @returns {string[]} `compose.env` lines: the authenticated ones, or the explicit unauthenticated ones when the tenant has no `MONGO_PASSWORD` credential or the database is an existing one made without.
@@ -274,6 +277,11 @@ export function mongoAuthLines(tenant, { clientsDir, outDir, data }) {
 export const caddyfilePath = (outDir) => join(outDir, "caddy", "Caddyfile");
 export const hindsightEnvPath = (outDir) => join(outDir, HINDSIGHT_ENV_FILE);
 
+/** Removes an empty directory that belongs to another user, so that the render makes it as its own. */
+export function dropForeignEmpty(dir, uid = process.getuid()) {
+  if (existsSync(dir) && statSync(dir).uid !== uid && readdirSync(dir).length === 0) rmdirSync(dir);
+}
+
 /**
  * Writes the profile's own rendered files and creates what compose would otherwise create as root: the head's bind
  * sources and the box's scratch directory. Never overwrites a credential.
@@ -286,8 +294,10 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
   const wrote = [];
   // The directories compose bind-mounts are the box's, made by a real render. A preflight (the Settings service asking whether a change renders) makes none of them.
   if (!preflight) {
+    // Installations of before this folder was made here have one the daemon made as root, where the search engine could write nothing: an empty one is made again.
+    if (tenant.features.meilisearch) dropForeignEmpty(join(data, "meilisearch"));
     // `<state>/settings` holds the Settings service's records; the settings guard mounts it read-only to read the owner's backup directory, and a bind source compose finds missing is made by the daemon, as root.
-    for (const dir of [join(data, "images"), join(data, "uploads"), join(data, "logs"), join(data, "mongo"), ...(tenant.features.workspace ? [join(data, "workspace")] : []), pushState, join(outDir, "settings"), join(outDir, "self-monitor"), join(outDir, "maintenance"), join(outDir, "tool-watch")]) mkdirSync(dir, { recursive: true });
+    for (const dir of [join(data, "images"), join(data, "uploads"), join(data, "logs"), join(data, "mongo"), ...(tenant.features.meilisearch ? [join(data, "meilisearch")] : []), ...(tenant.features.workspace ? [join(data, "workspace")] : []), pushState, join(outDir, "settings"), join(outDir, "self-monitor"), join(outDir, "maintenance"), join(outDir, "tool-watch")]) mkdirSync(dir, { recursive: true });
     // The skills service, the memory gate and the projects service read the sync's voice -> agent map as one file mounted from here (compose.yml): it exists before the first `up`, or the
     // daemon makes a directory of that name, as root. `{}` is what a first render finds (`render.mjs` reads the same file); the sync fills it in place.
     if (tenant.features.skills || tenant.features.memory || tenant.features.projects) {
@@ -321,6 +331,10 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     // The workspace service mints and ends the token of a run that names keys with another (`sandbox-jobs.key`): the broker is mounted with it too.
     // The code service is given its copy of the key the head presents.
     if (tenant.features.code) ensureCodeKey(join(clientsDir, tenant.id));
+    // The code reader asks the workspace service to run a check with a key of its own, which opens that and nothing else.
+    if (tenant.features.codeChecks) ensureServiceKey(join(clientsDir, tenant.id), CHECK_KEY_FILE);
+    // The code reader and the planning service ask the websearch service for model calls with a key of their own, a copy for each.
+    if (tenant.features.codeReader || tenant.features.planning) ensureServiceKey(join(clientsDir, tenant.id), MODEL_RELAY_KEY_FILE);
     if (tenant.features.workspace || tenant.features.settings) {
       ensureSandboxEgressKey(outDir);
       ensureSandboxJobsKey(outDir);

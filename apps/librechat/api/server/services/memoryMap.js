@@ -13,7 +13,7 @@ const {
 } = require('~/server/services/memoryBrowser');
 
 /**
- * Product patch: what the memory map asks of one memory (docs/head/memory.md): the memory in full, and a search across the themes and the
+ * Product patch: what the memory map asks of one memory (docs/develop/head/memory.md): the memory in full, and a search across the themes and the
  * memories. The whole map is `memoryLayout.js`.
  *
  * Reads only, and only of the signed-in person's own bank: the bank is never an input. Hindsight is read through `memoryGet`, which sends

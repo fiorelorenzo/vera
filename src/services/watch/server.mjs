@@ -26,6 +26,9 @@ import { createEngine } from "./engine.mjs";
 import { fetchPage } from "./fetch-page.mjs";
 import { createWatchStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
+import { createErasureRoute, outcome } from "../../erasure/route.mjs";
+import { erasedSet } from "../../erasure/erased.mjs";
+import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -65,7 +68,10 @@ function currentTenant() {
 }
 const authorize = (headers) => createAuthorizer({ tenant: currentTenant, tenantId, aud: "watch" })(headers);
 
+// The watches of erased people are never checked or alerted again (`../../erasure/erased.mjs`).
+const erased = erasedSet({ file: join(stateDir, "erased-accounts.json"), key: () => readServiceIdentityKey(tenantId) });
 const engine = createEngine({
+  gone: (userId) => erased.has(userId),
   store: createWatchStore(join(stateDir, "watch.json")),
   fetchPage,
   // An alert goes to the user who made the watch (`userId`), through that user's own inbox sender and devices.
@@ -83,6 +89,7 @@ const server = serveMcp({
   serverName: "watch",
   tools: tools.definitions,
   call: tools.call,
+  erase: createErasureRoute({ tenant: currentTenant, tenantId, log, erased, erase: async ({ userId }) => ({ watches: outcome(engine.erase(userId)) }), remaining: ({ userId }) => ({ watches: engine.countOf(userId) }) }),
   status: () => ({ watches: engine.list().map((w) => ({ id: w.id, status: w.status, failures: w.failures, nextCheckAt: w.nextCheckAt, pending: w.pending.length })) }),
   onListening: (addr) => log({ level: "info", msg: "watch MCP server listening", host: addr.address, port: addr.port }),
 });

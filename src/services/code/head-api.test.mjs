@@ -19,7 +19,13 @@ async function setup(t) {
   const tracker = fakeTracker();
   const created = [];
   Object.assign(tracker, {
-    readSource: async () => ({ identifier: "APP-1", teamId: "team", projectId: "proj", labels: [{ id: "l-repo", name: "app", group: "repo" }] }),
+    readSource: async () => ({
+      identifier: "APP-1",
+      teamId: "team",
+      projectId: "proj",
+      labels: [{ id: "l-repo", name: "app", group: "repo" }, { id: "l-own", name: "bug", group: "type" }],
+      teamLabels: [{ id: "l-bug", name: "bug", group: "type" }, { id: "l-feature", name: "feature", group: "type" }, { id: "l-web", name: "area:web", group: null }, { id: "l-api", name: "area:api", group: null }],
+    }),
     createIssue: async (input) => (created.push(input), { id: input.id, identifier: `APP-${created.length + 1}`, url: "https://linear.app/x" }),
   });
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
@@ -62,27 +68,6 @@ test("a card is put first, and back, by its own person or by who administers, an
   const admin = createHeadApi({ store: service.store, board: service.board, owner: ADA, administers: (email) => email === "cy@example.com" });
   assert.equal(admin.handle("first", { email: "cy@example.com", card: "APP-2", on: true })[0], 200);
   assert.deepEqual(all(), ["APP-2", "APP-1"]);
-});
-
-test("a plan writes nothing until the person says yes, and then each card once", async (t) => {
-  const { service, questions, created } = await setup(t);
-  const plan = { beside: "APP-1", title: "Export", cards: [{ title: "Exporter", description: "d" }, { title: "Button", description: "d" }] };
-  assert.equal((await service.propose({ email: "bo@example.com" }, plan)).ok, false);
-  assert.equal((await service.propose({ email: ADA }, plan)).ok, true);
-  await service.tick();
-  assert.equal(created.length, 0);
-  const [gate] = (await questions.list({ status: "pending" })).gates;
-  assert.match(gate.question, /Exporter/);
-  await questions.resolve({ gateId: gate.id, resolution: "Create them" });
-  await service.tick();
-  await service.tick();
-  assert.deepEqual(created.map((card) => [card.title, card.teamId, card.projectId]), [["Exporter", "team", "proj"], ["Button", "team", "proj"]]);
-
-  await service.propose({ email: ADA }, plan);
-  const [second] = (await questions.list({ status: "pending" })).gates;
-  await questions.resolve({ gateId: second.id, resolution: "Drop" });
-  await service.tick();
-  assert.equal(created.length, 2);
 });
 
 test("a filed card is a ticket until put away, and pushed only once a day to a person who asked", async (t) => {
@@ -156,4 +141,22 @@ test("a card's address is asked of its tracker for who may see the card, and non
   assert.equal((await head.handle("link", { email: "bo@example.com", card: "lin:c1" }))[0], 404);
   url = null;
   assert.deepEqual(await head.handle("link", { email: ADA, card: "APP-1" }), [200, {}]);
+});
+
+test("a code plan from before the update keeps its yes: asked, being created or answered meanwhile, each card is filed once", async (t) => {
+  const { service, questions, created } = await setup(t);
+  const asked = async () => (await questions.create({ question: "Create these cards?", options: ["Create them", "Drop"], form: { code: true } })).gateId;
+  const [waiting, answered, turnedDown, halfway] = [await asked(), await asked(), await asked(), await asked()];
+  await questions.resolve({ gateId: answered, resolution: "Create them" });
+  await questions.resolve({ gateId: turnedDown, resolution: "Drop" });
+  const old = (gate, title, more = {}) => ({ gate, installation: "lin", project: "app", beside: "c1", title, cards: [{ title: `${title} 1`, description: "d" }, { title: `${title} 2`, description: "d" }], person: ADA, at: 0, status: "asking", ...more });
+  service.store.update((state) => (state.plans = { [waiting]: old(waiting, "Waiting"), [answered]: old(answered, "Answered"), [turnedDown]: old(turnedDown, "Dropped"), [halfway]: old(halfway, "Halfway", { status: "creating", created: { 0: "APP-9" } }) }));
+  await service.tick();
+  await service.tick();
+  assert.deepEqual(created.map((card) => card.title).sort(), ["Answered 1", "Answered 2", "Halfway 2"]);
+  assert.deepEqual(Object.keys(service.store.state.plans), [waiting]);
+  await questions.resolve({ gateId: waiting, resolution: "Create them" });
+  await service.tick();
+  assert.equal(created.length, 5);
+  assert.equal(service.store.state.plans, undefined);
 });

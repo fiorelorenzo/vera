@@ -272,7 +272,7 @@ export function createBrowserProfiles({
     return { status: res.status, body: await res.json().catch(() => ({})) };
   }
 
-  const NO_SCREEN = "this profile's browser image has no screen: rebuild the image (docs/servers/browser-container.md, \"Build and run\"), then start the profile again";
+  const NO_SCREEN = "this profile's browser image has no screen: rebuild the image (docs/develop/servers/browser-container.md, \"Build and run\"), then start the profile again";
 
   /**
    * A person is in the profile when a handoff is open on its screen: the idle sweep must not stop the browser under them, and a
@@ -449,7 +449,7 @@ export function createBrowserProfiles({
   /**
    * An empty profile: its profile volume, labelled. Never started: it costs a volume until somebody imports into it or a voice is mounted on it. It reaches nothing
    * but the hosts `containerBrowser.created.egress` lists, and a voice
-   * uses it through a mount whose `--browserUrl` is the port this answers with (docs/servers/browser-container.md, "Profiles made from Settings").
+   * uses it through a mount whose `--browserUrl` is the port this answers with (docs/develop/servers/browser-container.md, "Profiles made from Settings").
    * @type {import("./profiles.mjs").BrowserProfiles["create"]}
    */
   async function create({ name, purpose }) {
@@ -476,6 +476,33 @@ export function createBrowserProfiles({
    * operator's and is refused. One that is no longer here answers `removed: false`.
    * @type {import("./profiles.mjs").BrowserProfiles["remove"]}
    */
+  /**
+   * Removes everything a person's profile holds, for their erasure: the running containers (a held screen or a pin does not stop it), the network and both
+   * volumes, the logins and the downloads. Unlike `remove` it also takes a profile of the tenant file, whose next start would then be empty.
+   * @returns {Promise<{ name: string, removed: boolean }>} `removed` when there was anything
+   */
+  async function erase({ name }) {
+    if (typeof name !== "string" || !isIdent(name)) throw new ProfileNameError();
+    const names = namesFor({ prefix: config.prefix, tenantId, profile: name });
+    let removed = false;
+    for (const container of [names.container, names.proxy]) {
+      if (await owned(container)) {
+        await docker.remove(container);
+        removed = true;
+      }
+    }
+    if ((await docker.networkLabels(names.network))?.[OWNER_LABEL] === "true") await docker.removeNetwork(names.network);
+    for (const volume of [names.profileVolume, names.workspaceVolume]) {
+      const labels = await docker.volumeLabels(volume);
+      if (labels === null) continue;
+      if (labels[OWNER_LABEL] !== "true") throw new Error(`volume ${volume} exists and was not made by this product; it will not be deleted.`);
+      await docker.removeVolume(volume);
+      removed = true;
+    }
+    madeCache = null;
+    return { name, removed };
+  }
+
   async function remove({ name }) {
     if (typeof name !== "string" || !isIdent(name)) throw new ProfileNameError();
     if (config.voices[name]) throw new ProfileNotRemovableError();
@@ -509,7 +536,7 @@ export function createBrowserProfiles({
     const bearer = `Bearer ${tokenFor(name)}`;
     const send = async (method, params = {}) => {
       const res = await fetchImpl(`${cdpUrlOf(port)}/cdp`, { method: "POST", headers: { "content-type": "application/json", authorization: bearer }, body: JSON.stringify({ method, params }), signal: AbortSignal.timeout(CDP_DOOR_MS) });
-      if (res.status === 404) throw new Error("this profile's browser image is older than the cookie import: rebuild the image (docs/servers/browser-container.md, \"Build and run\") and import again");
+      if (res.status === 404) throw new Error("this profile's browser image is older than the cookie import: rebuild the image (docs/develop/servers/browser-container.md, \"Build and run\") and import again");
       if (!res.ok) throw new Error(`the browser's cookie door answered ${res.status}`);
       return res.json();
     };
@@ -542,8 +569,8 @@ export function createBrowserProfiles({
   /** One CDP command over the front's `POST /cdp` with the profile's bearer: `{ result }` or `{ error }`. */
   const cdpSender = (name, port) => async (method, params = {}) => {
     const res = await fetchImpl(`${cdpUrlOf(port)}/cdp`, { method: "POST", headers: { "content-type": "application/json", authorization: bearerOf(name) }, body: JSON.stringify({ method, params }), signal: AbortSignal.timeout(CDP_DOOR_MS) });
-    if (res.status === 404) throw new Error("this profile's browser image is older than the sign-in reader: rebuild the image (docs/servers/browser-container.md, \"Build and run\")");
-    if (res.status === 403) throw new Error("this profile's browser image does not carry tab closing: rebuild the image (docs/servers/browser-container.md, \"Build and run\")");
+    if (res.status === 404) throw new Error("this profile's browser image is older than the sign-in reader: rebuild the image (docs/develop/servers/browser-container.md, \"Build and run\")");
+    if (res.status === 403) throw new Error("this profile's browser image does not carry tab closing: rebuild the image (docs/develop/servers/browser-container.md, \"Build and run\")");
     if (!res.ok) throw new Error(`the browser's cookie door answered ${res.status}`);
     return res.json();
   };
@@ -569,6 +596,7 @@ export function createBrowserProfiles({
   }
 
   return {
+    erase,
     list,
     up,
     handoff,

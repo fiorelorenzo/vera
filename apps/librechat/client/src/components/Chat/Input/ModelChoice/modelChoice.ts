@@ -162,7 +162,8 @@ export const resolveVoiceModel = (
 
 /**
  * The model the voice will answer this chat with, as `tenantModel.voiceModelFor` picks it: the one Vera picked for the chat (`kept`)
- * while the person may still use it, else the one the voice answers them with (`resolved`, `voiceModels`, said of a voice on a plan),
+ * while the person may still use it (`kept`, or the one they chose for the voice), else the one the voice answers them with
+ * (`resolved`, `voiceModels`, said of a voice on a plan),
  * else the voice's own.
  */
 export const answeringModel = ({

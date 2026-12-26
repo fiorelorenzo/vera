@@ -8,13 +8,15 @@
 // A voice whose model searches the web itself (`model_parameters.web_search`, `hasNativeWebSearch` in model-providers.mjs) uses that and
 // is never offered `web_search` here (sync-agents.mjs, `offeredToolKeys`); a broad question goes to `web_research` below. What is left, and why it is here:
 //
-//   web_fetch({ url }) -> one page as text, public addresses only (url-guard.mjs, web-fetch.mjs; policy in docs/servers/websearch.md).
+//   web_fetch({ url }) -> one page as text, public addresses only (url-guard.mjs, web-fetch.mjs; policy in docs/develop/servers/websearch.md).
 //     The one tool that reads a page the model was given an address of: the provider's own search cites pages, it does not
 //     open an arbitrary one.
 //
 //   web_search({ query, limit?, recency? }) -> a provider searching with its own native tool, the answer and then the pages it cited
 //     (provider-search.mjs), on the research model and account of the signed-in person who asked. For a voice on a provider with no native
 //     search (an openai-compatible endpoint, the omp gateway). Nothing is spawned: this unit never runs omp.
+//
+//   POST /v1/research/model            -> one capped model call for the code reader research, on its own key (model-relay.mjs).
 //
 //   web_research({ question, context? }) -> a multi-round research run: plans searches, searches, opens the pages itself through the same
 //     reader as `web_fetch`, iterates within caps (rounds, pages, tokens, seconds) and answers a markdown report with numbered sources, as the
@@ -33,12 +35,16 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { clientsDir } from "../../tenant/install.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { credentialReader } from "../../secrets/credential-reader.mjs";
+import { readServiceKey } from "../../secrets/service-key.mjs";
 import { createJobLedger } from "../../providers/job-ledger.mjs";
 import { createPersonJobs } from "../../providers/person-jobs.mjs";
+import { createErasureRoute, outcome } from "../../erasure/route.mjs";
+import { MODEL_RELAY_KEY_FILE, RELAY_PATH, createModelRelay } from "./model-relay.mjs";
 import { createWebSearch } from "./provider-search.mjs";
 import { createWebResearch } from "./research-tool.mjs";
 import { webFetchTool } from "./web-fetch.mjs";
@@ -175,7 +181,40 @@ function readBody(req) {
   });
 }
 
+const relay = createModelRelay({
+  tenant: tenantNow,
+  jobs,
+  key: () => readServiceKey(join(clientsDir(), tenantNow().id), MODEL_RELAY_KEY_FILE),
+  spendFile: process.env.VERA_RELAY_SPEND_FILE,
+  log: (line) => process.stderr.write(`[websearch] ${line}\n`),
+});
+
+/** Every address the head names a person by; the relay counts by the one their call was signed with. */
+const addressesOf = ({ email, addresses }) => [...new Set([email, ...addresses])];
+// Erasing a person takes their own hour of research spending, which is kept in memory alone.
+const erasure = createErasureRoute({
+  tenant: () => {
+    try {
+      return tenantNow();
+    } catch {
+      return null;
+    }
+  },
+  log: (line) => process.stderr.write(`[websearch] ${JSON.stringify(line)}\n`),
+  erase: async (person) => ({ "research-allowance": outcome(addressesOf(person).filter((each) => relay.erasePerson(each)).length) }),
+  remaining: async (person) => ({ "research-allowance": addressesOf(person).filter((each) => relay.holds(each)).length }),
+});
+
 const server = createServer(async (req, res) => {
+  if (await erasure(req, res)) return;
+  // The code reader's model calls have their own key and check it themselves.
+  if (req.url === RELAY_PATH) {
+    relay(req, res).catch((error) => {
+      process.stderr.write(`[websearch] research relay: ${error.message}\n`);
+      res.destroy();
+    });
+    return;
+  }
   if (req.url !== PATH) {
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "not found" }));

@@ -25,6 +25,7 @@ import { useCodeSetup } from '../code/useCodeSetup';
 import { useCodeChecks } from '../code/useCodeAdmin';
 import LinearSetup from '../code/LinearSetup';
 import GitHubSetup from '../code/GitHubSetup';
+import GitHubApp from '../code/GitHubApp';
 import MachineStep from '../code/MachineStep';
 import VoiceTools from '../code/VoiceTools';
 import Activate from '../code/Activate';
@@ -385,12 +386,32 @@ function Runs(p: Props) {
 }
 
 /**
- * Vera Code (`docs/servers/code.md`): where delegated cards come from, what each project's card is worked in, how runs are set up and on
+ * Vera Code (`docs/develop/servers/code.md`): where delegated cards come from, what each project's card is worked in, how runs are set up and on
  * which machines. Each value says where it comes from, and is staged in the one bar. Who may not write sees the projects, and changes nothing.
  */
 export default function Code(p: AreaProps) {
   const features = (p.state.config.features ?? {}) as Record<string, boolean>;
-  return features.code === true ? <Settings {...p} /> : <Activate {...p} />;
+  if (features.code === true) {
+    return <Settings {...p} />;
+  }
+  /* The GitHub App also reads the repositories projects link, which needs no Vera Code. */
+  const administers = ['settings.write', 'credentials.write', 'users.manage'].every((capability) =>
+    p.state.capabilities.includes(capability),
+  );
+  const code = (p.state.config.code ?? {}) as CodeConfig;
+  return (
+    <>
+      <Activate {...p} />
+      {administers ? (
+        <GitHubApp
+          app={code.githubApp}
+          forRuns={false}
+          reading={features.codeReader === true}
+          onJob={p.onJob}
+        />
+      ) : null}
+    </>
+  );
 }
 
 function Settings(p: AreaProps) {
@@ -465,7 +486,12 @@ function Settings(p: AreaProps) {
       ) : null}
       {administers ? (
         <>
-          <GitHubSetup draft={draft} checks={checks.data} onJob={p.onJob} />
+          <GitHubSetup
+            draft={draft}
+            checks={checks.data}
+            reading={(p.state.config.features as Record<string, boolean>)?.codeReader === true}
+            onJob={p.onJob}
+          />
           <VoiceTools
             voices={
               (p.state.config.voices ?? []) as React.ComponentProps<typeof VoiceTools>['voices']

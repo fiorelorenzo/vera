@@ -35,10 +35,12 @@ test("a level names only tools the vendor listed, so a misspelt one does not sit
 });
 
 test("no tool the catalog calls a read is one it also sends with or refuses", () => {
+  // Reads in the chat, where the head fetches the file itself; from outside the link they answer is open to anybody.
+  const links = ["get_gmail_attachment_content", "get_drive_file_download_url"];
   for (const entry of ENTRIES) {
     const levels = CATALOG_LEVELS[entry.id] ?? {};
     const reading = (NAMES[entry.id] ?? []).filter((tool) => entry.readTools.some((rule) => new RegExp(`^${rule.replaceAll("*", ".*")}$`).test(tool)));
-    assert.deepEqual(reading.filter((tool) => [...(levels.send ?? []), ...(levels.never ?? []), ...(levels.write ?? [])].includes(tool)), [], entry.id);
+    assert.deepEqual(reading.filter((tool) => [...(levels.send ?? []), ...(levels.never ?? []), ...(levels.write ?? [])].includes(tool) && !links.includes(tool)), [], entry.id);
   }
 });
 
@@ -105,4 +107,23 @@ test("sending is offered only where a connector has a tool that sends", () => {
   assert.equal(canSend(serverOf("postgres")), false);
   assert.equal(canSend(serverOf("notion")), false);
   assert.equal(canSend({ name: "crm", transport: { kind: "streamable-http", url: "https://crm.example.com/mcp" } }), false);
+});
+
+test("a tool that answers a link to a file on the installation is offered to nobody", () => {
+  const google = serverOf("google-workspace");
+  for (const tool of ["get_gmail_attachment_content", "get_drive_file_download_url"]) {
+    assert.equal(toolLevel(google, tool, { readOnlyHint: true }), "never", tool);
+    assert.equal(listedFrom(google, tool), "never", tool);
+  }
+  const files = { approval: {}, readTools: ["fetch_file"], fileLinkTools: ["fetch_file"] };
+  assert.equal(toolLevel(files, "fetch_file", { readOnlyHint: true }), "never");
+  assert.equal(listedFrom(files, "fetch_file", { readOnlyHint: true }), "never");
+});
+
+test("a mail read whole is exported to a link, so it is offered to nobody; read in the answer it is a read", () => {
+  const google = serverOf("google-workspace");
+  const at = (args) => toolLevel(google, "get_gmail_message_content", {}, args);
+  assert.equal(listedFrom(google, "get_gmail_message_content"), "read");
+  for (const args of [{ message_id: "m" }, { full: false }, { full: null }]) assert.equal(at(args), "read");
+  for (const args of [{ full: true }, { full: "true" }, { full: 1 }, undefined]) assert.equal(at(args), "never");
 });

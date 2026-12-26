@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { useCreateAgentApiKeyMutation } from 'librechat-data-provider/react-query';
+import { useGetStartupConfig } from '~/data-provider';
 import { Button, Input, Label, Radio, useToastContext } from '@librechat/client';
 import type { TAgentApiKeyCreateResponse } from 'librechat-data-provider';
 import type { FormEvent } from 'react';
-import { computeExpiresAt, DEFAULT_EXPIRY, EXPIRY_OPTIONS } from './utils';
+import { computeExpiresAt, expiryOptions } from './utils';
 import { useLocalize } from '~/hooks';
 import useLang from '~/hooks/useLang';
 import { formatDay } from '~/utils';
@@ -19,7 +20,10 @@ export default function Create({ onCreated, onCancel }: CreateProps) {
   const { showToast } = useToastContext();
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState(false);
-  const [expiry, setExpiry] = useState(DEFAULT_EXPIRY);
+  const { data: startupConfig } = useGetStartupConfig();
+  const { options, initial } = expiryOptions(startupConfig?.outsideKeys);
+  const [chosen, setExpiry] = useState<string | null>(null);
+  const expiry = chosen ?? initial;
   const inputRef = useRef<HTMLInputElement>(null);
   const createMutation = useCreateAgentApiKeyMutation();
 
@@ -79,7 +83,7 @@ export default function Create({ onCreated, onCancel }: CreateProps) {
           value={expiry}
           onChange={setExpiry}
           aria-labelledby="api-key-expiry-label"
-          options={EXPIRY_OPTIONS.map(({ value, labelKey }) => ({
+          options={options.map(({ value, labelKey }) => ({
             value,
             label: localize(labelKey),
           }))}

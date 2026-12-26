@@ -975,6 +975,8 @@ function createToolEndCallback({ req, res, artifactPromises, streamId = null, jo
             type: Tools.structured_content,
             messageId: metadata.run_id,
             toolCallId: output.tool_call_id,
+            /** TENANT-ONLY: whose tool wrote it, so a card is drawn only from the product's own (`codeCheck`). */
+            toolName: output.name,
             conversationId: metadata.thread_id,
             [Tools.structured_content]: output.artifact[Tools.structured_content].data,
           };
@@ -1060,7 +1062,7 @@ function createToolEndCallback({ req, res, artifactPromises, streamId = null, jo
     }
 
     /** Product patch: files an MCP server's links became are stored already, owned by the
-     *  requesting user; the message only has to carry them (docs/head/tool-files.md, "A file a tool hands back by link"). */
+     *  requesting user; the message only has to carry them (docs/develop/head/tool-files.md, "A file a tool hands back by link"). */
     if (Array.isArray(output.artifact[FILE_LINKS_ARTIFACT])) {
       for (const stored of output.artifact[FILE_LINKS_ARTIFACT]) {
         artifactPromises.push(
@@ -1114,7 +1116,7 @@ function createToolEndCallback({ req, res, artifactPromises, streamId = null, jo
               /** Product patch: a picture an MCP tool returns is there for the model to look at
                *  (`view_image`, a screenshot). It stays folded inside that tool call's card; only
                *  a tool whose job is a picture for the person (the built-in image tools) shows it
-               *  as the answer's own attachment (docs/head/tool-files.md, "A picture a tool returns for the model"). */
+               *  as the answer's own attachment (docs/develop/head/tool-files.md, "A picture an MCP tool returns for the model"). */
               ...(isMCPToolName(output.name) ? { modelView: true } : {}),
               /** A file the voice opened to look at (`view_image`) is also shown under the answer; a
                *  screenshot taken along the way is not. */
@@ -1425,6 +1427,7 @@ function createResponsesToolEndCallback({ req, res, tracker, artifactPromises })
           const attachment = {
             type: Tools.structured_content,
             toolCallId: output.tool_call_id,
+            toolName: output.name,
             [Tools.structured_content]: output.artifact[Tools.structured_content].data,
           };
           // For Responses API, always emit attachment during streaming

@@ -55,15 +55,16 @@ const {
   shareExpiryDays,
 } = require('~/server/services/tenantAccess');
 const { limitsFromEnv } = require('~/server/services/tenantGuests');
+const { outsideConfig } = require('~/server/services/outside/config');
 const { pickerOf, modelLabelsOf } = require('~/server/services/tenantModel');
 const { scheduleModelsOf } = require('~/server/services/tenantScheduleModel');
-const { delegatedVoicesOf } = require('~/server/services/tenantDelegatedModel');
 const { isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
 const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts');
 const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles');
 const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
 const { liveTenantFace, liveIcons } = require('~/server/services/tenantFace');
 const { isGuest } = require('~/server/services/guestRole');
+const { mailResetOn } = require('~/server/middleware/tenantMailReset');
 
 const router = express.Router();
 
@@ -161,6 +162,8 @@ function buildPreLoginPayload() {
     socialLoginEnabled: isEnabled(process.env.ALLOW_SOCIAL_LOGIN),
     emailEnabled: checkEmailConfig(),
     passwordResetEnabled,
+    /** TENANT-ONLY: a password link by mail (`tenantMailReset.js`), offered like upstream's reset. */
+    ...(mailResetOn() ? { passwordResetEnabled: true, mailResetEnabled: true } : {}),
     twoFactorAuthenticationRequired: isEnabled(process.env.ENFORCE_TWO_FACTOR_AUTHENTICATION),
   };
 
@@ -210,6 +213,10 @@ function buildPostLoginPayload(appConfig) {
     helpAndFaqURL: process.env.HELP_AND_FAQ_URL || 'https://librechat.ai',
     /** Product patch: the account menu offers the memory view only where one is configured. */
     memoryBrowserEnabled: isMemoryBrowserConfigured(),
+    /** TENANT-ONLY: apps outside Vera may be let in (`features.outside`), so the settings offer the page of who is in. */
+    outsideEnabled: outsideConfig() !== null,
+    /** TENANT-ONLY: what a new program key may end at while the feature is on. */
+    ...(outsideConfig() ? { outsideKeys: { withoutEnd: outsideConfig().keysWithoutEnd } } : {}),
     /** Product patch: the tenant also has a group memory, so the memory view offers its second tab. */
     memoryGroupEnabled: isMemoryBrowserConfigured('group'),
     /** Product patch: the box's artifacts directory is mounted, so the head offers the artifacts page. */
@@ -223,6 +230,8 @@ function buildPostLoginPayload(appConfig) {
     escalationEnabled: process.env.TENANT_ESCALATION_ENABLED === 'true',
     /** TENANT-ONLY. Vera Code is on: its cards are asked for (`routes/tenantCode.js`). */
     codeEnabled: Boolean(process.env.TENANT_CODE_URL && process.env.CODE_SERVICE_KEY),
+    /** TENANT-ONLY. Plans are on: the project page and a plan's chat ask for them (`routes/tenantPlans.js`). */
+    plansEnabled: Boolean(process.env.TENANT_PLANNING_URL && process.env.PLANNING_API_KEY),
     /** Product patch: this deployment has the live browser service, so the page draws the browser panel (a right-hand
      * column or a sheet) and its header button, and reads `/api/tenant/browser/stream`; off, the per-profile card stays. */
     browserPanelEnabled: process.env.TENANT_BROWSER_PANEL === 'true',
@@ -483,8 +492,9 @@ router.get('/', async function (req, res) {
       voicePicker: canPickVoice(req.user),
       /**
        * TENANT-ONLY: `modelChoices`, the providers and models this person may pick for a project or a conversation, with the names the
-       * picker shows (the Settings service's groups for them, one per plan account or key they may use), and `voiceModels`, the model each
-       * voice on a plan answers them with where they chose none, by agent id; empty when nothing is granted or the service cannot be asked.
+       * picker shows (the Settings service's groups for them, one per plan account or key they may use), `voiceModels`, the model each
+       * voice on a plan, or with a model they chose, answers them with, by agent id, and `chosenVoiceModels`, those of them they chose;
+       * empty when nothing is granted or the service cannot be asked.
        */
       ...(await pickerOf(req.user, appConfig)),
       /** TENANT-ONLY: Vera's rounds are on for the installation, so the new chat screen asks what they prepared. */
@@ -494,8 +504,6 @@ router.get('/', async function (req, res) {
       /** TENANT-ONLY: every model's label by endpoint and id, so a voice's own model reads by name, not id, whatever the role lists. */
       modelLabels: modelLabelsOf(),
       scheduleModels: scheduleModelsOf(),
-      /** TENANT-ONLY: the delegated voices this person may talk to, for their own choice of the model of delegated work. */
-      delegatedVoices: delegatedVoicesOf(req.user),
       /** TENANT-ONLY: the time zone a new schedule starts in, when the tenant names one (`locale.timezone`); else the browser's. */
       ...((process.env.TENANT_TIMEZONE ?? '').trim() !== ''
         ? { defaultTimezone: process.env.TENANT_TIMEZONE.trim() }

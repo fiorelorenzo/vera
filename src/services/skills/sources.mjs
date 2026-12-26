@@ -287,6 +287,13 @@ function createStatusStore(path) {
     delete(key, id) {
       if (delete load()[`${key}/${id}`]) save();
     },
+    /** Every status of one library (its person is being erased); how many there were. */
+    forget(key) {
+      const theirs = Object.keys(load()).filter((at) => at.startsWith(`${key}/`));
+      for (const at of theirs) delete data[at];
+      if (theirs.length > 0) save();
+      return theirs.length;
+    },
   };
 }
 
@@ -705,5 +712,5 @@ export function createSources(k, { knownVoices, ownerName, limits: override = {}
     return summary;
   }
 
-  return { of: sourcesOf, refreshDue };
+  return { of: sourcesOf, refreshDue, forget: (key) => statuses.forget(key) };
 }

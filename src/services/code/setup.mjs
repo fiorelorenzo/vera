@@ -1,4 +1,4 @@
-// What Settings, Code asks the service while an administrator sets it up (docs/servers/code.md, "Setting it up from Settings"): the trip to
+// What Settings, Code asks the service while an administrator sets it up (docs/develop/servers/code.md, "Setting it up from Settings"): the trip to
 // Linear that connects Vera's app, and whether what was saved works. The head asks with its key, in the name of the signed-in person.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { tokenProblem } from "./github-check.mjs";

@@ -13,7 +13,8 @@ jest.mock('~/server/services/tenantMcpCall', () => ({
 }));
 
 const { createToolbox } = require('../toolbox');
-const { readRound } = require('../reader');
+const { matcherOf } = require('../asked');
+const { readRound, shortened } = require('../reader');
 
 /** An invented tenant: a voice that works for a client, with mail, its memory and the web. */
 /** What a tool answers: the search's cited pages are data beside its words. */
@@ -61,7 +62,7 @@ beforeEach(() => {
   mockInvoke.mockReset().mockImplementation(async ({ tool }) => ANSWER(tool));
 });
 
-const toolbox = (mounted = voice) =>
+const toolbox = (mounted = voice, extra = {}) =>
   createToolbox({
     person,
     voice: mounted,
@@ -72,6 +73,7 @@ const toolbox = (mounted = voice) =>
       workspace: ['workspace_read', 'workspace_list'],
     }),
     now: Date.now(),
+    ...extra,
   });
 
 let server;
@@ -94,7 +96,9 @@ describe("what a round's reader can call", () => {
       'recall',
       'web_search',
       'web_fetch',
-      'post__search_mail',
+      'read_more',
+      'open_tools',
+      'use_tool',
     ]);
     expect(await box.use('post__send_mail', {})).toBe('error: there is no such tool');
     expect(mockInvoke).not.toHaveBeenCalled();
@@ -547,6 +551,490 @@ describe('a round of reading', () => {
     expect(seen).toMatch(/a file source is a file you read/);
   });
 
+  it('names the connectors’ tools in a line each and gives a schema only to what is opened', async () => {
+    const box = await toolbox();
+    expect(box.catalog).toBe('post__search_mail');
+    expect(box.definitions.every((tool) => tool.description.length <= 1_024)).toBe(true);
+    expect(await box.use('open_tools', { names: ['post__search_mail', 'post__send_mail'] })).toBe(
+      JSON.stringify([
+        {
+          name: 'post__search_mail',
+          description: '',
+          parameters: { type: 'object', properties: {} },
+        },
+      ]),
+    );
+    expect(await box.use('use_tool', { name: 'post__send_mail' })).toBe(
+      'error: there is no such tool',
+    );
+    expect(await box.use('use_tool', { name: 'post__search_mail', arguments: {} })).toContain('m1');
+    expect(mockInvoke.mock.calls.map(([made]) => made.tool)).toEqual(['search_mail']);
+  });
+
+  it('takes the first sentence of a description that starts on a new line', async () => {
+    mockConnect.mockImplementation(async ({ server }) => ({
+      state: 'connected',
+      tools:
+        server === 'post'
+          ? [{ name: 'search_mail', description: '\n    Search the mail. More words.\n' }]
+          : LISTED[server],
+    }));
+    expect((await toolbox()).catalog).toBe('post__search_mail: Search the mail.');
+  });
+
+  it('cuts a long answer and says by how much', async () => {
+    mockInvoke.mockImplementation(async () => text('x'.repeat(10_000)));
+    const answer = await (await toolbox()).use('post__search_mail', {});
+    expect(answer).toContain('[cut: 5000 characters left out here; read them with read_more');
+  });
+
+  it('spends its last call on handing over, with nothing else to call, when the tokens run low', async () => {
+    const offered = [];
+    const replies = [
+      say('my_chats', {}),
+      say('my_chats', {}),
+      say('hand_over', {
+        matters: [
+          matter('m1', 'open', 'Sheet'),
+          { ...matter('x', 'open', 'Stray'), sources: [{ kind: 'web', ref: 'http://no.example' }] },
+        ],
+      }),
+    ];
+    const outcome = await readRound(
+      { person, voice: 'acme', reason: 'new', news: [] },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async (messages, _signal, closing) => {
+          offered.push(closing === true);
+          return { message: replies.shift(), used: 30_000 };
+        },
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(offered).toEqual([false, false, true]);
+    expect(outcome).toMatchObject({ ended: 'handed_over', limit: 'tokens', matters: 1 });
+  });
+
+  it('counts its time from the round’s start, connecting included', async () => {
+    const offered = [];
+    await readRound(
+      { person, voice: 'acme', reason: 'new', news: [], started: Date.now() - 4 * 60 * 1000 },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async (_messages, _signal, closing) => {
+          offered.push(closing === true);
+          return { message: say('hand_over', { matters: [] }), used: 1 };
+        },
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(offered).toEqual([true]);
+  });
+
+  it('drops a matter that rests only on what already asks the person, and says so of an answer that names it', async () => {
+    mockInvoke.mockImplementation(async () => text('mail m1 is about LOR-7, mail m2 is new'));
+    const box = () =>
+      toolbox(voice, { asked: [{ ref: 'LOR-7' }, { ref: 'https://github.com/o/r/pull/3' }] });
+    expect(await (await box()).use('post__search_mail', {})).toContain(
+      'no matter rests only on these: LOR-7]',
+    );
+    const { outcome } = await run(
+      [
+        say('hand_over', {
+          matters: [
+            { ...matter('x', 'open', 'Asked'), sources: [{ kind: 'tracker', ref: 'LOR-7' }] },
+            {
+              ...matter('y', 'open', 'Also asked'),
+              sources: [{ kind: 'tracker', ref: 'https://linear.app/t/issue/lor-7/words' }],
+            },
+            {
+              ...matter('z', 'open', 'More than it'),
+              sources: [
+                { kind: 'tracker', ref: 'LOR-7' },
+                { kind: 'mail', ref: 'm2' },
+              ],
+            },
+          ],
+        }),
+      ],
+      { toolboxFor: box },
+    );
+    expect(outcome.matters).toBe(1);
+    const kept = Object.keys(await states());
+    expect(kept).toContain('More than it');
+    expect(kept).not.toContain('Asked');
+    expect(kept).not.toContain('Also asked');
+  });
+
+  it('names an artifact by its address or id alone, and a card only whole', () => {
+    const asking = matcherOf([{ ref: 'pricing', artifact: true }, { ref: 'LOR-1' }]);
+    expect(asking.named('new pricing, see LOR-12')).toEqual([]);
+    expect(asking.named('https://head/artifacts/pricing and (LOR-1)')).toEqual([
+      'pricing',
+      'LOR-1',
+    ]);
+    expect(asking.rests({ kind: 'other', ref: 'pricing' })).toBe(true);
+    expect(asking.rests({ kind: 'mail', ref: 'pricing-2026' })).toBe(false);
+    expect(asking.rests({ kind: 'web', ref: 'https://shop.example/pricing' })).toBe(false);
+    expect(asking.rests({ kind: 'tracker', ref: 'LOR-12' })).toBe(false);
+  });
+
+  it('shows the start and the end of a long answer, reads the rest, and has not read what it did not show', async () => {
+    mockInvoke.mockImplementation(async () =>
+      text(`first ${'a'.repeat(4_000)} hidden-ref-77 ${'b'.repeat(4_000)} last-reply`),
+    );
+    const box = await toolbox();
+    const answer = await box.use('post__search_mail', {});
+    expect(answer).toContain('first ');
+    expect(answer).toContain('last-reply');
+    expect(answer).not.toContain('hidden-ref-77');
+    expect(box.hasRead('hidden-ref-77')).toBe(false);
+    expect(await box.use('read_more', { answer: 1, offset: 3_000 })).toContain('hidden-ref-77');
+    expect(box.hasRead('hidden-ref-77')).toBe(true);
+  });
+
+  it('reads on in a web page without taking it for having read a source', async () => {
+    mockInvoke.mockImplementation(async ({ tool }) =>
+      tool === 'web_fetch'
+        ? text(`${'a'.repeat(4_000)} page-ref-55 ${'b'.repeat(4_000)}`)
+        : ANSWER(tool),
+    );
+    const box = await toolbox();
+    await box.use('web_search', { query: 'shop hours' });
+    await box.use('web_fetch', { url: 'https://shop.example/hours' });
+    expect(await box.use('read_more', { answer: 1, offset: 3_000 })).toContain('page-ref-55');
+    expect(box.hasRead('page-ref-55')).toBe(false);
+  });
+
+  it('takes no abbreviation for the end of a sentence', () => {
+    expect(shortened('Per la dott.ssa Bianchi e la spett. Ditta Verdi scrivi subito', 40)).toBe(
+      'Per la dott.ssa Bianchi e la spett…',
+    );
+    expect(shortened('Il conto di sig. Rossi va pagato subito entro venerdì prossimo', 40)).toBe(
+      'Il conto di sig. Rossi va pagato subito…',
+    );
+    expect(shortened('Vedi art. 5 del contratto firmato e n. 3 allegati al fascicolo', 34)).toBe(
+      'Vedi art. 5 del contratto firmato…',
+    );
+    expect(shortened('Il conto va pagato. Poi scrivi al fornitore per la ricevuta', 30)).toBe(
+      'Il conto va pagato.',
+    );
+  });
+
+  it('counts a matter as asked when the rest of it is the same tracker item’s opaque id', () => {
+    const asking = matcherOf([{ ref: 'LOR-1961' }]);
+    const tracker = (ref) => ({ kind: 'tracker', ref });
+    const card = tracker('LOR-1961');
+    expect(asking.covers([card, tracker('d87c0986-1f2e-4c3b-9a7d-0123456789ab')])).toBe(true);
+    expect(asking.covers([card, tracker('LOR-2000')])).toBe(false);
+    expect(asking.covers([card, { kind: 'mail', ref: '18c0ffee' }])).toBe(false);
+    expect(asking.covers([tracker('10001')])).toBe(false);
+  });
+
+  it('keeps a long title at a whole word or sentence', async () => {
+    const first = 'A first sentence long enough to stand for the whole of it.';
+    const title = `${first} ${'And then words '.repeat(12)}`;
+    await run([say('hand_over', { matters: [matter('t', 'open', title)] })]);
+    expect(Object.keys(await states())).toContain(first);
+    expect(shortened('word '.repeat(40), 42)).toBe('word word word word word word word word…');
+  });
+
+  it('opens a schema without what a call does not need', async () => {
+    mockConnect.mockImplementation(async ({ server }) => ({
+      state: 'connected',
+      tools:
+        server === 'post'
+          ? [
+              {
+                name: 'search_mail',
+                inputSchema: {
+                  $schema: 'x',
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string', description: 'd'.repeat(500), examples: ['a'] },
+                  },
+                },
+              },
+            ]
+          : LISTED[server],
+    }));
+    const opened = JSON.parse(
+      await (await toolbox()).use('open_tools', { names: ['post__search_mail'] }),
+    );
+    expect(opened[0].parameters).toEqual({
+      type: 'object',
+      properties: { title: { type: 'string', description: 'd'.repeat(80) } },
+    });
+  });
+
+  it('records nothing of another voice’s item, and never a second matter on one', async () => {
+    await matters.noteMatter(person.id, {
+      voice: 'chat',
+      sources: [{ kind: 'mail', ref: 'recorded-1' }],
+      title: 'Already there',
+    });
+    const of = (title, ref) => ({
+      ...matter('x', 'open', title),
+      sources: [{ kind: 'mail', ref }],
+    });
+    const outcome = await readRound(
+      {
+        person,
+        voice: 'acme',
+        reason: 'new',
+        news: [],
+        others: [{ kind: 'mail', id: 'theirs-1' }],
+        shared: { mail: ['chat'] },
+      },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async () => ({
+          message: say('hand_over', {
+            matters: [
+              of('Theirs', 'theirs-1'),
+              of('Twice', 'recorded-1'),
+              {
+                ...of('Ours', 'ours-1'),
+                sources: [
+                  { kind: 'mail', ref: 'ours-1' },
+                  { kind: 'mail', ref: 'theirs-1' },
+                ],
+              },
+            ],
+          }),
+          used: 1,
+        }),
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(outcome.matters).toBe(1);
+    const kept = Object.keys(await states());
+    expect(kept).toContain('Ours');
+    expect(kept).not.toContain('Theirs');
+    expect(kept).not.toContain('Twice');
+    const ours = await mongoose.connection.collection('matters').findOne({ title: 'Ours' });
+    expect(ours.sources.map(({ ref }) => ref)).toEqual(['ours-1']);
+  });
+
+  it('compares with another voice only in a box they share, and never against its own matter', async () => {
+    const tracker = (ref) => [{ kind: 'tracker', ref }];
+    await matters.noteMatter(person.id, {
+      voice: 'chat',
+      sources: tracker('PROJ-1'),
+      title: 'Theirs',
+    });
+    await matters.noteMatter(person.id, {
+      voice: 'chat',
+      sources: tracker('PROJ-2'),
+      title: 'Both',
+    });
+    await matters.noteMatter(person.id, {
+      voice: 'acme',
+      sources: tracker('PROJ-2'),
+      title: 'Both',
+    });
+    const record = (ref, title) => ({ ...matter('x', 'open', title), sources: tracker(ref) });
+    const round = (shared, found) =>
+      readRound(
+        { person, voice: 'acme', reason: 'new', news: [], shared },
+        {
+          toolboxFor: () => toolbox(),
+          modelFor: async () => async () => ({
+            message: say('hand_over', { matters: found }),
+            used: 1,
+          }),
+          knownMatters: async () => [],
+          matters,
+          mayWrite: async () => true,
+          accountGone: async () => false,
+          zoneOf: async () => 'UTC',
+        },
+      );
+    expect((await round({}, [record('PROJ-1', 'Ours of the same number')])).matters).toBe(1);
+    expect((await round({ tracker: ['chat'] }, [record('PROJ-2', 'Both, newer')])).matters).toBe(1);
+  });
+
+  it('says which of its new items a round at its limit never looked at', async () => {
+    let seen;
+    const outcome = await readRound(
+      {
+        person,
+        voice: 'acme',
+        reason: 'new',
+        news: [{ kind: 'mail', count: 2 }],
+        items: [
+          { kind: 'mail', id: 'm1' },
+          { kind: 'mail', id: 'm2' },
+        ],
+      },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async (messages, _signal, closing) => {
+          seen = messages[0].content;
+          return {
+            message: closing
+              ? say('hand_over', { matters: [] })
+              : say('post__search_mail', { messageId: 'm1' }),
+            used: 30_000,
+          };
+        },
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(seen).toContain('mail: m1, m2');
+    expect(outcome.limit).toBe('tokens');
+    expect(outcome.unseen).toEqual([{ kind: 'mail', id: 'm2' }]);
+  });
+
+  const sharedRound = (round, replies) =>
+    readRound(
+      { person, voice: 'acme', reason: 'day', news: [], shared: { mail: ['chat'] }, ...round },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async () => ({
+          message: replies.shift() ?? new AIMessage(''),
+          used: 1,
+        }),
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+
+  it('keeps no matter on a cited mail that is another voice’s, and says whose it is', async () => {
+    const of = (title, ref) => ({
+      ...matter('x', 'open', title),
+      sources: [{ kind: 'mail', ref }],
+    });
+    const sortCited = jest.fn(async () => ({
+      others: [{ voice: 'chat', items: [{ kind: 'mail', id: 'bill-1' }] }],
+      cost: { calls: 1, promptTokens: 5, completionTokens: 1 },
+    }));
+    const outcome = await sharedRound({ sortCited }, [
+      say('hand_over', {
+        matters: [of('A bill of the person', 'bill-1'), of('Acme work', 'work-1')],
+      }),
+    ]);
+    expect(sortCited).toHaveBeenCalledWith([
+      { kind: 'mail', id: 'bill-1' },
+      { kind: 'mail', id: 'work-1' },
+    ]);
+    expect(outcome.matters).toBe(1);
+    expect(outcome.handed).toEqual([{ voice: 'chat', items: [{ kind: 'mail', id: 'bill-1' }] }]);
+    expect(Object.keys(await states())).not.toContain('A bill of the person');
+  });
+
+  it('asks once for a mail it never opened, then takes the record', async () => {
+    mockConnect.mockImplementation(async ({ server }) => ({
+      state: 'connected',
+      tools:
+        server === 'post'
+          ? [{ name: 'search_mail' }, { name: 'get_mail_content' }]
+          : LISTED[server],
+    }));
+    const box = () =>
+      toolbox(voice, {
+        fetchReads: async () => ({ post: ['search_mail', 'get_mail_content'] }),
+      });
+    const record = say('hand_over', {
+      matters: [
+        { ...matter('x', 'open', 'Action required'), sources: [{ kind: 'mail', ref: 'act-1' }] },
+      ],
+    });
+    const seen = [];
+    const replies = [record, record];
+    const outcome = await readRound(
+      { person, voice: 'acme', reason: 'new', news: [] },
+      {
+        toolboxFor: box,
+        modelFor: async () => async (messages) => {
+          seen.push(messages.at(-1).content);
+          return { message: replies.shift(), used: 1 };
+        },
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(seen[1]).toContain('you have not opened these mails: act-1');
+    expect(outcome.matters).toBe(1);
+  });
+
+  it('keeps the hand-over it sent back when no second one comes, and asks no known mail to be opened', async () => {
+    mockConnect.mockImplementation(async ({ server }) => ({
+      state: 'connected',
+      tools: server === 'post' ? [{ name: 'get_mail_content' }] : LISTED[server],
+    }));
+    const of = (title, ref) => ({
+      ...matter('x', 'open', title),
+      sources: [{ kind: 'mail', ref }],
+    });
+    const round = (replies, known = []) =>
+      readRound(
+        { person, voice: 'acme', reason: 'new', news: [] },
+        {
+          toolboxFor: () =>
+            toolbox(voice, { fetchReads: async () => ({ post: ['get_mail_content'] }) }),
+          modelFor: async () => async () => {
+            const next = replies.shift();
+            if (next instanceof Error) {
+              throw next;
+            }
+            return { message: next ?? new AIMessage(''), used: 1 };
+          },
+          knownMatters: async () => known,
+          matters,
+          mayWrite: async () => true,
+          accountGone: async () => false,
+          zoneOf: async () => 'UTC',
+        },
+      );
+    for (const [ref, after] of [
+      ['silent-1', []],
+      ['failed-1', [new Error('window')]],
+    ]) {
+      const outcome = await round([say('hand_over', { matters: [of(ref, ref)] }), ...after]);
+      expect(outcome).toMatchObject({ ended: 'handed_over', matters: 1 });
+    }
+    const outcome = await round(
+      [say('hand_over', { matters: [of('Known one', 'known-1')] })],
+      [{ title: 'Known one', sources: [{ kind: 'mail', ref: 'known-1' }] }],
+    );
+    expect(outcome.ended).toBe('handed_over');
+  });
+
+  it('sorts and hands on nothing another voice of the box already has a matter on', async () => {
+    await matters.noteMatter(person.id, {
+      voice: 'chat',
+      sources: [{ kind: 'mail', ref: 'had-1' }],
+      title: 'Had',
+    });
+    const sortCited = jest.fn(async () => ({ others: [], cost: null }));
+    const of = { ...matter('x', 'open', 'Again'), sources: [{ kind: 'mail', ref: 'had-1' }] };
+    await sharedRound({ sortCited }, [say('hand_over', { matters: [of] })]);
+    expect(sortCited).not.toHaveBeenCalled();
+  });
+
   it('stops inside one reply at its call limit', async () => {
     const many = new AIMessage({
       content: '',
@@ -556,8 +1044,8 @@ describe('a round of reading', () => {
         args: {},
       })),
     });
-    const { outcome } = await run([many]);
-    expect(outcome.ended).toBe('calls');
+    const { outcome } = await run([many, say('hand_over', { matters: [] })]);
+    expect(outcome).toMatchObject({ ended: 'handed_over', limit: 'calls' });
   });
 
   it('writes nothing for a model that hands nothing over', async () => {

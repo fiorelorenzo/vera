@@ -5,6 +5,8 @@
 import { spawn } from "node:child_process";
 import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { SANDBOX_SCRATCH } from "../services/workspace/sandbox-shape.mjs";
+import { RELAY_SPEND_FILE } from "../services/websearch/model-relay.mjs";
 
 /** The run records' tree (a directory of the services' home): `runs/`, `events`, transcripts, `research/` and the git worktrees of each run. */
 export const RUNS_DIR = "agent-pickup";
@@ -15,8 +17,10 @@ export const RUNS_EXPORT_EXCLUDE = `${RUNS_DIR}/worktrees`;
  * What a backup leaves out of the trees it carries, by tree key. Under the head's data (`data`), the subscription proxy's `logs/`: files of refused requests, conversation included, that an
  * earlier config let it write beside the sign-ins. The rest is left out because the coding work that wrote it is gone: the run records live in the services' state (`svc-state`) and the sealed GitHub App records
  * under the Settings service's state (`state`, as `settings/github`). The clones (`home/projects`) were never in a copy. A restore of an older backup that still has them skips them with the same list.
+ * Under the workspace (`workspace`), `scratch/`: the directories of offline runs and of project checks, which live only as long as their run and may hold a copy of a repository.
+ * Also left out of the services' state: the hour of research spend the model relay keeps across restarts, which is worth nothing later.
  */
-export const BACKUP_LEFT_OUT = Object.freeze({ "svc-state": Object.freeze([`./${RUNS_DIR}`]), state: Object.freeze(["settings/github"]), data: Object.freeze(["subscription-proxy/logs"]) });
+export const BACKUP_LEFT_OUT = Object.freeze({ "svc-state": Object.freeze([`./${RUNS_DIR}`, `./${RELAY_SPEND_FILE}`]), state: Object.freeze(["settings/github"]), data: Object.freeze(["subscription-proxy/logs"]), workspace: Object.freeze([`./${SANDBOX_SCRATCH}`]) });
 
 /**
  * The three places, in the order they are shown and removed.

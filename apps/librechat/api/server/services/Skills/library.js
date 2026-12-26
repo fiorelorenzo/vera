@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The head's client of the skills service's per-person library (`/v1/library/`, `src/services/skills/library-http.mjs`). It is how the
  * head's own skills page writes, reads and removes a person's OWN skills: the service owns the files (a git working copy, a lint

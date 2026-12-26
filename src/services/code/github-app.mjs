@@ -1,7 +1,7 @@
 // The identity a run works GitHub with: a GitHub App of the owner's, whose private key only the code service reads. Each lease mints a token for
 // one repository, with the permissions that lease needs and no other, which GitHub ends after an hour. The delivery credential that merges and
 // releases is a different identity and never leaves the service, so the rulesets of the repository can stop this App where the run must not
-// write (docs/servers/code.md, "What a run is given").
+// write (docs/develop/servers/code.md, "What a run is given").
 import { sign } from "node:crypto";
 import { GITHUB_URL, GitHubError } from "./github.mjs";
 
@@ -9,6 +9,9 @@ const TIMEOUT_MS = 15_000;
 /** GitHub takes an App's own token for ten minutes at most; a clock a little ahead of GitHub's is allowed for. */
 const APP_TOKEN_S = 540;
 const CLOCK_SKEW_S = 60;
+
+/** All a chat's reading of code is ever given, whatever the App itself holds. */
+export const READ_PERMISSIONS = Object.freeze(["contents", "metadata", "issues", "pull_requests"]);
 
 const base64url = (value) => Buffer.from(value).toString("base64url");
 
@@ -49,6 +52,27 @@ export function createGitHubApp({ appId, privateKey, fetch: send = fetch, url = 
   }
 
   return {
+    /** The App's installation that covers `repo`, or null where it is not installed there or is suspended. */
+    async installationOf(repo) {
+      try {
+        const installation = await call("GET", `/repos/${repo}/installation`, appToken());
+        return installation.suspended_at ? null : installation;
+      } catch (error) {
+        if (error.status === 404) return null;
+        throw error;
+      }
+    },
+
+    /**
+     * A token that only reads the repositories `repositoryIds` of an installation: every permission it asks is `read`, and only those
+     * of `READ_PERMISSIONS` the installation holds. GitHub refuses (422) a repository the installation does not cover.
+     */
+    async readAccess(installation, repositoryIds) {
+      const permissions = Object.fromEntries(READ_PERMISSIONS.filter((name) => name === "metadata" || installation.permissions?.[name]).map((name) => [name, "read"]));
+      const made = await call("POST", `/app/installations/${installation.id}/access_tokens`, appToken(), { repository_ids: repositoryIds, permissions });
+      return { token: made.token, expiresAt: made.expires_at };
+    },
+
     /** What a run pushes its branch and opens its pull request with: no actions, no workflows. */
     pushToken: (repo) => token(repo, { contents: "write", pull_requests: "write" }),
     readToken: (repo) => token(repo, { contents: "read" }),

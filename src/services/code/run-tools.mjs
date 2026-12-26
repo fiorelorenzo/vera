@@ -1,7 +1,7 @@
-// What a run may ask of the service while it works (docs/servers/code.md, "What a run can do"): ask the owner, hand off, read its own card
+// What a run may ask of the service while it works (docs/develop/servers/code.md, "What a run can do"): ask the owner, hand off, read its own card
 // and put a link on it. The runner calls these for its run's host tools, under the run's claim; the run itself holds no tracker token. Each
 // answers with the sentence the agent is given back.
-import { plainText } from "../../shared/question.mjs";
+import { cutMarked, plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { SUMMARY_MAX, TITLE_MAX, askAgain, cardRead, makeAbout, refOf, titleOf } from "./about.mjs";
 import { appPath } from "../../shared/push-path.mjs";
@@ -13,7 +13,7 @@ const MAX_TEXT = 8000;
 /** How often a handoff that names no `askTitle` or `askSummary` is sent back before the card's own words are used: work is never stuck on it. */
 const UNNAMED_MAX = 2;
 
-const text = (value, max = MAX_TEXT) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+const text = (value, max = MAX_TEXT) => (typeof value === "string" ? cutMarked(value.trim(), max) : "");
 const list = (value) => (Array.isArray(value) ? value.map((item) => text(item, 500)).filter(Boolean).slice(0, 20) : []);
 const choices = (value) => list(value).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS);
 
@@ -68,11 +68,12 @@ export function createRunTools({ place, languages, appUrl, installations = [], o
       const other = tag !== strings.tag;
       const cardQuestion = text(input.cardQuestion);
       const cardOptions = choices(input.cardOptions);
-      const both = other && Boolean(cardQuestion) && cardOptions.length === options.length;
+      const cardContext = text(input.cardContext);
+      const both = other && Boolean(cardQuestion) && cardOptions.length === options.length && (!context || Boolean(cardContext));
       if (other && !both && !card.unsaid) {
         store.update((state) => (state.cards[claim.key].unsaid = true));
         asking.delete(claim.key);
-        return { ok: false, say: `Not asked yet. The card is written in ${languageName(tag)}: ask again with \`cardQuestion\` and \`cardOptions\` too, the same question and the same options in ${languageName(tag)}, as many and in the same order.` };
+        return { ok: false, say: `Not asked yet. The card is written in ${languageName(tag)}: ask again with \`cardQuestion\` and \`cardOptions\` too, and \`cardContext\` when you give a \`context\`: the same question, context and options in ${languageName(tag)}, the options as many and in the same order.` };
       }
       const whom = askee.of(card);
       let gateId;
@@ -98,9 +99,9 @@ export function createRunTools({ place, languages, appUrl, installations = [], o
         return gone;
       }
       store.update((state) => delete state.cards[claim.key].unsaid);
-      const listed = (said, among) => [said, among.map((option) => `- ${option}`).join("\n")].filter(Boolean).join("\n\n");
+      const listed = (said, detail, among) => [said, detail, among.map((option) => `- ${option}`).join("\n")].filter(Boolean).join("\n\n");
       let session = body;
-      if (both) session = listed(place(card).asks(refOf(card), cardQuestion), cardOptions);
+      if (both) session = listed(place(card).asks(refOf(card), cardQuestion), context ? cardContext : "", cardOptions);
       // A run that would not say it in the card's language: the session says where to read it, and nothing in another.
       else if (other) {
         // An issue of GitHub may be anybody's to read: it gets the address of Vera and nothing of the question's.

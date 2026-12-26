@@ -21,13 +21,13 @@
 //     gets the first answer's receipt.
 import { ownsRecord } from "../../tenant/scope.mjs";
 import { decideGate } from "./approval-decisions.mjs";
-import { MAX_ANSWER_TEXT, checkContent, isAbout, resolutionOf, schemaOfGate } from "../../shared/question.mjs";
+import { MAX_ANSWER_TEXT, checkContent, cutMarked, isAbout, resolutionOf, schemaOfGate } from "../../shared/question.mjs";
+import { MAX_QUESTION } from "./gate-store.mjs";
 
 const GATE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const KEY = /^[A-Za-z0-9._:-]{1,80}$/;
 /** A question that was just closed stays in the list for this long, so a second device sees it end instead of vanishing. */
 const SETTLED_VISIBLE_MS = 60_000;
-const QUESTION_SHOWN = 4000;
 
 /** The key a lease's question is about, as the card says it: only the short strings the service wrote, never anything else the gate holds. */
 function leaseOf(gate) {
@@ -44,10 +44,10 @@ const ok = (extra) => ({ status: 200, body: { ok: true, ...extra } });
 const codeAsk = (gate) => Boolean(gate.form?.code || gate.form?.source === "finding");
 
 /**
- * A question that is the person's whatever their role says: their own machine's, a key's their machine asked for, or one of Vera Code about a card
- * they delegated (`code`, or the drafted card of a finding). Whose it is, is checked apart from this.
+ * A question that is the person's whatever their role says: their own machine's, a key's their machine asked for, one of Vera Code about a card
+ * they delegated (`code`, or the drafted card of a finding), or one of a plan they started. Whose it is, is checked apart from this.
  */
-const ownAsk = (gate) => Boolean(gate.form?.ask || gate.form?.lease?.machine) || codeAsk(gate);
+const ownAsk = (gate) => Boolean(gate.form?.ask || gate.form?.lease?.machine || gate.form?.plan) || codeAsk(gate);
 
 /**
  * What was answered, for the head's ledger, when the question is one of Vera Code: its title, its card and the answer chosen, in the
@@ -110,7 +110,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
         const ended = gate.closed === "withdrawn" ? "cancelled" : lapsed ? "expired" : "answered";
         const status = gate.status === "pending" ? "pending" : ended;
         asks.push({
-          id: gate.id, kind: "gate", status, question: String(gate.question ?? "").slice(0, QUESTION_SHOWN), options: gate.options ?? [], profile: null,
+          id: gate.id, kind: "gate", status, question: cutMarked(String(gate.question ?? ""), MAX_QUESTION), options: gate.options ?? [], profile: null,
           requestedSchema: schemaOfGate(gate),
           ...(codeAsk(gate) ? { code: true } : {}), ...(isAbout(gate.form?.about) ? { about: gate.form.about } : {}),
           createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}), ...(gate.form?.ask?.name ? { from: String(gate.form.ask.name).slice(0, 60) } : {}),

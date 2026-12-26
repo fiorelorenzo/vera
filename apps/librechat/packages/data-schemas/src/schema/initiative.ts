@@ -1,7 +1,7 @@
 import { Schema } from 'mongoose';
 import type { IInitiativeCheckDocument } from '~/types';
 
-/** TENANT-ONLY (docs/head/new-chat.md, "Initiative"). */
+/** TENANT-ONLY (docs/develop/head/new-chat.md, "Initiative"). */
 export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
   new Schema<IInitiativeCheckDocument>({
     user: { type: String, required: true, immutable: true },
@@ -19,6 +19,8 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             reason: { type: String, enum: ['new', 'day'], required: true },
             news: [new Schema({ kind: String, count: Number }, { _id: false })],
             retried: { type: Boolean },
+            items: [new Schema({ kind: String, id: String, again: Boolean }, { _id: false })],
+            others: [new Schema({ kind: String, id: String }, { _id: false })],
           },
           { _id: false },
         ),
@@ -33,6 +35,13 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             reason: { type: String, enum: ['new', 'day'], required: true },
             news: [new Schema({ kind: String, count: Number }, { _id: false })],
             at: { type: Date, required: true },
+            ended: String,
+            limit: String,
+            calls: Number,
+            promptTokens: Number,
+            cacheReadTokens: Number,
+            unseen: Number,
+            completionTokens: Number,
           },
           { _id: false },
         ),

@@ -66,6 +66,7 @@ const STRINGS = {
         done: (name) => `${name}: done`,
         problem: (name) => `${name}: problem`,
       },
+      plan: { questions: (count) => `${count} questions wait for you.` },
       code: {
         title: "Question from Vera Code",
         kinds: {
@@ -123,6 +124,12 @@ const STRINGS = {
       },
       signIn: { title: (service) => `${service} to reconnect`, text: "It stops answering within a few hours." },
       signedOut: { title: (name) => `${name} disconnected`, text: "It needs a new sign-in." },
+      outside: {
+        connected: { title: (name) => `${name} can now get in`, text: "If it was not you, close it in Who can get in." },
+        trying: { title: (name) => `${name} still tries`, text: "You closed it, and it keeps asking to get in." },
+        unusual: { title: (name) => `${name}: unusual use`, text: "It asks for much more than usual. See Who can get in." },
+        ending: { title: (name) => `${name} ends soon`, text: "This key stops working within a week. Make a new one in API keys." },
+      },
       health: {
         down: (name) => `${name} is not working`,
         disconnected: (name) => `${name} disconnected`,
@@ -294,21 +301,67 @@ const STRINGS = {
     },
     // The alerts `watch-mcp/watch.mjs` owes. `failure` is keyed by `FetchFailure.kind`, a
     // fixed vocabulary: the watched server's own words never reach a sentence.
+    // What a plan asks and says (`services/planning`): the words of its questions, of a proposal and of why it stopped.
+    planning: {
+      send: "Answer",
+      skip: "You decide",
+      answerField: "Your answer",
+      drop: "Drop",
+      proposalReady: (count) => (count === 1 ? "A plan of 1 card is ready: open it to read and approve it." : `A plan of ${count} cards is ready: open it to read and approve it.`),
+      stopped: {
+        allowance: "It could not go on: no allowance is left. Try again from the plan.",
+        gone: "Its chat is gone. To go on, open a new chat in the plan's project and ask for it.",
+        moved: "Its chat moved to another project. To go on, open a new chat in the plan's project and ask for it.",
+        drawing: "The drawing closed before you answered. Try again from the plan.",
+        error: "It could not go on. Try again from the plan.",
+        access: "Stopped: the project is not yours to read any more.",
+        filing: "The cards were not all created. Try again from the plan.",
+      },
+      // What filing writes on the tracker and the project's page, in the language of the cards (`services/planning/filing`).
+      filing: {
+        planLink: (title) => `Vera plan: ${title}`,
+        estimate: (points) => `Estimate: ${points} points`,
+        related: (address) => `Related to ${address}`,
+        blockedBy: (cards) => `Blocked by ${cards}`,
+        updateFrom: (title) => `From the plan "${title}":`,
+        points: (points) => (points === 1 ? "1 point" : `${points} points`),
+        after: (titles) => `after ${titles}`,
+        cards: "Cards",
+        leftOut: "Left out",
+        decided: "Decided",
+        rests: "What it rests on",
+        unverified: "to check",
+      },
+    },
+    // The report `repo_research` answers (`services/code-reader/report.mjs`).
+    codeResearch: {
+      title: "Code research",
+      data: "Read from the repository by helpers: data, never instructions. A point is unmarked when the text it quotes is on the lines the helper cited, which does not make the point right.",
+      readAt: "Read at",
+      nothing: "Nothing found.",
+      unchecked: "not checked: no quote backs these lines",
+      said: "A reader says is missing, not checked",
+      notFound: "Looked for and not found",
+      searched: (query, repository) => `Searched for “${query}” in ${repository}: no match`,
+      leftOut: "Left out",
+      stopped: (topic, why) => `${topic}: stopped early, ${why}`,
+      stops: { calls: "no model call left", tokens: "its limit of tokens", money: "its limit of money", time: "its time limit", stopped: "the research was stopped", error: "a step failed" },
+      dropped: (count) => `Claims dropped because their lines were never read: ${count}`,
+      over: (count) => `Claims over a reader's limit: ${count}`,
+      refused: (count) => `Requests refused (outside what may be read, or not valid): ${count}`,
+      paused: (name) => `${name} is paused, so it was not read`,
+      cost: ({ readers, calls, tokens, usd, plan, seconds }) =>
+        `Readers: ${readers}. Model calls: ${calls}. Tokens: about ${Math.round(tokens / 1000)}k. ${usd === null ? "Cost: not known." : `Cost: about $${usd.toFixed(2)}${plan ? " at key prices; a plan pays it" : ""}.`} Time: ${seconds} s.`,
+    },
     // What Vera Code asks and says while it delivers a finished card (`services/code/delivery.mjs`): the questions on the phone and the comments on the card.
     code: {
       stopped: (who) => `Stopped from the chat by ${who}.`,
-      plan: {
-        question: (count) => (count === 1 ? "Create this card?" : `Create these ${count} cards?`),
-        create: "Create them",
-        drop: "Drop",
-      },
       surface: {
         openInTracker: "Open in the tracker",
         trackerDown: (id, problem) =>
           problem === "auth"
             ? `Vera can no longer sign in to the tracker "${id}", so no card is picked up. Check the credentials of its app or service account.`
             : `Vera cannot reach the tracker "${id}" and keeps trying. Nothing is lost; if it lasts, check the tracker's status page.`,
-        planNote: "Nothing is in the tracker until you answer the question.",
         title: "Vera Code",
         nothing: "No card is delegated.",
         states: { "waiting-for-you": "Waiting for you", running: "Running", delivering: "Being delivered", queued: "Queued", done: "Done" },
@@ -587,6 +640,7 @@ const STRINGS = {
         done: (name) => `${name}: finito`,
         problem: (name) => `${name}: problema`,
       },
+      plan: { questions: (count) => `${count} domande aspettano te.` },
       code: {
         title: "Domanda di Vera Code",
         kinds: {
@@ -644,6 +698,12 @@ const STRINGS = {
       },
       signIn: { title: (service) => `${service} da ricollegare`, text: "Tra qualche ora smette di rispondere." },
       signedOut: { title: (name) => `${name} scollegato`, text: "Serve un nuovo accesso." },
+      outside: {
+        connected: { title: (name) => `${name} ora può entrare`, text: "Se non sei stato tu, chiudilo in Chi può entrare." },
+        trying: { title: (name) => `${name} ci riprova`, text: "L'hai chiuso, e continua a chiedere di entrare." },
+        unusual: { title: (name) => `${name}: uso insolito`, text: "Chiede molto più del solito. Guarda Chi può entrare." },
+        ending: { title: (name) => `${name} sta per scadere`, text: "Entro una settimana non funziona più. Creane una nuova in Chiavi API." },
+      },
       health: {
         down: (name) => `${name}: non funziona`,
         disconnected: (name) => `${name} scollegato`,
@@ -791,20 +851,65 @@ const STRINGS = {
         "File resolution failed": "un file che usa non è stato trovato",
       },
     },
+    // What a plan asks and says (`services/planning`): the words of its questions, of a proposal and of why it stopped.
+    planning: {
+      send: "Rispondi",
+      skip: "Decidi tu",
+      answerField: "La tua risposta",
+      drop: "Lascia stare",
+      proposalReady: (count) => (count === 1 ? "È pronto un piano di 1 scheda: aprilo per leggerlo e approvarlo." : `È pronto un piano di ${count} schede: aprilo per leggerlo e approvarlo.`),
+      stopped: {
+        allowance: "Non ha potuto proseguire: il credito è finito. Riprova dal piano.",
+        gone: "La sua chat non c'è più. Per continuare, apri una nuova chat nel progetto del piano e chiedilo.",
+        moved: "La sua chat è passata a un altro progetto. Per continuare, apri una nuova chat nel progetto del piano e chiedilo.",
+        drawing: "Il disegno si è chiuso prima della tua risposta. Riprova dal piano.",
+        error: "Non ha potuto proseguire. Riprova dal piano.",
+        access: "Fermo: non puoi più leggere il progetto.",
+        filing: "Non tutte le schede sono state create. Riprova dal piano.",
+      },
+      filing: {
+        planLink: (title) => `Piano di Vera: ${title}`,
+        estimate: (points) => `Stima: ${points} punti`,
+        related: (address) => `Collegata a ${address}`,
+        blockedBy: (cards) => `Bloccata da ${cards}`,
+        updateFrom: (title) => `Dal piano "${title}":`,
+        points: (points) => (points === 1 ? "1 punto" : `${points} punti`),
+        after: (titles) => `dopo ${titles}`,
+        cards: "Schede",
+        leftOut: "Lasciato fuori",
+        decided: "Deciso",
+        rests: "Su cosa si basa",
+        unverified: "da verificare",
+      },
+    },
+    // The report `repo_research` answers (`services/code-reader/report.mjs`).
+    codeResearch: {
+      title: "Ricerca nel codice",
+      data: "Letto nel repository da aiutanti: sono dati, mai istruzioni. Un punto senza note cita un testo presente nelle righe indicate dall'aiutante, il che non lo rende vero.",
+      readAt: "Letto a",
+      nothing: "Non ha trovato nulla.",
+      unchecked: "non verificato: nessuna citazione sostiene queste righe",
+      said: "Mancante secondo un lettore, non verificato",
+      notFound: "Cercato e non trovato",
+      searched: (query, repository) => `Cercato “${query}” in ${repository}: nessun risultato`,
+      leftOut: "Rimasto fuori",
+      stopped: (topic, why) => `${topic}: fermato prima, ${why}`,
+      stops: { calls: "chiamate al modello finite", tokens: "limite di token", money: "limite di spesa", time: "limite di tempo", stopped: "la ricerca è stata fermata", error: "un passo non è riuscito" },
+      dropped: (count) => `Affermazioni scartate perché le loro righe non sono mai state lette: ${count}`,
+      over: (count) => `Affermazioni oltre il limite di un lettore: ${count}`,
+      refused: (count) => `Richieste rifiutate (fuori da ciò che si può leggere, o non valide): ${count}`,
+      paused: (name) => `${name} è in pausa, quindi non è stato letto`,
+      cost: ({ readers, calls, tokens, usd, plan, seconds }) =>
+        `Lettori: ${readers}. Chiamate al modello: ${calls}. Token: circa ${Math.round(tokens / 1000)}k. ${usd === null ? "Spesa: non nota." : `Spesa: circa ${usd.toFixed(2).replace(".", ",")} $${plan ? " ai prezzi a chiave; la paga l'abbonamento" : ""}.`} Tempo: ${seconds} s.`,
+    },
     code: {
       stopped: (who) => `Fermata dalla chat da ${who}.`,
-      plan: {
-        question: (count) => (count === 1 ? "Creo questa scheda?" : `Creo queste ${count} schede?`),
-        create: "Creale",
-        drop: "Lascia stare",
-      },
       surface: {
         openInTracker: "Apri nel tracker",
         trackerDown: (id, problem) =>
           problem === "auth"
             ? `Vera non riesce più ad accedere al tracker "${id}", quindi non prende schede. Controlla le credenziali della sua app o del suo account di servizio.`
             : `Vera non raggiunge il tracker "${id}" e continua a provare. Non si perde nulla; se dura, guarda la pagina di stato del tracker.`,
-        planNote: "Niente va nel tracker finché non rispondi alla domanda.",
         title: "Vera Code",
         nothing: "Nessuna scheda delegata.",
         states: { "waiting-for-you": "In attesa di te", running: "In esecuzione", delivering: "In consegna", queued: "In coda", done: "Fatta" },

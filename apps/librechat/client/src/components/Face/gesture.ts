@@ -1,8 +1,8 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * The gesture the face makes for the tool that runs, decided here from the tool's name and its connector, never by the model
- * (the table of `docs/head/new-chat.md`). The head's own tools go by the kind `getToolIconType` gives them and the send tools by
+ * (the table of `docs/develop/head/new-chat.md`). The head's own tools go by the kind `getToolIconType` gives them and the send tools by
  * `messageKindForTool`, the two classifications the tool cards already use; a connector's tools by the rules below, first match
  * wins. A tool with no rule is plain `working`.
  */

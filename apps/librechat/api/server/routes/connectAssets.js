@@ -4,7 +4,7 @@ const path = require('node:path');
 const express = require('express');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: the client").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("Machines: the client").
  *
  * The two files a person's machine downloads to connect, from the head's own image (`/app/connect`, staged from `connect` by
  * `deploy/overlay/stage.mjs`; `TENANT_CONNECT_DIR` in a spec), so a machine gets the client of the installation's own version. No session: the script is public text, a ticket is what connects a machine.

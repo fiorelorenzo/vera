@@ -26,7 +26,7 @@
 // A release's merge commit also rewrites `upstream.json`. Never pushes and never touches `main`; exit 0: clean,
 // branch ready; 2: conflicts to resolve; 1: refused or failed. Run it in a worktree of this repo, not in the
 // checkout the live services run from: it switches branches and rewrites files under `apps/librechat`.
-// `docs/fork.md` ("Taking in upstream") is the how-to.
+// `docs/develop/fork.md` ("Taking in upstream") is the how-to.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -226,7 +226,7 @@ function conflictReport({ git, out, repo, flags }, branch, came, files, finish, 
   files.forEach((f) => out(`  ${f}`));
   out(`\nResolve them in ${repo}, then \`git add\` each file and run \`${finish}\`.`);
   out(`To give up: \`${abort}\`, \`git ${came.join(" ")}\`, \`git branch -D ${branch}\`. ${flags.from} is untouched either way.`);
-  out("A conflicted hunk answers one question first: does the fork's change still exist upstream? docs/fork.md says how to resolve a large list and which seams to keep.");
+  out("A conflicted hunk answers one question first: does the fork's change still exist upstream? docs/develop/fork.md says how to resolve a large list and which seams to keep.");
 }
 
 const unmerged = (git) => git(["diff", "--name-only", "--diff-filter=U"]).stdout.split("\n").filter(Boolean);
@@ -236,7 +236,7 @@ function nextChecks({ git, out, repo, base }, branch) {
   out(`\nChecks to run next, in ${join(repo, FORK_PREFIX)}:`);
   if (lock) out("  - npm ci                  (package-lock.json changed)");
   out("  - npm run frontend        (fails loudly)");
-  out("  - npm run test:all        (or the specs of the areas the change touched; docs/fork.md names the seams to keep)");
+  out("  - npm run test:all        (or the specs of the areas the change touched; docs/develop/fork.md names the seams to keep)");
   out("  - node deploy/fork/base-image.mjs   (build the base image, then grep a string you changed out of the served client chunk)");
   out(`\nThen land it: push ${branch} and open a PR into main (nothing here pushes for you).`);
 }

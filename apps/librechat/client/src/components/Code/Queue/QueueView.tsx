@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Vera Code's queue as a page (docs/head/code-queue.md): what is in hand, what comes next and why, and what waits, with the
+ * TENANT-ONLY. Vera Code's queue as a page (docs/develop/head/code-queue.md): what is in hand, what comes next and why, and what waits, with the
  * most cards at once on top. It follows the service by itself, and a card under the person's pointer or keyboard keeps its place until
  * they leave it.
  */
@@ -530,7 +530,7 @@ function Question({ row, known }: { row?: InitiativeRow; known: boolean }) {
   }
   return (
     <div className="border-border-medium mx-3 mt-2 overflow-hidden rounded-lg border sm:ml-11">
-      <Row row={row} open={open} onOpenChange={setOpen} onSettled={() => {}} attended />
+      <Row row={row} open={open} onOpenChange={setOpen} onSettled={() => {}} />
     </div>
   );
 }

@@ -38,6 +38,8 @@
 //   GET    /v1/connections/jobs/:id      the apply job of the caller's own change, without the output of its steps
 //   GET    /v1/connections/browsers      the caller's own browser profiles (an administrator's too), without `settings.read`
 //   GET    /v1/machine/connectors?machineId=  the connectors the caller's machine receives: the servers they reach and one of their voices mounts, with those voices (and the client each works for) and what each says of the connector's tools; needs no capability (the head's relay asks it)
+//   GET    /v1/outside/connectors        the connectors an app outside Vera may be served as the caller (no database connector), in the shape above; needs no capability (the head asks it)
+//   POST   /v1/outside/levels            { tools: [{ connector, name, annotations?, args?, digest?, description?, inputs? }] } -> { levels }: each tool's level of access from outside, the call's when `args` is given; needs no capability
 //   GET    /v1/machine/secrets?machineId=  the keys the caller's machine may read: [{ name, kind, note, path }], never a value; needs no capability, the grant on each key is the rule (the head's relay asks it)
 //   GET    /v1/secrets                   the keys machines may read: name, note, kind, path, owner, what holds the value, the machines granted, whether a value is set and when it was last read; never a value; needs settings.read
 //   PUT    /v1/secrets/:name             { value, machineId?, note?, kind?, path? } seals a value (201 for a new name, which the caller owns and which is granted to `machineId`); needs secrets.write
@@ -70,6 +72,7 @@
 //   POST   /v1/connectors/proposal       { tools: [{ name, readOnly }] } what each tool would do by default: { proposal: { [name]: "free" | "asks" } }; needs connectors.add_custom
 //   POST   /v1/connectors/:name/classify { readTools, expectedRevision } sets which tools of a custom connector just added run freely, once; a change like any other
 //   POST   /v1/connectors/:name/seen     somebody looked at the tools a connector changed: they are known from now on, and stop asking
+//   POST   /v1/connectors/:name/accept   { tools: { name: digest } } tools whose description or inputs changed are given to apps outside again, in the form shown
 //   POST   /v1/connectors/:name/check    { ok, tools?, asks?, code?, reason?, call? } records the last check of a connector (the head's own check route posts it)
 //   POST   /v1/models/test               { provider, model? } or { kind, baseURL?, model, key } one tiny completion to a provider (a saved one with its stored key, or a draft with the key typed) and the models it lists
 //   POST   /v1/models/refresh            { provider? } reads the model list of every provider that has one (or of one) now: per provider ok, how many it listed, the model ids new and gone, and the catalog
@@ -102,8 +105,11 @@
 //   DELETE /v1/accounts/:id              removes an account (id URL-encoded): the caller's own, or anyone's for an administrator
 //   POST   /v1/accounts/sign-in/confirm  { state, choice: "move" | "share" | "keep" } answers a sign-in that ended in `confirm` (the account is held by someone else)
 //   PUT    /v1/accounts/:id/access       { name?, grants: [{ who, models }] } an administrator names the account and says who uses it, each person (email), role (`role:<name>`) or service (`service:<id>`) with every model (`["*"]`) or a subset of model ids
-//   GET    /v1/accounts/choices[?person=]  { person, role, proxy, groups, voices }: the model picker of the caller, one group per account or key they may use, and the model each voice on a plan answers them with; an administrator may name a person to read theirs
-//   GET    /v1/accounts/model?job=&choice=&chat=&own=&kept=&account=&not=&talking=1&route=1&background=1  { job, ref, source, route? } or { job, ref: null, reason, resetsAt? }: the model that job of the caller's runs on (`resolveModel`, `providers/model-jobs.mjs`); `job` is an id of `modelJobs`, `choice` the caller's own for it, `chat` the model their conversation runs on, `own` the model of its voice (on a key it needs no grant), `kept` the model Vera picked for this chat, `account` the one picked with it, `not` (repeatable) a model that may not be picked, whichever provider serves it; `talking=1` a chat with the voice the job names; `route=1` adds, for a plan, what `route` answers for it; with `background=1` a job whose plan is nearly used up answers `window`
+//   GET    /v1/accounts/choices[?person=]  { person, role, proxy, groups, voices, chosen }: the model picker of the caller, one group per account or key they may use, the model each voice on a plan or with a choice of theirs answers them with, and which of those they chose; an administrator may name a person to read theirs
+//   GET    /v1/accounts/jobs            { proxy, models, chatProvider, jobs }: the caller's own list of every kind of work (`accounts.jobs`): the model, the reason a job stopped or is paused, their choice and what they may choose
+//   PUT    /v1/accounts/jobs            { job, ref } sets the caller's own model for one job, `ref: null` goes back to automatic; a model they may not use is refused (403); answers the list
+//   GET    /v1/accounts/model?job=&chat=&own=&kept=&account=&not=&talking=1&route=1&background=1  { job, ref, source, route? } or { job, ref: null, reason, resetsAt? }: the model that job of the caller's runs on (`resolveModel`, `providers/model-jobs.mjs`); `job` is an id of `modelJobs` (the caller's stored choice for it goes first), `chat` the model their conversation runs on, `own` the model of its voice (on a key it needs no grant), `kept` the model Vera picked for this chat, `account` the one picked with it, `not` (repeatable) a model that may not be picked, whichever provider serves it; `talking=1` a chat with the voice the job names; `route=1` adds, for a plan, what `route` answers for it; with `background=1` a job whose plan is nearly used up answers `window`
+//   POST   /v1/accounts/models           { jobs: [{ job, chat?, own?, kept?, account?, talking?, route? }] } -> { answers }: `model` for each, in one question for a turn; a job naming no `chat` after a `talking` one takes the model that voice was answered
 //   GET    /v1/accounts/next?service=    { service, accountId, accountLabel, reason, windows }: the account the caller's next turn on that service spends
 //                                        own read per turn, never forwarded to a browser)
 //   GET    /v1/accounts/route?service=&model=&account=&only=1&background=1  { service, autoSwitch, accounts: [{ id, prefix }], waiting? }: the accounts a turn may spend FOR THAT MODEL, in order (the one named first; one only when the person turned the switch off; with `only=1`, the named one or none); with `background=1` none above the window limit, and `waiting: { resetsAt }` when that leaves none; the head's own read, per turn
@@ -117,6 +123,17 @@ import { ChangeError } from "./changes.mjs";
 import { StoreError } from "./store.mjs";
 
 const MAX_BODY = 4 * 1024 * 1024;
+
+/**
+ * The host services that reach a project's linked repositories, each with its own bearer and an identity signed for its audience: the
+ * code reader (which alone is given tokens) and the projects service (whose tool lists them with their last commit).
+ */
+export const REPOSITORY_CALLERS = Object.freeze([
+  { aud: "code-read", credential: "CODE_READER_API_KEY", token: true },
+  { aud: "projects", credential: "PROJECTS_API_KEY", token: false },
+]);
+const LINK = /^[A-Za-z0-9_-]{8,40}$/;
+const OBJECT_ID = /^[0-9a-f]{24}$/;
 
 /**
  * The host services that do a model job for one person and ask what it may run on: the audience of the identity each sends, which is also
@@ -218,7 +235,21 @@ function readFileCounts(header) {
  *   log?: (line: object) => void,
  * }} options
  */
-export function createServer({ settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, bearer, serviceKey = () => "", identify, log = () => {} }) {
+export function createServer({ settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, bearer, serviceKey = () => "", identify, erase, log = () => {} }) {
+  /**
+   * What another service asks of the repositories: the list of a project, and for the code reader a token. Everything else it might ask
+   * is not its to ask, and answers as a wrong key does.
+   */
+  async function repositoryCall(req, url, service) {
+    const forwarded = identify(req.headers, service.aud);
+    if (!forwarded.ok) throw new HttpError(forwarded.status, forwarded.reason, forwarded.status === 401 ? "unauthorized" : "forbidden");
+    // Such a call is a chat's: one whose identity names no project reaches none, whatever the argument says.
+    if (!forwarded.caller.project) throw new HttpError(404, "not found", "not_found");
+    if (req.method === "GET" && url.pathname === "/v1/repositories") return { who: forwarded.caller.email, body: await repositories.list(forwarded.caller, url.searchParams.get("project")) };
+    const id = url.pathname.split("/")[3];
+    const { project } = await readJson(req);
+    return { who: forwarded.caller.email, body: await repositories.token(forwarded.caller, id, String(project ?? "")) };
+  }
   return createHttpServer(async (req, res) => {
     const started = Date.now();
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -232,12 +263,25 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
     };
     try {
       if (req.method === "GET" && url.pathname === "/health") return send(200, { ok: true });
+      // A person being erased, by the signed erasure identity alone (`../../erasure/route.mjs`): no key of this service opens it.
+      if (erase && (await erase(req, res))) {
+        status = res.statusCode;
+        return;
+      }
       if (!url.pathname.startsWith("/v1/")) throw new HttpError(404, "not found", "not_found");
 
       const auth = String(req.headers.authorization ?? "");
       const key = bearer();
       const given = auth.startsWith("Bearer ") ? auth.slice(7) : "";
       if (!key || !given || !sameSecret(given, key)) {
+        const tokenRoute = req.method === "POST" && /^\/v1\/repositories\/[A-Za-z0-9_-]{8,40}\/token$/.test(url.pathname);
+        const listRoute = req.method === "GET" && url.pathname === "/v1/repositories";
+        const reading = repositories !== undefined && given && (tokenRoute || listRoute) ? REPOSITORY_CALLERS.find((entry) => { const own = serviceKey(entry.credential); return own !== "" && sameSecret(given, own) && (listRoute || entry.token); }) : undefined;
+        if (reading) {
+          const answered = await repositoryCall(req, url, reading);
+          who = answered.who;
+          return send(200, answered.body);
+        }
         // A host service's own bearer opens two reads, the model of its job and the accounts that pay for it, and only for an identity signed for
         // that service: a forged or Settings-audience identity is refused here.
         const jobRoute = req.method === "GET" && accounts !== undefined && (url.pathname === "/v1/accounts/model" || url.pathname === "/v1/accounts/route");
@@ -254,6 +298,9 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         throw new HttpError(401, "the key is wrong", "unauthorized");
       }
       if (req.method === "POST" && url.pathname === "/v1/sign-in/callback") return send(200, await settings.signIn.finish(await readJson(req)));
+      // GitHub's redirects, as the head received them: the bearer alone, since the binding is what ties each to the browser that started it.
+      if (github !== undefined && req.method === "POST" && url.pathname === "/v1/github/callback") return send(200, await github.finishSignIn(await readJson(req)));
+      if (github !== undefined && req.method === "POST" && url.pathname === "/v1/github/app/callback") return send(200, await github.finishApp(await readJson(req)));
       const identity = identify(req.headers);
       if (!identity.ok) throw new HttpError(identity.status, identity.reason, identity.status === 401 ? "unauthorized" : "forbidden");
       const fileCounts = readFileCounts(req.headers["x-vera-files"]);
@@ -317,6 +364,9 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       }
       // What a connected machine of the person receives of the installation's connectors (`machine-connectors.mjs`).
       if (req.method === "GET" && seg[0] === "machine" && seg.length === 2 && seg[1] === "connectors") return send(200, await settings.machineConnectors.list(caller, url.searchParams.get("machineId")));
+      // What an app outside Vera may be served of the person's connectors, and the level of each of their tools (`machine-connectors.mjs`).
+      if (req.method === "GET" && seg[0] === "outside" && seg.length === 2 && seg[1] === "connectors") return send(200, await settings.machineConnectors.listOutside(caller));
+      if (req.method === "POST" && seg[0] === "outside" && seg.length === 2 && seg[1] === "levels") return send(200, await settings.machineConnectors.levels(caller, (await readJson(req)).tools));
       // The keys a connected machine reads (`secrets.mjs`). The grant on each key decides a read; a name is plain text in the path, never a value.
       if (req.method === "GET" && seg[0] === "machine" && seg.length === 2 && seg[1] === "secrets") return send(200, await settings.secrets.listFor(caller, url.searchParams.get("machineId")));
       if (seg[0] === "secrets") {
@@ -350,10 +400,39 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         if (req.method === "GET" && seg.length === 3 && seg[1] === "jobs" && ID.test(seg[2])) return send(200, await settings.connections.job(caller, seg[2]));
         if (req.method === "GET" && seg.length === 2 && seg[1] === "browsers") return send(200, await settings.connections.browsers(caller));
       }
-      // What an administrator sets up of Vera Code (`code-setup.mjs`).
+      // A person's sign-in to the installation's GitHub App, what they may link with it, and the App's own making (`github-accounts.mjs`).
+      if (github !== undefined && seg[0] === "github") {
+        if (req.method === "GET" && seg.length === 1) return send(200, await github.status(caller));
+        if (seg.length === 2 && seg[1] === "sign-in") {
+          if (req.method === "POST") return send(200, await github.startSignIn(caller, await readJson(req)));
+          if (req.method === "DELETE") return send(200, await github.signOut(caller));
+        }
+        if (seg.length === 2 && seg[1] === "app" && req.method === "POST") return send(200, await github.startApp(caller, await readJson(req)));
+        // What a plan reads and writes on a tracker link, as its person (`github-tracker.mjs`).
+        if (githubTracker !== undefined && seg.length === 2 && seg[1] === "tracker-call" && req.method === "POST") return send(200, await githubTracker(caller, await readJson(req)));
+        if (repositories !== undefined && seg.length === 2 && req.method === "GET") {
+          if (seg[1] === "choices") return send(200, await repositories.choices(caller));
+          if (seg[1] === "boards") return send(200, await repositories.boards(caller));
+          if (seg[1] === "tracker") return send(200, await repositories.tracker(caller, url.searchParams.get("id")));
+          if (seg[1] === "work") return send(200, await repositories.work(caller, url.searchParams.get("id")));
+        }
+      }
+      // A project's linked repositories, for its page (`repositories.mjs`). No token is given to the head.
+      if (repositories !== undefined && seg[0] === "repositories") {
+        if (seg.length === 1 && req.method === "GET") return send(200, await repositories.list(caller, url.searchParams.get("project")));
+        if (seg.length === 1 && req.method === "POST") {
+          const { project, repositoryId, branch, folder } = await readJson(req);
+          return send(200, await repositories.link(caller, String(project ?? ""), { repositoryId, branch, folder }));
+        }
+        if (seg.length === 2 && seg[1] === "gone" && req.method === "POST") return send(200, await repositories.gone((await readJson(req)).project));
+        if (seg.length === 2 && req.method === "DELETE" && LINK.test(seg[1]) && OBJECT_ID.test(url.searchParams.get("project") ?? "")) return send(200, await repositories.unlink(caller, url.searchParams.get("project"), seg[1]));
+      }
+      // What an administrator sets up of Vera Code (`code-setup.mjs`), and of the GitHub App, which needs no Vera Code.
       if (req.method === "POST" && seg[0] === "code") {
         if (seg.length === 2 && seg[1] === "linear") return send(200, await settings.codeSetup.linear(caller, await readJson(req)));
         if (seg.length === 2 && seg[1] === "github-app") return send(200, await settings.codeSetup.githubApp(caller, await readJson(req)));
+        if (seg.length === 2 && seg[1] === "github-sign-in") return send(200, await settings.codeSetup.githubSignIn(caller, await readJson(req)));
+        if (seg.length === 2 && seg[1] === "reading") return send(200, await settings.codeSetup.reading(caller, await readJson(req)));
         if (seg.length === 2 && seg[1] === "voices") return send(200, await settings.codeSetup.voices(caller, await readJson(req)));
         if (seg.length === 4 && seg[1] === "projects" && seg[3] === "token" && CODE_PROJECT.test(seg[2])) return send(200, await settings.codeSetup.projectToken(caller, seg[2], await readJson(req)));
       }
@@ -380,7 +459,13 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
           return res.end(logo.bytes);
         }
       }
-      if (req.method === "POST" && seg[0] === "people" && seg[1] === "end-access" && seg.length === 2) return send(200, await settings.endAccess(caller, await readJson(req)));
+      if (req.method === "POST" && seg[0] === "people" && seg[1] === "end-access" && seg.length === 2) {
+        const body = await readJson(req);
+        const ended = await settings.endAccess(caller, body);
+        // Their GitHub sign-in goes and the links they made pause. A look at GitHub would pause them anyway, so a failure here only logs.
+        await repositories?.endPerson(body.email).catch((error) => log({ level: "warn", msg: "a removed person's repositories could not be paused", error: String(error.message).slice(0, 200) }));
+        return send(200, ended);
+      }
       if (req.method === "POST" && seg[0] === "guests" && seg[1] === "event" && seg.length === 2) return send(200, await settings.recordGuestEvent(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "people" && seg[1] === "change-address" && seg.length === 2) return send(200, await settings.changeAddress(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "connectors" && seg[1] === "discover" && seg.length === 2) return send(200, await settings.discoverConnector(caller, await readJson(req)));
@@ -388,6 +473,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "classify" && SERVER_NAME.test(seg[1])) return send(200, await settings.classifyConnector(caller, seg[1], await readJson(req)));
       if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "check" && SERVER_NAME.test(seg[1])) return send(200, await settings.recordConnectorCheck(caller, seg[1], await readJson(req)));
       if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "seen" && SERVER_NAME.test(seg[1])) return send(200, await settings.markToolsSeen(caller, seg[1]));
+      if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "accept" && SERVER_NAME.test(seg[1])) return send(200, await settings.acceptTools(caller, seg[1], await readJson(req)));
       if (req.method === "POST" && seg[0] === "models" && seg[1] === "test" && seg.length === 2) return send(200, await settings.testModel(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "models" && seg[1] === "refresh" && seg.length === 2) return send(200, await settings.refreshModels(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "models" && seg[1] === "plan" && seg.length === 2) return send(200, await settings.listPlanModels(caller, await readJson(req)));
@@ -444,8 +530,11 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         if (seg.length === 2 && req.method === "GET" && seg[1] === "choices") return send(200, await accounts.choices(caller, { person: url.searchParams.get("person") ?? undefined }));
         if (seg.length === 2 && req.method === "GET" && seg[1] === "model") {
           const query = (name) => url.searchParams.get(name) ?? undefined;
-          return send(200, await accounts.model(caller, url.searchParams.get("job"), { choice: query("choice"), chat: query("chat"), own: query("own"), kept: query("kept"), account: query("account"), exclude: url.searchParams.getAll("not"), talking: query("talking") === "1", withRoute: query("route") === "1", background: query("background") === "1" }));
+          return send(200, await accounts.model(caller, url.searchParams.get("job"), { chat: query("chat"), own: query("own"), kept: query("kept"), account: query("account"), exclude: url.searchParams.getAll("not"), talking: query("talking") === "1", withRoute: query("route") === "1", background: query("background") === "1" }));
         }
+        if (seg.length === 2 && seg[1] === "models" && req.method === "POST") return send(200, await accounts.turnModels(caller, await readJson(req)));
+        if (seg.length === 2 && seg[1] === "jobs" && req.method === "GET") return send(200, await accounts.jobs(caller));
+        if (seg.length === 2 && seg[1] === "jobs" && req.method === "PUT") return send(200, await accounts.setJobModel(caller, await readJson(req)));
         if (seg.length === 2 && seg[1] === "preferences" && req.method === "GET") return send(200, await accounts.preferences(caller));
         if (seg.length === 2 && seg[1] === "preferences" && req.method === "PUT") return send(200, await accounts.setPreferences(caller, await readJson(req)));
         if (seg.length === 2 && req.method === "GET" && seg[1] === "next") return send(200, await accounts.next(caller, url.searchParams.get("service")));
@@ -476,7 +565,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       throw new HttpError(404, "not found", "not_found");
     } catch (err) {
       if (err instanceof HttpError) send(err.status, { ok: false, code: err.code, message: err.message });
-      else if (err instanceof ChangeError || err instanceof StoreError) send(err.status ?? 500, { ok: false, code: err.code, message: err.message, problems: err.problems ?? [] });
+      else if (err instanceof ChangeError || err instanceof StoreError) send(err.status ?? 500, { ok: false, code: err.code, message: err.message, problems: err.problems ?? [], ...(err.reason ? { reason: err.reason } : {}), ...(err.resetAt ? { resetAt: err.resetAt } : {}) });
       else {
         // The message of an unexpected error may carry a path or a value from the request: it goes to the log, not the caller.
         log({ level: "error", msg: "unhandled", error: String(err?.message ?? err).slice(0, 300) });

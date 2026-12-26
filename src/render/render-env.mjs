@@ -21,9 +21,11 @@ import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
 import { appsSandbox } from "../tenant/apps-host.mjs";
-import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, loopbackServerPort } from "../tenant/tenant.mjs";
+import { DEFAULT_PLANNING_PORT, DEFAULT_SESSION_DAYS, MAIL_PASSWORD_REF, OIDC_SESSION_SECRET_REF, PLANNING_CREDENTIAL, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, isProjectsService, loopbackServerPort } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
+import { isOwnService } from "../tenant/service-servers.mjs";
+import { isDatabaseConnector } from "../services/settings/machine-connectors.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
 import { ensureIdentityKey, IDENTITY_KEY_ENV } from "../secrets/identity-key.mjs";
 import { ensureMemoryGateKey, MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
@@ -42,6 +44,7 @@ import { BEDROCK_CONFIG_PATH, BEDROCK_PROFILE, bedrockCredentialRef } from "../s
 import { FILES_ACCESS_KEY_ENV, FILES_CREDENTIAL_REFS, FILES_SECRET_KEY_ENV, fileStorageOf, azureStorageOf } from "../tenant/file-storage.mjs";
 import { BANK_PLACEHOLDER, groupBank, groupServer, personalServer } from "../tenant/memory-bank.mjs";
 import { helperParent } from "../tenant/helpers.mjs";
+import { erasureTargets } from "../erasure/registry.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_TEMPLATE_PATH = resolve(HERE, "..", "..", "deploy", "compose", "librechat.env.tmpl");
@@ -182,6 +185,7 @@ function blockFlags(tenant) {
     delegatedModels: Object.keys(delegatedRuns(tenant)).length > 0,
     helperJobs: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false,
     timezone: tenant.locale.timezone !== undefined,
+    mail: tenant.mail !== undefined,
     // The head loads deployment skills when there is any directory to load (the product's trees, the learned ones, or both).
     deploymentSkills: containerSkillDirs(tenant).length > 0,
     // Each person's library (the skills service's `people/` directory) is read by the head with the skills feature, and only then.
@@ -190,7 +194,9 @@ function blockFlags(tenant) {
     projectPages: Boolean(tenant.features?.projects),
     // Which voice each of the head's agents is (`TENANT_VOICE_AGENTS`): a library skill reaches the voices it names, and a call to the workspace service
     // (its MCP mount and the file a `fileRefs` argument hands to another tool) is signed with the voice whose tool makes it.
-    voiceAgents: Boolean(tenant.features?.skills || tenant.features?.workspace || tenant.features?.projects),
+    voiceAgents: Boolean(tenant.features?.skills || tenant.features?.workspace || tenant.features?.projects || tenant.features?.planning),
+    // The head asks the planning service for a project's and a chat's plans, and takes from it the turn a plan goes on with.
+    plans: Boolean(tenant.features?.planning),
     // Who may open Settings is read from the file on every installation, so the head is told the owner and the roles
     // whenever the tenant has an `access` block (always, after the schema's defaults).
     headAccess: accessForHead(tenant) !== null,
@@ -219,6 +225,29 @@ const modelProvidersValue = (tenant) => `'${JSON.stringify(modelProviderMap(tena
 function faceValue(tenant) {
   const face = faceConfigOf(tenant);
   return face === undefined ? "" : `'${JSON.stringify(face).replaceAll("'", "\\u0027")}'`;
+}
+
+/**
+ * `TENANT_OUTSIDE`: what the head is told about letting apps in (`features.outside`, docs/develop/outside-doors.md): the longest access,
+ * the most each function may be opened to, and the connectors and voices of the installation with their names. A person's own
+ * connectors are in `TENANT_ACCESS`'s `serverOwners`; `never` names the servers no app is offered, anybody's own included (the
+ * installation's services, the browsers, the databases). One JSON object in single quotes like `TENANT_TEXTS`.
+ */
+function outsideValue(tenant) {
+  const { maxDays, keysWithoutEnd, ...functions } = tenant.outside;
+  const never = (server) => isOwnService(server) || isProjectsService(server) || isDatabaseConnector(server);
+  const value = {
+    maxDays,
+    keysWithoutEnd,
+    functions,
+    connectors: tenant.servers
+      // Not a person's (those are listed per person) and not one no app is ever offered.
+      .filter((server) => server.owner === undefined && !never(server))
+      .map((server) => ({ name: server.name, title: textIn(tenant, server.title) ?? server.name, max: server.outside })),
+    voices: tenant.voices.filter((voice) => voice.owner === undefined).map((voice) => ({ id: voice.id, name: textIn(tenant, voice.label), max: voice.outside })),
+    never: tenant.servers.filter(never).map((server) => server.name),
+  };
+  return `'${JSON.stringify(value).replaceAll("'", "\\u0027")}'`;
 }
 
 /** `TENANT_PICTURE_ROUTES`: `pictureRoutes` as one JSON array in single quotes like `TENANT_TEXTS`. */
@@ -378,6 +407,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     guestDays: String(tenant.sharing?.guestDays ?? 30),
     guestMaxDays: String(tenant.sharing?.guestMaxDays ?? 90),
     guestsPerPerson: String(tenant.sharing?.guestsPerPerson ?? 10),
+    // Single quoted as `accessJson` is; the block is dropped where there is no `mail`.
+    mailJson: `'${JSON.stringify(tenant.mail ?? {}).replaceAll("'", "\\u0027")}'`,
     // Only read inside the `fileStorage` blocks, which only render with `storage.files.kind: s3`.
     fileBucket: fileStorageOf(tenant)?.bucket ?? "",
     fileRegion: fileStorageOf(tenant)?.region ?? "",
@@ -392,6 +423,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     tenantTexts: tenantTextsValue(tenant),
     // Only read inside the `face` block, which only renders with `features.face`.
     faceJson: faceValue(tenant),
+    // Only read inside the `outside` block, which only renders with `features.outside`.
+    outsideJson: outsideValue(tenant),
     // Only read inside the `pictures` block, which renders when a voice has `pictures: true`.
     pictureRoutesJson: pictureRoutesValue(tenant),
     // Only read inside the `quickPrompts` block, which only renders with `features.quickPrompts`.
@@ -420,6 +453,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     skillsUrl: `http://127.0.0.1:${tenant.skills?.port ?? 8323}`,
     // Only read inside the `projectPages` block: the projects service's address, its `projects` server entry's without the MCP path.
     projectsUrl: `http://127.0.0.1:${loopbackServerPort(tenant.servers.find((server) => server.name === "projects") ?? {}) ?? 8335}`,
+    // Only read inside the `plans` block: the planning service's address, its `planning` server entry's without the MCP path.
+    planningUrl: `http://127.0.0.1:${loopbackServerPort(tenant.servers.find((server) => server.name === "planning") ?? {}) ?? DEFAULT_PLANNING_PORT}`,
     // Only read inside the `workspace` block (`features.workspace`): where the head reads a voice's file for a `fileRefs` argument.
     workspaceUrl: workspaceUrlOf(tenant),
     // Only read inside the `settings` block (`features.settings`): where the head reaches the Settings service.
@@ -429,6 +464,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     subscriptionProxyUrl: subscriptionProxyUrl(subscriptionProxyPort()),
     // Only read inside the `headAccess` block: `access-export.mjs`'s object, in single quotes like `TENANT_TEXTS` (an apostrophe is its `\u0027`).
     accessJson: `'${JSON.stringify(accessForHead(tenant) ?? {}).replaceAll("'", "\\u0027")}'`,
+    // Only read inside the `headAccess` block: `erasureTargets`, quoted the same way.
+    erasureJson: `'${JSON.stringify(erasureTargets(tenant)).replaceAll("'", "\\u0027")}'`,
   };
 }
 
@@ -532,6 +569,15 @@ export function settingsKeyPath(tenant, clientsDir = installClientsDir()) {
   return value === undefined ? null : resolveCredentialPath(clientsDir, tenant, value);
 }
 
+/** A random bearer in a 0600 file at `path`, when there is none. Returns whether it made one. */
+function makeKey(path) {
+  if (existsSync(path)) return false;
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600, flag: "wx" });
+  chmodSync(path, 0o600);
+  return true;
+}
+
 /**
  * creates the bearer file (random, 0600) when the tenant turns the Settings service on and it is not there yet, so
  * the first render has a key to give the head and the service's first start reads the same one. Returns whether it did.
@@ -539,11 +585,13 @@ export function settingsKeyPath(tenant, clientsDir = installClientsDir()) {
 export function ensureSettingsKey(tenant, clientsDir = installClientsDir()) {
   if (!tenant.features.settings) return false;
   const path = settingsKeyPath(tenant, clientsDir);
-  if (path === null || existsSync(path)) return false;
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600, flag: "wx" });
-  chmodSync(path, 0o600);
-  return true;
+  return path !== null && makeKey(path);
+}
+
+/** The same for the planning service's bearer, which an installation may have without ever having written its name. */
+export function ensurePlanningKey(tenant, clientsDir = installClientsDir()) {
+  const value = tenant.features.planning ? tenant.credentials[PLANNING_CREDENTIAL] : undefined;
+  return value !== undefined && makeKey(resolveCredentialPath(clientsDir, tenant, value));
 }
 
 /**
@@ -553,12 +601,7 @@ export function ensureSettingsKey(tenant, clientsDir = installClientsDir()) {
  */
 export function ensureOidcSessionSecret(tenant, clientsDir = installClientsDir()) {
   if (tenant.auth.kind !== "oidc" || tenant.credentials[OIDC_SESSION_SECRET_REF] === undefined) return false;
-  const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[OIDC_SESSION_SECRET_REF]);
-  if (existsSync(path)) return false;
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600, flag: "wx" });
-  chmodSync(path, 0o600);
-  return true;
+  return makeKey(resolveCredentialPath(clientsDir, tenant, tenant.credentials[OIDC_SESSION_SECRET_REF]));
 }
 
 /** Where the subscription proxy's rendered config and its persisted sign-ins are: `<state>/subscription-proxy.yaml`, `<data>/subscription-proxy`. */
@@ -568,7 +611,7 @@ export const subscriptionProxyAuthDir = (data) => join(data, "subscription-proxy
 /**
  * With `features.subscriptionProxy`: makes the proxy's two keys under the tenant's credential root (never rotated), writes its
  * `config.yaml` (0600, it holds both keys) and creates the directory its sign-ins persist in (0700; the container runs as uid 1000,
- * so the render user is expected to be 1000, docs/servers/subscription-proxy.md). Removes `logs/` from that directory: the files of
+ * so the render user is expected to be 1000, docs/operate/subscription-proxy.md). Removes `logs/` from that directory: the files of
  * refused requests, conversation included, that a proxy rendered before `commercial-mode` wrote there. Returns the paths written, none
  * when the feature is off.
  */
@@ -617,7 +660,7 @@ function codeServiceRefs(tenant) {
   const { installations, projects, githubApp } = tenant.code;
   // One of Settings' own that nothing points at any more (a removed App's key has lines) stays out as well.
   const own = Object.keys(tenant.credentials).filter((ref) => ref.startsWith(CODE_REF_PREFIX));
-  const named = [...installations.flatMap(({ app }) => appCredentials(app)), ...projects.map((project) => project.credential), ...(githubApp ? [githubApp.privateKey] : []), ...own];
+  const named = [...installations.flatMap(({ app }) => appCredentials(app)), ...projects.map((project) => project.credential), ...(githubApp ? [githubApp.privateKey, ...(githubApp.clientSecret ? [githubApp.clientSecret] : [])] : []), ...own];
   const elsewhere = JSON.stringify({ ...tenant, code: undefined, credentials: undefined });
   return new Set(named.filter((ref) => !new RegExp(`(?<![A-Za-z0-9_])${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`).test(elsewhere)));
 }
@@ -650,7 +693,8 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   // A key Settings keeps for the store (`FILES_CREDENTIAL_REFS`) is never a line of its own, in use or not.
   for (const ref of Object.values(FILES_CREDENTIAL_REFS)) filesRefs.add(ref);
   const codeRefs = codeServiceRefs(tenant);
-  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef && !filesRefs.has(ref) && !codeRefs.has(ref));
+  // The mail server's password is written apart, in base64: it may hold any character, and compose would read a `$` or a quote of its own in it.
+  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef && !filesRefs.has(ref) && !codeRefs.has(ref) && (ref !== MAIL_PASSWORD_REF || tenant.mail === undefined));
 
   for (const ref of plainRefs) {
     if (!ENV_NAME.test(CREDENTIAL_ENV_ALIASES[ref] ?? ref)) throw new Error(`render-env: the credential name "${ref}" is not a valid environment variable name`);
@@ -699,6 +743,18 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     }
     lines.push(`AZURE_STORAGE_CONNECTION_STRING=${value}`);
     refs.push("AZURE_STORAGE_CONNECTION_STRING");
+  }
+
+  if (tenant.mail?.user !== undefined) {
+    const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[MAIL_PASSWORD_REF]);
+    let value;
+    try {
+      value = readSingleLine(path, tenant.id, MAIL_PASSWORD_REF);
+    } catch (err) {
+      throw new Error(`render-env: credential "${MAIL_PASSWORD_REF}" has no file at ${path} (${err.code ?? err.message})`);
+    }
+    lines.push(`TENANT_MAIL_PASSWORD_B64=${Buffer.from(value, "utf8").toString("base64")}`);
+    refs.push("TENANT_MAIL_PASSWORD_B64");
   }
 
   if (tenant.inbox?.senders?.length) {

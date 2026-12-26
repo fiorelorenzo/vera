@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * The ids a face is described with: characters by kind, drawing styles, colours, accessories and everything a face can do. A plain
  * module with no import, so the first page can check a voice's look without loading the drawing (`rig/`), and a node test outside

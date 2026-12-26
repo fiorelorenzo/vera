@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * A voice's face wherever a surface draws its avatar: the picker, the header, the sidebar rows, the messages, the new chat. When
  * the voice has a look and this person sees faces it is the face; otherwise `fallback`, what the surface drew before. Only two of

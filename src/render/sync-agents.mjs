@@ -33,10 +33,11 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { modelSpecCount, toolApprovalEnabled } from "./librechat-config-check.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { autoEagerKeys } from "../tenant/auto-eager.mjs";
+import { voiceTools } from "../shared/voice-tools.mjs";
+import { isCodeReaderService } from "../tenant/service-servers.mjs";
 import { withGateTools } from "../tenant/memory-gate-tools.mjs";
 import { buildToolOptions } from "./tool-options.mjs";
-import { askToolsFor, collectSchemas, estimateSet, loadToolCosts, withPictureTool, LIBRECHAT_OWN_TOOLS } from "../shared/tool-cost.mjs";
+import { collectSchemas, estimateSet, loadToolCosts } from "../shared/tool-cost.mjs";
 import { voiceSharing } from "../tenant/voice-sharing.mjs";
 import { voiceOwner } from "../tenant/capabilities.mjs";
 import { findUserByEmail } from "./sync-roles.mjs";
@@ -54,7 +55,7 @@ import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session
 import { toolReader } from "../tenant/head-tools.mjs";
 import { liveServers } from "../tenant/assignment-tools.mjs";
 import { reportToolContracts } from "../tenant/tool-contracts.mjs";
-import { respelled, toolWords } from "../shared/tool-pattern.mjs";
+import { toolWords } from "../shared/tool-pattern.mjs";
 import { isWatchedServer, needsLooking, observe, readWatch, summaryOf, updateWatch } from "../shared/tool-watch.mjs";
 
 // The tenant this run syncs: `VERA_TENANT_DIR` (what `veractl sync` sets), else
@@ -174,7 +175,7 @@ function orderVoices(voices) {
 // The agent record and the picker spec carry one language each (the tenant's default), and the
 // record is what the model's own prompt is built from, so it never changes per reader. The other
 // languages reach a person through `TENANT_TEXTS`, which the head's client lays over the record's
-// name and description by the voice's id (`docs/head/language.md`).
+// name and description by the voice's id (`docs/develop/head/language.md`).
 const inSyncOrder = () => orderVoices(
   tenant.voices.map((voice) => ({ ...voice, label: textIn(tenant, voice.label), description: textIn(tenant, voice.description) })),
 );
@@ -416,20 +417,7 @@ const synced = [];
 const promptTexts = [];
 for (const voice of inSyncOrder()) {
   // The websearch server's `web_search` is offered only to a voice whose model cannot search the web itself.
-  const mounted = helperTools(tenant, voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? []));
-  // The voice's own eager list intersected with what it actually mounts: a key the tenant
-  // file names as eager but that is not (or is no longer) mounted cannot be eager on this
-  // agent, which is what lets a voice inherit exactly the doors it needs without every server
-  // rename or reshuffle requiring a matching edit here.
-  const autoEager = autoEagerKeys(voice);
-  // A helper loads all it has, when that fits under its ceiling: a search for its own few tools would be a wasted step.
-  const all = voice.helperOf ? estimateSet(mounted, COSTS, TOOL_COSTS, {}) : null;
-  const eager = all && all.unmeasured.length === 0 && all.total <= voice.ceiling ? mounted : mounted.filter((t) => voice.eager.includes(t) || autoEager.includes(t));
-  // A tool the tenant file loads whose maker now writes the name another way (`list_issues`, `ListIssues`) stays loaded, where the voice has room for it.
-  for (const key of respelled(voice.eager, mounted, eager)) {
-    const { total, unmeasured } = estimateSet([...eager, key], COSTS, TOOL_COSTS);
-    if (unmeasured.length === 0 && total <= voice.ceiling) eager.push(key);
-  }
+  const offered = helperTools(tenant, voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? []));
   // A voice that spawns children: their ids are read from `synced`, which this loop
   // has already filled in by the time it reaches a parent, since `inSyncOrder` guarantees
   // children come first. Resolved BEFORE pricing, not after, because whether the spawn tool
@@ -450,16 +438,9 @@ for (const voice of inSyncOrder()) {
       throw new Error(`${voice.label}: ${voice.subagents.childVoices.join("/")} has no id yet even under --write; children must sync before their parent`);
     }
   }
-  // Which of LibreChat's own two tools this agent actually has (see `tool-cost.mjs`): the
-  // discovery tool only when something is deferred, the spawn tool only when `subagents`
-  // above actually resolved to a config.
-  const ownTools = {
-    ...(mounted.length > eager.length ? { tool_search: LIBRECHAT_OWN_TOOLS.tool_search } : {}),
-    ...(subagents ? { subagent: LIBRECHAT_OWN_TOOLS.subagent } : {}),
-  };
-  // The spawn tool a voice has only for its helpers is not charged to its ceiling, so adding helpers never stops a sync.
-  const { subagent, ...charged } = ownTools;
-  const asking = askToolsFor(voice, eager, COSTS, TOOL_COSTS, withPictureTool(voice, voice.helperOnly ? charged : ownTools));
+  // What it holds, loads and asks with (`voice-tools.mjs`); a code reader that does not fit is left out rather than failing the sync.
+  const { mounted, eager, asking, noRoom } = voiceTools(voice, offered, { costs: COSTS, known: TOOL_COSTS, subagents, reader: tenant.servers.some(isCodeReaderService) });
+  if (noRoom) console.log(`${voice.id}: the code reader does not fit under its ceiling of ${voice.ceiling.toLocaleString("en-US")}, so it is left without it (raise voices[].ceiling to give it the reader)`);
   if (voice.asks && !asking.asks) console.log(`${voice.id}: ask_user_question and present do not fit under its ceiling of ${voice.ceiling.toLocaleString("en-US")}, so it is left without them (raise voices[].ceiling to give it both)`);
   // Before the PATCH, deliberately: an agent that is over the ceiling would already be the
   // live one by the time a check after the write noticed.

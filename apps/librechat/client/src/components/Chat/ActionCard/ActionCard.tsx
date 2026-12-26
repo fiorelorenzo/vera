@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The one card an approval is drawn in (docs/decisions.md, the 2026-12-01 action card rows): a header
+ * TENANT-ONLY. The one card an approval is drawn in (docs/develop/decisions.md, the 2026-12-01 action card rows): a header
  * (the connector's logo, the title a model wrote, a status chip), the facts band code drew from the call's arguments (for a message,
  * the draft itself instead), the model's
  * note (collapsible), the buttons with the effect of each written under it, and a footer naming the model. After the decision it
@@ -259,6 +259,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
                 <div key={button.id} className="flex min-w-0 flex-col items-start gap-1">
                   <CardButton
                     intent={BUTTON_INTENT[button.effect]}
+                    className="h-auto min-h-10 max-w-full [overflow-wrap:anywhere] whitespace-normal"
                     disabled={working && !pressed}
                     loading={working && pressed}
                     data-effect={button.effect}

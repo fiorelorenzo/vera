@@ -18,7 +18,7 @@
 // claim, and no more: a JavaScript string cannot be zeroed, so the copies made on the way (the
 // request body chunks and the string parsed out of them, the claim's string, the JSON response
 // to the shim) live until the garbage collector takes them, and a core dump of this process
-// during those few minutes would hold the value (docs/servers/browser.md).
+// during those few minutes would hold the value (docs/develop/servers/browser.md).
 //
 // The request is bound, at creation, to the page ORIGIN (scheme, host, port) the field was on, to
 // the browser profile (the CDP port, from which the service knows the profile's name), to the run
@@ -286,6 +286,19 @@ export function createSecretStore({
     return bound(e, binding) ? e : null;
   };
 
+  /** The requests waiting for this account id. */
+  function waitingFor(userId) {
+    sweep();
+    return [...entries.values()].filter((e) => e.userId === userId && LIVE.has(e.status));
+  }
+
+  /** Cancels every request waiting for this account id (a person being erased); how many. */
+  function cancelFor(userId) {
+    const theirs = waitingFor(userId);
+    for (const e of theirs) cancel(e.id, "the person was erased");
+    return theirs.length;
+  }
+
   /** What the asking shim is told: a status and the facts it pinned, never the value or the link. */
   function status(id, binding) {
     const e = asked(id, binding);
@@ -418,5 +431,5 @@ export function createSecretStore({
     return out;
   }
 
-  return { create, bindGate, openHolds, byGate, list, submit, cancel, status, wait, claim, report, sweep, onChange, describe, MAX_VALUE_CHARS, MIN_VALUE_CHARS };
+  return { create, bindGate, openHolds, byGate, list, submit, cancel, cancelFor, waitingFor, status, wait, claim, report, sweep, onChange, describe, MAX_VALUE_CHARS, MIN_VALUE_CHARS };
 }

@@ -14,6 +14,7 @@ export const RESULT_CARD_TOOLS = {
   linearIssues: /^(ListIssues|list_issues|list_my_issues)_mcp_linear(-.+)?$/,
   calendarEvents: /^get_events_mcp_(gws|google)(-.+)?$/,
   stripeList: /^(stripe_api_read|stripe_api_search)_mcp_stripe(-.+)?$/,
+  codeReport: /^repo_research_mcp_code-reader$/,
 } as const;
 
 /** The longest result a card reads; a longer one draws nothing, so it is not worth sending whole. */
@@ -40,6 +41,7 @@ export const RESULT_CARD_FIELDS: Record<ResultCardKind, ReadonlySet<string> | nu
     ),
   ),
   calendarEvents: null,
+  codeReport: null,
   stripeList: new Set(
     'billing_details currency customer customer_email customer_name description discount discounts email id interval name nickname number object plan price product receipt_email status transform_quantity transform_usage usage_type'.split(
       ' ',

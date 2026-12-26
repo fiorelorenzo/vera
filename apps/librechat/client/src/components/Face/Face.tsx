@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * One character on a square canvas, drawn and moved by the rig (`rig/`), which is loaded apart from the first page; until it is
  * here the canvas holds its place as a plain disc, so nothing shifts. It decides nothing: which voice, which expression and

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * One round of one voice for one person: it records that it was asked, runs the reader (`reader.js`) with the voice's own
  * connectors, memory tags and matters, and has the maker (`maker.js`) prepare what the reader found worth preparing, on the
@@ -17,6 +17,7 @@ const { resolveRef } = require('~/server/services/tenantModel');
 const { MAX_MS, readRound } = require('./reader');
 const { makerTools, makeWork } = require('./maker');
 const { createToolbox } = require('./toolbox');
+const { askedRefs } = require('./asked');
 const { lastPass } = require('./lastPass');
 const { ofRounds, openMatters } = require('./feed');
 
@@ -26,20 +27,54 @@ const MAX_KNOWN = 30;
 const MAX_MADE = 2;
 const MIN_MAKE_MS = 30 * 1000;
 
-/** Whether the account is deleted or being deleted: not one whose access only ended, whose records stay. */
+/** Whether the account is deleted, being deleted or erased: not one whose access only ended, whose records stay. */
 async function accountGone(userId) {
+  if (await require('~/server/services/tenantErasureRecords').isErased(userId)) {
+    return true;
+  }
   const found = await db.getUserById(userId, 'email +agentTriggerDeletionStartedAt');
   return found == null || found.agentTriggerDeletionStartedAt != null;
 }
 
+/** `message` with a cache mark on its last block, whoever's it is: a tool's answer as much as the person's words. */
+function marked(message) {
+  const blocks =
+    typeof message.content === 'string'
+      ? [{ type: 'text', text: message.content }]
+      : [...message.content];
+  const last = blocks[blocks.length - 1];
+  if (last == null || last.text === '') {
+    return message;
+  }
+  blocks[blocks.length - 1] = { ...last, cache_control: { type: 'ephemeral' } };
+  return new message.constructor({ ...message, content: blocks });
+}
+
+/**
+ * The messages with Anthropic's cache marks: one on the instructions, which with the tools every call of a round repeats, and one
+ * on the latest message, so the next call reads everything up to it from the cache. The last call of a run is given other tools,
+ * so it reads nothing from the cache. Other providers cache on their own.
+ */
+function cached(model, messages) {
+  if (model._llmType?.() !== 'anthropic') {
+    return messages;
+  }
+  const [system, ...rest] = messages;
+  return [marked(system), ...rest.slice(0, -1), ...rest.slice(-1).map(marked)];
+}
+
 /** A call of the round's model with `definitions`, on a background account, booked in the ledger as `initiative`. */
-async function modelFor({ person, ref }, definitions) {
+async function modelFor(
+  { person, ref },
+  definitions,
+  closingNames = ['hand_over', 'done', 'ask_person'],
+) {
   const { clientFor, spend, usageOf } = require('~/server/services/quickPrompts/model');
   const target = resolveRef(ref);
   if (target == null) {
     throw new Error('no_model');
   }
-  const { model, appConfig, user } = await clientFor(
+  const { model, appConfig, provider, user } = await clientFor(
     /**
      * No retry of the client's own: a second try would ask for accounts again, and not as background work. A step that fails
      * ends the round.
@@ -49,16 +84,19 @@ async function modelFor({ person, ref }, definitions) {
     target,
   );
   /** With no definition the model is called as it is: it has nothing to call. */
-  const bound =
-    definitions.length === 0
+  const bind = (offered) =>
+    offered.length === 0
       ? model
       : model.bindTools(
-          definitions.map(({ name, description, parameters }) => ({
+          offered.map(({ name, description, parameters }) => ({
             type: 'function',
             function: { name, description, parameters },
           })),
         );
-  return async (messages, signal) => {
+  const bound = bind(definitions);
+  /** The last call of a run is given only what ends it. */
+  const closingBound = () => bind(definitions.filter(({ name }) => closingNames.includes(name)));
+  return async (messages, signal, closing = false) => {
     if (target.providerKind === 'subscription') {
       /** Asked at every step, so a plan that fills up while the round runs stops it. */
       const answer = await fetchJobModel(person, 'initiative', { background: true, route: true });
@@ -67,12 +105,20 @@ async function modelFor({ person, ref }, definitions) {
       }
       keepRoute(user, target, answer.route, user.subscriptionAccount);
     }
-    const message = await bound.invoke(messages, { signal });
-    const usage = usageOf(message);
+    const message = await (closing ? closingBound() : bound).invoke(cached(model, messages), {
+      signal,
+    });
+    const usage = usageOf(message, provider);
     await spend(person, target, usage, appConfig, 'initiative').catch((error) => {
       logger.warn(`[initiative] a call could not be metered: ${error?.message ?? error}`);
     });
-    return { message, used: usage.promptTokens + usage.completionTokens };
+    return {
+      message,
+      used: usage.promptTokens + usage.completionTokens,
+      prompt: usage.promptTokens,
+      cacheRead: usage.cacheRead ?? 0,
+      completion: usage.completionTokens,
+    };
   };
 }
 
@@ -123,72 +169,125 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
   /** Reading and making share the round's minutes. */
   const started = Date.now();
   const signal = AbortSignal.timeout(MAX_MS);
-  const outcome = await readRound(
-    { ...round, voice: voice.id, signal },
-    {
-      toolboxFor: ({ signal }) =>
-        createToolbox({
-          signal,
-          person,
-          voice,
-          agentId,
-          contextOf,
-          fetchReads: fetchInitiativeReads,
-          now: at.getTime(),
-        }),
-      modelFor,
-      knownMatters,
-      matters,
-      mayWrite,
-      accountGone,
-      zoneOf,
-    },
-  );
-  logger.info(
-    `[initiative] ${person.id}: the round of ${voice.id} ended (${outcome.ended}, ${outcome.matters} matters)`,
-  );
-  if (!voice.workspace) {
-    return outcome;
-  }
-  /** What is not made now keeps its record: the next round that finds it still open makes it. */
-  for (const matter of outcome.toMake.slice(0, MAX_MADE)) {
-    if (MAX_MS - (Date.now() - started) < MIN_MAKE_MS || !(await mayWrite())) {
-      break;
-    }
-    let prepared = null;
-    try {
-      prepared = await makeWork({
-        person,
-        voice: voice.id,
-        workspace: voice.workspace,
-        matter,
-        mayWrite,
-        call: await modelFor(round, makerTools(voice.workspace)),
-        signal,
+  /** What the whole round, reading and making, has asked of the model. */
+  const cost = {
+    calls: round.cost?.calls ?? 0,
+    promptTokens: round.cost?.promptTokens ?? 0,
+    completionTokens: round.cost?.completionTokens ?? 0,
+    cacheReadTokens: 0,
+  };
+  const metered = async (asked, definitions) => {
+    const call = await modelFor(asked, definitions);
+    return async (...args) => {
+      const reply = await call(...args);
+      cost.calls += 1;
+      cost.promptTokens += reply.prompt;
+      cost.completionTokens += reply.completion;
+      cost.cacheReadTokens += reply.cacheRead;
+      return reply;
+    };
+  };
+  let ended = 'failed';
+  let limit;
+  /** How many of the new items a round at its limit never looked at: a blind round, not a cheap one. */
+  let unseen;
+  const note = async () => {
+    logger.info(
+      `[initiative] ${person.id}: the round of ${voice.id} ended (${ended}${limit ? ` at the ${limit} limit` : ''}, ${cost.calls} calls, ${cost.promptTokens} prompt (${cost.cacheReadTokens} read from cache) and ${cost.completionTokens} completion tokens${unseen ? `, ${unseen} new items never looked at` : ''})`,
+    );
+    /** A record that could not be written fails nothing: the round ran, and its own error is the one to report. */
+    await db
+      .endInitiativeRound(person.id, { voice: voice.id, at }, { ended, limit, unseen, ...cost })
+      .catch((error) => {
+        logger.warn(`[initiative] ${person.id}: a round's cost was not kept (${error?.message})`);
       });
-    } catch (error) {
-      /** The plan filling up is no fault of the matter: it keeps its tries. */
-      logger.warn(`[initiative] ${person.id}: a matter of ${voice.id} failed (${error?.message})`);
-      if (error?.message === 'window') {
+  };
+  try {
+    const outcome = await readAndMake();
+    return outcome;
+  } catch (error) {
+    ended = error?.message === 'window' ? 'window' : 'failed';
+    throw error;
+  } finally {
+    await note();
+  }
+
+  async function readAndMake() {
+    const outcome = await readRound(
+      { ...round, voice: voice.id, signal, started },
+      {
+        toolboxFor: async ({ signal }) =>
+          createToolbox({
+            asked: await askedRefs(person),
+            signal,
+            person,
+            voice,
+            agentId,
+            contextOf,
+            fetchReads: fetchInitiativeReads,
+            now: at.getTime(),
+          }),
+        modelFor: metered,
+        knownMatters,
+        matters,
+        mayWrite,
+        accountGone,
+        zoneOf,
+      },
+    );
+    ended = outcome.ended;
+    limit = outcome.limit;
+    unseen = outcome.unseen?.length;
+    if (outcome.sorting) {
+      cost.calls += outcome.sorting.calls;
+      cost.promptTokens += outcome.sorting.promptTokens;
+      cost.completionTokens += outcome.sorting.completionTokens;
+    }
+    if (!voice.workspace) {
+      return outcome;
+    }
+    /** What is not made now keeps its record: the next round that finds it still open makes it. */
+    for (const matter of outcome.toMake.slice(0, MAX_MADE)) {
+      if (MAX_MS - (Date.now() - started) < MIN_MAKE_MS || !(await mayWrite())) {
+        break;
+      }
+      let prepared = null;
+      try {
+        prepared = await makeWork({
+          person,
+          voice: voice.id,
+          workspace: voice.workspace,
+          matter,
+          mayWrite,
+          call: await metered(round, makerTools(voice.workspace)),
+          signal,
+        });
+      } catch (error) {
+        /** The plan filling up is no fault of the matter: it keeps its tries. */
+        logger.warn(
+          `[initiative] ${person.id}: a matter of ${voice.id} failed (${error?.message})`,
+        );
+        if (error?.message === 'window') {
+          break;
+        }
+      }
+      /**
+       * A matter that was not made counts a try and stays with its record, so the reading is not paid again for it: the round has
+       * done its own work.
+       */
+      if (await mayWrite()) {
+        await matters.prepareMatter(person.id, matter.key, [
+          { kind: 'brief', text: matter.brief },
+          ...(prepared ?? [{ kind: 'attempt', ref: String(matter.attempts + 1) }]),
+        ]);
+      }
+      if (await accountGone(person.id)) {
+        await matters.clearMatters(person.id);
         break;
       }
     }
-    /**
-     * A matter that was not made counts a try and stays with its record, so the reading is not paid again for it: the round has
-     * done its own work.
-     */
-    if (await mayWrite()) {
-      await matters.prepareMatter(person.id, matter.key, [
-        { kind: 'brief', text: matter.brief },
-        ...(prepared ?? [{ kind: 'attempt', ref: String(matter.attempts + 1) }]),
-      ]);
-    }
-    if (await accountGone(person.id)) {
-      await matters.clearMatters(person.id);
-      break;
-    }
+    return outcome;
   }
-  return outcome;
 }
 
 /**
@@ -198,7 +297,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
  * @param {object} deps `{ zoneOf, languageOf, loadPerson }`
  */
 async function runLastPass({ person, ref, voices }, { zoneOf, languageOf, loadPerson }) {
-  const { open } = await openMatters(person.id, voices);
+  const { open } = await openMatters(person.id, voices, await askedRefs(person));
   const brief =
     open.length === 0
       ? { at: new Date(), order: [], groups: [], line: null }

@@ -1,13 +1,27 @@
 import type { Document, Types } from 'mongoose';
 
-/** TENANT-ONLY (docs/head/new-chat.md, "Initiative"). What one voice's source held when last looked at: hashes, never a word of it. */
+/** TENANT-ONLY (docs/develop/head/new-chat.md, "Initiative"). What one voice's source held when last looked at: hashes, never a word of it. */
 export interface IInitiativeCursor {
   key: string;
   seen: string[];
 }
 
+/** How a round ended and what it asked of the model. */
+export interface IInitiativeResult {
+  ended?: string;
+  /** The limit that brought it to its last call, where it still handed over. */
+  limit?: string;
+  calls?: number;
+  promptTokens?: number;
+  /** Of the new items the round was given, how many it never looked at before its limit. */
+  unseen?: number;
+  /** Of the prompt tokens, those the provider read from its cache. */
+  cacheReadTokens?: number;
+  completionTokens?: number;
+}
+
 /** A round that was asked for: its voice and why, and how many new items each kind of source had. */
-export interface IInitiativeRound {
+export interface IInitiativeRound extends IInitiativeResult {
   voice: string;
   reason: 'new' | 'day';
   news: Array<{ kind: string; count: number }>;
@@ -15,8 +29,20 @@ export interface IInitiativeRound {
 }
 
 /** A round that is due and not asked yet. */
+/** A new item by the id its connector's tools take: a mail, an event, a tracker item. */
+export interface IInitiativeItem {
+  kind: string;
+  id: string;
+  /** It was already given back once. */
+  again?: boolean;
+}
+
 export type IInitiativePending = Pick<IInitiativeRound, 'voice' | 'reason' | 'news'> & {
-  /** It already ended on a limit once. */
+  /** The new items that are this round's own. */
+  items?: IInitiativeItem[];
+  /** The items of its shared inboxes that were given to other voices. */
+  others?: IInitiativeItem[];
+  /** It already failed once. */
   retried?: boolean;
 };
 

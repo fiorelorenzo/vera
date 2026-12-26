@@ -81,6 +81,11 @@ export const ADMIN_TERMS: Record<string, TranslationKeys[]> = {
     'com_tenant_settings_feat_cleanup_title',
     'com_tenant_settings_health_title',
   ],
+  mail: [
+    'com_tenant_settings_mail_server_title',
+    'com_tenant_settings_mail_test_title',
+    'com_tenant_settings_mail_dns_title',
+  ],
   storage: [
     'com_tenant_settings_storage_where_title',
     'com_tenant_settings_storage_types_title',
@@ -108,6 +113,12 @@ export const PERSON_TERMS: Record<string, TranslationKeys[]> = {
     'com_settings_reach_test',
     'com_settings_reach_home_title',
     'com_settings_reach_install',
+  ],
+  'my-models': [
+    'com_tenant_settings_jobs_group_answer',
+    'com_tenant_settings_jobs_group_behind',
+    'com_tenant_settings_jobs_group_alone',
+    'com_ui_initiative',
   ],
   'my-connections': [
     'com_connections_tab_connectors',

@@ -5,7 +5,7 @@
 // conversation it was, scoped to the voice that had it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLearner } from "./learner.mjs";
@@ -36,7 +36,7 @@ const busy = (n = 4) => [
 /** A skill a person wrote or the learner kept earlier, put straight into that person's library. */
 const put = (store, key, over, audience = { voices: ["chat"], agents: false }, origin = "authored") => store.library(key).write({ ...skill(over), audience, origin }, personActor(key), { why: "fixture" });
 
-async function rig({ script, messages = busy(), config = {}, io = {}, now, conversations: given, modelFor } = {}) {
+async function rig({ script, messages = busy(), config = {}, io = {}, now, conversations: given, modelFor, gone } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "skills-learner-"));
   const store = createStore({ dir: join(dir, "repo"), knownVoices: VOICES.map((v) => v.id) });
   await store.init();
@@ -59,6 +59,7 @@ async function rig({ script, messages = busy(), config = {}, io = {}, now, conve
     statePath: join(dir, "learner.json"),
     logPath: join(dir, "learner.log.jsonl"),
     now,
+    gone,
     io: {
       findIdle: async () => conversations,
       loadMessages: async () => messages,
@@ -126,6 +127,24 @@ test("a conversation that names no person, or a person the head does not know by
     assert.equal(r.seen.length, 0);
     assert.equal(r.learner.state.reflected["conv-1"].skipped, "no person");
     assert.match((await r.learner.reflect({ conversationId: "conv-1", force: true })).skipped, /no person/);
+  } finally {
+    r.done();
+  }
+});
+
+test("an erased person's conversation is never read, and one erased while the model worked leaves no note of it", async () => {
+  const erased = new Set([OWNER]);
+  const r = await rig({ gone: (key) => erased.has(key), script: [() => (erased.add(OWNER), reply(use("finish", { learned: false, summary: "nothing" })))] });
+  try {
+    assert.equal((await r.learner.tick()).reflected, 0);
+    assert.match((await r.learner.reflect({ conversationId: "conv-1", force: true })).skipped, /no such conversation/);
+    assert.equal(r.seen.length, 0, "the model never saw it");
+
+    erased.clear();
+    await r.learner.reflect({ conversationId: "conv-1", force: true });
+    assert.equal(r.seen.length, 1);
+    assert.equal(r.learner.state.reflected["conv-1"], undefined);
+    assert.equal(existsSync(join(r.dir, "learner.log.jsonl")), false);
   } finally {
     r.done();
   }

@@ -26,12 +26,12 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isAbout } from "../../shared/question.mjs";
-import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
 
 export const KINDS = Object.freeze(["gate", "handoff", "password", "plan", "ask"]);
 const RUN_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const GATE_ID = /^gate-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const MAX_QUESTION = 20_000;
+export const MAX_QUESTION = 20_000;
 const MAX_OPTIONS = 12;
 const MAX_OPTION = 200;
 export const MAX_RESOLUTION = 16_000;
@@ -125,7 +125,7 @@ function readJsonOrDamaged(path) {
  * @property {string[]} [options] - the named choices a resolution is usually one of (a typed reply is allowed too).
  * @property {"gate"|"handoff"|"password"|"plan"|"ask"} [kind] - what kind of answer it asks for; `gate` by default. A `plan` is the agent's plan waiting for approval and an `ask` is the agent's own form
  *   waiting for the person's answers: both were answered in a run's task panel only, with a structured resolution (a JSON text), never by a tapped option. Nothing makes them any more; the store still reads them.
- * @property {object|null} [form] - for a `plan` or an `ask` (or, on a `gate`, `{ ask }`, the machine that asked and until when, `{ lease }`, the key a lease's question is about, or `{ code }`, a question of Vera Code, with `about`, what it is about): what the panel draws (`{ title, plan }` or `{ html }`), kept in the gate's file so it survives a restart of any service.
+ * @property {object|null} [form] - for a `plan` or an `ask` (or, on a `gate`, `{ ask }`, the machine that asked and until when, `{ lease }`, the key a lease's question is about, or `{ code }`, a question of Vera Code, with `about`, what it is about, or `{ plan }`, a question of a plan, with its `about`): what the panel draws (`{ title, plan }` or `{ html }`), kept in the gate's file so it survives a restart of any service.
  * @property {string|null} [userId] - the user the gate is for: the stamp of the run it blocks, or of the
  *   person who asked for a handoff or a password. Null or absent is an unstamped gate (the owner's).
  * @property {boolean} [silent] - the person is looking at the question already (a screen they took from the panel themselves): the
@@ -220,8 +220,8 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     if (form !== null && form !== undefined) {
       // A plan and an ask carry what the panel draws; a lease's question carries which key is asked for, and for what, so the head's card can say it.
       const keys = form !== null && typeof form === "object" && !Array.isArray(form) ? Object.keys(form).sort().join() : "";
-      if (kind !== "plan" && kind !== "ask" && !(kind === "gate" && ["lease", "ask", "code", "requestedSchema,source", "about,code", "about,code,requestedSchema", "about,requestedSchema,source"].includes(keys))) {
-        throw new Error("only a plan or an ask gate carries a form (and a lease's question its key, a machine's question its machine, a question its schema, a question of Vera Code its mark and what it is about)");
+      if (kind !== "plan" && kind !== "ask" && !(kind === "gate" && ["lease", "ask", "code", "requestedSchema,source", "about,code", "about,code,requestedSchema", "about,requestedSchema,source", "about,plan", "about,plan,requestedSchema"].includes(keys))) {
+        throw new Error("only a plan or an ask gate carries a form (and a lease's question its key, a machine's question its machine, a question its schema, a question of Vera Code its mark and what it is about, and a plan's question its plan)");
       }
       if (typeof form !== "object" || Array.isArray(form) || JSON.stringify(form).length > MAX_FORM) throw new Error("a gate's form is an object of at most 80000 characters");
       if (form.about !== undefined && !isAbout(form.about)) throw new Error("a gate's `about` is not one this version reads");
@@ -336,10 +336,10 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     const { gates } = await list({});
     for (const g of gates) {
       /**
-       * An artifact's record lasts as long as its artifact, which cancels it (`artifacts/records.mjs`). A question of Vera Code stays until it
-       * is answered or the code service withdraws it: nobody answering is never a no.
+       * An artifact's record lasts as long as its artifact, which cancels it (`artifacts/records.mjs`). A question of Vera Code or of a plan
+       * stays until it is answered or its service withdraws it: nobody answering is never a no.
        */
-      const lasts = g.form?.source === "artifact" || g.form?.source === "finding" || g.form?.code === true;
+      const lasts = g.form?.source === "artifact" || g.form?.source === "finding" || g.form?.code === true || g.form?.plan !== undefined;
       if (g.status === "pending" && !lasts && t - Date.parse(g.createdAt) > pendingTtlMs) {
         try {
           await resolve({ gateId: g.id, resolution: EXPIRED_RESOLUTION, closed: "expired" });
@@ -371,7 +371,24 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     return { removed, expired };
   }
 
-  return { create, list, resolve, prune, dir, recordDelivery, deliveries };
+  /** Removes a gate, its answer and its delivery records (a person being erased); true when there was one. */
+  async function remove(gateId) {
+    const d = dir();
+    if (typeof gateId !== "string" || !/^[A-Za-z0-9_-]+$/.test(gateId)) throw new Error("a gate id");
+    let names = [];
+    try {
+      names = readdirSync(d);
+    } catch (error) {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    }
+    const theirs = names.filter((name) => name === `${gateId}.json` || name.startsWith(`${gateId}.`));
+    // The record last: a removal stopped half way is found and finished by the next.
+    for (const name of theirs.sort((a, b) => Number(a === `${gateId}.json`) - Number(b === `${gateId}.json`))) rmSync(join(d, name), { force: true });
+    return theirs.length > 0;
+  }
+
+  return { create, list, resolve, prune, remove, dir, recordDelivery, deliveries };
 }
 
 /** @type {ReturnType<typeof createGateBroker>} */

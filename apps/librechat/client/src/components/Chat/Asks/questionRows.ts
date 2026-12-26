@@ -4,11 +4,12 @@
  * a tracker or a machine wrote is shown as it is, as plain text.
  */
 import { useCallback, useRef } from 'react';
-import { CircleHelp, CodeXml, KeyRound, Lock } from 'lucide-react';
+import { CircleHelp, CodeXml, KeyRound, ListChecks, Lock } from 'lucide-react';
 import type { InitiativeRow, RowFact } from '../Initiative/types';
 import type { AskAbout, GateAsk, GateChoice, PasswordAsk, TenantAsk } from '~/hooks/useTenantAsks';
 import { leaseOption, leaseTitle, scopeText } from './LeaseFacts';
 import { TenantAskError } from '~/hooks/useTenantAsks';
+import { headline, under } from './headline';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 import { ERROR_KEY } from './askModel';
@@ -18,7 +19,7 @@ const MAX_ANSWER_TEXT = 2000;
 
 type Localize = (key: TranslationKeys, options?: Record<string, string | number>) => string;
 
-const TITLE_KEY: Record<Exclude<AskAbout['kind'], 'choice'>, TranslationKeys> = {
+const TITLE_KEY: Record<Exclude<AskAbout['kind'], 'choice' | 'plan-question'>, TranslationKeys> = {
   merge: 'com_ui_question_merge',
   workflows: 'com_ui_question_workflows',
   preview: 'com_ui_question_preview',
@@ -44,6 +45,7 @@ const CONSEQUENCE_KEY: Record<string, TranslationKeys> = {
   'nothing-created': 'com_ui_question_then_nothing_created',
   filed: 'com_ui_question_then_filed',
   discarded: 'com_ui_question_then_discarded',
+  recommended: 'com_ui_plan_recommended',
 };
 
 const PREVIEW_KEY: Record<string, TranslationKeys> = {
@@ -185,9 +187,30 @@ export type AboutAsk = GateAsk & { about: AskAbout };
 export const hasAbout = (ask: TenantAsk): ask is AboutAsk =>
   ask.kind === 'gate' && ask.about != null && ask.about.v === 1;
 
-/** Whether Vera Code asked it: the service says so, and a question that says what it is about is one of its own. */
+/** The plan a question belongs to, and the chat that plan goes on in; null for any other question. */
+export function planOf(ask: TenantAsk): { id: string; chat?: string } | null {
+  if (!hasAbout(ask)) {
+    return null;
+  }
+  const fact = ask.about.facts.find((each) => each.type === 'plan');
+  return fact == null
+    ? null
+    : { id: String(fact.id), ...(fact.chat != null && { chat: String(fact.chat) }) };
+}
+
+/** Whether the question says a plan's proposal waits: it is read and approved as the plan's tree (`Plans/PlanTree`). */
+export const isProposal = (ask: TenantAsk) =>
+  hasAbout(ask) && ask.about.kind === 'plan' && planOf(ask) != null;
+
+/** Whether the question is drawn with the plan of the chat `conversationId` (`Plans/PlanLine`), and so nowhere else in that chat. */
+export function isOfThisChat(ask: TenantAsk, conversationId: string | null | undefined): boolean {
+  const chat = planOf(ask)?.chat;
+  return chat != null && chat === conversationId;
+}
+
+/** Whether Vera Code asked it: the service says so, and a question that says what it is about is one of its own, a plan's apart. */
 export const isCode = (ask: TenantAsk) =>
-  hasAbout(ask) || (ask.kind === 'gate' && ask.code === true);
+  (hasAbout(ask) && planOf(ask) == null) || (ask.kind === 'gate' && ask.code === true);
 
 type Answer = (gateId: string, choice: GateChoice) => Promise<void>;
 
@@ -237,7 +260,28 @@ function closedOf(ask: GateAsk, localize: Localize): Pick<InitiativeRow, 'closed
   return ask.status === 'pending' ? {} : { closed: localize('com_ui_ask_gate_expired') };
 }
 
+/** A plan's proposal, outside the places that draw its tree: the row goes to where it is. */
+function rowOfProposal(ask: AboutAsk, localize: Localize): InitiativeRow {
+  const chat = planOf(ask)?.chat;
+  return {
+    id: ask.id,
+    kind: 'question',
+    voice: localize('com_ui_plan_voice'),
+    icon: ListChecks,
+    title: localize('com_ui_plan_tree_row', { 0: ask.about.title }),
+    state: 'waiting',
+    facts: [],
+    links: [],
+    actions: [],
+    opens: { to: chat == null ? '/approvals' : `/c/${chat}` },
+    ...closedOf(ask, localize),
+  };
+}
+
 export function rowOfAsk(ask: AboutAsk, localize: Localize, answer: Answer): InitiativeRow {
+  if (isProposal(ask)) {
+    return rowOfProposal(ask, localize);
+  }
   const { about } = ask;
   const send = sender(ask.id, localize, answer);
   const wordFields = about.answers.flatMap((each) => (each.text ? [each.text.name] : []));
@@ -259,25 +303,53 @@ export function rowOfAsk(ask: AboutAsk, localize: Localize, answer: Answer): Ini
   if (actions.length === 0) {
     actions.push(textAnswer(localize, send));
   }
-  const question = about.kind === 'choice' ? (about.summary ?? about.title) : null;
+  /* What a run asked, whole, with its context: the gate's words after the card they start with. `about` keeps only a cut of it. */
+  const prefix = `${about.card}: `;
+  let asked: string | null = null;
+  if (about.kind === 'choice') {
+    asked =
+      about.card != null && ask.question.startsWith(prefix)
+        ? ask.question.slice(prefix.length).trim()
+        : (about.summary ?? about.title);
+  }
+  const words = asked == null ? null : wordsOf(asked, localize);
+  let named: string | null = null;
+  if (about.kind !== 'choice') {
+    /** A plan's question is its own title. */
+    named =
+      about.kind === 'plan-question'
+        ? about.title
+        : localize(TITLE_KEY[about.kind], { 0: about.title });
+  }
+  const title = words?.title || headline(named ?? about.title);
+  const summary = (
+    asked != null
+      ? [under(asked, title), about.title]
+      : [
+          under(named as string, title),
+          [againOf(about, localize)?.line, about.summary].filter(Boolean).join(' '),
+        ]
+  )
+    .filter(Boolean)
+    .join('\n\n');
+  const links = about.links.map((link) => ({
+    label: localize(LINK_KEY[link.type]),
+    url: link.url,
+  }));
+  links.push(...(words?.links.filter((link) => links.every((one) => one.url !== link.url)) ?? []));
   const note = [about.card, noteOf(about, localize)].filter(Boolean).join(' · ');
+  const planned = planOf(ask) != null;
   return {
     id: ask.id,
     kind: 'question',
-    voice: localize('com_ui_question_voice'),
-    icon: CodeXml,
-    title:
-      about.kind === 'choice'
-        ? (question as string)
-        : localize(TITLE_KEY[about.kind], { 0: about.title }),
+    voice: localize(planned ? 'com_ui_plan_voice' : 'com_ui_question_voice'),
+    icon: planned ? ListChecks : CodeXml,
+    title,
     ...(note !== '' && { note }),
     state: about.facts.some((fact) => fact.type === 'run-stopped') ? 'blocking' : 'waiting',
-    summary:
-      about.kind === 'choice'
-        ? about.title
-        : [againOf(about, localize)?.line, about.summary].filter(Boolean).join(' ') || undefined,
+    ...(summary !== '' && { summary }),
     facts: about.facts.flatMap((fact) => factOf(fact, localize) ?? []),
-    links: about.links.map((link) => ({ label: localize(LINK_KEY[link.type]), url: link.url })),
+    links,
     draft: draftOf(ask, wordFields),
     actions,
     opens: 'here',
@@ -289,17 +361,6 @@ const ADDRESS = /https?:\/\/[^\s<>"'`()[\]]+/g;
 /** Punctuation that follows an address in a sentence and is no part of it. */
 const AFTER_ADDRESS = /[.,;:!?]+$/;
 const PULL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)(?=$|[/?#])/;
-
-/** Where the first sentence of a line ends: a stop before a capital, outside a quotation. */
-function firstSentence(line: string): string {
-  for (const stop of line.matchAll(/[.?!](?=\s+\p{Lu})/gu)) {
-    const sentence = line.slice(0, stop.index + 1);
-    if ((sentence.split('"').length - 1) % 2 === 0) {
-      return sentence;
-    }
-  }
-  return line;
-}
 
 /**
  * The words a question is titled with, and the pull requests it names. No bare address is in the title: a pull request's reads as
@@ -327,7 +388,7 @@ function wordsOf(question: string, localize: Localize) {
       )
       .find((each) => each !== '') ?? '';
   return {
-    title: firstSentence(line).replace(/[\s:,;]+$/, ''),
+    title: headline(line),
     links: Array.from(pulls, ([url, label]) => ({ url, label })),
   };
 }
@@ -388,7 +449,7 @@ function rowOfGate(ask: GateAsk, localize: Localize, answer: Answer): Initiative
     title: words.title || localize('com_ui_ask_gate_title'),
     /* A key's lease and a machine's question run against the asker's clock. */
     state: lease || ask.from ? 'blocking' : 'waiting',
-    ...(!lease && words.title !== whole && { summary: whole }),
+    ...(!lease && words.title !== whole && { summary: under(whole, words.title) }),
     facts,
     links: words.links,
     draft: draftOf(ask),

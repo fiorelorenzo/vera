@@ -1,4 +1,4 @@
-// What the head may change of Vera Code (docs/servers/settings.md, "What the head may change"), judged value by value: an entry added whole
+// What the head may change of Vera Code (docs/develop/servers/settings.md, "What the head may change"), judged value by value: an entry added whole
 // asks for what each of its values asks for, and publishing to production by itself is its own decision.
 import { compileRun } from "../../../runner/compile.mjs";
 import { appCredentials } from "../../tenant/tenant.mjs";
@@ -36,6 +36,7 @@ export const codeRefsOf = (config) =>
     ...(config.code?.installations ?? []).flatMap((installation) => appCredentials(installation?.app ?? {})),
     ...(config.code?.projects ?? []).map((project) => project?.credential),
     config.code?.githubApp?.privateKey,
+    config.code?.githubApp?.clientSecret,
   ].filter((ref) => typeof ref === "string");
 
 /**

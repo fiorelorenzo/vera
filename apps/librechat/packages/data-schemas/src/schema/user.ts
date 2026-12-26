@@ -137,7 +137,7 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       type: Date,
     },
     /**
-     * TENANT-ONLY. Set when an administrator ended the person's access (`docs/multi-user.md`, "Ending a person's
+     * TENANT-ONLY. Set when an administrator ended the person's access (`docs/administer/multi-user.md`, "Ending a person's
      * access"): every sign-in kind and every bearer is refused while it is set, and adding the person again clears it.
      */
     accessEndedAt: {
@@ -150,7 +150,7 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       default: null,
     },
     /**
-     * TENANT-ONLY. The instant a guest from outside the installation stops working (`docs/multi-user.md`, "Guests"): every sign-in kind and every
+     * TENANT-ONLY. The instant a guest from outside the installation stops working (`docs/administer/multi-user.md`, "Guests"): every sign-in kind and every
      * bearer is refused from then on, as if the access had been ended, and a sweep ends the sessions and the grants. Null for everyone else.
      */
     guestExpiresAt: {
@@ -216,11 +216,6 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
           type: String,
           enum: STATEFUL_CODE_ENVIRONMENTS,
           default: 'user',
-        },
-        /** TENANT-ONLY: this person's model for work another voice hands to a voice, `<provider id>/<model id>`. */
-        delegatedModels: {
-          type: [{ _id: false, voice: String, model: String }],
-          default: undefined,
         },
         /** TENANT-ONLY: the sites whose pictures a card shows this person without a press. */
         pictureSites: {

@@ -7,7 +7,7 @@ import { chmodSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "n
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { renderLibrechat } from "../../render/render-librechat.mjs";
-import { renderEnv, renderSecrets, ensureSettingsKey, ensureOidcSessionSecret, renderSubscriptionProxy } from "../../render/render-env.mjs";
+import { renderEnv, renderSecrets, ensurePlanningKey, ensureSettingsKey, ensureOidcSessionSecret, renderSubscriptionProxy } from "../../render/render-env.mjs";
 import { renderAvatars } from "../../render/brand/render-avatars.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { skillsDirFor, skillsHomeFor } from "../../tenant/skills-dir.mjs";
@@ -41,7 +41,7 @@ export const RENDER_TARGETS = ["librechat", "env", "compose", "avatars", "all"];
 // (`meilisearch`; `subscriptionProxy`, a container with no unit). Keyed by feature name,
 // valued by the compose profile name. One entry here is one
 // name in `composeEnvContent`'s own `COMPOSE_PROFILES`; a flag absent from this list drives
-// nothing in compose.yml today, the same "none" a row in `docs/tenants.md`'s features table
+// nothing in compose.yml today, the same "none" a row in `docs/self-host/tenants.md`'s features table
 // already means.
 const COMPOSE_PROFILE_FEATURES = { meilisearch: "meilisearch", subscriptionProxy: "subscription-proxy" };
 
@@ -176,6 +176,7 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
     // so it writes no credential: `secrets.env` is the one file that would hold a value in the clear.
     if (!preflight) {
       ensureSettingsKey(tenant, clientsDir);
+      ensurePlanningKey(tenant, clientsDir);
       ensureOidcSessionSecret(tenant, clientsDir);
       const { path: secretsPath } = renderSecrets(tenant, { clientsDir, outDir });
       wrote.push(secretsPath);

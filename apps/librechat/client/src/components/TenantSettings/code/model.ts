@@ -58,7 +58,13 @@ export type CodeConfig = {
     advisor?: { enabled?: boolean };
     limits?: { maxCostUsd?: unknown; wallClockMin?: unknown };
   };
-  githubApp?: { appId?: number | string; privateKey: string };
+  githubApp?: {
+    appId?: number | string;
+    privateKey: string;
+    slug?: string;
+    clientId?: string;
+    clientSecret?: string;
+  };
   image?: string;
 };
 
@@ -168,7 +174,7 @@ const PROTOCOLS: Partial<Record<string, 'anthropic' | 'openai'>> = {
 };
 
 /**
- * The models a run can be given, each as a run writes it, `<protocol>/<model id>` (`docs/servers/code.md`, "What a run is given").
+ * The models a run can be given, each as a run writes it, `<protocol>/<model id>` (`docs/develop/servers/code.md`, "What a run is given").
  * One model that both a plan and a key serve is one choice. `configured` is `models.providers` of the file, which says a plan's service.
  */
 export function runModels(
@@ -219,7 +225,12 @@ export function roleChoices(
 /** The keys the service would accept as a project's token: not the installation's own, nor the one the runs push with. */
 export function tokenRefs(credentials: CredentialRow[], code: CodeConfig): string[] {
   return credentials
-    .filter((row) => !row.installation && row.ref !== code.githubApp?.privateKey)
+    .filter(
+      (row) =>
+        !row.installation &&
+        row.ref !== code.githubApp?.privateKey &&
+        row.ref !== code.githubApp?.clientSecret,
+    )
     .map((row) => row.ref);
 }
 

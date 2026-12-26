@@ -1,8 +1,10 @@
-import { Brain, Database, Monitor, Plug, UserRound } from 'lucide-react';
+import { Brain, Cpu, Database, DoorOpen, Monitor, Plug, UserRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import ConnectionsSection from '~/components/Connections';
 import type { TranslationKeys } from '~/hooks';
+import WhoIsInPage from '~/components/WhoIsIn/WhoIsInPage';
 import RegistrySection from './RegistrySection';
+import MyModels from './MyModels';
 
 /** What decides whether a person is offered a section: what the head answered for them (`/api/config`), never a guess. */
 export type PersonAccess = {
@@ -10,6 +12,8 @@ export type PersonAccess = {
   settingsEnabled: boolean;
   /** The memory page is mounted. */
   memoryBrowserEnabled: boolean;
+  /** Apps outside Vera may be let in here (`features.outside`). */
+  outsideEnabled: boolean;
   sees: (section: 'connections' | 'memory') => boolean;
 };
 
@@ -30,9 +34,9 @@ const Data = () => <RegistrySection section="data" />;
 const Memory = () => <RegistrySection section="memory" />;
 
 /**
- * A person's own sections of Impostazioni (2026-12-01, One settings page for everyone and Which pages live in the rail): account and profile, this device's
- * preferences, Connessioni, Memoria's tools, data and privacy. Skills are a page of the rail, not a section. `my-connections` is not `connections`: that id is
- * the administrator's area, whose address has always meant everyone's connections.
+ * A person's own sections of Impostazioni (2026-12-01, One settings page for everyone and Which pages live in the rail): account and profile, the models their
+ * work runs on, this device's preferences, Connessioni, Memoria's tools, data and privacy. Skills are a page of the rail, not a section. `my-connections` and
+ * `my-models` are not `connections` and `models`: those ids are the administrator's areas.
  */
 export const PERSON_AREAS: PersonArea[] = [
   {
@@ -42,6 +46,15 @@ export const PERSON_AREAS: PersonArea[] = [
     text: 'com_settings_person_account_text',
     offered: () => true,
     View: Account,
+  },
+  {
+    id: 'my-models',
+    icon: Cpu,
+    title: 'com_settings_person_models',
+    text: 'com_settings_person_models_text',
+    wide: true,
+    offered: ({ settingsEnabled }) => settingsEnabled,
+    View: MyModels,
   },
   {
     id: 'device',
@@ -59,6 +72,15 @@ export const PERSON_AREAS: PersonArea[] = [
     wide: true,
     offered: ({ settingsEnabled, sees }) => settingsEnabled && sees('connections'),
     View: ConnectionsSection,
+  },
+  {
+    id: 'who-is-in',
+    icon: DoorOpen,
+    title: 'com_who_title',
+    text: 'com_who_nav_text',
+    wide: true,
+    offered: ({ outsideEnabled }) => outsideEnabled,
+    View: WhoIsInPage,
   },
   {
     id: 'memory',

@@ -19,7 +19,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readSpend } from "../../providers/spend-ledger.mjs";
+import { readAccounts, readSpend } from "../../providers/spend-ledger.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { clientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
@@ -106,7 +106,45 @@ async function readSubscriptions(tenant, deps, stamp) {
       log(`${stamp} unmeasured subscription ${account.service} who=${who} account=${account.label ?? account.email ?? account.name} ${err.message}`);
     }
   }
-  return { readings, client, accounts };
+  return { readings, client, accounts, listed: true };
+}
+
+/**
+ * Forgets what was kept about accounts the proxy no longer holds (one a person removed, or an erased person's): the alerts already sent for them
+ * and the sign-ins already told. Only after the proxy listed its accounts.
+ */
+function forgetGoneAccounts({ accounts }) {
+  const held = new Set(accounts.map((account) => account.name));
+  for (const [name, gone] of [["sign-ins.json", (key) => !held.has(key)], ["alerts.json", (key) => key.split("|").length === 4 && !held.has(key.split("|")[2])]]) {
+    const file = join(stateDir(), name);
+    const kept = readJson(file, {});
+    const dropped = Object.keys(kept).filter(gone);
+    if (dropped.length === 0) continue;
+    for (const key of dropped) delete kept[key];
+    writeJson(file, kept);
+  }
+}
+
+// Not from `erasure/route.mjs`, which reads the identity key: this guard is not given it.
+const ACCOUNT_ID = /^[0-9a-f]{24}$/;
+
+/** The account an alert's key is about (`planAlerts`). */
+const accountOfKey = (key) => key.split("|")[1];
+
+/**
+ * Which of these accounts the head no longer has (a person erased, `../../erasure`): their readings are dropped, a plan's whose note still names
+ * them included, and so are the alerts sent about them. None while the head's accounts cannot be read.
+ */
+async function goneAccounts(ids, deps, stamp) {
+  const asked = [...new Set(ids.filter((id) => ACCOUNT_ID.test(id)))];
+  if (asked.length === 0) return new Set();
+  try {
+    const there = new Set(await deps.accounts(asked));
+    return new Set(asked.filter((id) => !there.has(id)));
+  } catch (err) {
+    log(`${stamp} what is kept of gone accounts stays for now: ${err.message}`);
+    return new Set();
+  }
 }
 
 /** Who is told an account needs a new sign-in: whoever signed it in, everyone it is given to, and the administrators. */
@@ -183,10 +221,10 @@ async function defaultPush(payload, opts) {
 
 /**
  * One measurement. `deps` are the test seams: `tenant` (the served tenant, or null for none), `fetch` (the subscription proxy's), `spend`
- * (the ledger), `push` (`pushToEveryDevice`), `now`, `renewalRefused`.
+ * (the ledger), `accounts` (which of some account ids the head still has), `push` (`pushToEveryDevice`), `now`, `renewalRefused`.
  */
 export async function run(deps = {}) {
-  const d = { tenant: undefined, fetch, spend: readSpend, push: defaultPush, now: () => Date.now(), ...deps };
+  const d = { tenant: undefined, fetch, spend: readSpend, accounts: readAccounts, push: defaultPush, now: () => Date.now(), ...deps };
   d.renewalRefused ??= createRenewalCheck({ now: d.now });
   const now = d.now();
   const stamp = new Date(now).toISOString();
@@ -194,8 +232,13 @@ export async function run(deps = {}) {
 
   if (!tenant) return;
   const plans = await readSubscriptions(tenant, d, stamp);
+  if (plans.listed) forgetGoneAccounts(plans);
   await warnRefused(tenant, plans, d, stamp);
-  const readings = [...plans.readings, ...(await readBudget(tenant, d, stamp, now))];
+  const measured = [...plans.readings, ...(await readBudget(tenant, d, stamp, now))];
+  const stateFile = join(stateDir(), "alerts.json");
+  const sent = readJson(stateFile, {});
+  const gone = await goneAccounts([...measured.map((reading) => reading.userId), ...Object.keys(sent).map(accountOfKey)], d, stamp);
+  const readings = measured.filter((reading) => !gone.has(reading.userId));
 
   const kept = { at: stamp, alerts: alertsOf(tenant), readings };
   writeJson(join(stateDir(), "windows.json"), kept);
@@ -205,8 +248,7 @@ export async function run(deps = {}) {
     log(`${stamp} the head's directory could not be written: ${err.message}`);
   }
 
-  const stateFile = join(stateDir(), "alerts.json");
-  const priorState = readJson(stateFile, {});
+  const priorState = Object.fromEntries(Object.entries(sent).filter(([key]) => !gone.has(accountOfKey(key))));
   const { alerts, state } = planAlerts({ readings, state: priorState, thresholds: alertsOf(tenant) });
   const delivered = { ...state };
   // Only the last threshold is told (95% unless the installation says otherwise): an earlier one stops nothing. All are recorded above.

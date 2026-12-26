@@ -75,8 +75,12 @@ const tenantPostgresTest = require('./tenantPostgresTest');
 const tenantTeamSkills = require('./tenantTeamSkills');
 /** TENANT-ONLY (see routes/tenantProjectPages.js). Must never reach a pr/* branch. */
 const tenantProjectPages = require('./tenantProjectPages');
+/** TENANT-ONLY (see routes/tenantPlans.js). Must never reach a pr/* branch. */
+const tenantPlans = require('./tenantPlans');
 /** TENANT-ONLY (see routes/tenantProjectWork.js). Must never reach a pr/* branch. */
 const tenantProjectWork = require('./tenantProjectWork');
+/** TENANT-ONLY (see routes/tenantGithub.js). Must never reach a pr/* branch. */
+const tenantGithub = require('./tenantGithub');
 /** TENANT-ONLY (see routes/tenantLibrary.js). Must never reach a pr/* branch. */
 const tenantLibrary = require('./tenantLibrary');
 /** TENANT-ONLY (see routes/tenantUsage.js). Must never reach a pr/* branch. */
@@ -93,10 +97,18 @@ const tenantInitiative = require('./tenantInitiative');
 const tenantInvites = require('./tenantInvites');
 /** TENANT-ONLY (see routes/tenantGuests.js). Must never reach a pr/* branch. */
 const tenantGuests = require('./tenantGuests');
+/** TENANT-ONLY (see routes/tenantMail.js). Must never reach a pr/* branch. */
+const tenantMail = require('./tenantMail');
 /** TENANT-ONLY (see routes/tenantPeople.js). Must never reach a pr/* branch. */
 const tenantPeople = require('./tenantPeople');
 /** TENANT-ONLY (see routes/tenantMachines.js). Must never reach a pr/* branch. */
 const tenantMachines = require('./tenantMachines');
+/** TENANT-ONLY (see routes/outsideConsent.js). Must never reach a pr/* branch. */
+const outsideConsent = require('./outsideConsent');
+/** TENANT-ONLY (see routes/outsideFunctions.js). Must never reach a pr/* branch. */
+const outsideFunctions = require('./outsideFunctions');
+/** TENANT-ONLY (see routes/outsideApps.js). Must never reach a pr/* branch. */
+const outsideApps = require('./outsideApps');
 
 module.exports = {
   pullRequests,
@@ -121,7 +133,9 @@ module.exports = {
   tenantPostgresTest,
   tenantTeamSkills,
   tenantProjectPages,
+  tenantPlans,
   tenantProjectWork,
+  tenantGithub,
   tenantLibrary,
   tenantUsage,
   tenantMemoryPayer,
@@ -130,8 +144,12 @@ module.exports = {
   tenantInitiative,
   tenantInvites,
   tenantGuests,
+  tenantMail,
   tenantPeople,
   tenantMachines,
+  outsideConsent,
+  outsideFunctions,
+  outsideApps,
   rum,
   mcp,
   auth,

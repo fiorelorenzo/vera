@@ -88,6 +88,23 @@ describe('changing a person’s address', () => {
     });
   const emailOf = async (user) => (await models.User.findById(user._id).lean()).email;
 
+  it('neither takes an address from, nor gives one to, a person while that address is being erased', async () => {
+    const sue = await person('sue@example.com');
+    const jobs = mongoose.connection.collection('tenanterasures');
+    for (const erasing of ['sue@example.com', 'susan@example.org']) {
+      await jobs.insertOne({ ref: erasing, state: 'running', email: erasing });
+      const refused = await changeAddress.change({
+        actor: actor('pat@example.com'),
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+      });
+      expect(refused).toMatchObject({ ok: false, status: 409, code: 'erasing' });
+      await jobs.deleteMany({});
+    }
+    expect(askSettings).not.toHaveBeenCalled();
+    expect(await emailOf(sue)).toBe('sue@example.com');
+  });
+
   it('renames the account before the file moves, so the roles the apply syncs find it by its new address', async () => {
     const sue = await person('sue@example.com');
     let accountAtTheChange;
@@ -460,6 +477,27 @@ describe('changing a person’s address', () => {
     });
     expect(finished).toMatchObject({ ok: true, renamed: true });
     expect(await emailOf(stranger)).toBe('susan@example.org');
+  });
+
+  it('with mail, leaves the owner’s address to the owner and mails a new address to be confirmed', async () => {
+    const verifyAddress = jest.fn(async () => undefined);
+    const mailed = createChangeAddress({
+      User: models.User,
+      methods,
+      askSettings: (...args) => askSettings(...args),
+      forgetInvites,
+      mailsLinks: () => true,
+      verifyAddress,
+    });
+    await person('owner@example.com');
+    const ask = (who) =>
+      mailed.change({ actor: actor(who), email: 'owner@example.com', newEmail: 'x@example.org' });
+
+    /* Whoever held it could ask for a password link there and sign in as the owner. */
+    expect(await ask('boss@example.com')).toEqual({ ok: false, status: 403, code: 'owner_only' });
+    expect(verifyAddress).not.toHaveBeenCalled();
+    expect(await ask('owner@example.com')).toMatchObject({ ok: true });
+    expect(verifyAddress).toHaveBeenCalledWith('x@example.org');
   });
 
   it('keeps the owner’s address for an administrator, and anyone else’s for someone who holds as much', async () => {

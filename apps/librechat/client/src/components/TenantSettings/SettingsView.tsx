@@ -10,6 +10,7 @@ import {
   Globe,
   History as HistoryIcon,
   KeyRound,
+  Mail as MailIcon,
   Palette,
   HardDrive,
   Plug,
@@ -24,6 +25,7 @@ import { PAGE_SECTION_PARTS } from '~/components/Nav/Settings/types';
 import type { RegistryPageSection } from '~/components/Nav/Settings/types';
 import { useSettingsContext } from '~/components/Nav/Settings/context';
 import { useRecoilValue } from 'recoil';
+import OutsideConfirm from './OutsideConfirm';
 import { PAGE_FORM, PAGE_LEADING, PAGE_PHONE_QUERY, PageShell } from '~/components/PageShell';
 import { useGetStartupConfig } from '~/data-provider';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
@@ -60,6 +62,7 @@ import Skills from './areas/Skills';
 import Voices from './areas/Voices';
 import Backup from './areas/Backup';
 import Storage from './areas/Storage';
+import Mail from './areas/Mail';
 import Updates from './areas/Updates';
 import SignIn from './areas/SignIn';
 import type { AreaProps } from './areas/types';
@@ -158,6 +161,13 @@ const AREAS: Area[] = [
     title: 'com_tenant_settings_area_login',
     text: 'com_tenant_settings_area_login_text',
     View: SignIn,
+  },
+  {
+    id: 'mail',
+    icon: MailIcon,
+    title: 'com_tenant_settings_area_mail',
+    text: 'com_tenant_settings_area_mail_text',
+    View: Mail,
   },
   {
     id: 'features',
@@ -330,6 +340,8 @@ export default function SettingsView() {
   const save = useSaveChange();
   const saveBackup = useSaveBackupSettings();
   const [staged, setStaged] = useState<Staged>(EMPTY_STAGED);
+  /** Turning access from outside on stops the program keys made before it: asked first. */
+  const [askingOutside, setAskingOutside] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [note, setNote] = useState('');
   const [jobId, setJobId] = useState<string | null>(null);
@@ -338,6 +350,7 @@ export default function SettingsView() {
     a.offered({
       settingsEnabled: enabled,
       memoryBrowserEnabled: startupConfig?.memoryBrowserEnabled === true,
+      outsideEnabled: startupConfig?.outsideEnabled === true,
       sees,
     }),
   );
@@ -420,7 +433,13 @@ export default function SettingsView() {
       lang,
       canWrite,
       catalog: tools.data ?? { servers: {}, own: {} },
-      onChange: (path, value) => setStaged((s) => stage(s, state.data!.config, path, value)),
+      onChange: (path, value) => {
+        if (path.join('.') === 'features.outside' && value === true && !outsideOn) {
+          setAskingOutside(true);
+          return;
+        }
+        setStaged((s) => stage(s, state.data!.config, path, value));
+      },
       onFile: (update) => setStaged(update),
       onJob: setJobId,
       section,
@@ -551,9 +570,10 @@ export default function SettingsView() {
     );
 
   const failure = save.error ?? saveBackup.error;
-  /** A change of file store the service refused, in the person's language. */
-  const storageRefusal = (error: unknown): string | null => {
+  /** A change the service refused, in the person's language, where the page has words of its own for why. */
+  const refusal = (error: unknown): string | null => {
     const code = errorCode(error);
+    if (code === 'owner_change') return localize('com_tenant_settings_owner_refused');
     if (code === 'files_on_host') return localize('com_tenant_settings_storage_refused_host');
     if (code === 'files_in_store') return localize('com_tenant_settings_storage_refused_store');
     return null;
@@ -585,7 +605,7 @@ export default function SettingsView() {
               <p role="alert" className="text-status-error text-sm">
                 {conflict
                   ? localize('com_tenant_settings_conflict')
-                  : (storageRefusal(failure) ?? problemText(failure))}
+                  : (refusal(failure) ?? problemText(failure))}
               </p>
             ) : null}
           </>
@@ -624,6 +644,15 @@ export default function SettingsView() {
       footer={footer}
     >
       <LeaveGuard count={count} saving={save.isLoading || saveBackup.isLoading} />
+      {askingOutside && state.data ? (
+        <OutsideConfirm
+          onCancel={() => setAskingOutside(false)}
+          onConfirm={() => {
+            setAskingOutside(false);
+            setStaged((s) => stage(s, state.data!.config, ['features', 'outside'], true));
+          }}
+        />
+      ) : null}
       {jobId ? (
         <div className="mb-4">
           <JobStatus id={jobId} />

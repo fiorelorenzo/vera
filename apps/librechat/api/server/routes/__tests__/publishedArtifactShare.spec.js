@@ -232,6 +232,40 @@ describe('sharing an artifact', () => {
       expect(JSON.stringify(read)).not.toContain('p'.repeat(32));
     });
 
+    it('is listed and turned off by its owner without the artifacts section, and by nobody else', async () => {
+      publish('mine-one');
+      publish('quiet-one');
+      await link('mine-one', { enabled: true });
+      process.env.TENANT_ACCESS = JSON.stringify({
+        owner: 'someone@example.com',
+        member: { grants: [], voices: ['*'], connectors: ['*'] },
+        roles: [{ name: 'staff', members: [OWNER.email, BEA.email], grants: [], sections: [] }],
+      });
+      expect((await request(app).get('/api/artifacts/items')).status).toBe(403);
+
+      const mine = await request(app).get('/api/artifacts/public-links');
+      expect(mine.body.items.map((item) => item.slug)).toEqual(['mine-one']);
+      expect(JSON.stringify(mine.body)).not.toContain('p'.repeat(32));
+      as(BEA);
+      expect((await request(app).get('/api/artifacts/public-links')).body.items).toEqual([]);
+      expect((await request(app).delete('/api/artifacts/items/mine-one/public')).status).toBe(404);
+      as(OWNER);
+      expect((await request(app).delete('/api/artifacts/items/mine-one/public')).status).toBe(200);
+      expect(manifestOf('mine-one').publicToken).toBeUndefined();
+    });
+
+    it('keeps a linked artifact in the list however many newer ones there are', async () => {
+      publish('old-linked', { createdAt: '2026-01-01T08:00:00Z', publicToken: 'p'.repeat(32) });
+      publish('old-quiet', { createdAt: '2026-01-01T08:00:00Z' });
+      for (let index = 0; index < 200; index += 1) {
+        publish(`newer-${index}`);
+      }
+      const slugs = await slugsOf();
+      expect(slugs).toHaveLength(201);
+      expect(slugs).toContain('old-linked');
+      expect(slugs).not.toContain('old-quiet');
+    });
+
     it('turns off, and the share the dialog saves afterwards still says where it stands', async () => {
       publish('mine-one');
       await link('mine-one', { enabled: true });

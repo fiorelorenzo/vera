@@ -10,7 +10,7 @@ const { ownersOf } = require('~/server/services/tenantAvatars');
 const { isAccessEnded } = require('~/server/services/accessEnded');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("Machines: pairing and the relay").
  *
  * The machines of a person: the records, the pairing that makes one (a ticket the person makes in the head, a request the machine
  * makes with it, the person's approval of the code both show, the key handed over once) and the lookup of a key for the relay. The
@@ -560,6 +560,14 @@ async function machineActivity(user, id) {
   return Array.isArray(answer?.entries) ? answer.entries : null;
 }
 
+/** Burns every ticket of the person that could still make a machine: unused, waiting for an answer, or approved and not collected. */
+async function cancelPairings(user) {
+  await MachinePairing.updateMany(
+    { user: idOf(user), state: { $in: ['open', 'requested', 'approved'] } },
+    { $set: { state: 'burned' } },
+  );
+}
+
 /** Burns the person's unspent ticket (or the one whose request still waits): its code can no longer be approved. True when one was burned. */
 async function revokeTicket(user, requestId) {
   const burned = await MachinePairing.findOneAndUpdate(
@@ -909,7 +917,7 @@ function parseSkills(value) {
 }
 
 /**
- * What a client reports about itself after a sync (`docs/head/machines.md`, "Machines"); only these fields are taken, and a time in the future is now.
+ * What a client reports about itself after a sync (`docs/develop/head/machines.md`, "Machines"); only these fields are taken, and a time in the future is now.
  * `{ disconnected: true }` is the client saying it has removed what it set up (after the person disconnected it, or on its own `disconnect`):
  * the machine is taken off the lists, its key stops answering, and nothing else in the body is read. False for a body this does not accept.
  */
@@ -1018,6 +1026,7 @@ module.exports = {
   rulesState,
   machineActivity,
   revokeTicket,
+  cancelPairings,
   bankOf,
   hiddenSection,
   limitReceives,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The artifacts service: the one writer of the box's artifacts directory, with an HTTP API and
-// an MCP endpoint over it (docs/servers/artifacts.md). Loopback only.
+// an MCP endpoint over it (docs/develop/servers/artifacts.md). Loopback only.
 // Usage: node server.mjs [--port 8327]
 //
 // Environment (the unit sets all of them from the tenant file):
@@ -12,7 +12,7 @@
 //   ARTIFACTS_OPERATOR_TOKEN_FILE  the operator key (`ARTIFACTS_OPERATOR_KEY`), 0600, created on first start when missing,
 //                             never printed (default: `artifacts-operator.token` beside the bearer key's file). It is not a
 //                             declared tenant credential, so `render` never copies it into the head's environment. A bearer-only
-//                             call that presents it acts as the installation's owner (docs/servers/artifacts.md). A read-only
+//                             call that presents it acts as the installation's owner (docs/develop/servers/artifacts.md). A read-only
 //                             credentials mount (compose) that lacks the file leaves the operator key off.
 //   ARTIFACTS_RETENTION_DAYS  default 14: the age the hourly sweep deletes at
 //   ARTIFACTS_MAX_BYTES       the most one request or one artifact may carry, default 33554432
@@ -32,6 +32,7 @@ import { createQuestionRecords } from "./records.mjs";
 import { gateBroker } from "../escalation/gate-store.mjs";
 import { createChromeThumbnailer } from "./thumbnail.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
+import { createErasureRoute, outcome } from "../../erasure/route.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -91,7 +92,24 @@ const operatorKey = () => readKey(operatorFile);
 const access = serviceAccess({ aud: "artifacts" });
 const records = createQuestionRecords({ gates: gateBroker, log: (e) => log({ level: "error", msg: "the question record was not written", error: String(e?.message ?? e) }) });
 const store = createArtifactStore({ dir, retentionDays, maxBytes, thumbnail: createChromeThumbnailer(), access, records });
-const server = createArtifactsServer({ store, key, operatorKey, maxBytes, retentionDays, baseUrl: process.env.ARTIFACTS_BASE_URL ?? "", access, strings: chatStrings(tenantLocale()).artifact });
+/** The tenant file as it is now (who the owner is), or null while it does not load. */
+const currentTenant = () => {
+  try {
+    return loadTenant(tenantDir());
+  } catch {
+    return null;
+  }
+};
+const erase = createErasureRoute({
+  tenant: currentTenant,
+  log,
+  erase: async ({ userId }) => {
+    const done = await store.erase(userId);
+    return { artifacts: outcome(done.removed + done.unnamed, done.passedOn) };
+  },
+  remaining: async ({ userId }) => ({ artifacts: await store.countOf(userId) }),
+});
+const server = createArtifactsServer({ store, key, operatorKey, maxBytes, retentionDays, baseUrl: process.env.ARTIFACTS_BASE_URL ?? "", access, strings: chatStrings(tenantLocale()).artifact, erase });
 
 const sweep = () => store.sweep().then((r) => r.removed.length && log({ level: "info", msg: "swept", removed: r.removed }), (e) => log({ level: "error", msg: "sweep failed", error: String(e?.message ?? e) }));
 const timer = setInterval(sweep, SWEEP_EVERY_MS);

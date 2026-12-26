@@ -1,7 +1,7 @@
 const { logger } = require('@librechat/data-schemas');
 
 /**
- * Product patch: where an inbox post lands relative to the turn it interrupted (docs/head/notifications.md,
+ * Product patch: where an inbox post lands relative to the turn it interrupted (docs/develop/head/notifications.md,
  * "The inbox: an announcement is never a sibling of an answer").
  *
  * `POST /api/tenant/inbox` chooses the thread's leaf as the new message's parent. While a turn is
@@ -186,4 +186,25 @@ function createInboxOrder({ getJob, isSaved, sleep = realSleep, now = Date.now, 
   };
 }
 
-module.exports = { createInboxOrder, TIMING };
+/**
+ * The thread's current leaf, which is what the client renders as the active branch. Appending
+ * to anything else would create a sibling branch and the message would be one arrow away
+ * instead of on screen.
+ */
+function leafOf(messages) {
+  if (!messages?.length) {
+    return null;
+  }
+  const byId = new Map(messages.map((m) => [m.messageId, m]));
+  const leaves = messages.filter(
+    (m) => !messages.some((other) => other.parentMessageId === m.messageId),
+  );
+  const pool = leaves.length ? leaves : messages;
+  return pool.reduce((newest, m) => {
+    const a = new Date(m.createdAt ?? 0).getTime();
+    const b = new Date(newest?.createdAt ?? 0).getTime();
+    return a > b ? m : newest;
+  }, byId.get(pool[0].messageId));
+}
+
+module.exports = { createInboxOrder, leafOf, TIMING };

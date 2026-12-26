@@ -1,7 +1,8 @@
+import type { ToolChange } from './connectors/ChangedTools';
 import type { ConnectorToolUse } from './connectors/ToolUse';
 import type { BrowsersAnswer } from './useBrowsers';
 
-/** What the Settings service answers (`docs/servers/settings.md`); the head draws it and decides nothing. */
+/** What the Settings service answers (`docs/develop/servers/settings.md`); the head draws it and decides nothing. */
 export type Path = Array<string | number>;
 export type Localized = { en?: string; it?: string };
 
@@ -186,7 +187,7 @@ export type ModelCatalogRetired = {
   uses: ModelCatalogUse[];
 };
 
-/** `modelCatalog` of the state, and the `catalog` of a refresh or a catalog action (`docs/servers/settings.md`). */
+/** `modelCatalog` of the state, and the `catalog` of a refresh or a catalog action (`docs/develop/servers/settings.md`). */
 export type ModelCatalog = {
   providers: ModelCatalogProvider[];
   /** The enabled models the provider stopped listing: the warning list. */
@@ -224,7 +225,9 @@ export type SettingsState = {
   /** The last check of each connector that still exists; absent from a service that predates it. */
   connectorChecks?: Record<string, ConnectorCheckRecord>;
   /** The connectors whose maker renamed or added tools since somebody last looked; absent from a service that predates it. */
-  toolWatch?: Record<string, { quiet: string[]; tools: string[]; reads?: string[] }>;
+  toolWatch?: Record<string, ToolChange>;
+  /** The record of what connector tools say of themselves cannot be read, so apps outside get none of them. */
+  toolDigestsUnreadable?: boolean;
   /** How many tools of each connector Vera's own checks use, and why they skip the rest; absent from a service that predates it. */
   toolUse?: Record<string, ConnectorToolUse>;
   jobs: Job[];

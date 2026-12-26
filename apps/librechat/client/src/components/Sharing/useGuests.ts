@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
+import type { MailState } from '~/components/TenantSettings/people/MailNote';
 
 /** What a guest can be shared (`api/server/services/tenantGuests.js`). */
 export type GuestScope = 'chats' | 'artifacts';
@@ -21,6 +22,8 @@ export type GuestInvited = {
   /** The single-use link that sets the guest's password, shown once; null for a guest the person already had. */
   link: string | null;
   existing: boolean;
+  /** Where mail is configured: what became of mailing the link. */
+  mail?: MailState;
 };
 
 export const GUESTS_QUERY_KEY = ['tenant-guests'] as const;

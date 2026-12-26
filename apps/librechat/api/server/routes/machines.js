@@ -6,10 +6,11 @@ const machines = require('~/server/services/machines');
 const { withdrawAsks } = require('~/server/services/machineAsks');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("Machines: pairing and the relay").
  *
- * The signed-in person's machines, behind the session and the `connections` section. Whose machines these are is the session's, never a
- * parameter: another person's machine, ticket or request is "not found". The routes the machines themselves call (pairing, the relay)
+ * The signed-in person's machines, behind the session and the `connections` section, which listing and closing do not need (`GET /`,
+ * `DELETE /:id`, `DELETE /tickets`, `DELETE /tickets/:id`). Whose machines these are is the session's, never a parameter: another
+ * person's machine, ticket or request is "not found". The routes the machines themselves call (pairing, the relay)
  * are `routes/machinesRemote.js`.
  *
  *   GET    /                          the person's machines
@@ -19,6 +20,7 @@ const { withdrawAsks } = require('~/server/services/machineAsks');
  *   PATCH  /:id/hooks                 { hooks: { <hook id>: boolean } } switch some of the product's hooks on or off for this machine (400 on an unknown id)
  *   PATCH  /:id/services              { services: { <service id>: boolean } } switch some services of this machine's profile on or off (403 for one the person cannot see)
  *   DELETE /:id                       disconnect (revoke the key at once, keep the row), or remove a row already revoked
+ *   DELETE /tickets                   burn every open ticket and every approved request nobody collected
  *   DELETE /tickets/:id               burn an unspent ticket
  *   GET    /:id/activity              what the machine wrote to the person's library
  *   POST   /tickets                   { name, receives? } a pairing ticket (single use, 10 minutes, 3 open at most)
@@ -30,11 +32,69 @@ const router = express.Router();
 
 const REQUEST_ID = /^[a-f0-9]{24}$/;
 
-router.use(requireJwtAuth, requireSection('connections'));
+router.use(requireJwtAuth);
 router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+
+/* What a person may always do with their own, whatever sections their role has: see what can enter and close it. */
+router.get('/', async (req, res) => {
+  try {
+    const [list, rules] = await Promise.all([
+      machines.listMachines(req.user),
+      machines.rulesState(req.user),
+    ]);
+    res.json({ machines: list, rules, remotePath: '/api/machines/remote' });
+  } catch (error) {
+    logger.error(`[machines] could not list the machines: ${error.message}`);
+    res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
+  }
+});
+
+router.delete('/tickets', async (req, res) => {
+  try {
+    await machines.cancelPairings(req.user);
+    return res.status(204).end();
+  } catch (error) {
+    logger.error(`[machines] could not cancel the pairings: ${error.message}`);
+    return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
+  }
+});
+
+router.delete('/tickets/:id', async (req, res) => {
+  if (!REQUEST_ID.test(req.params.id)) {
+    return res.status(404).json({ code: 'TICKET_NOT_FOUND' });
+  }
+  try {
+    return (await machines.revokeTicket(req.user, req.params.id))
+      ? res.status(204).end()
+      : res.status(404).json({ code: 'TICKET_NOT_FOUND' });
+  } catch (error) {
+    logger.error(`[machines] could not revoke a ticket: ${error.message}`);
+    return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
+  }
+});
+
+router.delete('/:id', async (req, res) => {
+  if (!machines.isMachineId(req.params.id)) {
+    return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
+  }
+  try {
+    if (!(await machines.removeMachine(req.user, req.params.id))) {
+      return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
+    }
+    await withdrawAsks(req.user, req.params.id);
+    await require('./codeRunner').forgetRunner(req.user, req.params.id);
+    return res.status(204).end();
+  } catch (error) {
+    logger.error(`[machines] could not remove a machine: ${error.message}`);
+    return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
+  }
+});
+
+/* Everything from here on needs the section. */
+router.use(requireSection('connections'));
 
 router.get('/hook-settings', async (req, res) => {
   try {
@@ -56,19 +116,6 @@ router.put('/hook-settings', async (req, res) => {
   } catch (error) {
     logger.error(`[machines] could not store the hook settings: ${error.message}`);
     return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
-  }
-});
-
-router.get('/', async (req, res) => {
-  try {
-    const [list, rules] = await Promise.all([
-      machines.listMachines(req.user),
-      machines.rulesState(req.user),
-    ]);
-    res.json({ machines: list, rules, remotePath: '/api/machines/remote' });
-  } catch (error) {
-    logger.error(`[machines] could not list the machines: ${error.message}`);
-    res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
   }
 });
 
@@ -122,20 +169,6 @@ for (const decision of ['approve', 'refuse']) {
     }
   });
 }
-
-router.delete('/tickets/:id', async (req, res) => {
-  if (!REQUEST_ID.test(req.params.id)) {
-    return res.status(404).json({ code: 'TICKET_NOT_FOUND' });
-  }
-  try {
-    return (await machines.revokeTicket(req.user, req.params.id))
-      ? res.status(204).end()
-      : res.status(404).json({ code: 'TICKET_NOT_FOUND' });
-  } catch (error) {
-    logger.error(`[machines] could not revoke a ticket: ${error.message}`);
-    return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
-  }
-});
 
 router.get('/:id/activity', async (req, res) => {
   if (!machines.isMachineId(req.params.id)) {
@@ -237,23 +270,6 @@ router.patch('/:id/services', async (req, res) => {
     return changed ? res.json(changed) : res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
   } catch (error) {
     logger.error(`[machines] could not switch a machine's services: ${error.message}`);
-    return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
-  }
-});
-
-router.delete('/:id', async (req, res) => {
-  if (!machines.isMachineId(req.params.id)) {
-    return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
-  }
-  try {
-    if (!(await machines.removeMachine(req.user, req.params.id))) {
-      return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
-    }
-    await withdrawAsks(req.user, req.params.id);
-    await require('./codeRunner').forgetRunner(req.user, req.params.id);
-    return res.status(204).end();
-  } catch (error) {
-    logger.error(`[machines] could not remove a machine: ${error.message}`);
     return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
   }
 });

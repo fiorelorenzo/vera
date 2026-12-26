@@ -1,6 +1,6 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import Code from '../areas/Code';
 import { EMPTY_STAGED } from '../ops';
 import type { AreaProps } from '../areas/types';
@@ -106,4 +106,7 @@ it('shows an installation set up by hand whole and connected, and asks for nothi
   expect(screen.queryByText('Connect Linear')).toBeNull();
   /* No key, file or secret is asked for anywhere on the page. */
   expect(document.querySelector('input[type="password"], input[type="file"]')).toBeNull();
+  /* What people need to sign in and link repositories is there for who wants it, behind a press. */
+  fireEvent.click(screen.getByRole('button', { name: /add the client secret/ }));
+  expect(document.querySelector('input[type="password"]')).toBeTruthy();
 });

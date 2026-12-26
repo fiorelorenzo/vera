@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
+import type { MailState } from './MailNote';
 
 /**
- * The head's invite and reset links (`docs/multi-user.md`, "Adding a person with a link"): what is pending, which listed people have
+ * The head's invite and reset links (`docs/administer/multi-user.md`, "Adding a person with a link"): what is pending, which listed people have
  * an account, and making or stopping a link. The server decides who may make one for whom; this only asks, and words what it says.
  */
 
@@ -11,7 +12,8 @@ export type LinkKind = 'invite' | 'reset';
 
 export type PendingLink = {
   email: string;
-  kind: LinkKind;
+  /** `verify`: a new address waiting to be confirmed, which only the change of an address makes. */
+  kind: LinkKind | 'verify';
   role: string | null;
   expiresAt: string;
 };
@@ -26,6 +28,8 @@ export type InviteState = {
   passwords: boolean;
   /** Company sign-in only: who may join (`auth.joinPolicy`); null where people have passwords. */
   joinPolicy: 'domain' | 'roster' | null;
+  /** Where mail is configured: what became of the last mail to each address. */
+  mail?: { last: Record<string, MailState> };
 };
 
 export type MadeLink = {
@@ -34,6 +38,8 @@ export type MadeLink = {
   email: string;
   role: string | null;
   expiresAt: string;
+  /** Where mail is configured: what became of mailing the link. */
+  mail?: MailState;
 };
 
 const KEY = ['tenant-invites'] as const;
@@ -64,6 +70,7 @@ const CODES = [
   'beyond',
   'no_role',
   'has_account',
+  'erasing',
   'no_account',
   'passwords_off',
   'not_local',

@@ -1,9 +1,10 @@
-// The queue of delegated cards and the claims on them (docs/servers/code.md, "Claims"). A claim is a stored record with an epoch and a lease:
+// The queue of delegated cards and the claims on them (docs/develop/servers/code.md, "Claims"). A claim is a stored record with an epoch and a lease:
 // a runner heartbeats it, one that goes quiet past the lease is presumed lost and its card queued again, and the epoch refuses everything that
 // runner says afterwards. Everything a runner says is stored in the outbox in the same write that accepts it.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { add } from "./outbox.mjs";
 import { blocked, holdBack, ordered, pendingReady, unmarked } from "./queue.mjs";
+import { isBeingErased } from "./erase.mjs";
 
 export const HEARTBEAT_MS = 30_000;
 /** A run token is good this long at most; a claim that lives on is given a new one an hour before. */
@@ -597,7 +598,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
-        if (known?.deliveries.includes(delivery)) return { key, queued: false };
+        if (known?.deliveries.includes(delivery) || isBeingErased(state, person)) return { key, queued: false };
         // A person's delegation frees the card, and makes of one Vera had not started a delegated one.
         delete state.held?.[key];
         const first = state.firsts?.[key];
@@ -624,7 +625,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
       const key = `${installation}:${id}`;
       store.update((state) => {
         const known = state.cards[key];
-        if (known && known.state !== "done") return;
+        if ((known && known.state !== "done") || isBeingErased(state, person)) return;
         state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch: branchOf(known, identifier ?? id), team, priority, due: due ?? undefined, position, blockedBy, createdAt, attempt: known?.attempt, replaced: known?.replaced, language: known?.language, detected: known?.detected, delegatedAt: now(), state: "queued", epoch: known?.epoch ?? 0, run: `ready-${now()}`, deliveries: known?.deliveries ?? [], taken: "ready" };
       });
     },

@@ -9,14 +9,14 @@
 import { lookup } from "node:dns/promises";
 import { BlockedTargetError, parseTarget, resolvePublic } from "../websearch/url-guard.mjs";
 import { parse as parseYaml } from "yaml";
-import { OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF, parseTenantText } from "../../tenant/tenant.mjs";
+import { OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF, codeReaderServer, isCodeReaderService, parseTenantText } from "../../tenant/tenant.mjs";
 import { FILES_CREDENTIAL_REFS, fileCredentialRefs } from "../../tenant/file-storage.mjs";
 import { KIND_SPEC, credentialOf } from "../../providers/model-providers.mjs";
 import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { CAPABILITY, CLASS_ORDER, changedPaths, classify, fieldFor, policyFor } from "./fields.mjs";
-import { CODE_REF_PREFIX } from "../../tenant/tenant.mjs";
+import { CODE_REF_PREFIX, MAIL_PASSWORD_REF } from "../../tenant/tenant.mjs";
 import { agentProblems, codeChange, codeRefsOf } from "./code.mjs";
 import { OpsError, applyOps, getAt, pathToString } from "./ops.mjs";
 import { MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, imageSize } from "./image-size.mjs";
@@ -55,7 +55,7 @@ export const NEW_REF = /^CONN_[A-Z0-9_]{1,50}$/;
 const CREDENTIAL_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /** What the install itself reads from a credential file, so the head can neither replace nor rename it. */
-const FIXED_REFS = ["SETTINGS_API_KEY", "WATCH_API_KEY", "PAGES_API_KEY", "PROJECTS_API_KEY", "CODE_API_KEY", "ARTIFACTS_API_KEY", "SKILLS_API_KEY"];
+const FIXED_REFS = ["SETTINGS_API_KEY", "WATCH_API_KEY", "PAGES_API_KEY", "PROJECTS_API_KEY", "PLANNING_API_KEY", "CODE_API_KEY", "CODE_READER_API_KEY", "ARTIFACTS_API_KEY", "SKILLS_API_KEY"];
 
 export { isInstallServer, refsOfServer };
 
@@ -113,7 +113,7 @@ export function writableRefs(tenant) {
   // The key of the file store (`storage.mjs`, the owner's alone): what `storage.files` names and the names Settings gives it.
   // Vera Code's keys that Settings made (`code-setup.mjs`): not `editableRefs`, so none is ever lent to a machine or a run.
   for (const ref of codeRefsOf(tenant)) if (ref.startsWith(CODE_REF_PREFIX) && !managedRefs(tenant).has(ref)) refs.add(ref);
-  for (const ref of [...fileCredentialRefs(tenant), ...Object.values(FILES_CREDENTIAL_REFS)]) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant?.credentials ?? {}, ref)) refs.add(ref);
+  for (const ref of [...fileCredentialRefs(tenant), ...Object.values(FILES_CREDENTIAL_REFS), MAIL_PASSWORD_REF]) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant?.credentials ?? {}, ref)) refs.add(ref);
   if (tenant?.auth?.kind === "oidc") for (const ref of OIDC_CREDENTIAL_REFS) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant.credentials ?? {}, ref)) refs.add(ref);
   return refs;
 }
@@ -178,6 +178,8 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
   for (const server of after.servers ?? []) {
     const prior = priorServers.get(server.name);
     if (prior && JSON.stringify(prior) === JSON.stringify(server)) continue;
+    // The code reader's entry is the product's own, there because its feature is on and not because anybody added it.
+    if (isCodeReaderService(server) && JSON.stringify(server) === JSON.stringify(codeReaderServer(after))) continue;
     // Which machines receive a connector, and how far it may be opened outside Vera, say nothing of where it is or how it signs in, so they may change on one the head could not add:
     // one on the installation's own address, which reaches no machine until the file names it, web search, or a process.
     const unscoped = ({ machines: _machines, outside: _outside, ...rest }) => JSON.stringify(rest);
@@ -290,7 +292,7 @@ function credentialProblems(before, after, managed) {
     } else if (was !== undefined && now !== undefined) {
       problems.push({ path: at, message: `the file of the credential ${ref} is not changed from the head: replace its value instead` });
     } else if (now !== undefined) {
-      if (!NEW_REF.test(ref) && !Object.values(FILES_CREDENTIAL_REFS).includes(ref)) problems.push({ path: at, message: `a new credential is named CONN_ followed by capitals, digits or _ (not ${ref}): its name becomes a variable of the head` });
+      if (!NEW_REF.test(ref) && ref !== MAIL_PASSWORD_REF && !Object.values(FILES_CREDENTIAL_REFS).includes(ref)) problems.push({ path: at, message: `a new credential is named CONN_ followed by capitals, digits or _ (not ${ref}): its name becomes a variable of the head` });
       else if (typeof now !== "string" || !CREDENTIAL_FILE.test(now)) problems.push({ path: at, message: `a credential is a plain name and a plain file name (letters, digits, . _ -), not a path` });
       else {
         const mine = fileKey(now);

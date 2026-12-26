@@ -14,6 +14,8 @@ import { AuthContextProvider } from '~/hooks/AuthContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
 import RouteErrorBoundary from './RouteErrorBoundary';
 import ChannelLinkRoute from './ChannelLinkRoute';
+/** TENANT-ONLY (see OutsideConsentRoute.tsx). Must never reach a pr/* branch. */
+import OutsideConsentRoute from './OutsideConsentRoute';
 import NotFound from './NotFound';
 import StartupLayout from './Layouts/Startup';
 import { codeSetupRoute } from './CodeSetup';
@@ -138,6 +140,11 @@ export const router = createBrowserRouter(
       errorElement: <RouteErrorBoundary />,
       children: [
         {
+          /** TENANT-ONLY: an app outside Vera asks to come in (`features.outside`). */
+          path: 'interaction/:uid',
+          element: <OutsideConsentRoute />,
+        },
+        {
           path: 'success',
           element: <OAuthSuccess />,
         },
@@ -209,7 +216,7 @@ export const router = createBrowserRouter(
             dashboardRoutes,
             codeSetupRoute,
             {
-              /** TENANT-ONLY: a guest's own pages (`docs/multi-user.md`, "Guests"): what was shared with it, outside the app's layout. */
+              /** TENANT-ONLY: a guest's own pages (`docs/administer/multi-user.md`, "Guests"): what was shared with it, outside the app's layout. */
               path: 'guest',
               element: <GuestShell />,
               children: [

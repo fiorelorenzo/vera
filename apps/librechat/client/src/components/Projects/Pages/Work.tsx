@@ -5,7 +5,7 @@ import { Button } from '@librechat/client';
 import type { ProjectWorkLink } from '~/data-provider';
 import type { ReactNode } from 'react';
 import type { TranslationKeys } from '~/hooks';
-import { useProjectWorkQuery, useUnlinkTrackerProject } from '~/data-provider';
+import { useProjectWorkQuery, useUnlinkTrackerProject, useGithubSignIn } from '~/data-provider';
 import LinkWorkDialog from './LinkWorkDialog';
 import { formatDay } from '~/utils';
 import { useLocalize } from '~/hooks';
@@ -93,6 +93,7 @@ export default function Work({
   const [isLinking, setIsLinking] = useState(false);
   const { data, isError } = useProjectWorkQuery(projectId);
   const unlink = useUnlinkTrackerProject(projectId);
+  const signIn = useGithubSignIn();
 
   if (isError) {
     return (
@@ -105,8 +106,10 @@ export default function Work({
   if (data.links.length === 0 && data.connectors.length === 0) {
     return <>{empty}</>;
   }
+  /** GitHub is no connector of the person's: a member is offered none, and reads its name all the same. */
   const title = (server: string) =>
-    data.connectors.find((c) => c.server === server)?.title ?? server;
+    data.connectors.find((c) => c.server === server)?.title ??
+    (server === 'github' ? 'GitHub' : server);
 
   return (
     <section aria-labelledby="project-work-heading" className="min-w-0">
@@ -161,6 +164,18 @@ export default function Work({
               {localize(STATE[link.state], { connector: title(link.server) })}
             </p>
           )}
+          {link.kind === 'github' && link.state === 'needs_sign_in' ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              disabled={signIn.isLoading}
+              onClick={() => signIn.mutate(`/projects/${projectId}`)}
+            >
+              {localize('com_ui_project_code_sign_in')}
+            </Button>
+          ) : null}
         </div>
       ))}
       <LinkWorkDialog

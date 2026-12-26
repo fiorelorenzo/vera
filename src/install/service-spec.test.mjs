@@ -32,6 +32,12 @@ function fullTenant(over = {}) {
     tenant.credentials.PROJECTS_API_KEY = "projects.token";
     tenant.servers.push({ name: "projects", transport: { kind: "streamable-http", url: "http://127.0.0.1:8335/mcp" }, auth: { kind: "header", header: "Authorization", ref: "PROJECTS_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "list_projects", args: {} }, chatMenu: false, timeout: 60000, identity: tenant.id });
     tenant.voices.find((v) => v.id === "chat").servers.push("projects");
+    tenant.features.planning = true;
+    tenant.credentials.PLANNING_API_KEY = "planning.token";
+    tenant.servers.push({ name: "planning", transport: { kind: "streamable-http", url: "http://127.0.0.1:8338/mcp" }, auth: { kind: "header", header: "Authorization", ref: "PLANNING_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "plan_status", args: {} }, chatMenu: false, timeout: 60000, identity: tenant.id });
+    tenant.voices.find((v) => v.id === "chat").servers.push("planning");
+    tenant.features.codeReader = true;
+    tenant.credentials.CODE_READER_API_KEY = "code-reader.token";
   }
   const dir = mkdtempSync(join(tmpdir(), "service-spec-"));
   try {
@@ -64,6 +70,23 @@ test("the budget guard is given the proxy's management key as a credential file,
   assert.ok(credentialEntriesOf("budget-guard", on).some((e) => e.file === MANAGEMENT_KEY_FILE));
   on.features.subscriptionProxy = false;
   assert.ok(!credentialEntriesOf("budget-guard", on).some((e) => e.file === MANAGEMENT_KEY_FILE));
+});
+
+test("with checks on, the code reader is given the check key and never the workspace service's bearer", () => {
+  const tenant = fullTenant();
+  tenant.features.codeChecks = true;
+  const files = (service) => credentialEntriesOf(service, tenant).map((entry) => entry.file);
+  assert.deepEqual(files("code-reader"), ["code-check.key", "code-reader.token", "model-relay.key"]);
+  assert.ok(files("workspace").includes("code-check.key"));
+  tenant.features.codeChecks = false;
+  assert.deepEqual(files("code-reader"), ["code-reader.token", "model-relay.key"]);
+});
+
+test("the budget guard is given the database's password, which it reads the spend ledger and the accounts with", () => {
+  const tenant = fullTenant();
+  assert.ok(credentialEntriesOf("budget-guard", tenant).some((e) => e.ref === "MONGO_PASSWORD"));
+  const spec = serviceSpec("budget-guard", serviceValues(tenant, WHERE), { repo: REPO, home: HOME });
+  assert.ok(spec.env.MONGO_PASSWORD_FILE.endsWith(`/${tenant.credentials.MONGO_PASSWORD}`));
 });
 
 test("a tenant that turns features off runs only what is left: the always-on websearch and the activator that holds its address, and the timers it kept", () => {
@@ -259,4 +282,16 @@ test("the escalation service, which counts a profile's bot challenges, and the S
   assert.equal(resolved("escalation"), "/srv/svc/.local/state/agent-escalation/browser-challenges.jsonl");
   assert.equal(resolved("settings"), resolved("escalation"));
   assert.ok(compose.services.settings.volumes.some((v) => String(v).startsWith("${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}:ro")), "Settings reads the services' home, read-only");
+});
+
+test("the code reader is given no provider's key: the websearch service asks the models for it, with a key of their own", () => {
+  const plain = fullTenant();
+  const reading = { ...plain, features: { ...plain.features, codeReader: true }, credentials: { ...plain.credentials, CODE_READER_API_KEY: "code-reader.token" } };
+  assert.deepEqual(credentialFilesOf("code-reader", reading), ["code-reader.token", "model-relay.key"]);
+  assert.ok(credentialFilesOf("websearch", reading).includes("model-relay.key"));
+  const neither = { ...plain, features: { ...plain.features, codeReader: false, planning: false } };
+  assert.ok(!credentialFilesOf("websearch", neither).includes("model-relay.key"), "with no code reading and no plans there is no relay to open");
+  // The planning service asks it too, to judge what a proposal repeats on the board.
+  const planning = { ...neither, features: { ...neither.features, planning: true } };
+  assert.ok(credentialFilesOf("websearch", planning).includes("model-relay.key") && credentialFilesOf("planning", planning).includes("model-relay.key"));
 });

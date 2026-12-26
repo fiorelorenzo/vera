@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The plan account's windows drawn as concentric rings: the longest window outside, the shortest inside, each filled
  * clockwise from twelve o'clock to its used share in its own state's colour, on a track. One window is one ring, a little

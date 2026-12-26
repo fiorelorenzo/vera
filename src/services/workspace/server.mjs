@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The workspace service: a file area per person, a folder per voice, behind a streamable-HTTP MCP server on 127.0.0.1
-// (the `workspace_*` tools, `GET /v1/file`, which hands a voice's file to the head for another tool's call, and `/v1/person/*`, which the head's Files page asks: docs/servers/workspace.md). No loop, no outbound traffic.
+// (the `workspace_*` tools, `GET /v1/file`, which hands a voice's file to the head for another tool's call, and `/v1/person/*`, which the head's Files page asks: docs/develop/servers/workspace.md). No loop, no outbound traffic.
 // Usage: node server.mjs [--port 8330]
 //
 // Environment:
@@ -28,10 +28,16 @@ import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace, DEFAULTS } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
 import { createImporter } from "./import.mjs";
+import { createCheckRoute } from "./check.mjs";
 import { createRoutes } from "./routes.mjs";
+import { createErasureRoute } from "../../erasure/route.mjs";
+import { eraseWorkspacePerson, workspaceRemaining } from "./erase.mjs";
 import { dockerClient, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { controlClient } from "../sandbox-egress/control.mjs";
+import { CHECK_KEY_FILE } from "../../shared/code-check.mjs";
+import { readServiceKey } from "../../secrets/service-key.mjs";
+import { clientsDir } from "../../tenant/install.mjs";
 import { SANDBOX_SOCKETS_ENV } from "../../shared/sockets.mjs";
 
 const argv = process.argv.slice(2);
@@ -59,7 +65,7 @@ if (!isAbsolute(hostRoot)) throw new Error(`VERA_WORKSPACE_HOST_DIR must be abso
 const egressRoot = process.env[SANDBOX_SOCKETS_ENV] || null;
 if (egressRoot !== null && !isAbsolute(egressRoot)) throw new Error(`${SANDBOX_SOCKETS_ENV} must be absolute, got ${egressRoot}`);
 const sandbox = process.env.DOCKER_HOST
-  ? createSandbox({ workspace, docker: dockerClient({ socketPath: socketOf(process.env.DOCKER_HOST) }), tenantId: tenant.id, image: process.env.VERA_SANDBOX_IMAGE || null, hostRoot, egress: egressRoot ? { root: egressRoot, control: controlClient({ dir: egressRoot }) } : null, leases: createBrokerClient(), jobs: tenant.workspace.jobs, log })
+  ? createSandbox({ workspace, docker: dockerClient({ socketPath: socketOf(process.env.DOCKER_HOST) }), tenantId: tenant.id, image: process.env.VERA_SANDBOX_IMAGE || null, hostRoot, egress: egressRoot ? { root: egressRoot, control: controlClient({ dir: egressRoot }) } : null, leases: createBrokerClient(), jobs: tenant.workspace.jobs, checks: tenant.workspace.checks, log })
   : null;
 if (!sandbox) log({ level: "warn", msg: "DOCKER_HOST is not set: workspace_run is not available" });
 // A run the last service did not live to end left its container behind: it is removed first. The files do not wait for it: a daemon that is not there only costs the runs.
@@ -76,14 +82,19 @@ const freshTenant = () => {
 };
 const filesAccess = serviceAccess({ aud: "workspace-files" });
 const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: filesAccess.authorize, importLink: createImporter({ workspace, tenant: freshTenant }) });
+const egressControl = () => (egressRoot ? controlClient({ dir: egressRoot }) : null);
+const erase = createErasureRoute({ tenant: freshTenant, log, erase: (person) => eraseWorkspacePerson({ workspace, sandbox, egress: egressControl() }, person), remaining: (person) => workspaceRemaining({ workspace, egress: egressControl() }, person) });
 
 const server = serveMcp({
   port: PORT,
   token,
+  // The code reader's way in for a project's check: a key of its own, which opens this and nothing else.
+  keys: { "/v1/check": () => readServiceKey(join(clientsDir(), tenant.id), CHECK_KEY_FILE) },
   serverName: "workspace",
   tools: tools.definitions,
   call: tools.call,
-  http: createRoutes({ workspace, authorize: access.authorize, authorizeFiles: filesAccess.authorize, tenant: freshTenant }),
+  erase,
+  http: createRoutes({ workspace, authorize: access.authorize, authorizeFiles: filesAccess.authorize, tenant: freshTenant, check: createCheckRoute({ sandbox, authorize: serviceAccess({ aud: "code-read" }).authorize, tenant: freshTenant, log }) }),
   status: () => ({ ok: true, quotaBytes }),
   onListening: (addr) => log({ level: "info", msg: "workspace MCP server listening", host: addr.address, port: addr.port, dir }),
 });

@@ -118,7 +118,7 @@ export function createPersonJobs({
   async function modelOf(tenant, who, { job, own, chat, background }) {
     if (tenant.features.settings) return ask(tenant, who.header, "/v1/accounts/model", { job, own, chat, background: background ? "1" : "" });
     const held = modelsHeld(tenant, who.email, { job, own });
-    return resolveModel(document(tenant), job, { held, chat }) ?? { ref: null, reason: "no_capable_model" };
+    return resolveModel(document(tenant), job, { held, chat: chat ?? own }) ?? { ref: null, reason: "no_capable_model" };
   }
 
   /** The person's accounts of the plan `service` for `model`, in the order to try them: `[{ id, prefix }]`. */
@@ -146,7 +146,7 @@ export function createPersonJobs({
     const tenant = tenantNow();
     const who = identityOf(tenant, { identity, person });
     const own = tenant.voices.find((entry) => entry.id === (voice ?? who.voice))?.model;
-    const answer = await modelOf(tenant, who, { job, own, chat: chat ?? own, background });
+    const answer = await modelOf(tenant, who, { job, own, chat, background });
     if (!answer?.ref) throw new JobWaitingError(answer?.reason ?? "settings_unavailable", { resetsAt: answer?.resetsAt });
     const { providerId, modelId, accountId } = splitChoiceRef(answer.ref) ?? {};
     const provider = tenant.models.providers.find((entry) => entry.id === providerId);
@@ -170,7 +170,8 @@ export function createPersonJobs({
 
   /**
    * The session of `job` for one person: `{ userId, modelId, provider, call(request) }`, where `call` is the provider client's with the model
-   * set, and writes the call's row in the ledger under that person, with the account that paid. The model and the accounts are settled here,
+   * set, writes the call's row in the ledger under that person, with the account that paid, and adds that row's cost (`costUsd`, null where the
+   * head could not say). The model and the accounts are settled here,
    * once, so a long run stays on them. Throws `JobWaitingError`.
    *
    * @param {Parameters<typeof settle>[0] & { projectId?: string, bookAs?: string }} request - `projectId`: the project the rows are of; `bookAs`: the job they say, where the call is made for another one (a round's search).
@@ -181,8 +182,8 @@ export function createPersonJobs({
     async function call(payload) {
       const out = await client.call({ ...payload, model: modelId });
       const accountId = accounts.find((entry) => entry.prefix === out.accountPrefix)?.id;
-      await ledger.record({ job: request.bookAs ?? request.job, userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
-      return out;
+      const costUsd = await ledger.record({ job: request.bookAs ?? request.job, userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
+      return { ...out, costUsd: costUsd ?? null };
     }
     return { userId, modelId, provider, call };
   }

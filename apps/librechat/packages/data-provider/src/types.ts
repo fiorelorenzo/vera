@@ -335,8 +335,6 @@ export type TUser = {
   personalization?: {
     memories?: boolean;
     statefulCodeEnvironment?: StatefulCodeEnvironment;
-    /** TENANT-ONLY: the person's model for work another voice hands to a voice. */
-    delegatedModels?: Array<{ voice: string; model: string }>;
   };
   createdAt: string;
   updatedAt: string;
@@ -392,6 +390,9 @@ export type TAgentApiKeyListItem = {
   lastUsedAt?: string;
   expiresAt?: string;
   createdAt: string;
+  /** TENANT-ONLY: made before the rules of everything outside, and closed while they apply. */
+  old?: boolean;
+  closed?: 'rules' | 'endless';
 };
 
 export type TAgentApiKeyListResponse = {
@@ -1081,7 +1082,8 @@ export type TRegenerateBackupCodesResponse = {
   backupCodesHash: TBackupCode[];
 };
 
-export type TDeleteUserRequest = TOTPVerificationPayload;
+/** TENANT-ONLY `confirm`: the person's address, typed, which a tenant asks before erasing them (`docs/administer/multi-user.md`). */
+export type TDeleteUserRequest = TOTPVerificationPayload & { confirm?: string };
 
 export type TRequestPasswordReset = {
   email: string;

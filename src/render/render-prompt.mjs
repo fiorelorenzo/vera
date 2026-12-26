@@ -28,7 +28,7 @@
 //     (BLOCK 2) from their library, when they have them. A person's profile can name their own clients, so it never reaches another
 //     person's prompt: it is read for that person alone.
 //
-// No voice is told it hands work to coding workers: Vera does no coding work (docs/decisions.md), so the header is the same
+// No voice is told it hands work to coding workers: Vera does no coding work (docs/develop/decisions.md), so the header is the same
 // for every voice.
 //
 // The header names the voice it renders. The voice that is Vera itself (`softDefault`,
@@ -248,7 +248,7 @@ const SEND_TOOLS = [
   "MessageReply",
 ];
 
-/** The voice's sending tools that raise an approval card by the tenant's policy (docs/write-approval-gate.md), as words. */
+/** The voice's sending tools that raise an approval card by the tenant's policy (docs/develop/write-approval-gate.md), as words. */
 function askingSends(tenant, voice) {
   return tenant.servers
     .filter((server) => voice.servers.includes(server.name))

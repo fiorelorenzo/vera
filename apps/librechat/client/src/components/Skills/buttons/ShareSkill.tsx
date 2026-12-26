@@ -25,7 +25,7 @@ function ShareSkill({ skill, disabled }: ShareSkillProps) {
     permission: Permissions.SHARE,
   });
 
-  // A skill of the library (the person's, the team's, the product's) is never shared: its audience is who gets it (docs/skills.md). Only a skill the
+  // A skill of the library (the person's, the team's, the product's) is never shared: its audience is who gets it (docs/develop/skills.md). Only a skill the
   // head's database still holds can be given to another person.
   if (
     skill.source === 'deployment' ||

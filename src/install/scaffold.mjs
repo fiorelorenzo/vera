@@ -9,7 +9,7 @@
 // value). The result is validated by `TenantSchema` in the tests, so a schema change that this
 // file no longer satisfies fails there rather than at somebody's first install.
 import { stringify } from "yaml";
-import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, OIDC_CREDENTIAL_REFS, OIDC_PROVIDERS, OIDC_SESSION_SECRET_REF, WORKSPACE_CREDENTIAL } from "../tenant/tenant.mjs";
+import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, DEFAULT_PLANNING_PORT, FEATURE_KEYS, OIDC_CREDENTIAL_REFS, OIDC_PROVIDERS, OIDC_SESSION_SECRET_REF, WORKSPACE_CREDENTIAL } from "../tenant/tenant.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
 import { acmeAddressProblem, isPrivateAddress, isProxyRange, listenAddresses } from "../tenant/compose-profile.mjs";
 import { isAnthropicBedrockModel } from "../providers/bedrock-invoke.mjs";
@@ -157,7 +157,7 @@ export function presetFeatures(preset) {
   return { ...standard, browser: true, browserPanel: true, budgetGuard: true, workspace: true };
 }
 
-const PORTS = { escalation: 8321, websearch: 8320, watch: 8324, pages: 8325, projects: 8335, workspace: 8330, artifacts: 8327, browser: 9391, memory: MEMORY_GATE_PORT };
+const PORTS = { escalation: 8321, websearch: 8320, watch: 8324, pages: 8325, projects: 8335, planning: DEFAULT_PLANNING_PORT, workspace: 8330, artifacts: 8327, browser: 9391, memory: MEMORY_GATE_PORT };
 
 /** The credentials a tenant carries, by ref: the file name each lives in and how its value is made. */
 const CREDENTIAL_FILES = {
@@ -174,6 +174,8 @@ const CREDENTIAL_FILES = {
   WATCH_API_KEY: { file: "watch.token", recipe: "hex32" },
   PAGES_API_KEY: { file: "pages.token", recipe: "hex32" },
   PROJECTS_API_KEY: { file: "projects.token", recipe: "hex32" },
+  PLANNING_API_KEY: { file: "planning.token", recipe: "hex32" },
+  CODE_READER_API_KEY: { file: "code-reader.token", recipe: "hex32" },
   [WORKSPACE_CREDENTIAL]: { file: "workspace.token", recipe: "hex32" },
   [ARTIFACTS_CREDENTIAL]: { file: "artifacts.token", recipe: "hex32" },
   SETTINGS_API_KEY: { file: "settings.token", recipe: "hex32" },
@@ -191,7 +193,7 @@ const CREDENTIAL_FILES = {
   [OIDC_SESSION_SECRET_REF]: { file: "openid-session-secret.secret", recipe: "hex32" },
 };
 
-/** The master secret of the browser containers: a file under the credential root that is NOT a `credentials:` entry (docs/servers/browser-container.md). */
+/** The master secret of the browser containers: a file under the credential root that is NOT a `credentials:` entry (docs/develop/servers/browser-container.md). */
 export const BROWSER_MASTER_FILE = "browser-master";
 
 // The one provider a new installation declares; more are added from Settings. `bedrock` is a name the head keeps for its own endpoint.
@@ -246,11 +248,13 @@ export function buildTenant(answers) {
   // A host with no internet (`answers.offline`) has no page to read: the check would fail every `doctor`, so it is left out.
   mount(header("websearch", PORTS.websearch, { timeout: 600000, ...(answers.offline ? {} : { healthcheck: { tool: "web_fetch", args: { url: "https://example.com/" } } }) }));
   if (features.settings) need("SETTINGS_API_KEY");
+  if (features.codeReader) need("CODE_READER_API_KEY");
   // The handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`): the escalation service's own server, reached with the head's key, so no credential is named.
   if (features.escalation) mount(header("escalation", PORTS.escalation, { auth: { kind: "none" } }));
   if (features.watch) { need("WATCH_API_KEY"); mount(header("watch", PORTS.watch, { healthcheck: { tool: "watch_list", args: {} } })); }
   if (features.pages) { need("PAGES_API_KEY"); mount(header("pages", PORTS.pages, { auth: { kind: "header", header: "Authorization", ref: "PAGES_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "page_list", args: {} } })); }
   if (features.projects) { need("PROJECTS_API_KEY"); mount(header("projects", PORTS.projects, { auth: { kind: "header", header: "Authorization", ref: "PROJECTS_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "list_projects", args: {} } })); }
+  if (features.planning) { need("PLANNING_API_KEY"); mount(header("planning", PORTS.planning, { healthcheck: { tool: "plan_status", args: {} }, writeTools: [] })); }
   if (features.workspace) { need(WORKSPACE_CREDENTIAL); mount(header("workspace", PORTS.workspace, { timeout: 360000, auth: { kind: "header", header: "Authorization", ref: WORKSPACE_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "workspace_list", args: {} } })); }
   if (features.artifacts) { need(ARTIFACTS_CREDENTIAL); mount(header("artifacts", PORTS.artifacts, { auth: { kind: "header", header: "Authorization", ref: ARTIFACTS_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "list_artifacts", args: {} }, writeTools: [...ARTIFACTS_WRITE_TOOLS] })); }
   if (features.memory) {
@@ -360,7 +364,7 @@ function authBlock(auth) {
 }
 
 // The tools of Hindsight a voice keeps, by mount: the reads, and the three that change memory (`retain`, `update_memory`, `invalidate_memory`). The rest of its
-// 39 tools are definitions paid for on every message of a conversation that has the server attached (docs/servers/hindsight.md).
+// 39 tools are definitions paid for on every message of a conversation that has the server attached (docs/develop/servers/hindsight.md).
 const MEMORY_KEEP_TOOLS = ["recall", "reflect", "list_tags", "list_memories", "get_memory", "retain", "update_memory", "invalidate_memory"];
 const memoryKeep = () => Object.fromEntries(["memory", "team-memory"].map((server) => [server, MEMORY_KEEP_TOOLS.map((tool) => `${tool}_mcp_${server}`)]));
 
@@ -368,7 +372,7 @@ const memoryKeep = () => Object.fromEntries(["memory", "team-memory"].map((serve
  * The two memory servers of a tenant with memory: the person's own archive (one bank per person: the owner's is `<id>-owner`, anyone else's `<id>-owner-<user key>`)
  * and the installation's group archive (`<id>-team`, written only through the head's approval card). The owner's name is not the tenant's id on purpose: the
  * loader refuses a group bank named like a personal one or starting with its name and a hyphen, and `<id>-team` would start with `<id>-`. Both go through the memory gate, which holds Hindsight's key and binds a caller
- * to one bank (docs/servers/hindsight.md).
+ * to one bank (docs/develop/servers/hindsight.md).
  */
 function memoryServers(id) {
   const gate = (bank) => ({

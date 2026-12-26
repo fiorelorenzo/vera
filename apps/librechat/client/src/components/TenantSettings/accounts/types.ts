@@ -1,7 +1,7 @@
 import type { Service } from '../models/kinds';
 
 /**
- * What `GET /api/tenant/accounts` answers (the Settings service's `/v1/accounts`, `docs/servers/settings.md`): the Claude and ChatGPT
+ * What `GET /api/tenant/accounts` answers (the Settings service's `/v1/accounts`, `docs/develop/servers/settings.md`): the Claude and ChatGPT
  * plan accounts the caller may see, from the subscription proxy. The head draws it and decides nothing: a member gets their own
  * accounts, an administrator everyone's. No token and no routing prefix is ever in it.
  */

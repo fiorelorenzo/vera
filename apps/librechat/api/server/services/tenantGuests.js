@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Guests").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Guests").
  *
  * A guest is a person from outside the installation who reads what was shared with them, read only, for a limited time. A person whose role holds
  * `sharing.guests` (administrators until a role is given it) invites one from a share dialog; the guest is:
@@ -24,11 +24,11 @@ const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
 const { GUEST_ROLE } = require('./guestRole');
+const { BARE_ADDRESS } = require('./tenantMail');
 const { tenantActive, can, isListedAddress } = require('./tenantAccess');
 
 /** What a guest can be shared: a chat or an artifact. */
 const SCOPES = Object.freeze(['chats', 'artifacts']);
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SWEEP_EVERY_MS = 60 * 1000;
 const SWEEP_BATCH = 200;
@@ -143,7 +143,7 @@ function createGuests(deps) {
       return failure(403, 'forbidden');
     }
     const email = normalizeEmail(rawEmail);
-    if (!EMAIL.test(email)) {
+    if (!BARE_ADDRESS.test(email)) {
       return failure(400, 'bad_email');
     }
     const { days: defaultDays, maxDays, perPerson } = limits();
@@ -158,6 +158,9 @@ function createGuests(deps) {
     }
     if (isListedAddress(email)) {
       return failure(409, 'has_account');
+    }
+    if (await require('./tenantErasure').isErasingAddress(email)) {
+      return failure(409, 'erasing');
     }
     /* An address of the company's own domain joins by company sign-in; a local account for it would shut that door, and it is not someone from outside. */
     const domain = email.split('@')[1];
@@ -288,9 +291,10 @@ function createGuests(deps) {
   /**
    * Ends a guest now (`by` names who: an inviter's or an administrator's id, or `expiry`), then everything it made. The mark comes first, so from here the guest is
    * locked out whatever else fails; the steps after it are repeated by the sweep while `swept` is false.
+   * `onEnded` is called when this is the call that marked it ended, and once only.
    * @returns {Promise<string[] | null>} the steps that failed, or null when the account is gone or is no longer a guest (nothing was touched)
    */
-  async function endGuest(record, by) {
+  async function endGuest(record, by, onEnded) {
     const stampedAt = new Date(now());
     const userId = String(record.userId);
     /* The record outlives the account it was made for. When that account is gone, or is no longer a guest (a member since: a former guest taken on by an
@@ -315,7 +319,13 @@ function createGuests(deps) {
       credentialsChangedAt: stampedAt,
     });
     if (record.endedAt == null) {
-      await Guest.updateOne({ _id: record._id }, { $set: { endedAt: stampedAt, endedBy: by } });
+      const marked = await Guest.updateOne(
+        { _id: record._id, endedAt: null },
+        { $set: { endedAt: stampedAt, endedBy: by } },
+      );
+      if (marked.modifiedCount === 1) {
+        onEnded?.();
+      }
     }
     const failures = [];
     const step = async (name, run) => {
@@ -355,13 +365,17 @@ function createGuests(deps) {
     if (!allowed) {
       return failure(404, 'not_found');
     }
-    const failures = await endGuest(record, idOf(actor));
+    let first = false;
+    const failures = await endGuest(record, idOf(actor), () => {
+      first = true;
+    });
     if (failures === null) {
       return failure(404, 'not_found');
     }
     return {
       ok: true,
       failures,
+      first,
       email: record.email,
       by: record.inviterId === idOf(actor) ? 'inviter' : 'administrator',
     };

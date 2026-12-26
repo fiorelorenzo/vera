@@ -5,7 +5,7 @@ import type { TranslationKeys } from '~/hooks';
 import { isEmail, normalizeEmail, ownerOf, rosterOf } from './ops';
 
 /**
- * Changing a person's address (`docs/multi-user.md`, "A person's address changes"): the Settings service moves every place the tenant file keys
+ * Changing a person's address (`docs/administer/multi-user.md`, "A person's address changes"): the Settings service moves every place the tenant file keys
  * them by address, then the head gives their account the new one. An action with its own last step that says what it does, not a staged change.
  */
 
@@ -79,6 +79,7 @@ const CODES = [
   'not_listed',
   'forbidden',
   'owner',
+  'owner_only',
   'beyond',
   'sync_account',
   'same_address',
@@ -86,6 +87,7 @@ const CODES = [
   'settings_unreachable',
   'account_not_renamed',
   'account_not_restored',
+  'erasing',
 ] as const;
 
 /** The key of the sentence for what the head refused with, or the general one. */

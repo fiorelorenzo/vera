@@ -37,6 +37,7 @@ describe('ending a person’s access', () => {
   let methods;
   let endAccess;
   let revokeMachines;
+  let tellEnded;
   let clock;
 
   beforeAll(async () => {
@@ -74,6 +75,7 @@ describe('ending a person’s access', () => {
     );
     clock = Date.now();
     revokeMachines = jest.fn(async () => 2);
+    tellEnded = jest.fn(async () => undefined);
     endAccess = createEndAccess({
       User: models.User,
       Session: models.Session,
@@ -85,6 +87,7 @@ describe('ending a person’s access', () => {
       },
       revokeMachines,
       forgetInvites: async () => undefined,
+      tellEnded,
       now: () => clock,
     });
   });
@@ -139,6 +142,15 @@ describe('ending a person’s access', () => {
     expect(await models.Passkey.countDocuments({ user: sue._id })).toBe(0);
     expect(await models.Session.countDocuments({ user: other._id })).toBe(1);
     expect((await models.User.findById(other._id).lean()).accessEndedAt ?? null).toBeNull();
+  });
+
+  it('tells a person once that their access ended, and nobody who never had an account', async () => {
+    await person('sue@example.com');
+    const end = (email) => endAccess.end({ actor: actor('pat@example.com'), email });
+    await end('sue@example.com');
+    await end('sue@example.com');
+    await end('sam@example.com');
+    expect(tellEnded.mock.calls).toEqual([['sue@example.com']]);
   });
 
   it('keeps the first time and the first administrator when it runs again after a failure', async () => {
@@ -308,6 +320,27 @@ describe('ending a person’s access', () => {
       'invites',
     ]);
     expect((await models.User.findById(sue._id).lean()).accessEndedAt).toBeInstanceOf(Date);
+  });
+
+  it('leaves the grants on their projects, which say what was shared when they are erased', async () => {
+    const sue = await person('sue@example.com');
+    const projectId = new mongoose.Types.ObjectId();
+    await mongoose.models.ChatProject.collection.insertOne({
+      _id: projectId,
+      user: String(sue._id),
+    });
+    await mongoose.models.AclEntry.collection.insertOne({
+      resourceType: 'project',
+      resourceId: projectId,
+      principalType: 'role',
+      principalId: 'USER',
+    });
+
+    await endAccess.end({ actor: actor('pat@example.com'), email: 'sue@example.com' });
+
+    expect(
+      await mongoose.models.AclEntry.collection.countDocuments({ resourceId: projectId }),
+    ).toBe(1);
   });
 
   it('deletes the chats the person shared, and names the step when it fails so asking again repeats it', async () => {

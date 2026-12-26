@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/projects.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/projects.md.
  *
  * The open work of the tracker projects a Vera project links, read with the tools of the tracker's own connector as the signed-in
  * person and never stored: what the tracker no longer lists is gone at the next read. Only the two vendors' own servers are read,
@@ -7,6 +7,7 @@
  * connection lists is used.
  */
 
+/** The trackers read through their own connector here. A `github` link is read by the Settings service (`routes/tenantProjectWork.js`). */
 export type TrackerKind = 'linear' | 'jira';
 
 /** A tracker project a Vera project links: `server` is the connector, `id` the Linear project id or the Jira project key. */
