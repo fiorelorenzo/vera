@@ -81,7 +81,10 @@ export function createModelRelay({ tenant: tenantNow, jobs, key, identityKey = r
     return held;
   };
 
-  return async function relay(req, res) {
+  relay.erasePerson = (userId) => people.delete(userId);
+  return relay;
+
+  async function relay(req, res) {
     const send = (status, body) => {
       if (res.writableEnded || res.destroyed) return;
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
@@ -129,5 +132,5 @@ export function createModelRelay({ tenant: tenantNow, jobs, key, identityKey = r
     } finally {
       mine.running -= 1;
     }
-  };
+  }
 }

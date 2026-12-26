@@ -39,7 +39,7 @@ async function relayed(t, { answer, research } = {}) {
     const res = await fetch(url, { method: "POST", headers: headersOf(person, options), body: JSON.stringify(body) });
     return { status: res.status, body: await res.json() };
   };
-  return { post, sent, paid, url, headersOf };
+  return { post, sent, paid, url, headersOf, relay };
 }
 
 test("only the relay's key with the identity of a person in a project's chat gets a call made", async (t) => {
@@ -81,13 +81,16 @@ test("a person's calls at once are bounded, and another person's are not held up
 
 test("a person's money in an hour is bounded here, an unpriced call counted dear", async (t) => {
   // Four runs of one reader at one cent; a call of 900 tokens in and 100 out, unpriced, counts 2.1 cents.
-  const { post } = await relayed(t, { research: { readers: 1, usd: 0.01 } });
+  const { post, relay } = await relayed(t, { research: { readers: 1, usd: 0.01 } });
   assert.equal((await post()).status, 200);
   assert.equal((await post()).status, 200);
   const third = await post();
   assert.equal(third.status, 429);
   assert.match(third.body.message, /an hour allows/);
   assert.equal((await post(CALL, GRACE)).status, 200);
+  // Erasing a person drops what is held of them here.
+  relay.erasePerson(ADA.userId);
+  assert.equal((await post()).status, 200);
 });
 
 test("the provider's call is given up when the connection closes", async (t) => {
