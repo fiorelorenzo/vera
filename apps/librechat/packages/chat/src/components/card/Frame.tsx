@@ -12,7 +12,7 @@ import CardMotion, { useCardMotion } from './Motion';
 import type { CardState, CardTone } from './state';
 
 const TONE_CLASS: Record<CardTone, string> = {
-  waiting: 'border-status-warning-border bg-status-warning-subtle',
+  waiting: 'border-border-medium bg-surface-primary',
   done: 'border-status-success-border bg-status-success-subtle',
   closed: 'border-border-medium bg-surface-secondary',
   plain: 'border-border-light bg-surface-primary',
@@ -34,8 +34,10 @@ export interface CardFrameProps extends Omit<HTMLAttributes<HTMLElement>, 'child
   bare?: boolean;
   /** Ringed while a deep link brought the person here. */
   highlighted?: boolean;
-  /** A narrow surface (the browser band): the same card with a side inset and less air around it. */
+  /** A narrow surface: the same card with a side inset and less air around it. */
   compact?: boolean;
+  /** The card's sections draw their own padding and rules (a question's footer). */
+  flush?: boolean;
   /** Something besides the state that changes the card's shape (a sheet opening), for its height to glide. */
   motionKey?: string | number | boolean;
   children: ReactNode;
@@ -52,6 +54,7 @@ const CardFrame: ForwardRefExoticComponent<CardFrameProps & RefAttributes<HTMLEl
       highlighted = false,
       compact = false,
       bare = false,
+      flush = false,
       motionKey,
       tone: toneOverride,
       className,
@@ -85,7 +88,8 @@ const CardFrame: ForwardRefExoticComponent<CardFrameProps & RefAttributes<HTMLEl
         data-state={bare ? state : undefined}
         data-tone={tone}
         className={cn(
-          'duration-motion-fast rounded-lg border p-3.5 transition-colors motion-reduce:transition-none',
+          'duration-motion-fast rounded-xl border transition-colors motion-reduce:transition-none',
+          flush ? 'overflow-hidden' : 'p-3.5',
           bare && 'group/card',
           TONE_CLASS[tone],
           highlighted && 'ring-border-heavy ring-1',
