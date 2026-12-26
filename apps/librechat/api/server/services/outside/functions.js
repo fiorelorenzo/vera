@@ -273,13 +273,31 @@ function saved({ status, body }) {
 
 const whyOf = ({ app }, why) => cut(`${app}, from outside${why ? `: ${why}` : ''}`, 200);
 
+const IN_USE =
+  'This skill is already given to a voice or a coding agent, so it is not changed from outside Vera: ask the person to change it there.';
+
+/**
+ * The skill at `path` as it is, or null where there is none. One that a voice or a coding agent already has is refused: an app
+ * never changes what runs. One whose audience cannot be read counts as one of those.
+ */
+async function idleSkill(person, path) {
+  const { status, body } = await ofLibrary(person, path);
+  if (status === 404) {
+    return null;
+  }
+  if (status !== 200) {
+    throw unavailable();
+  }
+  if (body?.audience?.voices?.length !== 0 || body.audience.agents !== false) {
+    throw new Problem(IN_USE);
+  }
+  return body;
+}
+
 /** A new skill goes to the library alone: no voice and no coding agent gets it until the person gives it to them. */
 async function writeSkill(person, { name, description, body, why }, context) {
   const path = `/skills/${encodeURIComponent(name)}`;
-  const { status } = await ofLibrary(person, path);
-  if (status !== 200 && status !== 404) {
-    throw unavailable();
-  }
+  const existing = await idleSkill(person, path);
   await context.writing('write', `skill:${name}`);
   saved(
     await ofLibrary(person, path, {
@@ -288,21 +306,49 @@ async function writeSkill(person, { name, description, body, why }, context) {
         description,
         body,
         why: whyOf(context, why),
-        ...(status === 404 ? { audience: { voices: [], agents: false, machines: null } } : {}),
+        ...(existing ? {} : { audience: { voices: [], agents: false, machines: null } }),
       },
     }),
   );
-  return { saved: true, name, ...(status === 404 ? { created: true } : {}) };
+  return { saved: true, name, ...(existing ? {} : { created: true }) };
 }
 
+/**
+ * One exact replacement in the instructions or in a reference file. The instructions are written back as a whole body, so that
+ * nothing an app sends ever reaches the frontmatter, which says who gets the skill.
+ */
 async function editSkill(person, { name, file, old_text, new_text, why }, context) {
-  await context.writing('write', `skill:${name}`);
-  saved(
-    await ofLibrary(person, `/skills/${encodeURIComponent(name)}/edit`, {
-      method: 'POST',
-      body: { file, oldText: old_text, newText: new_text, why: whyOf(context, why) },
-    }),
-  );
+  const path = `/skills/${encodeURIComponent(name)}`;
+  const existing = await idleSkill(person, path);
+  if (!existing) {
+    throw new Problem('There is no skill of that name.');
+  }
+  const request = { why: whyOf(context, why) };
+  if (file === undefined || file === 'SKILL.md') {
+    const parts = String(existing.body ?? '').split(old_text);
+    if (parts.length !== 2) {
+      throw new Problem('old_text must match exactly one place in the instructions.');
+    }
+    await context.writing('write', `skill:${name}`);
+    saved(
+      await ofLibrary(person, path, {
+        method: 'PUT',
+        body: {
+          ...request,
+          description: existing.description,
+          body: parts.join(new_text),
+        },
+      }),
+    );
+  } else {
+    await context.writing('write', `skill:${name}`);
+    saved(
+      await ofLibrary(person, `${path}/edit`, {
+        method: 'POST',
+        body: { ...request, file, oldText: old_text, newText: new_text },
+      }),
+    );
+  }
   return { saved: true, name };
 }
 
@@ -484,7 +530,7 @@ const TOOLS = [
     name: 'write_skill',
     ...writes(true),
     description:
-      "Create a skill in the person's library or replace one in full. A new one is given to nobody until the person does. `description` is one line starting 'Use when'. Refused with reasons when the skill does not pass the checks.",
+      "Create a skill in the person's library, or replace one in full that no voice and no coding agent has. A new one is given to nobody until the person does. `description` is one line starting 'Use when'. Refused with reasons when the skill does not pass the checks.",
     inputSchema: schema(
       {
         name: SKILL,
@@ -501,11 +547,17 @@ const TOOLS = [
     name: 'edit_skill',
     ...writes(true),
     description:
-      "Replace one exact excerpt in one of the person's skills. old_text must match exactly one place.",
+      'Replace one exact excerpt in the instructions or a reference file of a skill nobody uses yet. old_text must match exactly one place. A skill a voice or a coding agent has is changed by the person, in Vera.',
     inputSchema: schema(
       {
         name: SKILL,
-        file: text('SKILL.md, or references/<file>.md', 200),
+        file: {
+          ...text(
+            'SKILL.md (the instructions, without the frontmatter) or references/<file>.md',
+            200,
+          ),
+          pattern: '^(SKILL\\.md|references/[A-Za-z0-9_-][A-Za-z0-9._-]*\\.md)$',
+        },
         old_text: text('The text to replace', 8000),
         new_text: text('What replaces it', 8000),
         why: WHY,

@@ -180,7 +180,7 @@ No question is asked before a write or a send, so these rules are what stands in
 What an app may change, by function:
 
 * **memory** at write: `remember` saves into the person's own archive, never the team's, through the memory gate, tagged `app:<name>` with the name the app gave itself; a paused memory takes nothing.
-* **skills** at write: `write_skill` and `edit_skill`, through the skills service and its lint. A new skill is given to nobody (no voice, no coding agent) until the person does; one that exists keeps who gets it, so an edit changes what they run. Rules, machine notes and deletions are not offered.
+* **skills** at write: `write_skill` and `edit_skill`, through the skills service and its lint. An app never changes what already runs: a new skill is given to nobody (no voice, no coding agent) until the person does, and only a skill in that state is replaced or edited; any other is refused with the word to ask the person. An edit of the instructions is written back as a body, so nothing an app sends reaches the frontmatter, which says who gets the skill. Always-on rules are never written, nor are machine notes, and nothing is deleted.
 * **projects** at write: `write_project_page` (a page's base version, or one exact replacement) and `add_project_note`. A shared project is not written from outside.
 * **a connector** at write or send: the tools the catalog puts at that level, each call judged again with its arguments, with the tool's own destructive hint. A tool the head's policy denies, or that changed since it was accepted, stays out; one a chat would ask about is made without asking where its level is open, and stays out as a read.
 

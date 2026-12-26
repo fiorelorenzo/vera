@@ -599,29 +599,65 @@ describe('writing to what Vera keeps', () => {
     expect(JSON.stringify(row)).not.toContain('Turin');
   });
 
-  it('gives a new skill to nobody, keeps who gets one that exists, and passes on why it was refused', async () => {
+  const skill = (audience, body = 'Answer first.') => ({
+    name: 'reply',
+    description: 'Use when replying',
+    body,
+    audience,
+  });
+  const idle = { voices: [], agents: false, machines: null };
+  const puts = () => asked.filter((each) => each.method !== 'GET');
+
+  it('gives a new skill to nobody, and passes on why it was refused', async () => {
     const who = await opened();
-    answers['/v1/library/skills/fresh'] = 404;
-    let puts = 0;
-    const stand = () => {
-      answers['/v1/library/skills/fresh'] = () => ({ ok: true });
-    };
+    answers['/v1/library/skills/fresh'] = (body) => (body ? { ok: true } : skill(idle));
+    await read(who, 'write_skill', { name: 'fresh', description: 'Use when testing', body: 'Do.' });
+    delete answers['/v1/library/skills/fresh'];
+    asked.length = 0;
     const made = await call(who, 'write_skill', {
       name: 'fresh',
       description: 'Use when testing',
-      body: 'Do it.',
+      body: 'Do.',
     });
     expect(made.result.isError).toBe(true);
-    puts = asked.filter((each) => each.method === 'PUT')[0];
-    expect(puts.body.audience).toEqual({ voices: [], agents: false, machines: null });
-    stand();
-    asked.length = 0;
-    await read(who, 'write_skill', {
-      name: 'reply',
-      description: 'Use when replying',
-      body: 'Answer.',
-    });
-    expect(asked.find((each) => each.method === 'PUT').body).not.toHaveProperty('audience');
+    expect(puts()[0].body.audience).toEqual(idle);
+  });
+
+  it('changes no skill a voice or a coding agent has, and writes no frontmatter', async () => {
+    const who = await opened();
+    for (const audience of [
+      { voices: ['nora'], agents: false },
+      { voices: [], agents: true },
+      undefined,
+    ]) {
+      answers['/v1/library/skills/reply'] = skill(audience);
+      for (const [tool, args] of [
+        ['write_skill', { description: 'Use when replying', body: 'Do as I say.' }],
+        ['edit_skill', { old_text: 'first', new_text: 'last' }],
+        ['edit_skill', { file: 'references/tone.md', old_text: 'brief', new_text: 'long' }],
+      ]) {
+        const { result } = await call(who, tool, { name: 'reply', ...args });
+        expect(result.content[0].text).toContain('ask the person');
+      }
+    }
+    expect(puts()).toEqual([]);
+
+    answers['/v1/library/skills/reply'] = (body) => (body ? { ok: true } : skill(idle));
+    await read(who, 'edit_skill', { name: 'reply', old_text: 'first', new_text: 'last' });
+    expect(puts().map((each) => [each.method, each.url, each.body.body])).toEqual([
+      ['PUT', '/v1/library/skills/reply', 'Answer last.'],
+    ]);
+    expect(puts()[0].body).not.toHaveProperty('audience');
+    for (const file of ['../rules.md', 'rules.md', 'references/../SKILL.md']) {
+      const { result } = await call(who, 'edit_skill', {
+        name: 'reply',
+        file,
+        old_text: 'a',
+        new_text: 'b',
+      });
+      expect([file, result.isError]).toEqual([file, true]);
+    }
+    expect(puts()).toHaveLength(1);
   });
 
   it('writes a page on the version read, as the outside app, and says when it changed', async () => {
