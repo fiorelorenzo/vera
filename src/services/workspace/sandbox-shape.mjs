@@ -22,8 +22,11 @@ export const SANDBOX_OFFLINE_ENV = Object.freeze(["HOME=/tmp", "MPLBACKEND=Agg",
  * `SANDBOX_EGRESS_DIR`, only the directory of the package registries' socket: no voice's folder, no home, no person's socket and no key.
  */
 export const SANDBOX_CHECK_LABEL = "com.vera.sandbox.check";
-/** The directory, in the egress sockets' root, of the one socket that reaches the package registries, to read, and nothing else. */
-export const SANDBOX_REGISTRIES_DIR = "registries";
+/** The directory, in the egress sockets' root, of a socket that reaches the package registries, to read, and nothing else: one made for each check (`<prefix><12 hex>`, shorter than a person's: a Unix socket's path has a limit of about 100 bytes), so that what was refused is that check's. */
+export const SANDBOX_REGISTRIES_PREFIX = "r-";
+export const SANDBOX_REGISTRIES_NAME = `${SANDBOX_REGISTRIES_PREFIX}[0-9a-f]{12}`;
+/** The file of a check's directory with the word only that run's setup knows, which it prints to stderr once the copy is unpacked: the command, whose output is all on stdout, never has it. */
+export const SANDBOX_CHECK_MARK = "setup.mark";
 /** A check's home and caches are in its own directory, on disk, and go with it. */
 export const SANDBOX_CHECK_ENV = Object.freeze([
   "HOME=/work/.home",
@@ -35,6 +38,11 @@ export const SANDBOX_CHECK_ENV = Object.freeze([
   // A test runner or a package manager then asks nothing and does not watch for changes.
   "CI=true",
   "NO_COLOR=1",
+  // A tool that would report on its use asks for a host a check does not reach, which would leave the run with no verdict.
+  "DO_NOT_TRACK=1",
+  // npm sends the dependency list to its audit at each install unless told not to; `npm audit` itself is another matter (`workspace.checks.npmAudit`).
+  "npm_config_audit=false",
+  "NEXT_TELEMETRY_DISABLED=1",
 ]);
 export const SANDBOX_PREFIX = (tenantId) => `vera-sandbox-${tenantId}--`;
 export const SANDBOX_USER = "1000:1000";

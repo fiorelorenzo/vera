@@ -1694,6 +1694,7 @@ const WorkspaceChecksSchema = z
       .max(20)
       .default(["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org"])
       .describe("The package registries a check may read, over HTTPS. Empty, a check has no network."),
+    npmAudit: z.boolean().default(false).describe("Let a check ask npm about known vulnerabilities, which sends npm the list of the dependencies."),
     concurrentPerProject: z.number().int().min(1).max(4).default(1).describe("Checks one project may have going at once."),
     diskMb: z.number().int().min(512).max(32768).default(4096).describe("The disk one check may use, in MiB: the copy, what it installs and what it writes."),
   })

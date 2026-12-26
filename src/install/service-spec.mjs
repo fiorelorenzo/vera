@@ -8,6 +8,7 @@ import { credentialOf, providerOfRef } from "../providers/model-providers.mjs";
 import { bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
 import { CODE_KEY_FILE } from "../services/code/key.mjs";
+import { CHECK_KEY_FILE } from "../shared/code-check.mjs";
 import { isCodeService, appCredentials } from "../tenant/tenant.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "../tenant/hosted-servers.mjs";
 import { SCHEDULES } from "./schedule.mjs";
@@ -216,9 +217,9 @@ export const SERVICE_CREDENTIALS = {
   // Its own bearer, the database, and, to file the cards of an approved plan, the key the head presents to Vera Code.
   planning: (t) => ["PLANNING_API_KEY", "MONGO_PASSWORD", ...(t.features.code ? [{ file: CODE_KEY_FILE }] : [])],
   // Its own bearer alone, which the access service also takes from it: no GitHub key and no person's token is ever on its disk.
-  // With checks on it also asks the workspace service to run them, with that service's bearer.
-  "code-reader": (t) => ["CODE_READER_API_KEY", ...(t.features.codeChecks ? ["WORKSPACE_API_KEY"] : [])],
-  workspace: () => ["WORKSPACE_API_KEY"],
+  // With checks on it also asks the workspace service to run them, with a key that opens that route and nothing else.
+  "code-reader": (t) => ["CODE_READER_API_KEY", ...(t.features.codeChecks ? [{ file: CHECK_KEY_FILE }] : [])],
+  workspace: (t) => ["WORKSPACE_API_KEY", ...(t.features.codeChecks ? [{ file: CHECK_KEY_FILE }] : [])],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
   // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
   // copy when the credential root has one (a devbox's, carried by a move; the owner's own tools hold the same value) and starts with the operator key off, logged, when it has none.

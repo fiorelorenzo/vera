@@ -84,17 +84,30 @@ behind `tool_search` and costs about 250 tokens a turn once loaded:
 | `timeoutSeconds` | a shorter limit than the installation's |
 
 The reader runs nothing itself. It makes a tar of the commit's tree from git's objects (no checkout, so no hook, filter or attribute of
-the repository has a say) and sends it with the command to the workspace service (`POST /v1/check`, with `WORKSPACE_API_KEY` and the
-chat's signed identity), whose sandbox unpacks it in a directory made for that run and removes it after. A linked folder means that folder
-alone is in the copy. Left out, and said in the answer: files over 2 MB (they are never fetched), submodules, links whose target leaves the
-tree. There is no git history. A tree over 50,000 files or 256 MB is refused.
+the repository has a say) and sends it with the command to the workspace service (`POST /v1/check`, with a key of its own,
+`code-check.key`, which `render` makes and which opens that route alone, and the chat's signed identity), whose sandbox unpacks it in a
+directory made for that run and removes it after. A linked folder means that folder alone is in the copy. Left out, and said in the answer:
+files over 2 MB (they are never fetched), submodules, links whose target leaves the tree. There is no git history. A tree over 50,000 files
+or 256 MB is refused.
 
 **The run** is one container of the [workspace sandbox](workspace.md#running-code) with nothing of anybody's in it: no voice's folder, no
 home, no key, no lease, `NetworkMode: none`, the caps of `workspace.jobs` (CPU, memory, time, which is at most nine minutes, output),
 `workspace.checks.diskMb` of disk, one check of a project at a time (`workspace.checks.concurrentPerProject`), counted against the person's
-own runs and the machine's memory too. Its way out is one socket that reaches `workspace.checks.registries` (npm, Yarn and PyPI unless
-the file says otherwise; an empty list is no network) over HTTPS, and ends their TLS so that only reading gets through: GET, HEAD and npm's
-audit question. A publish, a login and any other host are refused, and `Authorization` and cookies are taken off.
+own runs and the machine's memory too. A chat that is stopped ends the run and its container.
+
+**The way out** is one socket, made for that run, that reaches `workspace.checks.registries` (npm, Yarn and PyPI unless the file says
+otherwise; an empty list is no network) over HTTPS. The proxy ends their TLS and carries only what is plainly one read:
+
+- `GET` or `HEAD` in HTTP/1.1, for a path, with no body (no `Content-Length` but 0), no chunks, trailers, upgrade or `Expect`; a header
+  folded over lines or two lengths end the connection. One request for each connection, on a connection of its own to the registry.
+- No query: npm, pnpm, Yarn and pip install without one, and no registry is excepted.
+- `User-Agent` is always `vera-check`; of the client's headers only `Accept`, `Accept-Encoding`, `Range`, `If-None-Match` and
+  `If-Modified-Since` go on. Never `Authorization` or a cookie.
+- npm's audit (a `POST` of the dependency list) is refused unless `workspace.checks.npmAudit` is true, and npm is told not to run it at
+  each install.
+- No plain-http request and no other host or port, and nothing is tunnelled unread.
+
+What code on a check can still do is say a little by which public files it asks for, which a registry's download counts show.
 
 ```yaml
 features:
@@ -102,17 +115,20 @@ features:
 workspace:
   checks:                      # every value has a default
     registries: [registry.npmjs.org, registry.yarnpkg.com, pypi.org, files.pythonhosted.org]
+    npmAudit: false
     concurrentPerProject: 1
     diskMb: 4096
 ```
 
 **The answer** names the repository and commit, the command, when it ran and for how long, what the copy held, and the end of the output
-(12 KB, marked as data). `passed` is exit 0 and `failed` any other exit, unless the output says the sandbox lacked something: Docker, a
-database or another server, another runtime version, a program, a host a check does not reach; or the run passed its time, memory or disk.
-Then there is **no verdict**, and the answer says why in words with the line that says so. A verdict comes with a ready `plan_note`
-finding, whose source is `{ repository, commit, command }` ([planning.md](planning.md)). In the chat the step's row says
-`Tried pnpm test · passes`, `fails` or `no result`, with the commit, the time and the last lines under it. Like the rest of the reader's
-calls, none of it is in a shared copy of the chat.
+(12 KB, marked as data). `passed` is exit 0 and `failed` any other exit, **only for a run that was short of nothing**. There is **no
+verdict**, whatever the exit code, when a file of the tree was left out of the copy, when the socket refused the run a read (another host,
+a query, a registry it could not reach), when the setup did not finish (the wrapper says it did with a word of that run on stderr, where the
+command's output never goes), or when the run passed its time, memory or disk; nor, for an exit other than 0, when the output says the
+sandbox lacked something: Docker, a database or another server, another runtime version, a program, a host. The answer says why in words.
+A verdict comes with a ready `plan_note` finding, whose source is `{ repository, commit, command }` ([planning.md](planning.md)); a run
+with no verdict offers none. In the chat the step's row says `Tried pnpm test · passes`, `fails` or `no result`, with the commit, the time
+and the last lines under it. Like the rest of the reader's calls, none of it is in a shared copy of the chat.
 
 Nothing of a check is stored but the chat's own message: the copy, what was installed and what was written are removed with the run (the
 next start of the workspace service removes what a crash left, and a backup never carries the workspace's `scratch/`). The egress

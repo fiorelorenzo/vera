@@ -303,7 +303,7 @@ test("a project's check is given its own directory and at most the registries' s
   const sockets = "/srv/vera/run/sockets/sandbox";
   const withEgress = sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT, egressRoot: sockets });
   const own = `${ROOT}/scratch/${"0".repeat(32)}:/work`;
-  const registries = `${sockets}/registries:/run/vera/egress:ro`;
+  const registries = `${sockets}/r-${"b".repeat(12)}:/run/vera/egress:ro`;
   const body = (extra) => sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "true", binds: [own, registries], caps: capsOf(JOBS), check: true, ...extra });
   const why = (mutate, from = withEgress) => {
     const made = body();
@@ -313,7 +313,7 @@ test("a project's check is given its own directory and at most the registries' s
   assert.equal(checkSandboxCreate(withEgress, NAME, body()), null);
   assert.equal(checkSandboxCreate(withEgress, NAME, body({ binds: [own] })), null, "with no egress service it has no way out");
   const [folder, home] = sandboxBinds(ROOT, PERSON, "chat");
-  for (const extra of [home, folder, `${sockets}/u-${PERSON}:/run/vera/egress:ro`, `${sockets}/registries:/run/vera/egress`, `${sockets}:/run/vera/egress:ro`]) {
+  for (const extra of [home, folder, `${sockets}/u-${PERSON}:/run/vera/egress:ro`, registries.replace(/:ro$/, ""), `${sockets}/r-short:/run/vera/egress:ro`, `${sockets}:/run/vera/egress:ro`]) {
     assert.match(why((b) => (b.HostConfig.Binds = [own, extra])), /one directory of its own/, extra);
   }
   assert.match(why((b) => (b.HostConfig.Binds = [own, registries, home])), /one directory of its own/);

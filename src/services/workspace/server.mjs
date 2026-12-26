@@ -33,6 +33,9 @@ import { createRoutes } from "./routes.mjs";
 import { dockerClient, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { controlClient } from "../sandbox-egress/control.mjs";
+import { CHECK_KEY_FILE } from "../../shared/code-check.mjs";
+import { readServiceKey } from "../../shared/service-key.mjs";
+import { clientsDir } from "../../tenant/install.mjs";
 import { SANDBOX_SOCKETS_ENV } from "../../shared/sockets.mjs";
 
 const argv = process.argv.slice(2);
@@ -81,6 +84,8 @@ const tools = createTools({ workspace, sandbox, authorize: access.authorize, aut
 const server = serveMcp({
   port: PORT,
   token,
+  // The code reader's way in for a project's check: a key of its own, which opens this and nothing else.
+  keys: { "/v1/check": () => readServiceKey(join(clientsDir(), tenant.id), CHECK_KEY_FILE) },
   serverName: "workspace",
   tools: tools.definitions,
   call: tools.call,

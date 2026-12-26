@@ -72,6 +72,16 @@ test("the budget guard is given the proxy's management key as a credential file,
   assert.ok(!credentialEntriesOf("budget-guard", on).some((e) => e.file === MANAGEMENT_KEY_FILE));
 });
 
+test("with checks on, the code reader is given the check key and never the workspace service's bearer", () => {
+  const tenant = fullTenant();
+  tenant.features.codeChecks = true;
+  const files = (service) => credentialEntriesOf(service, tenant).map((entry) => entry.file);
+  assert.deepEqual(files("code-reader"), ["code-check.key", "code-reader.token"]);
+  assert.ok(files("workspace").includes("code-check.key"));
+  tenant.features.codeChecks = false;
+  assert.deepEqual(files("code-reader"), ["code-reader.token"]);
+});
+
 test("the budget guard is given the database's password, which it reads the spend ledger and the accounts with", () => {
   const tenant = fullTenant();
   assert.ok(credentialEntriesOf("budget-guard", tenant).some((e) => e.ref === "MONGO_PASSWORD"));

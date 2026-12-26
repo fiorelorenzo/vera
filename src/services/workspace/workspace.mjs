@@ -8,7 +8,7 @@
 // voice folder, and a path starts with the voice's name. No path argument can name another person or, for a voice, another
 // voice. A path that leaves the folder (`..`, an absolute path) or crosses a symlink is refused, and so is a write that
 // would take the person's files past the quota. Every answer is `{ ok: true, ... }` or `{ ok: false, error }`.
-import { SANDBOX_SCRATCH } from "./sandbox-shape.mjs";
+import { SANDBOX_CHECK_MARK, SANDBOX_SCRATCH } from "./sandbox-shape.mjs";
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { chmod, link, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
@@ -709,14 +709,15 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     /** What an offline run's directory holds, in bytes. */
     measureScratch: async (scratch) => (await walkTree(scratch.dir)).bytes,
 
-    /** The directory of a project's check (`check.mjs`): fresh, empty, outside every person's folders, and removed with `endCheck`. */
-    async beginCheck() {
+    /** The directory of a project's check (`check.mjs`): fresh, holding only the word its setup says it is done with, outside every person's folders, and removed with `endCheck`. */
+    async beginCheck(mark) {
       const name = randomBytes(16).toString("hex");
       const dir = join(scratchRoot, name);
       await mkdir(scratchRoot, { recursive: true, mode: 0o700 });
       await mkdir(dir);
       // The container's user writes here; nothing but the service and that run reaches it.
       await chmod(dir, 0o777);
+      await writeFile(join(dir, SANDBOX_CHECK_MARK), `${mark}\n`, { mode: 0o644 });
       return { name, dir };
     },
     measureCheck: async (scratch) => (await walkTree(scratch.dir, { maxEntries: CHECK_ENTRIES })).bytes,

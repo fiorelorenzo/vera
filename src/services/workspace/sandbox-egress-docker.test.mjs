@@ -150,6 +150,8 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     assert.equal(out.output, "from the copy\nregistry answered\nput 403\nweb 403\nkeys 0\narchive gone\n");
     assert.deepEqual(hits.registry, [{ method: "GET", path: "/left-pad" }]);
     assert.equal(hits.web.length, seen);
+    assert.deepEqual([out.setupFailed, out.refused], [undefined, ["public.example.test"]], "the setup was done, and the host it was refused is told apart from the publish");
+    assert.deepEqual(readdirSync(join(dir, "sockets")).filter((name) => name.startsWith("r-")), [], "the check's socket went with it");
     assert.deepEqual(leftovers(), [], "no container is left after a check");
     assert.deepEqual(refusals, [], "the guard refused nothing the service asked");
     assert.deepEqual(readdirSync(join(data, "scratch")), [], "nothing of the run is kept");

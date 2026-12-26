@@ -35,6 +35,7 @@ const egress = createSandboxEgress({
   broker: createBrokerClient(),
   ownNames: [tenant.domain, ...(tenant.domainAliases ?? [])],
   registries: tenant.workspace.checks.registries,
+  npmAudit: tenant.workspace.checks.npmAudit,
   log,
 });
 const control = await serveControl({ egress, dir });

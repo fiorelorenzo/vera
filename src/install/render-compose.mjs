@@ -39,6 +39,8 @@ export function withoutOwned(env) {
 }
 import { credentialAad, loadVaultKey, readCredential, vaultRingDir, writeFileAtomic } from "../secrets/vault.mjs";
 import { ensureCodeKey } from "../services/code/key.mjs";
+import { CHECK_KEY_FILE } from "../shared/code-check.mjs";
+import { ensureServiceKey } from "../shared/service-key.mjs";
 import { ensureBrokerKey, ensureSandboxEgressKey, ensureSandboxJobsKey } from "../secrets/broker-key.mjs";
 import { loadInstallEnv } from "../tenant/install.mjs";
 
@@ -328,6 +330,8 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     // The workspace service mints and ends the token of a run that names keys with another (`sandbox-jobs.key`): the broker is mounted with it too.
     // The code service is given its copy of the key the head presents.
     if (tenant.features.code) ensureCodeKey(join(clientsDir, tenant.id));
+    // The code reader asks the workspace service to run a check with a key of its own, which opens that and nothing else.
+    if (tenant.features.codeChecks) ensureServiceKey(join(clientsDir, tenant.id), CHECK_KEY_FILE);
     if (tenant.features.workspace || tenant.features.settings) {
       ensureSandboxEgressKey(outDir);
       ensureSandboxJobsKey(outDir);

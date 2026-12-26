@@ -169,9 +169,9 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
 
 ### Project checks
 
-With `features.codeChecks`, the code reader asks this service to run a command on a copy of one commit of a linked repository (`POST /v1/check`, [code-reader.md](code-reader.md#running-a-check)): one line of JSON and the tar of the tree, behind the bearer and the chat's signed identity of audience `code-read`.
+With `features.codeChecks`, the code reader asks this service to run a command on a copy of one commit of a linked repository (`POST /v1/check`, [code-reader.md](code-reader.md#running-a-check)): one line of JSON and the tar of the tree, behind a key of the code reader's own (`code-check.key`, which opens nothing else; the workspace bearer does not open this route) and the chat's signed identity of audience `code-read`.
 The run is a container like any other with a directory made for it under `scratch/` as its `/work` (the copy, a home, what it installs), the label `com.vera.sandbox.check`, and no folder, home, key or person's socket: the sandbox guard refuses one with that label that asks for more.
-Its only way out is the socket the egress service keeps at `<VERA_SANDBOX_SOCKETS>/registries/egress.sock`, which reaches `workspace.checks.registries` to read. The directory is removed when the run ends.
+Its only way out is a socket the egress service makes for that run (`<VERA_SANDBOX_SOCKETS>/r-<12 hex>/egress.sock`), which reaches `workspace.checks.registries` to read and remembers what it refused. The socket and the directory are removed when the run ends, and the run ends when the request that asked for it is closed.
 
 ## Files from a browser
 

@@ -12,3 +12,6 @@ export const CHECK = Object.freeze({
 
 /** The largest tar those limits make: the files, their headers (a long name takes a second one) and padding. */
 export const CHECK_TAR_BYTES = CHECK.bytes + CHECK.files * 2560 + 1024;
+
+/** The key of `POST /v1/check`, under the tenant's credential root (`shared/service-key.mjs`): the code reader and the workspace service alone hold it, and it opens nothing else. */
+export const CHECK_KEY_FILE = "code-check.key";

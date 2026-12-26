@@ -84,7 +84,7 @@ export const TOOLS = [
 export const CHECK_TOOL = {
   name: "repo_check",
   description:
-    "Run a shell command (the project's tests, a build, a linter, a version check) on a throwaway copy of the code this chat reads, to verify a claim instead of guessing it. The copy starts with no dependencies installed (install them in the same command, such as `pnpm install --frozen-lockfile && pnpm test`), has no git history, reaches only package registries to read, has no key, Docker or database, and is deleted after. The exit code is the result: do not pipe it away or add `|| true`. A run takes minutes.",
+    "Run a shell command (the project's tests, a build, a linter, a version check) on a throwaway copy of the code this chat reads, to verify a claim instead of guessing it. The copy starts with no dependencies installed (install them in the same command, such as `pnpm install --frozen-lockfile && pnpm test`), has no git history, reaches only package registries to read, has no key, Docker or database, and is deleted after. The exit code is the result: do not pipe it away or add `|| true`. A run that was refused a host, or whose copy left files out, gets no verdict. A run takes minutes.",
   inputSchema: schema({ command: { type: "string", description: "A shell command, run at the root of the linked folder" }, repository: REPOSITORY, commit: AT, timeoutSeconds: { type: "integer", description: "A shorter time limit than the installation's" } }, ["command"]),
 };
 
@@ -388,7 +388,7 @@ export function createTools({ reader, authorize, pull, sandbox = null, now = Dat
         const link = chosen(session, text(args, "repository"));
         const identity = session.who.identity;
         const { head, answer: made } = await at(session, link, text(args, "commit"), (commit) =>
-          reader.archive({ ...session.who, repository: link.id, commit, consume: (archive, folder) => sandbox({ identity, command, folder, timeoutSeconds, archive }) }),
+          reader.archive({ ...session.who, repository: link.id, commit, consume: (archive, folder) => sandbox({ identity, command, folder, timeoutSeconds, archive, signal: session.signal }) }),
         );
         const started = new Date(now()).toISOString();
         const result = await made.response;
@@ -485,7 +485,7 @@ export function createTools({ reader, authorize, pull, sandbox = null, now = Dat
         };
         /** What the chat's row of a check is drawn from. */
         let check = null;
-        const session = { project, conversation: ctx.conversationId ?? "", links, who: { ...asked, listed: links }, show, report: (value) => (check = value) };
+        const session = { project, conversation: ctx.conversationId ?? "", links, who: { ...asked, listed: links }, show, report: (value) => (check = value), signal: ctx.signal };
         const lines = await run[name](session, args && typeof args === "object" ? args : {});
         const code = [...cited.values()].filter((entry) => entry.paths.size).map((entry) => ({ ...entry, paths: [...entry.paths] }));
         const structured = { ...(code.length ? { code } : {}), ...(check ? { check } : {}) };

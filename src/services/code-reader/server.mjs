@@ -8,7 +8,10 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createProcessRuntime } from "../../shared/runtime/runtime.mjs";
+import { CHECK_KEY_FILE } from "../../shared/code-check.mjs";
+import { readServiceKey } from "../../shared/service-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
+import { clientsDir } from "../../tenant/install.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { codeReaderLimits, DEFAULT_CODE_READER_PORT, DEFAULT_SETTINGS_PORT, loadTenant } from "../../tenant/tenant.mjs";
 import { createCodeAccessClient } from "../code/access-client.mjs";
@@ -43,8 +46,7 @@ const { authorize } = serviceAccess({ aud: "code-read" });
 function sandboxClient() {
   if (!tenant.features.codeChecks) return null;
   const url = new URL(tenant.servers.find((server) => server.name === "workspace").transport.url).origin;
-  const file = serverTokenFile("WORKSPACE_API_KEY", "WORKSPACE_TOKEN_FILE");
-  return createSandboxClient({ url, key: () => readFileSync(file, "utf8").trim() });
+  return createSandboxClient({ url, key: () => readServiceKey(join(clientsDir(), tenant.id), CHECK_KEY_FILE) });
 }
 const tools = createTools({ reader, authorize, pull: createPulls(), sandbox: sandboxClient(), log });
 
@@ -54,6 +56,10 @@ const server = serveMcp({
   serverName: "code-reader",
   tools: tools.definitions,
   call: tools.call,
+  callerOf: (headers) => {
+    const who = authorize(headers);
+    return who.ok ? `${who.caller.userId}/${who.caller.project}` : null;
+  },
   http: createHttp({ reader, authorize, log }),
   status: () => copies.stats(),
   onListening: (addr) => log({ level: "info", msg: "code reader listening", host: addr.address, port: addr.port }),

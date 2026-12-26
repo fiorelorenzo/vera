@@ -33,7 +33,7 @@ import { CREATED_LABEL, FRONT_PORT, OWNER_LABEL, PORT_LABEL, PROFILE_LABEL, PURP
 import { SANDBOX_SOCKETS_ENV } from "../shared/sockets.mjs";
 import { badBackupDir } from "./backup/sink.mjs";
 import { HELPER_LABEL, HELPER_NAME, HELPER_PREFIX, TARGET_AT, VOLUME_AT, VOLUME_READ, targetCommandOf } from "./backup/helper.mjs";
-import { SANDBOX_CHECK_ENV, SANDBOX_CHECK_LABEL, SANDBOX_REGISTRIES_DIR, SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_LEASE_TOKEN, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_OFFLINE_ENV, SANDBOX_OFFLINE_LABEL, SANDBOX_SCRATCH, SANDBOX_SCRATCH_NAME, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
+import { SANDBOX_CHECK_ENV, SANDBOX_CHECK_LABEL, SANDBOX_REGISTRIES_NAME, SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_LEASE_TOKEN, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_OFFLINE_ENV, SANDBOX_OFFLINE_LABEL, SANDBOX_SCRATCH, SANDBOX_SCRATCH_NAME, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
 import { UPDATER_LABEL, UPDATER_NAME, UPDATER_PREFIX, updaterCreateProblem, updaterWhy } from "./update/helper.mjs";
 
 /** The deny-by-default shape of what this guard lets through, built from the tenant. */
@@ -372,7 +372,7 @@ export function checkSandboxCreate(policy, name, body) {
     if (leaseTokens > 0) return "an offline run or a check has no key: no lease token";
     const scratch = new RegExp(`^${escapeRe(policy.workspace)}/${SANDBOX_SCRATCH}/${SANDBOX_SCRATCH_NAME}:${SANDBOX_WORK}(:rw)?$`);
     const [own, registries, ...more] = Array.isArray(host.Binds) ? host.Binds.map(String) : [];
-    const way = registries === undefined || (check && policy.egress && registries === `${policy.egress}/${SANDBOX_REGISTRIES_DIR}:${SANDBOX_EGRESS_DIR}:ro`);
+    const way = registries === undefined || (check && policy.egress && new RegExp(`^${escapeRe(policy.egress)}/${SANDBOX_REGISTRIES_NAME}:${SANDBOX_EGRESS_DIR}:ro$`).test(registries));
     return own !== undefined && scratch.test(own) && way && more.length === 0 ? null : `an offline run or a check is given one directory of its own under ${policy.workspace}/${SANDBOX_SCRATCH} at ${SANDBOX_WORK}${check ? " and may be given the package registries' socket" : ""}, and nothing else`;
   }
   const binds = sandboxBindProblem(policy, host.Binds);

@@ -17,6 +17,8 @@ const REASONS: Record<string, TranslationKeys> = {
   memory: 'com_ui_repo_check_memory',
   disk: 'com_ui_repo_check_disk',
   run: 'com_ui_repo_check_run',
+  setup: 'com_ui_repo_check_setup',
+  copy: 'com_ui_repo_check_copy',
 };
 
 export default function CheckOutput({ check }: { check: CodeCheck }) {

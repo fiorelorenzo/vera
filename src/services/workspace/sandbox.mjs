@@ -17,7 +17,7 @@ import { randomBytes } from "node:crypto";
 import { MAX_JOB_SECRETS, SECRET_NAME } from "../../secrets/secret-schema.mjs";
 import { CHECK } from "../../shared/code-check.mjs";
 import { SCRATCH } from "./workspace.mjs";
-import { SANDBOX_EGRESS_DIR, SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PREFIX, SANDBOX_REGISTRIES_DIR, SANDBOX_RUNTIMES, SANDBOX_SCRATCH, SANDBOX_WORK, capsOf, sandboxBinds, sandboxCreateBody } from "./sandbox-shape.mjs";
+import { SANDBOX_CHECK_MARK, SANDBOX_EGRESS_DIR, SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PREFIX, SANDBOX_RUNTIMES, SANDBOX_SCRATCH, SANDBOX_WORK, capsOf, sandboxBinds, sandboxCreateBody } from "./sandbox-shape.mjs";
 
 /** What a run's answer carries of each stream: the end of it, where an error is. */
 export const OUTPUT_TAIL_BYTES = 64 * 1024;
@@ -41,14 +41,20 @@ const fail = (error) => ({ ok: false, error });
 export const CHECK_ARCHIVE = "tree.tar";
 const quoted = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
 
-/** What the container of a check runs: unpack the copy in a place of its own, then the command at the root of the linked folder, both streams as one. */
+/**
+ * What the container of a check runs: unpack the copy in a place of its own, say on stderr that this is done with the run's own word (read
+ * from a file that is gone before anything of the repository runs), then the command at the root of the linked folder with both its streams on
+ * stdout. No word on stderr is a setup that failed, whatever the exit code says.
+ */
 export const checkScript = (command, folder) =>
   [
-    'mkdir -p "$HOME" /work/repo',
+    `read -r mark < /work/${SANDBOX_CHECK_MARK} && rm -f /work/${SANDBOX_CHECK_MARK} || exit 125`,
+    'mkdir -p "$HOME" /work/repo || exit 125',
     `tar -xf /work/${CHECK_ARCHIVE} -C /work/repo || { echo "the copy could not be unpacked" >&2; exit 125; }`,
     `rm -f /work/${CHECK_ARCHIVE}`,
-    `cd ${quoted(`/work/repo/${folder}`)} || exit 125`,
+    `cd ${quoted(`/work/repo/${folder}`)} || { echo "the linked folder is not in the copy" >&2; exit 125; }`,
     'export PATH="$HOME/.local/pypkgs/bin:$PATH"',
+    'echo "$mark ready" >&2',
     `exec bash -o pipefail -c ${quoted(command)} 2>&1`,
   ].join("\n");
 
@@ -216,8 +222,10 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
    * The container's life: created, started, waited on until it ends or the time is up (then killed), read, and removed whatever happened. While it goes the disk is measured, and the run is
    * killed when the person's files pass their quota or the home passes its limit. Fills `outcome` and sets `outcome.container` when the container could not be removed.
    */
-  async function execute({ runtime, code, voice, userId, email, seconds, run, keys, scratch, check = false }, outcome) {
+  async function execute({ runtime, code, voice, userId, email, seconds, run, keys, scratch, check = false, signal }, outcome) {
     let container = null;
+    let registries = null;
+    let stop = null;
     let timer = null;
     const watch = { stopped: false, timer: null, wake: null };
     let watching = Promise.resolve();
@@ -226,8 +234,11 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       let egressRoot = null;
       if (scratch && !check) outcome.noNetwork = "this run is offline";
       else if (egress) {
-        const ready = await (check ? egress.control.ensureRegistries() : egress.control.ensure({ userId, email }));
-        if (ready.ok) egressRoot = egress.root;
+        const ready = await (check ? egress.control.openRegistries() : egress.control.ensure({ userId, email }));
+        if (ready.ok) {
+          egressRoot = egress.root;
+          if (check) registries = ready.name;
+        }
         else {
           outcome.noNetwork = ready.error;
           log({ level: "warn", msg: "a run goes without a network", voice, error: ready.error });
@@ -236,7 +247,13 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       // The lease socket is in the person's directory: a run that was given keys and not that directory could not use them, so it does not start.
       if (keys && egressRoot === null) throw new Error(`the keys of this run are leased through the egress service's socket, which is not available${outcome.noNetwork ? `: ${outcome.noNetwork}` : ""}`);
       const own = scratch ? [`${hostRoot}/${SANDBOX_SCRATCH}/${scratch.name}:${SANDBOX_WORK}`] : null;
-      const binds = !own ? sandboxBinds(hostRoot, userId, voice, egressRoot) : check && egressRoot !== null ? [...own, `${egressRoot}/${SANDBOX_REGISTRIES_DIR}:${SANDBOX_EGRESS_DIR}:ro`] : own;
+      const binds = !own ? sandboxBinds(hostRoot, userId, voice, egressRoot) : registries ? [...own, `${egressRoot}/${registries}:${SANDBOX_EGRESS_DIR}:ro`] : own;
+      // A check that was to have the registries and has no socket to them ran short of the network, whatever it then did.
+      if (check && !registries && checks.registries.length) outcome.refused = ["the registries"];
+      if (signal?.aborted) {
+        outcome.stopped = true;
+        return;
+      }
       container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds, caps, offline: Boolean(scratch) && !check, check, ...(keys ? { leaseToken: keys.token } : {}) }));
       live.add(container);
       await docker.start(container);
@@ -247,6 +264,14 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           docker.kill(container).catch(() => {});
           resolve(null);
         }, seconds * 1000);
+        // Whoever asked went away: nothing waits for what the run would print.
+        stop = () => {
+          outcome.stopped = true;
+          docker.kill(container).catch(() => {});
+          resolve(null);
+        };
+        if (signal?.aborted) stop();
+        else signal?.addEventListener("abort", stop, { once: true });
       });
       watching = (async () => {
         let delay = watchMs;
@@ -289,6 +314,12 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       await watching;
       // Whatever the daemon's last word was, the container must be gone before the folder is settled or another run starts on it.
       if (container && !(await discard(container))) outcome.container = container;
+      signal?.removeEventListener("abort", stop);
+      if (registries) {
+        const closed = await egress.control.closeRegistries(registries);
+        // A service that cannot say what it refused leaves no ground to say the run was short of nothing.
+        outcome.refused = closed.ok ? closed.refused : ["the registries"];
+      }
     }
   }
 
@@ -387,7 +418,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
      * @param {{ userId: string, email: string, project?: string }} caller from the signed identity
      * @param {{ command: string, folder: string, timeoutSeconds?: number }} params
      */
-    async check(caller, { command, folder, timeoutSeconds }, fill) {
+    async check(caller, { command, folder, timeoutSeconds }, fill, { signal } = {}) {
       if (!checks) return fail("this installation runs no checks");
       if (!image) return fail("this installation has no sandbox image: its release names none and the tenant file sets none");
       const { userId, email, project } = caller;
@@ -407,26 +438,32 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       let scratch = null;
       let held = false;
       try {
-        scratch = await workspace.beginCheck();
+        const mark = randomBytes(16).toString("hex");
+        scratch = await workspace.beginCheck(mark);
         await fill(scratch.dir);
         const started = Date.now();
         const outcome = { exitCode: null, timedOut: false, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), stdoutBytes: 0, stderrBytes: 0, error: null };
-        await execute({ runtime: "shell", code: checkScript(command, folder), userId, email, seconds, scratch, check: true }, outcome);
+        await execute({ runtime: "shell", code: checkScript(command, folder), userId, email, seconds, scratch, check: true, signal }, outcome);
         if (outcome.container) {
           held = true;
           const left = scratch;
           hold(outcome.container, () => workspace.endCheck(left).then(() => ({ ok: true }), (error) => ({ ok: false, error: error.message })), free);
           return fail("the run's container could not be removed (the service keeps trying)");
         }
+        if (outcome.stopped) return fail("the check was stopped");
         if (outcome.error && outcome.exitCode === null && !outcome.timedOut) return fail(`the sandbox could not run this: ${outcome.error}`);
+        const said = outcome.stderr.toString("utf8").split("\n");
+        const ready = said.indexOf(`${mark} ready`);
         return {
           ok: true,
           exitCode: outcome.exitCode,
           timedOut: outcome.timedOut,
           ...(outcome.limit ? { stoppedBecause: outcome.limit } : {}),
+          ...(ready === -1 ? { setupFailed: true } : {}),
+          ...(outcome.refused?.length ? { refused: outcome.refused } : {}),
           durationMs: Date.now() - started,
           output: outcome.stdout.toString("utf8"),
-          stderr: outcome.stderr.toString("utf8"),
+          stderr: said.filter((_, index) => index !== ready).join("\n"),
           outputTruncated: outcome.stdoutBytes > outcome.stdout.length,
           registries: outcome.noNetwork ? [] : egress ? checks.registries : [],
           ...(outcome.noNetwork ? { network: outcome.noNetwork } : {}),

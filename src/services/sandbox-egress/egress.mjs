@@ -17,11 +17,14 @@
 //     `<person>.deny.log` (1 MiB) of the refusals, which says each reason once a minute and then how many more there were, so that refused traffic cannot push what was let through out of the record.
 //     Every request counts toward a limit a minute, refused or not, and so do the connections open at once.
 //
-// Beside the people's sockets there is one for a project's check (`ensureRegistries`), which holds no key and is nobody's: it reaches the installation's package registries
-// (`workspace.checks.registries`) over HTTPS and nothing else. It ends their TLS too, so that it can carry only what reads (GET, HEAD and npm's audit): code on a check cannot publish,
-// whatever token the command brought, and `Authorization` and cookies are taken off.
-import { createHash } from "node:crypto";
-import { appendFileSync, chmodSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+// Beside the people's sockets there is one for each check of a project's code (`openRegistries`, closed with the run), which holds no key and is nobody's: it reaches the installation's
+// package registries (`workspace.checks.registries`) over HTTPS and nothing else. It ends their TLS and carries only what is plainly one read: a GET or a HEAD with no body, no query and no
+// upgrade, trailers or `Expect`, one for each connection, on a connection of its own to the registry, with a fixed `User-Agent` and a short list of the client's headers (never
+// `Authorization` or a cookie). npm's audit, a POST that sends the dependency list, is refused unless `workspace.checks.npmAudit` says otherwise. So code on a check cannot publish or send
+// anything, whatever token it brought; what it can still do is say a little by which public files it asks for. The socket remembers what it refused, so that a run that was short of
+// something is given no verdict.
+import { createHash, randomBytes } from "node:crypto";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { createServer, isIP } from "node:net";
 import { join } from "node:path";
@@ -29,7 +32,7 @@ import { ownNetworks, publicOutsideOf } from "../../../deploy/browser-container/
 import { createRunCa } from "../../shared/egress-ca.mjs";
 import { createKeeper } from "../../shared/egress-leases.mjs";
 import { createInjectingProxy } from "../../shared/egress-proxy.mjs";
-import { SANDBOX_EGRESS_SOCKET, SANDBOX_LEASE_SOCKET, SANDBOX_PERSON, SANDBOX_REGISTRIES_DIR, sandboxEgressDirName } from "../workspace/sandbox-shape.mjs";
+import { SANDBOX_EGRESS_SOCKET, SANDBOX_LEASE_SOCKET, SANDBOX_PERSON, SANDBOX_REGISTRIES_NAME, SANDBOX_REGISTRIES_PREFIX, sandboxEgressDirName } from "../workspace/sandbox-shape.mjs";
 import { CHANNEL_BASE, brokerChannel } from "./broker-channel.mjs";
 import { serveLeaseRelay } from "./lease-relay.mjs";
 
@@ -37,8 +40,40 @@ const PERSON_ID = new RegExp(`^${SANDBOX_PERSON}$`);
 export const LIMITS = Object.freeze({ requestsPerMinute: 600, openConnections: 64, logBytes: 4 * 1024 * 1024, denyLogBytes: 1024 * 1024 });
 /** The registries' socket: an install asks for every package it names, and two checks may go at once. */
 export const REGISTRY_LIMITS = Object.freeze({ requestsPerMinute: 20_000, openConnections: 128 });
-/** The one thing sent to a registry that only reads: the question npm and pnpm put about known vulnerabilities. */
+/** The one thing sent to a registry that only asks: what npm and pnpm put about known vulnerabilities, with the names and versions of the dependencies. */
 const AUDIT = /^\/-\/npm\/v1\/security\/(advisories\/bulk|audits|audits\/quick)$/;
+const AUDIT_BYTES = 5 * 1024 * 1024;
+/** What of a client's headers a registry is sent, and what more an audit needs to be read. Everything else is the client's to choose, and so a way to say something: it is left out. */
+const CARRIED = ["accept", "accept-encoding", "range", "if-none-match", "if-modified-since"];
+const AUDIT_CARRIED = ["content-type", "content-length", "content-encoding"];
+const USER_AGENT = "vera-check";
+/** How a refusal of something other than a read starts: it is not something a run was short of. */
+const READS_ONLY = "a check only reads from a registry";
+/** A registries' socket whose run never closed it (the workspace service went away) is closed at the next check, this long after it was made. */
+const REGISTRY_SOCKET_MS = 20 * 60_000;
+const REGISTRIES_SOCKET_NAME = new RegExp(`^${SANDBOX_REGISTRIES_NAME}$`);
+
+/** Why a request to a registry is not carried: it is not plainly one read. Null when it is. */
+function notARead(req, audit) {
+  const { headers, method } = req;
+  if (req.httpVersion !== "1.1") return "a check speaks HTTP/1.1 to a registry";
+  if (!req.url.startsWith("/")) return "a check asks a registry for a path, never for another address";
+  if (headers["transfer-encoding"] !== undefined || headers.trailer !== undefined || headers.upgrade !== undefined || headers.expect !== undefined || /\btrailers\b/i.test(headers.te ?? "") || /\bupgrade\b/i.test(headers.connection ?? "")) {
+    return `${READS_ONLY}: no chunks, trailers, upgrade or Expect`;
+  }
+  if (method === "GET" || method === "HEAD") {
+    if (headers["content-length"] !== undefined && headers["content-length"] !== "0") return `${READS_ONLY}: a ${method} has no body`;
+    return req.url.includes("?") ? "a check sends a registry no query" : null;
+  }
+  if (audit && method === "POST" && AUDIT.test(req.url) && Number(headers["content-length"]) <= AUDIT_BYTES) return null;
+  return `${READS_ONLY}: ${method} is refused`;
+}
+
+/** The headers a registry is sent for a request `notARead` let through. */
+const carriedHeaders = (req) => ({
+  ...Object.fromEntries((req.method === "POST" ? [...CARRIED, ...AUDIT_CARRIED] : CARRIED).filter((name) => req.headers[name] !== undefined).map((name) => [name, req.headers[name]])),
+  "user-agent": USER_AGENT,
+});
 /** The ports a run may reach. A key may also name a port for its own host (`host:8443`). */
 const PORTS = new Set([80, 443]);
 /** A person's keys and hosts are asked of the broker at most this often. */
@@ -154,6 +189,7 @@ export function createDenyLog(write, { now = Date.now, windowMs = DENY_WINDOW_MS
  *   dir: string,
  *   logDir: string,
  *   registries?: string[],
+ *   npmAudit?: boolean,
  *   broker?: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "grants" | "issue" | "use" | "asRelayedJob"> | null,
  *   ownNames?: string[],
  *   resolve?: (host: string) => Promise<string[]>,
@@ -169,7 +205,7 @@ export function createDenyLog(write, { now = Date.now, windowMs = DENY_WINDOW_MS
  * name answers with is refused whatever it says. `modes` are those of a person's directory and socket: only the service's user, which is the container's too (uid 1000), may open them; a test that
  * runs as another user opens them up, which a real container's single directory and socket never need.
  */
-export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [], registries = [], registryPort = 443, resolve, isPublic, portAllowed = (port) => PORTS.has(port), upstreamTls, limits = {}, modes = { dir: 0o700, socket: 0o600 }, now = Date.now, log = () => {} }) {
+export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [], registries = [], npmAudit = false, registryPort = 443, resolve, isPublic, portAllowed = (port) => PORTS.has(port), upstreamTls, limits = {}, modes = { dir: 0o700, socket: 0o600 }, now = Date.now, log = () => {} }) {
   const caps = { ...LIMITS, ...limits };
   const registry = new Set(registries.map(normalise));
   const own = createOwnGuard({ names: ownNames, ...(resolve ? { resolve } : {}), now });
@@ -310,24 +346,39 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
     return person;
   }
 
-  /** The socket of the registries, made when the first check asks: shaped like a person's, with no keys and its own way of judging. */
-  let reading = null;
-  async function openRegistries() {
-    const folder = join(dir, SANDBOX_REGISTRIES_DIR);
+  /** The sockets of the checks going now, by their directory's name, with the one authority they all hand out and the two logs they all write to. */
+  const checking = new Map();
+  const registryCa = { cas: [] };
+  const registryLines = (() => {
+    const denied = createDenyLog(createLineLog(join(logDir, "registries.deny.log"), { maxBytes: caps.denyLogBytes, now }), { now });
+    const allowed = createLineLog(join(logDir, "registries.log"), { maxBytes: caps.logBytes, now });
+    const written = (line) => (String(line).startsWith("deny ") ? denied(line) : allowed(line));
+    written.flush = denied.flush;
+    return written;
+  })();
+  // What a service that died left behind: no run holds it any more.
+  for (const name of (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []).filter((entry) => entry.isDirectory() && REGISTRIES_SOCKET_NAME.test(entry.name)).map((entry) => entry.name)) {
+    rmSync(join(dir, name), { recursive: true, force: true });
+  }
+
+  async function makeRegistries(name) {
+    const folder = join(dir, name);
     mkdirSync(folder, { recursive: true, mode: modes.dir });
     chmodSync(folder, modes.dir);
     const socket = join(folder, SANDBOX_EGRESS_SOCKET);
-    rmSync(socket, { force: true });
-    const denied = createDenyLog(createLineLog(join(logDir, `${SANDBOX_REGISTRIES_DIR}.deny.log`), { maxBytes: caps.denyLogBytes, now }), { now });
-    const allowed = createLineLog(join(logDir, `${SANDBOX_REGISTRIES_DIR}.log`), { maxBytes: caps.logBytes, now });
-    const written = (line) => (String(line).startsWith("deny ") ? denied(line) : allowed(line));
-    written.flush = denied.flush;
-    const shared = { folder, socket, cas: [], window: { startedAt: now(), count: 0 }, clients: new Set(), log: written, server: null, proxy: null };
+    /** The hosts the run was refused something it asked to read from, a few of them. */
+    const refused = new Set();
+    const noted = (line) => {
+      const found = /^deny (?:host=(\S+) port=\d+ )?reason=(.*)$/.exec(String(line));
+      if (found && !found[2].startsWith(READS_ONLY) && refused.size < 10) refused.add(found[1] ?? "the registries");
+      registryLines(line);
+    };
+    const shared = { folder, socket, refused, at: now(), window: { startedAt: now(), count: 0 }, clients: new Set(), log: noted, server: null, proxy: null };
     shared.proxy = createInjectingProxy({
       token: null,
       bindings: [],
       keeper: null,
-      ca: authorityOf(shared),
+      ca: authorityOf(registryCa),
       refuse: (host, port) => {
         if (now() - shared.window.startedAt >= 60_000) shared.window = { startedAt: now(), count: 0 };
         shared.window.count += 1;
@@ -337,46 +388,70 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
       },
       inspect: {
         terminate: (host, port) => port === registryPort && registry.has(host),
-        refuse: (req) => (req.method === "GET" || req.method === "HEAD" || (req.method === "POST" && AUDIT.test(req.url.split("?")[0])) ? null : `a check only reads from a registry: ${req.method} is refused`),
+        refuse: (req) => notARead(req, npmAudit),
+        headers: carriedHeaders,
       },
       logAllow: true,
       isPublic: judge,
       ...(resolve ? { resolve } : {}),
       ...(upstreamTls ? { upstreamTls } : {}),
-      log: shared.log,
+      log: noted,
     });
     shared.server = listener(shared, REGISTRY_LIMITS.openConnections, () => shared.proxy);
     await listen(shared.server, socket);
-    log("registries socket ready");
+    return shared;
+  }
+
+  async function removeRegistries(name) {
+    const made = checking.get(name);
+    if (!made) return null;
+    checking.delete(name);
+    const shared = await made.catch(() => null);
+    if (!shared) return null;
+    for (const client of shared.clients) client.destroy();
+    await new Promise((done) => shared.server.close(() => done()));
+    await shared.proxy.close();
+    rmSync(shared.folder, { recursive: true, force: true });
     return shared;
   }
 
   /** The counts of refusals whose minute has ended are written out, and a run that stopped asking still has its last minute said. */
   const flushing = setInterval(() => {
-    for (const made of [...people.values(), reading]) made?.then((person) => person.log.flush(), () => {});
+    for (const made of people.values()) made.then((person) => person.log.flush(), () => {});
+    registryLines.flush();
   }, DENY_WINDOW_MS);
   flushing.unref();
 
   return {
     /**
-     * Makes sure the socket a check reads the registries through is there, with an authority that is good now. Resolves as `ensure` does.
+     * A socket of one check's own that reads the registries, with an authority that is good now. Resolves `{ ok: true, name }`, the directory
+     * it is in, or `{ ok: false, error }`: the check then goes without a network. `closeRegistries(name)` ends it.
      */
-    async ensureRegistries() {
+    async openRegistries() {
       if (closing) return { ok: false, error: "the egress service is stopping" };
       if (registry.size === 0) return { ok: false, error: "this installation allows a check no registry" };
       try {
         await ownReady;
-        if (!reading) {
-          reading = openRegistries();
-          reading.catch(() => (reading = null));
-        }
-        const shared = await reading;
-        keepAuthorities(shared, [...registry].map((host) => ({ host })));
-        return { ok: true };
+        for (const [stale, made] of [...checking]) if (now() - (await made.catch(() => null))?.at > REGISTRY_SOCKET_MS) await removeRegistries(stale);
+        keepAuthorities(registryCa, [...registry].map((host) => ({ host })));
+        const name = `${SANDBOX_REGISTRIES_PREFIX}${randomBytes(6).toString("hex")}`;
+        const made = makeRegistries(name);
+        checking.set(name, made);
+        made.catch(() => {
+          checking.delete(name);
+          rmSync(join(dir, name), { recursive: true, force: true });
+        });
+        await made;
+        return { ok: true, name };
       } catch (error) {
         log(`the socket of the registries could not be made: ${error.message}`);
         return { ok: false, error: `the socket could not be made: ${error.code ?? error.message}` };
       }
+    },
+    /** Removes the socket of a check that ended, and answers the hosts it was refused a read from. */
+    async closeRegistries(name) {
+      const shared = await removeRegistries(name);
+      return { ok: true, refused: shared ? [...shared.refused] : [] };
     },
     /**
      * Makes sure the person has a socket and a proxy that knows their keys now. Resolves `{ ok: true }`, or `{ ok: false, error }` (a person's id that could not name a directory, a socket
@@ -414,14 +489,8 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
       closing = true;
       clearInterval(ownTimer);
       clearInterval(flushing);
-      const shared = await reading?.catch(() => null);
-      if (shared) {
-        shared.log.flush({ all: true });
-        for (const client of shared.clients) client.destroy();
-        await new Promise((done) => shared.server.close(() => done()));
-        await shared.proxy.close();
-        rmSync(shared.socket, { force: true });
-      }
+      for (const name of [...checking.keys()]) await removeRegistries(name);
+      registryLines.flush({ all: true });
       for (const made of people.values()) {
         const person = await made.catch(() => null);
         if (!person) continue;

@@ -56,6 +56,11 @@ export function createCheckRoute({ sandbox, authorize, tenant, log = () => {} })
     if (!who.ok) return send(res, who.status, { error: who.reason });
     if (!tenant().features.codeChecks || !sandbox) return send(res, 404, { error: "this installation runs no checks" });
     const chunks = req[Symbol.asyncIterator]();
+    // A chat that is stopped closes this connection: the run is ended with it.
+    const gone = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) gone.abort();
+    });
     try {
       const head = await firstLine(chunks);
       const params = head && paramsOf(head.line);
@@ -74,7 +79,7 @@ export function createCheckRoute({ sandbox, authorize, tenant, log = () => {} })
         // Readable by the run's user, which is the service's own.
         await pipeline(Readable.from(archive()), createWriteStream(join(dir, CHECK_ARCHIVE), { mode: 0o644 }));
       };
-      const answer = await sandbox.check(who.caller, params, fill);
+      const answer = await sandbox.check(who.caller, params, fill, { signal: gone.signal });
       // A refusal before the copy was taken: the sender is still writing it, and reads the answer once it has.
       if (!taken) while (!(await chunks.next()).done);
       return send(res, 200, answer);

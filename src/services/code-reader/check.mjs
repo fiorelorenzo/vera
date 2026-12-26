@@ -20,10 +20,11 @@ const unreachable = (why) => new CodeReaderError("unavailable", `the sandbox cou
  * @returns `send(run)`: writes the whole archive, then answers `{ response }`, a promise of the run's result.
  */
 export function createSandboxClient({ url, key }) {
-  return async function send({ identity, command, folder, timeoutSeconds, archive }) {
+  return async function send({ identity, command, folder, timeoutSeconds, archive, signal }) {
     const meta = Buffer.from(`${JSON.stringify({ command, folder, timeoutSeconds })}\n`);
     const req = request(`${url}/v1/check`, {
       method: "POST",
+      signal,
       headers: { authorization: `Bearer ${key()}`, [IDENTITY_HEADER]: identity, "content-type": "application/x-tar", "content-length": meta.length + archive.tarBytes },
     });
     const response = new Promise((resolve, reject) => {
@@ -66,7 +67,7 @@ const LACKS = [
   { kind: "docker", words: "it needs Docker, which the sandbox does not have", pattern: /cannot connect to the docker daemon|docker(\.sock|: (command )?not found)|could not find a (working )?container runtime|no such file or directory.*docker\.sock/i },
   { kind: "database", words: "it needs a database or another server, and none runs in the sandbox", pattern: /(ECONNREFUSED|connection refused)[^\n]*\b(5432|3306|27017|6379|5672|9200|1433)\b|MongoServerSelectionError|could not connect to (the )?(server|database)[^\n]*(postgres|mysql|mongo|redis)|can't connect to (local )?mysql server/i },
   { kind: "runtime", words: "it needs another version of a runtime than the sandbox has", pattern: /ERR_PNPM_UNSUPPORTED_ENGINE|The engine "[a-z]+" is incompatible|npm error code EBADENGINE|requires a different Python|Requires-Python|requires (python|node(\.js)?) (version )?[<>=^~v\d]/i },
-  { kind: "network", words: "it needs a host a check does not reach (only the package registries, to read)", pattern: /egress denied: [^\n]*|getaddrinfo (ENOTFOUND|EAI_AGAIN) [^\n]*|Could not resolve host[^\n]*|Temporary failure in name resolution/i },
+  { kind: "network", words: "it needs a host a check does not reach (only the package registries, to read)", pattern: /egress denied: [^\n]*|getaddrinfo (ENOTFOUND|EAI_AGAIN) [^\n]*|Could not resolve host[^\n]*|Temporary failure in name resolution|ENETUNREACH|Network is unreachable|audit endpoint returned an error|\/-\/npm\/v1\/security\//i },
 ];
 const MISSING_PROGRAM = /(?:^|\n)[^\n]*?\b([\w.+-]{1,40}): (?:command )?not found\b[^\n]*/;
 
@@ -77,22 +78,28 @@ const lineAt = (output, index) => {
 };
 
 /**
- * `passed`, `failed` or `blocked` (no verdict on the code), with why. An exit of 0 is the command's own answer; anything else is a
- * verdict only when the output does not say the sandbox lacked something.
+ * `passed`, `failed` or `blocked` (no verdict on the code), with why. There is a verdict only for a run that was short of nothing: its setup
+ * done, every file of the tree in its copy (`leftOut`), no host refused to it (`refused`), within its limits, and, for an exit other than 0,
+ * an output that does not say the sandbox lacked something. Then the exit code is it.
  */
-export function verdictOf({ exitCode, timedOut, stoppedBecause, output }) {
-  if (timedOut) return { outcome: "blocked", reason: { kind: "time", words: "it did not finish within the time a check has" } };
-  if (stoppedBecause) return { outcome: "blocked", reason: { kind: "disk", words: stoppedBecause } };
-  if (exitCode === 0) return { outcome: "passed" };
-  if (exitCode === null) return { outcome: "blocked", reason: { kind: "run", words: "the run ended without an exit code" } };
-  if (exitCode === 137) return { outcome: "blocked", reason: { kind: "memory", words: "it was killed, most likely for passing the memory limit" } };
-  for (const { kind, words, pattern } of LACKS) {
-    const found = pattern.exec(output);
-    if (found) return { outcome: "blocked", reason: { kind, words, line: lineAt(output, found.index) } };
+export function verdictOf({ exitCode, timedOut, stoppedBecause, setupFailed, refused = [], leftOut = [], output }) {
+  const no = (kind, words, more = {}) => ({ outcome: "blocked", reason: { kind, words, ...more } });
+  if (timedOut) return no("time", "it did not finish within the time a check has");
+  if (stoppedBecause) return no("disk", stoppedBecause);
+  if (setupFailed) return no("setup", "the copy could not be prepared, so the command never ran", output ? { line: lineAt(output, output.length) } : {});
+  if (exitCode === null) return no("run", "the run ended without an exit code");
+  if (exitCode === 137) return no("memory", "it was killed, most likely for passing the memory limit");
+  if (exitCode !== 0) {
+    for (const { kind, words, pattern } of LACKS) {
+      const found = pattern.exec(output);
+      if (found) return no(kind, words, { line: lineAt(output, found.index) });
+    }
+    const program = exitCode === 127 ? MISSING_PROGRAM.exec(output) : null;
+    if (program) return no("program", `the sandbox has no ${program[1]}`, { program: program[1], line: lineAt(output, program.index + 1) });
   }
-  const program = exitCode === 127 ? MISSING_PROGRAM.exec(output) : null;
-  if (program) return { outcome: "blocked", reason: { kind: "program", words: `the sandbox has no ${program[1]}`, program: program[1], line: lineAt(output, program.index + 1) } };
-  return { outcome: "failed" };
+  if (leftOut.length) return no("copy", `the copy was not whole (${leftOut.join("; ")})`);
+  if (refused.length) return no("network", `it asked for what a check is not given (${refused.join(", ")}), so it may have run short of it`);
+  return { outcome: exitCode === 0 ? "passed" : "failed" };
 }
 
 // eslint-disable-next-line no-control-regex
@@ -125,7 +132,7 @@ const VERDICT_WORDS = { passed: "passed", failed: "failed", blocked: "no verdict
  */
 export function wordCheck({ repository, command, at, made, result }) {
   const output = printed(`${result.output}${result.stderr ? `\n${result.stderr}` : ""}`);
-  const { outcome, reason } = verdictOf({ ...result, output });
+  const { outcome, reason } = verdictOf({ ...result, leftOut: made.leftOut, output });
   const seconds = Math.max(1, Math.round(result.durationMs / 1000));
   const shown = tailOf(output, ANSWER_OUTPUT);
   const size = made.bytes < 1024 ** 2 ? `${Math.max(1, Math.round(made.bytes / 1024))} KB` : `${(made.bytes / 1024 ** 2).toFixed(1)} MB`;
