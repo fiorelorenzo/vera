@@ -8,7 +8,7 @@ body, a query or a tool argument.
 
 - **Escalation client** (`services/TenantEscalationClient.js`): every function takes the `user` first (`listAsks(user)`, `answerAsk`, `submitSecret`,
   `requestHandoff`, `machineHandoff`, the `screen*` calls) and sends `identityHeaders(user, {aud:'escalation'})` next to `x-browser-gate-key` on every
-  request. With several users an unsignable user (no `VERA_IDENTITY_KEY`, no email) throws an error marked `unidentified`; nothing is sent.
+  request. With several users an unsignable user (no key or tenant to sign with, no email) throws an error marked `unidentified`; nothing is sent.
 - **Routes.** `routes/tenantBrowser.js` adds `aud: 'browser-live'` to the live service's `/live/stream` and `/live/picture/...` and passes the user
   to the handoff start (aud `escalation`); nothing is cached per process. `services/tenantIdentityGuard.js` (`requireIdentity(aud)`)
   answers 401 before the handler when several users are on and the session cannot be signed.
@@ -43,7 +43,7 @@ body, a query or a tool argument.
 The host half is `docs/administer/multi-user.md`; this is what the head does, and which upstream files it touches.
 
 - **The person is `req.user`, never an argument.** `api/server/services/tenantIdentity.js` signs (`x-vera-identity`, 60 s,
-  `VERA_IDENTITY_KEY`), `api/server/services/tenantAccess.js` reads `TENANT_ACCESS` (once per value) and resolves a
+  the head's private key, in the account's tenant, [identity.md](../identity.md)), `api/server/services/tenantAccess.js` reads `TENANT_ACCESS` (once per value) and resolves a
   role by the rule of `src/tenant/capabilities.mjs` (`accessOf`: the owner and the admin role are everything, a member of a
   declared role holds its `grants`/`voices`/`connectors`, everyone else holds `member`; an empty list is every voice or
   connector). Its spec spawns node and compares every person, capability, voice and connector with `capabilities.mjs` and

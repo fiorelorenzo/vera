@@ -16,7 +16,7 @@
 // accepted only by the door that names it (`signers`); every other service refuses it, so a service can never pass for a person at another.
 //
 // Before these keys, one shared secret signed and checked (`v1.<claims>.<HMAC-SHA256>`). For one release after an update it is still accepted by the services that
-// hold it (`verifier.shared`, `docs/identity.md`); the head then wraps the new value inside the old one, so a rollback in between keeps working.
+// hold it (`verifier.shared`, `docs/develop/identity.md`); the head then wraps the new value inside the old one, so a rollback in between keeps working.
 //
 // Verification never throws and never says why in a way that helps a guesser: it returns `{ ok: false, reason }` with a short, fixed reason for the log. A missing
 // header, a malformed one, a wrong signature, an expired one, another audience and another tenant are all refusals; the caller decides what a refusal costs (a 401).

@@ -33,15 +33,9 @@ Every field has a label, a help text in Italian and English, a group and a resta
 
 ## Who a person is: the signed identity
 
-The head authenticated the person. The services listen on loopback behind one shared bearer each and cannot tell two people apart, so the head says who is calling in one signed header:
+The head authenticated the person. The services listen on loopback behind one shared bearer each and cannot tell two people apart, so the head says who is calling, and in which tenant, in one signed header, `x-vera-identity`, made with a private key that only the head signs for people with. The services check it with the public one and cannot make one ([The signed identity](../develop/identity.md): the format, the keys, who signs, who checks, updating). A user id in a request body, a query string, a tool argument or an MCP `_meta` is never read: a model or a page can name any user, and cannot sign one.
 
-```
-x-vera-identity: v1.<base64url {uid, email, iat, exp, aud?}>.<base64url HMAC-SHA256(identity.key, "v1." + claims)>
-```
-
-`src/secrets/identity.mjs` signs and verifies it. `verifyIdentity` never throws: a missing, malformed, forged, expired, future or wrong-audience value is a refusal. A verifier that names an audience refuses a value that names none. The key is `<config home>/identity/<tenant id>.key` (0600 in a 0700 directory, 32 random bytes, created once by `veractl render` and never rotated or overwritten by it), written into the head's `secrets.env` as `VERA_IDENTITY_KEY` and read per request by every service. A value lives at most 300 seconds (the head signs a fresh one per request, 60 seconds by default). A user id in a request body, a query string, a tool argument or an MCP `_meta` is never read: a model or a page can name any user, and cannot sign one.
-
-The audiences the head signs for are `escalation`, `watch`, `pages`, `artifacts`, `browser-live` and `settings`. The rendered `librechat.yaml` carries `x-vera-identity: "{{VERA_IDENTITY:<aud>}}"` on the escalation, watch, pages and artifacts mounts, and the head fills it with a freshly signed value on every request (a connection outlives a 60-second token). A browser mount with `--handoff-tools` has no header to fill; its shim signs for `escalation` itself. `veractl doctor` has an `access` row: the identity key is present and private.
+The rendered `librechat.yaml` carries `x-vera-identity: "{{VERA_IDENTITY:<aud>}}"` on the mounts of the services that need the person, and the head fills it with a freshly signed value on every request (a connection outlives a 60-second value). `veractl doctor` has an `access` row: the keys are present and private.
 
 The head signs for the people of the installation and for no one else: a guest (an account from outside, "Guests: what a guest session reaches" below) gets no value for any audience.
 
@@ -303,7 +297,7 @@ When the new address is not yet registered at all (nobody has signed in with it)
 
 ## Adding people to an installation made before the access block
 
-Nothing is rewritten. Add `access: { owner: <email> }` and `ownerUserId` to the tenant file, then `veractl up`: the render creates `identity.key` and the head's environment gets `VERA_IDENTITY_KEY`. Existing runs, gates, subscriptions, watches, pages, artifacts and the memory archive are the owner's by the "no stamp means owner" rule. To add people: an `inbox.senders` entry (with `email`) per person who should get pushes, an `owner` on every browser mount, roles with `grants`, then `veractl up`, `veractl apply --class sync --roles` (`up` does not converge the head's roles) and `veractl doctor`. A role's member needs an account in the head, which an administrator makes with a link (above); without an account the role sync only warns.
+Nothing is rewritten. Add `access: { owner: <email> }` and `ownerUserId` to the tenant file, then `veractl up`: the render makes the identity keys. Existing runs, gates, subscriptions, watches, pages, artifacts and the memory archive are the owner's by the "no stamp means owner" rule. To add people: an `inbox.senders` entry (with `email`) per person who should get pushes, an `owner` on every browser mount, roles with `grants`, then `veractl up`, `veractl apply --class sync --roles` (`up` does not converge the head's roles) and `veractl doctor`. A role's member needs an account in the head, which an administrator makes with a link (above); without an account the role sync only warns.
 
 ## Trust state is not an agent's to touch
 

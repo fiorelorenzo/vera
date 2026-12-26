@@ -8,6 +8,7 @@ Start with [AGENTS.md](../../AGENTS.md) (what the repository is, its layout, the
 - [Decisions](decisions.md)
 - [Evals: the model double](evals-model-double.md)
 - [The LibreChat fork](fork.md)
+- [The signed identity](identity.md)
 - [Italian locale: contribution path and the duplicated files](i18n.md)
 - [Outside doors: who may enter, and what each door refuses](outside-doors.md)
 - [The overlay image: brand and config on top of the fork's code](overlay.md)

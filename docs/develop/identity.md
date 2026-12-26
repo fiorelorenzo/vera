@@ -1,0 +1,78 @@
+# The signed identity
+
+The head authenticates the person. A host service listens behind one shared bearer and cannot tell two people apart, so the head says who is calling, and in which tenant, in one signed header. A service never reads a user id from a request body, a query string, a tool argument or an MCP `_meta`: a model or a page can name anybody, and cannot sign.
+
+```
+x-vera-identity: v2.<base64url claims>.<base64url Ed25519 signature of "v2." + the claims part>
+claims: { kid, tid, uid, email, iat, exp, aud, voice?, project?, machine? }
+```
+
+`src/secrets/identity.mjs` signs and verifies it (the head's copy is `apps/librechat/api/server/services/tenantIdentity.js`, cross-checked by a spec). `verifyIdentity` never throws. A value that is missing, malformed, signed with a key the service does not know or does not take, expired, from the future (30 seconds of skew are tolerated), for another audience, for another tenant or without one is refused. A value lives 60 seconds by default and at most 300; the code reader's (`code-read`) lives up to 600, because its research uses the identity of its call to its end and cannot sign another. A value can be replayed inside its life by whoever holds it; that is what the audience and the short life bound.
+
+## Keys
+
+`veractl render` makes them once under `<config home>/identity/` (0600 in a 0700 directory) and never replaces one.
+
+| File | What it is | What it opens |
+| --- | --- | --- |
+| `<tenant>.head.pem` | the head's Ed25519 private key | every audience, for any person |
+| `<tenant>.operator.pem` | the operator's, for `veractl doctor` | the MCP audiences, for the owner alone, only on the read a check makes |
+| `<tenant>.skills.pem`, `<tenant>.projects.pem`, `<tenant>.memory.pem` | one service's, for work nobody is waiting for | its own audience, only at the door that names it (the model and accounts of the person, asked of Settings) |
+| `<tenant>.keyring/keyring.json` | the public halves with their key ids, and until when the old shared secret is accepted | nothing: it checks, and cannot sign |
+| `<tenant>.key` | the shared secret of the releases before (below) | derivations (the opaque id of an erased account, the prefix of a plan account) and, for one release, old identities |
+
+The keys are not in backups. A restore makes new ones at its render, and the only thing lost is the values alive at that moment.
+
+## Who signs, who checks, who is given what
+
+| Process | Signs | Checks (audiences) | Given |
+| --- | --- | --- | --- |
+| head (`api`, `api-next`) | the signed-in person, any audience; its schedules run in the head and are signed as their owner; an erasure (`aud: erasure`) | nothing | `<tenant>.head.pem`, keyring, shared secret in `secrets.env` |
+| `settings` | nothing | `settings`; a job's `websearch`, `skills`, `projects`, `memory`; repository lists `code-read`, `planning`, `projects`; `erasure` | the whole install folder (it renders, so it can read every key; it also drives Docker) |
+| `skills` | its own jobs (the learner), `aud: skills` | `skills`, `erasure` | `<tenant>.skills.pem`, keyring, shared secret |
+| `projects` | its own jobs (ingest), `aud: projects` | `projects`, `erasure` | `<tenant>.projects.pem`, keyring, shared secret |
+| `memory-gate` | a person's memory jobs, `aud: memory` | `memory`, `erasure` | `<tenant>.memory.pem`, keyring, shared secret |
+| `websearch` | nothing: the research relay forwards the call's own | `websearch`, `code-read` (relay), `erasure` | keyring, shared secret |
+| `artifacts`, `pages`, `planning`, `code`, `watch` | nothing | each its own audience, `erasure` | keyring, shared secret |
+| `workspace` | nothing | `workspace`, `workspace-files`, `code-read` (checks), `erasure` | keyring, shared secret |
+| `escalation` | nothing | `escalation`, `erasure` | keyring, shared secret |
+| `browser-live` | nothing | `browser-live` | keyring, shared secret |
+| `browser-broker` (runs the browsers) | nothing | `escalation` (raw door) | keyring alone |
+| `code-reader` (runs `git` on repositories) | nothing: it forwards the call's own to Settings and the relay | `code-read`, `planning`, `erasure` | keyring alone |
+| the browser guard's shim and hooks, in the head | nothing: they forward the value the head signed for the call (`vera/identity`, `vera/handoff-identity`, the hook context) | nothing | no key |
+| `doctor`, `self-monitor` | `doctor` signs as operator from the config home; the monitor only lists tools | nothing | the config home (`doctor`) |
+| the runner and the `connect` kit, on a person's machine | nothing | nothing | the machine's own key, never an identity |
+| outside-door service (being built) | will need to forward a head-signed value, or a signer entry of its own | | it cannot sign as a person |
+
+`src/secrets/identity-doors.test.mjs` holds every door in this table to the same list of refusals, and tries everything the code reader and the browsers' broker are given as a signing key.
+
+A service that calls another on a person's behalf forwards what the head signed for that audience (`code-reader` to Settings and the research relay). Work with no person at hand has its own key, narrow in audience, and the Settings request log records which key asked (`key`).
+
+## The tenant
+
+`tid` is the account's membership (`user.tenantId`, set when the account is made), else the installation's one (`VERA_TENANT_ID`, from the tenant file). It is never a header, an address or an argument. Every service serves one tenant, the id of the tenant file it loads, and refuses an identity of any other or of none, so every record it answers with is that tenant's. A route that takes a bearer and no identity (the Settings GitHub callbacks, the artifacts operator key, the memory gate's relays) carries no tenant.
+
+One process serving two tenants, or a person belonging to two, is not built. It needs:
+
+- a membership record in the head (account to tenants), the chosen tenant held by the session, and a way to choose and switch it;
+- MCP connections and their headers keyed by person and tenant, so a switch cannot reuse a connection of the other;
+- services that resolve their tenant file, state and roles from `tid` per request, with every stored record keyed by tenant;
+- a decision on whether job keys are per installation or per tenant.
+
+## Updating from the shared secret
+
+Releases before this one signed and checked with one shared secret (`v1.<claims>.<HMAC-SHA256>`), so any service could sign for anyone. `veractl update` needs no stop:
+
+1. **Render** makes the key pairs and, since the installation signed with the secret, notes in the keyring that services holding it still accept it: until a newer release is rendered, or 30 days.
+2. **Services** restart. They take the old head's values and the new ones.
+3. **Head** restarts. While the window is open it wraps the new value inside one of before, so a service of before still reads it.
+
+Between steps 2 and 3, `code-reader` and `browser-broker` refuse the old head: they are never given the secret. The next release's render closes the window, after which the secret signs nothing anyone takes.
+
+**Rollback.** The releases before read `<tenant>.key` and `VERA_IDENTITY_KEY`, both unchanged. Services rolled back first, or the head rolled back first, both keep working. Updating again after a rollback opens the window again.
+
+A fresh installation never accepts the shared secret.
+
+## Cost
+
+Measured on one core of a small server: a signature takes about 50 µs (70 µs through the head's signer) and a check about 160 µs, against 4 µs for the HMAC of before. A call of a tool on a service costs one of each: a turn with 20 such calls spends about 5 ms of processor time on identities.

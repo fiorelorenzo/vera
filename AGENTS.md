@@ -347,8 +347,9 @@ password is held, clears the field when the hold ends, and withholds any tool re
 value. Its claim key does not protect against another process of the same uid.
 
 **Several users (`docs/administer/multi-user.md`).** There is one mode: the product always assumes several people, and a fresh
-installation starts with its creator as `access.owner` and administrator (single-user mode no longer exists). The head signs the signed-in person's identity (`x-vera-identity`, an HMAC the host
-services verify with `<config home>/identity/<tenant id>.key`, `src/secrets/identity.mjs`) into every call to escalation, the live
+installation starts with its creator as `access.owner` and administrator (single-user mode no longer exists). The head signs the signed-in person's identity and tenant (`x-vera-identity`, with a private key the host
+services only hold the public half of, `src/secrets/identity.mjs`, `docs/develop/identity.md`; a service signs only its own background
+work, with its own key, and otherwise forwards what the head signed) into every call to escalation, the live
 browser service and the watcher; no service reads a user id from a body, a query, a tool argument or `_meta`. A run, a gate, a
 browser question, a push subscription, a watch, a memory bank, a browser profile, a page and an artifact belongs to the user it was made for
 (`src/tenant/scope.mjs`: a record with no stamp belongs to `access.owner`, which is the whole migration), and a record that is

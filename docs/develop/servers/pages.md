@@ -14,7 +14,7 @@ Pages is a small document store for the assistant: saved drafts and documents th
 
 ## What it is given, and what it never sees
 
-It reads the tenant (`VERA_TENANT_DIR`) and the identity key on each call, and nothing else: no model, no network, no other service's state. A call carries the signed identity of the person (`x-vera-identity`, audience `pages`); a call with no identity, a forged one or one minted for another service is refused. Restart the service after an access change.
+It reads the tenant (`VERA_TENANT_DIR`) and the identity keyring ([identity.md](../identity.md)) on each call, and nothing else: no model, no network, no other service's state. A call carries the signed identity of the person (`x-vera-identity`, audience `pages`); a call with no identity, a forged one or one minted for another service is refused. Restart the service after an access change.
 
 **Several users.** Each page belongs to the person whose conversation created it (`userId` on the page in `pages.json`; a page with none is the owner's). The server reads the person from the header only: a `userId` argument is refused as unknown. `page_read`, `page_list` (and its `query`), `page_edit`, `page_delete`, `page_history` and `page_restore` see only the caller's pages, and another person's id answers "no page with id", as one that never existed does. A `parentId` must be the caller's own page. The page and size caps count the caller's own pages, so one person filling theirs never refuses another (`docs/administer/multi-user.md`).
 

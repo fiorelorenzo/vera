@@ -74,6 +74,7 @@ signed identity, and its process belongs to a person but to no voice (one connec
 - The value is the one the `workspace` server's own header gets (`{{VERA_IDENTITY:workspace}}`, the same resolver, `TENANT_VOICE_AGENTS` for the voice), but signed for 300 seconds (`WORKSPACE_IDENTITY_TTL_SEC`, the longest an identity may live) instead of the minute: the shim starts a call by waking the profile and fetching the file, which can take minutes on a cold one, and uploads at the end; the value never leaves the shim's memory and the service still wants its own bearer. It is made inside `withTenantCall`, so it is for the agent of this call, and set from the tool's own context, never from `toolArguments`.
 - No other stdio server is handed a signed identity. The shim removes the key from the call before it forwards anything, so chrome-devtools-mcp never sees it, and the shim itself signs nothing for this (no key that signs the workspace audience reaches it).
 - An agent that is no voice, a session with no usable id and email, or a head without the key gives no value; the shim refuses the call, and the workspace service refuses a value with no voice.
+- A shim started with `--handoff-tools` is handed the value for the `escalation` audience the same way, as `vera/handoff-identity` (`shimIdentityMeta` builds both).
 
 Marked `TENANT-ONLY` in `MCPManager.ts`. Spec: `MCPManager.test.ts`, "callTool - the workspace identity in _meta".
 
