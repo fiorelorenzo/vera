@@ -4847,6 +4847,84 @@ describe('AgentClient - titleConvo', () => {
       );
     });
 
+    it('asks a model that answered a structured title in prose only once', async () => {
+      mockAggregator = jest.requireActual('@librechat/agents').createMetadataAggregator;
+      let asked = 0;
+      const provider = require('http').createServer((req, res) => {
+        asked += 1;
+        req.resume().on('end', () => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              id: `msg_${asked}`,
+              type: 'message',
+              role: 'assistant',
+              model: 'claude-haiku-5-5',
+              content: [{ type: 'text', text: 'Offsite in June' }],
+              stop_reason: 'end_turn',
+              usage: { input_tokens: 11, output_tokens: 7 },
+            }),
+          );
+        });
+      });
+      await new Promise((resolve) => provider.listen(0, '127.0.0.1', resolve));
+      /* The library's own `generateTitle`, whose second attempt is what this is about. */
+      const { Run } = jest.requireActual('@librechat/agents');
+      mockRun.generateTitle.mockImplementation(({ clientOptions, ...request }) =>
+        Run.prototype.generateTitle.call(
+          { id: 'run-123' },
+          {
+            ...request,
+            provider: Providers.ANTHROPIC,
+            titlePrompt: 'Write a title.\n{convo}',
+            clientOptions: {
+              model: 'claude-haiku-5-5',
+              apiKey: 'test-key',
+              anthropicApiUrl: `http://127.0.0.1:${provider.address().port}`,
+              callbacks: clientOptions.callbacks,
+            },
+          },
+        ),
+      );
+      const record = jest.spyOn(client, 'recordCollectedUsage').mockResolvedValue(undefined);
+
+      const title = await client.titleConvo({
+        text: 'Plan the offsite',
+        abortController: new AbortController(),
+      });
+
+      mockAggregator = null;
+      provider.closeAllConnections();
+      provider.close();
+      expect(asked).toBe(1);
+      expect(title).toBe('Offsite in June');
+      expect(record).toHaveBeenCalledWith(
+        expect.objectContaining({ collectedUsage: [{ input_tokens: 11, output_tokens: 7 }] }),
+      );
+    });
+
+    it('writes the usage of a call that answered before the title run was cancelled', async () => {
+      mockAggregator = jest.requireActual('@librechat/agents').createMetadataAggregator;
+      mockReq.config.endpoints[EModelEndpoint.openAI].titleMethod = 'completion';
+      mockRun.generateTitle.mockImplementation(async ({ clientOptions }) => {
+        await answerThroughLangChain(clientOptions.callbacks, {
+          input_tokens: 11,
+          output_tokens: 7,
+        });
+        throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
+      });
+      const record = jest.spyOn(client, 'recordCollectedUsage').mockResolvedValue(undefined);
+
+      await expect(
+        client.titleConvo({ text: 'Plan it', abortController: new AbortController() }),
+      ).resolves.toBeUndefined();
+
+      mockAggregator = null;
+      expect(record).toHaveBeenCalledWith(
+        expect.objectContaining({ collectedUsage: [{ input_tokens: 11, output_tokens: 7 }] }),
+      );
+    });
+
     it('saves no title when the title model never answered', async () => {
       mockRun.generateTitle.mockRejectedValue(new Error('429'));
 

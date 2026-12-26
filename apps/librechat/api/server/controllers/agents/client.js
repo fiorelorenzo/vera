@@ -6981,11 +6981,18 @@ class AgentClient extends BaseClient {
       /** TENANT-ONLY: the content of what the title model answered, when it answered (`titleFromReply`). */
       let reply;
       /** TENANT-ONLY: on the model, not on the run: `generateTitle` asks a second time without the run's callbacks when the first
-       *  attempt fails, and that call is spent too, so it is counted and written in the ledger like the first. */
+       *  attempt fails. A model that answered is not asked again (a structured title written as prose fails to parse), so one title
+       *  spends the person's account once. A first ask that got no answer is repeated, and counted here like the first. */
       clientOptions.callbacks = [
         {
           /* Run before the call returns, not in the background: the rows below are written from what it collects. */
           awaitHandlers: true,
+          raiseError: true,
+          handleChatModelStart: () => {
+            if (reply !== undefined) {
+              throw new Error('The title model already answered');
+            }
+          },
           handleLLMEnd: (output, ...rest) => {
             reply = output?.generations?.[0]?.[0]?.message?.content;
             return handleLLMEnd(output, ...rest);
@@ -6996,6 +7003,7 @@ class AgentClient extends BaseClient {
         titleConfig.titleMethod === TitleMethod.FUNCTIONS ||
         titleConfig.titleMethod === TitleMethod.STRUCTURED;
       let titleResult = {};
+      let failure;
       const request = {
         provider,
         clientOptions,
@@ -7016,10 +7024,7 @@ class AgentClient extends BaseClient {
       try {
         titleResult = await this.run.generateTitle(request);
       } catch (err) {
-        /* A call that failed has no title; a model that answered without the tool call still gets one. */
-        if (!structured || reply === undefined) {
-          throw err;
-        }
+        failure = err;
       }
 
       const collectedUsage = collectedMetadata.map((item) => {
@@ -7059,6 +7064,12 @@ class AgentClient extends BaseClient {
           getSafeErrorMetadata(err),
         );
       });
+
+      /* Thrown only now, so that a call that answered is written whatever ended the run. A call that failed has no title; a model
+       * that answered without the tool call still gets one. */
+      if (failure !== undefined && (!structured || reply === undefined)) {
+        throw failure;
+      }
 
       const title =
         !titleResult.title && structured && reply !== undefined
