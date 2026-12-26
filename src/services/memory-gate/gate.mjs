@@ -10,7 +10,7 @@
 // Every write is tagged: `retain` and `sync_retain` (MCP, also inside a JSON-RPC batch) and REST retain get the caller's tags
 // unioned into theirs. The destructive tools (`delete_bank`, `clear_memories`, `update_bank`) and the REST calls that do the
 // same (delete or patch a bank, clear its memories or observations, import, webhooks) are refused before anything is forwarded.
-// Only `/mcp/<bank>/` and `/v1/default/banks/<bank>/...` are forwarded, plus `/cleanup/<bank>`, which the gate answers itself for the head (the memory
+// Only `/mcp/<bank>/` and `/v1/default/banks/<bank>/...` are forwarded, plus `/remembered/<bank>` (`forgotten.mjs`) and `/cleanup/<bank>`, which the gate answers itself for the head (the memory
 // cleanup, `cleanup-runner.mjs`), and `/themes/<bank>` and `/themes/<bank>/members`, the archive's catalogue of themes the cleanup keeps (// `themes.mjs`), which the gate reads from the cleanup's directory and serves to the head's key with GET only: anything else (listing banks, a chunk by id) is not served. The path is
 // canonicalised first (each segment decoded once, empty ones dropped, a segment with `/`, `\`, `%` or a dot segment is 400) and the
 // request is forwarded on the rebuilt path. Any body of a write is parsed as JSON whatever its content-type says.
@@ -38,6 +38,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { bankExists, ensureMemoryDefense } from "./defense.mjs";
 import { bankClient } from "./cleanup.mjs";
 import { versionOf } from "../memory-map/payload.mjs";
+import { ACCESS_TAG, forget, pendingSaves, remembered, restore } from "./forgotten.mjs";
 import { answerConflict, listDismissedConflicts, listOpenConflicts, listSettledConflicts, undoSettled } from "./conflicts.mjs";
 import { waitingWords } from "./payer.mjs";
 import { LIBRARY_ANSWER_KINDS, kindOf, reconcileRuleRecords } from "./library-answers.mjs";
@@ -453,7 +454,7 @@ function reply(res, status, body) {
  * @param {{ port?: number, hindsightUrl: string, hindsightKey: string, headKey: string, now?: () => number, voices?: (agentId: string) => string[] | null, conflicts?: ReturnType<typeof import("./conflicts.mjs").createConflictStore>, pauses?: ReturnType<typeof import("./pause.mjs").createPauseStore>, themes?: { catalogue: (bank: string) => object, members: (bank: string) => object }, cleanup?: { start: (bank: string, trigger: string) => "started"|"running"|"recent", status: (bank: string) => object }, library?: ReturnType<typeof import("./library-client.mjs").createLibraryClient>|null }} options
  * @returns {Promise<{ close: () => Promise<void>, port: number }>}
  */
-export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headKey, now = Date.now, voices, themes, maps, marks, cleanup, conflicts, pauses, library = null, erase = null, gone = () => false }) {
+export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headKey, now = Date.now, voices, themes, maps, marks, cleanup, conflicts, pauses, library = null, erase = null, gone = () => false, log = () => {} }) {
   if (!hindsightUrl || !hindsightKey || !headKey) throw new Error("memory gate: hindsightUrl, hindsightKey and headKey are required");
   if (headKey.length < 32) throw new Error("memory gate: the head key must be at least 32 characters");
   const upstream = new URL(hindsightUrl);
@@ -610,6 +611,81 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     return reply(res, 200, { id, openCount: listOpenConflicts(conflicts, bank).length });
   }
 
+  /** `<bank>/<tag>` -> the removal or the putting back under way. */
+  const forgetting = new Map();
+  /** `<bank>/<tag>` of the ones that ended in an error, until asked for again. */
+  const unfinished = new Set();
+  /** How long a request waits for it before answering that it goes on. */
+  const FORGET_ANSWER_MS = 3000;
+
+  /**
+   * `/remembered/<bank>`: the head's key only. `GET ?tag=access:<hex>` (several) answers `{ counts: { <tag>: { saved, removed,
+   * saving, working? } } }`; `POST { tag, action: "remove" | "restore" }` removes what that access saved, or puts it back, and
+   * answers its counts, 202 with `working: true` where it is still at it, a second ask included.
+   */
+  async function serveRemembered(req, res, bank, params) {
+    who(req);
+    if (pauses?.isPaused(bank)) throw new Refusal(423, `memory gate: ${PAUSED_MESSAGE}`);
+    const call = bankClient({ hindsightUrl, hindsightKey, bank });
+    const counts = async (tag, pending) => ({
+      ...(await remembered({ store: conflicts, call, bank, tag, pending })),
+      ...(forgetting.has(`${bank}/${tag}`) ? { working: true } : {}),
+      ...(unfinished.has(`${bank}/${tag}`) ? { failed: true } : {}),
+    });
+    const asked = (tag) => {
+      if (typeof tag !== "string" || !ACCESS_TAG.test(tag)) throw new Refusal(400, "memory gate: an access tag is access:<16 hex>");
+      return tag;
+    };
+    try {
+      if (req.method === "GET") {
+        req.resume();
+        const tags = params.getAll("tag").slice(0, 50).map(asked);
+        const pending = await pendingSaves(call);
+        const found = [];
+        for (const tag of tags) found.push([tag, await counts(tag, pending)]);
+        return reply(res, 200, { counts: Object.fromEntries(found) });
+      }
+      if (req.method !== "POST") throw new Refusal(405, "memory gate: what an app saved is read with GET and removed with POST");
+      let body;
+      try {
+        body = JSON.parse((await readBody(req)).toString("utf8") || "{}");
+      } catch {
+        throw new Refusal(400, "memory gate: the body is not JSON");
+      }
+      const tag = asked(body?.tag);
+      if (body.action !== "remove" && body.action !== "restore") throw new Refusal(400, "memory gate: action is remove or restore");
+      const key = `${bank}/${tag}`;
+      let job = forgetting.get(key)?.done;
+      if (job && forgetting.get(key).action !== body.action) throw new Refusal(409, "memory gate: the other of removing and putting back is under way");
+      if (!job) {
+        unfinished.delete(key);
+        marks?.touch(bank);
+        /* An archive erased or paused while this runs is not written again. */
+        const stopped = () => gone(bank) || pauses?.isPaused(bank) === true;
+        job = (body.action === "remove" ? forget : restore)({ store: conflicts, call, bank, tag, now, stopped })
+          .then(
+            () => null,
+            (err) => {
+              unfinished.add(key);
+              log({ level: "warn", msg: `what an app saved could not be ${body.action === "remove" ? "removed" : "put back"}`, bank, error: err.message });
+              return err;
+            },
+          )
+          .finally(() => forgetting.delete(key));
+        forgetting.set(key, { action: body.action, done: job });
+      }
+      let waited;
+      const still = Symbol("still");
+      const end = await Promise.race([job, new Promise((resolve) => (waited = setTimeout(resolve, FORGET_ANSWER_MS, still)))]);
+      clearTimeout(waited);
+      if (end !== still && end !== null) throw end;
+      return reply(res, end === still ? 202 : 200, await counts(tag));
+    } catch (err) {
+      if (err instanceof Refusal) throw err;
+      throw new Refusal(502, "memory gate: Hindsight could not carry it out");
+    }
+  }
+
   /** `/pause/<bank>`: the head's key only. */
   async function servePause(req, res, bank) {
     who(req);
@@ -674,7 +750,7 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     if (erase && (await erase(req, res))) return;
     const url = new URL(req.url, "http://gate.invalid");
     // The archive of a person who was erased is closed to everything, so nothing creates it again.
-    const named = url.pathname.match(/^\/(?:cleanup|themes|map|conflicts|pause)\/([^/]+)/)?.[1] ?? route(url.pathname)?.bank;
+    const named = url.pathname.match(/^\/(?:cleanup|themes|map|conflicts|pause|remembered)\/([^/]+)/)?.[1] ?? route(url.pathname)?.bank;
     if (named && gone(plainSegment(named))) throw new Refusal(410, "memory gate: this archive was erased with its person");
     const cleanupPath = url.pathname.match(/^\/cleanup\/([^/]+)\/?$/);
     if (cleanupPath && cleanup) return serveCleanup(req, res, plainSegment(cleanupPath[1]));
@@ -684,6 +760,8 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     if (mapPath && maps) return serveMap(req, res, plainSegment(mapPath[1]), mapPath[2] ?? null, mapPath[3] ?? null, url.searchParams);
     const conflictsPath = url.pathname.match(/^\/conflicts\/([^/]+)(?:\/([^/]+)\/(answer|undo))?\/?$/);
     if (conflictsPath && conflicts) return serveConflicts(req, res, plainSegment(conflictsPath[1]), conflictsPath[2] === undefined ? null : plainSegment(conflictsPath[2]), conflictsPath[3] ?? null);
+    const rememberedPath = url.pathname.match(/^\/remembered\/([^/]+)\/?$/);
+    if (rememberedPath && conflicts) return serveRemembered(req, res, plainSegment(rememberedPath[1]), url.searchParams);
     const pausePath = url.pathname.match(/^\/pause\/([^/]+)\/?$/);
     if (pausePath && pauses) return servePause(req, res, plainSegment(pausePath[1]));
     const target = route(url.pathname);
