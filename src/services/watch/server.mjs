@@ -87,6 +87,7 @@ const server = serveMcp({
   port: PORT,
   token,
   serverName: "watch",
+  probes: ["watch_list"],
   tools: tools.definitions,
   call: tools.call,
   erase: createErasureRoute({ tenant: currentTenant, tenantId, log, erased, erase: async ({ userId }) => ({ watches: outcome(engine.erase(userId)) }), remaining: ({ userId }) => ({ watches: engine.countOf(userId) }) }),

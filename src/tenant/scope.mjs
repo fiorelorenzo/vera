@@ -3,18 +3,20 @@
 //
 // The caller comes from the signed identity header (`identity.mjs`), never from a body, a query or a tool
 // argument. A request with no identity is refused, a record belongs to the user it was stamped with, and a record
-// with no stamp (one written before records carried their user) belongs to the owner.
+// with no stamp (one written before records carried their user) belongs to the owner. The identity names the tenant
+// it is for, and only one for the tenant this service serves passes, so every record a service reads for a caller is
+// that tenant's.
 //
 // A refusal is a value, not a throw, so a service answers it with the status it carries and a reason that does
 // not say what exists (a record that is not yours is "not found", never "forbidden").
-import { IDENTITY_HEADER, verifyIdentity } from "../secrets/identity.mjs";
+import { IDENTITY_HEADER, PROBE, verifyIdentity } from "../secrets/identity.mjs";
 import { normalizeEmail, ownerEmail, canUseConnector, can } from "./capabilities.mjs";
 
 /** The caller a verified identity stands for. `isOwner` is true for the installation's owner. */
 export function callerOf(tenant, identity) {
   const email = normalizeEmail(identity?.email);
   const isOwner = (email !== "" && email === ownerEmail(tenant)) || (Boolean(tenant?.access?.ownerUserId) && identity?.userId === tenant.access.ownerUserId);
-  return { userId: identity.userId, email, isOwner, via: "identity", ...(identity.voice ? { voice: identity.voice } : {}), ...(identity.machine ? { machine: identity.machine } : {}), ...(identity.project ? { project: identity.project } : {}) };
+  return { userId: identity.userId, email, isOwner, via: identity.signer === "operator" ? "operator" : "identity", ...(identity.voice ? { voice: identity.voice } : {}), ...(identity.machine ? { machine: identity.machine } : {}), ...(identity.project ? { project: identity.project } : {}) };
 }
 
 /**
@@ -44,15 +46,18 @@ export const recipientOf = (tenant, userId) => (userId === undefined || userId =
 /**
  * The caller of an HTTP request, from its headers.
  * @param {Record<string, unknown>} headers Node's lowercased `req.headers`
- * @param {{ tenant: object, key: string|null, aud?: string, now?: number }} ctx
+ * @param {{ tenant: object, key: object|null, aud?: string|string[], signers?: string[], now?: number }} ctx `key`: what the service checks with
+ *   (`identity-service.mjs`); `signers`: whose signature this door takes, the head's by default, plus the operator's on a check's read
  * @returns {{ ok: true, caller: object } | { ok: false, status: 401, reason: string }}
  */
-export function callerFromHeaders(headers, { tenant, key, aud, now }) {
+export function callerFromHeaders(headers, { tenant, key, aud, signers = headers?.[PROBE] ? ["head", "operator"] : ["head"], now }) {
   const value = headers?.[IDENTITY_HEADER];
   if (value === undefined) return { ok: false, status: 401, reason: "this installation has several users: the request names none" };
-  const checked = verifyIdentity(value, key, { aud, now });
+  const checked = verifyIdentity(value, key, { aud, signers, now });
   if (!checked.ok) return { ok: false, status: 401, reason: `identity refused: ${checked.reason}` };
-  return { ok: true, caller: callerOf(tenant, checked.identity) };
+  const caller = callerOf(tenant, checked.identity);
+  if (checked.identity.signer === "operator" && !caller.isOwner) return { ok: false, status: 401, reason: "identity refused: this key speaks for the owner alone" };
+  return { ok: true, caller };
 }
 
 /**

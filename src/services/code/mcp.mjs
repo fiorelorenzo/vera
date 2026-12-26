@@ -41,6 +41,7 @@ export function codeMcp({ token, authorize, overview, ticket, find, strings }) {
   const rpc = createRpcHandler({
     serverName: "code",
     tools: TOOLS,
+    probes: ["code_status"],
     async call(name, args, { headers }) {
       if (!TOOLS.some((tool) => tool.name === name)) return { isError: true, text: `unknown tool: ${String(name).slice(0, 64)}` };
       const who = authorize(headers);

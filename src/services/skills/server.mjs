@@ -133,6 +133,7 @@ const server = serveMcp({
   port: tenant.skills.port,
   token,
   serverName: "skills",
+  probes: ["list_skills"],
   tools: service.tools.definitions,
   call: service.tools.call,
   status: () => service.status(),

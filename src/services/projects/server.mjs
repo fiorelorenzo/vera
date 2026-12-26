@@ -106,6 +106,7 @@ const server = serveMcp({
   port: PORT,
   token,
   serverName: "projects",
+  probes: ["list_projects"],
   tools: tools.definitions,
   call: tools.call,
   erase,

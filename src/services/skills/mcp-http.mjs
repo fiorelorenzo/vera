@@ -11,6 +11,7 @@
 // the client says it gave it up (`notifications/cancelled`) or closes the connection; a tool watches `ctx.signal`.
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { PROBE } from "../../secrets/identity.mjs";
 
 const PROTOCOL_VERSION = "2025-06-18";
 const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
@@ -27,9 +28,10 @@ const event = (message) => `event: message\ndata: ${JSON.stringify(message)}\n\n
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * @param {{serverName: string, tools: object[], call: (name: string, args: object, ctx: {conversationId: string|null, headers: Record<string, unknown>, progress?: (message: string) => void, signal?: AbortSignal}) => Promise<{isError?: boolean, text: string, image?: {data: string, mimeType: string}, surface?: {title?: string, messages: object[]}, structured?: object}>}} handlers
+ * @param {{serverName: string, tools: object[], probes?: string[], call: (name: string, args: object, ctx: {conversationId: string|null, headers: Record<string, unknown>, progress?: (message: string) => void, signal?: AbortSignal}) => Promise<{isError?: boolean, text: string, image?: {data: string, mimeType: string}, surface?: {title?: string, messages: object[]}, structured?: object}>}} handlers
+ *   `probes`: the tools `doctor`'s check calls, on which the operator's key is taken too (`PROBE`)
  */
-export function createRpcHandler({ serverName, tools, call }) {
+export function createRpcHandler({ serverName, tools, call, probes = [] }) {
   const handle = async (msg, headers = {}, { progress, signal } = {}) => {
     const { id, method, params } = msg ?? {};
     if (method === "initialize") {
@@ -42,7 +44,7 @@ export function createRpcHandler({ serverName, tools, call }) {
       // shaped like its id is treated as absent rather than recorded as a target.
       const claimed = String(params?._meta?.["librechat/conversationId"] ?? "").trim();
       const conversationId = UUID.test(claimed) ? claimed : null;
-      const { isError, text, image, surface, structured } = await call(params?.name, params?.arguments ?? {}, { conversationId, headers, progress, signal });
+      const { isError, text, image, surface, structured } = await call(params?.name, params?.arguments ?? {}, { conversationId, headers: probes.includes(params?.name) ? { ...headers, [PROBE]: true } : headers, progress, signal });
       // `image` ({ data: base64, mimeType }) is an MCP image content item after the text, for a tool that shows the model a picture.
       return { body: rpcResult(id, { content: [{ type: "text", text }, ...(image ? [{ type: "image", data: image.data, mimeType: image.mimeType }] : [])], isError: Boolean(isError), ...(surface ? { _meta: { "org.a2ui/ui": surface } } : {}), ...(structured ? { structuredContent: structured } : {}) }) };
     }
@@ -53,8 +55,8 @@ export function createRpcHandler({ serverName, tools, call }) {
 }
 
 /** `erase` is the service's erasure route (`../../erasure/route.mjs`), which is judged by the signed identity alone, so it comes before the bearer. */
-export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys = {}, serverName, tools, call, status, http, erase, signed, caller, onListening }) {
-  const rpc = createRpcHandler({ serverName, tools, call });
+export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys = {}, serverName, tools, call, probes, status, http, erase, signed, caller, onListening }) {
+  const rpc = createRpcHandler({ serverName, tools, call, probes });
   /** `<whose>\0<session, where the client names one>\0<request id>` -> what stops it. A request id is one client's, and each person has a client of their own. */
   const running = new Map();
   const runKey = (headers, id) => {
