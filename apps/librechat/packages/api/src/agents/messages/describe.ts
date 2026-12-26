@@ -92,7 +92,12 @@ function deriveFields(tool: string, schema: unknown): MessageFields | undefined 
     fields.attachments = attachments;
   }
   const known = new Set(Object.values(fields).flat());
-  return (required ?? []).every((name) => known.has(name)) ? fields : undefined;
+  if (!(required ?? []).every((name) => known.has(name))) {
+    return undefined;
+  }
+  /** Everything that leaves is shown, whatever it is called. */
+  const details = names.filter((name) => !known.has(name));
+  return details.length > 0 ? { ...fields, details } : fields;
 }
 
 function toApprovalMessage({ channel, label, fields }: MessageTool): ApprovalMessage {

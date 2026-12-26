@@ -5,7 +5,12 @@
 //
 //   channel, label   what the channel is, and what to call it
 //   fields           names of arguments: `to` (the recipients, primary first), `cc`, `bcc`, `subject`, `text`, `attachments`,
-//                    `from` (the account), `reply` (the message answered or forwarded), `format` (the argument naming the text's format)
+//                    `from` (the account), `reply` (the message answered or forwarded), `format` (the argument naming the text's
+//                    format), `at` (when a scheduled one leaves), `details` (anything else that leaves or changes who gets it, shown
+//                    read only) and `hidden` (what reaches nobody: a retry key, a draft's id)
+//
+// Every argument of a described tool is named by one of these, held by the tests against the recorded schemas
+// (`message-schemas.fixture.json`): the card shows everything that leaves.
 //
 // Every tool `levels.mjs` puts at `send` is either described here or named below as no message, which the tests hold: a new one
 // is classified before it can reach a person with a card that does not know what it sends.
@@ -30,36 +35,47 @@ export const SENDS_WITHOUT_MESSAGE = {
 
 const channel = (id, label, tools) => Object.fromEntries(Object.entries(tools).map(([tool, fields]) => [tool, { channel: id, label, fields }]));
 
-/** A WhatsApp send of `args` text or files to a chat. */
-const whatsappSend = (extra) => ({ to: ["chatId"], from: "sessionId", ...extra });
-const media = whatsappSend({ text: "caption", attachments: ["url", "base64"] });
+/** A WhatsApp send to a chat: the account and the retry key are the same on all of them. */
+const whatsappSend = (fields, ...details) => ({ to: ["chatId"], from: "sessionId", hidden: ["idempotencyKey"], ...fields, ...(details.length > 0 ? { details } : {}) });
+const media = (...details) => whatsappSend({ text: "caption", attachments: ["url", "base64"], reply: "quotedMessageId" }, "mimetype", "filename", "mentions", ...details);
 
 export const CATALOG_MESSAGES = {
   whatsapp: channel("whatsapp", "WhatsApp", {
-    MessageSendText: whatsappSend({ text: "text" }),
-    MessageReply: whatsappSend({ text: "text", reply: "quotedMessageId" }),
-    MessageForward: { to: ["toChatId", "chatId"], from: "sessionId", reply: "messageId" },
-    MessageSendImage: media,
-    MessageSendDocument: media,
-    MessageSendVideo: media,
-    MessageSendAudio: media,
-    MessageSendAlbum: whatsappSend({ text: "caption", attachments: ["images"] }),
-    MessageSendSticker: whatsappSend({ attachments: ["url", "base64"] }),
-    MessageSendLocation: whatsappSend({ text: "description" }),
-    MessageSendContact: whatsappSend({ text: "contactName" }),
-    MessageSendTemplate: whatsappSend({}),
+    MessageSendText: whatsappSend({ text: "text", reply: "quotedMessageId" }, "linkPreview", "mentions", "customLinkPreview"),
+    MessageReply: whatsappSend({ text: "text", reply: "quotedMessageId" }, "mentions"),
+    MessageForward: { to: ["toChatId"], from: "sessionId", reply: "messageId", details: ["fromChatId"], hidden: ["idempotencyKey"] },
+    MessageSendImage: media(),
+    MessageSendDocument: media(),
+    MessageSendVideo: media(),
+    MessageSendAudio: media("ptt"),
+    MessageSendSticker: media(),
+    MessageSendAlbum: whatsappSend({ attachments: ["items"] }),
+    MessageSendLocation: whatsappSend({ text: "description", reply: "quotedMessageId" }, "latitude", "longitude", "address"),
+    MessageSendContact: whatsappSend({ reply: "quotedMessageId" }, "contactName", "contactNumber"),
+    MessageSendTemplate: whatsappSend({}, "templateName", "templateId", "vars", "mentions", "linkPreview"),
   }),
   telegram: channel("telegram", "Telegram", {
-    send_message: { to: ["chat_id"], text: "message", reply: "reply_to", format: "parse_mode", from: "account" },
-    schedule_message: { to: ["chat_id"], text: "message", from: "account" },
-    reply_to_message: { to: ["chat_id"], text: "text", reply: "message_id", format: "parse_mode", from: "account" },
-    forward_message: { to: ["to_chat_id"], reply: "message_id", from: "account" },
+    send_message: { to: ["chat_id"], text: "message", reply: "reply_to", format: "parse_mode", from: "account", details: ["format_date", "custom_emojis"] },
+    send_scheduled_message: { to: ["chat_id"], text: "message", at: "schedule_date", format: "parse_mode", from: "account" },
+    reply_to_message: { to: ["chat_id"], text: "text", reply: "message_id", format: "parse_mode", from: "account", details: ["format_date", "custom_emojis"] },
+    forward_message: { to: ["to_chat_id"], reply: "message_id", from: "account", details: ["from_chat_id", "expand_album", "topic_id", "send_as", "drop_author", "silent"] },
   }),
   slack: channel("slack", "Slack", {
-    slack_send_message: { to: ["channel_id"], text: "message", reply: "thread_ts" },
-    slack_schedule_message: { to: ["channel_id"], text: "message", reply: "thread_ts" },
+    slack_send_message: { to: ["channel_id"], text: "message", reply: "thread_ts", details: ["reply_broadcast"], hidden: ["draft_id"] },
+    slack_schedule_message: { to: ["channel_id"], text: "message", at: "post_at", reply: "thread_ts", details: ["reply_broadcast"] },
   }),
   "google-workspace": channel("gmail", "Gmail", {
-    send_gmail_message: { to: ["to"], cc: "cc", bcc: "bcc", subject: "subject", text: "body", attachments: ["attachments"], from: "user_google_email", reply: "thread_id", format: "body_format" },
+    send_gmail_message: {
+      to: ["to"],
+      cc: "cc",
+      bcc: "bcc",
+      subject: "subject",
+      text: "body",
+      attachments: ["attachments"],
+      from: "user_google_email",
+      reply: "thread_id",
+      format: "body_format",
+      details: ["from_email", "from_name", "reply_all", "forward_message_id", "include_forwarded_attachments", "in_reply_to", "references", "quote_original", "include_signature"],
+    },
   }),
 };

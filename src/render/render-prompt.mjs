@@ -36,6 +36,7 @@
 // voice is its own `label` and `description`, in the tenant's default language. On 2026-10-20
 // every voice of a four-voice tenant opened with the persona's "You are Vera" and was told its
 // answer to "who are you" is "Vera", the client voices included.
+import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { dewrap } from "./prompt-dewrap.mjs";
@@ -304,6 +305,13 @@ A helper is a part of you, not another voice: give it the whole task with all it
 change and what waits for the person's yes.
 `;
 
+/** A voice with a browser was seen reading its own source on a code host for minutes; the code tools exist for that. */
+const CODE_NOT_BY_BROWSER = `
+
+Never read a repository's source in a browser, nor send a helper to: where the repository is linked, read it with the code tools; where it
+is not, say you did not check the code.
+`;
+
 /** The whole prompt of a voice's helper (`tenant/helpers.mjs`). */
 const HELPER_PROMPTS = {
   browser: (name) => `You do browser work for ${name}. You are given one task: do it with your browser tools and answer the voice that gave it, not the person.
@@ -392,6 +400,7 @@ export function renderPrompt(tenant, voiceId, { tenantDir, asks } = {}) {
   if (sends.length > 0) rendered += sendRule(sends);
   if (voice.subagents && !voice.helperOnly) rendered += BRIEFING;
   if (voice.helpers) rendered += helperWork(voice.helpers);
+  if (voice.servers.some(isBrowserMount)) rendered += CODE_NOT_BY_BROWSER;
   if (handsScreensOver(tenant, voice)) rendered += LOGIN_WALL;
 
   // The `intent` field the head adds to a tool's parameters is shown to the person as that

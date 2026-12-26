@@ -24,6 +24,12 @@ export const messageFieldsSchema = z
     reply: argument.optional(),
     /** The argument naming the text's format. */
     format: argument.optional(),
+    /** When a scheduled one leaves. */
+    at: argument.optional(),
+    /** Anything else that leaves or changes who gets it, shown read only. */
+    details: z.array(argument).optional(),
+    /** What reaches nobody: a retry key, a draft's id. */
+    hidden: z.array(argument).optional(),
   })
   .strict();
 
@@ -46,6 +52,8 @@ export interface ApprovalMessage extends MessageTool {
   names?: Record<string, string>;
   /** It was approved and did not leave: why. It waits again. */
   failed?: string;
+  /** It was approved and may have left: why. It waits again, and only a press that says it may arrive twice sends it. */
+  unknown?: string;
   /** It was approved and not tried, since the one before it failed. It waits again. */
   stopped?: true;
 }
@@ -56,8 +64,10 @@ export const MESSAGE_FAILED_MARK = '[message failed]';
 export const MESSAGE_NOT_SENT_MARK = '[message not sent]';
 /** Opens the result a message has while it waits for the person: nothing was tried. */
 export const MESSAGE_HELD_MARK = '[message held';
+/** Opens the result of a write that may or may not have happened: a timeout, a closed connection, a stop or a restart. */
+export const MESSAGE_UNKNOWN_MARK = '[may have happened]';
 
-export type MessageState = 'sent' | 'failed' | 'not_sent' | 'dropped';
+export type MessageState = 'sent' | 'failed' | 'not_sent' | 'unknown' | 'dropped';
 
 /** What became of a message, from the output of its call. */
 export function messageState(output: string): MessageState {
@@ -68,6 +78,9 @@ export function messageState(output: string): MessageState {
   const head = output.slice(0, 200);
   if (head.includes(MESSAGE_NOT_SENT_MARK) || head.includes(MESSAGE_HELD_MARK)) {
     return 'not_sent';
+  }
+  if (head.includes(MESSAGE_UNKNOWN_MARK)) {
+    return 'unknown';
   }
   if (head.includes(MESSAGE_FAILED_MARK)) {
     return 'failed';

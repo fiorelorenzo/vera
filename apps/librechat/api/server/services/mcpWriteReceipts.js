@@ -2,8 +2,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { logger } = require('@librechat/data-schemas');
-/** The receipted calls are the ones the approval policy would ask about: one rule, the head's own. */
-const { isCallGated: isGatedByApprovalPolicy } = require('@librechat/api');
+const { MESSAGE_UNKNOWN_MARK } = require('librechat-data-provider');
+const {
+  askCallRules,
+  isAskCall,
+  isChatRead,
+  isReadCall,
+  readCallRules,
+} = require('@librechat/api');
 
 /**
  * A gated MCP write (a send, a post, an invite) that is repeated after its first run must not
@@ -150,6 +156,51 @@ const holdsPid = (record) => {
 const MCP_TIMEOUT = -32001;
 const MCP_CONNECTION_CLOSED = -32000;
 
+/** Same anchored-glob semantics as `packages/api/src/agents/hitl/policy.ts` (`globToRegex`). */
+const globToRegex = (pattern) =>
+  new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+const matches = (patterns, name) =>
+  Array.isArray(patterns) && patterns.some((p) => globToRegex(p).test(name));
+
+/**
+ * Whether the approval policy would pause for one tool of an enabled policy: the SDK's own order
+ * (deny, ask, allow, then the mode's fallthrough, which asks unless bypass or dontAsk). A tool it
+ * denies never reaches the call, so it is not receipted. Any of the spellings may match, since a
+ * pattern can be written against the pre-strip or the current name of a tool. A tool the policy lists in `readCalls`
+ * is paused by its arguments (`hitl/readCalls.ts`) whatever the lists say: its call is gated unless `args` are one of its reads. A tool
+ * it lists in `askCalls` is gated only for a call whose `args` match one of its rules.
+ *
+ * @param {{ enabled?: boolean, mode?: string, allow?: string[], deny?: string[], ask?: string[], readCalls?: { tool: string, when: object[] }[], askCalls?: { tool: string, when: object[] }[] } | undefined} policy
+ * @param {string[]} names
+ * @param {unknown} [args] the arguments of the call
+ */
+function isGatedByApprovalPolicy(policy, names, args) {
+  if (policy?.enabled !== true) {
+    return false;
+  }
+  const candidates = names.filter((n) => typeof n === 'string' && n.length > 0);
+  if (candidates.some((n) => matches(policy.deny, n))) {
+    return false;
+  }
+  if (candidates.some((n) => matches(policy.ask, n))) {
+    return true;
+  }
+  const ruled = candidates.map((n) => readCallRules(policy, n)).filter((rules) => rules.length > 0);
+  if (ruled.length > 0) {
+    return ruled.some((rules) => !isReadCall(rules, args));
+  }
+  const askRuled = candidates
+    .map((n) => askCallRules(policy, n))
+    .filter((rules) => rules.length > 0);
+  if (askRuled.length > 0) {
+    return askRuled.some((rules) => isAskCall(rules, args));
+  }
+  if (candidates.some((n) => matches(policy.allow, n) || isChatRead(policy, n, args))) {
+    return false;
+  }
+  return policy.mode !== 'bypass' && policy.mode !== 'dontAsk';
+}
+
 const canonical = (value) => {
   if (Array.isArray(value)) {
     return `[${value.map(canonical).join(',')}]`;
@@ -208,11 +259,11 @@ function provesNotRun(error) {
  * problem (`401`, `OAuth`, `authentication`), so they reach the model as written.
  */
 const unknownText = ({ tool, server, at }) =>
-  `${tool} on ${server} was already called with these exact arguments (started ${at}) and never reported back, so it may or may not have gone through. It was not run again. Check the destination (the sent folder, the chat, the channel) and tell the person what you found; if they still want it, the same call is allowed through their next approval.`;
+  `${MESSAGE_UNKNOWN_MARK} ${tool} on ${server} was already called with these exact arguments (started ${at}) and never reported back, so it may or may not have gone through. It was not run again. Check the destination (the sent folder, the chat, the channel) and tell the person what you found; if they still want it, the same call is allowed through their next approval.`;
 const unreadableText = ({ tool, server }) =>
-  `The record of earlier attempts of ${tool} on ${server} could not be read, so it is unknown whether this exact call already went through. It was not run. Check the destination and tell the person; if they still want it, the same call is allowed through their next approval.`;
+  `${MESSAGE_UNKNOWN_MARK} The record of earlier attempts of ${tool} on ${server} could not be read, so it is unknown whether this exact call already went through. It was not run. Check the destination and tell the person; if they still want it, the same call is allowed through their next approval.`;
 const inFlightText = ({ tool, server }) =>
-  `${tool} on ${server} is already running with these exact arguments; wait for its result instead of repeating it.`;
+  `${MESSAGE_UNKNOWN_MARK} ${tool} on ${server} is already running with these exact arguments; wait for its result instead of repeating it.`;
 const replayText = ({ tool, server, at, outcome }) =>
   `[replay, not executed] ${tool} on ${server} already ran with these exact arguments at ${at} and was NOT run again. What it reported then: ${outcome || '(nothing)'}\nIf the person wants a second, separate copy, change what it carries, or wait ${WINDOW_MS / 60000} minutes and ask again.`;
 
@@ -513,7 +564,7 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
    * What the record found for an identity means for this call: `{ replay }`, `{ refuse }`, or
    * `{ claim: true }` when nothing about it stops this call from running.
    */
-  async function judge({ found, id, pointerFile, server, tool, callId }) {
+  async function judge({ found, id, pointerFile, server, tool, callId, again }) {
     const existing = found.record;
     if (!existing) {
       return { claim: true };
@@ -539,6 +590,10 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
       }
       if (existing.state === 'pending' && runningElsewhere(existing, age)) {
         return { refuse: inFlightText({ tool, server }) };
+      }
+      if (again) {
+        /** TENANT-ONLY: the person pressed to send it again, knowing it may arrive twice. */
+        return { claim: true };
       }
       logger.warn(
         `[MCP][receipts] ${server}/${tool}: earlier call from ${existing.at} has an unknown outcome`,
@@ -574,7 +629,7 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
     }
   }
 
-  async function decide({ id, pointerFile, serverName, toolName, toolCallId }) {
+  async function decide({ id, pointerFile, serverName, toolName, toolCallId, again }) {
     const tool = toolName;
     const server = serverName;
     const callId = CALL_ID.test(String(toolCallId ?? '')) ? String(toolCallId) : null;
@@ -596,7 +651,7 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
       if (found.corrupt) {
         return { refuse: unreadableText({ tool, server }) };
       }
-      const verdict = await judge({ found, id, pointerFile, server, tool, callId });
+      const verdict = await judge({ found, id, pointerFile, server, tool, callId, again });
       if (!verdict.claim) {
         return verdict;
       }
@@ -651,6 +706,7 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
         serverName,
         toolName,
         toolCallId: call.toolCallId,
+        again: call.again,
       });
       if (decision.start == null) {
         return decision;
@@ -724,10 +780,12 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
             try {
               result = await promise;
             } catch (error) {
-              await settle(
-                provesNotRun(error) ? 'failed' : 'unknown',
-                String(error?.message ?? error),
-              );
+              const unproven = !provesNotRun(error);
+              await settle(unproven ? 'unknown' : 'failed', String(error?.message ?? error));
+              /** TENANT-ONLY: whoever reads the error, a card included, is told it may have happened. */
+              if (unproven && error instanceof Error) {
+                error.message = `${MESSAGE_UNKNOWN_MARK} ${error.message}`;
+              }
               throw error;
             }
             if (observed?.isError === true) {

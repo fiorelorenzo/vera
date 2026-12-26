@@ -16,11 +16,13 @@ import {
   PRESENT_TOOL_NAME,
   MESSAGE_FAILED_MARK,
   MESSAGE_NOT_SENT_MARK,
+  MESSAGE_UNKNOWN_MARK,
 } from 'librechat-data-provider';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type { HookRegistry, t } from '@librechat/agents';
 import type { RunnableConfig } from '@langchain/core/runnables';
 import type { MessageDescriber } from './describe';
+import type { EditedCall } from '../hitl/edited';
 import { ASK_USER_QUESTION_TOOL_NAME } from '../hitl/askUserQuestionTool';
 import { ANSWER_FIRST_REASON, HELD_REASON } from './held';
 import { splitToolName } from '../hitl/toolWords';
@@ -30,6 +32,8 @@ type ToolCall = NonNullable<AIMessage['tool_calls']>[number];
 /** Why a message that was approved waits again. */
 export interface ReturnedMessage {
   failed?: string;
+  /** It may have left. */
+  unknown?: string;
   stopped?: true;
 }
 
@@ -43,6 +47,10 @@ export interface TurnMessages {
   /** The calls the person left waiting. A result of an earlier turn that says it waited is history. */
   held: Set<string>;
   returned: Map<string, ReturnedMessage>;
+  /** The calls the person changed on their card: what they wrote is what stays, a second try included. */
+  edited: ReadonlyMap<string, EditedCall>;
+  /** An edited call is about to wait again: nothing writes its text once more. */
+  keep?: (toolCallId: string) => void;
 }
 
 const turns = new WeakMap<HookRegistry, TurnMessages>();
@@ -175,10 +183,50 @@ const isHeld = (result: ToolMessage, reason: string) => textOf(result.content).i
 const whyNot = (output: string): string =>
   output
     .replace(/^Error:\s*/, '')
+    .replaceAll(MESSAGE_UNKNOWN_MARK, '')
     .replace(MESSAGE_FAILED_MARK, '')
     .replace(MESSAGE_NOT_SENT_MARK, '')
     .replace(/\s*Please fix your mistakes\.?\s*$/, '')
     .trim();
+
+/** The calls with the arguments the person left them with. */
+const asEdited = (calls: ToolCall[], edited: TurnMessages['edited']): ToolCall[] =>
+  calls.map((call) => {
+    const args = edited.get(call.id as string)?.args;
+    return args == null ? call : { ...call, args };
+  });
+
+/** The same for the `tool_use` blocks of a content that carries its calls. */
+function contentAsEdited(
+  content: AIMessage['content'],
+  edited: TurnMessages['edited'],
+): AIMessage['content'] {
+  if (!Array.isArray(content)) {
+    return content;
+  }
+  return content.map((block) => {
+    const args = block.type === 'tool_use' ? edited.get(block.id as string)?.args : undefined;
+    return args == null ? block : { ...block, input: args };
+  });
+}
+
+/** What the voice is told of the messages that did not go, and of those that may have. */
+function unsentNote(unsent: string[], unproven: string[]): HumanMessage[] {
+  const said = [
+    unsent.length > 0 &&
+      `These messages did not leave. They wait on their card again, and the person decides whether to try again: do not send them yourself.\n${unsent.join('\n')}`,
+    unproven.length > 0 &&
+      `These messages may have left: check the chat with what reads it, and do not send them again. Their card asks the person to check too.\n${unproven.join('\n')}`,
+  ].filter(Boolean);
+  return said.length === 0
+    ? []
+    : [
+        new HumanMessage({
+          content: said.join('\n\n'),
+          additional_kwargs: { role: 'system', source: 'hook' },
+        }),
+      ];
+}
 
 /** The next part of the last step, or its calls that wait again, without asking the model. */
 function nextPart(
@@ -204,6 +252,7 @@ function nextPart(
   }
   const step = stepOf(last);
   const unsent: string[] = [];
+  const unproven: string[] = [];
   const back = last.tool_calls.filter((call) => {
     const id = call.id as string;
     const result = results.get(id) as ToolMessage;
@@ -215,24 +264,45 @@ function nextPart(
     }
     const output = textOf(result.content);
     const state = messageState(output);
-    if (state !== 'failed' && state !== 'not_sent') {
+    if (state !== 'failed' && state !== 'not_sent' && state !== 'unknown') {
       return false;
     }
-    turn.returned.set(id, state === 'failed' ? { failed: whyNot(output) } : { stopped: true });
-    unsent.push(
-      `${turn.describe(call.name)?.label}, ${JSON.stringify(call.args)}: ${whyNot(output)}`,
-    );
+    const why = whyNot(output);
+    const args = turn.edited.get(id)?.args ?? call.args;
+    const line = `${turn.describe(call.name)?.label}, ${JSON.stringify(args)}: ${why}`;
+    if (state === 'unknown') {
+      turn.returned.set(id, { unknown: why });
+      unproven.push(line);
+    } else {
+      turn.returned.set(id, state === 'failed' ? { failed: why } : { stopped: true });
+      unsent.push(line);
+    }
     return true;
   });
 
   if (back.length > 0) {
+    const changed = new Map(
+      back.flatMap((call) => {
+        const edit = turn.edited.get(call.id as string);
+        return edit == null ? [] : [[call.id as string, edit] as const];
+      }),
+    );
     for (const call of back) {
       /** Run again only on a new yes. */
       turn.approved.delete(call.id as string);
       turn.held.delete(call.id as string);
     }
+    for (const id of changed.keys()) {
+      turn.keep?.(id);
+    }
     const of = step?.of ?? (last.id as string);
     const kept = last.tool_calls.filter((call) => !back.includes(call));
+    /** The step as written is on its first part: what the person changed is changed there too. */
+    const rewritten = (original: NonNullable<Step['original']>) => ({
+      ...original,
+      content: contentAsEdited(original.content, changed),
+      tool_calls: asEdited(original.tool_calls, changed),
+    });
     const original =
       step == null
         ? {
@@ -241,32 +311,41 @@ function nextPart(
             additional_kwargs: last.additional_kwargs,
           }
         : step.original;
-    const note =
-      unsent.length === 0
-        ? []
-        : [
-            new HumanMessage({
-              content:
-                'These messages did not leave. They wait on their card again, and the person decides whether to try again: ' +
-                `do not send them yourself.\n${unsent.join('\n')}`,
-              additional_kwargs: { role: 'system', source: 'hook' },
-            }),
-          ];
+    const first =
+      changed.size === 0 || step == null || step.of === last.id
+        ? undefined
+        : (messages.find((message) => message.id === step.of) as AIMessage | undefined);
+    const firstStep = first == null ? undefined : stepOf(first);
     return {
       messages: [
         ...back.map(
           (call) => new RemoveMessage({ id: results.get(call.id as string)?.id as string }),
         ),
+        ...(first != null && firstStep?.original != null
+          ? [
+              remade(first, {
+                content: first.content,
+                tool_calls: first.tool_calls ?? [],
+                additional_kwargs: {
+                  ...first.additional_kwargs,
+                  [STEP]: { ...firstStep, original: rewritten(firstStep.original) },
+                },
+              }),
+            ]
+          : []),
         remade(last, {
           content: contentFor(last.content, kept),
           tool_calls: kept,
-          additional_kwargs: { ...last.additional_kwargs, [STEP]: { of, original } },
+          additional_kwargs: {
+            ...last.additional_kwargs,
+            [STEP]: { of, original: original && rewritten(original) },
+          },
         }),
-        ...note,
+        ...unsentNote(unsent, unproven),
         new AIMessage({
           id: `${of}~${randomUUID()}`,
           content: '',
-          tool_calls: back,
+          tool_calls: asEdited(back, changed),
           additional_kwargs: { [STEP]: { of, rest: step?.rest } },
         }),
       ],
@@ -295,13 +374,33 @@ function nextPart(
   };
 }
 
+/** The channel and the people a message goes to: a later one to the same takes its place. None where it names nobody. */
+function addressee(call: ToolCall, turn: TurnMessages): string | undefined {
+  const message = turn.describe(call.name);
+  if (message == null) {
+    return undefined;
+  }
+  const { to, reply } = message.fields;
+  const args = (call.args ?? {}) as Record<string, unknown>;
+  const named = to.flatMap((field) => [args[field] ?? []].flat()).map(String);
+  const people = named.length > 0 || reply == null ? named : [args[reply] ?? []].flat().map(String);
+  return people.length > 0 ? JSON.stringify([message.channel, people.sort()]) : undefined;
+}
+
 /**
- * After the voice answered what the person wrote instead of deciding: a message still waiting that it did not replace is
- * proposed again, so its card goes on waiting. It moves out of the step that first called it.
+ * After the voice answered what the person wrote instead of deciding: a message still waiting that it did not write again,
+ * to the same people, is proposed once more, so its card goes on waiting. It moves out of the step that first called it,
+ * into the answer (`moved`): beside a message the answer writes, both wait.
  */
-function waitAgain(messages: BaseMessage[], answer: AIMessage, turn: TurnMessages): BaseMessage[] {
-  if (answer.tool_calls?.length) {
-    return [];
+function waitAgain(
+  messages: BaseMessage[],
+  answer: AIMessage,
+  turn: TurnMessages,
+): { changes: BaseMessage[]; moved: ToolCall[] } | undefined {
+  const asks = answer.tool_calls ?? [];
+  /** It is still working: reading, say. The waiting ones come back with its words. */
+  if (asks.length > 0 && !asks.some((call) => turn.describe(call.name) != null)) {
+    return undefined;
   }
   const waits = (message: BaseMessage): message is ToolMessage =>
     message.getType() === 'tool' &&
@@ -309,25 +408,40 @@ function waitAgain(messages: BaseMessage[], answer: AIMessage, turn: TurnMessage
     isHeld(message as ToolMessage, ANSWER_FIRST_REASON);
   const from = messages.findIndex(waits);
   if (from < 0) {
-    return [];
+    return undefined;
   }
   const later = messages.slice(from);
   const held = later.filter(waits);
   const ids = new Set(held.map((result) => result.tool_call_id));
   turn.held.clear();
-  /** A message called since replaces the card. */
-  const replaced = later.some(
-    (message) =>
-      message.getType() === 'ai' &&
-      (message as AIMessage).tool_calls?.some((call) => turn.describe(call.name) != null),
+  const written = new Set(
+    [
+      ...later.flatMap((message) =>
+        message.getType() === 'ai' ? ((message as AIMessage).tool_calls ?? []) : [],
+      ),
+      ...asks,
+    ]
+      .filter((call) => !ids.has(call.id as string))
+      .map((call) => addressee(call, turn))
+      .filter(Boolean),
   );
-  if (replaced) {
-    return [];
+  for (const message of messages) {
+    for (const call of message.getType() === 'ai'
+      ? ((message as AIMessage).tool_calls ?? [])
+      : []) {
+      const people = ids.has(call.id as string) ? addressee(call, turn) : undefined;
+      if (people != null && written.has(people)) {
+        ids.delete(call.id as string);
+      }
+    }
+  }
+  if (ids.size === 0) {
+    return undefined;
   }
   const moved: ToolCall[] = [];
-  const changes: BaseMessage[] = held.map(
-    (result) => new RemoveMessage({ id: result.id as string }),
-  );
+  const changes: BaseMessage[] = held
+    .filter((result) => ids.has(result.tool_call_id))
+    .map((result) => new RemoveMessage({ id: result.id as string }));
   for (const message of messages) {
     if (message.getType() !== 'ai') {
       continue;
@@ -363,10 +477,28 @@ function waitAgain(messages: BaseMessage[], answer: AIMessage, turn: TurnMessage
           }),
     );
   }
-  changes.push(
-    new AIMessage({ id: `${answer.id}~${randomUUID()}`, content: '', tool_calls: moved }),
-  );
-  return changes;
+  return { changes, moved };
+}
+
+/** The answer, asking for the calls that wait as well: one turn of the assistant, its thinking first. */
+function proposing(answer: AIMessage, moved: ToolCall[]): AIMessage {
+  const blocks = Array.isArray(answer.content)
+    ? [
+        ...answer.content,
+        ...moved.map((call) => ({
+          type: 'tool_use',
+          id: call.id as string,
+          name: call.name,
+          input: call.args,
+        })),
+      ]
+    : answer.content;
+  return remade(answer, {
+    id: answer.id ?? randomUUID(),
+    content: blocks,
+    tool_calls: [...moved, ...(answer.tool_calls ?? [])],
+    additional_kwargs: answer.additional_kwargs,
+  });
 }
 
 function cutAnswer(
@@ -382,28 +514,30 @@ function cutAnswer(
   while (at >= 0 && produced[at].getType() !== 'ai') {
     at--;
   }
-  const answer = produced[at] as AIMessage | undefined;
-  if (answer == null) {
+  const said = produced[at] as AIMessage | undefined;
+  if (said == null) {
     return result;
   }
-  const again = waitAgain(messages, answer, turn);
-  if (again.length > 0) {
-    return { ...result, messages: [...produced, ...again] };
-  }
+  const again = waitAgain(messages, said, turn);
+  const answer = again == null ? said : proposing(said, again.moved);
+  const put = (message: BaseMessage) => ({
+    ...result,
+    messages: [
+      ...(again?.changes ?? []),
+      ...produced.map((other, index) => (index === at ? message : other)),
+    ],
+  });
   const calls = (answer.tool_calls ?? []).filter(
     (call) => !call.id?.startsWith(Constants.ANTHROPIC_SERVER_TOOL_PREFIX),
   );
   /** A malformed call and a handoff are answered by the SDK as one step. */
-  if (
+  const whole =
     calls.length < 2 ||
     answer.invalid_tool_calls?.length ||
-    calls.some((call) => call.name.startsWith(Constants.LC_TRANSFER_TO_))
-  ) {
-    return result;
-  }
-  const parts = cutStep(calls, turn);
+    calls.some((call) => call.name.startsWith(Constants.LC_TRANSFER_TO_));
+  const parts = whole ? [] : cutStep(calls, turn);
   if (parts.length < 2) {
-    return result;
+    return again == null ? result : put(answer);
   }
   const [first, ...rest] = parts;
   const id = answer.id ?? randomUUID();
@@ -424,10 +558,7 @@ function cutAnswer(
       },
     },
   });
-  return {
-    ...result,
-    messages: produced.map((message, index) => (index === at ? cut : message)),
-  };
+  return put(cut);
 }
 
 const createCallModel = StandardGraph.prototype.createCallModel;

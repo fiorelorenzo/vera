@@ -428,6 +428,34 @@ export function resolveToolApprovalResume(
   if (hasInvalidToolApprovalResolutions(payload, resolutions)) {
     return { status: 400, error: 'Invalid tool approval decisions' };
   }
+  /** A message that may have left is sent again only on a press that says it may arrive twice. */
+  const unproven = new Set(
+    payload.action_requests.filter((a) => a.message?.unknown != null).map((a) => a.tool_call_id),
+  );
+  const again = (r: Agents.ToolApprovalResolution) =>
+    unproven.has(r.tool_call_id) && (r.decision === 'approve' || r.decision === 'edit');
+  if (typed != null) {
+    /** A written yes is no such press: what may have left stays waiting. */
+    resolutions = resolutions.filter((r) => !again(r));
+    partial = true;
+    if (resolutions.length === 0 && unproven.size > 0) {
+      return {
+        resumeValue: Object.fromEntries(
+          [...messages].map((id) => [id, { type: 'reject', reason: ANSWER_FIRST_REASON }]),
+        ),
+        decisions: [],
+        approved: [],
+        held: [...messages],
+        written: typed,
+      };
+    }
+  } else if (resolutions.some((r) => again(r) && r.twice !== true)) {
+    return {
+      status: 400,
+      error:
+        'A message that may have left is sent again only on a press that says it may arrive twice',
+    };
+  }
   const undecided = findUndecidedToolCalls(payload, resolutions);
   if (undecided.length > 0) {
     if (

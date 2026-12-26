@@ -240,6 +240,7 @@ const {
   markCompactionOutcome,
   resolvePersistableCodeEnvironmentDecision,
   getChatProjectContextKey,
+  isTemporaryChat,
   isTemporaryTurn,
   recordEditedArguments,
   hasEntityEmbeddings,
@@ -3612,7 +3613,8 @@ class AgentClient extends BaseClient {
     const memoryAgentId = getMemoryAgentId(this.options.agent);
     this.processMemory = undefined;
 
-    if (!isMemoryAgentEnabled(memoryConfig)) {
+    /** TENANT-ONLY: a temporary chat reads the memories and extracts none. */
+    if (!isMemoryAgentEnabled(memoryConfig) || isTemporaryChat(this.options.req)) {
       try {
         const { withKeys, withoutKeys } = await getRequestMemories({
           req: this.options.req,
@@ -5061,6 +5063,39 @@ class AgentClient extends BaseClient {
     }
   }
 
+  /**
+   * TENANT-ONLY: written on the saved answer before an approved message leaves: should the server stop before it answers, the
+   * card reads that this one may have left and the ones behind it were not sent (docs/develop/head/approvals.md, "Messages
+   * leave first"). The answer's own save replaces it with what each call really answered.
+   */
+  async saveLeavingMessages(outputs) {
+    const userId = this.options.req?.user?.id;
+    if (!userId || !this.responseMessageId) {
+      return;
+    }
+    const content = filterMalformedContentParts(this.contentParts).map((part) => {
+      const output = outputs.get(part[ContentTypes.TOOL_CALL]?.id);
+      return output == null
+        ? part
+        : { ...part, tool_call: { ...part.tool_call, output, progress: 1 } };
+    });
+    await db.saveMessage(
+      {
+        userId,
+        isTemporary: isTemporaryTurn(this.options.req),
+        interfaceConfig: this.options.req?.config?.interfaceConfig,
+      },
+      {
+        messageId: this.responseMessageId,
+        conversationId: this.conversationId,
+        content,
+        unfinished: true,
+        user: userId,
+      },
+      { context: 'api/server/controllers/agents/client.js - messages about to leave' },
+    );
+  }
+
   async chatCompletion({ payload, userMCPAuthMap, abortController = null }) {
     /** TENANT-ONLY: the model calls of this answer are timed from the moment the turn was sent. */
     const startedAt = this.options.req.turnStartedAt ?? Date.now();
@@ -6459,6 +6494,7 @@ class AgentClient extends BaseClient {
         edited, // TENANT-ONLY
         approvedMessages, // TENANT-ONLY
         heldMessages, // TENANT-ONLY
+        onMessageLeaving: (outputs) => this.saveLeavingMessages(outputs), // TENANT-ONLY
         onAgent: agentNoter(this), // TENANT-ONLY
         agents,
         conversationId: this.conversationId,

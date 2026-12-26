@@ -1,0 +1,5 @@
+{
+  "name": "retain",
+  "arguments": { "content": "the client posts on Tuesday" },
+  "_meta": { "vera/temporary": true, "librechat/conversationId": "conv-1", "vera/agentId": "agent_chat" }
+}

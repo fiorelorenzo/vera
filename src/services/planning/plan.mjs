@@ -6,7 +6,7 @@ import { PlanError } from "./error.mjs";
 import { proposalView } from "./tree.mjs";
 
 export const STAGES = Object.freeze(["reading", "asking", "drawing", "proposed", "filing", "filed", "dropped"]);
-export const LIMITS = Object.freeze({ title: 200, goal: 2000, claim: 600, findings: 100, sources: 8, questions: 24, openQuestions: 6, question: 500, options: 6, option: 80, answer: 600, request: 1000, requests: 50, input: 16_000 });
+export const LIMITS = Object.freeze({ title: 200, goal: 2000, claim: 600, findings: 250, sources: 8, questions: 24, openQuestions: 6, question: 500, options: 6, option: 80, answer: 600, request: 1000, requests: 50, input: 16_000 });
 /** How long after the last answer a plan waits for the questions the person may skip before it goes on without them. */
 export const OPTIONAL_GRACE_MS = 5 * 60_000;
 

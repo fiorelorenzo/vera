@@ -817,6 +817,8 @@ export namespace Agents {
     responseText?: string;
     reason?: string;
     scope?: DecisionScope;
+    /** On a message that may have left: send it, knowing it may arrive twice. */
+    twice?: boolean;
   }
 
   /** Wire format for an ask-user-question response. */

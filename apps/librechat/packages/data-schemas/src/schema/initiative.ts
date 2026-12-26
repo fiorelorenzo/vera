@@ -59,9 +59,24 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             type: new Schema({ text: String, keys: [String] }, { _id: false }),
             default: null,
           },
+          urgent: [
+            new Schema({ key: String, private: Boolean, at: Date, day: String }, { _id: false }),
+          ],
         },
         { _id: false },
       ),
+    },
+    /** When the person last read the new chat's list. */
+    listedAt: { type: Date },
+    /** What was pushed to the phone, so it is pushed once. */
+    pushed: {
+      type: [
+        new Schema(
+          { key: String, deadline: Date, at: { type: Date, required: true }, seen: Boolean },
+          { _id: false },
+        ),
+      ],
+      default: [],
     },
     tenantId: { type: String, index: true },
   });

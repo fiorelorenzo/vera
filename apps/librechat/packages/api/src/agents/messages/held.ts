@@ -28,9 +28,10 @@ export function isGoAhead(text: string): boolean {
   if (text.includes('?')) {
     return false;
   }
+  /** Only punctuation and spacing are set aside: a symbol or a picture ("manda ❌") changes what was said. */
   const words = text
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[\p{P}\s]+/gu, ' ')
     .trim();
   return GO_AHEAD.has(words);
 }

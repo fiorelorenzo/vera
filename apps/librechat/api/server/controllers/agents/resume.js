@@ -817,6 +817,8 @@ async function finalizeResumedTurn({
  * @param {Function} addTitle
  */
 const ResumeAgentController = async (req, res, next, initializeClient, addTitle) => {
+  /** TENANT-ONLY: what was posted, before a card's button or a written yes is turned into decisions: a repeat is matched on it. */
+  const posted = { ...req.body };
   const userId = req.user.id;
   let generationProtocolVersion = negotiateNewGenerationProtocol(req);
   const { conversationId, actionId, generationCreatedAt } = req.body;
@@ -996,7 +998,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
 
   const pendingAction = job.metadata?.pendingAction;
   if (job.status !== 'requires_action') {
-    if (wasApplied(appliedIdentity, req.body)) {
+    if (wasApplied(appliedIdentity, posted)) {
       return ackRepeat();
     }
     return sendGenerationJson(
@@ -1038,7 +1040,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
     );
   }
   if (pendingAction.actionId !== actionId) {
-    if (wasApplied(appliedIdentity, req.body)) {
+    if (wasApplied(appliedIdentity, posted)) {
       return ackRepeat();
     }
     return sendGenerationJson(
@@ -1831,7 +1833,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       await releaseScheduleFence();
       if (
         (currentJob == null || currentJob.createdAt === job.createdAt) &&
-        wasApplied(appliedIdentity, req.body)
+        wasApplied(appliedIdentity, posted)
       ) {
         return ackRepeat();
       }
@@ -1845,7 +1847,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         generationProtocolVersion,
       );
     }
-    recordApplied(appliedIdentity, req.body);
+    recordApplied(appliedIdentity, posted);
 
     let client = null;
     /** Re-pause progress failures use the action/epoch-scoped terminal CAS. The

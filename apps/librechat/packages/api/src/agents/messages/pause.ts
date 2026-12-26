@@ -26,7 +26,9 @@ interface Part {
 
 /** A result this long is a file or a page, not a list of chats. */
 const MAX_READ = 200_000;
-const NAME_KEYS = ['name', 'pushName', 'displayName', 'title'];
+const NAME_KEYS = ['name', 'pushName', 'displayName'];
+/** Only a record that is the recipient's own lends it a name: an event's organizer is not the event. */
+const ADDRESS_KEYS = new Set(['id', 'chatid', 'email', 'phone', 'jid']);
 
 function callsOf(parts: unknown): NonNullable<Part['tool_call']>[] {
   if (!Array.isArray(parts)) {
@@ -69,7 +71,10 @@ function collectNames(value: unknown, wanted: Set<string>, names: Record<string,
   const entries = Object.values(value);
   if (!Array.isArray(value)) {
     const record = value as Record<string, unknown>;
-    const address = entries.find((entry) => typeof entry === 'string' && wanted.has(entry));
+    const address = Object.entries(record).find(
+      ([key, entry]) =>
+        ADDRESS_KEYS.has(key.toLowerCase()) && typeof entry === 'string' && wanted.has(entry),
+    )?.[1];
     const name = NAME_KEYS.map((key) => record[key]).find(
       (entry) => typeof entry === 'string' && entry.trim() !== '' && entry !== address,
     );
