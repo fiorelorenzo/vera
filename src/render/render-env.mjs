@@ -28,6 +28,7 @@ import { isOwnService } from "../tenant/service-servers.mjs";
 import { isDatabaseConnector } from "../services/settings/machine-connectors.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
 import { ensureIdentityKey, ensureIdentityKeys, IDENTITY_KEY_ENV } from "../secrets/identity-key.mjs";
+import { NOTICE_KEYS_ENV, ensureNoticeKeys } from "../secrets/notice-key.mjs";
 import { ensureMemoryGateKey, MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
 import { CODE_KEY_ENV, ensureCodeKey } from "../services/code/key.mjs";
 import { hindsightUrlFor } from "../services/memory-gate/hindsight-compose.mjs";
@@ -838,6 +839,8 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   const upgraded = new RegExp(`^${IDENTITY_KEY_ENV}=`, "m").test(before) && !before.includes(IDENTITY_SCHEME_LINE);
   lines.push(`${IDENTITY_KEY_ENV}=${ensureIdentityKey(tenant.id)}`, IDENTITY_SCHEME_LINE);
   ensureIdentityKeys(tenant.id, { upgraded, release: process.env.VERA_SERVICES_IMAGE || null });
+  // The public halves of the keys the services that post notes sign with (`notice-key.mjs`), made here when absent: the head checks a note's token with them.
+  lines.push(`${NOTICE_KEYS_ENV}=${ensureNoticeKeys(tenant.id)}`);
   // The bearer the head's memory mounts present to the memory gate. Made once under the tenant's credential root (`memory-gate.key`,
   // 0600, the gate reads the same file), never rotated by a render. Not in `refs`: it is generated, not declared.
   if (tenant.features.memory) lines.push(`${MEMORY_GATE_KEY_ENV}=${ensureMemoryGateKey(credentialRootFor(tenant, clientsDir))}`);

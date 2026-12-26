@@ -9,6 +9,7 @@ import { HookSettings } from './HookSettings';
 import type { GoogleAccount } from './HookSettings';
 import { MachineRow } from './MachineRow';
 import type { MachinesAnswer } from './model';
+import { useNoPermissionText } from '~/hooks/Nav/useTenantSections';
 
 type Props = {
   data: MachinesAnswer | undefined;
@@ -16,6 +17,8 @@ type Props = {
   lang: string;
   /** Whether this person's role can give a machine anything: a role that sees neither memory nor skills has nothing to connect. */
   canConnect: boolean;
+  /** This person holds no permission to connect a machine. */
+  refused?: boolean;
   /** Opens the wizard. */
   onConnect: () => void;
   /** The person's own Google accounts (Vera connector names): the mailboxes the hooks' settings can name. */
@@ -25,8 +28,17 @@ type Props = {
 /**
  * The person's machines: where their coding agents run. A table of them with what each is doing, and a Details row on each. With none, one sentence and the button.
  */
-export function MachinesTab({ data, isError, lang, canConnect, onConnect, googleAccounts }: Props) {
+export function MachinesTab({
+  data,
+  isError,
+  lang,
+  canConnect,
+  refused,
+  onConnect,
+  googleAccounts,
+}: Props) {
   const localize = useLocalize();
+  const noPermission = useNoPermissionText();
   const [open, setOpen] = useState<string | null>(null);
 
   if (isError) {
@@ -53,7 +65,11 @@ export function MachinesTab({ data, isError, lang, canConnect, onConnect, google
       {data.machines.length === 0 ? (
         <EmptyState
           icon={Monitor}
-          description={localize(canConnect ? 'com_machines_empty' : 'com_machines_empty_denied')}
+          description={
+            refused
+              ? noPermission
+              : localize(canConnect ? 'com_machines_empty' : 'com_machines_empty_denied')
+          }
           action={connect}
         />
       ) : (

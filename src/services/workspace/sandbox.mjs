@@ -1,6 +1,6 @@
 // The run tool of the workspace service: code in a container of its own, on the calling voice's folder (docs/develop/servers/workspace.md, "Running code").
 //
-// One container per call, from the sandbox image, started through the sandbox guard (`docker-guard.mjs`, `DOCKER_GUARD_MODE=sandbox`) and never the daemon's own socket. The voice's folder is
+// One runtime per call (`runner/runtime.mjs`; with Docker one container, started through the sandbox guard, `docker-guard.mjs`, `DOCKER_GUARD_MODE=sandbox`, and never the daemon's own socket), from the sandbox image. The voice's folder is
 // mounted read-write, the person's home for that voice beside it, and, where the installation runs the sandbox egress service, the directory of the person's own egress socket, read-only. No
 // network interface, no capability, no privilege. What the run deletes or rewrites goes to the person's trash (`run-snapshot.mjs`). Whatever the call started is gone when it ends: the container
 // is killed on a timeout and always removed, and a container left by a service that died is removed when the next one starts (`sweep`).
@@ -16,8 +16,9 @@
 import { randomBytes } from "node:crypto";
 import { MAX_JOB_SECRETS, SECRET_NAME } from "../../secrets/secret-schema.mjs";
 import { CHECK } from "../../shared/code-check.mjs";
+import { sandboxRuntime } from "./docker-api.mjs";
 import { SCRATCH } from "./workspace.mjs";
-import { SANDBOX_CHECK_MARK, SANDBOX_EGRESS_DIR, SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PREFIX, SANDBOX_RUNTIMES, SANDBOX_SCRATCH, SANDBOX_WORK, capsOf, sandboxBinds, sandboxCreateBody } from "./sandbox-shape.mjs";
+import { SANDBOX_CHECK_MARK, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_RUNTIMES, SANDBOX_SCRATCH, SANDBOX_WORK, capsOf, sandboxEgressDirName, sandboxMounts } from "./sandbox-shape.mjs";
 
 /** What a run's answer carries of each stream: the end of it, where an error is. */
 export const OUTPUT_TAIL_BYTES = 64 * 1024;
@@ -61,7 +62,8 @@ export const checkScript = (command, folder) =>
 /**
  * @param {{
  *   workspace: ReturnType<typeof import("./workspace.mjs").createWorkspace>,
- *   docker: ReturnType<typeof import("./docker-api.mjs").dockerClient>,
+ *   docker?: ReturnType<typeof import("./docker-api.mjs").dockerClient>,
+ *   runs?: ReturnType<typeof import("../../../runner/runtime.mjs").defineRuntime>,
  *   tenantId: string,
  *   image: string | null,
  *   hostRoot: string,
@@ -75,9 +77,8 @@ export const checkScript = (command, folder) =>
  * egress sockets as the daemon sees it on the host, and `egress.control` is how the egress service is asked to have a person's socket ready; without `egress` a run has no way out at all. `leases` is how a
  * run's keys are asked of the secrets broker (the workspace service's own key, which mints and ends a job's token and nothing else); without it a call that names keys is refused.
  */
-export function createSandbox({ workspace, docker, tenantId, image, hostRoot, egress = null, leases = null, jobs, checks = null, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000, keysRetryMs = 200, stopKeysMs = STOP_KEYS_MS }) {
+export function createSandbox({ workspace, docker, runs = sandboxRuntime(docker), tenantId, image, hostRoot, egress = null, leases = null, jobs, checks = null, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000, keysRetryMs = 200, stopKeysMs = STOP_KEYS_MS }) {
   const caps = capsOf(jobs);
-  const prefix = SANDBOX_PREFIX(tenantId);
   /** Runs going now: by person (a count), by person and voice (one at a time: two would snapshot each other's changes) and the containers to remove on shutdown. */
   const perPerson = new Map();
   /** Checks going now, by project. */
@@ -109,7 +110,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
   async function discard(id, { tries = REMOVE_TRIES } = {}) {
     for (let attempt = 1; attempt <= tries; attempt++) {
       try {
-        await docker.remove(id);
+        await runs.destroy(id);
         live.delete(id);
         ownerOf.delete(id);
         return true;
@@ -249,29 +250,39 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       }
       // The lease socket is in the person's directory: a run that was given keys and not that directory could not use them, so it does not start.
       if (keys && egressRoot === null) throw new Error(`the keys of this run are leased through the egress service's socket, which is not available${outcome.noNetwork ? `: ${outcome.noNetwork}` : ""}`);
-      const own = scratch ? [`${hostRoot}/${SANDBOX_SCRATCH}/${scratch.name}:${SANDBOX_WORK}`] : null;
-      const binds = !own ? sandboxBinds(hostRoot, userId, voice, egressRoot) : registries ? [...own, `${egressRoot}/${registries}:${SANDBOX_EGRESS_DIR}:ro`] : own;
+      const mounts = scratch ? [{ from: `${hostRoot}/${SANDBOX_SCRATCH}/${scratch.name}`, to: SANDBOX_WORK }] : sandboxMounts(hostRoot, userId, voice);
+      // The one way out, when there is one: a check's socket to the registries, else the person's own.
+      const proxy = egressRoot && `${egressRoot}/${registries ?? sandboxEgressDirName(userId)}`;
       // A check that was to have the registries and has no socket to them ran short of the network, whatever it then did.
       if (check && !registries && checks.registries.length) outcome.refused = ["the registries"];
       if (signal?.aborted) {
         outcome.stopped = true;
         return;
       }
-      container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds, caps, offline: Boolean(scratch) && !check, check, ...(keys ? { leaseToken: keys.token } : {}) }));
+      container = await runs.create({
+        owner: { tenant: tenantId, person: userId, use: check ? "check" : "file-run" },
+        image,
+        command: [...SANDBOX_RUNTIMES[runtime], code],
+        offline: Boolean(scratch) && !check,
+        mounts,
+        limits: { memory: caps.memory, cpus: jobs.cpus, pids: caps.pids, output: caps.logBytes },
+        ...(proxy ? { outbound: { proxy } } : {}),
+        ...(keys ? { secrets: { [SANDBOX_LEASE_TOKEN_ENV]: keys.token } } : {}),
+      });
       live.add(container);
       ownerOf.set(container, userId);
-      await docker.start(container);
-      const stopped = docker.wait(container);
+      await runs.start(container);
+      const stopped = runs.wait(container);
       const limit = new Promise((resolve) => {
         timer = setTimeout(() => {
           outcome.timedOut = true;
-          docker.kill(container).catch(() => {});
+          runs.kill(container).catch(() => {});
           resolve(null);
         }, seconds * 1000);
         // Whoever asked went away: nothing waits for what the run would print.
         stop = () => {
           outcome.stopped = true;
-          docker.kill(container).catch(() => {});
+          runs.kill(container).catch(() => {});
           resolve(null);
         };
         if (signal?.aborted) stop();
@@ -292,7 +303,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           const reason = scratch ? (used.scratchBytes > limit ? `the run's directory passed ${limit} bytes` : null) : used.filesBytes > used.quotaBytes ? `the person's files passed their ${used.quotaBytes} byte quota (${used.filesBytes} bytes)` : used.homeBytes > jobs.homeMb * 1024 ** 2 ? `the voice's home passed its ${jobs.homeMb} MiB limit (${used.homeBytes} bytes)` : null;
           if (reason) {
             outcome.limit = reason;
-            docker.kill(container).catch(() => {});
+            runs.kill(container).catch(() => {});
             break;
           }
           // The cost of measuring is bounded: a slow tree is measured less often.
@@ -306,7 +317,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
         outcome.exitCode = await Promise.race([stopped, new Promise((resolve) => (grace = setTimeout(resolve, KILL_GRACE_MS, null)))]).catch(() => null);
         clearTimeout(grace);
       }
-      Object.assign(outcome, await docker.logs(container, { tailBytes: OUTPUT_TAIL_BYTES }));
+      Object.assign(outcome, await runs.output(container, { tailBytes: OUTPUT_TAIL_BYTES }));
     } catch (error) {
       outcome.error = error.message;
       log({ level: "warn", msg: "a sandbox run failed", voice, error: error.message });
@@ -491,7 +502,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       let ids;
       for (let attempt = 1; ; attempt++) {
         try {
-          ids = await docker.labelled(`${SANDBOX_LABEL}=true`);
+          ids = await runs.list();
           break;
         } catch (error) {
           if (attempt >= attempts || !["ENOENT", "ECONNREFUSED"].includes(error.code)) throw error;

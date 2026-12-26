@@ -139,7 +139,7 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
   const nativesDir = join(root, "natives");
   for (const dir of [runDir, stateDir, checkoutsDir, nativesDir]) mkdirSync(dir, { recursive: true, mode: 0o700 });
   forgetOldSessions(root, name);
-  const containerOf = (worktree) => createRunContainer({ engine, network, image: job.image, id: claim.session, owner: root, runDir, worktree, stateDir, nativesDir, posture: job.posture, memory: job.memory });
+  const containerOf = (worktree) => createRunContainer({ engine, network, image: job.image, id: claim.session, owner: root, installation: origin, runDir, worktree, stateDir, nativesDir, posture: job.posture, memory: job.memory });
   const inspector = containerOf(join(checkoutsDir, name));
   // The read-only token the runner clones and asks the remote with: leased while the claim holds, and again at the handoff, since the claim
   // is over when the checkout is looked at to be removed and a token lasts an hour.

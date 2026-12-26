@@ -13,7 +13,8 @@
 // A reading never stops anything: it is what the head draws as bars and what the guard compares with
 // `spend.alerts`.
 import { DEFAULT_SPEND_ALERTS } from "../tenant/tenant.mjs";
-import { normalizeEmail, roleOf } from "../tenant/capabilities.mjs";
+import { normalizeEmail, ownerEmail, roleOf } from "../tenant/capabilities.mjs";
+import { ownerUserIdOf } from "../tenant/scope.mjs";
 import { subscriptionProviders } from "./model-providers.mjs";
 
 export const BUDGET_PROVIDER_ID = "spend";
@@ -120,24 +121,30 @@ export function budgetReadings({ spend, spentByUser, people = [], now = Date.now
 /** The thresholds the guard compares with: `spend.alerts`, else 80% and 95%. */
 export const alertsOf = (tenant) => [...(tenant?.spend?.alerts ?? DEFAULT_SPEND_ALERTS)];
 
-/** The persons the host can name (`inbox.senders` with their email): `[{ userId, email }]`. */
-export function peopleOf(tenant) {
+/**
+ * The persons the host can name: `[{ userId, email }]`, those of `inbox.senders`, the owner by `access.ownerUserId` (whose address is the owner's where a
+ * sender does not name it, as a fresh installation's did not) and `devices`, the people who subscribed one (`devicePeople`, `librechat-say.mjs`).
+ */
+export function peopleOf(tenant, devices = []) {
   const seen = new Map();
   for (const sender of tenant?.inbox?.senders ?? []) {
     if (sender.userId && !seen.has(sender.userId)) seen.set(sender.userId, { userId: sender.userId, email: normalizeEmail(sender.email) || null });
   }
+  const ownerId = ownerUserIdOf(tenant);
+  if (ownerId && !seen.get(ownerId)?.email) seen.set(ownerId, { userId: ownerId, email: ownerEmail(tenant) });
+  for (const device of devices) if (!seen.get(device.userId)?.email) seen.set(device.userId, device);
   return [...seen.values()];
 }
 
 /** The user ids an alert about `reading` goes to: an account's owner alone (nobody is told about an account that has none), else `adminRecipients`. */
-export function recipientsOf(tenant, reading) {
-  if (reading.kind !== "subscription") return adminRecipients(tenant);
+export function recipientsOf(tenant, reading, devices = []) {
+  if (reading.kind !== "subscription") return adminRecipients(tenant, devices);
   return reading.userId ? [reading.userId] : [];
 }
 
 /** The user ids a budget alert goes to: the administrators among the people. */
-export function adminRecipients(tenant) {
-  const people = peopleOf(tenant);
+export function adminRecipients(tenant, devices = []) {
+  const people = peopleOf(tenant, devices);
   return people.filter((p) => p.email && roleOf(tenant, p.email).kind === "admin").map((p) => p.userId);
 }
 
