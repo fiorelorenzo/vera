@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // The board of a case as Linear held it at a time, and the cards filed afterwards: `board.json` and `filed.json` of the case
-// directory (docs/evals-planning-replay.md, "Making a case"). Reads only. The key comes in `LINEAR_API_KEY`, or in the
+// directory (docs/develop/evals-planning-replay.md, "Making a case"). Reads only. The key comes in `LINEAR_API_KEY`, or in the
 // variable `--key-env` names.
 //
 //   snapshot.mjs --at 2026-01-02T10:00:00Z --team APP --initiative Shop [--label shop] [--filed APP-7,APP-8] --out <case dir>
 //
-// State, title and project are wound back through each card's history. A description has no history there: it is cut to its
-// start, and what names a later card or a later date is taken out of it.
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+// A card's state, title, project, milestone and labels and a project's name are wound back through their history. A label or a
+// milestone has none of its name: one changed since is left out. A description has none either: it is cut to its start, and
+// what names a later card or a later date is taken out of it. A `needs` written on a filed card (`filed.json`) is kept.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { privateDir } from "./case.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -29,6 +31,7 @@ if (!KEY || Number.isNaN(at) || !values.team || !values.out || !(values.initiati
   console.error("snapshot.mjs --at <time> --team <key> (--initiative <name> | --label <name>) [--filed K-1,K-2] [--filed-until <time>] [--key-env VAR] --out <case dir>");
   process.exit(2);
 }
+const out = privateDir(values.out);
 /** Where a filed card's title is read: the end of the session that filed it. */
 const filedUntil = values["filed-until"] ? Date.parse(values["filed-until"]) : at + 86_400_000;
 const SUMMARY = 1_000;
@@ -54,11 +57,29 @@ async function all(name, fields, filter, size) {
 }
 
 const lower = (text) => String(text).toLowerCase();
-const ISSUE = "id identifier number title description createdAt updatedAt completedAt canceledAt archivedAt url state { name type } project { id } projectMilestone { name } labels(first: 12) { nodes { name } }";
-const EVENT = "createdAt fromTitle toTitle fromState { name type } toState { name type } fromProject { id } toProject { id }";
+const ISSUE = "id identifier number title description createdAt updatedAt completedAt canceledAt archivedAt url state { name type } project { id } projectMilestone { id } labels(first: 12) { nodes { id name } }";
+const EVENT = "createdAt fromTitle toTitle fromState { name type } toState { name type } fromProject { id } toProject { id } fromProjectMilestone { id } toProjectMilestone { id } addedLabelIds removedLabelIds";
 
-const PROJECT = "id name createdAt completedAt canceledAt archivedAt initiatives(first: 5) { nodes { name } } projectMilestones(first: 20) { nodes { name createdAt } }";
+const PROJECT = "id name createdAt updatedAt completedAt canceledAt archivedAt initiatives(first: 5) { nodes { name } } projectMilestones(first: 20) { nodes { id name createdAt updatedAt } }";
 const projects = new Map((await all("projects", PROJECT, { type: "ProjectFilter", value: {} }, 15)).map((each) => [each.id, each]));
+const labels = new Map((await all("issueLabels", "id name createdAt updatedAt", { type: "IssueLabelFilter", value: {} }, 100)).map((each) => [each.id, each]));
+const after = (date) => Boolean(date) && Date.parse(date) > at;
+/** Whether the name it has now is the one it had: there then, and not touched since. */
+const unchanged = (named) => Boolean(named) && Date.parse(named.createdAt) < at && !after(named.updatedAt);
+// A project's history does say what it was called.
+for (const project of projects.values()) {
+  if (!after(project.updatedAt)) continue;
+  const renames = [];
+  let cursor = null;
+  do {
+    const data = await query(`query($id: String!, $after: String) { project(id: $id) { history(first: 50, after: $after) { pageInfo { hasNextPage endCursor } nodes { entries } } } }`, { id: project.id, after: cursor });
+    const page = data.project.history;
+    renames.push(...page.nodes.flatMap((node) => [node.entries].flat()).filter((entry) => entry.type === "name" && entry.at > at));
+    cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+  } while (cursor);
+  project.name = renames.sort((a, b) => a.at - b.at)[0]?.from ?? project.name;
+}
+const milestones = new Map([...projects.values()].flatMap((project) => project.projectMilestones.nodes.map((each) => [each.id, each])));
 const ofInitiative = (project) => Boolean(project?.initiatives.nodes.some((initiative) => values.initiative.some((each) => lower(each) === lower(initiative.name))));
 const inScope = (issue) => issue.labels.nodes.some((label) => values.label.some((each) => lower(each) === lower(label.name))) || ofInitiative(projects.get(issue.project?.id));
 
@@ -95,10 +116,20 @@ const history = await historyOf([...candidates, ...filed].filter((issue) => Date
 
 /** What a field held at `when`: the last change before it, else what the first change after it replaced, else what it holds. */
 function then(events, when, from, to, now) {
-  const before = events.filter((event) => Date.parse(event.createdAt) <= when && event[to] !== null && event[to] !== undefined).at(-1);
-  if (before) return before[to];
-  const after = events.find((event) => Date.parse(event.createdAt) > when && event[from] !== null && event[from] !== undefined);
-  return after ? after[from] : now;
+  const changes = events.filter((event) => [event[from], event[to]].some((each) => each !== null && each !== undefined));
+  const before = changes.filter((event) => Date.parse(event.createdAt) <= when).at(-1);
+  if (before) return before[to] ?? null;
+  return changes.length ? (changes[0][from] ?? null) : now;
+}
+
+/** The ids of the labels a card had at `when`: what was added since taken off, what was taken off put back. */
+function labelsThen(events, when, now) {
+  const had = new Set(now);
+  for (const event of events.filter((each) => Date.parse(each.createdAt) > when).reverse()) {
+    for (const id of event.addedLabelIds ?? []) had.delete(id);
+    for (const id of event.removedLabelIds ?? []) had.add(id);
+  }
+  return [...had].map((id) => labels.get(id)).filter(Boolean);
 }
 
 const KEYS = new RegExp(`(?<![A-Za-z0-9-])${values.team}-(\\d+)`, "g");
@@ -117,8 +148,10 @@ const cards = candidates
     const events = history.get(issue.id) ?? [];
     const state = then(events, at, "fromState", "toState", issue.state);
     const project = then(events, at, "fromProject", "toProject", issue.project);
-    // Scope is judged on where the card was then.
-    if (!inScope({ labels: issue.labels, project })) return null;
+    const had = labelsThen(events, at, issue.labels.nodes.map((label) => label.id));
+    // Scope is judged on where the card was then, by the labels' names of today.
+    if (!inScope({ labels: { nodes: had }, project })) return null;
+    const milestone = milestones.get(then(events, at, "fromProjectMilestone", "toProjectMilestone", issue.projectMilestone)?.id);
     const closed = state.type === "completed" || state.type === "canceled" || state.type === "duplicate";
     const changed = events.filter((event) => Date.parse(event.createdAt) <= at).at(-1)?.createdAt;
     const updatedAt = Date.parse(issue.updatedAt) < at ? issue.updatedAt : (changed ?? issue.createdAt);
@@ -132,8 +165,8 @@ const cards = candidates
       status: state.name,
       statusType: state.type,
       project: projects.get(project?.id)?.name,
-      ...(issue.projectMilestone ? { milestone: issue.projectMilestone.name } : {}),
-      labels: issue.labels.nodes.map((label) => label.name),
+      ...(unchanged(milestone) ? { milestone: milestone.name } : {}),
+      labels: had.filter(unchanged).map((label) => label.name),
       summary: scrub(issue.description),
       url: issue.url.replace(/(\/issue\/[^/]+)\/.*$/, "$1"),
       createdAt: issue.createdAt,
@@ -148,8 +181,10 @@ const past = (date) => Boolean(date) && Date.parse(date) < at;
 /** The projects there were: those still running, and those a card of the board is in. */
 const boardProjects = [...projects.values()]
   .filter((project) => past(project.createdAt) && (cards.some((card) => !card.archived && card.project === project.name) || (ofInitiative(project) && ![project.completedAt, project.canceledAt, project.archivedAt].some(past))))
-  .map((project) => ({ name: project.name, milestones: project.projectMilestones.nodes.filter((each) => past(each.createdAt)).map((each) => each.name) }));
+  .map((project) => ({ name: project.name, milestones: project.projectMilestones.nodes.filter(unchanged).map((each) => each.name) }));
 const board = { at: new Date(at).toISOString(), projects: boardProjects, labels: [...new Set(cards.flatMap((card) => card.labels))].sort(), cards };
+const kept = join(out, "filed.json");
+const needs = new Map(existsSync(kept) ? JSON.parse(readFileSync(kept, "utf8")).map((card) => [card.key, card.needs]) : []);
 const answer = filed
   .sort((a, b) => a.number - b.number)
   .map((issue) => ({
@@ -158,9 +193,9 @@ const answer = filed
     body: issue.description ?? "",
     project: projects.get(issue.project?.id)?.name,
     createdAt: issue.createdAt,
+    ...(needs.get(issue.identifier) ? { needs: needs.get(issue.identifier) } : {}),
   }));
 
-const out = resolve(values.out);
 mkdirSync(out, { recursive: true, mode: 0o700 });
 writeFileSync(join(out, "board.json"), `${JSON.stringify(board, null, 1)}\n`, { mode: 0o600 });
 writeFileSync(join(out, "filed.json"), `${JSON.stringify(answer, null, 1)}\n`, { mode: 0o600 });

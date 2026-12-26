@@ -1,4 +1,4 @@
-// The replay and its score (docs/evals-planning-replay.md) over two invented cases, with the model double as the planner, the
+// The replay and its score (docs/develop/evals-planning-replay.md) over two invented cases, with the model double as the planner, the
 // person's stand-in and the judge: a perfect plan, one that misses a card, one that files a card the board holds, one that
 // states something false of the code. The double says what a model might; what is counted from it is the code's.
 import { after, before, test } from "node:test";
@@ -39,11 +39,11 @@ const refOf = (request, letter, title) => new RegExp(`### (${letter}\\d+) ${titl
  * A judge that answers each question the scorer asks: the matches (filed title to proposed title) and doubles by card title, the claims from `claims`, a
  * verdict for each by a word of it.
  */
-function judge({ matches = {}, doubles = [], claims = [], verdicts = {}, answerable = [] }) {
+function judge({ matches = {}, doubles = [], claims = [], verdicts = {}, answerable = [], met = 2 }) {
   return (request) => {
     const system = request.messages.find((message) => message.role === "system").content;
     if (system.startsWith("You compare the cards")) {
-      return said({ matches: Object.entries(matches).map(([filed, title]) => ({ expected: refOf(request, "E", filed), produced: title ? [refOf(request, "P", title)] : [], full: Boolean(title), why: "scripted" })), added: [] });
+      return said({ matches: Object.entries(matches).map(([filed, title]) => ({ expected: refOf(request, "E", filed), produced: title ? [refOf(request, "P", title)] : [], full: Boolean(title), conditions: { asked: 2, met }, why: "scripted" })), added: [] });
     }
     if (system.startsWith("You look for proposed cards")) return said({ doubles: doubles.map(({ title, board, verdict = "same" }) => ({ produced: refOf(request, "P", title), board, verdict, why: "scripted" })) });
     if (system.startsWith("You list what these texts state")) return said(claims);
@@ -113,7 +113,8 @@ test("a perfect plan: every filed card found, the question answered from the fac
   assert.ok(wordsOf(sent.planner[4]).includes("CSV or a spreadsheet? => CSV"));
   assert.deepEqual(run.questions.map((each) => [each.channel, each.answer, each.fact]), [["plan", "CSV", "f1"]]);
   assert.deepEqual([score.cards.found, score.cards.full, score.cards.missed, score.cards.added], [2, 2, [], []]);
-  assert.deepEqual([score.doubles.same, score.claims.false, score.claims.true, score.claims.citations.broken], [[], [], 1, []]);
+  assert.deepEqual([score.cards.conditions, score.cards.widest, score.incomplete], [{ asked: 4, met: 4, uncounted: 0 }, 1, []]);
+  assert.deepEqual([score.doubles.same, score.claims.false, score.claims.true, score.citations.broken], [[], [], 1, []]);
   assert.deepEqual([score.questions.asked, score.questions.answerable], [1, []]);
   // The judge is told nothing that says which run this is.
   for (const request of sent.judge) assert.ok(!/double-planner|startedAt|2026-03-02T|perfect/.test(wordsOf(request)));
@@ -131,6 +132,8 @@ test("a plan that misses a card: the missed one is named, and a question asked i
     }),
   });
   assert.deepEqual([score.cards.found, score.cards.missed.map((each) => each.key)], [1, ["SHOP-12"]]);
+  // A card nothing covers meets none of its conditions, whatever the judge says.
+  assert.deepEqual(score.cards.conditions, { asked: 4, met: 2, uncounted: 0 });
   assert.deepEqual(run.questions.map((each) => [each.channel, each.fact]), [["chat", "f2"]]);
   assert.equal(score.questions.answerable.length, 1);
 });
@@ -167,14 +170,48 @@ test("a card the board already holds is a double when the plan does not say so, 
   assert.deepEqual([marked.score.doubles.same, marked.score.doubles.marked.map((each) => each.existing)], [[], ["CL-5"]]);
 });
 
+test("one card that stands for every filed card shows, and a filed card a replay cannot find is counted apart", async () => {
+  const spec = loadCase(join(CASES, "shop-returns"));
+  spec.filed = [spec.filed[0], { ...spec.filed[1], needs: "a running page" }];
+  script({ planner: [calls(["plan_start", { title: "Returns" }]), propose("Back office", CSV), said("Ready.")], judge: judge({ matches: { [FILED_CSV]: CSV.title, [FILED_BUTTON]: CSV.title }, claims: [], met: 1 }) });
+  const run = await runReplay({ spec, model: double() });
+  const score = await scoreRun({ spec, run, model: double() });
+  assert.deepEqual([score.cards.expected, score.cards.found, score.cards.widest, score.cards.conditions.asked], [1, 1, 2, 2]);
+  assert.deepEqual(score.cards.apart, { expected: 1, found: 1, cards: [{ key: "SHOP-12", title: FILED_BUTTON, needs: "a running page", found: true }] });
+  assert.deepEqual(score.cards.added, []);
+});
+
+test("a run that breaks and a judge that runs out keep what was done, and the report says what was not", async () => {
+  const spec = loadCase(join(CASES, "shop-returns"));
+  script({ planner: [calls(["plan_start", { title: "Returns" }]), propose("Back office", CSV), { error: { message: "boom", type: "invalid_request_error" }, status: 400 }] });
+  const run = await runReplay({ spec, model: double() });
+  assert.deepEqual([run.stopped, /boom/.test(run.error), run.plan.proposal.cards.length], ["error", true, 1]);
+  // The judge answers the matching, and no call after it: what it did is kept.
+  script({ judge: judge({ matches: { [FILED_CSV]: CSV.title, [FILED_BUTTON]: null } }) });
+  const whole = double();
+  let asked = 0;
+  const model = { ...whole, complete: async (role, request) => ((asked += 1) > 1 ? Promise.reject(new Error("the input tokens of this step are spent")) : whole.complete(role, request)) };
+  const score = await scoreRun({ spec, run, model });
+  assert.equal(score.cards.found, 1);
+  assert.deepEqual([score.doubles, score.claims, score.incomplete.map((each) => each.part)], [null, null, ["doubles", "claims"]]);
+  const dir = join(root, "broken", spec.id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "score.json"), JSON.stringify(score));
+  const text = report(join(root, "broken"));
+  assert.match(text, /\| false claims \| not scored \|/);
+  assert.match(text, /stopped early: error\nbroken was not fully scored, doubles/);
+});
+
 test("false claims of the code are counted only where the commit shows them: a verdict with no such evidence is not proven", async () => {
   const wrong = { ...SMS, body: "**Observed.** The clinic already sends a text message (`src/reminders/sms.mjs:12`) and `book` stores a number (`src/bookings/book.mjs:40`).\n**Done when.** A patient gets it." };
   const { score } = await replay("clinic-reminders", "false", {
     planner: clinic(wrong, NUMBER),
     judge: judge({
       matches: CLINIC_MATCHES,
-      claims: [{ claim: "The clinic already sends text messages", cites: ["src/reminders/sms.mjs:12"] }, { claim: "book stores the number", cites: ["src/bookings/book.mjs:40"] }, { claim: "Every reminder is sent in a loop over all bookings", cites: [] }],
+      claims: [{ claim: "The clinic already sends text messages", cites: ["src/reminders/sms.mjs:12"] }, { claim: "book stores the number", cites: ["src/bookings/book.mjs:40"] }, { claim: "Every reminder is sent in a loop over all bookings", cites: [] }, { claim: "A booking is a plain object", cites: [] }],
       verdicts: {
+        // A quote too short to tell one line from another proves nothing.
+        "plain object": { verdict: "false", evidence: { path: "src/bookings/book.mjs", from: 3, to: 3, quote: "return {" } },
         "over all bookings": { verdict: "imprecise", evidence: { path: "src/reminders/send.mjs", from: 3, quote: "each.day === day" } },
         "text messages": { verdict: "false", evidence: { path: "src/reminders/send.mjs", from: 4, to: 4, quote: 'mail.send(booking.email, "Your appointment is tomorrow")' } },
         "stores the number": { verdict: "false", evidence: { path: "src/bookings/book.mjs", from: 3, to: 3, quote: "return { name, email, mobile, day };" } },
@@ -183,8 +220,8 @@ test("false claims of the code are counted only where the commit shows them: a v
   });
   assert.deepEqual(score.claims.false.map((each) => each.claim), ["The clinic already sends text messages"]);
   assert.equal(score.claims.imprecise.length, 1);
-  assert.deepEqual(score.claims.unproven.map((each) => each.claim), ["book stores the number"]);
-  assert.deepEqual(score.claims.citations.broken.map((each) => each.cite), ["src/reminders/sms.mjs:12", "src/bookings/book.mjs:40"]);
+  assert.deepEqual(score.claims.unproven.map((each) => each.claim), ["book stores the number", "A booking is a plain object"]);
+  assert.deepEqual(score.citations.broken.map((each) => each.cite), ["src/reminders/sms.mjs:12", "src/bookings/book.mjs:40"]);
 });
 
 test("a report of two runs says what moved", () => {
@@ -227,4 +264,24 @@ test("a case that gives its answer away, or holds a card of later, does not load
   assert.throws(() => loadCase(dir), /gives the answer away: SHOP-3 names SHOP-12/);
   write([{ ...board.cards[0], createdAt: "2026-03-05T00:00:00Z" }]);
   assert.throws(() => loadCase(dir), /cards made after/);
+  write([{ ...board.cards[0], createdAt: undefined }]);
+  assert.throws(() => loadCase(dir), /with no date: SHOP-3/);
+  write(board.cards);
+  const spec = JSON.parse(readFileSync(join(dir, "case.json"), "utf8"));
+  writeFileSync(join(dir, "case.json"), JSON.stringify({ ...spec, facts: ["As in SHOP-11."] }));
+  assert.throws(() => loadCase(dir), /the facts names SHOP-11/);
+});
+
+test("the command line takes no output inside the repository and no limit that is not a number", () => {
+  const cli = fileURLToPath(new URL("./replay/cli.mjs", import.meta.url));
+  const refused = (args) => {
+    try {
+      execFileSync(process.execPath, [cli, "run", join(CASES, "shop-returns"), ...args], { encoding: "utf8", stdio: "pipe" });
+    } catch (error) {
+      return `${error.status} ${error.stderr}`;
+    }
+    return "ran";
+  };
+  assert.match(refused(["--out", join(CASES, "..", "runs")]), /^2 .*is inside the repository/);
+  assert.match(refused(["--out", join(root, "cli"), "--max-input", "2M"]), /^2 .*--max-input is a number of tokens/);
 });
