@@ -74,7 +74,7 @@ export const VENDORED_LIMITS = Object.freeze({
   fileChars: 512 * 1024,
 });
 
-const ORIGIN = /^(?:authored|agent|learned|vendored:[a-z0-9][a-z0-9.-]{0,40})$/;
+const ORIGIN = /^(?:authored|agent|learned|app:[a-z0-9-]{1,32}|vendored:[a-z0-9][a-z0-9.-]{0,40})$/;
 
 const NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+){0,5}$/;
 
@@ -394,17 +394,18 @@ function lintFolder(files, { limits, ownerName, mdBytes, style, dash, contact, s
  * voice is not required, plus who gets it: some voice or the coding agents, machines only for coding agents, and a known
  * origin. `vendored` is an external source's skill (`VENDORED_LIMITS`, passed as `limits`): every safety scan still runs, and a
  * description that does not open with `Use when` and an em dash are accepted. `style: false` drops the em dash rule alone (an import: text that exists is copied, not
- * written); `contact: true` lets an email address and a phone number pass (a skill its person writes or imports names their own and their clients' addresses; a learned skill, written
+ * written); `unheld: true` accepts a skill nobody gets yet (an app outside Vera wrote it);
+ * `contact: true` lets an email address and a phone number pass (a skill its person writes or imports names their own and their clients' addresses; a learned skill, written
  * from conversations, and one written by a coding agent keep the scan).
  * @param {{name: string, description: string, body: string, references?: Array<{name: string, content: string}>, audience: {voices: string[], agents: boolean, machines: string[]|null}, origin: string}} skill
  */
-export function lintLibrarySkill(skill, { knownVoices, limits: override, ownerName, vendored = false, style = true, contact = false, scans = true, tally } = {}) {
+export function lintLibrarySkill(skill, { knownVoices, limits: override, ownerName, vendored = false, style = true, contact = false, scans = true, unheld = false, tally } = {}) {
   const audience = skill.audience ?? { voices: [], agents: false, machines: null };
   const limits = { ...LIBRARY_LIMITS, ...override };
   // A skill some voice gets is shown by the head, which cuts a description at 250 (an external source's text keeps its own ceiling).
   if (!vendored && audience.voices?.length) limits.descriptionMax = Math.min(limits.descriptionMax, SKILL_DESCRIPTION_MAX_CHARS);
   const problems = lintSkill({ ...skill, voices: audience.voices }, { knownVoices, limits, requireVoices: false, ownerName, vendored, style, contact, scans, tally });
-  if (!audience.voices?.length && audience.agents !== true) problems.push("a skill nobody gets: name a voice, or give it to the coding agents");
+  if (!unheld && !audience.voices?.length && audience.agents !== true) problems.push("a skill nobody gets: name a voice, or give it to the coding agents");
   if (audience.machines !== null && audience.machines !== undefined) {
     if (!Array.isArray(audience.machines) || audience.machines.length === 0) problems.push("machines, when given, names at least one machine");
     else {
