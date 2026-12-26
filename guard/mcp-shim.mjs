@@ -31,6 +31,7 @@
 import { spawn } from "node:child_process";
 import { onLines } from "./lines.mjs";
 import { createCallTimes } from "./call-times.mjs";
+import { unstick } from "./page-recovery.mjs";
 import { detectChallenge } from "./challenge-detect.mjs";
 import { FRAME_TOOLS, draftProbeFn, frameLine, frameProbeFn, probeText, probeHoldsPassword, probeSite, discardSavedShot, selectedPageId, createFrameStore } from "./frames.mjs";
 import { screenshotArgs, fitScreenshotForModel } from "./model-screenshot.mjs";
@@ -402,11 +403,17 @@ const requesting = new Set(); // nonces of the requests being made right now
 // The nonces of this shim's own requests (being made, open) and holds: the records of its own that a sweep must leave in a page.
 const ownNonces = () => [...requesting, ...[...secretRequests.values()].map((r) => r.nonce), ...secretGuard.allHolds().map((h) => h.nonce)];
 
+// A reading that cannot be had is given up (`giveUp`), so the answer to a call given up is written once and nothing about it
+// later reaches the client.
+const givenUp = new Map(); // id -> { tool, pageId }
+const answerText = (id, text, isError) => {
+  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: { isError, content: [{ type: "text", text }] } })}\n`);
+  times.done(id, isError);
+};
 // The shim's own words are written directly: they never carry the value, and a typed word that also
 // appears in them (a short common one) must not withhold them.
 const toolText = (id, text, isError = false) => {
-  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: { isError, content: [{ type: "text", text }] } })}\n`);
-  times.done(id, isError);
+  if (!givenUp.has(id)) answerText(id, text, isError);
 };
 // A refusal of the guard's own, told apart from a failure in the record of times.
 const refuseText = (id, text) => {
@@ -438,6 +445,7 @@ const internal = new Map();
 let internalSeq = 0;
 function callChild(name, args, timeoutMs = 20_000, onLate = undefined) {
   const id = `${INTERNAL_PREFIX}${++internalSeq}`;
+  atChild.set(id, name);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       internal.delete(id);
@@ -919,6 +927,7 @@ function isServiceAddress(url) {
 // An answer to the model goes through here. While a typed value is held, one that carries it, in
 // any spelling `secret-tools.mjs` knows, is withheld whole; a notification that carries it is dropped.
 function emit(msg, raw, tool) {
+  if (msg?.method === undefined && givenUp.has(msg?.id)) return;
   const wire = raw ?? JSON.stringify(msg);
   if (secretGuard.holding()) {
     // Everything that could be read: every string and key of the message, numbers as text, and the line
@@ -1324,6 +1333,56 @@ async function keepPage(id, args, conversation) {
   return toolText(id, "Kept: this tab stays open after your reply. Close it with close_page when you are done.");
 }
 
+// How long a reading may take before it is given up, from the moment the call arrives: the model's client waits 120 s for an
+// answer and learns nothing from that. An action is never given up: halfway, it may have happened.
+const READ_LIMIT_MS = Number(process.env.BROWSER_READ_LIMIT_MS ?? 14_000);
+// `wait_for` waits on purpose, as long as it says.
+const readLimit = (name, args) => (name === "wait_for" ? Math.max(READ_LIMIT_MS, (Number(args?.timeout) || 0) + 5000) : READ_LIMIT_MS);
+// The calls the browser server holds, oldest first: it runs one at a time, so the first is the one it is on.
+const atChild = new Map(); // id -> tool
+async function released(id, ms) {
+  for (const until = Date.now() + ms; atChild.has(id); await new Promise((r) => setTimeout(r, 50))) if (Date.now() >= until) return false;
+  return true;
+}
+
+let recovering = null;
+const UNSTUCK = {
+  crashed: "the page had crashed. It was reloaded: call the tool again.",
+  reloaded: "the page was held by something the browser server could not see, most likely a dialog opened before it was watching. The page was reloaded, which closes the dialog: call the tool again.",
+  closed: "the page is busy: its script never lets go, so nothing can read it. Its tab was closed to free the browser, and what was typed in it is lost. Open it again with new_page if you need it (it may do the same).",
+};
+
+// Why a reading could not be had, as far as the guard can tell, after doing what frees the browser for the next call.
+async function whyUnread(record) {
+  if (!record.profileUp) return "the browser profile is still starting. Call the tool again in a few seconds.";
+  const [holderId, holder] = atChild.entries().next().value ?? [];
+  if (holderId === undefined) return "the browser guard was still waiting on one of its own services. Call the tool again.";
+  // A call of the shim's own only reads or picks a page. Any other one that is not a reading is an action: it is left to run.
+  if (!READ_ONLY.has(holder) && !String(holderId).startsWith(INTERNAL_PREFIX)) {
+    return `the browser server is still busy with an earlier \`${holder}\`, which may or may not have happened. Call the tool again later, and read the page before you repeat that action.`;
+  }
+  if (!(await frameHandoffClear())) return "the page did not answer, and a person holds the screen (or the service that knows could not be asked), so nothing was changed. Call the tool again once they are done.";
+  recovering ??= unstick({ cdpUrl: CDP_URL, token: process.env.BROWSER_TOKEN, released: (ms) => released(holderId, ms) }).finally(() => (recovering = null));
+  return UNSTUCK[await recovering] ?? "the browser did not answer in time, and every page does, so nothing was changed. Call the tool again in a moment, or open the page in a new tab with new_page.";
+}
+
+async function giveUp(id, record, limitMs) {
+  if (inflight.get(id) !== record) return;
+  inflight.delete(id);
+  givenUp.set(id, { tool: record.tool, pageId: record.args?.pageId });
+  record.releaseFront?.();
+  let why;
+  try {
+    why = await whyUnread(record);
+  } catch (err) {
+    console.error(`[browser-guard] could not free the browser: ${err.message}`);
+    why = "the browser did not answer in time. Call the tool again in a moment.";
+  }
+  console.error(`[browser-guard] ${record.tool}: given up after ${limitMs} ms`);
+  answerText(id, `\`${record.tool}\` was given up after ${Math.round(limitMs / 1000)} s: ${why}`, true);
+  if (record.restore) await restoreSelected(record.restore.prev, record.restore.moved);
+}
+
 // The browser server's own failure to reach Chrome, which is the START of its error text. Matched anywhere it would be
 // text a script, a page or a console line can write into an error (a script that throws `ECONNREFUSED` re-ran six times
 // for one approval), so only the first text part's beginning counts.
@@ -1373,6 +1432,7 @@ const onChildLine = (line) => {
     emitRaw(line);
     return;
   }
+  if (msg?.id !== undefined && msg.method === undefined) atChild.delete(msg.id);
   // The shim's own calls to the browser server are answered to the shim, never to the model.
   const own = msg?.id !== undefined ? internal.get(msg.id) : undefined;
   if (own) {
@@ -1385,6 +1445,15 @@ const onChildLine = (line) => {
   // client's to see: its id is one the client never issued.
   if (typeof msg?.id === "string" && msg.id.startsWith(INTERNAL_PREFIX)) {
     times.browserAnswered();
+    return;
+  }
+  const late = msg?.method === undefined ? givenUp.get(msg?.id) : undefined;
+  if (late) {
+    givenUp.delete(msg.id);
+    times.browserAnswered();
+    // The tree is still the newest one the browser server holds, so its uids are the ones the gate has to know.
+    const text = msg.result?.isError === true ? "" : resultText(msg);
+    if (SNAPSHOT_TOOLS.has(late.tool) && hasSnapshotLines(text)) noteSnapshot(text, late.pageId);
     return;
   }
   if (msg?.id !== undefined && listIds.delete(msg.id)) {
@@ -1419,6 +1488,7 @@ const onChildLine = (line) => {
     pending.attempts++;
     console.error(`[browser-guard] ${pending.tool}: browser not answering yet, retry ${pending.attempts}/${RETRY_MAX}`);
     setTimeout(() => {
+      if (!inflight.has(msg.id)) return; // given up while it waited
       // A retry is a forward like any other: the rules are asked again at the moment it runs.
       const late = SECRET_ON ? secretGuard.refuse(pending.tool, pending.args) : null;
       if (late) {
@@ -1428,11 +1498,13 @@ const onChildLine = (line) => {
         return;
       }
       if (SECRET_ON) secretGuard.noteForwarded(pending.tool, pending.args);
+      atChild.set(msg.id, pending.tool);
       forward(pending.line);
     }, RETRY_DELAY_MS);
     return;
   }
   times.browserAnswered(msg.id);
+  clearTimeout(pending.deadline);
   // The model's own screenshot of a page the shim brought to the front: the browser server's selected page is put back
   // before the model sees the answer, so its next page list is not a step behind, and then the front is let go.
   if (pending.restore) {
@@ -1532,7 +1604,12 @@ onLines(process.stdin, (line) => {
   }
   if (msg?.method === "tools/list" && msg?.id !== undefined) listIds.add(msg.id);
   // A call the client gave up on (its own timeout) has its time written now, whatever the browser server does next.
-  if (msg?.method === "notifications/cancelled") times.done(msg.params?.requestId, true);
+  if (msg?.method === "notifications/cancelled") {
+    times.done(msg.params?.requestId, true);
+    // The browser server answers a cancelled call with nothing, so it is taken for no longer held by it.
+    atChild.delete(msg.params?.requestId);
+    clearTimeout(inflight.get(msg.params?.requestId)?.deadline);
+  }
   if (msg?.method !== "tools/call" || msg?.id === undefined) {
     forward(line);
     return;
@@ -1586,10 +1663,18 @@ onLines(process.stdin, (line) => {
   // Not awaited inline: every message is id-matched, so a gated call can sit for hours while
   // snapshots and reads keep flowing through the same pipe.
   (async () => {
-    inflight.set(msg.id, { line, tool: name, args: msg.params?.arguments, attempts: 0, conversation });
+    const call = { line, tool: name, args: msg.params?.arguments, attempts: 0, conversation };
+    inflight.set(msg.id, call);
+    if (READ_ONLY.has(name)) {
+      const limit = readLimit(name, call.args);
+      call.deadline = setTimeout(() => giveUp(msg.id, call, limit), limit);
+      call.deadline.unref();
+    }
     // The profile first, for every call. A stopped profile is the normal state now, so this
     // is what turns "the browser is not reachable" into a one-second wait nobody is told about.
     const ready = await ensureProfile(conversation, conversation ? tabOf.get(msg.params?.arguments?.pageId) : undefined);
+    if (givenUp.has(msg.id)) return;
+    call.profileUp = true;
     if (!ready.ok) {
       inflight.delete(msg.id);
       console.error(`[browser-guard] ${name}: profile not available: ${ready.reason}`);
@@ -1715,10 +1800,12 @@ onLines(process.stdin, (line) => {
     // (before the awaits above, and before a gate that can wait hours for the person) does not decide
     // what is true when it runs.
     const release = () => {
+      if (givenUp.has(msg.id)) return;
       // Where the keyboard is now, for an Enter that follows (`submitButtons`).
       if (TOUCH_TOOLS.has(name)) labels.touch(uidsOf(msg.params?.arguments));
       if (!SECRET_ON) {
         times.enter(msg.id, "browser");
+        atChild.set(msg.id, name);
         forward(line);
         return;
       }
@@ -1733,6 +1820,7 @@ onLines(process.stdin, (line) => {
       }
       secretGuard.noteForwarded(name, msg.params?.arguments);
       times.enter(msg.id, "browser");
+      atChild.set(msg.id, name);
       forward(line);
     };
     const record = inflight.get(msg.id);

@@ -329,6 +329,33 @@ docker exec vera-escalation node /opt/vera/src/services/escalation/browser-times
 
 It prints, by tool, the number of calls, the middle case and the 90th percentile of the total and of each phase, and names the longest phase. Refused calls are counted and left out of the figures: they never ran. Spec: `guard/mcp-shim-times.test.mjs`, `browser-times.test.mjs`.
 
+### A page that cannot be read
+
+The model's client waits 120 s for an answer and learns nothing when it gives up, so the shim gives a **reading** up first: `take_snapshot`, `take_screenshot`, `list_pages`, `list_console_messages`, `get_console_message`, `list_network_requests`, `get_network_request` and `wait_for`, 14 s after the call arrives (`BROWSER_READ_LIMIT_MS`; `wait_for` waits as long as its own `timeout` says, plus 5 s). The answer comes within 20 s, says why, and the next call works. **An action is never given up, reloaded away or cut**: halfway, it may have happened.
+
+`chrome-devtools-mcp` runs one call at a time and cannot drop one, so a call waiting on a dead page holds every later one, on every tab, until puppeteer's own 180 s. Measured on 2026-12-26 with chrome-devtools-mcp 1.10.1 on Chrome 158, both `chrome-headless-shell` and the headed Chrome:
+
+| The page | Does a reading hang? | What frees the server |
+| --- | --- | --- |
+| a script that never yields (also in a frame) | yes | only closing the tab: a reload, a navigation and `Page.crash` from outside do nothing |
+| a crashed renderer | yes | a reload |
+| a dialog opened before the browser server attached (a restart of the head), headed Chrome only | yes, `list_pages` too | a reload |
+| a dialog the server saw open | no: it answers at once, naming `handle_dialog` | |
+| a dialog under `chrome-headless-shell` | no | |
+| `beforeunload` | no: the server accepts it | |
+| still loading, a background tab | no | |
+
+So when a reading is given up and the browser server is on it (or on a call of the shim's own), the shim asks every web page for a trivial result over its own debugging socket (`guard/page-recovery.mjs`), reloads the ones that do not answer, and closes the ones still stuck while the server is still held. The answer says which of these happened:
+
+- **crashed** or **held by something the server could not see** (the dialog): the page was reloaded.
+- **busy**: the tab was closed. This is the cost of freeing the browser: what was typed in that tab is lost, and a page that was only very slow (a computation of more than about 15 s) is closed too.
+- **behind an earlier action** that is still running: nothing is touched, the answer names the action.
+- **a person holds the screen** (or the service that knows cannot be asked): nothing is touched.
+- **the profile is still starting**: nothing was sent to the browser at all.
+- **every page answers**: nothing is touched; the browser server may still be working on the call, and the next one waits for it.
+
+A late answer to a call given up reaches nobody; the labels of a late tree still go to the gate. Spec: `guard/mcp-shim-unread.test.mjs` (fake browser) and `guard/mcp-shim-real-chrome.test.mjs` (a page that never yields, on a real Chrome).
+
 ### How a gate reaches the person's phone, and where it is answered
 
 A browser confirmation is not one of these any more: it is asked in the chat (the next section). The text below covers handoffs and password requests.

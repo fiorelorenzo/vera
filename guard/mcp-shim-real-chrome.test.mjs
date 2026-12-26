@@ -1,6 +1,6 @@
 // The guard against a real headless Chrome and the real chrome-devtools-mcp: which page a bot wall is read on, what a
-// script may do, an element looked up before it is judged, and the tabs a turn opens. The escalation service and the
-// broker are fakes that record what they are told. Skipped, with the reason, where a developer's machine has no Chrome or
+// script may do, an element looked up before it is judged, the tabs a turn opens, and a page that cannot be read. The
+// escalation service and the broker are fakes that record what they are told. Skipped, with the reason, where a developer's machine has no Chrome or
 // no chrome-devtools-mcp (`CHROME_BIN`, `CHROME_DEVTOOLS_MCP`); it fails in CI.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -40,6 +40,8 @@ const PAGES = {
   "/webmail": '<title>Inbox</title><iframe src="/editor"></iframe>',
   "/editor": '<title>Editor</title><input name="subject"><div contenteditable="true"></div>',
   "/signup": '<title>Join</title><input name="email"><textarea name="about"></textarea><textarea readonly>Terms, a long balance of 12 clauses.</textarea>',
+  // Its main thread is taken for good a moment after it loads.
+  "/spin": "<title>Spin</title><h1>Spin</h1><script>setTimeout(() => { for (;;) {} }, 800)</script>",
 };
 
 async function boot(t) {
@@ -127,6 +129,21 @@ test("a wall on another tab raises nothing, a wall on the page opened is caught,
   assert.equal(s.posted("/tabs").filter((b) => b.opened).length, 2, "both tabs the calls opened");
   const shopTab = s.posted("/tabs").filter((b) => b.opened)[1].opened[0];
   assert.ok(s.posted("/ensure").some((b) => b.used?.[0] === shopTab), "a later call on a tab says so with its profile request");
+});
+
+test("a reading of a page that never yields is given up within 20 s, and the browser goes on working", { skip: SKIP, timeout: 120_000 }, async (t) => {
+  const s = await boot(t);
+  const shop = s.pageOf((await s.call("new_page", { url: `${s.origin}/shop` })).text, "/shop");
+  const stuck = s.pageOf((await s.call("new_page", { url: `${s.origin}/spin` })).text, "/spin");
+  await sleep(1500);
+  const at = Date.now();
+  const read = await s.call("take_snapshot", { pageId: stuck });
+  assert.ok(Date.now() - at < 20_000, `answered after ${Date.now() - at} ms`);
+  assert.equal(read.isError, true);
+  assert.match(read.text, /its script never lets go/);
+  assert.match((await s.call("take_snapshot", { pageId: shop })).text, /Catalogue/);
+  const again = await s.call("new_page", { url: `${s.origin}/shop` });
+  assert.equal(again.isError, false, again.text);
 });
 
 test("a script reads an ordinary page and cannot act on it, none runs on a money page or over a draft; an unread element is looked up and judged", { skip: SKIP, timeout: 120_000 }, async (t) => {
