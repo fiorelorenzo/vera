@@ -80,18 +80,28 @@ function Marked({ text, against, by }: { text: string; against?: string; by: Reg
   }
   const parts = text.split(by).filter(Boolean);
   const differs = differing(parts, against.split(by).filter(Boolean));
+  /* Parts that differ side by side are one mark, so a sentence added reads as a sentence. */
+  const runs: { text: string; marked: boolean }[] = [];
+  parts.forEach((part, index) => {
+    const last = runs[runs.length - 1];
+    if (last && last.marked === differs[index]) {
+      last.text += part;
+    } else {
+      runs.push({ text: part, marked: differs[index] });
+    }
+  });
   return (
     <>
-      {parts.map((part, index) =>
-        differs[index] ? (
+      {runs.map((run, index) =>
+        run.marked ? (
           <mark
             key={index}
             className="bg-status-warning-subtle text-text-primary ring-status-warning-border rounded-sm ring-1"
           >
-            {visible(part)}
+            {visible(run.text)}
           </mark>
         ) : (
-          visible(part)
+          visible(run.text)
         ),
       )}
     </>
