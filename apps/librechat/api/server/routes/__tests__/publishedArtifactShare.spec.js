@@ -65,7 +65,7 @@ describe('sharing an artifact', () => {
     'ARTIFACTS_API_KEY',
     'TENANT_ACCESS',
     'VERA_IDENTITY_SIGNING_KEY_FILE',
-      'VERA_TENANT_ID',
+    'VERA_TENANT_ID',
     'JWT_SECRET',
   ].map((name) => [name, process.env[name]]);
 

@@ -184,11 +184,7 @@ function erasureHeaders(
       .toLowerCase();
   const address = normal(email);
   const matched = (addresses ?? [address]).map(normal);
-  if (
-    !UID.test(uid) ||
-    !EMAIL.test(address) ||
-    !matched.every((each) => EMAIL.test(each))
-  ) {
+  if (!UID.test(uid) || !EMAIL.test(address) || !matched.every((each) => EMAIL.test(each))) {
     return null;
   }
   const iat = Math.floor(now / 1000);

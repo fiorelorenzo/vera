@@ -3,7 +3,6 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
 
-const KEY = 'k'.repeat(64);
 const ada = { id: 'user-ada', email: 'ada@example.com' };
 const bob = { id: 'user-bob', email: 'bob@example.com' };
 

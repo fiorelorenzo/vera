@@ -1,4 +1,3 @@
-const KEY = 'k'.repeat(64);
 const USER = { id: '65f0c0ffee0123456789abcd', email: 'ada@example.com', name: 'Ada' };
 
 const { createLibraryClient, LibraryError } = require('./library');

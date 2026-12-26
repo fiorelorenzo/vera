@@ -294,8 +294,12 @@ describe('what the page is told', () => {
   });
 
   it('is bound to nothing without a workspace, a key or an identity key', async () => {
-    for (const name of ['TENANT_WORKSPACE_URL', 'WORKSPACE_API_KEY', 'VERA_IDENTITY_SIGNING_KEY_FILE',
-      'VERA_TENANT_ID']) {
+    for (const name of [
+      'TENANT_WORKSPACE_URL',
+      'WORKSPACE_API_KEY',
+      'VERA_IDENTITY_SIGNING_KEY_FILE',
+      'VERA_TENANT_ID',
+    ]) {
       const held = process.env[name];
       delete process.env[name];
       const res = await request(app).get('/api/workspace/list');

@@ -555,9 +555,7 @@ describe('accountPrefixes', () => {
     const headers = init.headers as Record<string, string>;
     expect(headers.authorization).toBe('Bearer settings-key');
     /** The identity is the head's signer's, asked for this person and the Settings service. */
-    expect(headers['x-vera-identity']).toBe(
-      'signed:settings:user-1:Ada@Example.com',
-    );
+    expect(headers['x-vera-identity']).toBe('signed:settings:user-1:Ada@Example.com');
   });
 
   it('carries the picked account in the query, encoded, and nothing else', async () => {

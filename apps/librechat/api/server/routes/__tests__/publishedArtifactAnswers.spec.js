@@ -70,7 +70,7 @@ describe('POST /api/artifacts/items/:slug/answers', () => {
     'ARTIFACTS_API_KEY',
     'TENANT_ACCESS',
     'VERA_IDENTITY_SIGNING_KEY_FILE',
-      'VERA_TENANT_ID',
+    'VERA_TENANT_ID',
   ].map((name) => [name, process.env[name]]);
 
   /** The artifacts service, just enough of it: it files answers and the post record in the manifest the head reads. */

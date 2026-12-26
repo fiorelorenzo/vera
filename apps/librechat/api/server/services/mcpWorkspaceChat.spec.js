@@ -20,7 +20,6 @@ const {
 const { FILE_LINKS_ARTIFACT } = require('./mcpFileLinks');
 const { IDENTITY_ENV } = require('../../test/identity');
 
-const KEY = 'k'.repeat(64);
 const BEARER = 'workspace-bearer';
 const MIB = 1024 * 1024;
 const USER = { id: 'user-1', email: 'u1@example.com', tenantId: 'tenant-a' };

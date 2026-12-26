@@ -78,7 +78,7 @@ afterEach(() => {
     'DEPLOYMENT_SKILLS_PEOPLE_DIR',
     'TENANT_VOICE_AGENTS',
     'VERA_IDENTITY_SIGNING_KEY_FILE',
-      'VERA_TENANT_ID',
+    'VERA_TENANT_ID',
     'TENANT_ACCESS',
   ]) {
     if (ENV[key] === undefined) {

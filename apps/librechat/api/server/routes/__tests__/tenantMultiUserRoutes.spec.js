@@ -28,7 +28,6 @@ const app = express();
 app.use(express.json());
 app.use('/api/tenant/browser', browserRouter);
 
-const KEY = 'k'.repeat(64);
 const ada = { id: 'user-ada', email: 'ada@example.com' };
 const bob = { id: 'user-bob', email: 'bob@example.com' };
 const as = (user) => JSON.stringify(user);

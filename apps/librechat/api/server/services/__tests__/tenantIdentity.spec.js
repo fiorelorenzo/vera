@@ -92,7 +92,7 @@ describe('tenantIdentity', () => {
 
   it('signs nothing without a key, a tenant, an id or an email', () => {
     expect(signIdentity(user, { now: NOW, env: { VERA_TENANT_ID: 'acme' } })).toBeNull();
-    const { VERA_TENANT_ID, ...noTenant } = IDENTITY_ENV;
+    const { VERA_TENANT_ID: _tenant, ...noTenant } = IDENTITY_ENV;
     expect(signIdentity(user, { now: NOW, env: noTenant })).toBeNull();
     expect(signIdentity({ id: user.id }, { now: NOW })).toBeNull();
     expect(signIdentity({ email: user.email }, { now: NOW })).toBeNull();
@@ -135,9 +135,7 @@ describe('tenantIdentity', () => {
     /** What a service of before does: the HMAC over the first two parts, and claims it knows. */
     const [version, body, signature] = value.split('.');
     expect(version).toBe('v1');
-    expect(signature).toBe(
-      createHmac('sha256', secret).update(`v1.${body}`).digest('base64url'),
-    );
+    expect(signature).toBe(createHmac('sha256', secret).update(`v1.${body}`).digest('base64url'));
     const old = JSON.parse(Buffer.from(body, 'base64url').toString());
     expect(old).toMatchObject({ uid: user.id, email: 'ada@example.com', aud: 'code-read' });
     expect(old.exp - old.iat).toBe(300);
