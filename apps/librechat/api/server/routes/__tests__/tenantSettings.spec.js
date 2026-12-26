@@ -16,6 +16,10 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
 
+const mockErasing = new Set();
+jest.mock('~/server/services/tenantErasure', () => ({
+  erasingAddresses: async () => mockErasing,
+}));
 jest.mock('~/server/services/tenantFileCounts', () => ({
   countFiles: jest.fn(async () => ({ local: 3, s3: 0, azure_blob: 0 })),
 }));
@@ -207,6 +211,20 @@ describe('/api/tenant/settings', () => {
     const state = await request(app).get('/api/tenant/settings/state').expect(200);
     expect(state.headers['content-security-policy']).toBeUndefined();
     expect(state.headers['content-disposition']).toBeUndefined();
+  });
+
+  it('refuses a change naming an address that is being erased, and forwards nothing', async () => {
+    mockErasing.add('ada@example.com');
+    try {
+      const res = await request(app)
+        .post('/api/tenant/settings/changes')
+        .send({ ops: [{ op: 'set', path: ['roles', 0, 'members'], value: ['Ada@example.com'] }] })
+        .expect(409);
+      expect(res.body.code).toBe('erasing');
+      expect(upstream.seen).toHaveLength(0);
+    } finally {
+      mockErasing.clear();
+    }
   });
 
   it('forwards a change body as JSON and passes the status and the problems back', async () => {

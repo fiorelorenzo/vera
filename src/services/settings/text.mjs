@@ -37,6 +37,17 @@ export function say(lang, key, values = {}) {
   return (table[key] ?? STRINGS.en[key]).replace(/\{(\w+)\}/g, (_m, name) => String(values[name] ?? ""));
 }
 
+// The two subjects that hold a person's address. A job keeps its subject as its summary, so erasing a person composes them again to find them
+// (`erase.mjs`): both are written here and nowhere else.
+
+export const accessEndedSubject = (lang, email) => say(lang, "access_ended", { email }).slice(0, 100);
+
+/** The new address stays visible in History whatever the length of the old one. */
+export function addressChangedSubject(lang, from, to) {
+  const overflow = Math.max(0, say(lang, "address_changed", { from, to }).length - 100);
+  return say(lang, "address_changed", { from: overflow > 0 ? `${from.slice(0, Math.max(6, from.length - overflow - 1))}…` : from, to }).slice(0, 100);
+}
+
 /** `voices[0].label` -> `["voices", 0, "label"]`. A file path (`prompts/voice/x.md`) has no segments to split and stays as one. */
 export function parsePath(text) {
   if (/\//.test(text)) return null;

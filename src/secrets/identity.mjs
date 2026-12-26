@@ -92,5 +92,8 @@ export function verifyIdentity(value, key, { now = Date.now(), aud } = {}) {
   if (claims.project !== undefined && (typeof claims.project !== "string" || !PROJECT.test(claims.project))) return { ok: false, reason: "malformed identity" };
   if (claims.machine !== undefined && (typeof claims.machine !== "string" || !VOICE.test(claims.machine))) return { ok: false, reason: "malformed identity" };
   if (aud !== undefined && claims.aud !== aud) return { ok: false, reason: "identity for another service" };
-  return { ok: true, identity: { userId: uid, email: email.toLowerCase(), exp, ...(claims.aud ? { aud: claims.aud } : {}), ...(claims.voice ? { voice: claims.voice } : {}), ...(claims.project ? { project: claims.project } : {}), ...(claims.machine ? { machine: claims.machine } : {}) } };
+  // Only an erasure's claims carry it (`../erasure/route.mjs`): the addresses that are this account's alone.
+  const { addresses } = claims;
+  if (addresses !== undefined && (!Array.isArray(addresses) || addresses.length > 8 || !addresses.every((address) => typeof address === "string" && EMAIL.test(address)))) return { ok: false, reason: "malformed identity" };
+  return { ok: true, identity: { userId: uid, email: email.toLowerCase(), exp, ...(claims.aud ? { aud: claims.aud } : {}), ...(addresses ? { addresses: addresses.map((address) => address.toLowerCase()) } : {}), ...(claims.voice ? { voice: claims.voice } : {}), ...(claims.project ? { project: claims.project } : {}), ...(claims.machine ? { machine: claims.machine } : {}) } };
 }

@@ -136,20 +136,29 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
     return fresh.access;
   }
 
-  /** Signs the person out: the App's authorisation is taken back on GitHub where it can be, and the token is deleted here. */
+  /**
+   * Signs the person out: the App's authorisation is taken back on GitHub where it can be, and the token is deleted here. Where it could not
+   * be taken back, that alone stays written (`unrevoked`), so that erasing the person later says so.
+   */
   async function signOut(userId) {
-    let held = null;
+    const accounts = await collection(ACCOUNTS);
+    if (!(await accounts.findOne({ _id: userId }))) return;
+    let revoked = false;
     try {
-      held = await tokenFor(userId);
+      const held = await tokenFor(userId);
       if (held) {
         const { clientId, clientSecret } = await signInApp();
         await github.revoke({ clientId, clientSecret, access: held.token });
+        revoked = true;
       }
     } catch {
       // The copy here is what a chat could use: it goes whether or not GitHub answered.
     }
-    await forgetAccount(userId);
+    await (revoked ? forgetAccount(userId) : keepUnrevoked(userId));
   }
+
+  /** Of a sign-in that could not be taken back, only that: the token and the GitHub name go. */
+  const keepUnrevoked = async (userId) => void (await (await collection(ACCOUNTS)).updateOne({ _id: userId }, { $set: { unrevoked: true }, $unset: { sealed: "", githubId: "", login: "", connectedAt: "" } }, { upsert: true }));
 
   return {
     github,
@@ -164,7 +173,7 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
       const doc = app?.signIn ? await (await collection(ACCOUNTS)).findOne({ _id: found.userId }) : null;
       return {
         app: app ? { signIn: app.signIn, installUrl: app.slug ? `${GITHUB_WEB}/apps/${app.slug}/installations/new` : null } : null,
-        account: doc ? { login: doc.login } : null,
+        account: doc?.login ? { login: doc.login } : null,
         canSetUp: ADMIN.every((capability) => can(tenant, found.email, capability)),
       };
     },
@@ -186,7 +195,7 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
       const { tenant, clientId, clientSecret } = await signInApp();
       const tokens = await github.exchange({ clientId, clientSecret, code, verifier: flow.verifier, redirectUri: `${publicBase(tenant)}/api/tenant/github/callback` }, now());
       const user = await github.get(tokens.access, "/user");
-      await (await collection(ACCOUNTS)).updateOne({ _id: found.userId }, { $set: { githubId: user.id, login: user.login, sealed: sealed(tenant, found.userId, tokens), connectedAt: new Date(now()) } }, { upsert: true });
+      await (await collection(ACCOUNTS)).updateOne({ _id: found.userId }, { $set: { githubId: user.id, login: user.login, sealed: sealed(tenant, found.userId, tokens), connectedAt: new Date(now()) }, $unset: { unrevoked: "" } }, { upsert: true });
       audit.record({ actor: { email: found.email }, action: "github.sign_in", outcome: "ok", detail: {} });
       return { returnTo: flow.returnTo };
     },
@@ -231,10 +240,44 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
       return { returnTo: flow.returnTo };
     },
 
-    /** What erasing a person takes from here: their token, taken back on GitHub too, and what they had started. */
-    async forget(userId) {
+    /** For a person whose access was ended: their token, taken back on GitHub where it can be, and what they had started. */
+    async drop(userId) {
       await signOut(userId);
       await (await collection(FLOWS)).deleteMany({ userId });
+    },
+
+    /**
+     * What erasing a person takes from here, asked strictly: `revoked` is false where GitHub was never made to take its authorisation
+     * back. Where GitHub did not answer it throws and the token stays, so that it is asked again. What was not taken back stays written until
+     * the erasure is over (`settle`), so a run cut off and taken up again still says so.
+     * @returns {Promise<{ had: boolean, revoked: boolean }>}
+     */
+    async forget(userId) {
+      await (await collection(FLOWS)).deleteMany({ userId });
+      if (!(await (await collection(ACCOUNTS)).findOne({ _id: userId }))) return { had: false, revoked: true };
+      let revoked = false;
+      try {
+        const held = await tokenFor(userId);
+        if (held) {
+          const { clientId, clientSecret } = await signInApp();
+          // 404 is GitHub's answer for an authorisation that no longer stands, which is what was asked.
+          await github.revoke({ clientId, clientSecret, access: held.token }).catch((error) => {
+            if (error.status !== 404) throw error;
+          });
+          revoked = true;
+        }
+      } catch (error) {
+        const unanswered = error.code !== "not_configured" && (error.status === undefined || error.status >= 500 || error.rateLimited);
+        if (unanswered) throw error;
+      }
+      if (revoked) await forgetAccount(userId);
+      else await keepUnrevoked(userId);
+      return { had: true, revoked };
+    },
+
+    /** The erasure is over: what was left written of a sign-in that could not be taken back goes too. */
+    async settle(userId) {
+      await (await collection(ACCOUNTS)).deleteOne({ _id: userId, unrevoked: true });
     },
   };
 }

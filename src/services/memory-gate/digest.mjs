@@ -62,7 +62,7 @@ export function peopleToTell(tenant) {
  *   push?: (payload: object, options: object) => Promise<object>, now?: () => number, log?: (entry: object) => void }} options
  *   `dir` is the cleanup's directory; `push` is `pushToEveryDevice` (loaded when first used, so a test never needs the push key).
  */
-export function createDigest({ dir, conflicts, pauses = { isPaused: () => false }, loadTenant, push, now = Date.now, log = () => {} }) {
+export function createDigest({ dir, conflicts, pauses = { isPaused: () => false }, loadTenant, push, now = Date.now, log = () => {}, gone = () => false }) {
   const since = now();
   let tenant = loadTenant();
   let timer = null;
@@ -91,7 +91,7 @@ export function createDigest({ dir, conflicts, pauses = { isPaused: () => false 
     let told = 0;
     for (const person of peopleToTell(tenant)) {
       const message = messageFor(person);
-      if (message === null) continue;
+      if (message === null || gone(person.userId)) continue;
       try {
         await send(message, person.userId ? { userId: person.userId, tenant } : { tenant });
         told += 1;

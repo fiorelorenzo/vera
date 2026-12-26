@@ -3,7 +3,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { PrincipalType, ResourceType } from 'librechat-data-provider';
 import type { IAclEntry, IConversation, IUser } from '~/types';
 import { createChatProjectMethods, type ChatProjectMethods } from './chatProject';
-import { detachUnsharedChats } from './chatProjectSharing';
+import { closedChatProjects, detachUnsharedChats } from './chatProjectSharing';
 import { createModels } from '~/models';
 
 jest.mock('~/config/winston', () => ({
@@ -59,6 +59,24 @@ const chat = (user: string, conversationId: string) =>
     user,
     endpoint: 'openAI',
   });
+
+it('keeps a member’s chat in a project whose owner’s access ended, listed among their own until it opens again', async () => {
+  const [lead, member] = [await account(), await account()];
+  const project = await methods.createChatProject(lead, { name: 'Closed for now' });
+  const id = String(project._id);
+  await grant(id, member, 3);
+  await chat(member, 'closed-chat');
+  const Conversation = mongoose.models.Conversation as mongoose.Model<IConversation>;
+  await Conversation.updateOne({ conversationId: 'closed-chat' }, { chatProjectId: id });
+  const User = mongoose.models.User as mongoose.Model<IUser>;
+  await User.updateOne({ _id: lead }, { accessEndedAt: new Date() }, { strict: false });
+
+  expect((await methods.listChatProjects(member)).projects).toEqual([]);
+  expect(await closedChatProjects(mongoose, member)).toEqual(new Set([id]));
+  expect(
+    (await Conversation.findOne({ conversationId: 'closed-chat' }).lean())?.chatProjectId,
+  ).toBe(id);
+});
 
 it('gives a member the project and its own chats in it, and nothing to change or to a third person', async () => {
   const [member, third] = [await account(), await account()];

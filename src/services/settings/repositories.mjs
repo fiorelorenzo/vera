@@ -8,7 +8,7 @@ import { ObjectId } from "mongodb";
 import { createGitHubApp } from "../code/github-app.mjs";
 import { createRecords } from "../projects/records.mjs";
 import { ChangeError } from "./changes.mjs";
-import { appOf } from "./github-accounts.mjs";
+import { ACCOUNTS, appOf } from "./github-accounts.mjs";
 
 export const MAX_REPOSITORIES = 10;
 /** How long a look at GitHub is good enough for showing a project's repositories. A token is never given on a kept look. */
@@ -247,18 +247,31 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
 
   /**
    * For a person whose access was ended: their sign-in goes, and every link they made pauses. `erase` also takes their GitHub name off
-   * those links, which is what erasing them asks.
+   * those links and names them by `opaque`, which is what erasing them asks, and answers what became of the sign-in (`accounts.forget`).
    */
-  async function forgetPerson(userId, { erase = false } = {}) {
-    await (await projects()).updateMany(
+  async function forgetPerson(userId, { erase = false, opaque } = {}) {
+    const links = await (await projects()).updateMany(
       { "repositories.linkedBy": userId },
-      { $set: { "repositories.$[mine].state": "paused", "repositories.$[mine].reason": "lost-access" }, ...(erase ? { $unset: { "repositories.$[mine].linkedByLogin": "", "repositories.$[mine].linkedByGithubId": "" } } : {}) },
+      {
+        ...(erase ? { $unset: { "repositories.$[mine].linkedByLogin": "", "repositories.$[mine].linkedByGithubId": "" } } : {}),
+        $set: { "repositories.$[mine].state": "paused", "repositories.$[mine].reason": "lost-access", ...(erase ? { "repositories.$[mine].linkedBy": opaque } : {}) },
+      },
       { arrayFilters: [{ "mine.linkedBy": userId }] },
     );
-    await accounts.forget(userId);
+    if (!erase) return accounts.drop(userId);
+    const account = await accounts.forget(userId);
+    return { ...account, links: links.matchedCount };
+  }
+
+  /** How much of them is still here: their sign-in, and projects with a link in their name. */
+  async function countPerson(userId) {
+    const db = await mongo.db();
+    return (await db.collection(ACCOUNTS).countDocuments({ _id: userId, unrevoked: { $ne: true } })) + (await (await projects()).countDocuments({ "repositories.linkedBy": userId }));
   }
 
   return {
+    settle: accounts.settle,
+
     async list(caller, projectId) {
       const { project } = await open(caller, projectId);
       return { repositories: await Promise.all(project.repositories.map((link) => shown(project, link))), canLink: !caller.voice && project.access !== "viewer" };
@@ -429,6 +442,7 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
     },
 
     forgetPerson,
+    countPerson,
 
     /** A project that is no more: the reader drops what it kept for it. Nothing for a project that still exists. */
     async gone(projectId) {

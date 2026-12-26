@@ -625,3 +625,97 @@ describe('auditLog methods', () => {
     });
   });
 });
+
+describe('redactAuditPerson (TENANT-ONLY)', () => {
+  const opaque = 'erased-0123456789ab';
+  const ada = new Types.ObjectId();
+  const grace = new Types.ObjectId();
+  const act = (id: Types.ObjectId, name: string, over: Partial<RecordAuditEntryInput> = {}) =>
+    baseInput({
+      tenantId: 'tenant-erase',
+      actor: { type: 'user', id, name },
+      context: { requestId: 'r', ip: '10.0.0.1', userAgent: 'browser' },
+      ...over,
+    });
+  const chain = () =>
+    AuditLog.find({ chainKey: auditChainKey('tenant-erase') })
+      .sort({ seq: 1 })
+      .lean();
+
+  beforeEach(async () => {
+    await AuditLog.collection.deleteMany({ chainKey: auditChainKey('tenant-erase') });
+    await methods.recordAuditEntry(act(grace, 'grace@example.com'));
+    await methods.recordAuditEntry(act(ada, 'Ada Lovelace'));
+    await methods.recordAuditEntry(
+      act(grace, 'grace@example.com', {
+        target: { type: 'user', id: String(ada), name: 'ada@example.com' },
+        metadata: { email: 'ADA@example.com', other: 'nada@example.com' },
+      }),
+    );
+  });
+
+  it('names the erased person by the opaque id, keeps everyone else, and the chain still verifies', async () => {
+    const person = { userId: String(ada), addresses: ['ada@example.com'], opaque };
+    await methods.recordAuditEntry(
+      act(grace, 'grace@example.com', { metadata: { note: "asked o'ada@example.com" } }),
+    );
+    expect(await methods.redactAuditPerson(person)).toBeGreaterThan(0);
+
+    const [first, second, third, fourth] = await chain();
+    /** Text that merely contains the address is another's words, or another address. */
+    expect(fourth.metadata).toEqual({ note: "asked o'ada@example.com" });
+    expect(first.actor.name).toBe('grace@example.com');
+    expect(first.context?.ip).toBe('10.0.0.1');
+    expect(second.actor).toMatchObject({ id: opaque, name: opaque });
+    expect(second.context?.ip ?? null).toBeNull();
+    expect(third.actor.name).toBe('grace@example.com');
+    expect(third.target).toMatchObject({ id: opaque, name: opaque });
+    expect(third.metadata).toEqual({
+      email: `${opaque}@erased.invalid`,
+      other: 'nada@example.com',
+    });
+    expect((await methods.verifyAuditChain('tenant-erase')).ok).toBe(true);
+    expect(await methods.redactAuditPerson(person)).toBe(0);
+  });
+
+  it('takes the account id out of `metadata.person`, whoever acted, and leaves another person’s', async () => {
+    /** An access of an outside app: the person as the actor, or the installation ending it. */
+    const system = { type: 'system' as const, name: 'vera' };
+    await methods.recordAuditEntry(
+      act(ada, 'ada@example.com', { metadata: { clientId: 'c', person: String(ada) } }),
+    );
+    await methods.recordAuditEntry(
+      baseInput({ tenantId: 'tenant-erase', actor: system, metadata: { person: String(ada) } }),
+    );
+    await methods.recordAuditEntry(
+      baseInput({ tenantId: 'tenant-erase', actor: system, metadata: { person: String(grace) } }),
+    );
+
+    await methods.redactAuditPerson({
+      userId: String(ada),
+      addresses: ['ada@example.com'],
+      opaque,
+    });
+
+    const [own, ended, other] = (await chain()).slice(-3);
+    expect(own.actor).toMatchObject({ id: opaque, name: opaque });
+    expect(own.metadata).toEqual({ clientId: 'c', person: opaque });
+    expect(ended.metadata).toEqual({ person: opaque });
+    expect(other.metadata).toEqual({ person: String(grace) });
+    expect((await methods.verifyAuditChain('tenant-erase')).ok).toBe(true);
+  });
+
+  it('leaves a chain that was changed by hand as it is', async () => {
+    const [, second] = await chain();
+    await AuditLog.collection.updateOne({ _id: second._id }, { $set: { outcome: 'denied' } });
+
+    await expect(
+      methods.redactAuditPerson({
+        userId: String(grace),
+        addresses: ['grace@example.com'],
+        opaque,
+      }),
+    ).rejects.toThrow('does not verify');
+    expect((await chain())[0].actor.name).toBe('grace@example.com');
+  });
+});

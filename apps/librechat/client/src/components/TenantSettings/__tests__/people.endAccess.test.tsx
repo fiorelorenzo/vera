@@ -119,7 +119,11 @@ describe('ending a person’s access', () => {
     expect(screen.getByText(/sue@example.com \(Support\) will lose access/)).toBeTruthy();
     expect(screen.getByText(/open tabs stop working at the next request/)).toBeTruthy();
     expect(screen.getByText(/with a password, with Google or with an invite link/)).toBeTruthy();
-    expect(screen.getByText(/chats, voices and browser profiles stay where they are/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Their data is kept: chats, memory, files and browser profiles stay where they are/,
+      ),
+    ).toBeTruthy();
     expect(mockPost).not.toHaveBeenCalled();
   });
 

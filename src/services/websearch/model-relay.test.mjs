@@ -100,7 +100,10 @@ test("a person's money in an hour is bounded here, an unpriced call counted dear
   assert.match(third.body.message, /an hour allows/);
   assert.equal((await post(CALL, GRACE)).status, 200);
   // Erasing a person drops what is held of them here.
+  assert.equal(relay.holds(ADA.email.toUpperCase()), true);
   relay.erasePerson(ADA.email);
+  assert.equal(relay.holds(ADA.email), false);
+  assert.equal(relay.holds(GRACE.email), true);
   assert.equal((await post()).status, 200);
 });
 

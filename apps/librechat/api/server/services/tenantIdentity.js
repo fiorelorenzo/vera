@@ -14,6 +14,9 @@
 const { createHmac } = require('node:crypto');
 const { isGuest } = require('./guestRole');
 
+/** The audience that erases a person (`src/erasure/route.mjs`). Only `signErasureIdentity` signs it: never `signIdentity`, so no header placeholder, tool or model reaches it. */
+const ERASURE_AUDIENCE = 'erasure';
+
 const IDENTITY_HEADER = 'x-vera-identity';
 const VERSION = 'v1';
 const DEFAULT_TTL_SEC = 60;
@@ -75,7 +78,7 @@ function signIdentity(
   } = {},
 ) {
   const person = personOf(user);
-  if (!person || !key || ttlSec < 1 || ttlSec > MAX_TTL_SEC) {
+  if (!person || !key || ttlSec < 1 || ttlSec > MAX_TTL_SEC || aud === ERASURE_AUDIENCE) {
     return null;
   }
   if (voice !== undefined && (typeof voice !== 'string' || !VOICE.test(voice))) {
@@ -98,8 +101,56 @@ function signIdentity(
     ...(project ? { project } : {}),
     ...(machine ? { machine } : {}),
   };
+  return seal(claims, key);
+}
+
+function seal(claims, key) {
   const body = `${VERSION}.${b64(JSON.stringify(claims))}`;
   return `${body}.${b64(createHmac('sha256', key).update(body).digest())}`;
+}
+
+/**
+ * The headers of one call that erases a person, or null when nothing can be signed. It takes the id and address of the account being
+ * erased, not a session: an administrator erases a member, and a guest's account is erased like any other. `addresses` are the ones
+ * a service may match: theirs alone.
+ */
+function erasureHeaders(
+  { userId, email, addresses },
+  { now = Date.now(), key = identityKey() } = {},
+) {
+  const uid = String(userId ?? '');
+  const normal = (value) =>
+    String(value ?? '')
+      .trim()
+      .toLowerCase();
+  const address = normal(email);
+  const matched = (addresses ?? [address]).map(normal);
+  if (
+    !key ||
+    !UID.test(uid) ||
+    !EMAIL.test(address) ||
+    !matched.every((each) => EMAIL.test(each))
+  ) {
+    return null;
+  }
+  const iat = Math.floor(now / 1000);
+  const claims = {
+    uid,
+    email: address,
+    addresses: matched,
+    iat,
+    exp: iat + DEFAULT_TTL_SEC,
+    aud: ERASURE_AUDIENCE,
+  };
+  return { [IDENTITY_HEADER]: seal(claims, key) };
+}
+
+/** What stands for an erased account everywhere a record stays: the same value `opaqueIdOf` gives the services (`src/erasure/forget.mjs`). */
+function erasedIdOf(userId, key = identityKey()) {
+  if (!key) {
+    return null;
+  }
+  return `erased-${createHmac('sha256', key).update(`erasure\0${userId}`).digest('hex').slice(0, 12)}`;
 }
 
 /** `{ 'x-vera-identity': value }` for `user`, or `{}` when it cannot be signed (the caller then does not send). */
@@ -149,6 +200,8 @@ module.exports = {
   IDENTITY_PLACEHOLDER,
   signIdentity,
   identityHeaders,
+  erasureHeaders,
+  erasedIdOf,
   fillIdentity,
   voiceOfAgent,
   personOf,

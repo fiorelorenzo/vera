@@ -179,7 +179,7 @@ const REVIEW_TOOLS = TOOLS.filter((t) => t.name !== "propose_tool_fix");
  * @param {(event: object) => void} [deps.log]
  * @param {() => Date} [deps.now]
  */
-export function createLearner({ store, mongo, modelFor, voices, agentIds, config: override, statePath, logPath = null, log = () => {}, now = () => new Date(), io = {} }) {
+export function createLearner({ store, mongo, modelFor, voices, agentIds, config: override, statePath, logPath = null, log = () => {}, now = () => new Date(), io = {}, gone = () => false }) {
   const cfg = { ...LEARNER_DEFAULTS, ...override };
   // The four reads the loop makes of the conversation store, injectable so the loop's own
   // decisions (what to reflect on, what to skip, what to do with the answer) can be tested
@@ -382,6 +382,8 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
     saveState();
     const result = await runPass({ session, ...(await reflectInput({ conversationId, voice, key, messages })) });
     const entry = { at: now().toISOString(), kind: "reflection", conversationId, key, voice, stats, learned: result.learned, summary: result.summary, ...(result.proposals.length ? { proposals: result.proposals } : {}), actions: result.actions, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ms: Date.now() - started };
+    // The person may have been erased while the model worked: nothing about the chat is written down then.
+    if (gone(key)) return entry;
     record(entry);
     state.reflected[conversationId] = { at: entry.at, messages: stats.messages, updatedAt };
     delete state.waiting[conversationId];
@@ -400,6 +402,7 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
     if (!convo) return { skipped: "no such conversation" };
     const key = conversationPersonKey(convo.user);
     if (forKey !== null && key !== forKey) return { skipped: "no such conversation" };
+    if (key && gone(key)) return { skipped: "no such conversation" };
     if (convo.isTemporary) return { skipped: "temporary chats are never learned from" };
     if (!key) return { skipped: "this conversation belongs to no person whose library could keep a skill" };
     const voice = forcedVoice ?? agentToVoice[convo.agent_id];
@@ -592,6 +595,10 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
       const refused = new Map();
       let reflected = 0;
       for (const c of candidates) {
+        if (c.key && gone(c.key)) {
+          delete state.waiting[c.conversationId];
+          continue;
+        }
         const prev = state.reflected[c.conversationId];
         const seenAt = c.updatedAt?.toISOString?.() ?? null;
         const forced = state.waiting[c.conversationId]?.force === true;
@@ -674,5 +681,48 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
       .reverse();
   }
 
-  return { tick, start, stop, reflect, review, prune, recentActivity, config: cfg, get state() { return state; } };
+  /** Forgets a person being erased (`forgetLearning`): their conversation ids are `chats`. */
+  function forget(person) {
+    const removed = forgetLearning(state, logPath, person);
+    if (removed > 0) saveState();
+    return removed;
+  }
+  const countOf = (person) => learningOf(state, logPath, person);
+
+  return { tick, start, stop, reflect, review, prune, recentActivity, forget, countOf, config: cfg, get state() { return state; } };
+}
+
+/** The entries of the learner's state and the lines of its log that are about one person: their library's key, or one of their conversations. */
+function learnedAbout(state, logPath, { key, chats }) {
+  const theirs = new Set(chats);
+  for (const [id, entry] of Object.entries(state.waiting ?? {})) if (entry.key === key) theirs.add(id);
+  const inState = [state.reflected, state.failures, state.waiting].filter(Boolean).flatMap((kept) => [...theirs].filter((id) => id in kept).map((id) => [kept, id]));
+  for (const marker of Object.keys(state.lastReview ?? {})) if (marker.startsWith(`${key}/`)) inState.push([state.lastReview, marker]);
+  const lines = logPath && existsSync(logPath) ? readFileSync(logPath, "utf8").split("\n").filter(Boolean) : [];
+  const kept = lines.filter((line) => {
+    try {
+      const entry = JSON.parse(line);
+      return entry.key !== key && !theirs.has(entry.conversationId);
+    } catch {
+      return true;
+    }
+  });
+  return { inState, lines, kept };
+}
+
+/** Removes them from `state` (the caller saves it) and from the log; the number removed. */
+export function forgetLearning(state, logPath, person) {
+  const { inState, lines, kept } = learnedAbout(state, logPath, person);
+  for (const [holder, id] of inState) delete holder[id];
+  if (kept.length !== lines.length) {
+    writeFileSync(`${logPath}.tmp`, kept.map((line) => `${line}\n`).join(""));
+    renameSync(`${logPath}.tmp`, logPath);
+  }
+  return inState.length + lines.length - kept.length;
+}
+
+/** How many there are. */
+export function learningOf(state, logPath, person) {
+  const { inState, lines, kept } = learnedAbout(state, logPath, person);
+  return inState.length + lines.length - kept.length;
 }

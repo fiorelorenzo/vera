@@ -24,6 +24,7 @@ import { createOutbox } from "./outbox.mjs";
 import { createRunTools } from "./run-tools.mjs";
 import { createRunnerApi } from "./runner-api.mjs";
 import { createStore } from "./store.mjs";
+import { codeRemaining, eraseCodePerson, holdPerson } from "./erase.mjs";
 
 const ARCHIVE_EVERY_MS = 3600_000;
 const TOKEN_CHECK_EVERY_MS = 2 * 60_000;
@@ -86,6 +87,14 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
     handoff: delivery.handoff,
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
+    /** A person being erased (`erase.mjs`): no card is taken for them while it runs. */
+    erase: (person) => {
+      holdPerson({ store }, person);
+      return eraseCodePerson({ store }, person);
+    },
+    eraseRemaining: (person) => codeRemaining({ store }, person),
+    /** The erasure is over, or taken back. */
+    eraseOver: (person) => holdPerson({ store }, person, { release: true }),
     /** What the head asks for a person (`head-api.mjs`), and what a voice reads and proposes in their name (`mcp.mjs`). */
     head: createHeadApi({ place, store, board, filed, tracker, owner, administers: mayPublish, now }),
     filed,

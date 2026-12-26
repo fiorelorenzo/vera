@@ -18,7 +18,7 @@ export const HOST_GAP_MS = 5 * 60_000;
 export const CHECK_NOW_COOLDOWN_MS = 60_000;
 
 /** `access` says whose a watch is. `owns(watch, caller)`: whether a watch is the caller's; `stamp(caller)`: what a new watch is stamped with. */
-export function createEngine({ store, fetchPage, alert, now = () => new Date(), id = () => randomUUID(), log = () => {}, strings = chatStrings("en").watch, words = notificationsIn("en"), access }) {
+export function createEngine({ store, fetchPage, alert, now = () => new Date(), id = () => randomUUID(), log = () => {}, strings = chatStrings("en").watch, words = notificationsIn("en"), access, gone = () => false }) {
   const running = new Set();
   const flushing = new Set();
   const lastHostCheck = new Map(); // host -> ms
@@ -33,7 +33,7 @@ export function createEngine({ store, fetchPage, alert, now = () => new Date(), 
     flushing.add(watchId);
     try {
       let watch = store.get(watchId);
-      while (watch && watch.pending.length > 0) {
+      while (watch && watch.pending.length > 0 && !gone(watch.userId)) {
         const next = watch.pending[0];
         try {
           await alert({ title: watch.title, body: next.body, notification: next.notification, ...(watch.userId ? { userId: watch.userId } : {}) });
@@ -59,7 +59,7 @@ export function createEngine({ store, fetchPage, alert, now = () => new Date(), 
   async function check(watchId) {
     if (running.has(watchId)) return { skipped: "already running" };
     const watch = store.get(watchId);
-    if (!watch) return { skipped: "unknown watch" };
+    if (!watch || gone(watch.userId)) return { skipped: "unknown watch" };
     if (watch.status !== "active") return { skipped: "paused" };
     running.add(watchId);
     lastHostCheck.set(hostOf(watch.url), now().getTime());
@@ -74,7 +74,7 @@ export function createEngine({ store, fetchPage, alert, now = () => new Date(), 
       // Apply to the watch as it is NOW, not as it was before the fetch: a pause or delete
       // that arrived meanwhile wins, and alerts queued or delivered meanwhile are kept.
       const current = store.get(watchId);
-      if (!current || current.status !== "active") return { skipped: "changed while checking" };
+      if (!current || current.status !== "active" || gone(current.userId)) return { skipped: "changed while checking" };
       store.put(failure ? applyFailure(current, failure, now(), strings, words) : applyObservation(current, page, now(), strings, words));
       await flush(watchId);
       return { checked: true, status: store.get(watchId)?.status ?? "deleted" };
@@ -115,6 +115,14 @@ export function createEngine({ store, fetchPage, alert, now = () => new Date(), 
     },
     remove: (watchId, caller) => (ownedBy(watchId, caller) ? store.remove(watchId) : false),
     check,
+    /** Removes every watch stamped with exactly this account id (an unstamped watch is the owner's and never matches); how many there were. */
+    erase(userId) {
+      const theirs = store.all().filter((w) => w.userId === userId);
+      for (const watch of theirs) store.remove(watch.id);
+      return theirs.length;
+    },
+    /** How many watches are still stamped with this account id. */
+    countOf: (userId) => store.all().filter((w) => w.userId === userId).length,
     /** The manual entry point: `check` behind a per-watch cooldown. */
     checkNow(watchId, caller) {
       if (store.get(watchId) && !ownedBy(watchId, caller)) return Promise.resolve({ skipped: "unknown watch" });

@@ -2,6 +2,7 @@ const { findSharedLinkById } = require('~/models');
 const express = require('express');
 const mongoose = require('mongoose');
 const { logger, detachUnsharedChats } = require('@librechat/data-schemas');
+const { rememberShared } = require('~/server/services/tenantErasureRecords');
 const {
   AccessRoleIds,
   PrincipalType,
@@ -72,6 +73,12 @@ const detachChatsAfterwards = (req, res, next) => {
   const { resourceType, resourceId } = req.params;
   if (resourceType === ResourceType.PROJECT) {
     res.once('finish', () => {
+      /** A project ever shared passes on when its owner is erased, so a grant is noted while it is there. */
+      mongoose.models.AclEntry.exists({ resourceType, resourceId })
+        .then((granted) => (granted ? rememberShared([resourceId]) : undefined))
+        .catch((error) =>
+          logger.error(`[permissions] a shared project not noted: ${error.message}`),
+        );
       detachUnsharedChats(mongoose, resourceId).catch((error) =>
         logger.error(`[permissions] chats of a project not detached: ${error.message}`),
       );

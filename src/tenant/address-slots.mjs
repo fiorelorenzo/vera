@@ -13,7 +13,7 @@ const isPerson = (who) => typeof who === "string" && who.includes("@") && !/^(ro
 /**
  * The slots of `config` that hold an address.
  * @param {object|null|undefined} config a loaded tenant, or the parsed tenant file
- * @returns {Array<{ path: Array<string|number>, kind: "owner"|"member"|"voice"|"server"|"sender"|"model-grant"|"secret"|"secret-grant", email: string }>}
+ * @returns {Array<{ path: Array<string|number>, kind: "owner"|"member"|"voice"|"server"|"sender"|"model-grant"|"secret"|"secret-grant"|"delegator", email: string }>}
  */
 export function addressSlots(config) {
   const slots = [];
@@ -26,6 +26,8 @@ export function addressSlots(config) {
   (config?.voices ?? []).forEach((voice, i) => add(["voices", i, "owner"], "voice", voice?.owner));
   (config?.servers ?? []).forEach((server, i) => add(["servers", i, "owner"], "server", server?.owner));
   (config?.inbox?.senders ?? []).forEach((sender, i) => add(["inbox", "senders", i, "email"], "sender", sender?.email));
+  // Who a tracker account delegates for here: `person`, else (Linear) the account's own address. Moving one sets `person`, the tracker's account stays.
+  (config?.code?.installations ?? []).forEach((installation, i) => (installation?.delegators ?? []).forEach((delegator, j) => add(["code", "installations", i, "delegators", j, "person"], "delegator", delegator?.person ?? delegator?.email)));
   (config?.models?.providers ?? []).forEach((provider, i) =>
     (provider?.grants ?? []).forEach((grant, j) => {
       if (isPerson(grant?.who)) add(["models", "providers", i, "grants", j, "who"], "model-grant", grant.who);

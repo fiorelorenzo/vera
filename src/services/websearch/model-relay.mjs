@@ -124,7 +124,9 @@ export function createModelRelay({ tenant: tenantNow, jobs, key, identityKey = r
     if (at !== -1) entries.splice(at, 1);
   };
 
+  /** A person's own hour goes (`erase`); the installation's names nobody and stays. */
   relay.erasePerson = (email) => people.delete(String(email).toLowerCase());
+  relay.holds = (email) => people.has(String(email).toLowerCase());
   return relay;
 
   async function relay(req, res) {
