@@ -254,9 +254,10 @@ const initializeClientWithProvider = async ({
   const appConfig = req.config;
   /* TENANT: the run of an event a program key sent finds no voice behind a handoff or a subagent that the key does not reach. */
   const reached = programKeys.narrowing(req);
-  const completionWakeupsEnabled = backgroundCompletionWakeupsEnabled(
-    appConfig?.endpoints?.[EModelEndpoint.agents],
-  );
+  /* A run a program key narrows starts no turn by itself: that turn would carry no key to be judged by. */
+  const completionWakeupsEnabled =
+    backgroundCompletionWakeupsEnabled(appConfig?.endpoints?.[EModelEndpoint.agents]) &&
+    !programKeys.narrowed(req);
   const ordinaryToolCancellationEnabled =
     appConfig?.endpoints?.[EModelEndpoint.agents]?.backgroundTasks?.ordinaryToolCancellation ===
     true;

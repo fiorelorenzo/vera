@@ -354,3 +354,10 @@ it('leaves nothing of a person’s keys once the person is erased', async () => 
   await keys.erase(person.id);
   expect(await mongoose.models.TenantProgramKey.countDocuments({ userId: person.id })).toBe(0);
 });
+
+it('holds a run a key is behind, and no other', async () => {
+  expect(keys.narrowed(request())).toBe(true);
+  expect(keys.narrowed(request({}, { apiKeyId: undefined }))).toBe(false);
+  feature(false);
+  expect(keys.narrowed(request())).toBe(false);
+});

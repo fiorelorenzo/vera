@@ -177,17 +177,16 @@ async function openAgents(user, modelSpecs, config) {
   );
 }
 
+/** Whether a program key is behind the request and the rules hold it: when `agentsOf` answers a set. */
+const narrowed = (req) => outsideConfig() != null && keyOf(req) != null;
+
 /**
  * The agents a request may reach: null when nothing narrows it (no program key behind it, or the feature is off), else those of
  * the voices the key's person has open now. `req.config` must be loaded.
  * @returns {Promise<Set<string> | null>}
  */
 async function agentsOf(req) {
-  const config = outsideConfig();
-  if (!config || keyOf(req) == null) {
-    return null;
-  }
-  return openAgents(req.user, req.config?.modelSpecs, config);
+  return narrowed(req) ? openAgents(req.user, req.config?.modelSpecs, outsideConfig()) : null;
 }
 
 /**
@@ -424,6 +423,7 @@ module.exports = {
   isClosed,
   byKey,
   agentsOf,
+  narrowed,
   narrowing,
   stillReaches,
   authorizeDelivery,
