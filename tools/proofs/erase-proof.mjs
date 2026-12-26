@@ -343,7 +343,9 @@ async function proof() {
   heading("erasing Ada: the projects service stopped, the head and Settings restarted in the middle");
   // Held in memory: put in last, so no restart drops it before the erasure asks.
   await attempt("the research allowance", async () => {
-    Object.assign(seeded, after((await inService("vera-websearch", SEED_SCRIPT, { SEED: JSON.stringify({ kind: "allowance", people }) })).stdout, "SEEDED:", "vera-websearch"));
+    const { identities } = after((await inService("vera-settings", SEED_SCRIPT, { SEED: JSON.stringify({ kind: "identities", people }) })).stdout, "SEEDED:", "vera-settings");
+    const signed = people.map((person, index) => ({ ...person, identity: identities[index] }));
+    Object.assign(seeded, after((await inService("vera-websearch", SEED_SCRIPT, { SEED: JSON.stringify({ kind: "allowance", people: signed }) })).stdout, "SEEDED:", "vera-websearch"));
   });
   await dx(["docker", "stop", "vera-activator"], { must: false });
   await dx(["docker", "stop", "vera-projects"]);

@@ -1,8 +1,8 @@
+const { IDENTITY_ENV } = require('../../../test/identity');
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
 
-const KEY = 'k'.repeat(64);
 const ada = { id: 'user-ada', email: 'ada@example.com' };
 const bob = { id: 'user-bob', email: 'bob@example.com' };
 
@@ -26,7 +26,7 @@ describe('TenantEscalationClient: every call carries its own user', () => {
       ...originalEnv,
       BROWSER_GATE_KEY: 'gate-key',
       BROWSER_GATE_URL: 'http://esc.test/browser-gate',
-      VERA_IDENTITY_KEY: KEY,
+      ...IDENTITY_ENV,
     };
     sent = [];
     global.fetch = jest.fn(async (url, init) => {

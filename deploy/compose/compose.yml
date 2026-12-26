@@ -65,8 +65,10 @@ x-service-env: &service-env
   BROWSER_GATE_KEY_FILE: /run/vera/browser-gate.key
   # Where a service that asks the secrets broker reads the broker's service key, and where the broker listens (`BROKER_PORT`, the loopback; the same address for all).
   BROKER_KEY_FILE: /run/vera/broker.key
-  # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: escalation, watch, browser-live, browser-broker, pages, projects, planning, workspace, artifacts, memory-gate, code,
-  # skills; and web search, which checks who a call is for).
+  # Where a service that checks a signed identity reads the public keys (`src/secrets/identity-key.mjs`), mounted only into those that do, and the shared secret
+  # of before: it derives erased and plan account ids, and signed identities for one more release. The code reader and the browsers' broker, which handle other
+  # people's content, are given the public keys alone.
+  VERA_IDENTITY_KEYRING_FILE: /run/vera/identity.d/keyring.json
   VERA_IDENTITY_KEY_FILE: /run/vera/identity.key
   # The code the image carries (read-only); the services read it from here, never from a home.
   VERA_REPO_ROOT: /opt/vera
@@ -78,6 +80,8 @@ x-tenant-mount: &tenant-mount ${VERA_TENANT_DIR:-/nonexistent}:/run/vera/tenant:
 x-push-mount: &push-mount ${VERA_PUSH_STATE:-/nonexistent}:/run/vera/push
 x-vapid-mount: &vapid-mount ${VERA_CONFIG_HOME:-/nonexistent}/librechat-vapid.json:/run/vera/vapid.json:ro
 x-identity-mount: &identity-mount ${VERA_CONFIG_HOME:-/nonexistent}/identity/${VERA_TENANT_ID:-vera}.key:/run/vera/identity.key:ro
+# The directory, not the file: a render replaces the keyring, and a mounted file would go on showing the old one.
+x-keyring-mount: &keyring-mount ${VERA_CONFIG_HOME:-/nonexistent}/identity/${VERA_TENANT_ID:-vera}.keyring:/run/vera/identity.d:ro
 x-gate-key-mount: &gate-key-mount ${VERA_STATE:-/nonexistent}/browser-gate.key:/run/vera/browser-gate.key:ro
 x-broker-key-mount: &broker-key-mount ${VERA_STATE:-/nonexistent}/broker.key:/run/vera/broker.key:ro
 # The sandbox egress service's own, narrow key to the broker (`src/secrets/broker-key.mjs`): the lease routes for a person's sandbox and nothing else. Mounted into that service and the broker, and into no one else.
@@ -153,6 +157,11 @@ services:
       # V8 sizes its old-space limit from the container's memory when it is not told, and picked 536 MiB under the old 1g limit. Set explicitly, in step with `mem_limit` below:
       # 1280 MiB of heap leaves 768 MiB of the 2g for what is not heap (buffers, image decoding, MCP child processes).
       - NODE_OPTIONS=--max-old-space-size=1280
+      # Who the head signs for and with what (`src/secrets/identity.mjs`): the private key is mounted into the head alone. The keyring says whether
+      # services of before still have to understand it (the release of the update).
+      - VERA_TENANT_ID=${VERA_TENANT_ID:-vera}
+      - VERA_IDENTITY_SIGNING_KEY_FILE=/run/vera/identity-head.pem
+      - VERA_IDENTITY_KEYRING_FILE=/run/vera/identity.d/keyring.json
     volumes:
       - ${VERA_STATE}/librechat.yaml:/app/librechat.yaml:ro
       # The connector tools nobody has looked at, which ask: written by the sync and the self check, read per call (docs/develop/write-approval-gate.md).
@@ -181,6 +190,8 @@ services:
       # The short-lived AWS credentials of a bedrock provider that names a credential, read-only: the secrets broker mints them from the long key (which never enters this container) and keeps
       # this directory's file fresh; the head's AWS profile (`BEDROCK_AWS_PROFILE` in librechat.env) prints it. A tenant without one gets an empty directory (`compose.env` names it, `render` creates it).
       - ${VERA_BEDROCK:-${VERA_STATE}/bedrock-none}:/run/vera/bedrock:ro
+      - ${VERA_CONFIG_HOME:-/nonexistent}/identity/${VERA_TENANT_ID:-vera}.head.pem:/run/vera/identity-head.pem:ro
+      - *keyring-mount
       - librechat-data:/app/data
     depends_on:
       mongodb:
@@ -207,6 +218,9 @@ services:
       - MEILI_HOST=http://172.30.4.10:7700
       - PORT=${VERA_HEAD_NEXT_PORT:-3082}
       - SCHEDULES_DISABLED=true
+      - VERA_TENANT_ID=${VERA_TENANT_ID:-vera}
+      - VERA_IDENTITY_SIGNING_KEY_FILE=/run/vera/identity-head.pem
+      - VERA_IDENTITY_KEYRING_FILE=/run/vera/identity.d/keyring.json
 
   # The one address everything reaches the head at (127.0.0.1:3080) on the compose profile: the services, the ingress, a proxy of your own. It forwards to whichever head
   # `head-switch/active` names (3081, or 3082 while an update checks the next head) and is moved by reloading its configuration, which opens no new connection and drops none
@@ -281,6 +295,8 @@ services:
     env_file:
       - ${VERA_STATE:?set by compose.env in the state dir}/secrets.env
     environment:
+      # The file above also carries the head's old identity secret, which this container has no use for.
+      - VERA_IDENTITY_KEY=
       - MEILI_NO_ANALYTICS=true
     volumes:
       - ${VERA_DATA:?set by veractl render}/meilisearch:/meili_data
@@ -342,6 +358,8 @@ services:
     env_file:
       - ${VERA_STATE:?set by compose.env in the state dir}/secrets.env
     environment:
+      # The file above also carries the head's old identity secret, which this container has no use for.
+      - VERA_IDENTITY_KEY=
       - MCP_ENABLE_OAUTH21=true
       - WORKSPACE_MCP_HOST=127.0.0.1
       # 8780, not the image's 8000: 8000 is the conventional dev-port on this box (any stray
@@ -691,6 +709,7 @@ services:
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/escalation/credentials:/run/vera/credentials:ro
       - *identity-mount
+      - *keyring-mount
       - *push-mount
       - *vapid-mount
       - *gate-key-mount
@@ -717,9 +736,9 @@ services:
       - ${VERA_STATE:-/nonexistent}/svc/browser-broker/credentials:/run/vera/credentials:ro
       # The key the broker wants of every caller: the head's, the services' own.
       - *gate-key-mount
-      # The head's identity key and the Settings records: the raw door checks the signed identity of the person a machine asks for, and whether
+      # The public identity keys and the Settings records: the raw door checks the signed identity of the person a machine asks for, and whether
       # that person may use the profile, a made one included.
-      - *identity-mount
+      - *keyring-mount
       - *settings-records-mount
       - docker-guard-socket:/run/docker-guard:ro
 
@@ -823,6 +842,7 @@ services:
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/browser-live/credentials:/run/vera/credentials:ro
       - *identity-mount
+      - *keyring-mount
       - *settings-records-mount
       # The key the head presents on every panel request (`live-server.mjs` answers 503 to everyone without it).
       - *gate-key-mount
@@ -840,6 +860,7 @@ services:
       - ${VERA_STATE:-/nonexistent}/svc/websearch/credentials:/run/vera/credentials:ro
       # The identity of the person who asked is checked here before their model and account are asked of Settings (src/providers/person-jobs.mjs).
       - *identity-mount
+      - *keyring-mount
 
   # The memory gate between every agent and Hindsight (src/services/memory-gate/gate.mjs). Reads the real Hindsight key and the head's key from
   # its credentials copy.
@@ -852,6 +873,7 @@ services:
     command: ["node", "src/install/run-service.mjs", "memory-gate"]
     environment:
       <<: *service-env
+      VERA_IDENTITY_SIGNING_KEY_FILE: /run/vera/identity-signing.pem
       # The gate listens on the loopback (port 8333) and, with the memory model on a plan, serves Hindsight's model relay (src/services/memory-gate/model-relay.mjs) on a socket of the memory
       # directory, which `hindsight-relay` below puts on a port of Hindsight's bridge.
       VERA_MEMORY_SOCKETS: ${VERA_MEMORY_SOCKETS:-/nonexistent}
@@ -863,6 +885,9 @@ services:
       - ${VERA_STATE:-/nonexistent}/svc/memory-gate/credentials:/run/vera/credentials:ro
       # The identity key, to compute the prefix of the account given to the memory role (a memory model on a plan: the relay, src/services/memory-gate/model-relay.mjs).
       - *identity-mount
+      - *keyring-mount
+      # This service's own key, for the work nobody is waiting for (`src/secrets/identity.mjs`, `SIGNERS`).
+      - ${VERA_CONFIG_HOME:-/nonexistent}/identity/${VERA_TENANT_ID:-vera}.memory.pem:/run/vera/identity-signing.pem:ro
       - *memory-sockets-mount
       - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
       # The weekly memory digest is Web Push (`pushToEveryDevice`, src/services/memory-gate/digest.mjs): the push directory and the signing key.
@@ -1030,6 +1055,7 @@ services:
     # the bind source is never a directory the daemon made.
     environment:
       <<: *service-env
+      VERA_IDENTITY_SIGNING_KEY_FILE: /run/vera/identity-signing.pem
       VERA_AGENTS_FILE: /run/vera/agents.json
     volumes:
       - *svc-home
@@ -1037,6 +1063,9 @@ services:
       - ${VERA_STATE:-/nonexistent}/svc/skills/credentials:/run/vera/credentials:ro
       # The team skills' API verifies the signed identity of the person on every call.
       - *identity-mount
+      - *keyring-mount
+      # This service's own key, for the work nobody is waiting for (`src/secrets/identity.mjs`, `SIGNERS`).
+      - ${VERA_CONFIG_HOME:-/nonexistent}/identity/${VERA_TENANT_ID:-vera}.skills.pem:/run/vera/identity-signing.pem:ro
       - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
 
   watch:
@@ -1051,6 +1080,7 @@ services:
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/watch/credentials:/run/vera/credentials:ro
       - *identity-mount
+      - *keyring-mount
       - *push-mount
       - *vapid-mount
 
@@ -1066,6 +1096,7 @@ services:
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/pages/credentials:/run/vera/credentials:ro
       - *identity-mount
+      - *keyring-mount
 
   # The pages of each project, one git repository each (docs/develop/servers/projects.md): loopback only, under the services' home, so the backup carries them.
   projects:
@@ -1077,6 +1108,7 @@ services:
     command: ["node", "src/install/run-service.mjs", "projects"]
     environment:
       <<: *service-env
+      VERA_IDENTITY_SIGNING_KEY_FILE: /run/vera/identity-signing.pem
       # The voice of a project chat's agent, so that its notes run on a model the person has for that voice.
       VERA_AGENTS_FILE: /run/vera/agents.json
     volumes:
@@ -1084,6 +1116,9 @@ services:
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/projects/credentials:/run/vera/credentials:ro
       - *identity-mount
+      - *keyring-mount
+      # This service's own key, for the work nobody is waiting for (`src/secrets/identity.mjs`, `SIGNERS`).
+      - ${VERA_CONFIG_HOME:-/nonexistent}/identity/${VERA_TENANT_ID:-vera}.projects.pem:/run/vera/identity-signing.pem:ro
       - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
 
   # Plans that last for days (docs/develop/servers/planning.md): loopback only, kept in the head's database. It reads the questions from the gate store under
@@ -1100,6 +1135,7 @@ services:
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/planning/credentials:/run/vera/credentials:ro
       - *identity-mount
+      - *keyring-mount
       - ${VERA_ARTIFACTS:-/nonexistent}:/run/vera/artifacts:ro
 
   # A read-only copy of each repository a project links (docs/develop/servers/code-reader.md): loopback only. Its copies are on a volume nothing else
@@ -1119,7 +1155,7 @@ services:
     volumes:
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/code-reader/credentials:/run/vera/credentials:ro
-      - *identity-mount
+      - *keyring-mount
       - code-reader-copies:/var/lib/vera/code-reader
 
   # Every person's files, one folder per voice (docs/develop/servers/workspace.md): loopback only, no port is published (the service shares the
@@ -1150,6 +1186,7 @@ services:
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/workspace/credentials:/run/vera/credentials:ro
       - *identity-mount
+      - *keyring-mount
       - ${VERA_DATA:-/nonexistent}/workspace:/run/vera/workspace
       - docker-guard-sandbox-socket:/run/docker-guard:ro
       - *sandbox-jobs-key-mount
@@ -1239,6 +1276,7 @@ services:
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/artifacts/credentials:/run/vera/credentials:ro
       - *identity-mount
+      - *keyring-mount
       - ${VERA_ARTIFACTS:-/nonexistent}:/run/vera/artifacts
 
   # The timer units. A `run-service.mjs` whose service has a schedule loops: it runs the job at each tick and
@@ -1357,6 +1395,7 @@ services:
       - ${VERA_STATE:-/nonexistent}/svc/code/credentials:/run/vera/credentials:ro
       # `code_status` verifies the signed identity of the person asking.
       - *identity-mount
+      - *keyring-mount
       # Read-only: a handoff's screenshots are artifacts, and the gate asks whether they exist.
       - ${VERA_ARTIFACTS:-/nonexistent}:/run/vera/artifacts:ro
     healthcheck:

@@ -9,15 +9,16 @@ import { join } from "node:path";
 import { ObjectId } from "mongodb";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createHttp } from "./http.mjs";
 import { createProjects } from "./projects.mjs";
 import { createProposals } from "./proposals.mjs";
 import { createRecords } from "./records.mjs";
 import { createStore } from "./store.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
-const KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const TOKEN = "t".repeat(40);
 const [ADA, GRACE, EVE] = ["a", "b", "e"].map((c) => c.repeat(24));
 const PROJECT = "1".repeat(24);
@@ -51,14 +52,11 @@ test("a shared page is edited by a member under their own name, hidden from othe
     tenantsharedprojects: [],
   };
   const dir = mkdtempSync(join(tmpdir(), "projects-sharing-"));
-  writeFileSync(join(dir, "identity.key"), `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = join(dir, "identity.key");
   const access = serviceAccess({ aud: "projects", tenant: TENANT, tenantId: "t" });
   const projects = createProjects({ store: createStore({ root: join(dir, "repos") }), records: createRecords({ mongo: database(data) }), frame: () => ({ "status.md": "## Now\n" }), proposals: createProposals({ root: join(dir, "proposals") }) });
   const server = serveMcp({ port: 0, token: TOKEN, serverName: "projects", tools: [], call: async () => ({}), http: createHttp({ projects, authorize: access.authorize, fileBytes: 1024 }) });
   await once(server, "listening");
   t.after(() => {
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     server.close();
     server.closeAllConnections();
     rmSync(dir, { recursive: true, force: true });

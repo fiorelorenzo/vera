@@ -45,9 +45,9 @@ jest.mock('~/server/middleware/limiters/machinePairLimiters', () => {
 jest.mock('~/db/models', () => ({ User: {}, Machine: {}, MachinePairing: {} }));
 
 const machinesRemote = require('../machinesRemote');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const SETTINGS_KEY = `settings-${'k'.repeat(24)}`;
-const IDENTITY_KEY = 'identity-key-0123456789-0123456789-abcdef';
 const ENV = { ...process.env };
 /** A value that must reach the machine that asked and nothing else: not a log line, not a header, not another route. */
 const VALUE = `kv-${Math.random().toString(36).slice(2)}-never-logged`;
@@ -89,7 +89,7 @@ beforeAll(async () => {
   const port = await listen(settings);
   process.env.TENANT_SETTINGS_URL = `http://127.0.0.1:${port}`;
   process.env.TENANT_SETTINGS_API_KEY = SETTINGS_KEY;
-  process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+  Object.assign(process.env, IDENTITY_ENV);
   const app = express();
   app.use('/api/machines/remote', machinesRemote);
   head = http.createServer(app);

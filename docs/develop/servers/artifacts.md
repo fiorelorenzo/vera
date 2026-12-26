@@ -16,7 +16,7 @@ An HTTP API and an MCP endpoint run over one store. Clients are the head's Artif
 
 ## What it is given, and what it never sees
 
-The service reads the tenant (`VERA_TENANT_DIR`) and the identity key (`<config home>/identity/<tenant>.key`, mounted read-only) on every call, and it writes only the artifacts directory. It never sees a conversation or a credential of a person. A page is data: it is stored as written, returned only as a JSON string, and shown to a person only by the head, inside a sandbox (below).
+The service reads the tenant (`VERA_TENANT_DIR`) and the identity keyring ([identity.md](../identity.md), mounted read-only) on every call, and it writes only the artifacts directory. It never sees a conversation or a credential of a person. A page is data: it is stored as written, returned only as a JSON string, and shown to a person only by the head, inside a sandbox (below).
 
 ## One store, one writer
 
@@ -142,7 +142,7 @@ artifacts:            # all optional
 ```
 
 The rendered mount also carries `x-vera-identity: {{VERA_IDENTITY:artifacts}}`, which the head fills per
-request. The service reads the tenant (`VERA_TENANT_DIR`) and the identity key (`<config home>/identity/<tenant>.key`,
+request. The service reads the tenant (`VERA_TENANT_DIR`) and the identity keyring ([identity.md](../identity.md),
 mounted read-only into the compose service) per call, so an access change shows without a restart of the service; restart it after an access change,
 as for the other services.
 

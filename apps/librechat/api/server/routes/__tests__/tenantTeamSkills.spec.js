@@ -17,12 +17,12 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 const router = require('../tenantTeamSkills');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const app = express();
 app.use('/api/tenant/team-skills', router);
 
 const KEY = 'skills-key-0001';
-const IDENTITY_KEY = 'i'.repeat(40);
 const originalEnv = { ...process.env };
 
 /** The host's skills service, stood in for: records what it was asked and answers as the test says. */
@@ -57,7 +57,7 @@ describe('/api/tenant/team-skills', () => {
     upstream = await startUpstream();
     process.env.TENANT_SKILLS_URL = `${upstream.url}/`;
     process.env.SKILLS_API_KEY = KEY;
-    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+    Object.assign(process.env, IDENTITY_ENV);
   });
   afterEach(() => {
     upstream.server.close();

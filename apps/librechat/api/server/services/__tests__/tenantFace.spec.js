@@ -1,3 +1,4 @@
+const { IDENTITY_ENV } = require('../../../test/identity');
 const mockGetAgents = jest.fn();
 jest.mock('~/models', () => ({ getAgents: (...args) => mockGetAgents(...args) }));
 jest.mock('@librechat/data-schemas', () => ({
@@ -35,7 +36,7 @@ beforeEach(() => {
   process.env.TENANT_FACE = JSON.stringify(rendered);
   process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:8340';
   process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
-  process.env.VERA_IDENTITY_KEY = 'k'.repeat(40);
+  Object.assign(process.env, IDENTITY_ENV);
   jest.isolateModules(() => {
     ({ liveTenantFace, liveIcons, forgetLiveFace } = require('../tenantFace'));
   });
@@ -47,7 +48,7 @@ afterEach(() => {
   delete process.env.TENANT_FACE;
   delete process.env.TENANT_SETTINGS_URL;
   delete process.env.TENANT_SETTINGS_API_KEY;
-  delete process.env.VERA_IDENTITY_KEY;
+  delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
 });
 
 describe('the faces the head serves', () => {

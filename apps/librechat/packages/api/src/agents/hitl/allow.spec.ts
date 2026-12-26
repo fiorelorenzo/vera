@@ -401,7 +401,9 @@ describe('recordToolApprovalAllows', () => {
     } finally {
       clearToolApprovalHooks();
     }
-    expect(hookContexts).toEqual([{ userId: 'u1', conversationId: 'c1', tenantId: 't1' }]);
+    expect(hookContexts).toEqual([
+      { userId: 'u1', conversationId: 'c1', tenantId: 't1', identityFor: expect.any(Function) },
+    ]);
     expect(addConvoToolApprovalAllows).not.toHaveBeenCalled();
     expect(request.resolvedConversation).toEqual({ conversationId: 'c1' });
   });

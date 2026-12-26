@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { keyringFile, readKeyring } from "../secrets/identity-key.mjs";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync, statSync } from "node:fs";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -25,7 +26,7 @@ function fixtureTenant() {
 }
 
 /** The generated keys (browser gate, identity) are not credentials this tenant declared; these tests are about the declared ones. */
-const GENERATED_KEYS = ["BROWSER_GATE_KEY=", "VERA_IDENTITY_KEY=", "MEMORY_GATE_KEY="];
+const GENERATED_KEYS = ["BROWSER_GATE_KEY=", "VERA_IDENTITY_KEY=", "VERA_IDENTITY_SCHEME=", "MEMORY_GATE_KEY="];
 const withoutGateKey = (text) => text.split("\n").filter((line) => !GENERATED_KEYS.some((key) => line.startsWith(key))).join("\n");
 
 /** A scratch directory with credential files laid out the way `renderSecrets` expects. */
@@ -889,6 +890,28 @@ test("the identity key is rendered for every tenant, 64 hex characters, and a se
     assert.ok(key, "the key line is there");
     assert.notEqual(key, /^BROWSER_GATE_KEY=(.*)$/m.exec(first)?.[1], "it is not the browser gate's key");
     assert.match(readFileSync(renderSecrets(tenant, { clientsDir, outDir }).path, "utf8"), new RegExp(`^VERA_IDENTITY_KEY=${key}$`, "m"));
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test("a render over a secrets.env of before the key pairs accepts the shared secret for that release; a fresh one never does", () => {
+  const clientsDir = scratchClientsDir({ "homebase/hindsight.token": "v\n" });
+  const outDir = mkdtempSync(join(tmpdir(), "render-env-out-"));
+  const tenant = fixtureTenant();
+  tenant.inbox = undefined;
+  tenant.credentials = { HINDSIGHT_API_KEY: "hindsight.token" };
+  const accepted = () => readKeyring(keyringFile(tenant.id)).shared !== null;
+  rmSync(keyringFile(tenant.id), { force: true });
+  try {
+    renderSecrets(tenant, { clientsDir, outDir });
+    assert.equal(accepted(), false, "a fresh installation");
+    writeFileSync(join(outDir, "secrets.env"), `HINDSIGHT_API_KEY=v\nVERA_IDENTITY_KEY=${"a".repeat(64)}\n`);
+    renderSecrets(tenant, { clientsDir, outDir });
+    assert.equal(accepted(), true, "the update to them");
+    renderSecrets(tenant, { clientsDir, outDir });
+    assert.equal(accepted(), true, "rendered again by the same release");
   } finally {
     rmSync(clientsDir, { recursive: true, force: true });
     rmSync(outDir, { recursive: true, force: true });

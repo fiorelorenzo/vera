@@ -58,9 +58,8 @@ try {
   log({ level: "warn", msg: "the secret index could not be written", error: error.message });
 }
 
-const { readIdentityKey, identityKeyFile } = await import("../../secrets/identity-key.mjs");
-const identityFile = process.env.VERA_IDENTITY_KEY_FILE ?? identityKeyFile(id);
-const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readIdentityKey(identityFile) });
+const { readServiceIdentityKey } = await import("../../secrets/identity-service.mjs");
+const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readServiceIdentityKey(tenant.id) });
 
 const { settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, where, eraser } = await wireSettings({ tenant, tenantDir, can: access.can });
 const erase = createErasureRoute({
@@ -71,7 +70,7 @@ const erase = createErasureRoute({
       return null;
     }
   },
-  key: () => readIdentityKey(identityFile),
+  tenantId: tenant.id,
   erase: eraser.erase,
   remaining: eraser.remaining,
   cancel: eraser.release,

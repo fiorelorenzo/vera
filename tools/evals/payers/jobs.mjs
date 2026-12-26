@@ -135,7 +135,7 @@ export function backdate(stack, conversationId, minutes) {
 
 /** One tool call to a service of the run, signed as the head signs one for the person. */
 export function serviceTool(stack, person, { url, aud, credential, name, args }) {
-  const identity = signIdentity({ uid: person.id, email: person.email, aud }, stack.identity);
+  const identity = signIdentity({ uid: person.id, email: person.email, aud }, stack.head);
   const { status, text } = stack.inside(url, {
     method: "POST",
     headers: { authorization: `Bearer ${credential}`, "content-type": "application/json", accept: "application/json, text/event-stream", [IDENTITY_HEADER]: identity },

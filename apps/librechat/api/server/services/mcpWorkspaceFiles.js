@@ -121,7 +121,7 @@ async function askWorkspace({ what, path, user, voice, label, env, fetchImpl }) 
       `${label}: this installation has no workspace to read a file from.`,
     );
   }
-  const identity = identityHeaders(user, { aud: 'workspace', voice, key: env.VERA_IDENTITY_KEY });
+  const identity = identityHeaders(user, { aud: 'workspace', voice, env });
   if (Object.keys(identity).length === 0) {
     throw new WorkspaceFileError(
       `${label}: the person of this call could not be identified, so no file was read.`,

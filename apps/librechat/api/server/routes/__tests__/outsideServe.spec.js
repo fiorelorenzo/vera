@@ -9,6 +9,7 @@ const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const passport = require('passport');
 const { MongoMemoryServer } = require('mongodb-memory-server');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 /** The head's own MCP layer, stood in for below the call path a machine's relay shares. */
 const mockMcp = { setup: { mcpConfig: {} }, policy: undefined, tools: {}, status: {} };
@@ -210,7 +211,7 @@ beforeAll(async () => {
   origin = originOf(server);
   Object.assign(process.env, {
     DOMAIN_SERVER: origin,
-    VERA_IDENTITY_KEY: 'k'.repeat(64),
+    ...IDENTITY_ENV,
     TENANT_MEMORY_GATE_URL: upstreamOrigin,
     MEMORY_GATE_KEY: 'gate-key',
     TENANT_SKILLS_URL: upstreamOrigin,
@@ -922,6 +923,7 @@ describe('what no answer carries', () => {
       'gate-key',
       'skills-key',
       'projects-key',
+      process.env.VERA_IDENTITY_SIGNING_KEY_FILE,
       process.env.VERA_IDENTITY_KEY,
       who.token,
       upstreamOrigin,

@@ -34,7 +34,7 @@ import { detectChallenge } from "./challenge-detect.mjs";
 import { FRAME_TOOLS, draftProbeFn, frameLine, frameProbeFn, probeText, probeHoldsPassword, probeSite, discardSavedShot, selectedPageId, createFrameStore } from "./frames.mjs";
 import { screenshotArgs, fitScreenshotForModel } from "./model-screenshot.mjs";
 import { PAGE_MUTATING_TOOLS, SECRET_TOOL } from "./gated-tools.mjs";
-import { HANDOFF_TOOL_NAMES, handoffTools, createHandoffClient, childEnv } from "./handoff-tools.mjs";
+import { HANDOFF_IDENTITY_META, HANDOFF_TOOL_NAMES, handoffTools, createHandoffClient, childEnv } from "./handoff-tools.mjs";
 import { WORKSPACE_TOOL_NAMES, WORKSPACE_ENV, IDENTITY_META, workspaceTools, createWorkspaceClient } from "./workspace-tools.mjs";
 import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, enterOf, isCodeHost, isMessagePage, isMoneyPage, isSubmitCall } from "./gate-rules.mjs";
 import { readScript, SCRIPT_REFUSAL_HINT } from "./script-reader.mjs";
@@ -1490,13 +1490,18 @@ onLines(process.stdin, (line) => {
     return;
   }
 
-  // The identity the head signed for this call (the person, the voice, the workspace audience) is the workspace tools' alone: it is taken out of the call here, so the browser server never sees it.
-  let identity = null;
-  if (WORKSPACE_ON && msg.params?._meta && typeof msg.params._meta === "object" && IDENTITY_META in msg.params._meta) {
-    identity = typeof msg.params._meta[IDENTITY_META] === "string" ? msg.params._meta[IDENTITY_META] : null;
-    delete msg.params._meta[IDENTITY_META];
-    line = JSON.stringify(msg);
+  // The identities the head signed for this call are this shim's own tools' alone (the workspace's and the handoff's): they are taken out of the call here, so the
+  // browser server never sees them.
+  const signed = {};
+  if (msg.params?._meta && typeof msg.params._meta === "object") {
+    for (const key of [IDENTITY_META, HANDOFF_IDENTITY_META]) {
+      if (!(key in msg.params._meta)) continue;
+      signed[key] = typeof msg.params._meta[key] === "string" ? msg.params._meta[key] : null;
+      delete msg.params._meta[key];
+      line = JSON.stringify(msg);
+    }
   }
+  const identity = signed[IDENTITY_META] ?? null;
   let conversation = null;
   if (TABS_ON && typeof msg.params?._meta?.[CONVERSATION_META] === "string") {
     conversation = msg.params._meta[CONVERSATION_META];
@@ -1506,7 +1511,7 @@ onLines(process.stdin, (line) => {
   // The two handoff tools are the dispatch service's, asked for this mount's own profile; the browser server never sees them, and they
   // wait for no profile, no snapshot and no gate (a handoff is how a person comes to hold the profile, and the service decides the rest).
   if (HANDOFF_ON && HANDOFF_TOOL_NAMES.includes(name)) {
-    handoffClient.call(name, msg.params?.arguments, msg.params?._meta).then(
+    handoffClient.call(name, msg.params?.arguments, msg.params?._meta, signed[HANDOFF_IDENTITY_META]).then(
       ({ isError, text }) => toolText(msg.id, text, isError),
       (err) => {
         console.error(`[browser-guard] ${name} failed: ${err.name}`);

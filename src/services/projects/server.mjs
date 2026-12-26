@@ -28,7 +28,7 @@ import { TEMPORARY_READS, createTools } from "./tools.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
 import { eraseProjectsPerson, projectsRemaining } from "./erase.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
-import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
+import { readDerivationKey } from "../../secrets/identity-service.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -76,7 +76,7 @@ function voiceOf(agentId) {
   }
 }
 // Nothing is proposed from, or for, a person who was erased (`../../erasure/erased.mjs`).
-const erased = erasedSet({ file: join(stateDir, "erased-accounts.json"), key: () => readServiceIdentityKey(tenant()?.id) });
+const erased = erasedSet({ file: join(stateDir, "erased-accounts.json"), key: () => readDerivationKey(tenant()?.id) });
 let pass = null;
 if (tenant()?.models?.services?.skills?.model) {
   const jobs = createPersonJobs({ tenant, aud: "projects", bearer: () => token, ledger: createJobLedger({ token: () => token, log }) });
@@ -106,6 +106,7 @@ const server = serveMcp({
   port: PORT,
   token,
   serverName: "projects",
+  probes: ["list_projects"],
   tools: tools.definitions,
   call: tools.call,
   temporaryReads: TEMPORARY_READS,

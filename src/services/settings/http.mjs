@@ -125,26 +125,28 @@ import { StoreError } from "./store.mjs";
 const MAX_BODY = 4 * 1024 * 1024;
 
 /**
- * The host services that reach a project's linked repositories, each with its own bearer and an identity signed for its audience: the
- * code reader (which alone is given tokens) and the projects service (whose tool lists them with their last commit).
+ * The host services that reach a project's linked repositories, each with its own bearer and the identity the head signed for it, forwarded as
+ * it came: the code reader (which alone is given tokens; to the planning service's question it lists them too) and the projects service (whose
+ * tool lists them with their last commit).
  */
 export const REPOSITORY_CALLERS = Object.freeze([
-  { aud: "code-read", credential: "CODE_READER_API_KEY", token: true },
-  { aud: "projects", credential: "PROJECTS_API_KEY", token: false },
+  { aud: "code-read", lists: ["code-read", "planning"], credential: "CODE_READER_API_KEY", token: true },
+  { aud: "projects", lists: ["projects"], credential: "PROJECTS_API_KEY", token: false },
 ]);
 const LINK = /^[A-Za-z0-9_-]{8,40}$/;
 const OBJECT_ID = /^[0-9a-f]{24}$/;
 
 /**
- * The host services that do a model job for one person and ask what it may run on: the audience of the identity each sends, which is also
- * whose bearer it presents, the credential that bearer is, and the one job it may ask the model of.
+ * The host services that do a model job for one person and ask what it may run on: whose bearer each presents (`aud`), the credential that
+ * bearer is, the one job it may ask the model of, the audiences of the identities it forwards as the head signed them, and the key of its own
+ * for work nobody is waiting for. The web search service has none: a research it pays for was asked by a person, in the code reader or a plan.
  */
 export const SERVICE_CALLERS = Object.freeze([
-  { aud: "websearch", credential: "WEBSEARCH_API_KEY", job: "research" },
-  { aud: "skills", credential: "SKILLS_API_KEY", job: "skills" },
-  { aud: "projects", credential: "PROJECTS_API_KEY", job: "skills" },
+  { aud: "websearch", accepts: ["websearch", "code-read", "planning"], credential: "WEBSEARCH_API_KEY", job: "research" },
+  { aud: "skills", accepts: ["skills"], signer: "skills", credential: "SKILLS_API_KEY", job: "skills" },
+  { aud: "projects", accepts: ["projects"], signer: "projects", credential: "PROJECTS_API_KEY", job: "skills" },
   // The memory gate asks for the work on one person's archive; its bearer is the key the head presents to it, which no tenant file declares (`gate-key.mjs`).
-  { aud: "memory", credential: "MEMORY_GATE_KEY", job: "memory" },
+  { aud: "memory", accepts: ["memory"], signer: "memory", credential: "MEMORY_GATE_KEY", job: "memory" },
 ]);
 const ID = /^[0-9a-zA-Z-]{7,64}$/;
 const REF = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
@@ -241,7 +243,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
    * is not its to ask, and answers as a wrong key does.
    */
   async function repositoryCall(req, url, service) {
-    const forwarded = identify(req.headers, service.aud);
+    const forwarded = identify(req.headers, req.method === "GET" ? service.lists : service.aud);
     if (!forwarded.ok) throw new HttpError(forwarded.status, forwarded.reason, forwarded.status === 401 ? "unauthorized" : "forbidden");
     // Such a call is a chat's: one whose identity names no project reaches none, whatever the argument says.
     if (!forwarded.caller.project) throw new HttpError(404, "not found", "not_found");
@@ -255,6 +257,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
     const url = new URL(req.url ?? "/", "http://localhost");
     let status = 500;
     let who = null;
+    let signedBy = null;
     const send = (code, body, extra = {}) => {
       status = code;
       const text = JSON.stringify(body);
@@ -282,14 +285,15 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
           who = answered.who;
           return send(200, answered.body);
         }
-        // A host service's own bearer opens two reads, the model of its job and the accounts that pay for it, and only for an identity signed for
-        // that service: a forged or Settings-audience identity is refused here.
+        // A host service's own bearer opens two reads, the model of its job and the accounts that pay for it, and only for an identity the head
+        // signed for that service or for a call it forwards, or one signed with that job's own key: any other is refused here.
         const jobRoute = req.method === "GET" && accounts !== undefined && (url.pathname === "/v1/accounts/model" || url.pathname === "/v1/accounts/route");
         const service = jobRoute && given ? SERVICE_CALLERS.find((entry) => { const own = serviceKey(entry.credential); return own !== "" && sameSecret(given, own); }) : undefined;
         if (service) {
-          const forwarded = identify(req.headers, service.aud);
+          const forwarded = identify(req.headers, service.accepts, service.signer ? ["head", service.signer] : ["head"]);
           if (!forwarded.ok) throw new HttpError(forwarded.status, forwarded.reason, forwarded.status === 401 ? "unauthorized" : "forbidden");
           who = forwarded.caller.email ?? null;
+          signedBy = forwarded.caller.via ?? null;
           const query = url.searchParams;
           const background = query.get("background") === "1";
           if (url.pathname === "/v1/accounts/route") return send(200, await accounts.route(forwarded.caller, query.get("service"), { model: query.get("model") ?? undefined, background }));
@@ -572,7 +576,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         send(500, { ok: false, code: "internal", message: "something went wrong; the operator can read the service log" });
       }
     } finally {
-      log({ level: "info", method: req.method, path: url.pathname, status, who, ms: Date.now() - started });
+      log({ level: "info", method: req.method, path: url.pathname, status, who, ...(signedBy ? { key: signedBy } : {}), ms: Date.now() - started });
     }
   });
 }

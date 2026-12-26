@@ -7,12 +7,13 @@
 // URL, the person's signed identity checked against the tenant file, the one open handoff per profile, the push, `HUMAN_HAS_CONTROL` while it
 // is open), and this module is its client: one JSON-RPC session over HTTP, the same two tools called by name. What it adds is only what
 // decides WHICH profile and WHO: the URL names the mount's own profile (the head's renderer builds it from the mount, `BROWSER_HANDOFF_URL`)
-// and the person is the signed-in user the head spawned this process for (`BROWSER_USER_ID`, `BROWSER_USER_EMAIL`), signed here with the
-// head's identity key as the approval hook signs for the same service. The door is the head's key (`BROWSER_GATE_KEY`, the one the shim already
-// presents to that service's other routes). Nothing the model passes names a profile or a person.
+// and the person is the one the head signed for in this call's `_meta` (`vera/handoff-identity`, audience `escalation`; this process holds no
+// key and signs nothing). The door is the head's key (`BROWSER_GATE_KEY`, the one the shim already presents to that service's other routes).
+// Nothing the model passes names a profile or a person.
 //
 // Pure of the shim and import-light: the shim runs in the head's container where this directory is mounted and nothing else of the repo is.
-import { identityHeaderFor, IDENTITY_HEADER } from "./identity-header.mjs";
+/** The `_meta` key the head puts the signed identity of the person under, for the escalation service. */
+export const HANDOFF_IDENTITY_META = "vera/handoff-identity";
 
 export const HANDOFF_TOOL_NAMES = Object.freeze(["request_handoff", "end_handoff"]);
 
@@ -64,22 +65,20 @@ const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 
 /**
  * A client of one escalation handoff surface.
- * @param {{ env?: Record<string, string | undefined>, fetchFn?: typeof fetch, now?: () => number, timeoutMs?: number }} [opts] `env` is the shim's own environment.
- * @returns {{ call: (name: string, args: unknown, meta?: unknown) => Promise<{ isError: boolean, text: string }> }}
+ * @param {{ env?: Record<string, string | undefined>, fetchFn?: typeof fetch, timeoutMs?: number }} [opts] `env` is the shim's own environment.
+ * @returns {{ call: (name: string, args: unknown, meta?: unknown, identity?: string | null) => Promise<{ isError: boolean, text: string }> }}
  */
-export function createHandoffClient({ env = process.env, fetchFn = fetch, now = Date.now, timeoutMs = 30_000 } = {}) {
+export function createHandoffClient({ env = process.env, fetchFn = fetch, timeoutMs = 30_000 } = {}) {
   let session = null;
 
-  const post = async (body, extra = {}) => {
-    const identity = identityHeaderFor({ uid: env.BROWSER_USER_ID, email: env.BROWSER_USER_EMAIL, aud: "escalation" }, env.VERA_IDENTITY_KEY, { now: now() });
-    if (!identity) return { status: 0, reason: "identity" };
+  const post = async (identity, body, extra = {}) => {
     const res = await fetchFn(env.BROWSER_HANDOFF_URL, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         accept: "application/json",
         authorization: `Bearer ${env.BROWSER_GATE_KEY}`,
-        [IDENTITY_HEADER]: identity,
+        "x-vera-identity": identity,
         ...extra,
       },
       body: JSON.stringify(body),
@@ -95,43 +94,44 @@ export function createHandoffClient({ env = process.env, fetchFn = fetch, now = 
     return { status: res.status, json, sessionId: res.headers.get("mcp-session-id") };
   };
 
-  async function open() {
-    const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "browser-guard", version: "1.0.0" } } });
+  async function open(identity) {
+    const init = await post(identity, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "browser-guard", version: "1.0.0" } } });
     if (init.status !== 200 || !init.sessionId) return init;
-    await post({ jsonrpc: "2.0", method: "notifications/initialized" }, { "mcp-session-id": init.sessionId });
+    await post(identity, { jsonrpc: "2.0", method: "notifications/initialized" }, { "mcp-session-id": init.sessionId });
     session = init.sessionId;
     return init;
   }
 
-  async function callOnce(name, args, meta) {
+  async function callOnce(identity, name, args, meta) {
     if (!session) {
-      const opened = await open();
+      const opened = await open(identity);
       if (!session) return opened;
     }
     const conversationId = typeof meta?.["librechat/conversationId"] === "string" && CONVERSATION_ID.test(meta["librechat/conversationId"]) ? meta["librechat/conversationId"] : null;
     return post(
+      identity,
       { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: argumentsFor(name, args), ...(conversationId ? { _meta: { "librechat/conversationId": conversationId } } : {}) } },
       { "mcp-session-id": session },
     );
   }
 
   return {
-    async call(name, args, meta) {
+    async call(name, args, meta, identity) {
       if (!HANDOFF_TOOL_NAMES.includes(name)) return { isError: true, text: `unknown tool: ${name}` };
       if (!env.BROWSER_HANDOFF_URL || !env.BROWSER_GATE_KEY) return { isError: true, text: "this browser connector is not set up to hand over its screen (no handoff service address). Tell the person and stop." };
+      if (typeof identity !== "string" || identity === "") return { isError: true, text: "this browser connector could not tell whose chat this is, so it cannot hand over the screen. Tell the person and stop." };
       let answer;
       try {
-        answer = await callOnce(name, args, meta);
+        answer = await callOnce(identity, name, args, meta);
         // The service forgot the session (it restarted): one new session, then the call again.
         if (answer.status === 404) {
           session = null;
-          answer = await callOnce(name, args, meta);
+          answer = await callOnce(identity, name, args, meta);
         }
       } catch {
         session = null;
         return { isError: true, text: "the handoff service could not be reached. Say so; do not tell the person to log in on their own." };
       }
-      if (answer.reason === "identity") return { isError: true, text: "this browser connector could not tell whose chat this is, so it cannot hand over the screen. Tell the person and stop." };
       if (answer.status === 401 || answer.status === 403) {
         session = null;
         return { isError: true, text: "the handoff service refused this account. Tell the person and stop." };
@@ -145,12 +145,11 @@ export function createHandoffClient({ env = process.env, fetchFn = fetch, now = 
 }
 
 /**
- * What only the shim's own handoff client reads: the address of the escalation handoff surface, the identity key that signs for it and the
- * person it signs for. The browser server the shim spawns after the `--` (the HTTP client of a container browser, chrome-devtools-mcp) and anything
- * that server starts has no use for them, and a page the model drives must never be one bug away from a key that signs as any person.
+ * What only the shim's own handoff client reads: the address of the escalation handoff surface, and whose process this is. The browser server the shim
+ * spawns after the `--` (the HTTP client of a container browser, chrome-devtools-mcp) and anything that server starts has no use for them.
  * (The head's key it presents, `BROWSER_GATE_KEY`, stays: the child asks the browser broker with it.)
  */
-export const HANDOFF_ENV = Object.freeze(["BROWSER_HANDOFF_URL", "VERA_IDENTITY_KEY", "BROWSER_USER_ID", "BROWSER_USER_EMAIL"]);
+export const HANDOFF_ENV = Object.freeze(["BROWSER_HANDOFF_URL", "BROWSER_USER_ID"]);
 
 /**
  * `env` as the child of the shim gets it: a copy without the handoff variables and without `also` (the other variables only the shim itself reads: the workspace address and bearer of `workspace-tools.mjs`).

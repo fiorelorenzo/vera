@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import {
   accountPrefixes,
   subscriptionFetch,
@@ -9,9 +8,9 @@ import {
   subscriptionRefusalCode,
   SUBSCRIPTION_ACCOUNT_MESSAGE,
 } from './subscriptionPrefix';
+import { setTenantPlaceholderResolver } from './tenantPlaceholders';
 import type { SubscriptionRoutes } from './subscriptionPrefix';
 
-const KEY = '0123456789abcdef0123456789abcdef';
 const PREFIX = 'addc35e7efcbf02b66ad6e2d7';
 const SECOND = 'a0123456789abcdef01234567';
 const URL = 'http://127.0.0.1:8331/v1/messages';
@@ -29,7 +28,6 @@ const MAP = {
 
 const saved = {
   providers: process.env.TENANT_MODEL_PROVIDERS,
-  key: process.env.VERA_IDENTITY_KEY,
   settingsUrl: process.env.TENANT_SETTINGS_URL,
   settingsKey: process.env.TENANT_SETTINGS_API_KEY,
 };
@@ -39,13 +37,15 @@ const sentBody = (fetchMock: jest.Mock, call = 0) =>
 
 beforeEach(() => {
   process.env.TENANT_MODEL_PROVIDERS = JSON.stringify(MAP);
-  process.env.VERA_IDENTITY_KEY = KEY;
+  /** The head's signer (`tenantIdentity.js`) is the api's; here it says whom it was asked to sign, and for which service. */
+  setTenantPlaceholderResolver((value, user) =>
+    value.replace('{{VERA_IDENTITY:settings}}', `signed:settings:${user?.id}:${user?.email}`),
+  );
 });
 
 afterEach(() => {
   for (const [name, value] of [
     ['TENANT_MODEL_PROVIDERS', saved.providers],
-    ['VERA_IDENTITY_KEY', saved.key],
     ['TENANT_SETTINGS_URL', saved.settingsUrl],
     ['TENANT_SETTINGS_API_KEY', saved.settingsKey],
   ] as const) {
@@ -554,16 +554,8 @@ describe('accountPrefixes', () => {
     expect(url).toBe('http://127.0.0.1:8340/v1/accounts/route?service=claude&model=claude-opus-5');
     const headers = init.headers as Record<string, string>;
     expect(headers.authorization).toBe('Bearer settings-key');
-    /** The identity is the host's own format: `v1.<claims>.<HMAC>` under the identity key, audience `settings`. */
-    const [version, claims, signature] = headers['x-vera-identity'].split('.');
-    expect(version).toBe('v1');
-    expect(signature).toBe(createHmac('sha256', KEY).update(`v1.${claims}`).digest('base64url'));
-    const decoded = JSON.parse(Buffer.from(claims, 'base64url').toString('utf8')) as Record<
-      string,
-      unknown
-    >;
-    expect(decoded).toMatchObject({ uid: 'user-1', email: 'ada@example.com', aud: 'settings' });
-    expect((decoded.exp as number) - (decoded.iat as number)).toBe(60);
+    /** The identity is the head's signer's, asked for this person and the Settings service. */
+    expect(headers['x-vera-identity']).toBe('signed:settings:user-1:Ada@Example.com');
   });
 
   it('carries the picked account in the query, encoded, and nothing else', async () => {
@@ -574,18 +566,21 @@ describe('accountPrefixes', () => {
     );
   });
 
-  it('cannot be asked without the address, the key or the identity key, and throws while the service is away', async () => {
+  it('cannot be asked without the address, the key or a signed identity, and throws while the service is away', async () => {
     const spy = answer({ accounts: [{ prefix: PREFIX }] });
     for (const [name, value] of [
       ['TENANT_SETTINGS_URL', ''],
       ['TENANT_SETTINGS_API_KEY', ''],
-      ['VERA_IDENTITY_KEY', 'short'],
+      ['TENANT_SETTINGS_URL', ' '],
     ] as const) {
       const before = process.env[name];
       process.env[name] = value;
       expect(await accountPrefixes(who)).toBeNull();
       process.env[name] = before;
     }
+    setTenantPlaceholderResolver(() => '');
+    expect(await accountPrefixes(who)).toBeNull();
+    setTenantPlaceholderResolver((value) => (value ? 'signed' : ''));
     expect(spy).not.toHaveBeenCalled();
     spy.mockResolvedValue(new Response('{}', { status: 403 }));
     expect(await accountPrefixes(who)).toBeNull();

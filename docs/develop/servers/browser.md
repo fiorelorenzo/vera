@@ -106,9 +106,8 @@ asked again, and `BROWSER_APPROVAL_MS` bounds how long an unused yes stays valid
 
 The two head routes need the signed identity (`x-vera-identity`, audience `escalation`,
 capability `browser.use`, `docs/administer/multi-user.md`) as well as the shared key; without it they answer 401, and an account
-without `browser.use` 403. The hook signs it from the context the head gives it (`userId` and `userEmail`, with
-`VERA_IDENTITY_KEY` from the head's environment: `guard/identity-header.mjs`, a signer kept to `node:crypto`
-because the head's container mounts only that directory). The user id in the request body is not read: the question is
+without `browser.use` 403. The hook signs it from the context the head gives it (the head signs it and hands it to the hook in
+its context, since no guard process holds a key). The user id in the request body is not read: the question is
 stored under the identity's user, only that user's `chat-decision` is accepted (another user gets "no such question", the
 answer an unknown question gets), its push goes to that user's devices alone and the close after the answer likewise
 (`pushToSubscribers(..., { userId })`). A preflight on a browser mount the caller cannot reach (`canReachServer`: a mount

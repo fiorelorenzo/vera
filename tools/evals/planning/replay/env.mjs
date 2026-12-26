@@ -2,7 +2,6 @@
 // repositories (`repo_*`, research included), the planning service's own tools over its store, gates, board reader, comparison
 // and filer, with the tracker held in memory from the case's board. What stands in for the head is said where it does
 // (docs/develop/evals-planning-replay.md, "What a replay leaves out").
-import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { chatStrings } from "../../../../src/render/chat-strings.mjs";
@@ -60,7 +59,6 @@ const forModel = (definitions) => definitions.map(({ name, description, inputSch
  * The code reader's tools as a voice has them. `complete` offers `repo_research`; the research reports are kept in `reports`.
  */
 export function codeTools({ reader, complete, reports = createReports(), now = Date.now, language = "en" }) {
-  const identityKey = randomBytes(32).toString("hex");
   const research = complete
     ? createRepoResearch({
         tenant: () => ({ codeReader: { research: DEFAULT_RESEARCH_LIMITS }, features: { planning: true } }),
@@ -71,7 +69,6 @@ export function codeTools({ reader, complete, reports = createReports(), now = D
         },
         reader,
         reports,
-        identityKey: () => identityKey,
         words: chatStrings(language).codeResearch,
         now,
       })

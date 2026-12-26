@@ -43,6 +43,7 @@ jest.mock('~/app/config', () => ({
   getCustomEndpointConfig: (...args: unknown[]) => mockGetCustomEndpointConfig(...args),
 }));
 
+import { setTenantPlaceholderResolver } from '~/utils/tenantPlaceholders';
 import { getTokenConfigKey, initializeCustom } from './initialize';
 import { SCOPED_TOKEN_CONFIG_KEY_PREFIX } from '../keys';
 
@@ -756,17 +757,15 @@ describe('initializeCustom – native Anthropic provider', () => {
 
 describe('initializeCustom – subscription prefix fetch', () => {
   const originalProviders = process.env.TENANT_MODEL_PROVIDERS;
-  const originalKey = process.env.VERA_IDENTITY_KEY;
   const originalSettings = [
     process.env.TENANT_SETTINGS_URL,
     process.env.TENANT_SETTINGS_API_KEY,
   ] as const;
   const realFetch = globalThis.fetch;
-  const KEY = '0123456789abcdef0123456789abcdef';
-
   beforeEach(() => {
     jest.clearAllMocks();
-    process.env.VERA_IDENTITY_KEY = KEY;
+    /** The api's signer of the person's identity. */
+    setTenantPlaceholderResolver(() => 'signed');
     process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:8340';
     process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
     /** The Settings service's answer to "which accounts may this person's turn use" is stood in for. */
@@ -792,9 +791,9 @@ describe('initializeCustom – subscription prefix fetch', () => {
 
   afterEach(() => {
     globalThis.fetch = realFetch;
+    setTenantPlaceholderResolver();
     for (const [name, value] of [
       ['TENANT_MODEL_PROVIDERS', originalProviders],
-      ['VERA_IDENTITY_KEY', originalKey],
       ['TENANT_SETTINGS_URL', originalSettings[0]],
       ['TENANT_SETTINGS_API_KEY', originalSettings[1]],
     ] as const) {

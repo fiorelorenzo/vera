@@ -25,7 +25,7 @@ import { parseDocument, parse as parseYaml } from "yaml";
 import { BROWSER_UA } from "../../../src/install/admin.mjs";
 import { layoutFor } from "../../../src/install/install.mjs";
 import { signIdentity } from "../../../src/secrets/identity.mjs";
-import { identityKeyFile } from "../../../src/secrets/identity-key.mjs";
+import { readServiceSigner } from "../../../src/secrets/identity-service.mjs";
 import { catalog } from "../../../src/services/settings/connector-catalog/index.mjs";
 import { PEOPLE, declareRoles, trimTenant } from "./tenant-edit.mjs";
 
@@ -98,7 +98,7 @@ function who(tenant, name) {
 /** The Settings service's HTTP API as `person`: the bearer the head holds and a fresh signed identity per request. */
 function settingsClient(L, tenant, tenantId) {
   const bearer = readFileSync(join(L.credentialDir, tenant.credentials.SETTINGS_API_KEY), "utf8").trim();
-  const key = readFileSync(identityKeyFile(tenantId), "utf8").trim();
+  const key = readServiceSigner(tenantId, "head");
   return async (person, method, path, body) => {
     const headers = { authorization: `Bearer ${bearer}`, "x-vera-identity": signIdentity({ ...who(tenant, person), aud: "settings" }, key), "content-type": "application/json" };
     const res = await fetch(`http://127.0.0.1:${tenant.settings?.port ?? SETTINGS_PORT}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60_000) });

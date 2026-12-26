@@ -1,7 +1,7 @@
-const KEY = 'k'.repeat(64);
 const USER = { id: '65f0c0ffee0123456789abcd', email: 'ada@example.com', name: 'Ada' };
 
 const { createLibraryClient, LibraryError } = require('./library');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const reply = (status, body) => ({
   ok: status >= 200 && status < 300,
@@ -33,11 +33,11 @@ function setup({ env = {}, answers = [] } = {}) {
 describe('the head’s client of the skills service’s library', () => {
   beforeEach(() => {
     process.env.TENANT_ACCESS = JSON.stringify({ owner: 'ada@example.com' });
-    process.env.VERA_IDENTITY_KEY = KEY;
+    Object.assign(process.env, IDENTITY_ENV);
   });
   afterEach(() => {
     delete process.env.TENANT_ACCESS;
-    delete process.env.VERA_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
   });
 
   it('is enabled only with the tenant layer, the service’s address and key, and the people directory', () => {

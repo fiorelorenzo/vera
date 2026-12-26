@@ -1,6 +1,6 @@
 const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('../tenantChoices');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
-const KEY = 'k'.repeat(40);
 const SAM = { id: 'u1', email: 'sam@example.com' };
 const GROUPS = [{ id: 'openai', providerId: 'openai', models: [] }];
 
@@ -9,7 +9,7 @@ describe('fetchChoices', () => {
   beforeEach(() => {
     process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:8340/';
     process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
-    process.env.VERA_IDENTITY_KEY = KEY;
+    Object.assign(process.env, IDENTITY_ENV);
     spy = jest
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response(JSON.stringify({ groups: GROUPS })));
@@ -18,7 +18,7 @@ describe('fetchChoices', () => {
     jest.restoreAllMocks();
     delete process.env.TENANT_SETTINGS_URL;
     delete process.env.TENANT_SETTINGS_API_KEY;
-    delete process.env.VERA_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
   });
 
   it("asks for the signed-in person's own choices, signed, and returns the groups", async () => {
@@ -78,7 +78,12 @@ describe('fetchChoices', () => {
     spy.mockRejectedValueOnce(new Error('timeout'));
     expect(await fetchChoices(SAM)).toBeNull();
     expect(await fetchChoices(null)).toBeNull();
-    for (const name of ['TENANT_SETTINGS_URL', 'TENANT_SETTINGS_API_KEY', 'VERA_IDENTITY_KEY']) {
+    for (const name of [
+      'TENANT_SETTINGS_URL',
+      'TENANT_SETTINGS_API_KEY',
+      'VERA_IDENTITY_SIGNING_KEY_FILE',
+      'VERA_TENANT_ID',
+    ]) {
       const before = process.env[name];
       process.env[name] = '';
       spy.mockClear();

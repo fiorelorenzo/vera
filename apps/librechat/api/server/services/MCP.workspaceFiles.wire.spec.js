@@ -60,11 +60,11 @@ const { MCPManager, MCPConnection, MCPServersRegistry } = require('@librechat/ap
 const { Constants, Permissions, PermissionTypes } = require('librechat-data-provider');
 const { createMCPTool } = require('./MCP');
 const { rememberApprovedFiles } = require('./approvalLedger');
+const { IDENTITY_ENV } = require('../../test/identity');
 
 const D = Constants.mcp_delimiter;
 const SERVER = 'gws-personal';
 const DRIVE = 'create_drive_file';
-const IDENTITY_KEY = 'k'.repeat(64);
 const BEARER = 'workspace-bearer';
 const MIB = 1024 * 1024;
 /** A 300 KB document with every byte value in it, so a text round trip or a truncation shows. */
@@ -238,14 +238,15 @@ describe('a workspace file handed to another server tool, on a real MCP wire', (
     for (const name of [
       'TENANT_WORKSPACE_URL',
       'WORKSPACE_API_KEY',
-      'VERA_IDENTITY_KEY',
+      'VERA_IDENTITY_SIGNING_KEY_FILE',
+      'VERA_TENANT_ID',
       'TENANT_VOICE_AGENTS',
     ]) {
       saved[name] = process.env[name];
     }
     process.env.TENANT_WORKSPACE_URL = workspace.url;
     process.env.WORKSPACE_API_KEY = BEARER;
-    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+    Object.assign(process.env, IDENTITY_ENV);
     process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_elia: 'elia', agent_lucia: 'lucia' });
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-workspacefiles-wire-'));
     process.env.MCP_WRITE_RECEIPTS_DIR = dir;

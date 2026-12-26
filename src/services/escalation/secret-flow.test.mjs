@@ -21,9 +21,11 @@ import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { freePort } from "../../../guard/free-port.fixture.mjs";
 import { looseListing } from "../browser-broker/listing.fixture.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 const GATE_KEY = "e".repeat(64);
-const ID_KEY = "i".repeat(64);
+const KEYS = testIdentity("homebase");
+const ID_KEY = KEYS.head;
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHIM = join(HERE, "../../../guard/mcp-shim.mjs");
 const FAKE = join(HERE, "../../../guard/fake-devtools.fixture.mjs");
@@ -63,13 +65,11 @@ async function boot(t, { routing = false, pageUrl, env = {}, shimEnv } = {}) {
   const out = { get server() { return serverOutput(); }, shim: "", shimOut: "", shimLines: [] };
   const keyFile = join(home, "browser-gate.key");
   writeFileSync(keyFile, `${GATE_KEY}\n`, { mode: 0o600 });
-  const idKeyFile = join(home, "identity.key");
-  writeFileSync(idKeyFile, `${ID_KEY}\n`, { mode: 0o600 });
   const { child: server, port, base, output } = await startListeningServer({
     script: join(HERE, "server.mjs"),
     portEnv: "ESCALATION_PORT",
     env: {
-      BROWSER_GATE_KEY_FILE: keyFile, VERA_IDENTITY_KEY_FILE: idKeyFile, HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_CLIENTS_DIR: clientsDir,
+      BROWSER_GATE_KEY_FILE: keyFile, ...KEYS.env, HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_CLIENTS_DIR: clientsDir,
       BROWSER_DECISION_LOG: join(home, "decisions.jsonl"), SECRET_VALUE_TTL_MS: "2500", SECRET_MAX_ASKS: "50", ...env,
     },
   });

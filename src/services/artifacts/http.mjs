@@ -144,7 +144,7 @@ export function createArtifactsServer({ store, key, operatorKey = () => null, ma
   /** Who a request is: the owner for the operator key, else the person its signed identity names. */
   const callerOf = (headers) => (headers[VIA] === "operator" ? access.operator() : access.authorize(headers));
   const tools = createTools({ store, baseUrl, authorize: callerOf, strings });
-  const rpc = createRpcHandler({ serverName: "artifacts", tools: tools.definitions, call: tools.call });
+  const rpc = createRpcHandler({ serverName: "artifacts", tools: tools.definitions, call: tools.call, probes: ["list_artifacts"] });
   const urlOf = (slug) => (baseUrl ? `${baseUrl.replace(/\/+$/, "")}/${slug}` : undefined);
   const withUrl = (m) => ({ ...m, url: urlOf(m.slug) });
 

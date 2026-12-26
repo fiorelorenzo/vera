@@ -4,6 +4,7 @@ const {
   fileRefsFor,
   owningAgentId,
 } = require('./mcpWorkspaceFiles');
+const { IDENTITY_ENV } = require('../../test/identity');
 
 const D = '_mcp_';
 const normalize = (name) => name.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -12,7 +13,7 @@ const user = { id: 'u1', email: 'u1@example.com' };
 const env = {
   TENANT_WORKSPACE_URL: 'http://127.0.0.1:1',
   WORKSPACE_API_KEY: 'k',
-  VERA_IDENTITY_KEY: 'k'.repeat(64),
+  ...IDENTITY_ENV,
   TENANT_VOICE_AGENTS: JSON.stringify({
     agent_elia: 'elia',
     agent_lucia: 'lucia',

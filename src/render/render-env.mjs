@@ -27,7 +27,7 @@ import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { isOwnService } from "../tenant/service-servers.mjs";
 import { isDatabaseConnector } from "../services/settings/machine-connectors.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
-import { ensureIdentityKey, IDENTITY_KEY_ENV } from "../secrets/identity-key.mjs";
+import { ensureIdentityKey, ensureIdentityKeys, IDENTITY_KEY_ENV } from "../secrets/identity-key.mjs";
 import { ensureMemoryGateKey, MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
 import { CODE_KEY_ENV, ensureCodeKey } from "../services/code/key.mjs";
 import { hindsightUrlFor } from "../services/memory-gate/hindsight-compose.mjs";
@@ -53,6 +53,8 @@ const PLACEHOLDERS = /\{\{(\w+)\}\}/g;
 
 // `offline_access` is what makes Entra hand out a refresh token, which token reuse renews with.
 const ENTRA_SCOPE = "openid profile email offline_access";
+/** In `secrets.env` since identities are signed with a key pair; a render over a file without it is the update to them. */
+const IDENTITY_SCHEME_LINE = "VERA_IDENTITY_SCHEME=2";
 
 // Marks a block the template only wants under one condition: a `features` flag being on
 // (e.g. `budgetGuard`) or one of the synthetic flags `blockFlags` below computes from
@@ -835,9 +837,14 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     // Not in `refs`: that is the list of credential refs the tenant declared, and this one is generated.
     lines.push(`${BROWSER_GATE_KEY_ENV}=${ensureBrowserGateKey(outDir)}`);
   }
-  // The key the head signs a signed-in person's identity with (`identity-key.mjs`): created once next to the
-  // rendered files and never rotated by a render.
-  lines.push(`${IDENTITY_KEY_ENV}=${ensureIdentityKey(tenant.id)}`);
+  // The keys of the signed identities (`identity-key.mjs`): one Ed25519 pair for each signer and the keyring the services check with, created once and never
+  // rotated by a render. The shared secret of before still derives erased and plan account ids, and signed identities until these: a render over a `secrets.env`
+  // without the marker below is the update to them, and keeps accepting it for that release.
+  const outPath = join(outDir, "secrets.env");
+  const before = existsSync(outPath) ? readFileSync(outPath, "utf8") : "";
+  const upgraded = new RegExp(`^${IDENTITY_KEY_ENV}=`, "m").test(before) && !before.includes(IDENTITY_SCHEME_LINE);
+  lines.push(`${IDENTITY_KEY_ENV}=${ensureIdentityKey(tenant.id)}`, IDENTITY_SCHEME_LINE);
+  ensureIdentityKeys(tenant.id, { upgraded, release: process.env.VERA_SERVICES_IMAGE || null });
   // The bearer the head's memory mounts present to the memory gate. Made once under the tenant's credential root (`memory-gate.key`,
   // 0600, the gate reads the same file), never rotated by a render. Not in `refs`: it is generated, not declared.
   if (tenant.features.memory) lines.push(`${MEMORY_GATE_KEY_ENV}=${ensureMemoryGateKey(credentialRootFor(tenant, clientsDir))}`);
@@ -848,7 +855,6 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   if (subscriptionProviders(tenant).length > 0) lines.push(`${API_KEY_ENV}=${ensureProxyKeys(credentialRootFor(tenant, clientsDir)).apiKey}`);
 
   mkdirSync(outDir, { recursive: true });
-  const outPath = join(outDir, "secrets.env");
   writeFileSync(outPath, `${lines.join("\n")}\n`, { mode: 0o600 });
   // `mode` on `writeFileSync` only applies at file creation (POSIX `open()` semantics): if
   // `secrets.env` already existed with looser permissions from a previous run, re-asserting

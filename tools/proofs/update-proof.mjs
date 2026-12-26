@@ -10,15 +10,19 @@
 //   3  an update to a third release that is broken on purpose (one service of it never stays up): `doctor` fails, the installation goes back to the second release by itself,
 //      the loop saw no error, and the data is as it was
 //   4  `install.sh rollback`: back to the first release, the loop sees no error
+//   5  `--from` only: the update to the second release again
 //
 //   deploy/install/update-proof.sh [options]        (takes the box's DinD lock, then runs this)
 //
 // Options:
 //   --legacy             first make the installation look like one made before the door existed (the head answers on 3080 itself), so that the update is the first one:
 //                        the one gap an update has (the head stopped to give up its port) is measured, and must be short and in one piece
+//   --from <dir>         build the first release from another checkout (the release people run), with its `install.sh`, and switch on the services that are
+//                        called as a person: through every step, reads of them made by each running head must never be refused for who is calling
+//   --from-head <ref>    the head's base image of that checkout (default: the one its own `deploy/fork` names)
 //   --head-image <ref>   the head's base image on this machine (default: the one `deploy/fork/base-image.mjs` names for this source tree)
 //   --keep               leave the dind running at the end (it is named in the last line)
-//   --only <steps>       comma-separated: version,update,broken,rollback (default all; each needs the ones before it)
+//   --only <steps>       comma-separated: version,update,broken,rollback,again (default all; each needs the ones before it)
 //   --log <file>         also write the whole log there
 import { spawn } from "node:child_process";
 import { createWriteStream, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -29,6 +33,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { defaultBaseImage } from "../../deploy/fork/base-image.mjs";
 import { DIND_IMAGE, needsPull } from "./isolation-image.mjs";
+import { CALLED, TENANT_SCRIPT, isExpected, isRefusal } from "./update-proof/from.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ROOT = "/srv/vera";
@@ -36,8 +41,7 @@ const TENANT = "vera";
 const REGISTRY = "127.0.0.1:5000/vera";
 const DOUBLE_PORT = 4410;
 const VERSIONS = { first: "0.1.0", second: "0.1.1", broken: "0.1.2" };
-const ALL_STEPS = ["version", "update", "broken", "rollback"];
-const WATCHDOG_MIN = 100;
+const ALL_STEPS = ["version", "update", "broken", "rollback", "again"];
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   const header = readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l, i) => i > 0 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, ""));
@@ -45,10 +49,12 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   process.exit(0);
 }
 
-const { values: opts } = parseArgs({ options: { "head-image": { type: "string" }, keep: { type: "boolean", default: false }, legacy: { type: "boolean", default: false }, only: { type: "string" }, log: { type: "string" } } });
+const { values: opts } = parseArgs({ options: { "head-image": { type: "string" }, keep: { type: "boolean", default: false }, legacy: { type: "boolean", default: false }, only: { type: "string" }, log: { type: "string" }, from: { type: "string" }, "from-head": { type: "string" } } });
+const FROM = opts.from ? realpathSync(opts.from) : null;
+const WATCHDOG_MIN = FROM ? 160 : 100;
 const runId = randomBytes(4).toString("hex");
 const name = `update-${runId}`;
-const steps = opts.only ? opts.only.split(",").map((s) => s.trim()) : ALL_STEPS;
+const steps = opts.only ? opts.only.split(",").map((s) => s.trim()) : ALL_STEPS.filter((s) => s !== "again" || opts.from);
 for (const s of steps) if (!ALL_STEPS.includes(s)) throw new Error(`--only: unknown step ${s} (have ${ALL_STEPS.join(", ")})`);
 const started = Date.now();
 const logFile = opts.log ? createWriteStream(opts.log, { flags: "w" }) : null;
@@ -117,7 +123,7 @@ async function cleanup() {
 
 // ---- images: three releases of the product, from this checkout --------------------------------------------------------------------------
 
-const base = { services: `vera-services:${name}-base`, tools: `vera-services:${name}-tools` };
+const base = { services: `vera-services:${name}-base`, tools: `vera-services:${name}-tools`, from: `vera-services:${name}-from`, sandbox: `vera-sandbox-proof:${name}` };
 const local = (kind, version) => `vera-${kind}-proof:${name}-${version}`;
 
 async function buildImages(headBase) {
@@ -125,13 +131,22 @@ async function buildImages(headBase) {
   state.built.push(base.services, base.tools);
   await docker(["build", "-f", "deploy/install/Dockerfile", "--target", "services", "-t", base.services, "."], { cwd: REPO, must: true });
   out(`built ${base.services}`);
-  await docker(["tag", base.services, base.tools]);
+  // The proof's own steps run in a container of the services image, which ships no `tools/`.
+  await docker(["build", "-t", base.tools, "-f", "-", "tools"], { cwd: REPO, input: `FROM ${base.services}\nUSER root\nCOPY . /opt/vera/tools\nUSER 1000:1000\n`, must: true });
+  if (FROM) {
+    // The release people run: its services from its own checkout. The workspace needs the image sandbox runs execute in.
+    state.built.push(base.from, base.sandbox);
+    await docker(["build", "-f", "deploy/install/Dockerfile", "--target", "services", "-t", base.from, "."], { cwd: FROM, must: true });
+    await docker(["build", "-f", "deploy/sandbox/Dockerfile", "-t", base.sandbox, "."], { cwd: REPO, must: true });
+    out(`built ${base.from} from ${FROM}, and the sandbox image`);
+  }
   // One tiny layer per release: a label, so each release has images of its own and a running container says which release it is from. The third's `routine-notify` (a service the sync does not ask for tools) never stays up.
   const broken = stageDir("broken");
   writeFileSync(join(broken, "routine-notify.mjs"), 'console.error("the routine-notify service of this release is broken on purpose (the update proof)");\nprocess.exit(1);\n');
   for (const [key, version] of Object.entries(VERSIONS)) {
     const label = `LABEL com.vera.proof.release="${version}"`;
-    for (const [kind, from] of [["services", base.services], ["head", headBase]]) {
+    const older = FROM && key === "first";
+    for (const [kind, from] of [["services", older ? base.from : base.services], ["head", older ? (opts["from-head"] ?? defaultBaseImage(FROM)) : headBase]]) {
       const ref = local(kind, version);
       state.built.push(ref);
       let dockerfile = `FROM ${from}\n${label}\n`;
@@ -172,7 +187,7 @@ const load = async (...refs) => {
 
 async function loadImages(headBase) {
   heading("3. the images the host does not pull from the internet, the registry and the model double");
-  const refs = [base.tools];
+  const refs = [base.tools, ...(FROM ? [base.sandbox] : [])];
   for (const version of Object.values(VERSIONS)) for (const kind of ["services", "head"]) refs.push(local(kind, version));
   await load(...refs);
   // What compose.yml pins by tag alone, from this machine's store when it has them; the rest (the registry, the proxy by digest) the dind pulls.
@@ -227,7 +242,7 @@ async function startDouble() {
 /** Publishes a release from inside the dind, with the product's own script, and then removes every local name of its images, so that what runs is what the registry gave. */
 async function publish(version) {
   const r = await dx(["docker", "run", "--rm", "--network", "host", "-v", "/var/run/docker.sock:/var/run/docker.sock", "--user", `0:${state.dockerGid}`, base.tools, "node", "deploy/install/release.mjs", "publish", "--registry", REGISTRY, "--version", version,
-    "--head", local("head", version), "--services", local("services", version)], { echo: true });
+    "--head", local("head", version), "--services", local("services", version), ...(FROM ? ["--sandbox", base.sandbox] : [])], { echo: true });
   assert(r.code === 0, `publishing ${version} exited ${r.code}`);
   for (const kind of ["services", "head"]) {
     await dx(["docker", "rmi", local(kind, version), `${REGISTRY}/${{ services: "vera-services", head: "librechat" }[kind]}:${version}`]);
@@ -249,12 +264,17 @@ const resultOf = (r) => {
 async function installFirst(headBase) {
   heading(`4. install.sh --release ${VERSIONS.first}, from the registry`);
   void headBase;
-  await docker(["cp", join(REPO, "deploy/install/install.sh"), `${name}:/root/install.sh`], { must: true });
+  await docker(["cp", join(FROM ?? REPO, "deploy/install/install.sh"), `${name}:/root/install.sh`], { must: true });
   await dxMust(["sh", "-c", "umask 022; mkdir -p /root/secrets"]);
   await dxMust(["sh", "-c", "umask 022; cat > /root/secrets/admin-password"], { input: `proof-${randomBytes(9).toString("hex")}\n` });
   await dxMust(["sh", "-c", "umask 022; cat > /root/secrets/anthropic-key"], { input: `double-${randomBytes(9).toString("hex")}\n` });
-  const args = ["sh", "/root/install.sh", "--registry", REGISTRY, "--release", VERSIONS.first, "--root", ROOT, "--id", TENANT, "--domain", "proof.example.test", "--ingress", "none", "--features", "standard", "--no-memory",
+  const args = ["sh", "/root/install.sh", "--registry", REGISTRY, "--release", VERSIONS.first, "--root", ROOT, "--id", TENANT, "--domain", "proof.example.test", "--ingress", "none", "--features", "standard", ...(FROM ? [] : ["--no-memory"]),
     "--anthropic-base-url", `http://127.0.0.1:${DOUBLE_PORT}`, "--anthropic-api-key-file", "/root/secrets/anthropic-key", "--admin-email", "admin@example.test", "--admin-password-file", "/root/secrets/admin-password", "--yes"];
+  if (FROM) {
+    await dxMust([...args, "--skip-up"], { echo: true });
+    await dxMust([...asInstaller(["-i"]), base.tools, "node", "--input-type=module", "-"], { input: TENANT_SCRIPT });
+    out("the services that are called as a person are switched on in the tenant file");
+  }
   const r = await dx(args, { echo: true });
   assert(r.code === 0, `install.sh exited ${r.code}`);
   out("install.sh exited 0 (it runs doctor as its last step and fails when doctor does)");
@@ -266,7 +286,7 @@ const releaseFile = async () => JSON.parse((await dxMust(["cat", `${ROOT}/admin/
 
 /** Every container that runs from one of the release's images carries that release's label; the head's container too. */
 async function assertRuns(version) {
-  const names = (await dxMust(["docker", "ps", "--format", "{{.Names}}"])).stdout.split("\n").filter((n) => n.startsWith("vera-") && !["vera-head-switch", "vera-mongo", "vera-meilisearch"].includes(n));
+  const names = (await dxMust(["docker", "ps", "--format", "{{.Names}}"])).stdout.split("\n").filter((n) => n.startsWith("vera-") && !["vera-head-switch", "vera-mongo", "vera-meilisearch", "vera-hindsight"].includes(n));
   const seen = {};
   for (const n of names) seen[n] = await containerLabel(n);
   const wrong = Object.entries(seen).filter(([, v]) => v !== version);
@@ -288,6 +308,36 @@ async function check(label, fn) {
     state.results.push({ label, ok: false, seconds: Math.round((Date.now() - t0) / 1000), why: e.message });
     throw e;
   }
+}
+
+/** With `--from`, the reads made as a person by each running head until `stopCalls`, and what they are judged by. */
+async function startCalls(tag) {
+  if (FROM) await detached(`calls-${tag}`, ["calls"]);
+}
+async function stopCalls(tag) {
+  if (!FROM) return;
+  // The last round is judged as the installation left alone: a service that was just replaced is given a moment to listen.
+  await sleep(30_000);
+  await dx(["docker", "stop", "-t", "90", `calls-${tag}`]);
+  const logs = await dxMust(["docker", "logs", `calls-${tag}`]);
+  await dx(["docker", "rm", "-f", `calls-${tag}`]);
+  judgeCalls(resultOf(logs).rounds);
+}
+function judgeCalls(rounds) {
+  assert(rounds.length > 5, `only ${rounds.length} rounds of calls were made`);
+  const bad = [];
+  for (const service of Object.keys(CALLED)) {
+    const answers = rounds.map((round) => ({ ...round, answer: round.answers[service] }));
+    const count = (test) => answers.filter((each) => test(each.answer)).length;
+    const expected = answers.filter((each) => isExpected(service, each.answer));
+    const refused = answers.filter((each) => isRefusal(each.answer) && !isExpected(service, each.answer));
+    const other = answers.filter((each) => each.answer !== "ok" && !isRefusal(each.answer));
+    const span = (list) => (list.length ? `${Math.round((list.at(-1).at - list[0].at) / 1000)} s` : "0 s");
+    out(`${service}: ${count((a) => a === "ok")} of ${answers.length} answered; ${refused.length} refused for who is calling; ${expected.length} asked to try again (${span(expected)}); ${other.length} not answered${other.length ? ` (${[...new Set(other.map((each) => each.answer))].slice(0, 3).join(" | ")})` : ""}`);
+    if (refused.length) bad.push(`${service}: ${refused.length} refusals, first from ${refused[0].head}: ${refused[0].answer}`);
+    if (answers.at(-1).answer !== "ok") bad.push(`${service} does not answer at the end: ${answers.at(-1).answer}`);
+  }
+  assert(bad.length === 0, bad.join("; "));
 }
 
 /** A request loop in a container of its own until `stopLoop`. */
@@ -373,6 +423,7 @@ function judgeLoop(loop, { gapAllowed }) {
 
 async function stepUpdate() {
   if (opts.legacy) await legacyLayout();
+  await startCalls("a");
   await startLoop("a");
   await detached("driver", ["settings", "update", "--to", VERSIONS.second]);
   // The slow chat answer starts once the services are being replaced: it is in flight when the door moves. Not on an installation with no door: there the head that
@@ -411,6 +462,7 @@ async function stepUpdate() {
   } else out(`no slow answer on an installation with no door; the door was put up at ${new Date(switching).toISOString()}`);
   const loop = await stopLoop("a");
   judgeLoop(loop, { gapAllowed: opts.legacy });
+  await stopCalls("a");
   await assertRuns(VERSIONS.second);
   const convo = resultOf(await steps_("conversation", ["--id", state.conversationId]));
   assert(convo.messages >= state.messages && convo.replyIntact, "the conversation from before the update is not as it was");
@@ -419,11 +471,13 @@ async function stepUpdate() {
 
 async function stepBroken() {
   await publish(VERSIONS.broken);
+  await startCalls("b");
   await startLoop("b");
   const t0 = Date.now();
   const r = await installSh(["update", "--to", VERSIONS.broken, "--drain", "60"]);
   out(`install.sh update exited ${r.code} after ${Math.round((Date.now() - t0) / 1000)} s`);
   const loop = await stopLoop("b");
+  await stopCalls("b");
   assert(r.code === 1, `the update of a broken release exited ${r.code}, not 1`);
   assert(/rolled-back/.test(r.stdout + r.stderr), "the update did not say it rolled back");
   assert(loop.errors === 0, `the loop saw ${loop.errors} failed requests while a release failed its check and was taken out: ${loop.firstErrors.join("; ")}`);
@@ -439,9 +493,11 @@ async function stepBroken() {
 }
 
 async function stepRollback() {
+  await startCalls("c");
   await startLoop("c");
   const r = await installSh(["rollback", "--drain", "60"]);
   const loop = await stopLoop("c");
+  await stopCalls("c");
   assert(r.code === 0, `rollback exited ${r.code}`);
   assert(loop.errors === 0, `the loop saw ${loop.errors} failed requests during the rollback: ${loop.firstErrors.join("; ")}`);
   await assertRuns(VERSIONS.first);
@@ -449,6 +505,17 @@ async function stepRollback() {
   assert(convo.messages >= state.messages, "the conversation is not as it was after the rollback");
   const version = await installSh(["version"]);
   assert(new RegExp(`Running ${VERSIONS.first}`).test(version.stdout), "version does not say it runs the first release again");
+}
+
+async function stepAgain() {
+  await startCalls("d");
+  await startLoop("d");
+  const r = await installSh(["update", "--to", VERSIONS.second, "--drain", "60"]);
+  const loop = await stopLoop("d");
+  await stopCalls("d");
+  assert(r.code === 0, `the second update exited ${r.code}`);
+  assert(loop.errors === 0, `the loop saw ${loop.errors} failed requests in the second update: ${loop.firstErrors.join("; ")}`);
+  await assertRuns(VERSIONS.second);
 }
 
 // ---- main ------------------------------------------------------------------------------------------------------------------------------
@@ -463,7 +530,8 @@ async function main() {
   await publish(VERSIONS.first);
   await installFirst(headBase);
   const table = { version: ["version, a newer release shown by the CLI and by Settings", stepVersion], update: [`update to ${VERSIONS.second} from Settings: no failed request, a streamed answer survives`, stepUpdate],
-    broken: [`update to ${VERSIONS.broken}, broken on purpose: it fails its check and the installation goes back by itself`, stepBroken], rollback: [`rollback to ${VERSIONS.first}`, stepRollback] };
+    broken: [`update to ${VERSIONS.broken}, broken on purpose: it fails its check and the installation goes back by itself`, stepBroken], rollback: [`rollback to ${VERSIONS.first}`, stepRollback],
+    again: [`the update to ${VERSIONS.second} again, after the rollback`, stepAgain] };
   for (const s of steps) await check(table[s][0], table[s][1]);
 }
 

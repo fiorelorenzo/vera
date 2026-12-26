@@ -119,6 +119,7 @@ const server = serveMcp({
   port,
   token,
   serverName: "planning",
+  probes: ["plan_status"],
   tools: tools.definitions,
   call: tools.call,
   temporaryReads: TEMPORARY_READS,

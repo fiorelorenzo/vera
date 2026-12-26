@@ -25,6 +25,7 @@ jest.mock('@librechat/data-schemas', () => ({
 
 const router = require('../publishedArtifacts');
 const { mintTicket } = require('~/server/services/publishedArtifacts');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const PNG = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -64,7 +65,7 @@ describe('/api/artifacts', () => {
     dir: process.env.TENANT_ARTIFACTS_DIR,
     secret: process.env.JWT_SECRET,
     access: process.env.TENANT_ACCESS,
-    key: process.env.VERA_IDENTITY_KEY,
+    key: process.env.VERA_IDENTITY_SIGNING_KEY_FILE,
   };
 
   beforeEach(() => {
@@ -82,7 +83,7 @@ describe('/api/artifacts', () => {
       roles: [],
     });
     /** The service refuses an unidentified call, so the head signs the session. */
-    process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
+    Object.assign(process.env, IDENTITY_ENV);
   });
 
   afterEach(() => {
@@ -91,7 +92,7 @@ describe('/api/artifacts', () => {
       ['TENANT_ARTIFACTS_DIR', previous.dir],
       ['JWT_SECRET', previous.secret],
       ['TENANT_ACCESS', previous.access],
-      ['VERA_IDENTITY_KEY', previous.key],
+      ['VERA_IDENTITY_SIGNING_KEY_FILE', previous.key],
     ]) {
       if (value === undefined) {
         delete process.env[name];
@@ -770,7 +771,8 @@ describe('/api/artifacts', () => {
     const B = { id: 'uB', email: 'b@example.com' };
     const saved = [
       'TENANT_ACCESS',
-      'VERA_IDENTITY_KEY',
+      'VERA_IDENTITY_SIGNING_KEY_FILE',
+      'VERA_TENANT_ID',
       'TENANT_ARTIFACTS_URL',
       'ARTIFACTS_API_KEY',
     ].map((name) => [name, process.env[name]]);
@@ -780,7 +782,7 @@ describe('/api/artifacts', () => {
       process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
       process.env.TENANT_ARTIFACTS_URL = 'http://127.0.0.1:8327';
       process.env.ARTIFACTS_API_KEY = 'service-key';
-      process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
+      Object.assign(process.env, IDENTITY_ENV);
       fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, status: 200 });
     });
 

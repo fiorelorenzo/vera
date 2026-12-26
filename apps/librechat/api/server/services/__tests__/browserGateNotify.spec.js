@@ -10,6 +10,7 @@ const {
   isBrowserTool,
   NOTIFY_TIMEOUT_MS,
 } = require('../browserGateNotify');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const request = (tool_call_id, name) => ({ tool_call_id, name, arguments: {} });
 const pendingAction = (...requests) => ({
@@ -340,21 +341,21 @@ describe('browserGateNotify', () => {
 
 describe('browserGateNotify: the answering user is signed', () => {
   const realFetch2 = global.fetch;
-  const savedKey = process.env.VERA_IDENTITY_KEY;
+  const savedKey = process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
   const claimsOf = (value) => JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString());
   const action = pendingAction(request('call_1', 'click_mcp_browser'));
   const decisions = decisionsFor(['call_1', 'approve']);
 
   beforeEach(() => {
     process.env.BROWSER_GATE_KEY = 'test-gate-key';
-    process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
+    Object.assign(process.env, IDENTITY_ENV);
   });
   afterEach(() => {
     global.fetch = realFetch2;
     if (savedKey === undefined) {
-      delete process.env.VERA_IDENTITY_KEY;
+      delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
     } else {
-      process.env.VERA_IDENTITY_KEY = savedKey;
+      process.env.VERA_IDENTITY_SIGNING_KEY_FILE = savedKey;
     }
   });
 
@@ -395,7 +396,7 @@ describe('browserGateNotify: the answering user is signed', () => {
       pendingAction: action,
       decisions,
     });
-    delete process.env.VERA_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
     await notifyBrowserDecisions({
       userId: 'user_a',
       user: { id: 'user_a', email: 'a@example.com' },

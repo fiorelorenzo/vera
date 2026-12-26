@@ -5,16 +5,19 @@
 //   loop                a request loop against the head's door until SIGTERM: how many requests, how many were not answered, the longest wait
 //   stream              a slow generation read as the head's page reads it (SSE) until it ends: the one an update must not cut
 //   conversation <id>   how many messages the conversation has and whether the baseline's reply is still there
+//   calls               reads of every service called as a person, made from each head that runs, until SIGTERM (`update-proof.mjs --from`)
 //   settings <call>     `update` | `rollback` | `check` | `state` through the Settings service, as the head makes the call, then (for the first two) follows the
 //                       update's own status until it ends, printing each phase it passes with the time
 //
 //   node tools/proofs/update-steps.mjs <step> --root <dir> [--tenant <id>] [--to <version>] [--id <id>]
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { HEAD, log, settingsClient, signIn, until } from "./head-client.mjs";
 import { layoutFor } from "../../src/install/install.mjs";
+import { HEAD_CALLS } from "./update-proof/from.mjs";
 
 export const BASELINE_PROMPT = "[upd:baseline] say that the installation answers";
 export const BASELINE_REPLY = "The installation answers before the update.";
@@ -146,6 +149,33 @@ async function stream(L) {
   result({ conversationId, startedAt, endedAt, events, final, chars: text.length, complete });
 }
 
+async function calls(L) {
+  const { session } = { session: await signIn(L) };
+  const env = ["-e", `PROOF_USER_ID=${session.user?.id ?? session.user?._id}`, "-e", `PROOF_EMAIL=${session.email}`];
+  const rounds = [];
+  let stop = false;
+  process.on("SIGTERM", () => { stop = true; });
+  process.on("SIGINT", () => { stop = true; });
+  log("calls running");
+  while (!stop) {
+    for (const head of ["vera-librechat", "vera-librechat-next"]) {
+      const at = Date.now();
+      const out = await new Promise((resolve) => {
+        const child = spawn("docker", ["exec", "-i", "-w", "/app/api", ...env, head, "node", "-"], { stdio: ["pipe", "pipe", "ignore"] });
+        let stdout = "";
+        child.stdout.on("data", (chunk) => { stdout += chunk; });
+        child.on("close", () => resolve(stdout));
+        child.stdin.end(HEAD_CALLS);
+      });
+      // A head that is not there, or is going, answers nothing: it serves nobody then.
+      const line = out.split("\n").find((each) => each.startsWith("CALLS "));
+      if (line) rounds.push({ at, head, answers: JSON.parse(line.slice(6)) });
+    }
+    await sleep(1000);
+  }
+  result({ rounds });
+}
+
 /** The Settings service as the head calls it; for an update or a rollback it then follows the update's own status to its end. */
 async function settings(L, tenantId, { call: what, to }) {
   const session = await signIn(L);
@@ -189,7 +219,7 @@ async function settings(L, tenantId, { call: what, to }) {
   result({ seen, final });
 }
 
-const STEPS = { baseline, conversation, loop, stream, settings };
+const STEPS = { baseline, conversation, loop, stream, settings, calls };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" }, to: { type: "string" }, id: { type: "string" } } });

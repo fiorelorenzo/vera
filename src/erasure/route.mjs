@@ -10,7 +10,7 @@
 //
 // Asking again is always safe: what is gone is "nothing".
 import { IDENTITY_HEADER, verifyIdentity } from "../secrets/identity.mjs";
-import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
+import { readDerivationKey, readServiceIdentityKey } from "../secrets/identity-service.mjs";
 import { normalizeEmail, ownerEmail } from "../tenant/capabilities.mjs";
 import { opaqueIdOf } from "./forget.mjs";
 
@@ -30,8 +30,9 @@ export const kept = (detail, count = 0) => ({ state: "kept", detail, ...(count >
  * The person a request asks to erase, or why nobody is.
  * @returns {{ ok: true, person: { userId: string, email: string, addresses: string[], opaque: string } } | { ok: false, status: number, reason: string }}
  *   `addresses` are the ones the head says are theirs alone: no other account holds one or held it. A store matches an address only when it is here.
+ *   `secret` derives `opaque`; a service without it keeps no record of anybody, and names nobody in its log either.
  */
-export function erasurePerson(headers, { tenant, key, now }) {
+export function erasurePerson(headers, { tenant, key, secret, now }) {
   const checked = verifyIdentity(headers?.[IDENTITY_HEADER], key, { aud: ERASURE_AUDIENCE, ...(now ? { now } : {}) });
   if (!checked.ok) return { ok: false, status: 401, reason: checked.reason };
   const { userId, email, addresses = [email] } = checked.identity;
@@ -39,7 +40,7 @@ export function erasurePerson(headers, { tenant, key, now }) {
   // Without the tenant file nobody knows who the owner is, and the owner is never erased.
   if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
   if (userId === tenant.access?.ownerUserId || email === normalizeEmail(ownerEmail(tenant))) return { ok: false, status: 403, reason: "the installation's owner is not erased" };
-  return { ok: true, person: { userId, email, addresses, opaque: opaqueIdOf(userId, key) } };
+  return { ok: true, person: { userId, email, addresses, opaque: secret ? opaqueIdOf(userId, secret) : "erased-unnamed" } };
 }
 
 /** Each store that says done or nothing, against what the service still finds of them: anything left, or no answer, is a failure. */
@@ -69,10 +70,10 @@ export async function verified(results, remaining, person) {
  *   remaining: (person: object) => Promise<Record<string, number>> | Record<string, number>,
  *   erased?: { add: (userId: string) => void, remove: (userId: string) => void },
  *   cancel?: (person: object) => unknown, done?: (person: object) => unknown,
- *   log?: (line: object) => void, now?: () => number, key?: () => string | null,
+ *   log?: (line: object) => void, now?: () => number, key?: () => object | null, secret?: () => string | null,
  * }} options `erased` is the service's set of erased accounts (`erased.mjs`), for a service with background passes
  */
-export function createErasureRoute({ tenant, tenantId, erase, remaining, erased, cancel, done, log = () => {}, now, key }) {
+export function createErasureRoute({ tenant, tenantId, erase, remaining, erased, cancel, done, log = () => {}, now, key, secret }) {
   // One erasure at a time in a service: two runs over the same files would each work from what the other was changing.
   let tail = Promise.resolve();
   const queued = (fn) => {
@@ -110,7 +111,8 @@ export function createErasureRoute({ tenant, tenantId, erase, remaining, erased,
       return true;
     }
     const current = tenant();
-    const checked = erasurePerson(req.headers, { tenant: current, key: key ? key() : readServiceIdentityKey(tenantId ?? current?.id), now: now?.() });
+    const id = current?.id ?? tenantId;
+    const checked = erasurePerson(req.headers, { tenant: current, key: key ? key() : readServiceIdentityKey(id), secret: secret ? secret() : readDerivationKey(id), now: now?.() });
     if (!checked.ok) {
       send(checked.status, { error: checked.reason });
       return true;

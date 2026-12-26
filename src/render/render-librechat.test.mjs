@@ -150,7 +150,7 @@ test("a browser mount whose voice mounts the workspace gets --workspace-tools an
   assert.deepEqual(studio.args.slice(0, 5), ["/app/browser-guard/mcp-shim.mjs", "--workspace-tools", "--turn-tabs", "--handoff-tools", "--"]);
   assert.deepEqual([studio.env.BROWSER_WORKSPACE_URL, studio.env.BROWSER_WORKSPACE_KEY, studio.env.BROWSER_WORKSPACE_MOUNT], ["http://127.0.0.1:8330", "${WORKSPACE_API_KEY}", "browser-studio"]);
   assert.equal(JSON.stringify(studio.args).includes("WORKSPACE_API_KEY"), false, "no credential, not even its name, in the argv");
-  assert.equal(studio.env.VERA_IDENTITY_KEY, "${VERA_IDENTITY_KEY}", "the handoff variables are as before");
+  assert.equal(studio.env.VERA_IDENTITY_KEY, undefined, "no key that signs is given to a mount");
   assert.deepEqual(tenant.servers.find((s) => s.name === "browser-studio").transport.args, before, "the tenant's own args are not edited");
   // No voice mounts `browser` and the workspace together, so that mount stays as it was.
   assert.equal(rendered.mcpServers.browser.args.includes("--workspace-tools"), false);
@@ -356,7 +356,7 @@ test("a mount keeps a picture of each page with --page-frames before the --, whi
 });
 
 // A mount that hands its own profile's screen over is told which profile, where the escalation service is and who is asking by its environment.
-test("a mount with --handoff-tools gets the escalation address of its own profile, the identity key by name, and the person as placeholders", () => {
+test("a mount with --handoff-tools gets the escalation address of its own profile and its person, and no key", () => {
   const rendered = parseYaml(renderLibrechat(fixtureTenant()));
   const studio = rendered.mcpServers["browser-studio"];
   assert.deepEqual(studio.args.slice(0, 4), ["/app/browser-guard/mcp-shim.mjs", "--turn-tabs", "--handoff-tools", "--"]);
@@ -365,9 +365,7 @@ test("a mount with --handoff-tools gets the escalation address of its own profil
     BROWSER_INITIATOR: "person",
     BROWSER_GATE_KEY: "${BROWSER_GATE_KEY}",
     BROWSER_HANDOFF_URL: "http://127.0.0.1:8321/handoff/studio",
-    VERA_IDENTITY_KEY: "${VERA_IDENTITY_KEY}",
     BROWSER_USER_ID: "{{LIBRECHAT_USER_ID}}",
-    BROWSER_USER_EMAIL: "{{LIBRECHAT_USER_EMAIL}}",
   });
   assert.equal(JSON.stringify(studio.args).includes("BROWSER_GATE_KEY"), false, "no credential, not even its name, in the argv");
   assert.deepEqual(Object.keys(rendered.mcpServers.browser.env), ["BROWSER_TOKEN", "BROWSER_INITIATOR", "BROWSER_GATE_KEY"], "a mount without the flag gets none of the handoff variables");

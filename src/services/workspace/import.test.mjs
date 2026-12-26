@@ -8,13 +8,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
 import { createImporter } from "./import.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
-const KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const UUID = "0b9e6c2a-5d41-4f0e-9c1a-7f3d2e8b4a10";
 const OTHER_UUID = "11111111-2222-4333-8444-555555555555";
 const IMAGE = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(2 * 1024 * 1024)]);
@@ -25,8 +26,6 @@ const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1"
 async function start(t) {
   const dir = mkdtempSync(join(tmpdir(), "workspace-import-"));
   const keyFile = join(dir, "identity.key");
-  writeFileSync(keyFile, `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
   const hits = [];
   const google = createServer((req, res) => {
     hits.push(req.url);
@@ -73,7 +72,6 @@ async function start(t) {
   t.after(() => {
     google.close();
     google.closeAllConnections();
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     rmSync(dir, { recursive: true, force: true });
   });
   const run = (args, identity = id("uA", "a@example.com", "immobilsistem")) => tools.call("workspace_import", args, { headers: { [IDENTITY_HEADER]: identity } });

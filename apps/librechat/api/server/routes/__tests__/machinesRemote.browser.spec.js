@@ -41,9 +41,9 @@ jest.mock('~/server/middleware/limiters/machinePairLimiters', () => {
 });
 
 const machinesRemote = require('../machinesRemote');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const GATE_KEY = 'gate-key-0001';
-const IDENTITY_KEY = 'identity-key-0123456789-0123456789-abcdef';
 const ENV = { ...process.env };
 
 /** The claims of a signed identity header, without checking it (the signing is `tenantIdentity`'s own spec). */
@@ -127,7 +127,7 @@ beforeAll(async () => {
   process.env.TENANT_BROWSER_LIVE_URL = `http://127.0.0.1:${livePort}`;
   process.env.TENANT_BROWSER_BROKER_URL = `http://127.0.0.1:${brokerPort}`;
   process.env.BROWSER_GATE_KEY = GATE_KEY;
-  process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+  Object.assign(process.env, IDENTITY_ENV);
   process.env.DOMAIN_CLIENT = 'https://head.example.com';
   const app = express();
   app.use('/api/machines/remote', machinesRemote);
@@ -244,7 +244,7 @@ describe('the DevTools endpoints of a profile', () => {
     expect(call.headers['x-vera-machine']).toBe('ada-laptop');
     expect(claimsOf(call.headers['x-vera-identity'])).toMatchObject({
       uid: 'user-ada',
-      aud: 'escalation',
+      aud: 'browser-broker',
     });
     expect(JSON.stringify(call.headers)).not.toContain(ADA_KEY);
   });

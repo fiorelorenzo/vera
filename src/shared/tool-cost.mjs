@@ -37,7 +37,7 @@ import { join, dirname } from "node:path";
 import { librechatConfigFile, librechatLoginFile, tenantDir, tenantId } from "../tenant/tenant-dir.mjs";
 import { signIdentity } from "../secrets/identity.mjs";
 import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session.mjs";
-import { IDENTITY_KEY_ENV, IDENTITY_KEY_FILE_ENV, identityKeyFile, readIdentityKey } from "../secrets/identity-key.mjs";
+import { readSigningKey, signingKeyFile } from "../secrets/identity-key.mjs";
 import { ownerUserIdOf } from "../tenant/scope.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { BANK_PLACEHOLDER, bankFor, personalServer, userKeyOf } from "../tenant/memory-bank.mjs";
@@ -122,20 +122,18 @@ const IDENTITY_PLACEHOLDER = /^\{\{VERA_IDENTITY:([a-z-]+)\}\}$/;
 
 /**
  * A header the head fills per request with the signed-in person (`{{VERA_IDENTITY:<aud>}}`, `access-export.mjs`), filled
- * here with the installation's owner, because this probe runs as the operator on the host, which already holds the key
- * (`secrets.env`'s `VERA_IDENTITY_KEY`, else the key file). On a multi-user installation every such server (dispatch,
- * watch) refuses an unsigned call, so without this the sync priced their eager tools from
- * nothing and refused to write (measured 2026-10-20). Null, and the header is dropped, when there is no key or no owner:
- * the server then answers its own refusal and is reported as unreadable, as before.
+ * here with the installation's owner, signed with the operator's key (`identity.mjs`), because this probe runs as the operator
+ * on the host. Without it the servers that refuse an unsigned call would price their eager tools from nothing and the sync
+ * would refuse to write (measured 2026-10-20). Null, and the header is dropped, when there is no key or no owner: the server
+ * then answers its own refusal and is reported as unreadable.
  */
-function operatorIdentity(aud, env) {
-  const key = env[IDENTITY_KEY_ENV] ?? readIdentityKey(process.env[IDENTITY_KEY_FILE_ENV] ?? identityKeyFile(tenantId()));
-  if (!key) return null;
+function operatorIdentity(aud) {
   try {
     const tenant = loadTenant(tenantDir());
+    const held = readSigningKey(signingKeyFile(tenant.id, "operator"));
     const email = tenant.access?.owner;
     const uid = ownerUserIdOf(tenant);
-    return email && uid ? signIdentity({ uid, email, aud }, key) : null;
+    return held && email && uid ? signIdentity({ uid, email, aud }, { ...held, tenant: tenant.id }) : null;
   } catch {
     return null;
   }
@@ -187,7 +185,7 @@ export function serversFromConfig() {
         const raw = h[2].trim().replace(/^'([\s\S]*)'$/, "$1").replace(/^"([\s\S]*)"$/, "$1");
         const aud = raw.match(IDENTITY_PLACEHOLDER)?.[1];
         if (aud) {
-          const signed = operatorIdentity(aud, env);
+          const signed = operatorIdentity(aud);
           if (signed) headers[h[1]] = signed;
           continue;
         }

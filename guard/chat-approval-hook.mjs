@@ -9,9 +9,9 @@
 //   options  { gateUrl, servers }  the escalation service's `/browser-gate` base and, per browser
 //                                  mount, the CDP port of its Chrome (from its `--browserUrl`)
 //   context  { userId, userEmail, conversationId, ... }  what the head knows about the run. `userEmail` is the
-//                                  signed-in user's address: with it and `VERA_IDENTITY_KEY` the
-//                                  hook signs who is asking (`x-vera-identity`, aud `escalation`), which
-//                                  an installation with several users demands; without it no header is sent
+//                                  signed-in user's address. `identityFor("escalation")` is the head's signature of
+//                                  who is asking (`x-vera-identity`), which the service demands: the hook holds no
+//                                  key and signs nothing; with none no header is sent
 //   input    { toolName, toolInput, toolUseId, ... }  one call about to run
 //
 // What it answers: `{}` (abstain) for anything that is not a gated call of a browser mount (a
@@ -28,7 +28,6 @@
 // call only against the one-shot yes the chat recorded for it (`browser-gate-route.mjs`).
 
 import { GATED_TOOLS, isBrowserMount } from "./gated-tools.mjs";
-import { IDENTITY_HEADER, identityHeaderFor } from "./identity-header.mjs";
 
 // A tool of an MCP server is named `<tool>_mcp_<server>` in the head.
 const MCP_JOIN = "_mcp_";
@@ -82,14 +81,14 @@ export function buildHook(options = {}, { fetch: doFetch = globalThis.fetch, env
       const key = env.BROWSER_GATE_KEY;
       if (!key) return refuse("the head has no key for the escalation service");
       if (!Number.isInteger(cdpPort)) return refuse(`no debugging port is known for ${named.server}`);
-      const identity = identityHeaderFor({ uid: context?.userId, email: context?.userEmail, aud: "escalation" }, env.VERA_IDENTITY_KEY);
+      const identity = context?.identityFor?.("escalation");
 
       const res = await doFetch(`${gateUrl}/preflight`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
           "x-browser-gate-key": key,
-          ...(identity ? { [IDENTITY_HEADER]: identity } : {}),
+          ...(identity ? { "x-vera-identity": identity } : {}),
         },
         body: JSON.stringify({
           server: named.server,

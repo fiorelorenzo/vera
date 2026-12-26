@@ -17,6 +17,7 @@ const {
   cleanSegments,
   openArtifactFile,
 } = require('../publishedArtifacts');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const NOW = Date.parse('2026-10-19T10:00:00Z');
 
@@ -57,7 +58,7 @@ describe('publishedArtifacts service', () => {
     dir: process.env.TENANT_ARTIFACTS_DIR,
     secret: process.env.JWT_SECRET,
     access: process.env.TENANT_ACCESS,
-    key: process.env.VERA_IDENTITY_KEY,
+    key: process.env.VERA_IDENTITY_SIGNING_KEY_FILE,
   };
 
   beforeEach(() => {
@@ -67,7 +68,7 @@ describe('publishedArtifacts service', () => {
     process.env.TENANT_ARTIFACTS_DIR = root;
     process.env.JWT_SECRET = 'a-jwt-secret-for-the-tests';
     process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
-    process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
+    Object.assign(process.env, IDENTITY_ENV);
   });
 
   afterEach(() => {
@@ -76,7 +77,7 @@ describe('publishedArtifacts service', () => {
       ['TENANT_ARTIFACTS_DIR', previous.dir],
       ['JWT_SECRET', previous.secret],
       ['TENANT_ACCESS', previous.access],
-      ['VERA_IDENTITY_KEY', previous.key],
+      ['VERA_IDENTITY_SIGNING_KEY_FILE', previous.key],
     ]) {
       if (value === undefined) {
         delete process.env[name];
@@ -463,7 +464,7 @@ describe('publishedArtifacts service', () => {
     it("marks seen with the person's signed identity for the artifacts service, and not at all without one", async () => {
       process.env.TENANT_ARTIFACTS_URL = 'http://127.0.0.1:8327';
       process.env.ARTIFACTS_API_KEY = 'service-key';
-      process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
+      Object.assign(process.env, IDENTITY_ENV);
       const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, status: 200 });
       try {
         expect(await markSeen('a-sketch', A)).toBe(true);
@@ -476,7 +477,7 @@ describe('publishedArtifacts service', () => {
         fetchSpy.mockClear();
         expect(await markSeen('a-sketch', undefined)).toBe(false);
         expect(await markSeen('a-sketch', { id: 'bad id', email: 'x' })).toBe(false);
-        delete process.env.VERA_IDENTITY_KEY;
+        delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
         expect(await markSeen('a-sketch', A)).toBe(false);
         expect(fetchSpy).not.toHaveBeenCalled();
       } finally {
