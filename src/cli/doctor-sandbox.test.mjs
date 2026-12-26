@@ -10,10 +10,11 @@ import { createWorkspace } from "../services/workspace/workspace.mjs";
 import { createSandbox } from "../services/workspace/sandbox.mjs";
 import { createTools } from "../services/workspace/tools.mjs";
 import { DockerError } from "../services/workspace/docker-api.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../secrets/identity-key.mjs";
+import { testIdentity } from "../secrets/identity.fixture.mjs";
+import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
 import { IDENTITY_HEADER, verifyIdentity } from "../secrets/identity.mjs";
 
-const KEY = "d".repeat(64);
+testIdentity("t");
 const JOBS = { cpus: 2, memoryMb: 2048, timeoutSeconds: 300, outputMb: 500, homeMb: 5120, concurrentPerPerson: 2, totalMemoryMb: 8192 };
 const IMAGE = "registry.example/vera-sandbox@sha256:" + "b".repeat(64);
 const OK_OUT = "vera-doctor-sandbox-ok\n";
@@ -43,7 +44,6 @@ function fakeDocker({ create, stdout = OK_OUT, stderr = "", code = 0 } = {}) {
 async function start(t, { docker = fakeDocker(), egress = null, quotaBytes, prepare } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "doctor-sandbox-"));
   mkdirSync(join(dir, "clients", "t"), { recursive: true });
-  writeFileSync(join(dir, "identity.key"), `${KEY}\n`, { mode: 0o600 });
   writeFileSync(join(dir, "clients", "t", "workspace.token"), "right\n");
   const workspace = createWorkspace({ dir: join(dir, "ws"), ...(quotaBytes ? { quotaBytes } : {}) });
   const sandbox = createSandbox({ workspace, docker, tenantId: "t", image: IMAGE, hostRoot: "/srv/host/workspace", jobs: JOBS, egress });
@@ -51,7 +51,7 @@ async function start(t, { docker = fakeDocker(), egress = null, quotaBytes, prep
     workspace,
     sandbox,
     authorize: (headers) => {
-      const v = verifyIdentity(headers[IDENTITY_HEADER], KEY, { aud: "workspace" });
+      const v = verifyIdentity(headers[IDENTITY_HEADER], readServiceIdentityKey("t"), { aud: "workspace", signers: ["operator"] });
       return v.ok && headers.authorization === "Bearer right" ? { ok: true, caller: { userId: "uA", voice: v.identity.voice, email: "owner@example.com" } } : { ok: false, reason: "no identity" };
     },
     authorizeFiles: () => ({ ok: false, reason: "no identity" }),
@@ -72,9 +72,7 @@ async function start(t, { docker = fakeDocker(), egress = null, quotaBytes, prep
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  process.env[IDENTITY_KEY_FILE_ENV] = join(dir, "identity.key");
   t.after(() => {
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     server.close();
     rmSync(dir, { recursive: true, force: true });
   });
