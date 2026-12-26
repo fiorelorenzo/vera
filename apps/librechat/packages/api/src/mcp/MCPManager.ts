@@ -2031,9 +2031,13 @@ Please follow these instructions when using tools from the respective MCP server
         );
         const tenantMeta =
           tenantLoopback &&
-          (typeof requestBody?.conversationId === 'string' || typeof agentId === 'string')
+          (typeof requestBody?.conversationId === 'string' ||
+            typeof agentId === 'string' ||
+            requestBody?.temporary === true)
             ? {
                 _meta: {
+                  /** The chat is temporary: the memory gate and the services that keep things refuse what would keep something of it. */
+                  ...(requestBody?.temporary === true && { 'vera/temporary': true }),
                   ...(typeof requestBody?.conversationId === 'string' && {
                     'librechat/conversationId': requestBody.conversationId,
                   }),

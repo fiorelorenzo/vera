@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createStore, personActor } from "./store.mjs";
 import { createTools } from "./tools.mjs";
 import { createRpcHandler, serveMcp } from "./mcp-http.mjs";
+import { TEMPORARY_REFUSAL } from "../../shared/temporary-chat.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
@@ -283,6 +284,19 @@ test("the JSON-RPC handler holds no session, passes LibreChat's conversation id 
   await rpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "t", arguments: {}, _meta: { "librechat/conversationId": CONV_A } } }, { [IDENTITY_HEADER]: "signed-value" });
   await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "t", arguments: {}, _meta: { "librechat/conversationId": "not-a-uuid" } } });
   assert.deepEqual(seen, [[CONV_A, "signed-value"], [null, undefined]]);
+});
+
+test("a service that keeps things runs only its reads for a call the head marked as a temporary chat's, and everything for any other", async () => {
+  const ran = [];
+  const rpc = createRpcHandler({ serverName: "projects", tools: [], temporaryReads: ["read_page"], call: async (name) => (ran.push(name), { text: "done" }) });
+  const call = async (name, meta) => (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {}, ...(meta ? { _meta: meta } : {}) } })).body.result;
+  const marked = () => ({ "vera/temporary": true });
+  for (const name of ["write_page", "a_tool_added_later"]) {
+    assert.deepEqual(await call(name, marked()), { content: [{ type: "text", text: TEMPORARY_REFUSAL }], isError: true }, name);
+  }
+  assert.equal((await call("read_page", marked())).isError, false);
+  assert.equal((await call("write_page")).isError, false);
+  assert.deepEqual(ran, ["read_page", "write_page"]);
 });
 
 test("over a real socket: bearer required, no session needed, /status behind the same token", async () => {

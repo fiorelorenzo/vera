@@ -150,6 +150,7 @@ Vera checks for something new by herself, and a round **records matters and prep
 | how often (`initiative.every`: `30m`, `1h` the default, `3h`, `1d`) | administrator | under the switch |
 | model (`models.services.initiative.model`; unset, the middle one each person has) | administrator | Settings, Models and accounts, the Initiative row; no person chooses it |
 | on or off for themselves (on by default) | each person | Settings, Your models, under the Initiative row; drawn only while the installation has it on |
+| the notification of what cannot wait (on by default) | each person | Settings, This device, Notifications; drawn only while their rounds are on; holds on every device |
 
 `initiativeFor(person)` (`api/server/services/initiative`) is the one answer: `{ runs: true, ref, everyMinutes }`, or `{ runs: false, reason }` with `unavailable` (no Settings service to ask), `off`, `person_off`, or why no model of theirs runs it. The installation's part comes from the Settings service (`GET /v1/initiative`), the model from the resolver (`GET /v1/accounts/model?job=initiative`, a job nobody may choose), the person's switch from their user record (`personalization.initiative`), set by `PUT /api/tenant/initiative`. The quick prompts job reads only whether they are on for a person, and then leaves that person alone.
 
@@ -230,6 +231,14 @@ It reads the rounds' matters only (those with what a round found), never the rec
 
 `GET /api/tenant/initiative/matters` is what a screen reads (`feed.js`): `{ line, rows, checked }`, `line` being `{ text, about }` with the matters it speaks of. A row is `{ id, voice, voiceLabel, title, summary, deadline?, state: "blocking" | "waiting", work, sources, note?, also? }`, in the pass's order, a group as one row with its `note` and the others under `also`; `work` is files of the voice's workspace (`{ kind: "file", path }`) or the one question (`{ kind: "question", text }`, which makes the row blocking). `checked` is what was found settled in the last 48 hours. A matter closed since the pass is gone from the answer. A group's note goes when any of the group is closed or of a voice taken away; the line goes when a matter it speaks of is closed, or any matter the pass read is no longer the person's. "Clear suggestions" removes it too.
 
+
+### What cannot wait
+
+The last pass may name matters that cannot wait, each private unless it says otherwise (`brief.urgent`). A mark not pushed yet is kept by the passes after it while its matter is open and its deadline ahead. Whether one is pushed is code (`urgent.js`), looked at at the end of every check, with or without rounds, and also while the plan's window holds the rounds, since a push asks no model. It is pushed when its deadline is ahead and within 24 hours (a person waiting for an answer today is recorded with today as its deadline); it does not rest on chats alone, which push by themselves, nor on what already asks the person (a question, a paused chat, an artifact); it is between 06:00 and 22:00 where the person is; fewer than two were pushed to them that day; and it was not pushed that day, nor ever for a deadline on the same day (`pushed` on the check record).
+
+The head asks the escalation service (`POST /initiative/urgent`, `initiative-route.mjs`, a signed person and no capability), which words it and sends it to all their devices at once: the matter's title and when it is due, or only that something is due for a voice other than the one the person's new chats start on, for a private matter and for a title with a link, a phone number or an account. It answers `ok` only when a device took it; otherwise, and when the service cannot be reached, the next check tries again while the matter still holds. To a person who is in Vera at that moment nothing is sent and the next check asks again. A matter is marked `seen`, not sent and counted for none of the day's two only once they have read the new chat's list (`GET /api/tenant/initiative/matters`, `listedAt`) after it was marked and within the 24 hours before its deadline; a deadline moved to another day is marked anew. A push that did not leave is warned of once a day for each person.
+
+A press opens `/c/new?spec=<voice>&matter=<id>`, the screen's own "Open in chat", which finds the matter under a group's row too and reads the list once more when the kept one does not have it.
 
 ### What the screen shows
 

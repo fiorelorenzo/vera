@@ -13,6 +13,7 @@ import { globToRegex, splitToolName, toolWords } from './toolWords';
  */
 interface WatchedServer {
   known: Set<string>;
+  hinted: Set<string>;
   reads: Set<string>;
   hold: boolean;
   ask: RegExp[];
@@ -21,6 +22,7 @@ interface WatchedServer {
 
 interface WatchFileServer {
   known?: string[];
+  hinted?: string[];
   reads?: string[];
   hold?: boolean;
   classified?: { ask?: string[]; read?: string[] };
@@ -37,6 +39,7 @@ function parseServers(text: string): Map<string, WatchedServer> {
   for (const [name, entry] of Object.entries(data.servers ?? {})) {
     servers.set(name, {
       known: new Set(entry.known ?? []),
+      hinted: new Set(entry.hinted ?? []),
       reads: new Set(entry.reads ?? []),
       hold: entry.hold === true,
       ask: (entry.classified?.ask ?? []).map((pattern) => globToRegex(toolWords(pattern))),
@@ -68,6 +71,11 @@ function bareName(tool: string, server: string): string {
   const words = toolWords(tool);
   const prefix = `${toolWords(server)}_`;
   return words.startsWith(prefix) ? words.slice(prefix.length) : words;
+}
+
+/** Whether this tool already declared that it only reads when somebody last accepted the connector: one that says it since is not. */
+export function isAcceptedHint(file: string, server: string, tool: string): boolean {
+  return watchedServers(file)?.get(server)?.hinted.has(bareName(tool, server)) === true;
 }
 
 /** Whether a call of this tool asks because nobody has looked at it. */

@@ -1015,6 +1015,23 @@ describe('MCPManager', () => {
       expect(params.arguments._meta).toEqual({ 'vera/agentId': 'agent_chat' });
     });
 
+    it('marks a call of a temporary chat, on the head word alone', async () => {
+      const marked = await paramsSentTo(loopback, {
+        agentId: 'agent_chat',
+        requestBody: { conversationId: 'conv-1', temporary: true },
+      });
+      expect(marked._meta).toEqual({
+        'vera/temporary': true,
+        'librechat/conversationId': 'conv-1',
+        'vera/agentId': 'agent_chat',
+      });
+      const saved = await paramsSentTo(loopback, {
+        requestBody: { conversationId: 'conv-1' },
+        toolArguments: { content: 'a', _meta: { 'vera/temporary': true } },
+      });
+      expect(saved._meta).toEqual({ 'librechat/conversationId': 'conv-1' });
+    });
+
     it('names the agent when there is no conversation, and nothing when there is neither', async () => {
       expect((await paramsSentTo(loopback, { agentId: 'agent_chat' }))._meta).toEqual({
         'vera/agentId': 'agent_chat',
