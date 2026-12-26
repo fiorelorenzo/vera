@@ -435,9 +435,11 @@ function MessageItem({
             </span>
           </p>
         ))}
-      {textArg != null && message.fields.reply != null && item.args[message.fields.reply] != null && (
-        <p className="text-text-secondary mt-1 text-xs">{localize('com_ui_send_card_reply')}</p>
-      )}
+      {textArg != null &&
+        message.fields.reply != null &&
+        item.args[message.fields.reply] != null && (
+          <p className="text-text-secondary mt-1 text-xs">{localize('com_ui_send_card_reply')}</p>
+        )}
       {failure != null && (
         <p role="alert" className="text-status-error mt-1 flex items-start gap-1.5 text-sm">
           <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

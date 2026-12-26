@@ -97,31 +97,25 @@ function Fold({ items, titleId }: { items: SendItem[]; titleId: string }) {
 
   let title: string;
   let outcome: string | undefined;
-  if (sent.length === 0) {
-    title = localize(unknown > 0 ? 'com_ui_send_card_maybe_sent' : 'com_ui_send_card_none_sent', {
-      0: who,
-    });
-    outcome = unknown > 0 ? undefined : localize('com_ui_send_card_kept');
+  if (unknown > 0) {
+    /* The doubt heads the line: a narrow screen cuts its end. */
+    title = localize('com_ui_send_card_maybe_sent', { 0: who });
+  } else if (sent.length === 0) {
+    title = localize('com_ui_send_card_none_sent');
+    outcome = localize('com_ui_send_card_kept');
+  } else if (mail) {
+    title =
+      sent.length === 1
+        ? localize('com_ui_send_card_mail_sent', { 0: who })
+        : localize('com_ui_send_card_mails_sent', { 0: sent.length, 1: who });
   } else {
-    if (mail) {
-      title =
-        sent.length === 1
-          ? localize('com_ui_send_card_mail_sent', { 0: who })
-          : localize('com_ui_send_card_mails_sent', { 0: sent.length, 1: who });
-    } else {
-      title =
-        sent.length === 1
-          ? localize('com_ui_send_card_one_sent', { 0: who })
-          : localize('com_ui_send_card_all_sent', { 0: sent.length, 1: who });
-    }
-    const parts: string[] = [];
-    if (notSent > 0) {
-      parts.push(localize('com_ui_send_card_left_out', { 0: notSent }));
-    }
-    if (unknown > 0) {
-      parts.push(localize('com_ui_send_card_left_maybe', { 0: unknown }));
-    }
-    outcome = parts.length > 0 ? parts.join(' · ') : undefined;
+    title =
+      sent.length === 1
+        ? localize('com_ui_send_card_one_sent', { 0: who })
+        : localize('com_ui_send_card_all_sent', { 0: sent.length, 1: who });
+  }
+  if (notSent > 0 && (sent.length > 0 || unknown > 0)) {
+    outcome = localize('com_ui_send_card_left_out', { 0: notSent });
   }
 
   let state: CardState = 'done';
@@ -242,15 +236,15 @@ export default function SendCard({
         className="border-border-light flex flex-wrap gap-2 border-t px-3.5 py-3"
       >
         {(sendable.length > 0 || sending) && (
-        <CardButton
-          intent="primary"
-          className="min-h-12 flex-1"
-          disabled={locked || toSend.length === 0}
-          onClick={() => onSend(sendable)}
-          data-testid="send-all"
-        >
-          {label}
-        </CardButton>
+          <CardButton
+            intent="primary"
+            className="min-h-12 flex-1"
+            disabled={locked || toSend.length === 0}
+            onClick={() => onSend(sendable)}
+            data-testid="send-all"
+          >
+            {label}
+          </CardButton>
         )}
         {!sending && (
           <CardButton

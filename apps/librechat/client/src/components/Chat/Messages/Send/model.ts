@@ -67,8 +67,7 @@ export function statusOf({
   if (output != null && output !== '') {
     const state = messageState(output);
     /* A call a pause held may still carry what became of the last try while the run goes on. */
-    const older =
-      live && (posted != null || asked) && state !== 'sent' && state !== 'dropped';
+    const older = live && (posted != null || asked) && state !== 'sent' && state !== 'dropped';
     if (!older) {
       return state;
     }

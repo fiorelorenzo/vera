@@ -351,7 +351,7 @@ describe('the message card', () => {
   });
 });
 
-describe('a delegated voice\'s messages', () => {
+describe("a delegated voice's messages", () => {
   const nested = (content: unknown[]) => {
     const store = createStore();
     store.set(pendingApprovalActionFamily('new'), pause(three));
@@ -370,7 +370,7 @@ describe('a delegated voice\'s messages', () => {
     expect(posted().decisions).toHaveLength(3);
   });
 
-  test('are not drawn a second time once the subagent\'s part holds them', () => {
+  test("are not drawn a second time once the subagent's part holds them", () => {
     nested([
       {
         type: 'tool_call',
