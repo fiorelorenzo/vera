@@ -7,7 +7,7 @@ metadata:
 
 # Planning a piece of work
 
-**When no plan is needed.** Cards the person dictates, one or many, are filed at once as `filing-dictated-cards` says: load it before the first. A question is answered, small talk is talk. Plan when the work is several cards you have to work out, or when you cannot say what done means without reading or asking.
+**When no plan is needed.** Cards the person dictates, one or many, are filed at once as `filing-dictated-cards` says: load it before the first. While a plan is open, a card that belongs to it goes into the tree. A question is answered, small talk is talk. Plan when the work is several cards you have to work out, or when you cannot say what done means without reading or asking.
 
 Then: read, ask, draw, check, propose, write. **Nothing of a plan is written to the tracker before the person says yes**: not a project, not a label, not one card to hold the thought. In a chat of a project, keep the plan's record from the start (`plan_start`, then `plan_note` for what you find), so it survives days and a closed chat. Without that tool, keep it in the chat or a project page.
 
@@ -43,7 +43,7 @@ The request usually names one case. For each line, state the answer in the propo
 
 ## 5. Propose
 
-A card is one deliverable a single run can finish and check, and it stands alone: an **observed** fact (what is so today), the outcome **needed**, a **done when** somebody can test (not "works well"), its dependencies, an estimate, what is not in it. A milestone is a workstream, not a card.
+A card is one deliverable one person or one run can finish and check, and it stands alone: an **observed** fact (what is so today), the outcome **needed**, a **done when** somebody can test (not "works well"), its dependencies, an estimate, what is not in it. A milestone is a workstream, not a card.
 
 In your answer say the goal and the end state anyone can observe, in two sentences, what is verified, what is assumed, and the card count against the tracker's limit where there is one.
 
