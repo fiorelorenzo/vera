@@ -435,8 +435,14 @@ function createErasures(deps) {
           throw new Error('answered nothing');
         }
         apply(job, body.results);
-        /** It looked at every switched-off part, and says those that hold something. */
-        for (const store of name === 'settings' ? unchecked : []) {
+        /**
+         * It looked at every switched-off part, and says those that hold something. Not where its configuration does not load: then it
+         * looked at none.
+         */
+        const looked =
+          name === 'settings' &&
+          !Object.values(body.results).some((answer) => answer?.detail === 'no_config');
+        for (const store of looked ? unchecked : []) {
           if (!(store.id in body.results) && !SETTLED.has(store.state)) {
             store.state = 'nothing';
           }

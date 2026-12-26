@@ -348,6 +348,29 @@ test('a reload draws the new chat from this device before the head answers', asy
   }
 });
 
+/* The chats are drawn from the device before the projects answer: what holds their place must be no taller than what comes. */
+test('the chats do not move when the projects above them answer', async ({ page }) => {
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(/\/api\/projects(\?.*)?$/, async (route) => {
+    await held;
+    await route.fulfill({ json: { projects: [], nextCursor: null } });
+  });
+  await page.goto(NEW_CHAT_PATH);
+  const chats = page.getByRole('button', { name: 'Chats', exact: true });
+  await expect(page.getByTestId('projects-placeholder')).toBeVisible({ timeout: 30_000 });
+  await expect(chats).toBeVisible();
+  const before = (await chats.boundingBox())?.y;
+
+  answer();
+
+  await expect(page.getByRole('button', { name: 'New project' })).toBeVisible();
+  await expect(page.getByTestId('projects-placeholder')).toHaveCount(0);
+  expect((await chats.boundingBox())?.y).toBe(before);
+});
+
 /* The chip reads the chat's voice by id and the account's button was split off: both used to follow the rest. */
 test('a reload draws the model chip and the account button in its first frame', async ({
   page,
