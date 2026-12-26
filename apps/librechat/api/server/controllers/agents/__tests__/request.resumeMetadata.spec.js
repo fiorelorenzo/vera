@@ -7519,6 +7519,26 @@ describe('ResumableAgentController resume metadata', () => {
       expect(getTitleSignal().aborted).toBe(false);
     });
 
+    it('keeps the title call when the finished job is read before its response is saved', async () => {
+      mockGenerationJobManager.claimTerminalJob.mockImplementation(async () => {
+        /* What `getJob` does to the runtime of a job it finds no longer running (`reconcileInactiveGeneration`). */
+        const job = await mockGenerationJobManager.createJob.mock.results[0].value;
+        job.abortController.abort();
+        return {
+          streamId: 'conversation-123',
+          createdAt: 1000,
+          status: 'complete',
+          persistencePending: true,
+          drainedSteers: [],
+        };
+      });
+
+      const { getTitleSignal } = await runFirstTurn();
+
+      expect(mockGenerationJobManager.claimTerminalJob).toHaveBeenCalled();
+      expect(getTitleSignal().aborted).toBe(false);
+    });
+
     /**
      * The hop that makes the client notice possible: `AgentClient` swallows the
      * graph's step-limit error and raises `stepLimitReached`, and the controller

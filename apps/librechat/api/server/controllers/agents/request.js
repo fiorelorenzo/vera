@@ -2238,6 +2238,8 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
 
     let immediateTitlePromise = null;
     let trailingWritePromise = null;
+    /** TENANT-ONLY: stops the job's signal from cancelling the title call; set once the title follows that signal. */
+    let detachTitleFromJob = () => {};
     let backgroundClientCleanupScheduled = false;
     let terminalClaim = null;
     let terminalClaimFinished = false;
@@ -2287,6 +2289,11 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
         (preemptStats?.emptyBoundaries ?? 0) > 0 ||
         client?.run?.getHaltReason?.() === 'preempt_incomplete';
       stepLimitReached = client?.stepLimitReached === true;
+      /** TENANT-ONLY: a turn that ended well keeps its title call. Once claimed, the job is no longer running, and a read of it
+       *  (`GenerationJobManager.getJob`, as the status route does) aborts the job's signal. */
+      if (!terminalWasAborted && !preemptIncomplete) {
+        detachTitleFromJob();
+      }
       terminalClaim = await GenerationJobManager.claimTerminalJob(
         streamId,
         terminalWasAborted ? 'aborted' : 'complete',
@@ -2354,6 +2361,8 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
         titleAbortController.abort();
       } else {
         job.abortController.signal.addEventListener('abort', abortTitleOnJobAbort, { once: true });
+        detachTitleFromJob = () =>
+          job.abortController.signal.removeEventListener('abort', abortTitleOnJobAbort);
       }
       const titleEligible =
         addTitle && parentMessageId === Constants.NO_PARENT && isNewConvo && !req.body?.isTemporary;
@@ -3220,8 +3229,6 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
         // gate opened when the user-message write created its row.
         if (terminalWasAborted || preemptIncomplete) {
           titleAbortController.abort();
-        } else {
-          job.abortController.signal.removeEventListener('abort', abortTitleOnJobAbort);
         }
 
         // Backstop for a turn whose user-message write never reported a conversation
