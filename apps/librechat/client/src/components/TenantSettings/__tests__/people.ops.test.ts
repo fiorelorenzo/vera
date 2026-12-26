@@ -330,7 +330,12 @@ describe('the permissions of one’s own accounts', () => {
 
   it('gives a kind as a grant of each block, and takes it back', () => {
     const edits = permissionEdits(file('by-permission'), EMPTY_STAGED, { google: (i) => i === 1 });
-    expect(edits).toEqual([[['roles', 0, 'grants'], ['sharing', 'accounts.google']]]);
+    expect(edits).toEqual([
+      [
+        ['roles', 0, 'grants'],
+        ['sharing', 'accounts.google'],
+      ],
+    ]);
   });
 
   it('keeps everybody else what an older file gave them, when one of the three is first taken', () => {
@@ -342,7 +347,10 @@ describe('the permissions of one’s own accounts', () => {
         ['access', 'member', 'grants'],
         ['accounts.machine', 'accounts.plan', 'accounts.github'],
       ],
-      [['roles', 0, 'grants'], ['sharing', 'accounts.plan', 'accounts.github']],
+      [
+        ['roles', 0, 'grants'],
+        ['sharing', 'accounts.plan', 'accounts.github'],
+      ],
       [['access', 'ownAccounts'], 'by-permission'],
     ]);
   });

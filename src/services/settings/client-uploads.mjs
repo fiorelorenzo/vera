@@ -24,6 +24,12 @@ export function createClientUploads({ file } = {}) {
       records = { ...records, [server]: normalizeEmail(email) };
       save();
     },
+    /** Drops what was recorded for any of `addresses`: an erased person's. */
+    forgetAddresses(addresses) {
+      const gone = new Set(addresses.map(normalizeEmail));
+      records = Object.fromEntries(Object.entries(records).filter(([, email]) => !gone.has(email)));
+      save();
+    },
     forget(server) {
       const { [server]: _gone, ...rest } = records;
       records = rest;

@@ -371,8 +371,15 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.canReachConnector(user('rando@example.com'), 'skills')).toBe(true);
     expect(access.canReachConnector(user('sam@example.com'), 'artifacts')).toBe(false);
     // the first declared role that lists the email wins
+    // The fixture is a file from before: it keeps machines, plans and GitHub everybody's.
     expect(access.accessOf(user('dup@example.com')).grants).toEqual(
-      new Set(['browser.use', 'browsers.add']),
+      new Set([
+        'browser.use',
+        'browsers.add',
+        'accounts.machine',
+        'accounts.plan',
+        'accounts.github',
+      ]),
     );
     expect(access.canUseVoice(user('dup@example.com'), 'other')).toBe(false);
     // a declared role with an empty voices list holds every voice
