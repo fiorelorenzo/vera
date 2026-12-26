@@ -25,6 +25,7 @@ const tenantAccess = require('~/server/services/tenantAccess');
 const { outsideConfig } = require('./config');
 const { choiceModel, lowerChoices } = require('./apps');
 const { callModel } = require('./calls');
+const asks = require('./asks');
 const { destroyGrant, forgetIssued, keyOf, tokenKeys } = require('./store');
 const { tell } = require('./notices');
 const programKeys = require('./programKeys');
@@ -335,6 +336,7 @@ async function eraseUser(userId) {
   await accessModel().deleteMany({ userId: id });
   await choiceModel().deleteMany({ userId: id });
   await callModel().deleteMany({ userId: id });
+  await asks.eraseUser(id);
   await programKeys.erase(id);
 }
 

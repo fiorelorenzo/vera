@@ -154,7 +154,9 @@ function Reach({ reach }: { reach: OutsideReach[] }) {
         ))}
       </ul>
       <p className="mt-3">
-        <strong>{localize('com_outside_no_asking')}</strong> {localize('com_outside_later')}
+        <strong>{localize('com_outside_no_asking')}</strong>{' '}
+        {reach.some((each) => each.kind === 'voice') && `${localize('com_outside_voice_asks')} `}
+        {localize('com_outside_later')}
       </p>
     </>
   );

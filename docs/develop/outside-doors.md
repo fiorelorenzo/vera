@@ -118,7 +118,7 @@ What `/mcp` answers once signed in is the next section.
 
 ### What `/mcp` serves
 
-The tools of an app are the open functions of its person (`services/outside/functions.js`), worked out again at every request from the administrator's limit, the person's choice (`tenantoutsidechoices`) and what the person may do at that moment. Each needs the level its function is open at: a tool that reads says so (`readOnlyHint`), one that writes or sends says that and whether it may replace something ("Writing, sending, records and limits"). There are no resources and no prompts. A function the installation does not run lists nothing. Voices are not served yet (LOR-1848).
+The tools of an app are the open functions of its person (`services/outside/functions.js`), worked out again at every request from the administrator's limit, the person's choice (`tenantoutsidechoices`) and what the person may do at that moment. Each needs the level its function is open at: a tool that reads says so (`readOnlyHint`), one that writes or sends says that and whether it may replace something ("Writing, sending, records and limits"). There are no resources and no prompts. A function the installation does not run lists nothing. A voice has no tools of its own function: opening one adds the two of "Asking a voice".
 
 | Function | Tools | Asked of | With |
 | --- | --- | --- | --- |
@@ -151,6 +151,18 @@ Reading starts nothing: the projects service never gives a project its first pag
 
 The protocol is `@modelcontextprotocol/server`, pinned exactly: the revision of 28 July 2026, with its tool list marked not to be cached, and statelessly the revisions of 2025 for a client that opens with `initialize`.
 
+### Asking a voice
+
+A voice is closed to apps until the person opens it on Who can get in, within what the administrator allows (`voices[].outside: open`). With one open an app is offered `ask_voice` (which voice, the question) and `read_voice_answer`, and with none neither (`services/outside/asks.js`).
+
+The question runs as a normal turn of that voice for the person, on their plan, in a new chat of theirs, started the way a schedule starts one; the chat's first message names the app. `ask_voice` waits half a minute and answers the voice's answer, or `working`, or `needs_person` with the chat's address, and `read_voice_answer` asks again with the same handle, for the access that asked and while the voice stays open. Only the answer of the asked turn is given: what the person writes in that chat afterwards is not the app's to read.
+
+**Opening a voice opens what it reads.** The answer can hold whatever the voice can read for the person, the switches of the other functions notwithstanding, so the person opens a voice as they would hand it to a colleague.
+
+The turn is held like a program key's: handoffs and subagents find only voices the person opened, and nothing finishing in the background starts another turn. An app cannot answer an approval, so the turn's tool policy is the installation's with nothing free but reading: the head's own reading tools, the voice's memory recall, and those of its connectors' tools that Vera's own rounds may call (`POST /v1/initiative/reads`). Every other tool, the installation's own writes and every one nobody classified included, pauses the chat and asks the person in Vera, as in any chat; a list of reads that cannot be told frees nothing. The policy and the narrowing hold for the asked turn and for the turns that resume it after an answer, not for later turns the person starts.
+
+A person's apps may ask 20 questions an hour (one access 10) and have two unanswered; each call leaves its row (R1) with the chat it started, never the question or the answer, and counts as a write. `tenantoutsideasks` keeps which chat and answer a question became, for ninety days.
+
 ### Who is in
 
 With `features.outside` on, a person's settings have the page "Who can get in" (`client/src/components/WhoIsIn`), which the request screen links to. It sets the switches, offering only the levels something is served at (`served`, from `routes/outsideFunctions.js`) and naming the apps that get a function at once before it is opened to them. It lists what is in by kind: the apps (`GET /api/tenant/outside/apps`, `routes/outsideApps.js`, with each one's last call), the agent API keys, the person's machines, their shared chat links, public page links and guests, each read and closed by its own route, and what ended in the last thirty days where a record of it remains (ended chat links are not listed, a deleted key or link leaves no record, and ended guests are listed to administrators only). A role never hides what is the person's own: listing and closing their apps, keys, machines and public links needs no section and no permission, and a kind that cannot be read is named on the page, which then never says that nobody is in. "Close everything" cancels the pairing tickets and approved pairings, reads the lists again, closes all of them, the agent API keys included, reads once more, and names what is still open or could not be read. Every one is refused at its next request. Nothing is closed by an update. Specs: `routes/__tests__/outsideApps.spec.js`, `apiKeys.spec.js`, `machines.spec.js`, "closing what is yours", `publishedArtifactShare.spec.js`, "is listed and turned off by its owner without the artifacts section ...", and `client/src/components/WhoIsIn/__tests__`.
@@ -169,7 +181,7 @@ Closing an app whose access saved something into the person's memory asks, sayin
 | M6 | an argument that names a person, an archive or a path: the head fills them from the token | design; OWASP MCP02 | `routes/__tests__/outsideServe.spec.js`, "M6: recalls from the person's own bank ...", "M6, M7: takes no archive ..." |
 | M7 | answering with an address, a path or a host name of the installation, a credential or a key's value | design rule | `routes/__tests__/outsideServe.spec.js`, "M6, M7: takes no archive ..."; connectors are LOR-1842 |
 | M8 | a connector tool whose name, description or schema changed since it was accepted: it leaves the list until the administrator accepts it again | OWASP MCP03 | `routes/__tests__/outsideServe.spec.js`, "M8: leaves out a tool nobody looked at ..." (new and renamed tools), "sends a digest that changes ..."; `src/shared/tool-watch.test.mjs`, "a tool that says something else of itself ..."; `src/services/settings/machine-connectors-http.test.mjs` |
-| M9 | a handle (a run, a draft, a page) that was made for another person, whatever the token says | "State Handle Hijacking" | `routes/__tests__/outsideServe.spec.js`, "says a project the person cannot reach ..."; `src/services/projects/projects.test.mjs`; runs and drafts are LOR-1848 |
+| M9 | a handle (a run, a draft, a page) that was made for another person, whatever the token says | "State Handle Hijacking" | `routes/__tests__/outsideServe.spec.js`, "says a project the person cannot reach ...", "says the voice waits for the person, then answers its own access only ..."; `src/services/projects/projects.test.mjs` |
 
 ### Which level a tool belongs to
 
@@ -195,7 +207,7 @@ A write is sent once. When nobody saw how it ended (a time out, a connection cut
 | W1 | a write under a level below write, and a send under a level below send: turning on write never turns on send | `routes/__tests__/outsideServe.spec.js`, "W1: ..." |
 | W2 | a connector tool the catalog does not classify, at any level | `routes/__tests__/outsideServe.spec.js`, "M5, W2: lists the read tools ..."; `src/services/settings/machine-connectors-http.test.mjs` |
 | W3 | a payment, and a deletion that cannot be undone, at any level | `src/services/settings/tool-levels.test.mjs` judges them `never`; `routes/__tests__/outsideServe.spec.js`, "W1, W3: ..." |
-| W4 | a write or a send by a voice asked from outside that goes further than the levels open | LOR-1848 |
+| W4 | a write or a send by a voice asked from outside with no yes of the person's in Vera | `routes/__tests__/outsideServe.spec.js`, "narrows the asked turn and its resume and leaves only reads free ..." |
 | R1 | a call with no record (person, tool, function, outcome, time; never contents), so every write and send is there under the tool's name, with what it changed (ids and names, never what was written) | `routes/__tests__/outsideServe.spec.js`, "R1: keeps who, which access ..."; `routes/__tests__/outsideServe.spec.js`, "R1: ..." |
 | R2 | calls past the per-tool and per-person limits of rate, size and time, without slowing the chat | calls per access and their size: `routes/__tests__/outsideServe.spec.js`, "R2: slows one access ...", "takes one message a request ..."; per tool and per person: the same file, "slows a tool called in a loop ...", "counts one person's calls ...", "holds a person's requests in progress ..." |
 

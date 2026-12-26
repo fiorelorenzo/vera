@@ -186,7 +186,7 @@ export default function WhoIsInPage() {
       : (fn.name ?? '');
   };
   const opened = offered.filter((fn) => fn.level !== 'closed' && fn.most !== 'closed');
-  /* Apps reach the functions, a program key the voices: neither is told it reaches the other's. */
+  /* Apps reach the functions and ask the voices; a program key only asks the voices. */
   const reached = opened
     .filter((fn) => fn.kind !== 'voice')
     .map(nameOf)
@@ -276,11 +276,14 @@ export default function WhoIsInPage() {
     }
     if (each.kind === 'app') {
       if (!reached) {
-        return localize('com_who_reach_nothing');
+        return asked
+          ? localize('com_who_reach_key', { names: asked })
+          : localize('com_who_reach_nothing');
       }
-      return changed
+      const uses = changed
         ? localize('com_who_reach_app_writes', { names: reached, changed })
         : localize('com_who_reach_app', { names: reached });
+      return asked ? `${uses}. ${localize('com_who_reach_key', { names: asked })}` : uses;
     }
     if (each.kind === 'key') {
       if (functions.isError) {
