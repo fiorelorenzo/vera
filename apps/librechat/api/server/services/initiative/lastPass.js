@@ -13,6 +13,7 @@ const { HumanMessage, SystemMessage } = require('@langchain/core/messages');
 const { logger } = require('@librechat/data-schemas');
 const { z } = require('zod');
 const { plain, shortened } = require('./reader');
+const { localTime } = require('./timezone');
 const { carriesAddress } = require('./toolbox');
 
 const MAX_MATTERS = 60;
@@ -48,6 +49,7 @@ const instructions = ({ language, now, zone }) =>
     'Answer with JSON only: {"order": [numbers], "groups": [{"matters": [numbers], "note": "..."}], "line": {"text": "...", "about": [numbers]} | null}',
     `The line is one short sentence of at most ${LINE_CHARS} characters: the one thing to do, with no reasons, dates of the past or brackets. Each note is at most ${MAX_NOTE_CHARS} characters, whole sentences.`,
     'They may be read later than now: name a day by its date, never as today, tomorrow or yesterday.',
+    'A matter may hold several dates. Say a date only with the act the matter gives it to, never one act with the date of another.',
   ].join('\n\n');
 
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
@@ -71,6 +73,46 @@ const soonest = (a, b) =>
   (a.deadline ? new Date(a.deadline).getTime() : Infinity) -
   (b.deadline ? new Date(b.deadline).getTime() : Infinity);
 
+const MONTHS = [
+  'january|gennaio',
+  'february|febbraio',
+  'march|marzo',
+  'april|aprile',
+  'may|maggio',
+  'june|giugno',
+  'july|luglio',
+  'august|agosto',
+  'september|settembre',
+  'october|ottobre',
+  'november|novembre',
+  'december|dicembre',
+];
+const NAMED = new RegExp(
+  `\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${MONTHS.join('|')})\\b|\\b(${MONTHS.join('|')})\\s+(\\d{1,2})\\b`,
+  'gi',
+);
+const monthOf = (name) =>
+  MONTHS.findIndex((pair) => pair.split('|').includes(name.toLowerCase())) + 1;
+
+/** The days a text names, each as `<day>/<month>`: 26/12, 2026-12-26, 26 dicembre, December 26. */
+function daysIn(text) {
+  return [
+    ...[...text.matchAll(/\b\d{4}-(\d{2})-(\d{2})/g)].map(([, month, day]) => [day, month]),
+    ...[...text.matchAll(/(?<![\d/-])(\d{1,2})\/(\d{1,2})(?![\d-])/g)].map(([, day, month]) => [
+      day,
+      month,
+    ]),
+    ...[...text.matchAll(NAMED)].map((m) => (m[1] ? [m[1], monthOf(m[2])] : [m[4], monthOf(m[3])])),
+  ].map(([day, month]) => `${Number(day)}/${Number(month)}`);
+}
+
+/** The days a matter has: its deadline's where the person is, and those its title and brief name. */
+function daysOf(row, zone) {
+  const brief = (row.prepared ?? []).find((entry) => entry.kind === 'brief')?.text ?? '';
+  const deadline = row.deadline ? [localTime(zone, row.deadline).day] : [];
+  return daysIn([row.title, brief, ...deadline].join(' '));
+}
+
 /** The answer's JSON, out of any fence or words around it; null when there is none. */
 function answered(content) {
   const text = Array.isArray(content)
@@ -87,7 +129,7 @@ function answered(content) {
 }
 
 /** The answer as far as it speaks of the matters given: by their keys, each once, every matter in the order. */
-function reduced(answer, rows) {
+function reduced(answer, rows, zone) {
   const keysOf = (numbers) => [
     ...new Set(numbers.map((n) => rows[n - 1]?.key).filter((key) => key != null)),
   ];
@@ -102,12 +144,20 @@ function reduced(answer, rows) {
       groups.push({ keys, note });
     }
   }
-  const text = answer?.line ? sentence(answer.line.text, MAX_LINE_CHARS) : null;
+  let text = answer?.line ? sentence(answer.line.text, MAX_LINE_CHARS) : null;
   const about = text ? keysOf(answer.line.about) : [];
+  if (about.length > 0) {
+    /** A date the matters it speaks of do not have is one the model made up or moved: the first one's title says it instead. */
+    const named = about.map((key) => rows.find((row) => row.key === key));
+    const known = new Set(named.flatMap((row) => daysOf(row, zone)));
+    if (!daysIn(text).every((day) => known.has(day))) {
+      text = sentence(named[0].title, MAX_LINE_CHARS);
+    }
+  }
   return {
     order: [...order, ...rows.map((row) => row.key).filter((key) => !order.includes(key))],
     groups,
-    line: about.length > 0 ? { text, keys: about } : null,
+    line: about.length > 0 && text ? { text, keys: about } : null,
   };
 }
 
@@ -146,7 +196,7 @@ async function lastPass({ person, rows, call, language, zone, now = Date.now() }
   if (!answer) {
     logger.warn(`[initiative] ${person.id}: the last pass answered with no readable order`);
   }
-  return { at: new Date(now), ...reduced(answer, given) };
+  return { at: new Date(now), ...reduced(answer, given, zone) };
 }
 
 module.exports = { lastPass };

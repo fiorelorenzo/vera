@@ -32,6 +32,7 @@ const MAX_CHATS = 20;
 const MAX_CHAT_CHARS = 1_000;
 /** The most web searches of one round. */
 const MAX_SEARCHES = 10;
+const OPENS_MAIL = /__(?:get|read)\w*(?:mail|message|thread)\w*content/i;
 
 /** An address that says how to get there: any scheme, or `//host`. */
 const URL_ADDRESS =
@@ -501,6 +502,8 @@ async function createToolbox({
     asked: asking.covers,
     remember: (text) => recorded.push(text.toLowerCase()),
     hasRead: (ref) => sawSource(answers, ref),
+    /** Whether the voice has a tool that opens a mail. */
+    opensMail: connectors.some((name) => OPENS_MAIL.test(name)),
     /** Whether a call asked for this item by its id: a list that only names it has not looked at it. */
     lookedAt: (id) => answers.some(({ asked }) => asked.includes(String(id).toLowerCase())),
     /** A file source: a mail or a page that names a path does not make it a file of the person's. */

@@ -64,7 +64,6 @@ beforeEach(() => {
 
 const toolbox = (mounted = voice, extra = {}) =>
   createToolbox({
-    ...extra,
     person,
     voice: mounted,
     agentId: 'agent_acme',
@@ -74,6 +73,7 @@ const toolbox = (mounted = voice, extra = {}) =>
       workspace: ['workspace_read', 'workspace_list'],
     }),
     now: Date.now(),
+    ...extra,
   });
 
 let server;
@@ -900,6 +900,84 @@ describe('a round of reading', () => {
     expect(seen).toContain('mail: m1, m2');
     expect(outcome.limit).toBe('tokens');
     expect(outcome.unseen).toEqual([{ kind: 'mail', id: 'm2' }]);
+  });
+
+  const sharedRound = (round, replies) =>
+    readRound(
+      { person, voice: 'acme', reason: 'day', news: [], shared: { mail: ['chat'] }, ...round },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async () => ({
+          message: replies.shift() ?? new AIMessage(''),
+          used: 1,
+        }),
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+
+  it('keeps no matter on a cited mail that is another voice’s, and says whose it is', async () => {
+    const of = (title, ref) => ({
+      ...matter('x', 'open', title),
+      sources: [{ kind: 'mail', ref }],
+    });
+    const sortCited = jest.fn(async () => ({
+      others: [{ voice: 'chat', items: [{ kind: 'mail', id: 'bill-1' }] }],
+      cost: { calls: 1, promptTokens: 5, completionTokens: 1 },
+    }));
+    const outcome = await sharedRound({ sortCited }, [
+      say('hand_over', {
+        matters: [of('A bill of the person', 'bill-1'), of('Acme work', 'work-1')],
+      }),
+    ]);
+    expect(sortCited).toHaveBeenCalledWith([
+      { kind: 'mail', id: 'bill-1' },
+      { kind: 'mail', id: 'work-1' },
+    ]);
+    expect(outcome.matters).toBe(1);
+    expect(outcome.handed).toEqual([{ voice: 'chat', items: [{ kind: 'mail', id: 'bill-1' }] }]);
+    expect(Object.keys(await states())).not.toContain('A bill of the person');
+  });
+
+  it('asks once for a mail it never opened, then takes the record', async () => {
+    mockConnect.mockImplementation(async ({ server }) => ({
+      state: 'connected',
+      tools:
+        server === 'post'
+          ? [{ name: 'search_mail' }, { name: 'get_mail_content' }]
+          : LISTED[server],
+    }));
+    const box = () =>
+      toolbox(voice, {
+        fetchReads: async () => ({ post: ['search_mail', 'get_mail_content'] }),
+      });
+    const record = say('hand_over', {
+      matters: [
+        { ...matter('x', 'open', 'Action required'), sources: [{ kind: 'mail', ref: 'act-1' }] },
+      ],
+    });
+    const seen = [];
+    const replies = [record, record];
+    const outcome = await readRound(
+      { person, voice: 'acme', reason: 'new', news: [] },
+      {
+        toolboxFor: box,
+        modelFor: async () => async (messages) => {
+          seen.push(messages.at(-1).content);
+          return { message: replies.shift(), used: 1 };
+        },
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(seen[1]).toContain('you have not opened these mails: act-1');
+    expect(outcome.matters).toBe(1);
   });
 
   it('stops inside one reply at its call limit', async () => {

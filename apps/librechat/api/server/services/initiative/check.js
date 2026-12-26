@@ -74,6 +74,15 @@ function createInitiativeCheck({
   let timer = null;
   let running = false;
 
+  /** The counts of both lists, by kind. */
+  const withNews = (before = [], more = []) => {
+    const counts = new Map(before.map(({ kind, count }) => [kind, count]));
+    for (const { kind, count } of more) {
+      counts.set(kind, (counts.get(kind) ?? 0) + count);
+    }
+    return [...counts].map(([kind, count]) => ({ kind, count }));
+  };
+
   /** The items of both lists, each once. */
   const merged = (before = [], now = []) => [
     ...new Map(
@@ -83,6 +92,13 @@ function createInitiativeCheck({
       ]),
     ).values(),
   ];
+
+  /** What two calls of a sorting cost together. */
+  const added = (cost, more) => ({
+    calls: (cost?.calls ?? 0) + more.calls,
+    promptTokens: (cost?.promptTokens ?? 0) + more.promptTokens,
+    completionTokens: (cost?.completionTokens ?? 0) + more.completionTokens,
+  });
 
   /**
    * Whose each new item is: its own voice's where one voice reads it, and where several read one box, the one `sortItems` gives
@@ -117,11 +133,7 @@ function createInitiativeCheck({
         voices: [...voices],
         items: list.map((item) => ({ subject: item.subject, ...heads.get(item.id) })),
       });
-      cost = {
-        calls: (cost?.calls ?? 0) + sort.cost.calls,
-        promptTokens: (cost?.promptTokens ?? 0) + sort.cost.promptTokens,
-        completionTokens: (cost?.completionTokens ?? 0) + sort.cost.completionTokens,
-      };
+      cost = added(cost, sort.cost);
       list.forEach(({ id }, index) => {
         for (const voice of voices) {
           (voice === sort.voices[index] ? own : others).get(voice).push({ kind, id, box: key });
@@ -130,6 +142,41 @@ function createInitiativeCheck({
     }
     return { own, others, cost };
   }
+
+  /**
+   * For a round of `voice`: whose the items are that it cites from a box it shares and was never given, sorted as new ones
+   * are. Only what the box can describe is sorted: an id of another account is left as it is.
+   * @returns {Promise<{ others: Array<{ voice: string, items: object[] }>, cost: object | null }>}
+   */
+  const citedSorter = (person, ref, read, boxes, voice) => async (cited) => {
+    const theirs = new Map();
+    let cost = null;
+    for (const [, { source, voices, kind }] of boxes) {
+      const ids = cited.filter((item) => item.kind === kind).map(({ id }) => id);
+      if (ids.length === 0 || voices.size < 2 || !voices.has(voice) || !source.head) {
+        continue;
+      }
+      const heads = await read.heads(source, ids);
+      const found = ids.filter((id) => heads.has(id));
+      if (found.length === 0) {
+        continue;
+      }
+      const sort = await sortItems({
+        person,
+        ref,
+        voices: [...voices],
+        items: found.map((id) => heads.get(id)),
+      });
+      cost = added(cost, sort.cost);
+      found.forEach((id, index) => {
+        const owner = sort.voices[index];
+        if (owner !== voice) {
+          theirs.set(owner, [...(theirs.get(owner) ?? []), { kind, id }]);
+        }
+      });
+    }
+    return { others: [...theirs].map(([owner, items]) => ({ voice: owner, items })), cost };
+  };
 
   /** One claimed check of one person; returns the outcome word the log carries. */
   async function checkPerson(person, state, at) {
@@ -313,8 +360,25 @@ function createInitiativeCheck({
           account: current.account,
           at: new Date(at),
           ...(sorting && { cost: sorting }),
+          ...(sortItems && { sortCited: citedSorter(person, current.ref, read, boxes, voice.id) }),
         });
         sorting = null;
+        /** What this round cited and belongs to another voice goes to that voice's round, this check's or the next. */
+        for (const { voice: owner, items: given } of outcome?.handed ?? []) {
+          const counts = new Map();
+          for (const { kind } of given) {
+            counts.set(kind, (counts.get(kind) ?? 0) + 1);
+          }
+          const news = [...counts].map(([kind, count]) => ({ kind, count }));
+          const ahead = due.slice(index + 1).find((entry) => entry.voice.id === owner);
+          const waiting = ahead ?? later.find((entry) => entry.voice === owner);
+          if (waiting) {
+            waiting.news = withNews(waiting.news, news);
+            waiting.items = merged(waiting.items, given);
+          } else {
+            later.push(kept({ voice: { id: owner }, reason: 'new', news, items: given }));
+          }
+        }
         /** Asked once more only where it ran out before handing anything over: one that did would only spend it again. */
         /** What a round at its limit never looked at comes back at the next check, an item once. */
         const back = (outcome?.unseen ?? []).filter((item) => !item.again).slice(0, MAX_BACK);

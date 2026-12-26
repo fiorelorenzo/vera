@@ -254,4 +254,12 @@ describe('the last pass', () => {
     expect(later.line).toBeNull();
     expect(later.rows.every((row) => row.note === undefined)).toBe(true);
   });
+
+  it('takes the title where the line names a day the matters do not have', async () => {
+    answer({ order: [1, 2], line: { text: 'Do it by 31/12.', about: [1] } });
+    await pass();
+    const made = (await feed()).line.text;
+    expect(made).not.toContain('31/12');
+    expect((await feed()).rows.map((row) => row.title)).toContain(made);
+  });
 });
