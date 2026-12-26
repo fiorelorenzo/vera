@@ -616,6 +616,7 @@
   "com_ui_drive_slides": "Presentation",
   "com_ui_message_edit": "Edit",
   "com_ui_message_edit_done": "Done",
+  "com_ui_send_card_alias": "Calls themselves {{0}}",
   "com_ui_send_card_title": "Messages to send",
   "com_ui_send_card_send": "Send",
   "com_ui_send_card_send_both": "Send both",

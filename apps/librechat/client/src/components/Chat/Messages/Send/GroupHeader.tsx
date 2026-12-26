@@ -129,7 +129,19 @@ export default function GroupHeader({ group, locked, onEdit }: GroupHeaderProps)
       </span>
     );
   } else if (to.some((person) => person.stranger)) {
-    under = <span className="block">{localize('com_ui_send_card_stranger')}</span>;
+    under = (
+      <span className="block [overflow-wrap:anywhere]">
+        {localize('com_ui_send_card_stranger')}
+        {to.map(
+          ({ address, alias }) =>
+            alias != null && (
+              <span key={address} className="block">
+                {localize('com_ui_send_card_alias', { 0: alias })}
+              </span>
+            ),
+        )}
+      </span>
+    );
   } else {
     under = <span className="block">{message.label}</span>;
   }

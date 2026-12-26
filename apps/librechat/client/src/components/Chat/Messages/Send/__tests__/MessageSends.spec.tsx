@@ -516,4 +516,11 @@ describe('who a card names', () => {
     expect(header).toHaveTextContent('+39 333 000 0003Not in your contacts');
     expect(header).not.toHaveTextContent('From');
   });
+
+  test('says what a stranger calls themselves under the number', () => {
+    const chat = '393330000003@c.us';
+    expect(to(chat, { strangers: [chat], aliases: { [chat]: 'Mamma' } })).toHaveTextContent(
+      '+39 333 000 0003Not in your contactsCalls themselves Mamma',
+    );
+  });
 });

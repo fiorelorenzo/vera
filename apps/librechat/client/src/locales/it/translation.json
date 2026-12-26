@@ -1871,6 +1871,7 @@
   "com_ui_drive_slides": "Presentazione",
   "com_ui_message_edit": "Modifica",
   "com_ui_message_edit_done": "Fatto",
+  "com_ui_send_card_alias": "Si fa chiamare {{0}}",
   "com_ui_send_card_title": "Messaggi da mandare",
   "com_ui_send_card_send": "Invia",
   "com_ui_send_card_send_both": "Invia entrambi",

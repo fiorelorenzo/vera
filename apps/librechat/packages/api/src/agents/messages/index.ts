@@ -61,6 +61,7 @@ export function createTurnMessages({
       returned: new Map(),
       named: new Map(),
       read: new Map(),
+      holds: (name) => schemas.has(name),
       edited: edited ?? new Map(),
       keep,
     },

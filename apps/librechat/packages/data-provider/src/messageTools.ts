@@ -55,6 +55,8 @@ const messageLookupSchema = z
     arguments: z.record(argument, z.string().max(64)),
     /** Where the record says the name, most trusted first. */
     name: z.array(argument).min(1),
+    /** Where it says the name the other side chose for themselves: never a title. */
+    alias: z.array(argument).optional(),
     /** Only recipients ending so: a group and a person are read by different tools. */
     ending: z.string().min(1).max(32).optional(),
   })
@@ -85,8 +87,10 @@ export interface ApprovalMessage extends Omit<MessageTool, 'labels'> {
   names?: Record<string, string>;
   /** Recipient values that are the person's own account. */
   self?: string[];
-  /** Recipient values the connector was asked about and had no name for. */
+  /** Recipient values the connector was asked about and had no name of the person's for. */
   strangers?: string[];
+  /** Recipient value to the name its owner chose, for one the person has not named. */
+  aliases?: Record<string, string>;
   /** Who it goes from, in readable words; only when the person has more than one account of the channel. */
   account?: string;
   /** It was approved and did not leave: why. It waits again. */

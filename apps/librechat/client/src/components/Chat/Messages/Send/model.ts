@@ -196,8 +196,10 @@ export interface Person {
   mailbox?: Mailbox;
   /** The person's own account: said as "You". */
   self?: boolean;
-  /** The connector knows no name for this number. */
+  /** The person has no name for this number. */
   stranger?: boolean;
+  /** What its owner calls themselves: under the number, never a title. */
+  alias?: string;
 }
 
 /** A direct chat's id is its phone number with a suffix nobody reads. */
@@ -228,6 +230,7 @@ function personOf(raw: string, message: ApprovalMessage): Person {
     address,
     ...(message.self?.includes(raw) && { self: true }),
     ...(message.strangers?.includes(raw) && { stranger: true }),
+    ...(message.aliases?.[raw] != null && { alias: visible(message.aliases[raw]) }),
   };
 }
 

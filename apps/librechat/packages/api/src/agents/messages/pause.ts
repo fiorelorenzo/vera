@@ -8,6 +8,9 @@ import type { Directory } from './directory';
 import { logger } from '@librechat/data-schemas';
 import { namesOf } from './directory';
 
+/** A card waits this long for its names and then shows without them. */
+const LOOKUP_TIMEOUT_MS = 3000;
+
 const runTurns = new WeakMap<object, TurnMessages>();
 
 export function bindRunMessages(run: object, turn: TurnMessages): void {
@@ -68,6 +71,8 @@ export async function nameMessages(
     return;
   }
   const calls = callsOf(parts);
+  /** One wait for every name of the pause, the connectors' list included. */
+  const deadline = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
   const asked: Asked[] = [
     ...calls.filter((call) => call.message == null),
     ...(payload?.type === 'tool_approval'
@@ -94,6 +99,8 @@ export async function nameMessages(
             calls,
             directory,
             read: turn.read,
+            holds: turn.holds,
+            deadline,
           }),
         );
       } catch (error) {

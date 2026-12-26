@@ -52,6 +52,8 @@ export interface TurnMessages {
   /** Who each message is for, by call id, and the lookups that said it (`directory.ts`). */
   named: Map<string, MessageNames>;
   read: Map<string, Promise<string | undefined>>;
+  /** Whether a voice of the run has the tool. */
+  holds: (toolName: string) => boolean;
   /** The calls the person changed on their card: what they wrote is what stays, a second try included. */
   edited: ReadonlyMap<string, EditedCall>;
   /** An edited call is about to wait again: nothing writes its text once more. */

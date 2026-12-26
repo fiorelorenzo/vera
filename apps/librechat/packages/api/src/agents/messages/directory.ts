@@ -9,7 +9,7 @@ import type {
   MessageLookup,
   MessageTool,
 } from 'librechat-data-provider';
-import { normalizeServerName } from 'librechat-data-provider';
+import { Constants, normalizeServerName } from 'librechat-data-provider';
 import { splitToolName } from '../hitl/toolWords';
 
 export interface DirectoryServer {
@@ -20,11 +20,19 @@ export interface DirectoryServer {
 export interface Directory {
   /** The servers the person can reach, by the name the configuration gives them. */
   servers: () => Promise<Record<string, DirectoryServer | undefined>>;
-  /** The text a tool answers with, as the person; nothing when the call did not answer. */
-  call: (server: string, tool: string, args: Record<string, string>) => Promise<string | undefined>;
+  /** The text a tool answers with, as the person; nothing when the call did not answer or may not be made. */
+  call: (
+    server: string,
+    tool: string,
+    args: Record<string, string>,
+    signal: AbortSignal,
+  ) => Promise<string | undefined>;
 }
 
-export type MessageNames = Pick<ApprovalMessage, 'names' | 'self' | 'strangers' | 'account'>;
+export type MessageNames = Pick<
+  ApprovalMessage,
+  'names' | 'self' | 'strangers' | 'aliases' | 'account'
+>;
 
 /** A call of an answer as far as reading names out of it goes. */
 export interface AnswerCall {
@@ -34,7 +42,10 @@ export interface AnswerCall {
 
 /** A result this long is a file or a page, not a list of chats. */
 const MAX_READ = 200_000;
-const NAME_KEYS = ['name', 'pushName', 'displayName'];
+const NAME_KEYS = ['name', 'displayName'];
+const MAX_NAME = 80;
+/** Words a card says itself, and what a connector writes where there is no name. */
+const NOT_NAMES = /^(you|tu|\[empty\])$/i;
 /** Only a record that is the recipient's own lends it a name: an event's organizer is not the event. */
 const ADDRESS_KEYS = new Set(['id', 'chatid', 'email', 'phone', 'jid']);
 const PHONE_CHAT = /^(\d{5,15})@(c\.us|s\.whatsapp\.net)$/;
@@ -61,21 +72,32 @@ function recordsOf(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? inside : [value as Record<string, unknown>, ...inside];
 }
 
-/** A number written where a name goes is no name: a chat nobody saved is titled by it. */
+/**
+ * A number written where a name goes is no name: a chat nobody saved is titled by it. A name made to read as the card's own
+ * words or as a name with its number is none either.
+ */
 function nameIn(
   record: Record<string, unknown>,
   keys: readonly string[],
   address: string,
 ): string | undefined {
-  return keys
-    .map((key) => record[key])
-    .find(
-      (entry): entry is string =>
-        typeof entry === 'string' &&
-        entry.trim() !== '' &&
-        entry !== address &&
-        !/^\+?[\d\s().-]+$/.test(entry),
-    );
+  for (const key of keys) {
+    const entry = record[key];
+    if (typeof entry !== 'string') {
+      continue;
+    }
+    const name = entry.trim();
+    if (
+      name !== '' &&
+      name !== address &&
+      !/^\+?[\d\s().-]+$/.test(name) &&
+      !NOT_NAMES.test(name) &&
+      !/\u00b7\s*\+?\d/.test(name)
+    ) {
+      return name.length > MAX_NAME ? `${name.slice(0, MAX_NAME)}\u2026` : name;
+    }
+  }
+  return undefined;
 }
 
 function collectNames(value: unknown, wanted: Set<string>, names: Record<string, string>): void {
@@ -84,7 +106,10 @@ function collectNames(value: unknown, wanted: Set<string>, names: Record<string,
       ([key, entry]) =>
         ADDRESS_KEYS.has(key.toLowerCase()) && typeof entry === 'string' && wanted.has(entry),
     )?.[1] as string | undefined;
-    const name = address == null ? undefined : nameIn(record, NAME_KEYS, address);
+    const name =
+      address == null || record.isMyContact === false
+        ? undefined
+        : nameIn(record, NAME_KEYS, address);
     if (address != null && name != null) {
       names[address] ??= name;
     }
@@ -155,8 +180,23 @@ function namesRead(
   return names;
 }
 
+/** What a promise answers, or nothing once the deadline passed or it failed. */
+function within<T>(promise: Promise<T>, deadline: AbortSignal): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    const late = () => resolve(undefined);
+    if (deadline.aborted) {
+      late();
+    } else {
+      deadline.addEventListener('abort', late, { once: true });
+    }
+    promise.then(resolve, late).finally(() => deadline.removeEventListener('abort', late));
+  });
+}
+
 /**
  * @param read the lookups of this turn already made, so a second card of the same person asks nothing
+ * @param holds whether the run's voices have a tool: a lookup is never a tool they were not given
+ * @param deadline one for every read a pause waits on
  */
 export async function namesOf({
   toolName,
@@ -165,72 +205,93 @@ export async function namesOf({
   calls,
   directory,
   read,
+  holds,
+  deadline,
 }: {
   toolName: string;
   message: ApprovalMessage;
   args: Record<string, unknown>;
-  calls: readonly AnswerCall[];
+  calls: readonly ReadCall[];
   directory?: Directory;
   read: Map<string, Promise<string | undefined>>;
+  holds: (toolName: string) => boolean;
+  deadline: AbortSignal;
 }): Promise<MessageNames> {
   const { to, cc, bcc, from } = message.fields;
   const wanted = strings(
     [...to, cc, bcc].map((field) => (field == null ? undefined : args[field])),
   );
-  const names = namesRead(toolName, new Set(wanted), calls);
+  const fromReads = namesRead(toolName, new Set(wanted), calls);
   const account = from == null ? undefined : strings([args[from]])[0];
   /** An address the person reads is the account's name where no read says more: a mail's. */
   const address = account?.includes('@') ? account : undefined;
   const result: MessageNames = {};
-  const servers = directory == null ? {} : await directory.servers();
+  const servers = directory == null ? {} : ((await within(directory.servers(), deadline)) ?? {});
   const server = serverOf(toolName, servers);
   const channel = channelOf(server?.config);
   const several = Object.values(servers).filter((each) => channelOf(each) === channel).length > 1;
+  const mount = toolName.slice(toolName.lastIndexOf(Constants.mcp_delimiter));
 
   const ask = async (lookup: MessageLookup, to?: string): Promise<unknown> => {
     const sent = argumentsOf(lookup, { $to: to, $from: account });
-    if (directory == null || server == null || sent == null) {
+    if (directory == null || server == null || sent == null || !holds(`${lookup.tool}${mount}`)) {
       return undefined;
     }
     const key = JSON.stringify([server.name, lookup.tool, sent]);
     let answer = read.get(key);
     if (answer == null) {
-      answer = directory.call(server.name, lookup.tool, sent).catch(() => undefined);
+      answer = within(directory.call(server.name, lookup.tool, sent, deadline), deadline);
       read.set(key, answer);
     }
     const text = await answer;
-    return text == null || text.length > MAX_READ ? undefined : jsonIn(text);
+    if (text == null) {
+      read.delete(key);
+      return undefined;
+    }
+    return text.length > MAX_READ ? undefined : jsonIn(text);
   };
 
   const lookups = server?.config.messageDirectory;
   const accounts = lookups?.accounts;
-  const listed = accounts == null ? [] : recordsOf(await ask(accounts));
+  const names: Record<string, string> = {};
+  const aliases: Record<string, string> = {};
+  const strangers = new Set<string>();
+  /** A connector's own answer outranks what this answer read earlier, which may be old or another account's. */
+  const person = async (value: string) => {
+    const lookup = lookups?.people?.find(({ ending }) => ending == null || value.endsWith(ending));
+    const [record] = lookup == null ? [] : recordsOf(await ask(lookup, value));
+    if (lookup == null || record == null) {
+      if (fromReads[value] != null) {
+        names[value] = fromReads[value];
+      }
+      return;
+    }
+    const name = record.isMyContact === false ? undefined : nameIn(record, lookup.name, value);
+    if (name != null) {
+      names[value] = name;
+      return;
+    }
+    const alias = nameIn(record, lookup.alias ?? [], value);
+    if (alias != null) {
+      aliases[value] = alias;
+    }
+    if (PHONE_CHAT.test(value)) {
+      strangers.add(value);
+    }
+  };
+  const [listed] = await Promise.all([
+    accounts == null ? [] : ask(accounts).then(recordsOf),
+    ...wanted.map(person),
+  ]);
   const own =
     listed.find((record) => record.id === account) ?? (listed.length === 1 ? listed[0] : undefined);
   const phone = typeof own?.phone === 'string' ? own.phone.replace(/\D/g, '') : '';
   const self = wanted.filter((value) => phone !== '' && PHONE_CHAT.exec(value)?.[1] === phone);
-
-  const strangers: string[] = [];
-  await Promise.all(
-    wanted
-      .filter((value) => names[value] == null && !self.includes(value))
-      .map(async (value) => {
-        const lookup = lookups?.people?.find(
-          ({ ending }) => ending == null || value.endsWith(ending),
-        );
-        const answer = lookup == null ? undefined : await ask(lookup, value);
-        if (lookup == null || answer == null) {
-          return;
-        }
-        const [record] = recordsOf(answer);
-        const name = record == null ? undefined : nameIn(record, lookup.name, value);
-        if (name != null) {
-          names[value] = name;
-        } else if (PHONE_CHAT.test(value)) {
-          strangers.push(value);
-        }
-      }),
-  );
+  for (const value of self) {
+    delete names[value];
+    delete aliases[value];
+    strangers.delete(value);
+  }
 
   if (several || listed.length > 1) {
     const name = own == null || accounts == null ? undefined : nameIn(own, accounts.name, '');
@@ -240,11 +301,14 @@ export async function namesOf({
   if (Object.keys(names).length > 0) {
     result.names = names;
   }
+  if (Object.keys(aliases).length > 0) {
+    result.aliases = aliases;
+  }
   if (self.length > 0) {
     result.self = self;
   }
-  if (strangers.length > 0) {
-    result.strangers = strangers;
+  if (strangers.size > 0) {
+    result.strangers = [...strangers];
   }
   return result;
 }

@@ -619,6 +619,7 @@ it('sends nothing more once the turn is stopped, and says which left', async () 
       returned: new Map(),
       named: new Map(),
       read: new Map(),
+      holds: () => false,
     },
     { signal: stop.signal },
   );

@@ -16,7 +16,8 @@ const server: DirectoryServer = {
       {
         tool: 'ContactFindOne',
         arguments: { sessionId: '$from', contactId: '$to' },
-        name: ['name', 'pushName'],
+        name: ['name'],
+        alias: ['pushName'],
       },
     ],
     accounts: { tool: 'SessionFindAll', arguments: {}, name: ['pushName'] },
@@ -40,8 +41,8 @@ function directory({
   sessions = [session],
 }: { servers?: Record<string, DirectoryServer>; sessions?: unknown[] } = {}): Directory {
   const contacts: Record<string, unknown> = {
-    [ADA]: { id: ADA, pushName: 'Ada Rossi', number: '393330000002' },
-    [NOBODY]: { id: NOBODY, number: '393330000003', isMyContact: false },
+    [ADA]: { id: ADA, name: 'Ada Rossi', pushName: 'Adina', isMyContact: true },
+    [NOBODY]: { id: NOBODY, pushName: 'Mamma', number: '393330000003', isMyContact: false },
   };
   return {
     servers: async () => servers,
@@ -58,6 +59,8 @@ const read = (to: string, options: Parameters<typeof directory>[0] = {}, name = 
     calls: [],
     directory: directory(options),
     read: new Map(),
+    holds: () => true,
+    deadline: AbortSignal.timeout(1000),
   });
 
 describe('who a message card is for', () => {
@@ -65,8 +68,37 @@ describe('who a message card is for', () => {
     expect(await read(ADA)).toEqual({ names: { [ADA]: 'Ada Rossi' } });
   });
 
-  test('says a number the connector has no name for is a stranger', async () => {
-    expect(await read(NOBODY)).toEqual({ strangers: [NOBODY] });
+  test('never heads a card with the name a stranger chose, not even from an earlier read', async () => {
+    const named = await namesOf({
+      toolName: 'MessageSendText_mcp_whatsapp-ann',
+      message,
+      args: { sessionId: 's-1', chatId: NOBODY },
+      calls: [
+        {
+          name: 'ContactFindAll_mcp_whatsapp-ann',
+          output: framed([{ id: NOBODY, name: 'Mamma' }]),
+        },
+      ],
+      directory: directory(),
+      read: new Map(),
+      holds: () => true,
+      deadline: AbortSignal.timeout(1000),
+    });
+    expect(named).toEqual({ strangers: [NOBODY], aliases: { [NOBODY]: 'Mamma' } });
+  });
+
+  test('asks nothing with a tool the voice does not have', async () => {
+    const named = await namesOf({
+      toolName: 'MessageSendText_mcp_whatsapp-ann',
+      message,
+      args: { sessionId: 's-1', chatId: ADA },
+      calls: [],
+      directory: directory(),
+      read: new Map(),
+      holds: () => false,
+      deadline: AbortSignal.timeout(1000),
+    });
+    expect(named).toEqual({});
   });
 
   test("knows the person's own number", async () => {
@@ -99,6 +131,8 @@ describe('who a message card is for', () => {
         call: async () => Promise.reject(new Error('timeout')),
       },
       read: new Map(),
+      holds: () => true,
+      deadline: AbortSignal.timeout(1000),
     });
     expect(named).toEqual({});
   });

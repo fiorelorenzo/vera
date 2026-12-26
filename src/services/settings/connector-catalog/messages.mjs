@@ -133,9 +133,10 @@ export const CATALOG_MESSAGES = {
  */
 export const CATALOG_DIRECTORIES = {
   whatsapp: {
+    // `name` is what the person saved, `pushName` what the other side calls themselves.
     people: [
       { tool: "GroupFindOne", arguments: { sessionId: "$from", groupId: "$to" }, name: ["name"], ending: "@g.us" },
-      { tool: "ContactFindOne", arguments: { sessionId: "$from", contactId: "$to" }, name: ["name", "pushName"] },
+      { tool: "ContactFindOne", arguments: { sessionId: "$from", contactId: "$to" }, name: ["name"], alias: ["pushName"] },
     ],
     // A session's `name` is its slug, never a person's: the profile's name is `pushName`.
     accounts: { tool: "SessionFindAll", arguments: {}, name: ["pushName"] },
