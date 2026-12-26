@@ -32,8 +32,17 @@ export type AppAccess = {
   memories?: Memories;
 };
 
-/** Memories one access saved: those in the archive now, and those removed that can be put back. */
-export type Memories = { saved: number; removed: number };
+/**
+ * Memories one access saved: those a removal would take, those removed that can be put back, whether some are still being saved and
+ * whether a removal is under way. `paused` alone while the person has their memory off.
+ */
+export type Memories = {
+  saved?: number;
+  removed?: number;
+  saving?: boolean;
+  working?: boolean;
+  paused?: boolean;
+};
 
 export type ApiKey = {
   id: string;

@@ -585,15 +585,24 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     return reply(res, 200, { id, openCount: listOpenConflicts(conflicts, bank).length });
   }
 
+  /** `<bank>/<tag>` -> the removal or the putting back under way. */
+  const forgetting = new Map();
+  /** How long a request waits for it before answering that it goes on. */
+  const FORGET_ANSWER_MS = 3000;
+
   /**
-   * `/remembered/<bank>`: the head's key only. `GET ?tag=access:<hex>` (several) answers `{ counts: { <tag>: { saved, removed } } }`;
-   * `POST { tag, action: "remove" | "restore" }` removes what that access saved, or puts it back, and answers its counts.
+   * `/remembered/<bank>`: the head's key only. `GET ?tag=access:<hex>` (several) answers `{ counts: { <tag>: { saved, removed,
+   * saving, working? } } }`; `POST { tag, action: "remove" | "restore" }` removes what that access saved, or puts it back, and
+   * answers its counts, 202 with `working: true` where it is still at it, a second ask included.
    */
   async function serveRemembered(req, res, bank, params) {
     who(req);
     if (pauses?.isPaused(bank)) throw new Refusal(423, `memory gate: ${PAUSED_MESSAGE}`);
     const call = bankClient({ hindsightUrl, hindsightKey, bank });
-    const counts = (tag) => remembered({ store: conflicts, call, bank, tag });
+    const counts = async (tag) => ({
+      ...(await remembered({ store: conflicts, call, bank, tag })),
+      ...(forgetting.has(`${bank}/${tag}`) ? { working: true } : {}),
+    });
     const asked = (tag) => {
       if (typeof tag !== "string" || !ACCESS_TAG.test(tag)) throw new Refusal(400, "memory gate: an access tag is access:<16 hex>");
       return tag;
@@ -602,7 +611,9 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
       if (req.method === "GET") {
         req.resume();
         const tags = params.getAll("tag").slice(0, 50).map(asked);
-        return reply(res, 200, { counts: Object.fromEntries(await Promise.all(tags.map(async (tag) => [tag, await counts(tag)]))) });
+        const found = [];
+        for (const tag of tags) found.push([tag, await counts(tag)]);
+        return reply(res, 200, { counts: Object.fromEntries(found) });
       }
       if (req.method !== "POST") throw new Refusal(405, "memory gate: what an app saved is read with GET and removed with POST");
       let body;
@@ -614,15 +625,22 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
       const tag = asked(body?.tag);
       if (body.action !== "remove" && body.action !== "restore") throw new Refusal(400, "memory gate: action is remove or restore");
       const key = `${bank}/${tag}`;
-      if (answering.has(key)) throw new Refusal(409, "memory gate: this is being done");
-      answering.add(key);
-      try {
+      let job = forgetting.get(key);
+      if (!job) {
         marks?.touch(bank);
-        await (body.action === "remove" ? forget : restore)({ store: conflicts, call, bank, tag, now });
-      } finally {
-        answering.delete(key);
+        /* An archive erased or paused while this runs is not written again. */
+        const stopped = () => gone(bank) || pauses?.isPaused(bank) === true;
+        job = (body.action === "remove" ? forget : restore)({ store: conflicts, call, bank, tag, now, stopped })
+          .then(() => null, (err) => err)
+          .finally(() => forgetting.delete(key));
+        forgetting.set(key, job);
       }
-      return reply(res, 200, await counts(tag));
+      let waited;
+      const still = Symbol("still");
+      const end = await Promise.race([job, new Promise((resolve) => (waited = setTimeout(resolve, FORGET_ANSWER_MS, still)))]);
+      clearTimeout(waited);
+      if (end !== still && end !== null) throw end;
+      return reply(res, end === still ? 202 : 200, await counts(tag));
     } catch (err) {
       if (err instanceof Refusal) throw err;
       throw new Refusal(502, "memory gate: Hindsight could not carry it out");

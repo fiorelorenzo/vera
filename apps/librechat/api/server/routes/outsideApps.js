@@ -9,7 +9,8 @@
  *   DELETE /api/tenant/outside/apps/:id   closes one; 404 for an id that is not an open access of this person
  *   DELETE /api/tenant/outside/apps       closes every one: { closed }
  *   POST   /api/tenant/outside/apps/:id/memories   { remove }: removes what that access saved into the person's memory, or puts it
- *                                         back: { saved, removed }. An app that saved something has `memories` in the list above.
+ *                                         back: { saved, removed, saving, working? }, 202 while it is still at it. An app that
+ *                                         saved something has `memories` in the list above.
  */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
@@ -93,7 +94,15 @@ router.post(
     if (!records.some(({ grantId }) => grantId === req.params.id)) {
       return res.status(404).json({ code: 'NOT_FOUND' });
     }
-    return res.json(await remembered.change(req.user, req.params.id, remove));
+    try {
+      const { status, body } = await remembered.change(req.user, req.params.id, remove);
+      return res.status(status).json(body);
+    } catch (error) {
+      if (error.paused) {
+        return res.status(423).json({ code: 'MEMORY_PAUSED' });
+      }
+      throw error;
+    }
   }),
 );
 

@@ -199,6 +199,7 @@ describe('what an app remembered', () => {
   let gate;
   const asked = [];
   let held;
+  let status;
 
   beforeAll(async () => {
     gate = await new Promise((resolve) => {
@@ -214,7 +215,7 @@ describe('what an app remembered', () => {
             const answer = body
               ? { saved: 0, removed: 2 }
               : { counts: Object.fromEntries(tags.map((tag) => [tag, held(tag)])) };
-            res.writeHead(200, { 'content-type': 'application/json' });
+            res.writeHead(status, { 'content-type': 'application/json' });
             res.end(JSON.stringify(answer));
           });
         })
@@ -230,6 +231,7 @@ describe('what an app remembered', () => {
   });
   beforeEach(() => {
     asked.length = 0;
+    status = 200;
     process.env.TENANT_ACCESS = JSON.stringify({
       owner: 'owner@example.com',
       member: { grants: [], voices: ['*'], connectors: ['*'] },
@@ -264,6 +266,28 @@ describe('what an app remembered', () => {
       auth: 'Bearer gate-key',
       body: { tag: accessTag(first.grantId), action: 'remove' },
     });
+  });
+
+  it('asks about more than fifty accesses a few at a time, and says when the memory is paused', async () => {
+    const access = require('~/server/services/outside/access');
+    for (let n = 0; n < 60; n += 1) {
+      await access.give({
+        user: { id: String(users.ada._id), email: users.ada.email },
+        grantId: `grant-${n}`,
+        clientId: CLAUDE,
+        name: 'Claude Code',
+        days: 1,
+      });
+    }
+    held = () => ({ saved: 1, removed: 0 });
+    expect((await listed(users.ada)).filter((each) => each.memories?.saved === 1)).toHaveLength(60);
+    expect(asked).toHaveLength(2);
+
+    status = 423;
+    expect((await listed(users.ada))[0].memories).toEqual({ paused: true });
+    expect((await forget(users.ada, 'grant-0', { remove: true })).status).toBe(423);
+    status = 202;
+    expect((await forget(users.ada, 'grant-0', { remove: true })).status).toBe(202);
   });
 
   it('is nobody else’s to remove, and needs to be said which way', async () => {

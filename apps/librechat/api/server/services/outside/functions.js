@@ -165,7 +165,8 @@ const sourceTags = ({ app, grantId }) => `app:${appSlug(app)},${accessTag(grantI
 /** Into the person's own archive alone: the team's is not written from outside. */
 async function remember(person, { text }, { app, grantId, writing }) {
   const gate = memoryGate();
-  const id = crypto.randomUUID();
+  /* It starts with the access's own mark, by which a save still being extracted is told. */
+  const id = `${accessTag(grantId).replace(':', '-')}-${crypto.randomUUID()}`;
   await writing('write', `memory:${id}`);
   const { status } = await ask(
     `${gate.origin}/v1/default/banks/${encodeURIComponent(tenantAccess.bankOf(person))}/memories`,

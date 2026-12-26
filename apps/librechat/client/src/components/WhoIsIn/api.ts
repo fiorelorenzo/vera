@@ -91,10 +91,15 @@ async function readAll(): Promise<Listed> {
   return { sources: sources as Sources, unread };
 }
 
+/** While the gate is still removing or putting back, the page asks again. */
+const WORKING_MS = 3000;
+
 export function useWhoIsIn() {
   return useQuery<Listed>([KEY, 'entries'], readAll, {
     retry: false,
     refetchOnWindowFocus: true,
+    refetchInterval: (data) =>
+      data?.sources.apps?.some((app) => app.memories?.working) ? WORKING_MS : false,
   });
 }
 

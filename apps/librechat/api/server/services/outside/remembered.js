@@ -19,6 +19,9 @@ function archive(person) {
     : null;
 }
 
+/** How many accesses one request of the gate takes. */
+const AT_ONCE = 50;
+
 async function ask({ url, key }, query = '', body) {
   const response = await fetch(`${url}${query}`, {
     method: body ? 'POST' : 'GET',
@@ -30,34 +33,48 @@ async function ask({ url, key }, query = '', body) {
     redirect: 'error',
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
+  if (response.status === 423) {
+    throw Object.assign(new Error('the memory is paused'), { paused: true });
+  }
   if (!response.ok) {
     throw new Error(`the memory gate answered ${response.status}`);
   }
-  return response.json();
+  return { status: response.status, body: await response.json() };
 }
 
-/** `{ saved, removed }` of each access that saved anything, by its id. Nothing where the gate cannot say: the page still lists who is in. */
+/**
+ * What each access saved, by its id: `{ saved, removed, saving, working? }`, only where there is something to say, and
+ * `{ paused: true }` for each while the person has their memory off. Nothing where the gate cannot say: the page still lists who is in.
+ */
 async function savedBy(person, grantIds) {
   const where = archive(person);
   if (!where || grantIds.length === 0) {
     return new Map();
   }
   try {
-    const query = new URLSearchParams(grantIds.map((id) => ['tag', accessTag(id)]));
-    const { counts } = await ask(where, `?${query}`);
-    return new Map(
-      grantIds.flatMap((id) => {
+    const found = new Map();
+    for (let from = 0; from < grantIds.length; from += AT_ONCE) {
+      const some = grantIds.slice(from, from + AT_ONCE);
+      const query = new URLSearchParams(some.map((id) => ['tag', accessTag(id)]));
+      const { counts } = (await ask(where, `?${query}`)).body;
+      for (const id of some) {
         const count = counts[accessTag(id)];
-        return count && count.saved + count.removed > 0 ? [[id, count]] : [];
-      }),
-    );
+        if (count && (count.saved + count.removed > 0 || count.saving || count.working)) {
+          found.set(id, count);
+        }
+      }
+    }
+    return found;
   } catch (error) {
+    if (error.paused) {
+      return new Map(grantIds.map((id) => [id, { paused: true }]));
+    }
     logger.warn(`[outside] what the apps saved could not be counted: ${error.message}`);
     return new Map();
   }
 }
 
-/** Removes what the access saved, or puts it back; answers its counts. */
+/** Removes what the access saved, or puts it back: `{ status, body }`, 202 while it is still at it. */
 async function change(person, grantId, remove) {
   const where = archive(person);
   if (!where) {

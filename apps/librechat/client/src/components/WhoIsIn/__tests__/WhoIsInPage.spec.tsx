@@ -320,6 +320,23 @@ describe('who is in', () => {
     );
   });
 
+  it('says why nothing can be counted while the memory is paused, and closes', async () => {
+    serve({
+      ...answers(),
+      '/tenant/outside/apps': {
+        apps: [app('g3', 'Agenda', { memories: { paused: true } })],
+      },
+    });
+    const removed = jest.spyOn(request, 'delete').mockResolvedValue({ closed: 1 });
+    const posted = jest.spyOn(request, 'post');
+    render(<WhoIsInPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close Agenda' }));
+    expect(await screen.findByText(/memory is paused/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close it' }));
+    await waitFor(() => expect(removed).toHaveBeenCalledTimes(1));
+    expect(posted).not.toHaveBeenCalled();
+  });
+
   it('asks before opening a function to apps that are in, naming them', async () => {
     serve();
     const put = jest.spyOn(request, 'put').mockResolvedValue({ functions: switches });
