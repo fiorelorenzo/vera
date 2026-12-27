@@ -27,6 +27,7 @@ import { ConnectWizard } from '~/components/TenantSettings/connectors/ConnectWiz
 import { CustomWizard } from '~/components/TenantSettings/connectors/CustomWizard';
 import { ConnectorRow } from '~/components/TenantSettings/connectors/ConnectorRow';
 import { ChangedTools } from '~/components/TenantSettings/connectors/ChangedTools';
+import { PageVisits, ToolUse } from '~/components/TenantSettings/connectors/ToolUse';
 import { LinkAccountDialog } from '~/components/TenantSettings/linked/LinkAccountDialog';
 import { RemoveAccountDialog } from '~/components/TenantSettings/linked/RemoveAccountDialog';
 import { useLinkedAccounts } from '~/components/TenantSettings/useLinkedAccounts';
@@ -425,6 +426,16 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
           </Block>
         ) : null}
 
+        {tab === 'connectors' ? (
+          <ToolUse
+            use={state.toolUse ?? {}}
+            titleOf={(name) => {
+              const server = servers.find((each) => String(each.name) === name);
+              return server ? serverTitle(server, lang) : name;
+            }}
+          />
+        ) : null}
+
         {tab === 'browsers' ? (
           <Block
             title={localize('com_connections_browsers_title')}
@@ -457,6 +468,8 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
             )}
           </Block>
         ) : null}
+
+        {tab === 'browsers' ? <PageVisits /> : null}
 
         {tab === 'access' ? <AccessTab mine lang={lang} /> : null}
 

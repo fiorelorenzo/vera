@@ -1465,7 +1465,7 @@
   "com_tenant_settings_page_visit_read": "Ultima visita {{0}}",
   "com_tenant_settings_page_visit_signed_out": "Ultima visita {{0}}: chiede di nuovo l’accesso",
   "com_tenant_settings_page_visit_truncated": "La pagina è lunga: ne viene letta solo la prima parte, quindi un cambiamento più in basso non si nota.",
-  "com_tenant_settings_page_visits_help": "Dove non hai un connettore, Vera guarda una volta al giorno la pagina di un servizio a cui il tuo profilo del browser ha fatto l’accesso, senza aprire né cambiare nulla.",
+  "com_tenant_settings_page_visits_help": "Dove non hai un connettore, Vera guarda una volta al giorno, dalle sei del mattino, la pagina di un servizio a cui il tuo browser ha fatto l’accesso, senza aprire né cambiare nulla. Una pagina che chiede di accedere diventa una cosa da fare nella nuova chat.",
   "com_tenant_settings_page_visits_title": "Pagine che Vera guarda una volta al giorno",
   "com_tenant_settings_storage_account": "Account di archiviazione",
   "com_tenant_settings_storage_auth": "Credenziali",

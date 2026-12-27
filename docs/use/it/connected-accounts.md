@@ -35,3 +35,7 @@ Da quel momento le tue chat sui modelli di quel fornitore spendono la tua chiave
 ## Toglierlo
 
 Rimuovi lì un connettore che hai aggiunto tu, o un tuo account Claude o ChatGPT o una tua chiave API: ciò che era salvato viene cancellato. L'accesso a un connettore dell'installazione non ha lì un pulsante per toglierlo.
+
+## Cosa usano i suoi controlli
+
+Dove i giri di Vera sono attivi, la tua pagina **Connessioni** dice sotto **Connettori**, per ogni tuo connettore, quanti strumenti usa quando guarda da sola, e perché salta gli altri. Sono solo strumenti che leggono; non c'è niente da impostare.
