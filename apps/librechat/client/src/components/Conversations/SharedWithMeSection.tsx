@@ -26,8 +26,9 @@ const SharedRow = memo(({ chat, onOpen }: SharedRowProps) => {
   const sharer = useMemo(() => ({ name, username: name, avatar }) as TUser, [name, avatar]);
   const label = name ? localize('com_ui_shared_chat_by', { title, name }) : title;
 
+  /* Not an `li`: the app's styles draw a link inside one as a link in running text (`mobile.css`, `li a`). */
   return (
-    <li className="list-none">
+    <div role="listitem">
       <Link
         to={`/share/${chat.shareId}`}
         onClick={(event) => onOpen(event, chat.shareId)}
@@ -53,7 +54,7 @@ const SharedRow = memo(({ chat, onOpen }: SharedRowProps) => {
           />
         )}
       </Link>
-    </li>
+    </div>
   );
 });
 
@@ -124,11 +125,11 @@ const SharedWithMeSection = ({ toggleNav, isAuthenticated }: SharedWithMeSection
       </div>
 
       <Collapse open={isExpanded}>
-        <ul className="m-0 flex list-none flex-col p-0 pt-0.5">
+        <div role="list" className="flex flex-col pt-0.5">
           {(showAll ? chats : chats.slice(0, SHOWN_FIRST)).map((chat) => (
             <SharedRow key={chat.shareId} chat={chat} onOpen={openChat} />
           ))}
-        </ul>
+        </div>
         {chats.length > SHOWN_FIRST && (
           <Button
             type="button"
