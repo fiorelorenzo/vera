@@ -8,6 +8,9 @@ import useArtifactProps from '~/hooks/Artifacts/useArtifactProps';
 import { useArtifactCode } from '~/Providers/EditorContext';
 import { ArtifactCodeEditor } from './ArtifactCodeEditor';
 import { ArtifactPreview } from './ArtifactPreview';
+import HeldPage from '~/components/RemoteImage/HeldPage';
+import { usePressed } from '~/components/RemoteImage/store';
+import { previewRunsByItself } from '~/utils/artifacts';
 import { useShareContext } from '~/Providers';
 
 export default function SandboxArtifactTabs({
@@ -44,6 +47,11 @@ export default function SandboxArtifactTabs({
     [deriveFiles, editedCode, files],
   );
 
+  /* A model's page waits for a press, remembered for exactly this content. */
+  const source = editedCode || artifact.content || '';
+  const byItself = previewRunsByItself(artifact);
+  const [pressed, run] = usePressed(byItself ? '' : `page\n${artifact.type}\n${source}`);
+
   return (
     <div className="flex h-full w-full flex-col">
       <Tabs.Content
@@ -60,15 +68,19 @@ export default function SandboxArtifactTabs({
       </Tabs.Content>
 
       <Tabs.Content value="preview" className="h-full w-full grow overflow-hidden" tabIndex={-1}>
-        <ArtifactPreview
-          files={previewFiles}
-          fileKey={fileKey}
-          template={template}
-          previewRef={previewRef}
-          sharedProps={sharedProps}
-          currentCode={editedCode}
-          startupConfig={resolvedStartupConfig}
-        />
+        {byItself || pressed ? (
+          <ArtifactPreview
+            files={previewFiles}
+            fileKey={fileKey}
+            template={template}
+            previewRef={previewRef}
+            sharedProps={sharedProps}
+            currentCode={editedCode}
+            startupConfig={resolvedStartupConfig}
+          />
+        ) : (
+          <HeldPage source={source} onRun={run} />
+        )}
       </Tabs.Content>
     </div>
   );

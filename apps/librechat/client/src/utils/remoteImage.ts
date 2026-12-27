@@ -50,7 +50,10 @@ function decodeDiagram(source: string): string {
       /\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|U([0-9a-f]{8}))/gi,
       (kept, x?: string, u?: string, long?: string) => codePoint(x ?? u ?? long ?? '', 16, kept),
     )
-    .replace(/\\([0-9a-f]{1,6}) ?/gi, (kept, hex: string) => codePoint(hex, 16, kept))
+    /* A CSS hex escape takes one space, tab or newline after it. */
+    .replace(/\\([0-9a-f]{1,6})(?:\r\n|[ \t\n\f\r])?/gi, (kept, hex: string) =>
+      codePoint(hex, 16, kept),
+    )
     .replace(/\\(.)/g, '$1')
     /* Mermaid's own entity codes: `#58;`, `#colon;`. */
     .replace(/#(\d+);/g, '&#$1;')
@@ -61,9 +64,8 @@ function decodeDiagram(source: string): string {
   return decoder.value;
 }
 
-/** What makes mermaid request a file while it draws: a picture in a label or a shape, an icon address, CSS. */
+/** What makes mermaid request a file while it draws: a picture in a shape, an icon address, CSS. */
 const REACHES: readonly RegExp[] = [
-  /<\s*(?:img|image|picture|source|video|audio|svg|feimage|use|style|link|object|embed|iframe|input)\b/i,
   /url\s*\(\s*(?!["']?\s*(?:#|data:))/i,
   /@import|image-set\s*\(/i,
   /!\[[^\]]*\]\s*\(/,
@@ -71,13 +73,118 @@ const REACHES: readonly RegExp[] = [
   /\bproperties\b[\s\S]*\bicon\b/i,
 ];
 
+/** A tag other than the few that format words, written with no attribute. A class diagram's `<<name>>` is not one. */
+const OTHER_TAG = /<(?=[a-z!/?])(?!\/?(?:br|b|i|strong|em|sub|sup|code|span)\s*\/?>)/i;
+const STEREOTYPE = /<<\s*\w+\s*>>/g;
+
 /**
- * Null when drawing this diagram requests nothing. Otherwise the addresses that could be read in it, possibly none:
- * a diagram that could request a file is held whether or not its address can be spelled out.
+ * Configuration a diagram may carry and still draw by itself. Everything else mermaid reads from a directive or a
+ * frontmatter (`themeCSS`, `fontFamily`, `htmlLabels`, `securityLevel`, ...) can change what it requests.
+ */
+const SETTINGS = new Set([
+  'config',
+  'theme',
+  'themeVariables',
+  'direction',
+  'curve',
+  'nodeSpacing',
+  'rankSpacing',
+  'spacing',
+  'flowchart',
+  'sequence',
+]);
+const WORD = /^[\w-]+$/;
+const COLOUR = /^(?:#[0-9a-f]{3,8}|[a-z]+|\d+(?:\.\d+)?(?:px)?|(?:rgb|hsl)a?\([\d\s.,%]*\))$/i;
+
+function allowedSetting(key: string, value: unknown, parent: string): boolean {
+  const themed = parent === 'themeVariables';
+  if (!themed && !SETTINGS.has(key)) {
+    return false;
+  }
+  if (value != null && typeof value === 'object') {
+    return (
+      !themed && Object.entries(value).every(([name, inner]) => allowedSetting(name, inner, key))
+    );
+  }
+  return (themed ? COLOUR : WORD).test(String(value));
+}
+
+/** A `%%{init: {...}}%%` directive that sets nothing but the allowed settings. */
+function allowedDirective(text: string): boolean {
+  const body = /^%%\{\s*init(?:ialize)?\s*:\s*(\{[\s\S]*?\})\s*\}%%/.exec(text)?.[1];
+  if (body == null) {
+    return false;
+  }
+  try {
+    const settings: object = JSON.parse(body.replace(/'/g, '"'));
+    return Object.entries(settings).every(([key, value]) => allowedSetting(key, value, ''));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A frontmatter read line by line: a title, and allowed settings as plain `key: value` lines. Any other spelling YAML
+ * accepts (flow style, anchors, escapes, continued lines) is not read and holds the diagram.
+ */
+function allowedFrontmatter(body: string): boolean {
+  const open: { indent: number; key: string }[] = [];
+  return body.split('\n').every((line) => {
+    if (/^\s*(?:#.*)?$/.test(line)) {
+      return true;
+    }
+    const match = /^( *)([A-Za-z]\w*) *:(?: +(.*?))? *$/.exec(line);
+    if (match == null) {
+      return false;
+    }
+    const [, spaces, key, raw = ''] = match;
+    while (open.length > 0 && open[open.length - 1].indent >= spaces.length) {
+      open.pop();
+    }
+    const parent = open[open.length - 1]?.key ?? '';
+    if (parent === '' && key === 'title') {
+      return !/^[{[&*!|>]|\\/.test(raw);
+    }
+    if (raw === '') {
+      open.push({ indent: spaces.length, key });
+      return SETTINGS.has(key) && parent !== 'themeVariables';
+    }
+    const value = /^(["'])(.*)\1$/.exec(raw)?.[2] ?? raw;
+    return allowedSetting(key, value, parent);
+  });
+}
+
+/** Whether the diagram configures mermaid beyond the allowed settings. */
+function configures(source: string): boolean {
+  const text = source.replace(/\r\n?/g, '\n');
+  for (let at = text.indexOf('%%{'); at >= 0; at = text.indexOf('%%{', at + 1)) {
+    if (!allowedDirective(text.slice(at))) {
+      return true;
+    }
+  }
+  if (!/^\s*---/.test(text)) {
+    return false;
+  }
+  const body = /^\s*?\n?([ \t]*)---[ \t]*\n([\s\S]*?)\n\1---[ \t]*(?:\n|$)/.exec(text);
+  if (body == null) {
+    return true;
+  }
+  const indent = body[1].length;
+  const lines = body[2].split('\n').map((line) => line.slice(indent));
+  return !allowedFrontmatter(lines.join('\n'));
+}
+
+/**
+ * Null when the diagram is one mermaid may draw by itself. Otherwise the addresses that could be read in it, possibly
+ * none or not all of them: it is held for what it could request, not for an address that can be spelled out.
  */
 export function diagramReach(source: string): readonly string[] | null {
   const decoded = decodeDiagram(source);
-  if (!REACHES.some((pattern) => pattern.test(decoded) || pattern.test(source))) {
+  const reaches = [source, decoded].some(
+    (text) =>
+      OTHER_TAG.test(text.replace(STEREOTYPE, '')) || REACHES.some((pattern) => pattern.test(text)),
+  );
+  if (!reaches && !configures(source)) {
     return null;
   }
   const written = decoded.match(/(?:https?:|(?<![:\w])\/\/)[^\s"'`()<>{}|]+/gi) ?? [];

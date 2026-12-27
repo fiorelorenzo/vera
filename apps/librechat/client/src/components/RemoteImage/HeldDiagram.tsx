@@ -33,6 +33,9 @@ export default function HeldDiagram({
       {addresses.map((href) => (
         <Address key={href} href={href} />
       ))}
+      {addresses.length > 0 && (
+        <p className="text-xs">{localize('com_ui_remote_diagram_partial')}</p>
+      )}
       <pre className="max-h-60 overflow-auto font-mono text-xs whitespace-pre-wrap">{source}</pre>
     </div>
   );

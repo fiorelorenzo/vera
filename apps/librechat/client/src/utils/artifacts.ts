@@ -190,22 +190,55 @@ export function getTemplate(type: string, language?: string): SandpackPredefined
   return artifactTemplate[key] ?? (artifactTemplate.default as SandpackPredefinedTemplate);
 }
 
+/**
+ * Whether a preview may run without a press: a page the head writes around the text (markdown, code, plain text, a
+ * drawing), or an Office preview the head's server made from a file. Anything else is the model's own page, which can
+ * contact any site. `index` marks an artifact written in a message, whatever type it claims.
+ */
+export function previewRunsByItself(artifact: {
+  type?: string;
+  language?: string;
+  index?: number;
+}): boolean {
+  const type = normalizeArtifactType(artifact.type ?? '');
+  if (getKey(type, artifact.language).includes('mermaid')) {
+    return false;
+  }
+  if (
+    type === TOOL_ARTIFACT_TYPES.MARKDOWN ||
+    type === TOOL_ARTIFACT_TYPES.PLAIN_TEXT ||
+    type === TOOL_ARTIFACT_TYPES.CODE ||
+    isSvgArtifactType(type)
+  ) {
+    return true;
+  }
+  return artifact.index == null && isPreviewOnlyArtifact(type);
+}
+
 export function isSvgArtifactType(type: string): boolean {
   return normalizeArtifactType(type) === 'image/svg+xml';
 }
 
-/** A drawing loads nothing from another origin: no picture, style sheet, font or request that would carry its text out. */
-const DRAWING_CSP = "default-src 'self' 'unsafe-inline' data: blob:; img-src data: blob:";
+/** The drawing as a document of its own: an `<img>` reads XML, so the namespaces inline markup may leave out are added. */
+function svgDataAddress(content: string): string {
+  let svg = content.replace(/^\uFEFF?\s*<\?xml\b[^?]*\?>\s*/i, '');
+  const namespaces = [
+    /<svg\b[^>]*\sxmlns\s*=/i.test(svg) ? '' : ' xmlns="http://www.w3.org/2000/svg"',
+    !svg.includes('xlink:') || svg.includes('xmlns:xlink')
+      ? ''
+      : ' xmlns:xlink="http://www.w3.org/1999/xlink"',
+  ].join('');
+  svg = svg.replace(/<svg\b/i, `<svg${namespaces}`);
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace(/\p{Surrogate}/gu, '\uFFFD'))}`;
+}
 
 /**
  * Files for an `image/svg+xml` (or `image/svg`) artifact. The Sandpack
  * `static` template always loads `index.html`; a bare SVG in that slot
- * renders blank. Keep the source on `index.svg` for the code tab and wrap
- * a copy in a full-viewport HTML shell for the preview. viewBox-only
- * sources fill the panel via `body > svg { width/height: 100% }`, scoped to
- * the root because CSS beats presentation attributes: an unscoped `svg` rule
- * would stretch a nested `<svg>` viewport, such as a sprite or inset diagram,
- * over its own `width`/`height` and corrupt the artifact's internal layout.
+ * renders blank. Keep the source on `index.svg` for the code tab and draw
+ * a copy in a full-viewport HTML shell for the preview, as an `<img>` of a
+ * data address: a picture runs no script, requests nothing and cannot
+ * navigate, whatever the drawing holds.
  *
  * The shell holds a *copy* of the source, so an edit cannot be applied by
  * replacing `index.svg` alone — both entries have to be rebuilt from the
@@ -213,7 +246,6 @@ const DRAWING_CSP = "default-src 'self' 'unsafe-inline' data: blob:; img-src dat
  * exactly that.
  */
 export function getSvgFiles(content: string): Record<string, string> {
-  const svg = content.replace(/^\uFEFF?\s*<\?xml\b[^?]*\?>\s*/i, '');
   return {
     'index.svg': content,
     'index.html': `<!DOCTYPE html>
@@ -221,14 +253,13 @@ export function getSvgFiles(content: string): Record<string, string> {
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<meta http-equiv="Content-Security-Policy" content="${DRAWING_CSP}"/>
 <style>
 html,body{margin:0;height:100%;overflow:hidden}
-body>svg{display:block;width:100%;height:100%}
+img{display:block;width:100%;height:100%;object-fit:contain}
 </style>
 </head>
 <body>
-${svg}
+<img alt="" src="${svgDataAddress(content)}"/>
 </body>
 </html>`,
   };

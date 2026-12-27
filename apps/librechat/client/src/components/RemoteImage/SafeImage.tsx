@@ -56,18 +56,23 @@ function Held({
       className={cn('text-text-secondary flex max-w-full flex-col items-start text-sm', className)}
     >
       <span id={`${id}-line`} className="max-w-full [overflow-wrap:anywhere]">
-        {localize('com_ui_remote_image', { 0: site })}
-        {alt ? `: ${alt}` : ''}{' '}
+        {localize('com_ui_remote_image', { 0: site })}{' '}
         <button
           type="button"
           className="text-text-primary focus-visible:ring-ring-primary rounded-sm underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
           aria-label={localize('com_ui_remote_image_load_label', { 0: site })}
-          aria-describedby={`${id}-line ${id}-address`}
+          aria-describedby={`${id}-line${alt ? ` ${id}-alt` : ''} ${id}-address`}
           onClick={press}
         >
           {localize('com_ui_remote_image_load')}
         </button>
       </span>
+      {/* The writer's words, on a line of their own and quoted: they are not the head's about the site. */}
+      {alt ? (
+        <span id={`${id}-alt`} className="max-w-full [overflow-wrap:anywhere]">
+          {`“${alt}”`}
+        </span>
+      ) : null}
       <Address id={`${id}-address`} href={address.href} />
     </span>
   );

@@ -1,6 +1,6 @@
 import React from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import type { SandpackPreviewRef } from '@codesandbox/sandpack-react/unstyled';
 import type { Artifact } from '~/common';
 import SandboxArtifactTabs from './SandboxArtifactTabs';
@@ -36,6 +36,14 @@ jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: {} }),
   useGetSharedStartupConfig: () => ({ data: {} }),
 }));
+
+jest.mock('~/hooks/useLocalize', () => ({
+  __esModule: true,
+  default: () => (key: string) => key,
+}));
+
+const drawn = () =>
+  decodeURIComponent(lastFiles()['index.html'].match(/<img[^>]*src="[^,"]*,([^"]*)"/)?.[1] ?? '');
 
 const previewRef = {
   current: Object.create(null) as SandpackPreviewRef,
@@ -77,7 +85,7 @@ describe('SandboxArtifactTabs SVG preview', () => {
    * replaced `index.svg` left the preview showing the original drawing. */
   it('rebuilds the preview shell from the edited source', () => {
     const { rerender } = renderTabs();
-    expect(lastFiles()['index.html']).toContain(original);
+    expect(drawn()).toBe(original);
 
     /* Editor text belongs to the preview only once it was typed against the
      * artifact on screen, so it lands on a later render, not on mount. */
@@ -91,8 +99,7 @@ describe('SandboxArtifactTabs SVG preview', () => {
 
     const files = lastFiles();
     expect(files['index.svg']).toBe(edited);
-    expect(files['index.html']).toContain(edited);
-    expect(files['index.html']).not.toContain('<rect');
+    expect(drawn()).toBe(edited);
   });
 
   it('keeps the artifact source when the editor is emptied', () => {
@@ -106,31 +113,54 @@ describe('SandboxArtifactTabs SVG preview', () => {
       </Tabs.Root>,
     );
 
-    expect(lastFiles()['index.html']).toContain(original);
+    expect(drawn()).toBe(original);
   });
 
-  it('leaves artifacts whose preview entry is the edited file untouched', () => {
-    const htmlArtifact: Artifact = {
+  it('runs a model’s page only on a press, and asks again when its content changes', () => {
+    const page: Artifact = {
       id: 'html-artifact-1',
       type: 'text/html',
       title: 'Page',
       content: '<p>original</p>',
+      index: 0,
       lastUpdateTime: 1,
     };
+    const { rerender, getByRole, queryByRole } = renderTabs(page);
+    expect(mockPreview).not.toHaveBeenCalled();
 
-    const { rerender } = renderTabs(htmlArtifact);
+    fireEvent.click(getByRole('button', { name: 'com_ui_run_page' }));
+    expect(lastFiles()['index.html']).toBe('<p>original</p>');
 
     mockCurrentCode = '<p>edited</p>';
-    mockCodeArtifactId = htmlArtifact.id;
+    mockCodeArtifactId = page.id;
+    mockPreview.mockClear();
     rerender(
       <Tabs.Root value="preview">
-        <SandboxArtifactTabs artifact={htmlArtifact} previewRef={previewRef} />
+        <SandboxArtifactTabs artifact={page} previewRef={previewRef} />
       </Tabs.Root>,
     );
+    expect(mockPreview).not.toHaveBeenCalled();
+    expect(queryByRole('button', { name: 'com_ui_run_page' })).toBeInTheDocument();
+  });
 
-    /* `ArtifactPreview` owns this swap; the tabs must not pre-empt it. */
-    const call = mockPreview.mock.calls.at(-1)?.[0];
-    expect(call?.files['index.html']).toBe('<p>original</p>');
-    expect(call?.currentCode).toBe('<p>edited</p>');
+  it.each<[string, Partial<Artifact>]>([
+    ['a React component', { type: 'application/vnd.react', index: 0 }],
+    ['a file a tool wrote', { type: 'text/html' }],
+    [
+      'a message claiming to be an Office preview',
+      { type: 'application/vnd.librechat.docx-preview', index: 0 },
+    ],
+  ])('holds %s', (_name, held) => {
+    renderTabs({ ...svgArtifact, id: _name, content: `<p>${_name}</p>`, ...held });
+    expect(mockPreview).not.toHaveBeenCalled();
+  });
+
+  it('shows an Office preview the server made from a file at once', () => {
+    renderTabs({
+      ...svgArtifact,
+      type: 'application/vnd.librechat.docx-preview',
+      content: '<p>x</p>',
+    });
+    expect(mockPreview).toHaveBeenCalled();
   });
 });
