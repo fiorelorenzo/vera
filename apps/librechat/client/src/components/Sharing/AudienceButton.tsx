@@ -80,7 +80,7 @@ const AudienceButton: ForwardRefExoticComponent<Props & RefAttributes<HTMLButton
         data-testid="audience-button"
         data-state-audience={audience.kind}
         className={cn(
-          'rounded-theme-control focus-visible:ring-ring-primary inline-flex h-9 max-w-56 min-w-0 shrink items-center gap-1.5 border px-2.5 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none max-md:h-11 max-md:max-w-[min(14rem,34vw)]',
+          'rounded-theme-control focus-visible:ring-ring-primary inline-flex h-9 max-w-64 min-w-0 shrink items-center gap-1.5 border px-2.5 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none max-md:h-11 max-md:max-w-[min(14rem,34vw)]',
           audience.kind === 'link'
             ? 'border-status-warning-border bg-status-warning-subtle text-status-warning'
             : 'border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt aria-expanded:bg-surface-active-alt',

@@ -571,7 +571,8 @@ export default function ProjectWorkspace() {
             className="-ms-1.5"
           >
             <ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden="true" />
-            {localize('com_ui_all_projects')}
+            {/* The arrow alone on a phone, where the button saying who sees the project needs the room. */}
+            <span className="max-sm:sr-only">{localize('com_ui_all_projects')}</span>
           </Button>
           <Button
             type="button"
