@@ -99,6 +99,7 @@ jest.mock('~/models', () => ({
   deleteAllUserSessions: (...args) => mockDeleteAllUserSessions(...args),
   deletePasskeysByUser: (...args) => mockDeletePasskeysByUser(...args),
   deleteAllSharedLinks: (...args) => mockDeleteAllSharedLinks(...args),
+  forgetSharedLinkViewer: jest.fn(),
   updateUserPlugins: (...args) => mockUpdateUserPlugins(...args),
   deleteUserById: (...args) => mockDeleteUserById(...args),
   deleteAllUserPluginAuths: (...args) => mockDeleteAllUserPluginAuths(...args),

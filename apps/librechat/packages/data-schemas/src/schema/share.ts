@@ -16,6 +16,8 @@ export interface ISharedLink extends Document {
   tenantId?: string;
   snapshotFiles?: boolean;
   fileSnapshots?: SharedFileSnapshot[];
+  /** TENANT-ONLY: when each person last opened this copy, for the dot in their "Shared with you" list. Never read with the link. */
+  seenBy?: { user: string; at: Date }[];
 }
 
 /**
@@ -81,6 +83,11 @@ const shareSchema: Schema<ISharedLink> = new Schema(
     },
     snapshotFiles: {
       type: Boolean,
+    },
+    seenBy: {
+      type: [new Schema({ user: String, at: Date }, { _id: false })],
+      default: undefined,
+      select: false,
     },
     fileSnapshots: {
       type: [fileSnapshotSchema],

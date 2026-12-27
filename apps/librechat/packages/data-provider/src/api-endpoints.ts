@@ -128,6 +128,7 @@ const shareRoot = `${BASE_URL}/api/share`;
 export const shareMessages = (shareId: string) => `${shareRoot}/${shareId}`;
 export const forkSharedMessages = (shareId: string) => `${shareRoot}/${shareId}/fork`;
 export const sharedStartupConfig = (shareId: string) => `${shareMessages(shareId)}/config`;
+export const sharedWithMeChats = () => `${shareRoot}/with-me/chats`;
 export const getSharedLink = (conversationId: string) => `${shareRoot}/link/${conversationId}`;
 export const getSharedLinks = (
   pageSize: number,
