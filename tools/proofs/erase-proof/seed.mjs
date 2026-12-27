@@ -51,7 +51,7 @@ const kinds = {
     const { createPlanStore } = await load("services/planning/store.mjs");
     const { newPlanId, questionsOf } = await load("services/planning/plan.mjs");
     const { revise } = await load("services/planning/tree.mjs");
-    const mongo = createMongo();
+    const mongo = createMongo({ tenantId });
     const store = createPlanStore({ mongo });
     for (const p of people) {
       const text = mark(p, "plans");

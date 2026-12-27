@@ -112,11 +112,11 @@ test("windows: each person's accounts and the allowance are read, kept for the h
 /** A `transactions` collection answering the guard's own aggregation over these rows: the `$match` operators it uses, then dollars per person. */
 function ledgerOf(rows) {
   const holds = { $gte: (a, b) => a >= b, $lt: (a, b) => a < b, $in: (a, b) => b.includes(a), $nin: (a, b) => !b.includes(a), $ne: (a, b) => a !== b };
-  const matches = (row, match) => Object.entries(match).every(([field, test]) => Object.entries(test).every(([operator, value]) => holds[operator](row[field], value)));
-  const aggregate = ([{ $match }]) => ({
+  const matches = (row, match) => Object.entries(match).every(([field, test]) => (typeof test === "string" ? row[field] === test : Object.entries(test).every(([operator, value]) => holds[operator](row[field], value))));
+  const aggregate = (pipeline) => ({
     toArray: async () => {
       const credits = new Map();
-      for (const row of rows.filter((each) => matches(each, $match))) credits.set(row.user, (credits.get(row.user) ?? 0) + Math.abs(row.tokenValue));
+      for (const row of rows.filter((each) => pipeline.every((stage) => !stage.$match || matches(each, stage.$match)))) credits.set(row.user, (credits.get(row.user) ?? 0) + Math.abs(row.tokenValue));
       return [...credits].map(([_id, sum]) => ({ _id, credits: sum }));
     },
   });
@@ -126,13 +126,13 @@ function ledgerOf(rows) {
 test("what a person's own key paid is in no budget reading and raises no alert", async () => {
   await withFakeEnv(async () => {
     const [ada, grace] = ["a".repeat(24), "b".repeat(24)];
-    const row = (user, usd, extra = {}) => ({ user, tokenType: "completion", providerKind: "anthropic", tokenValue: -usd * 1e6, createdAt: new Date("2026-10-22T09:00:00Z"), ...extra });
+    const row = (user, usd, extra = {}) => ({ user, tokenType: "completion", providerKind: "anthropic", tokenValue: -usd * 1e6, createdAt: new Date("2026-10-22T09:00:00Z"), tenantId: TENANT.id, ...extra });
     const rows = [row(ada, 1), row(ada, 20, { ownKey: true }), row(grace, 20, { ownKey: true })];
     const pushed = [];
     const measure = (ledger) =>
       run({
         tenant: { ...TENANT, features: {}, spend: { perUser: { start: 1, refill: 10_000_000, interval: { value: 1, unit: "weeks" } } } },
-        spend: (period) => readSpend(period, { uri: "mongodb://head", connect: ledgerOf(ledger) }),
+        spend: (period) => readSpend(period, { tenantId: TENANT.id, uri: "mongodb://head", connect: ledgerOf(ledger) }),
         accounts: async (ids) => ids,
         push: async (payload) => pushed.push(payload),
         now: () => Date.parse("2026-10-22T10:00:00Z"),
