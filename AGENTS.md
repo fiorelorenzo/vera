@@ -101,7 +101,7 @@ src/
                     (`repositories.mjs`, `github-accounts.mjs`, docs/develop/servers/code-access.md)
     skills/         the self-learning skills loop: the git-backed skill store with its lint gate and scope rules, the reflection loop, the owner's chat tools
                     and the service that runs them (docs/develop/skills.md)
-    workspace/      a file area per person with a folder per voice, and `workspace_run`, one sandbox container per call (docs/develop/servers/workspace.md);
+    workspace/      a file area per person with a folder per voice, `workspace_run`, one sandbox container per call (docs/develop/servers/workspace.md), and, experimental (`features.desktop`), throwaway desktops with no network (docs/develop/servers/desktop-container.md);
     sandbox-egress/ the proxy a sandbox run reaches the public internet through, and the lease relay for its keys
     websearch/      `web_search`, `web_fetch` and `web_research`, a search and a research run paid by the person who asks, and the one model relay the code reader's research goes through (docs/develop/servers/websearch.md)
     artifacts/      the one writer of the artifacts directory: an HTTP API and an MCP server over it, used by the head, the chat voice and a command-line client;

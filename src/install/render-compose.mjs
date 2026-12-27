@@ -32,7 +32,7 @@ import { ALLOW_MOVE, settleStamp } from "./update/reembed.mjs";
  * The image variables are in it for a second reason: `install.env` is read into a CLI process once, at its start, and an update rewrites that file in the middle of its run, so
  * a process that kept the old release's image names would have compose leave every service on it.
  */
-export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_SANDBOX_IMAGE", "VERA_RUNNER_IMAGE", "VERA_RUNNER_CHROME_IMAGE", MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
+export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_SANDBOX_IMAGE", "VERA_DESKTOP_IMAGE", "VERA_RUNNER_IMAGE", "VERA_RUNNER_CHROME_IMAGE", MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
 export function withoutOwned(env) {
   const out = { ...env };
   for (const name of COMPOSE_OWNED) delete out[name];
@@ -217,6 +217,13 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   }
   const sandboxImage = tenant.features.workspace ? sandboxImageOf(tenant, { env, outDir }) : "";
   if (sandboxImage) lines.push(`VERA_SANDBOX_IMAGE=${sandboxImage}`);
+  // No release publishes the desktop image yet: an installation that turns desktops on names one it built or loaded (`install.env`).
+  if (tenant.features.desktop) {
+    // Read from install.env too: an apply from Settings renders with an environment of its own.
+    const installed = { ...env };
+    loadInstallEnv(installed);
+    if (installed.VERA_DESKTOP_IMAGE_REF) lines.push(`VERA_DESKTOP_IMAGE=${installed.VERA_DESKTOP_IMAGE_REF}`);
+  }
   if (tenant.features.code) lines.push(...runnerImageLines({ env, outDir }));
   lines.push(...mongoAuthLines(tenant, { clientsDir, outDir, data }));
   const loopback = loopbackPortsOf(tenant);

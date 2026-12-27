@@ -15,7 +15,8 @@
  *      without access shared (a link is also refused at every view while its owner's access has ended). The grants on their projects
  *      stay, and open nothing while their access is ended: they say what was shared, which decides what an erasure passes on;
  *   5. their pending invite or reset link and their company sign-in authorisation are dropped;
- *   6. the access of every app they let in is ended and recorded (`outside/access.js`).
+ *   6. the access of every app they let in is ended and recorded (`outside/access.js`);
+ *   7. what a host service still runs for them is stopped (the workspace service's open desktops).
  *
  * Their records (conversations, voices, browser profiles, memory) stay where they are, for the owner to reassign. The tenant file (the
  * rosters and the inbox senders) is changed by the Settings service, which the route asks next, so the change has a History entry that names
@@ -28,6 +29,30 @@ const { retireCredentials: retire } = require('./retireCredentials');
 const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const failure = (status, code) => ({ ok: false, status, code });
+const SERVICE_TIMEOUT_MS = 60_000;
+
+/**
+ * Tells each host service that has something of the person's running that their access has ended (`accessEnded` of `TENANT_ERASURE`, which
+ * the render writes from `src/erasure/registry.mjs`), with the identity only the head signs for erasing. Nothing of theirs is erased.
+ */
+async function tellAccessEnded({ userId, email, tenantId }, env = process.env, send = fetch) {
+  const urls = env.TENANT_ERASURE ? (JSON.parse(env.TENANT_ERASURE).accessEnded ?? []) : [];
+  for (const url of urls) {
+    const { erasureHeaders } = require('./tenantIdentity');
+    const headers = erasureHeaders({ userId, email, tenantId }, { env });
+    if (!headers) {
+      throw new Error('no identity could be signed');
+    }
+    const response = await send(url, {
+      method: 'POST',
+      headers,
+      signal: AbortSignal.timeout(SERVICE_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      throw new Error(`${url} answered ${response.status}`);
+    }
+  }
+}
 
 /**
  * @param {{
@@ -38,7 +63,7 @@ const failure = (status, code) => ({ ok: false, status, code });
  *   revokeMachines: (userId: unknown) => Promise<number>,
  *   forgetInvites: (email: string) => Promise<void>,
  *   markAddress?: Function, closeConnections?: Function, abortGenerations?: Function, forgetPushState?: Function, pauseSchedules?: Function, deleteApiKeys?: Function,
- *   deleteSharedLinks?: Function, deleteToolLists?: Function,
+ *   deleteSharedLinks?: Function, deleteToolLists?: Function, stopRunning?: Function,
  *   now?: () => number,
  * }} deps
  */
@@ -55,6 +80,7 @@ function createEndAccess(deps) {
     'deleteToolLists',
     'endOutsideAccess',
     'tellEnded',
+    'stopRunning',
   ]) {
     deps[optional] ??= async () => undefined;
   }
@@ -137,6 +163,7 @@ function createEndAccess(deps) {
       machines = (await step('machines', () => revokeMachines(account._id))) ?? 0;
       await step('connections', () => deps.closeConnections(userId));
       await step('generations', () => deps.abortGenerations(userId, account.tenantId));
+      await step('running', () => deps.stopRunning({ userId, email, tenantId: account.tenantId }));
       devices = (await step('push', () => deps.forgetPushState(userId))) ?? 0;
       await step('schedules', () => deps.pauseSchedules(account._id));
       await step('apiKeys', () => deps.deleteApiKeys(account._id));
@@ -185,6 +212,7 @@ function defaultEndAccess() {
       deleteApiKeys: (userId) => AgentApiKey.deleteMany({ userId }),
       endOutsideAccess: (userId) => require('./outside/access').endForUser(userId, 'person_ended'),
       deleteToolLists: (userId) => models.deleteMCPLastToolLists(userId),
+      stopRunning: (person) => tellAccessEnded(person),
       deleteSharedLinks: (userId) =>
         require('@librechat/api').deleteAllSharedLinksWithCleanup(String(userId), {
           awaitCleanup: true,
@@ -194,4 +222,4 @@ function defaultEndAccess() {
   return shared;
 }
 
-module.exports = { createEndAccess, defaultEndAccess };
+module.exports = { createEndAccess, defaultEndAccess, tellAccessEnded };

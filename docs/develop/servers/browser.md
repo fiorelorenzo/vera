@@ -1556,4 +1556,4 @@ The unit tests (`profile-listing.test.mjs`, `multi-user.test.mjs`) prove that on
 
 ## Limits
 
-Profiles are started on demand and stopped after 15 idle minutes. The broker waits to start one when the box has less than about 1.5 GB of available memory (`readAvailableMemoryGB` in `src/services/browser-broker/profile-policy.mjs`). One handoff is open at a time per profile; how much each open screen costs is in `docs/develop/servers/browser-container.md`.
+Profiles are started on demand and stopped after 15 idle minutes. The broker waits to start one when the box has less than about 1.5 GB of available memory (`readAvailableMemoryGB` in `src/shared/host-memory.mjs`, which a desktop of the workspace service is held to as well). One handoff is open at a time per profile; how much each open screen costs is in `docs/develop/servers/browser-container.md`.

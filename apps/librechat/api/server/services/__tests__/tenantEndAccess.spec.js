@@ -1,7 +1,8 @@
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels, createMethods } = require('@librechat/data-schemas');
-const { createEndAccess } = require('../tenantEndAccess');
+const { createEndAccess, tellAccessEnded } = require('../tenantEndAccess');
+const { IDENTITY_ENV, coreVerify } = require('../../../test/identity');
 const { createInvites } = require('../tenantInvites');
 const { markAddress, isEndedAddress } = require('../endedAddresses');
 const live = require('../liveConnections');
@@ -142,6 +143,49 @@ describe('ending a person’s access', () => {
     expect(await models.Passkey.countDocuments({ user: sue._id })).toBe(0);
     expect(await models.Session.countDocuments({ user: other._id })).toBe(1);
     expect((await models.User.findById(other._id).lean()).accessEndedAt ?? null).toBeNull();
+  });
+
+  it('stops what a host service runs for them, and names the step when it could not', async () => {
+    const sue = await person('sue@example.com');
+    const stopRunning = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('no answer'))
+      .mockResolvedValue(undefined);
+    const ending = createEndAccess({
+      User: models.User,
+      Session: models.Session,
+      Passkey: models.Passkey,
+      methods: { updateUser: methods.updateUser, awaitAuthUserDocEviction: async () => undefined },
+      revokeMachines: async () => 0,
+      forgetInvites: async () => undefined,
+      stopRunning,
+    });
+    const end = () => ending.end({ actor: actor('pat@example.com'), email: 'sue@example.com' });
+
+    expect((await end()).failures).toEqual(['running']);
+    expect((await end()).failures).toEqual([]);
+    expect(stopRunning).toHaveBeenLastCalledWith(
+      expect.objectContaining({ userId: String(sue._id), email: 'sue@example.com' }),
+    );
+  });
+
+  it('says it with the identity only erasing signs, to the services the render names and no other', async () => {
+    const env = { ...process.env, ...IDENTITY_ENV };
+    const send = jest.fn(async () => ({ ok: true, status: 200 }));
+    const sue = { userId: 'a'.repeat(24), email: 'sue@example.com' };
+    await tellAccessEnded(sue, env, send);
+    await tellAccessEnded(sue, { ...env, TENANT_ERASURE: JSON.stringify({ services: {} }) }, send);
+    expect(send).not.toHaveBeenCalled();
+
+    const url = 'http://127.0.0.1:8330/erase/access-ended';
+    const told = { ...env, TENANT_ERASURE: JSON.stringify({ accessEnded: [url] }) };
+    await tellAccessEnded(sue, told, send);
+    const [[asked, { method, headers }]] = send.mock.calls;
+    expect([asked, method]).toEqual([url, 'POST']);
+    expect(coreVerify(headers['x-vera-identity'], { aud: 'erasure' }).ok).toBe(true);
+
+    send.mockResolvedValueOnce({ ok: false, status: 503 });
+    await expect(tellAccessEnded(sue, told, send)).rejects.toThrow('503');
   });
 
   it('tells a person once that their access ended, and nobody who never had an account', async () => {

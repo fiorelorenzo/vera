@@ -1191,6 +1191,8 @@ services:
       # host, so the service is told where the workspace directory is there (it mounts it below at `VERA_WORKSPACE_DIR`). With no image the tool answers that the release names none.
       DOCKER_HOST: unix:///run/docker-guard/docker.sock
       VERA_SANDBOX_IMAGE: ${VERA_SANDBOX_IMAGE:-}
+      # The image of the throwaway desktops (`features.desktop`, experimental; no release publishes it yet). Unset, none opens.
+      VERA_DESKTOP_IMAGE: ${VERA_DESKTOP_IMAGE:-}
       VERA_WORKSPACE_HOST_DIR: ${VERA_DATA:-/nonexistent}/workspace
       # The way out of a run is the egress service's socket for the person (`sandbox-egress` below): this is where its directory is, at the same path here and on the host.
       VERA_SANDBOX_SOCKETS: ${VERA_SANDBOX_SOCKETS:-/nonexistent}
@@ -1226,6 +1228,7 @@ services:
       DOCKER_GUARD_SOCKET: /run/docker-guard/docker.sock
       DOCKER_GUARD_UPSTREAM: /var/run/docker.sock
       VERA_SANDBOX_IMAGE: ${VERA_SANDBOX_IMAGE:-}
+      VERA_DESKTOP_IMAGE: ${VERA_DESKTOP_IMAGE:-}
       VERA_WORKSPACE_HOST_DIR: ${VERA_DATA:-/nonexistent}/workspace
       VERA_SANDBOX_SOCKETS: ${VERA_SANDBOX_SOCKETS:-/nonexistent}
     group_add:

@@ -12,10 +12,16 @@
 //     mounts    [{ from, to, readOnly? }]: directories of the side that asks
 //     disks     [{ disk, to }]: disks that outlive it, of an adapter with `can.disks`
 //     limits    { memory, cpus?, pids?, output? }: memory and output (what is kept of what it prints) in bytes or the engine's size form
-//     port      { host, inside }: the loopback port it answers on
+//     port      { host, inside }: the loopback port it answers on, which the caller chose
 //     outbound  absent: closed. Else one of the forms the adapter takes: { allow: [host] | "public" }, { proxy: dir }, { open: true | network }
+//
+// One thing a caller does with an instance that does not depend on a port it chose or on a directory it shares with it, so that the same
+// caller works where neither exists: `call` it (`can.call`).
+//
+//   call(handle, { method, path, headers, body, signal })  one HTTP request to what the instance serves to its caller alone: resolves with the
+//                                                          response (a stream of `node:http`'s kind); the caller bounds its time and length
 
-export const USES = Object.freeze(["browser", "file-run", "check", "card-run"]);
+export const USES = Object.freeze(["browser", "file-run", "check", "card-run", "desktop"]);
 
 /** What an adapter may do beyond `create` and `destroy`, and the verbs that come with each. */
 const VERBS = Object.freeze({
@@ -25,6 +31,7 @@ const VERBS = Object.freeze({
   suspend: ["suspend", "resume"], // stops with its disk kept, and goes on
   disks: ["disks"],
   sweep: ["list"], // what is left after a crash
+  call: ["call"], // answers HTTP to its caller alone
 });
 
 /** Throws unless the spec says whose it is and asks only for what the adapter does: before anything is made. */
@@ -46,9 +53,9 @@ function assertSpec({ owner, port, outbound, ...asked }, can) {
 }
 
 /**
- * An adapter: `can` is `{ job?, attach?, service?, suspend?, disks?, sweep?, port?, outbound: [forms], takes: [fields], limits: [keys],
- * secrets?: [names] }` (`takes`: the spec's fields beyond `owner`, `port` and `outbound`; `secrets`: where only those names reach the
- * program), `verbs` what goes with it (and any helper of its own).
+ * An adapter: `can` is `{ job?, attach?, service?, suspend?, disks?, sweep?, call?, port?, outbound: [forms], takes: [fields],
+ * limits: [keys], secrets?: [names] }` (`takes`: the spec's fields beyond `owner`, `port` and `outbound`; `secrets`: where only those names
+ * reach the program), `verbs` what goes with it (and any helper of its own).
  */
 export function defineRuntime(can, verbs) {
   const wanted = new Set(["create", "destroy", ...Object.entries(VERBS).flatMap(([capability, list]) => (can[capability] ? list : []))]);

@@ -14,7 +14,7 @@ import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CliError } from "./errors.mjs";
-import { defaultOutDir, runRender } from "./render.mjs";
+import { defaultOutDir, dropEarlierAccess, runRender } from "./render.mjs";
 import { runSync } from "./sync.mjs";
 import { avatarDigests, avatarsChanged, markAvatarsPending, uploadingPictures } from "./avatars.mjs";
 import { runDoctor, composeFileFor } from "./doctor.mjs";
@@ -226,6 +226,7 @@ async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir
   // What `up -d` started has to be ready before the head connects to it and the sync asks for its tools, and the head has to run the config just rendered (the head,
   // not the file as it was before this run: the installer renders before it calls this, and an earlier run that stopped after its render left the file ahead of the head).
   await (deps.settle ?? settleAfterUp)({ compose, outDir, startedBefore, restart: () => restartHead({ repoRoot, tenantId, compose }, log), log });
+  dropEarlierAccess(outDir);
 
   const changed = avatarsChanged(drawn, avatarDigests(tenantDir));
   if (!sync) {

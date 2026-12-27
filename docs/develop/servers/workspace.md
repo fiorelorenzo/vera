@@ -173,6 +173,10 @@ With `features.codeChecks`, the code reader asks this service to run a command o
 The run is a container like any other with a directory made for it under `scratch/` as its `/work` (the copy, a home, what it installs), the label `com.vera.sandbox.check`, and no folder, home, key or person's socket: the sandbox guard refuses one with that label that asks for more.
 Its only way out is a socket the egress service makes for that run (`<VERA_SANDBOX_SOCKETS>/r-<12 hex>/egress.sock`), which reaches `workspace.checks.registries` to read and remembers what it refused. The socket and the directory are removed when the run ends, and the run ends when the request that asked for it is closed.
 
+## Desktops
+
+EXPERIMENTAL, off unless `features.desktop` is on: the service may also open a throwaway LibreOffice desktop for one person and one voice, a container with no network that is thrown away when it closes. Nothing in Vera opens one yet (no route and no tool). What it is, whose it is, its limits, its ends and what the guard allows are in [desktop-container.md](desktop-container.md). Their directories are `desktops/` of the workspace directory, apart from every person's folders: no file tool, the Files page, a run or a backup reaches them.
+
 ## Files from a browser
 
 A browser mount that a voice mounts with the workspace saves a file from its Chrome profile into that voice's folder (`save_url_to_workspace`, `save_page_pdf_to_workspace`, `docs/develop/servers/browser.md`, "Saving a file from a profile into the person's workspace").

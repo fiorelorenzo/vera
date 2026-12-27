@@ -187,6 +187,30 @@ test("the erasure door opens only to the head's erasure identity, for an account
   assert.deepEqual(calls, [`release ${ADA}`]);
 });
 
+test("that access ended is heard with the same identity, only by a service with something of theirs running, and erases nothing", async (t) => {
+  const ended = [];
+  const tenant = { access: { owner: "owner@example.com", ownerUserId: OWNER } };
+  const served = async (options) => {
+    const route = createErasureRoute({ tenant: () => tenant, key: () => readServiceIdentityKey("t"), secret: () => KEY, erase: () => assert.fail("nothing is erased"), remaining: () => ({}), ...options });
+    const server = createServer(async (req, res) => {
+      if (!(await route(req, res))) res.writeHead(404).end();
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => server.close());
+    return `http://127.0.0.1:${server.address().port}/erase/access-ended`;
+  };
+  const keys = testIdentity("t");
+  const post = async (url, claims) => (await fetch(url, { method: "POST", headers: claims ? { [IDENTITY_HEADER]: signIdentity(claims, keys.head) } : {} })).status;
+  const url = await served({ ended: (person) => ended.push(person.userId) });
+  assert.equal(await post(url, null), 401);
+  assert.equal(await post(url, { uid: ADA, email: ada.email, aud: "workspace-files" }), 401);
+  assert.equal(await post(url, { uid: OWNER, email: "owner@example.com", aud: "erasure" }), 403);
+  assert.deepEqual(ended, []);
+  assert.equal(await post(url, { uid: ADA, email: ada.email, aud: "erasure" }), 200);
+  assert.deepEqual(ended, [ADA]);
+  assert.equal(await post(await served({}), { uid: ADA, email: ada.email, aud: "erasure" }), 404);
+});
+
 test("artifacts: theirs alone goes, a shared one stays with no name, the other person's is untouched", async (t) => {
   const dir = temp(t);
   const store = createArtifactStore({ dir, access: { owns: () => true } });

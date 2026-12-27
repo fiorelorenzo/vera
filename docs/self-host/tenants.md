@@ -437,6 +437,7 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 | `pages` | `pages`: saved drafts and documents with version-checked writes | the credential `PAGES_API_KEY`, the `pages` server |
 | `projects` | `projects`: a folder of pages for each project ([servers/projects.md](../develop/servers/projects.md)) | the credential `PROJECTS_API_KEY`, the `projects` server |
 | `workspace` | `workspace`: a file area per person, a folder per voice | the credential `WORKSPACE_API_KEY`, the `workspace` server |
+| `desktop` | EXPERIMENTAL, none more: the `workspace` service may open a throwaway LibreOffice desktop for one person and voice, with no network ([servers/desktop-container.md](../develop/servers/desktop-container.md)); nothing in Vera opens one yet | `workspace`, and `VERA_DESKTOP_IMAGE_REF` in `install.env` naming an image you built (no release publishes it). Limits in the `desktop` block |
 | `artifacts` | `artifacts`: the Artifacts page and its service | the credential `ARTIFACTS_API_KEY`, the `artifacts` server |
 | `browserPanel` | `browser-live`: the head's panel of every browser profile, its tabs and live picture | `browser`, `escalation` |
 | `settings` | `settings`: the Settings area's host side | the credential `SETTINGS_API_KEY`; someone holding `settings.*` |
@@ -518,6 +519,15 @@ gates: { pendingTtlHours: 48, resolvedTtlDays: 7 }
 - `spend.perUser` renders the head's credit balance (credits are the head's unit: a million to the dollar): `start` is granted once, `refill` is added every `interval`, so the sustained ceiling is `refill` per interval. `alerts` default to 80% and 95%. Nothing is ever stopped by them ([usage.md](../develop/usage.md)).
 - `memory.loopbackPorts` needs `features.memory`. `memory.cleanup` merges duplicate memories on a schedule (`daily`, `weekly` or `off`; `at` is `HH:MM` in `locale.timezone`, else UTC; `staleExperienceDays` archives old experiences, 0 keeps all; facts about the world are never archived).
 - `gates`: how long an unanswered question stays open and how long an answered one is kept.
+
+### `desktop`
+
+```yaml
+desktop:                 # optional; read only with features.desktop (experimental)
+  memoryMb: 1536         # one desktop, with no swap (768 to 8192)
+  idleMinutes: 10        # closed after this long without a call of its owner (1 to 120); 8 hours at the most either way
+  atOnce: 1              # desktops open at once in the installation (1 to 8); raise it only on a machine with the memory for them
+```
 
 ### `containerBrowser`
 
