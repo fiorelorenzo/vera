@@ -47,6 +47,8 @@ test("a change from Settings gives nobody a second role and writes none of the n
   await refused(change([{ op: "append", path: ["roles", 1, "members"], value: SUE }]), /sue@example\.com is already in a role/);
   await refused(change([{ op: "set", path: ["access", "member", "members"], value: [SUE] }]), /sue@example\.com: member beside a role is not set from here yet/);
   await refused(change([{ op: "set", path: ["access", "member", "members"], value: ["new@example.com"] }]), /new@example\.com: member beside a role/);
+  await refused(change([{ op: "set", path: ["access", "member", "members"], value: [] }]), /member beside a role is not set from here yet/);
+  await refused(change([{ op: "append", path: ["roles", 0, "members"], value: "Sue@Example.com" }]), /Sue@Example\.com is listed twice/);
   await refused(change([{ op: "set", path: ["features", "teams"], value: true }]), /set by the operator/);
   await refused(change([{ op: "set", path: ["access", "team"], value: { name: "Acme" } }]), /set by the operator/);
   assert.deepEqual(config().roles[1].members, [], "nothing was written");

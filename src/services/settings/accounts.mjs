@@ -96,7 +96,7 @@ export function reachesService(tenant, email, service, { admin }) {
 }
 
 /** The people an administrator can give an account to without typing: the installation's owner and everyone a roster lists, lowercase. */
-function peopleOfTenant(tenant) {
+export function peopleOfTenant(tenant) {
   const everyone = new Set([ownerEmail(tenant), ...rosteredEmails(tenant)]);
   everyone.delete(null);
   return [...everyone].sort();

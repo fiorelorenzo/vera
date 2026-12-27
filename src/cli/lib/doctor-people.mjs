@@ -15,7 +15,7 @@ import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 
 const NAME = "people-addresses";
 
-const listedBy = (tenant) => new Set([ownerEmail(tenant), ...rosteredEmails(tenant)].filter(Boolean));
+export const listedBy = (tenant) => new Set([ownerEmail(tenant), ...rosteredEmails(tenant)].filter(Boolean));
 
 /**
  * The accounts of `accounts` (`[{ id, email }]`) that a rename left behind: not listed by any roster, with the file keying an inbox sender (or the owner) of their id to another

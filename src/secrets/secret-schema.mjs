@@ -155,7 +155,8 @@ function matching(entry, { person = "", roles = [], surface, run } = {}) {
   return entry.grants.filter(
     (grant) =>
       (grant.person === undefined || normalizeEmail(grant.person) === who) &&
-      (grant.role === undefined || roles.includes(grant.role)) &&
+      // A role's grant counts only where the key names that role: with several roles, one could name the key and another the grant.
+      (grant.role === undefined || (entry.roles.includes(grant.role) && roles.includes(grant.role))) &&
       (grant.surface === undefined || grant.surface === surface) &&
       (grant.run === undefined || grant.run === run),
   );

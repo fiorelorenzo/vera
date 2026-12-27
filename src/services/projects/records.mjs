@@ -31,8 +31,10 @@ async function sharedWith(db, userId) {
   const shared = new Map();
   if (!OBJECT_ID.test(userId)) return shared;
   const id = new ObjectId(userId);
-  const account = await db.collection("users").findOne({ _id: id }, { projection: { role: 1 } });
-  const principals = [{ principalType: "user", principalId: id }, ...(account?.role ? [{ principalType: "role", principalId: account.role }] : [])];
+      // Its head role and, for a person in several of the tenant's roles, the rest.
+      const account = await db.collection("users").findOne({ _id: id }, { projection: { role: 1, extraRoles: 1 } });
+      const roles = account?.role ? [account.role, ...(account.extraRoles ?? [])] : [];
+  const principals = [{ principalType: "user", principalId: id }, ...roles.map((role) => ({ principalType: "role", principalId: role }))];
   const entries = await db.collection("aclentries").find({ resourceType: "project", $or: principals }, { projection: { resourceId: 1, permBits: 1 } }).toArray();
   for (const { resourceId, permBits = 0 } of entries) {
     if (permBits & VIEW) shared.set(String(resourceId), shared.get(String(resourceId)) || (permBits & EDIT) !== 0);

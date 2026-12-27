@@ -21,6 +21,13 @@ const PASSED_MS = 15 * 60_000;
 const TIMEOUT_MS = 10_000;
 const [ID_REF, SECRET_REF] = OIDC_CREDENTIAL_REFS;
 
+/** How the file lists an address that signed in, or null when it does not name it. */
+export function listedAs(tenant, email) {
+  if (email !== ownerEmail(tenant) && !rosteredEmails(tenant).includes(email)) return null;
+  const { roles, kind } = accessOf(tenant, email);
+  return { role: roles.join(", "), kind };
+}
+
 const random = () => randomBytes(32).toString("base64url");
 const sha256 = (value) => createHash("sha256").update(value).digest("base64url");
 const same = (a, b) => {
@@ -177,15 +184,13 @@ export function createSignIn({ current, readSecret, checkValue, can, audit, fetc
 
     const email = normalizeEmail(address);
     const domain = email.slice(email.lastIndexOf("@") + 1);
-    const listed = email === ownerEmail(tenant) || rosteredEmails(tenant).includes(email);
-    const access = listed ? accessOf(tenant, email) : null;
     return {
       ok: true,
       email,
       name: text(claims.name) ?? (`${text(claims.given_name) ?? ""} ${text(claims.family_name) ?? ""}`.trim() || null),
       emailVerified: claims.email_verified === true || claims.email_verified === "true" ? true : null,
       domain: { name: domain, allowed: entry.domains.includes(domain) },
-      listed: access ? { role: access.roles.join(", "), kind: access.kind } : null,
+      listed: listedAs(tenant, email),
       ...(tenant.auth.requiredGroup ? { group: [idClaims.groups ?? []].flat().includes(tenant.auth.requiredGroup) } : {}),
     };
   }

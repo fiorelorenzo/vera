@@ -97,7 +97,7 @@ const DOOR_TIMEOUT_MS = 10000;
  * without a running deployment. A flag that is on produces no line here;
  * its own real check runs through the servers/services below instead. A browser with no `containerBrowser` block never gets this far: the tenant file does not load. */
 export function planFeatureChecks(tenant) {
-  return FEATURE_KEYS.filter((name) => !tenant.features[name]).map((name) => ({
+  return FEATURE_KEYS.filter((name) => tenant.features[name] === false).map((name) => ({
     name,
     status: "skipped",
     reason: "feature disabled",

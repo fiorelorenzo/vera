@@ -11,6 +11,7 @@ import { accessForHead } from "./access-export.mjs";
 import { accessOf, canSee, canUseConnector, canUseVoice, cannotConnect, rolesOf, sectionsOf } from "./capabilities.mjs";
 import { parseTenantText } from "./tenant.mjs";
 import { modelsGranted } from "../providers/model-access.mjs";
+import { entryOf, granted } from "../secrets/secret-schema.mjs";
 import { adminRecipients } from "../providers/usage-windows.mjs";
 import { buildPlan, main } from "../render/sync-roles.mjs";
 
@@ -92,6 +93,15 @@ test("a key's grant to a role reaches whoever holds it, as a first role or a sec
     assert.deepEqual(modelsGranted(tenant, ANA, [{ who: `role:${name}`, models: ["m"] }])?.ids, new Set(["m"]), name);
   }
   assert.equal(modelsGranted(tenant, BEN, [{ who: "role:builders", models: ["m"] }]), null);
+});
+
+test("an address written twice in one role is refused, in any case", () => {
+  assert.throws(() => load({ roles: [sellers([ANA, "Ana@Example.com"])] }), /Ana@Example\.com is listed twice in \\?"sellers/);
+});
+
+test("a role's grant on a key counts only where the key names that role, so two roles never lend what neither has", () => {
+  const entry = entryOf("deploy", { class: "shared", roles: ["sellers"], grants: [{ role: "builders" }] });
+  for (const roles of [["sellers"], ["builders"], ["sellers", "builders"]]) assert.equal(granted(entry, { person: ANA, roles }), false, roles.join("+"));
 });
 
 test("the new keys load, and a file without them has none of them", () => {
