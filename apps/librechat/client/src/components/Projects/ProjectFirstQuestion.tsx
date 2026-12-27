@@ -4,6 +4,7 @@
  * today, and only what this person has.
  */
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ResourceType } from 'librechat-data-provider';
@@ -34,11 +35,14 @@ const addClass = 'min-h-9 max-md:min-h-11';
 export default function ProjectFirstQuestion({
   project,
   onLinkCode,
+  onInstructions,
   onAside,
 }: {
   project: Pick<TChatProject, '_id' | 'fileCount'>;
   /** Opens the repository dialog; absent where this person cannot link one. */
   onLinkCode?: () => void;
+  /** The instructions' dialog, whose entry in the pages' tree this question stands over. */
+  onInstructions: () => void;
   onAside: () => void;
 }) {
   const projectId = project._id;
@@ -54,6 +58,7 @@ export default function ProjectFirstQuestion({
   const [showFiles, setShowFiles] = useState((project.fileCount ?? 0) > 0);
   const [pickingChat, setPickingChat] = useState(false);
   const [showMore, setShowMore] = useState(false);
+  const firstExtra = useRef<HTMLButtonElement>(null);
   const [trackerServer, setTrackerServer] = useState<string | null>(null);
   const work = useProjectWorkQuery(projectId);
   const pages = useProjectPagesQuery(projectId);
@@ -141,6 +146,11 @@ export default function ProjectFirstQuestion({
         ]
       : []),
   ];
+  /* The pressed button goes: the focus goes on to the first of what it showed. */
+  const showRest = () => {
+    flushSync(() => setShowMore(true));
+    firstExtra.current?.focus();
+  };
   /* A phone shows the two everyone has, and the rest one press away. */
   const folded = phone && !showMore && extra.length > 1;
 
@@ -232,15 +242,16 @@ export default function ProjectFirstQuestion({
               variant="outline"
               size="sm"
               className={addClass}
-              onClick={() => setShowMore(true)}
+              onClick={showRest}
             >
               <Plus className="size-4" aria-hidden="true" />
               {localize('com_ui_project_first_more')}
             </Button>
           ) : (
-            extra.map(({ key, label, icon: Icon, onClick }) => (
+            extra.map(({ key, label, icon: Icon, onClick }, index) => (
               <Button
                 key={key}
+                ref={index === 0 ? firstExtra : undefined}
                 type="button"
                 variant="outline"
                 size="sm"
@@ -259,15 +270,20 @@ export default function ProjectFirstQuestion({
           <ProjectResources project={project} />
         </div>
       ) : null}
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="min-h-9 self-start max-md:min-h-11"
-        onClick={onAside}
-      >
-        {localize('com_ui_project_first_aside')}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="ghost" size="sm" className={addClass} onClick={onAside}>
+          {localize('com_ui_project_first_aside')}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={addClass}
+          onClick={onInstructions}
+        >
+          {localize('com_ui_project_instructions')}
+        </Button>
+      </div>
       {pickingChat ? (
         <ProjectChatPicker projectId={projectId} onClose={() => setPickingChat(false)} />
       ) : null}

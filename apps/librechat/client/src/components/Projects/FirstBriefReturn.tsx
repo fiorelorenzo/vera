@@ -5,8 +5,10 @@
  */
 import { useEffect } from 'react';
 import { useRecoilValue } from 'recoil';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Constants } from 'librechat-data-provider';
+import { Constants, QueryKeys, dataService } from 'librechat-data-provider';
+import type { TMessage } from 'librechat-data-provider';
 import { useActiveJobs } from '~/data-provider';
 import { takeFirstBrief } from './firstSteps';
 import store from '~/store';
@@ -17,18 +19,25 @@ export default function FirstBriefReturn({ index }: { index: number }) {
   const { data } = useActiveJobs();
   const projectId = conversation?.chatProjectId;
   const conversationId = conversation?.conversationId;
+  /* What the chat on screen holds, read from the cache the chat fills and never fetched here. */
+  const { data: messages } = useQuery<TMessage[]>(
+    [QueryKeys.messages, conversationId],
+    () => dataService.getMessagesByConvoId(conversationId ?? ''),
+    { enabled: false },
+  );
+  const openedWith = messages?.find((message) => message.isCreatedByUser)?.text;
 
   useEffect(() => {
-    if (!projectId || !conversationId || conversationId === Constants.NEW_CONVO) {
+    if (!projectId || !conversationId || conversationId === Constants.NEW_CONVO || !openedWith) {
       return;
     }
     if (!data?.activeJobIds.includes(conversationId)) {
       return;
     }
-    if (takeFirstBrief(projectId, conversationId)?.stay === false) {
+    if (takeFirstBrief(projectId, conversationId, openedWith)?.stay === false) {
       navigate(`/projects/${projectId}`);
     }
-  }, [projectId, conversationId, data, navigate]);
+  }, [projectId, conversationId, openedWith, data, navigate]);
 
   return null;
 }

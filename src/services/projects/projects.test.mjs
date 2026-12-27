@@ -539,9 +539,12 @@ test("a voice that opens or searches a page an app wrote into is told so; the ap
   assert.equal(JSON.parse((await tool(app, "read_project_page", { project: PROJECT, path: "decisions.md" })).text).note, undefined);
 });
 
+const HOUR = 3_600_000;
+const fresh = (extra = {}) => record(PROJECT, "uAda", { access: "owner", firstBriefUntil: Date.now() + HOUR, ...extra });
+
 test("a voice writes the first brief without a proposal only in its owner's project chat, on the untouched frame, once, and it can be undone", async (t) => {
   const frame = () => ({ "brief.md": "# Brief\n\n## What this is\n" });
-  const records = [record(PROJECT, "uAda", { access: "owner" }), record(PROJECT, "uGrace", { access: "editor" }), record("b".repeat(24), "uAda", { access: "owner" })];
+  const records = [fresh(), record(PROJECT, "uGrace", { access: "editor", firstBriefUntil: Date.now() + HOUR })];
   const { tool, rest, identity, ADA } = await service(t, records, { frame });
   const chat = { voice: "chat", project: PROJECT };
   const owner = identity("uAda", "ada@example.com", chat);
@@ -549,8 +552,11 @@ test("a voice writes the first brief without a proposal only in its owner's proj
   const brief = async () => (await rest(ADA, "GET", `/v1/projects/${PROJECT}/brief`)).body.brief;
   const block = async () => (await rest(owner, "GET", `/v1/projects/${PROJECT}/context?tools=1`)).body.block;
 
-  await rest(ADA, "GET", `/v1/projects/${PROJECT}/pages`);
+  assert.equal((await rest(ADA, "GET", `/v1/projects/${PROJECT}/pages`)).body.firstBrief, true);
   assert.match(await block(), /empty starting frame/);
+  // Only the owner's chats are told, and only an agent that holds the tools.
+  assert.doesNotMatch((await rest(identity("uGrace", "grace@example.com", chat), "GET", `/v1/projects/${PROJECT}/context?tools=1`)).body.block, /empty starting frame/);
+  assert.doesNotMatch((await rest(owner, "GET", `/v1/projects/${PROJECT}/context`)).body.block, /empty starting frame/);
   // An editor, a chat outside the project, an app and a paired machine are all refused.
   for (const who of [identity("uGrace", "grace@example.com", chat), identity("uAda", "ada@example.com", { voice: "chat" }), identity("uAda", "ada@example.com", { machine: "homebase-2", project: PROJECT })]) {
     assert.equal((await write(who, "theirs", { project: PROJECT })).isError, true);
@@ -573,11 +579,55 @@ test("a voice writes the first brief without a proposal only in its owner's proj
 
 test("a brief the person has touched is never written directly, and an argument cannot say otherwise", async (t) => {
   const frame = () => ({ "brief.md": "# Brief\n" });
-  const { tool, rest, identity, ADA } = await service(t, [record(PROJECT, "uAda", { access: "owner" })], { frame });
+  const { tool, rest, identity, ADA } = await service(t, [fresh()], { frame });
   const owner = identity("uAda", "ada@example.com", { voice: "chat", project: PROJECT });
   const page = (await rest(ADA, "GET", `/v1/projects/${PROJECT}/pages`)).body.pages[0];
   const mine = await rest(ADA, "PUT", `/v1/projects/${PROJECT}/page`, { path: "brief.md", content: "# Mine\n", base: page.version });
   const refused = await tool(owner, "write_project_page", { path: "brief.md", content: "over", base: mine.body.files[0].version });
   assert.match(refused.text, /propose_brief_change/);
   assert.equal((await rest(ADA, "GET", `/v1/projects/${PROJECT}/brief`)).body.brief, "# Mine\n");
+});
+
+/** A project's first write of its brief, tried by its owner's voice in its chat after `before`. */
+async function firstWrite(t, records, { frame = { "brief.md": "# Brief\n" }, before } = {}) {
+  const made = await service(t, records, { frame: () => frame });
+  const owner = made.identity("uAda", "ada@example.com", { voice: "chat", project: PROJECT });
+  const url = `/v1/projects/${PROJECT}`;
+  await made.rest(made.ADA, "GET", `${url}/pages`);
+  await before?.({ ...made, owner, url });
+  const written = await made.tool(owner, "write_project_page", { path: "brief.md", content: "# Brief\nMine.\n" });
+  const listing = (await made.rest(made.ADA, "GET", `${url}/pages`)).body;
+  return { refused: written.isError, offered: listing.firstBrief };
+}
+
+test("the first brief is offered to a project marked less than a day ago, and to no other", async (t) => {
+  for (const firstBriefUntil of [undefined, 0, Date.now() - 1000]) {
+    assert.deepEqual(await firstWrite(t, [fresh({ firstBriefUntil })]), { refused: true, offered: false }, String(firstBriefUntil));
+  }
+  assert.equal((await firstWrite(t, [fresh()])).refused, false);
+});
+
+test("a shared sub-project ends the unasked write of its parent's brief, a private one does not", async (t) => {
+  const child = (shared) => record("d".repeat(24), "uAda", { parentId: PROJECT, access: "owner", shared });
+  assert.deepEqual(await firstWrite(t, [fresh(), child(true)]), { refused: true, offered: false });
+  assert.equal((await firstWrite(t, [fresh(), child(false)])).refused, false);
+});
+
+test("putting the question aside, or a yes or a no to a proposed brief, spends the offer", async (t) => {
+  const propose = (accept) => async ({ owner, tool, rest, ADA, url }) => {
+    const { proposed } = JSON.parse((await tool(owner, "propose_brief_change", { content: "# Brief\nProposed.\n", reason: "r" })).text);
+    assert.equal((await rest(ADA, "POST", `${url}/proposals/${proposed}`, { accept })).status, 200);
+  };
+  const aside = async ({ owner, rest, ADA, url }) => {
+    assert.equal((await rest(owner, "POST", `${url}/first-brief`, {})).status, 403, "only the person");
+    assert.equal((await rest(ADA, "POST", `${url}/first-brief`, {})).status, 200);
+  };
+  for (const before of [propose(false), propose(true), aside]) assert.deepEqual(await firstWrite(t, [fresh()], { before }), { refused: true, offered: false });
+});
+
+test("a brief the frame did not start, made later by the person, is not untouched", async (t) => {
+  const before = async ({ rest, ADA, url }) => {
+    assert.equal((await rest(ADA, "PUT", `${url}/page`, { path: "brief.md", content: "# By hand\n" })).status, 200);
+  };
+  assert.equal((await firstWrite(t, [fresh()], { frame: { "status.md": "## Now\n" }, before })).refused, true);
 });

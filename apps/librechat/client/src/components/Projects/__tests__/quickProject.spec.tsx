@@ -5,13 +5,21 @@ import type { ReactNode } from 'react';
 import ProjectCreateDialog from '../ProjectCreateDialog';
 import ProjectFirstQuestion from '../ProjectFirstQuestion';
 import ProjectShareFailed from '../ProjectShareFailed';
-import { readFirstBrief, sendFirstBrief, takeFirstBrief } from '../firstSteps';
+import {
+  asksFirstQuestion,
+  keepShareFailed,
+  readFirstBrief,
+  readShareFailed,
+  sendFirstBrief,
+  takeFirstBrief,
+} from '../firstSteps';
 
 const PROJECT = 'a'.repeat(24);
 const mockCreate = jest.fn(async () => ({ _id: PROJECT, name: 'March event' }));
 const mockShare = jest.fn();
 const mockAsk = jest.fn();
 let mockMayShare = true;
+let mockPrincipals: object[] = [];
 let mockJobs: { activeJobIds: string[]; waitingJobIds?: string[] } = { activeJobIds: [] };
 
 jest.mock('~/hooks', () => ({
@@ -46,7 +54,7 @@ jest.mock('librechat-data-provider/react-query', () => ({
     mutate: mockShare,
     isLoading: false,
   }),
-  useGetResourcePermissionsQuery: () => ({ data: { principals: [] } }),
+  useGetResourcePermissionsQuery: () => ({ data: { principals: mockPrincipals } }),
 }));
 jest.mock('~/data-provider', () => ({
   useCreateProjectMutation: () => ({ mutateAsync: mockCreate }),
@@ -83,6 +91,7 @@ beforeEach(() => {
   mockShare.mockReset();
   mockAsk.mockClear();
   mockMayShare = true;
+  mockPrincipals = [];
   mockJobs = { activeJobIds: [] };
 });
 
@@ -134,7 +143,13 @@ describe('a new project', () => {
 });
 
 const question = () =>
-  wrap(<ProjectFirstQuestion project={{ _id: PROJECT }} onAside={jest.fn()} />);
+  wrap(
+    <ProjectFirstQuestion
+      project={{ _id: PROJECT }}
+      onAside={jest.fn()}
+      onInstructions={jest.fn()}
+    />,
+  );
 const composer = () => screen.getByRole('textbox', { name: 'com_ui_project_first_title' });
 
 describe('the first question', () => {
@@ -148,7 +163,7 @@ describe('the first question', () => {
 
   it('says the brief is being written while the turn runs', () => {
     sendFirstBrief(PROJECT, 'A dinner', false);
-    takeFirstBrief(PROJECT, 'chat-1');
+    takeFirstBrief(PROJECT, 'chat-1', 'A dinner');
     mockJobs = { activeJobIds: ['chat-1'] };
     question();
     expect(screen.getByRole('status')).toHaveTextContent('com_ui_project_first_writing');
@@ -157,9 +172,40 @@ describe('the first question', () => {
 
   it('comes back with the words when the turn wrote nothing', async () => {
     sendFirstBrief(PROJECT, 'A dinner', false);
-    takeFirstBrief(PROJECT, 'chat-1');
+    takeFirstBrief(PROJECT, 'chat-1', 'A dinner');
     question();
     await waitFor(() => expect(composer()).toHaveValue('A dinner'));
     expect(screen.getByRole('alert')).toHaveTextContent('com_ui_project_first_failed');
+  });
+});
+
+describe('what the project page remembers', () => {
+  it('drops a failed sharing once the project was shared from its panel', () => {
+    keepShareFailed(PROJECT, [{ type: 'user', id: 'u2' } as never]);
+    mockPrincipals = [{ id: 'u3' }];
+    wrap(<ProjectShareFailed projectId={PROJECT} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(readShareFailed(PROJECT)).toBeNull();
+  });
+
+  it('takes only the chat that opens with the words, and not after two minutes', () => {
+    sendFirstBrief(PROJECT, 'A dinner', false);
+    expect(takeFirstBrief(PROJECT, 'other', 'Something else')).toBeNull();
+    expect(takeFirstBrief(PROJECT, 'chat-1', 'A dinner')?.conversationId).toBe('chat-1');
+    sendFirstBrief(PROJECT, 'A dinner', false);
+    const later = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 121_000);
+    expect(takeFirstBrief(PROJECT, 'chat-2', 'A dinner')).toBeNull();
+    later.mockRestore();
+  });
+
+  it('asks only the owner, while offered, until something else is written or sent words wait', () => {
+    const untouched = [{ op: 'frame' }];
+    const written = [{ op: 'frame' }, { op: 'write' }];
+    const base = { shared: false, offered: true, pending: false, pages: untouched };
+    expect(asksFirstQuestion(base)).toBe(true);
+    expect(asksFirstQuestion({ ...base, shared: true })).toBe(false);
+    expect(asksFirstQuestion({ ...base, offered: false, pending: true })).toBe(false);
+    expect(asksFirstQuestion({ ...base, pages: written })).toBe(false);
+    expect(asksFirstQuestion({ ...base, pages: written, pending: true })).toBe(true);
   });
 });

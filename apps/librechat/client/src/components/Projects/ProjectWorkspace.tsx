@@ -46,6 +46,7 @@ import {
   useConversationsInfiniteQuery,
   useGithubStatusQuery,
   useProjectPagesQuery,
+  useSetFirstQuestionAside,
   useGetStartupConfig,
   useProjectQuery,
 } from '~/data-provider';
@@ -58,7 +59,7 @@ import useDocumentDirection from '~/hooks/useDocumentDirection';
 import { Loading } from '~/components/Loading';
 import { PAGE_LEADING, usePagePhone } from '~/components/PageShell';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
-import { forgetFirstBrief, isQuestionAside, putQuestionAside, readFirstBrief } from './firstSteps';
+import { asksFirstQuestion, forgetFirstBrief, readFirstBrief } from './firstSteps';
 import ProjectFirstQuestion from './ProjectFirstQuestion';
 import ProjectShareFailed from './ProjectShareFailed';
 import ProjectDeleteDialog from './ProjectDeleteDialog';
@@ -164,15 +165,17 @@ export default function ProjectWorkspace() {
     });
   const isSmallScreen = usePagePhone();
   /** TENANT-ONLY: the question in place of the pages of a project nobody has written in yet. */
-  const pageList = useProjectPagesQuery(projectId).data?.pages;
-  const [aside, setAside] = useState<string | null>(null);
+  const listing = useProjectPagesQuery(projectId).data;
+  const pageList = listing?.pages;
+  const setAside = useSetFirstQuestionAside(projectId);
   const asking =
     pagesOn &&
-    !shared &&
-    aside !== projectId &&
-    !isQuestionAside(projectId) &&
-    pageList?.some((page) => page.path === 'brief.md') === true &&
-    pageList.every((page) => page.op === 'frame');
+    asksFirstQuestion({
+      shared: shared != null,
+      offered: listing?.firstBrief === true && !setAside.isSuccess && !setAside.isLoading,
+      pending: readFirstBrief(projectId) != null,
+      pages: pageList,
+    });
   const briefWritten =
     pageList?.some((page) => page.path === 'brief.md' && page.op !== 'frame') === true;
   /** The brief just written from the person's words is the page to open. */
@@ -496,9 +499,11 @@ export default function ProjectWorkspace() {
       key={project._id}
       project={project}
       onLinkCode={mayLinkCode ? () => startLinking() : undefined}
+      onInstructions={() => setIsInstructionsOpen(true)}
       onAside={() => {
-        putQuestionAside(projectId);
-        setAside(projectId);
+        setAside.mutate();
+        /* The question goes with its button: the focus goes to the project's name. */
+        requestAnimationFrame(() => titleButtonRef.current?.focus());
       }}
     />
   ) : null;
@@ -507,7 +512,9 @@ export default function ProjectWorkspace() {
   const phoneQuestion = question ? (
     <>
       {question}
+      <Proposals projectId={project._id} />
       <Code projectId={project._id} onLink={startLinking} />
+      <Work projectId={project._id} />
       {project.conversationCount ? (
         <div className="flex h-[26.25rem] flex-col">{chatsSection}</div>
       ) : null}

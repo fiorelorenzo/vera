@@ -103,8 +103,12 @@ export default function ProjectCreateDialog({
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
+    /* What is being made is seen through: closing would not stop it, and it would still open. */
+    if (!nextOpen && busy) {
+      return;
+    }
     onOpenChange(nextOpen);
-    if (!nextOpen && !busy) {
+    if (!nextOpen) {
       resetForm();
     }
   };
@@ -121,16 +125,18 @@ export default function ProjectCreateDialog({
         ...(parentProjectId ? { parentProjectId } : {}),
       });
       if (sharing) {
+        /* Kept before it is sent: a reload in between leaves the project private with its page offering to share it. */
+        keepShareFailed(project._id, picked);
         try {
           await share.mutateAsync({
             resourceType: ResourceType.PROJECT,
             resourceId: project._id,
             data: { updated: picked, removed: [] },
           });
+          keepShareFailed(project._id, null);
         } catch (error) {
           /* The project is made and private: its page says so and offers to try again. */
           console.error('Error sharing the new project:', error);
-          keepShareFailed(project._id, picked);
         }
       }
       resetForm();

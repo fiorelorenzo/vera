@@ -50,11 +50,22 @@ const url = (id: string, what: string, path?: string) =>
     path === undefined ? '' : `?path=${encodeURIComponent(path)}`
   }`;
 
+/** The owner will not be asked what the project is about again. */
+export const useSetFirstQuestionAside = (id: string) => {
+  const queryClient = useQueryClient();
+  return useMutation(() => request.post(url(id, 'first-brief'), {}), {
+    onSuccess: () => queryClient.invalidateQueries([KEY, id, 'pages']),
+  });
+};
+
 export const useProjectPagesQuery = (id: string) =>
   useQuery([KEY, id, 'pages'], () =>
-    request.get<{ project: { access?: 'owner' | 'editor' | 'viewer' }; pages: ProjectPageEntry[] }>(
-      url(id, 'pages'),
-    ),
+    request.get<{
+      project: { access?: 'owner' | 'editor' | 'viewer' };
+      pages: ProjectPageEntry[];
+      /** Its first brief may still be written from the owner's answer, with no proposal. */
+      firstBrief?: boolean;
+    }>(url(id, 'pages')),
   );
 
 export const useProjectPageQuery = (id: string, path: string | null) =>

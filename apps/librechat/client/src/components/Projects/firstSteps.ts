@@ -19,7 +19,6 @@ const TAKEN_WITHIN_MS = 2 * 60 * 1000;
 
 const BRIEF_KEY = 'vera.firstBrief.';
 const SHARE_KEY = 'vera.shareFailed.';
-const ASIDE_KEY = 'vera.firstQuestionAside.';
 const SENDING_KEY = 'vera.firstBriefSending';
 
 /** A browser with storage blocked keeps nothing, and the page works without it. */
@@ -45,7 +44,6 @@ function write(storage: () => Storage, key: string, value: unknown) {
 }
 
 const session = () => sessionStorage;
-const local = () => localStorage;
 
 export const readFirstBrief = (projectId: string) =>
   read<FirstBrief>(session, BRIEF_KEY + projectId);
@@ -60,10 +58,17 @@ export const forgetFirstBrief = (projectId: string) => write(session, BRIEF_KEY 
 /** The project whose words are waiting for their chat, if any. */
 export const sendingProject = () => read<string>(session, SENDING_KEY);
 
-/** Says which chat took the words; answers them, or null where this chat cannot be theirs. */
-export function takeFirstBrief(projectId: string, conversationId: string): FirstBrief | null {
+/**
+ * Says which chat took the words; answers them, or null where this chat is not theirs: it must open with those very words, so a
+ * chat the person switched to meanwhile is never taken for it.
+ */
+export function takeFirstBrief(
+  projectId: string,
+  conversationId: string,
+  openedWith: string,
+): FirstBrief | null {
   const pending = readFirstBrief(projectId);
-  if (sendingProject() !== projectId || !pending) {
+  if (sendingProject() !== projectId || !pending || openedWith.trim() !== pending.text) {
     return null;
   }
   write(session, SENDING_KEY, null);
@@ -81,7 +86,20 @@ export const readShareFailed = (projectId: string) =>
 export const keepShareFailed = (projectId: string, principals: TPrincipal[] | null) =>
   write(session, SHARE_KEY + projectId, principals);
 
-export const isQuestionAside = (projectId: string) =>
-  read<boolean>(local, ASIDE_KEY + projectId) === true;
-
-export const putQuestionAside = (projectId: string) => write(local, ASIDE_KEY + projectId, true);
+/**
+ * Whether the project page asks what it is about: the owner's, while the service still offers the first brief and nothing else
+ * has been written, or while words sent from the question have not become the brief.
+ */
+export function asksFirstQuestion({
+  shared,
+  offered,
+  pending,
+  pages,
+}: {
+  shared: boolean;
+  offered: boolean;
+  pending: boolean;
+  pages: ReadonlyArray<{ op: string | null }> | undefined;
+}): boolean {
+  return !shared && offered && (pending || pages?.every((page) => page.op === 'frame') === true);
+}

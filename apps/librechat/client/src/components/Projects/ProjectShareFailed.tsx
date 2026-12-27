@@ -1,8 +1,11 @@
 /** TENANT-ONLY. A project made to be shared, whose sharing did not happen: it is private until a retry says otherwise. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button } from '@librechat/client';
 import { ResourceType } from 'librechat-data-provider';
-import { useUpdateResourcePermissionsMutation } from 'librechat-data-provider/react-query';
+import {
+  useGetResourcePermissionsQuery,
+  useUpdateResourcePermissionsMutation,
+} from 'librechat-data-provider/react-query';
 import { keepShareFailed, readShareFailed } from './firstSteps';
 import { useLocalize } from '~/hooks';
 
@@ -11,7 +14,20 @@ export default function ProjectShareFailed({ projectId }: { projectId: string })
   const [principals, setPrincipals] = useState(() => readShareFailed(projectId));
   const share = useUpdateResourcePermissionsMutation();
 
-  if (!principals) {
+  /* Shared since, from the project's own panel: the kept list is old, and sending it would undo what was chosen there. */
+  const grants = useGetResourcePermissionsQuery(ResourceType.PROJECT, projectId, {
+    enabled: principals != null,
+    retry: false,
+  });
+  const sharedSince = (grants.data?.principals.length ?? 0) > 0 || grants.data?.public === true;
+  useEffect(() => {
+    if (sharedSince) {
+      keepShareFailed(projectId, null);
+      setPrincipals(null);
+    }
+  }, [sharedSince, projectId]);
+
+  if (!principals || sharedSince || grants.isLoading) {
     return null;
   }
 
