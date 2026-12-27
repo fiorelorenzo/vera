@@ -260,6 +260,34 @@ describe('the erasure job', () => {
     expect(stores.find((store) => store.id === 'devices').count).toBe(2);
   });
 
+  it('hands the head the tally of a run that was cut, and clears it once its results are written', async () => {
+    targets = { ...TARGETS, stores: { head: ['shared-projects', 'account'] } };
+    const seen = [];
+    let cut = true;
+    eraseHead = jest.fn(async ({ tally, keepTally }) => {
+      seen.push({ ...tally });
+      tally.shared = ['p1'];
+      await keepTally();
+      if (cut) {
+        cut = false;
+        throw new Error('head stopped');
+      }
+      return {
+        'shared-projects': { state: 'done', passedOn: tally.shared.length },
+        account: { state: seen.length > 2 ? 'done' : 'failed' },
+      };
+    });
+    const jobs = erasures();
+    const { ref } = await ask(jobs);
+    await jobs.run(ref);
+    for (let run = 0; run < 2; run++) {
+      clock += 3_600_000;
+      await erasures().tick();
+    }
+
+    expect(seen).toEqual([{}, { shared: ['p1'] }, {}]);
+  });
+
   it('revokes connector sign-ins before any service is asked, which leaves nothing to cancel', async () => {
     revoke = jest.fn(async (_userId, { keep }) => {
       asked.push('revoke');
@@ -552,7 +580,7 @@ describe('the head’s own records', () => {
     revoke = jest.fn(async () => ({ failed: 0, shared: 0 }));
   });
 
-  const eraser = () =>
+  const eraser = (over = {}) =>
     createHeadEraser({
       mongoose,
       records,
@@ -571,6 +599,7 @@ describe('the head’s own records', () => {
       revokeConnectorTokens: revoke,
       forgetPushState: push,
       redactAudit: audit,
+      ...over,
     });
   const person = (userId = ADA, email = 'ada@example.com') => ({
     userId,
@@ -713,6 +742,55 @@ describe('the head’s own records', () => {
     search.erase.mockRejectedValue(new Error('search_off'));
     await expect(eraser()(person())).rejects.toThrow('search_off');
     expect(await models.User.countDocuments({ _id: ADA })).toBe(1);
+  });
+
+  it.each([
+    ['the search index', () => search.erase],
+    ['the connector revocation', () => revoke],
+    ['the audit log, after everything else is gone', () => audit],
+  ])('counts the same when a run is cut at %s and taken up again', async (_at, step) => {
+    push.mockReturnValue(0);
+    const run = async (tally) => eraser()({ ...person(), tally });
+    await seed(ADA, 'ada@example.com');
+    const clean = await run({});
+    await mongoose.connection.db.dropDatabase();
+
+    await seed(ADA, 'ada@example.com');
+    const tally = {};
+    step().mockRejectedValueOnce(new Error('cut'));
+    await expect(run(tally)).rejects.toThrow('cut');
+    const resumed = await run(tally);
+    push.mockReturnValue(1);
+
+    expect(resumed['shared-projects']).toEqual({ state: 'done', passedOn: 1 });
+    expect(resumed).toEqual(clean);
+  });
+
+  it('removes the files under their tenant in a run taken up after the account row is gone', async () => {
+    await seed(ADA, 'ada@example.com');
+    await models.User.collection.updateOne(
+      { _id: new mongoose.Types.ObjectId(ADA) },
+      { $set: { tenantId: 'acme' } },
+    );
+    const held = new Set([`t/acme/uploads/${ADA}/notes.txt`]);
+    /** A bucket, which lists a tenant's files only when asked under that tenant. */
+    const bucket = {
+      list: jest.fn(async (_userId, tenantId) =>
+        tenantId === 'acme' ? [...held].map((ref) => ({ name: 'notes.txt', ref })) : [],
+      ),
+      remove: async (ref) => held.delete(ref),
+    };
+    bucket.list.mockRejectedValueOnce(new Error('storage_off'));
+    const erase = eraser({ files: createFileEraser({ stores: [bucket] }) });
+    const job = { ...person(), tenantId: 'acme' };
+
+    await expect(erase(job)).rejects.toThrow('storage_off');
+    expect(await models.User.collection.countDocuments()).toBe(0);
+    await erase(job);
+
+    expect([...held]).toEqual([]);
+    /** The last listing is the leftover check, under the same tenant. */
+    expect(bucket.list).toHaveBeenLastCalledWith(ADA, 'acme');
   });
 
   it('forgets the addresses they had only once nothing is left, so a run taken up again still knows them', async () => {
