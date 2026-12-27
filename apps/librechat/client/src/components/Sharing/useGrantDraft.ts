@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AccessRoleIds, ResourceType, TPrincipal } from 'librechat-data-provider';
 import { computeShareChanges, dedupeNewShares, principalKey } from './shareChanges';
 import { useResourcePermissionState } from '~/hooks';
+import { LIVE_AUDIENCE_QUERY } from './audience';
 
 /**
  * The grants of one resource as they are being edited: the people, roles and groups, and whether everyone has it. Nothing is
@@ -11,9 +12,21 @@ export default function useGrantDraft(
   resourceType: ResourceType,
   resourceDbId: string | null | undefined,
   open: boolean,
-  { insights }: { insights: boolean },
+  {
+    insights,
+    live = false,
+  }: {
+    insights: boolean;
+    /** The grants are on screen all the time, not only while a dialog is open. */
+    live?: boolean;
+  },
 ) {
-  const permissions = useResourcePermissionState(resourceType, resourceDbId, open);
+  const permissions = useResourcePermissionState(
+    resourceType,
+    resourceDbId,
+    open,
+    live ? LIVE_AUDIENCE_QUERY : undefined,
+  );
   const {
     config,
     permissionsData,

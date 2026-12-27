@@ -33,6 +33,7 @@ let mockStartup: Record<string, unknown> = {};
 jest.mock('~/data-provider', () => ({ useGetStartupConfig: () => ({ data: mockStartup }) }));
 jest.mock('@librechat/client', () => ({
   ...jest.requireActual('@librechat/client'),
+  useToastContext: () => ({ showToast: jest.fn() }),
   useMediaQuery: () => false,
   Spinner: () => <span role="progressbar" />,
   OGDialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
@@ -917,7 +918,11 @@ describe('sharing an artifact from its page', () => {
       error: null,
       refetch: jest.fn(),
     });
-    mockShare.mockReturnValue({ data: { publicPath: null, ...given }, isError: false });
+    mockShare.mockReturnValue({
+      data: { publicPath: null, ...given },
+      isError: false,
+      refetch: jest.fn(),
+    });
     mockSave.mockReturnValue({ mutateAsync: save });
     mockPublish.mockReturnValue({ mutateAsync: publish });
     mockPeople.mockReturnValue({ data: found, isSuccess: true });
@@ -1107,6 +1112,37 @@ describe('sharing an artifact from its page', () => {
     mockStartup = {};
     open({ everyone: false, people: [] });
     expect(screen.queryByTestId('guest-invite')).toBeNull();
+  });
+
+  it('reads the share again when the panel opens, and saves nothing until it answers', () => {
+    const refetch = jest.fn();
+    mockTicket.mockReturnValue(query({ data: ticket() }));
+    mockShare.mockReturnValue({
+      data: { publicPath: null, everyone: false, people: [BEA] },
+      isError: false,
+      isFetching: true,
+      refetch,
+    });
+    mockSave.mockReturnValue({ mutateAsync: save });
+    mockPublish.mockReturnValue({ mutateAsync: publish });
+    mockPeople.mockReturnValue({ data: undefined });
+    renderAt('/artifacts/vera-browser-panel');
+    expect(refetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('audience-button'));
+    expect(refetch).toHaveBeenCalled();
+    choose('everyone');
+    expect(screen.getByTestId('artifact-share-save').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('offers to renew a link that has stopped without opening the fold', () => {
+    open({
+      everyone: false,
+      people: [],
+      publicPath: PUBLIC_PATH,
+      publicExpiresAt: '2020-01-01T00:00:00.000Z',
+    });
+    const expiry = screen.getByTestId('artifact-share-expiry');
+    expect(expiry.closest('details')).toBeNull();
   });
 
   it('offers the three access choices and says what the others will see', () => {

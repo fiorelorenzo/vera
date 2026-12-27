@@ -111,8 +111,8 @@ export function useArtifactAnswers(slug: string, locale: string) {
 }
 
 /**
- * Who an artifact is shared with, by name, read when the owner opens the share dialog and never kept: the share can
- * change from another tab, and the dialog must show what the server holds.
+ * Who an artifact is shared with, by name, read while its owner looks at it and again when the panel opens or the window
+ * is looked at again, never kept: the share can change from another tab, and the button must say what the server holds.
  */
 export function useArtifactShare(slug: string, enabled: boolean) {
   return useQuery<ArtifactShareState>({
@@ -124,6 +124,7 @@ export function useArtifactShare(slug: string, enabled: boolean) {
     enabled,
     cacheTime: 0,
     staleTime: 0,
+    refetchOnWindowFocus: 'always',
     retry: retryServerErrors,
   });
 }

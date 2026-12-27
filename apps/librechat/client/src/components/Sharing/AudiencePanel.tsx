@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import {
   Button,
@@ -50,15 +50,23 @@ export default function AudiencePanel({
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const title = localize('com_audience_title', { name });
+  const retry = audience.kind === 'failed' ? audience.retry : undefined;
 
-  if (audience.kind === 'failed') {
+  /* A panel that cannot be shown is closed, so that it does not open by itself once reading works again. */
+  useEffect(() => {
+    if (retry != null && open) {
+      onOpenChange(false);
+    }
+  }, [retry, open, onOpenChange]);
+
+  if (retry != null) {
     return (
       <AudienceButton
         audience={audience}
         name={name}
         compact={compact}
         className={buttonClassName}
-        onClick={audience.retry}
+        onClick={retry}
       />
     );
   }
@@ -105,7 +113,8 @@ export default function AudiencePanel({
           aria-describedby={undefined}
           onOpenAutoFocus={focusTitle}
           data-testid={`${testId}-dialog`}
-          className="fixed inset-x-0 bottom-0 mx-auto flex max-h-[85dvh] w-full max-w-2xl flex-col"
+          /* The visible part of the screen, not the layout's: a phone's keyboard covers the rest (`useKeyboardInset`). */
+          className="fixed inset-x-0 bottom-[calc(100%-var(--app-top,0px)-var(--app-height,100%))] mx-auto flex max-h-[calc(var(--app-height,100dvh)*0.85)] w-full max-w-2xl flex-col"
         >
           <div className="border-border-light bg-surface-dialog animate-in slide-in-from-bottom flex min-h-0 flex-col rounded-t-2xl border-t text-start duration-200 motion-reduce:animate-none">
             {body(

@@ -6,6 +6,8 @@
   "com_audience_copied": "Copied",
   "com_audience_copy": "Copy link",
   "com_audience_everyone": "Everyone",
+  "com_audience_failed": "Could not load who sees {{name}}.",
+  "com_audience_failed_retry": "Could not load who sees {{name}}. Try again.",
   "com_audience_files_one": "{{count}} file",
   "com_audience_files_other": "{{count}} files",
   "com_audience_level": "What {{name}} can do",

@@ -3,7 +3,13 @@ import {
   useGetResourcePermissionsQuery,
   useUpdateResourcePermissionsMutation,
 } from 'librechat-data-provider/react-query';
-import type { TPrincipal, ResourceType, AccessRoleIds } from 'librechat-data-provider';
+import type {
+  TPrincipal,
+  ResourceType,
+  AccessRoleIds,
+  TGetResourcePermissionsResponse,
+} from 'librechat-data-provider';
+import type { UseQueryOptions } from '@tanstack/react-query';
 import { getResourceConfig } from '~/utils';
 
 /**
@@ -11,12 +17,14 @@ import { getResourceConfig } from '~/utils';
  * @param resourceType - Type of resource (e.g., ResourceType.AGENT, ResourceType.PROMPTGROUP, ResourceType.MCPSERVER)
  * @param resourceDbId - Database ID of the resource
  * @param isModalOpen - Whether the modal is open (for effect dependencies)
+ * @param queryOptions - How the grants are kept fresh, where a surface shows them all the time
  * @returns Object with permission state and update mutation
  */
 export const useResourcePermissionState = (
   resourceType: ResourceType,
   resourceDbId: string | null | undefined,
   isModalOpen: boolean = false,
+  queryOptions?: UseQueryOptions<TGetResourcePermissionsResponse>,
 ) => {
   const config = getResourceConfig(resourceType);
 
@@ -31,6 +39,7 @@ export const useResourcePermissionState = (
     refetch: refetchPermissions,
   } = useGetResourcePermissionsQuery(resourceType, resourceDbId || '', {
     enabled: isValidResourceId,
+    ...queryOptions,
   });
 
   const updatePermissionsMutation = useUpdateResourcePermissionsMutation();

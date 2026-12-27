@@ -160,6 +160,8 @@
   "com_audience_copied": "Copiato",
   "com_audience_copy": "Copia link",
   "com_audience_everyone": "Tutti",
+  "com_audience_failed": "Non è stato possibile leggere chi vede {{name}}.",
+  "com_audience_failed_retry": "Non è stato possibile leggere chi vede {{name}}. Riprova.",
   "com_audience_files_one": "{{count}} file",
   "com_audience_files_other": "{{count}} file",
   "com_audience_level": "Cosa può fare {{name}}",

@@ -20,6 +20,13 @@ let mockShare: Share | undefined;
 let mockPrincipals: TPrincipal[];
 let mockPublic = false;
 const mockExpiry = jest.fn();
+const mockExpiryAsync = jest.fn();
+const mockRefetchLink = jest.fn();
+const mockRefetchPermissions = jest.fn();
+let mockFetching = false;
+let mockPermissionsError: Error | null = null;
+const mockPermissionOptions = jest.fn();
+let mockPermissionsData: { principals: TPrincipal[]; public: boolean } | undefined;
 let mockMessages: unknown[];
 let mockStartup: Record<string, unknown>;
 const mockCreate = jest.fn();
@@ -29,7 +36,16 @@ const mockPermissions = jest.fn();
 const mockToast = jest.fn();
 
 jest.mock('librechat-data-provider/react-query', () => ({
-  useGetSharedLinkQuery: () => ({ data: mockShare, isLoading: false, isError: false }),
+  useGetSharedLinkQuery: (_id: string, options: Record<string, unknown>) => {
+    mockPermissionOptions('link', options);
+    return {
+      data: mockShare,
+      isLoading: false,
+      isError: false,
+      isFetching: mockFetching,
+      refetch: mockRefetchLink,
+    };
+  },
 }));
 
 jest.mock('~/data-provider', () => ({
@@ -38,7 +54,11 @@ jest.mock('~/data-provider', () => ({
   useCreateSharedLinkMutation: () => ({ mutateAsync: mockCreate }),
   useUpdateSharedLinkMutation: () => ({ mutateAsync: mockUpdate }),
   useDeleteSharedLinkMutation: () => ({ mutateAsync: mockDelete }),
-  useSharedLinkExpiryMutation: () => ({ mutate: mockExpiry, isLoading: false }),
+  useSharedLinkExpiryMutation: () => ({
+    mutate: mockExpiry,
+    mutateAsync: mockExpiryAsync,
+    isLoading: false,
+  }),
 }));
 
 jest.mock('~/hooks/Messages/useLatestMessage', () => ({
@@ -50,11 +70,29 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, options?: Record<string, unknown>) =>
     options == null ? key : `${key} ${JSON.stringify(options)}`,
   useAuthContext: () => ({ user: { id: 'owner-id' } }),
-  useResourcePermissionState: () => ({
-    permissionsData: { principals: mockPrincipals, public: mockPublic },
-    updatePermissionsMutation: { mutateAsync: mockPermissions },
-    isLoadingPermissions: false,
-  }),
+  useResourcePermissionState: (
+    _type: string,
+    _id: string,
+    _open: boolean,
+    options: Record<string, unknown>,
+  ) => {
+    mockPermissionOptions('permissions', options);
+    /* The same object until what the server holds changes, as the query keeps it. */
+    if (
+      mockPermissionsData?.principals !== mockPrincipals ||
+      mockPermissionsData?.public !== mockPublic
+    ) {
+      mockPermissionsData = { principals: mockPrincipals, public: mockPublic };
+    }
+    return {
+      permissionsData: mockPermissionsError == null ? mockPermissionsData : undefined,
+      updatePermissionsMutation: { mutateAsync: mockPermissions },
+      isLoadingPermissions: false,
+      isFetchingPermissions: mockFetching,
+      permissionsError: mockPermissionsError,
+      refetchPermissions: mockRefetchPermissions,
+    };
+  },
 }));
 
 jest.mock('~/components/Conversations/ConvoOptions/SharedLinkButton', () => ({
@@ -130,6 +168,11 @@ const MESSAGES = [
 
 beforeEach(() => {
   jest.clearAllMocks();
+  /* The read of the grants after a save. */
+  jest.spyOn(request, 'get').mockResolvedValue({});
+  mockFetching = false;
+  mockPermissionsError = null;
+  mockExpiryAsync.mockResolvedValue({});
   mockShare = { success: false, shareId: null };
   mockPrincipals = [];
   mockPublic = false;
@@ -306,6 +349,107 @@ describe('ChatShare', () => {
 
     await screen.findByTestId('chat-share-error');
     expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('takes the last person off a private link as a change to save, keeping the link', async () => {
+    shareWithBob();
+    renderDialog();
+    fireEvent.click(screen.getByLabelText(/com_audience_remove .*Bob/));
+    expect(screen.getByTestId('chat-share-save')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('chat-share-save'));
+
+    await waitFor(() => expect(mockPermissions).toHaveBeenCalledTimes(1));
+    expect(mockPermissions.mock.calls[0][0].data).toEqual({
+      updated: [],
+      removed: [expect.objectContaining({ id: 'bob-id' })],
+      public: false,
+    });
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it('reads the link and who has it again when opened, and saves nothing until they answer', () => {
+    shareWithBob();
+    mockFetching = true;
+    renderDialog();
+    expect(mockRefetchLink).toHaveBeenCalled();
+    expect(mockRefetchPermissions).toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('pick-support'));
+    expect(screen.getByTestId('chat-share-save')).toBeDisabled();
+    for (const query of ['link', 'permissions']) {
+      expect(mockPermissionOptions).toHaveBeenCalledWith(
+        query,
+        expect.objectContaining({ refetchOnWindowFocus: 'always' }),
+      );
+    }
+  });
+
+  it('keeps the choices of a save that fails after one that wrote no grant', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    shareWithBob();
+    renderDialog();
+    fireEvent.click(screen.getByTestId('chat-share-files'));
+    fireEvent.click(screen.getByTestId('chat-share-save'));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId('chat-share-files')).not.toBeChecked());
+
+    mockPermissions.mockRejectedValueOnce(new Error('nope'));
+    fireEvent.click(screen.getByLabelText('pick-support'));
+    fireEvent.click(screen.getByTestId('chat-share-save'));
+    await screen.findByTestId('chat-share-error');
+    expect(
+      within(screen.getByTestId('chat-share-people')).getByText('support'),
+    ).toBeInTheDocument();
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'com_chat_share_error' }),
+    );
+  });
+
+  it('opens to somebody new only after the files are out of the copy', async () => {
+    shareWithBob();
+    mockShare = { ...mockShare!, snapshotFiles: true };
+    renderDialog();
+    fireEvent.click(screen.getByTestId('chat-share-files'));
+    fireEvent.click(screen.getByLabelText('pick-support'));
+    fireEvent.click(screen.getByTestId('chat-share-save'));
+
+    await waitFor(() => expect(mockPermissions).toHaveBeenCalledTimes(1));
+    expect(mockUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+      mockPermissions.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('gives a link with no end one before it opens it to anyone', async () => {
+    shareWithBob();
+    mockStartup = { ...mockStartup, sharedLinksPublic: true };
+    renderDialog();
+    fireEvent.click(screen.getByLabelText('com_chat_share_access_public'));
+    fireEvent.click(screen.getByTestId('chat-share-save'));
+
+    await waitFor(() => expect(mockPermissions).toHaveBeenCalledTimes(1));
+    expect(mockExpiryAsync).toHaveBeenCalledWith({ shareId: 'share-1', expires: true });
+    expect(mockExpiryAsync.mock.invocationCallOrder[0]).toBeLessThan(
+      mockPermissions.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('updates the copy with the files choice the server holds, not the one not saved yet', async () => {
+    shareWithBob();
+    renderDialog();
+    fireEvent.click(screen.getByTestId('chat-share-files'));
+    fireEvent.click(screen.getByTestId('chat-share-refresh'));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
+    expect(mockUpdate.mock.calls[0][0].snapshotFiles).toBe(false);
+  });
+
+  it('keeps copying and stopping within reach when who has the link cannot be read', async () => {
+    shareWithBob();
+    mockPermissionsError = new Error('down');
+    renderDialog();
+    expect(screen.getByTestId('chat-share-load-error')).toHaveTextContent('Q3 plan');
+    expect(screen.getByTestId('chat-share-copy')).toBeEnabled();
+    expect(screen.getByTestId('chat-share-save')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('chat-share-stop'));
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith({ shareId: 'share-1' }));
   });
 
   it.each([

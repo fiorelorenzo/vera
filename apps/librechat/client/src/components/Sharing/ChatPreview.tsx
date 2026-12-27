@@ -55,11 +55,6 @@ export function ChatExcerpts({ preview }: { preview: ChatSharePreview }) {
         <Eye className="size-4" aria-hidden="true" />
         {localize('com_chat_share_preview')}
       </h3>
-      {preview.code ? (
-        <p data-testid="chat-share-preview-code" className="text-text-secondary mt-1 text-xs">
-          {localize('com_chat_share_preview_code')}
-        </p>
-      ) : null}
       <ol className="mt-1 flex flex-col gap-1" data-testid="chat-share-preview-lines">
         {preview.lines.map((line, index) => (
           <li key={`${index}-${line.text}`} className="text-text-secondary text-xs">

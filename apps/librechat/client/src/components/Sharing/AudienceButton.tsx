@@ -68,7 +68,10 @@ const AudienceButton: ForwardRefExoticComponent<Props & RefAttributes<HTMLButton
     }
     let label = localize('com_audience_title', { name });
     if (audience.kind === 'failed') {
-      label = localize('com_ui_permissions_failed_load');
+      label = localize(
+        audience.retry == null ? 'com_audience_failed' : 'com_audience_failed_retry',
+        { name },
+      );
     } else if (state !== '') {
       label = localize('com_audience_button', { name, state });
     }

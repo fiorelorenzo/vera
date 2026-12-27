@@ -1,10 +1,13 @@
 import { useState } from 'react';
+import { useToastContext } from '@librechat/client';
 import { apiBaseUrl, PrincipalType } from 'librechat-data-provider';
 import type { TPrincipal } from 'librechat-data-provider';
 import type { ArtifactSharePerson } from './types';
 import { useArtifactShare, usePublicLink, useShareArtifact } from './usePublishedArtifacts';
 import { UNKNOWN_AUDIENCE, audienceOf, isExpired } from '~/components/Sharing/audience';
 import type { Audience } from '~/components/Sharing/audience';
+import { NotificationSeverity } from '~/common';
+import { useLocalize } from '~/hooks';
 
 /** The one access choice: who may open the artifact besides the people listed. */
 export type ArtifactAccess = 'people' | 'everyone' | 'link';
@@ -28,6 +31,8 @@ export const personPrincipal = (person: ArtifactSharePerson): TPrincipal => ({
  * server decides who may share at all.
  */
 export default function useArtifactAudience(slug: string) {
+  const localize = useLocalize();
+  const { showToast } = useToastContext();
   const held = useArtifactShare(slug, true);
   const share = useShareArtifact(slug);
   const publish = usePublicLink(slug);
@@ -70,6 +75,11 @@ export default function useArtifactAudience(slug: string) {
     } catch (error) {
       console.error('Failed to share the artifact:', error);
       setFailed(true);
+      showToast({
+        message: localize('com_artifacts_share_error'),
+        severity: NotificationSeverity.ERROR,
+        showIcon: true,
+      });
     } finally {
       setBusy(false);
     }
@@ -101,6 +111,13 @@ export default function useArtifactAudience(slug: string) {
     people,
     changed,
     busy: busy || state == null,
+    /** A write is under way. */
+    saving: busy,
+    /** What is held is being read again: nothing is saved against an old answer. */
+    fetching: held.isFetching,
+    refetch: () => void held.refetch(),
+    /** The public link is on and past its end. */
+    expired: publicPath != null && isExpired(state?.publicExpiresAt),
     failed,
     /** Where the artifact opens: the public address while the link is on, otherwise its page in the app. */
     copyUrl:

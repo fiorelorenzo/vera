@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useToastContext } from '@librechat/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,7 +25,7 @@ import {
 } from '~/components/Conversations/ConvoOptions/SharedLinkButton';
 import { useGetLatestMessage, useLatestMessageId } from '~/hooks/Messages/useLatestMessage';
 import { computeShareChanges, dedupeNewShares, principalKey } from './shareChanges';
-import { UNKNOWN_AUDIENCE, audienceOf, isExpired } from './audience';
+import { LIVE_AUDIENCE_QUERY, UNKNOWN_AUDIENCE, audienceOf, isExpired } from './audience';
 import { useLocalize, useResourcePermissionState } from '~/hooks';
 import { previewChatShare } from './chatSharePreview';
 import { NotificationSeverity } from '~/common';
@@ -60,18 +60,32 @@ export default function useChatShare(conversationId: string, open: boolean) {
   const {
     data: share,
     isLoading: loadingLink,
+    isFetching: fetchingLink,
     isError: linkFailed,
     refetch: refetchLink,
-  } = useGetSharedLinkQuery(conversationId);
+  } = useGetSharedLinkQuery(conversationId, LIVE_AUDIENCE_QUERY);
   const linkId = share?.success === true ? (share._id ?? null) : null;
   const shareId = share?.success === true ? (share.shareId ?? '') : '';
   const {
     permissionsData,
     updatePermissionsMutation,
     isLoadingPermissions,
+    isFetchingPermissions,
     permissionsError,
     refetchPermissions,
-  } = useResourcePermissionState(ResourceType.SHARED_LINK, linkId, open);
+  } = useResourcePermissionState(ResourceType.SHARED_LINK, linkId, open, LIVE_AUDIENCE_QUERY);
+
+  /* What the panel saves is judged against what the server holds now, not what it held when the header was drawn. */
+  useEffect(() => {
+    if (open) {
+      void refetchLink();
+    }
+  }, [open, refetchLink]);
+  useEffect(() => {
+    if (open && linkId != null) {
+      void refetchPermissions();
+    }
+  }, [open, linkId, refetchPermissions]);
 
   const held = useMemo(() => viewersOf(permissionsData?.principals), [permissionsData?.principals]);
   const heldPublic = permissionsData?.public === true;
@@ -84,16 +98,6 @@ export default function useChatShare(conversationId: string, open: boolean) {
   const files = draft.files ?? heldFiles;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  /* What was saved stays on screen until the server's own answer replaces it, so the list never empties in between. Marked
-     only once every write succeeded: an answer that arrives between two writes must not drop the choices. */
-  const saved = useRef(false);
-  useEffect(() => {
-    if (saved.current) {
-      saved.current = false;
-      setDraft({});
-    }
-  }, [permissionsData]);
 
   const reset = () => {
     setDraft({});
@@ -141,13 +145,13 @@ export default function useChatShare(conversationId: string, open: boolean) {
 
   const fail = (failure: unknown) => {
     console.error('Failed to share the chat:', failure);
-    setError(
-      localize(
-        getSharePublicationErrorCode(failure) === 'NO_MESSAGES'
-          ? 'com_ui_share_no_messages'
-          : 'com_chat_share_error',
-      ),
+    const message = localize(
+      getSharePublicationErrorCode(failure) === 'NO_MESSAGES'
+        ? 'com_ui_share_no_messages'
+        : 'com_chat_share_error',
     );
+    setError(message);
+    showToast({ message, severity: NotificationSeverity.ERROR, showIcon: true });
   };
 
   const run = async (action: () => Promise<void>) => {
@@ -162,9 +166,9 @@ export default function useChatShare(conversationId: string, open: boolean) {
     }
   };
 
-  const updateCopy = () =>
+  const updateCopy = (snapshotFiles: boolean) =>
     publishWithTailRetry(resolveTarget, (target) =>
-      update({ shareId, targetMessageId: target, snapshotFiles: files }),
+      update({ shareId, targetMessageId: target, snapshotFiles }),
     );
 
   /** Makes the link when there is none, then writes who may open it. One press. */
@@ -203,21 +207,28 @@ export default function useChatShare(conversationId: string, open: boolean) {
         if (closing) {
           await write({ updated: [], removed, public: heldPublic && anyone });
         }
-        await updateCopy();
+        await updateCopy(files);
         if (opening) {
           await write({ updated: grants, removed: [], public: anyone });
         }
       } else if (closing || opening) {
         await write({ updated: grants, removed, public: anyone });
       }
-      saved.current = true;
       await queryClient.invalidateQueries([QueryKeys.sharedLinks]);
+      /* The server's own answer is read before the choices are dropped, so the list never empties in between. A read
+         already under way is dropped first: it may have left before the last write. */
+      const grantsKey = [QueryKeys.resourcePermissions, ResourceType.SHARED_LINK, resourceId];
+      await queryClient.cancelQueries(grantsKey);
+      await queryClient.prefetchQuery(grantsKey, () =>
+        dataService.getResourcePermissions(ResourceType.SHARED_LINK, resourceId),
+      );
+      setDraft({});
     });
 
-  /** Replaces the copy with the chat as it is now; who may open it does not change. */
+  /** Replaces the copy with the chat as it is now; who may open it and whether its files are in do not change. */
   const refresh = () =>
     run(async () => {
-      await updateCopy();
+      await updateCopy(heldFiles);
       showToast({
         message: localize('com_chat_share_updated'),
         severity: NotificationSeverity.SUCCESS,
@@ -259,11 +270,12 @@ export default function useChatShare(conversationId: string, open: boolean) {
     people: linked && !expired ? held : [],
     link: linked && !expired && heldPublic,
   });
-  if (linkFailed || (linkId != null && permissionsError != null)) {
-    audience = {
-      kind: 'failed',
-      retry: () => void (linkFailed ? refetchLink() : refetchPermissions()),
-    };
+  /* The link is known and who has it is not: the panel still opens, to copy the link or to stop sharing. */
+  const grantsFailed = !linkFailed && linkId != null && permissionsError != null;
+  if (linkFailed) {
+    audience = { kind: 'failed', retry: () => void refetchLink() };
+  } else if (grantsFailed) {
+    audience = { kind: 'failed' };
   } else if (share == null || loadingLink || (linkId != null && isLoadingPermissions)) {
     audience = UNKNOWN_AUDIENCE;
   }
@@ -283,10 +295,15 @@ export default function useChatShare(conversationId: string, open: boolean) {
     previewLoading: messages.isLoading,
     busy,
     error,
+    grantsFailed,
+    retryGrants: () => void refetchPermissions(),
+    /* A link nobody else has and the list left empty are two things: taking the last person off is a change to save. */
     canSave:
       audience.kind !== 'unknown' &&
-      (chosen.length > 0 || anyone || publicChanged) &&
-      (!linked || peopleChanged || filesChanged || publicChanged),
+      audience.kind !== 'failed' &&
+      !fetchingLink &&
+      !isFetchingPermissions &&
+      (linked ? peopleChanged || filesChanged || publicChanged : chosen.length > 0 || anyone),
     add,
     addGuest,
     removePerson: (key: string) =>

@@ -58,7 +58,10 @@ export default function GrantAudience({
   const { hasPeoplePickerAccess, peoplePickerTypeFilter } = usePeoplePickerPermissions();
   const canManagePrincipals = hasPeoplePickerAccess || canEditInsights;
 
-  const draft = useGrantDraft(resourceType, resourceDbId, open, { insights: canEditInsights });
+  const draft = useGrantDraft(resourceType, resourceDbId, open, {
+    insights: canEditInsights,
+    live: true,
+  });
   const { config, allShares, isPublic, publicRole } = draft;
 
   if (!resourceDbId || !config || !(canManagePrincipals || canSharePublic)) {
@@ -79,7 +82,13 @@ export default function GrantAudience({
   const loading = !draft.permissionsData;
 
   const toggle = (next: boolean) => {
-    if (!next) {
+    if (next) {
+      void draft.refetchPermissions();
+    } else {
+      /* A save under way is seen through: what it answers belongs on screen. */
+      if (busy) {
+        return;
+      }
       draft.reset();
       setError(null);
     }
@@ -94,7 +103,9 @@ export default function GrantAudience({
       }
     } catch (failure) {
       console.error('Error updating permissions:', failure);
-      setError(localize(permissionErrorKey(failure)));
+      const message = localize(permissionErrorKey(failure));
+      setError(message);
+      showToast({ message, status: 'error' });
     }
   };
 
@@ -111,7 +122,7 @@ export default function GrantAudience({
           testId={testId}
           copyUrl={copyUrl}
           shared={isShared(audience)}
-          disabled={loading || !draft.canSave}
+          disabled={loading || draft.isFetchingPermissions || !draft.canSave}
           busy={busy}
           error={error}
           onSubmit={submit}

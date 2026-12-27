@@ -28,6 +28,7 @@ jest.mock('~/hooks', () => ({
       permissionsData: mockData,
       updatePermissionsMutation: { isLoading: false, mutateAsync: mockSend },
       permissionsError: null,
+      isFetchingPermissions: false,
       refetchPermissions: jest.fn(),
       currentShares: mockData?.principals ?? [],
       currentIsPublic: mockData?.public ?? false,

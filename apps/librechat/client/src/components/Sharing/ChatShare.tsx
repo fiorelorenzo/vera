@@ -56,6 +56,10 @@ export default function ChatShare({
 
   const toggle = (next: boolean) => {
     if (!next) {
+      /* A save under way is seen through: what it answers belongs on screen. */
+      if (busy) {
+        return;
+      }
       chat.reset();
     }
     setOpenFor(next ? conversationId : null);
@@ -92,6 +96,19 @@ export default function ChatShare({
       )
     );
 
+  const stopButton = (
+    <Button
+      type="button"
+      variant="destructive-soft"
+      className="min-h-11"
+      disabled={busy}
+      onClick={chat.stop}
+      data-testid="chat-share-stop"
+    >
+      {localize('com_chat_share_stop')}
+    </Button>
+  );
+
   return (
     <AudiencePanel
       audience={chat.audience}
@@ -112,127 +129,147 @@ export default function ChatShare({
         />
       }
     >
-      <ul
-        data-testid="chat-share-people"
-        aria-label={localize('com_chat_share_people')}
-        className="flex flex-col"
-      >
-        <OwnerRow testId="chat-share-owner" />
-        {chosen.map((principal) => {
-          const key = principalKey(principal);
-          const name = principalName(principal);
-          return (
-            <PersonRow
-              key={key}
-              principal={principal}
-              name={name}
-              detail={detailOf(principal)}
-              testId={`chat-share-person-${key}`}
-            >
-              <RemoveButton name={name} disabled={busy} onRemove={() => chat.removePerson(key)} />
-            </PersonRow>
-          );
-        })}
-      </ul>
+      {chat.grantsFailed ? (
+        <div className="flex flex-col items-start gap-3">
+          <p role="alert" data-testid="chat-share-load-error" className="text-status-error text-sm">
+            {localize('com_audience_failed', { name: title })}
+          </p>
+          <Button type="button" variant="outline" className="min-h-11" onClick={chat.retryGrants}>
+            {localize('com_ui_retry')}
+          </Button>
+          {stopButton}
+        </div>
+      ) : (
+        <>
+          <ul
+            data-testid="chat-share-people"
+            aria-label={localize('com_chat_share_people')}
+            className="flex flex-col"
+          >
+            <OwnerRow testId="chat-share-owner" />
+            {chosen.map((principal) => {
+              const key = principalKey(principal);
+              const name = principalName(principal);
+              return (
+                <PersonRow
+                  key={key}
+                  principal={principal}
+                  name={name}
+                  detail={detailOf(principal)}
+                  testId={`chat-share-person-${key}`}
+                >
+                  <RemoveButton
+                    name={name}
+                    disabled={busy}
+                    onRemove={() => chat.removePerson(key)}
+                  />
+                </PersonRow>
+              );
+            })}
+          </ul>
 
-      <UnifiedPeopleSearch
-        onAddPeople={chat.add}
-        typeFilter={PEOPLE}
-        excludeIds={[user?.id, ...chosen.map((p) => p.idOnTheSource ?? p.id)]}
-        placeholder={localize('com_chat_share_search')}
-        label={localize('com_chat_share_search')}
-      />
+          <UnifiedPeopleSearch
+            onAddPeople={chat.add}
+            typeFilter={PEOPLE}
+            excludeIds={[user?.id, ...chosen.map((p) => p.idOnTheSource ?? p.id)]}
+            placeholder={localize('com_chat_share_search')}
+            label={localize('com_chat_share_search')}
+          />
 
-      {mayBePublic || chat.heldPublic ? (
-        <AccessChoice
-          label={localize('com_chat_share_access')}
-          value={anyone ? 'public' : 'people'}
-          options={[
-            { value: 'people', label: localize('com_chat_share_access_people') },
-            {
-              value: 'public',
-              label: localize('com_chat_share_access_public'),
-              disabled: !mayBePublic,
-            },
-          ]}
-          disabled={busy}
-          onChange={(next) => chat.setAnyone(next === 'public')}
-          testId="chat-share-access"
-        />
-      ) : null}
-      {anyone ? (
-        <p data-testid="chat-share-access-help" className="text-text-secondary text-xs">
-          {localize('com_chat_share_access_public_help')}
-        </p>
-      ) : null}
-      {anyone && startupConfig?.sharedLinksInternalAddress === true ? (
-        <p data-testid="chat-share-internal" className="text-status-warning text-xs">
-          {localize('com_chat_share_access_internal')}
-        </p>
-      ) : null}
-
-      <p data-testid="chat-share-sees" className="text-text-secondary text-xs">
-        <ChatSees preview={chat.preview} loading={chat.previewLoading} filesIncluded={chat.files} />
-      </p>
-
-      {chat.expired ? expiry : null}
-
-      <AudienceFold>
-        <ChatExcerpts preview={chat.preview} />
-        {canShareFiles ? (
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <Label
-                id="chat-share-files-label"
-                htmlFor="chat-share-files"
-                className="text-sm font-medium"
-              >
-                {localize('com_chat_share_files')}
-              </Label>
-              <p className="text-text-secondary text-xs">{localize('com_chat_share_files_help')}</p>
-            </div>
-            <Switch
-              id="chat-share-files"
-              aria-labelledby="chat-share-files-label"
-              checked={chat.files}
-              onCheckedChange={chat.setFiles}
+          {mayBePublic || chat.heldPublic ? (
+            <AccessChoice
+              label={localize('com_chat_share_access')}
+              value={anyone ? 'public' : 'people'}
+              options={[
+                { value: 'people', label: localize('com_chat_share_access_people') },
+                {
+                  value: 'public',
+                  label: localize('com_chat_share_access_public'),
+                  disabled: !mayBePublic,
+                },
+              ]}
               disabled={busy}
-              data-testid="chat-share-files"
+              onChange={(next) => chat.setAnyone(next === 'public')}
+              testId="chat-share-access"
             />
-          </div>
-        ) : null}
-        <GuestInvite
-          kind="chats"
-          chosenIds={chosen.map((p) => String(p.id ?? p.idOnTheSource))}
-          disabled={busy}
-          onPick={chat.addGuest}
-        />
-        {chat.expired ? null : expiry}
-        {chat.linked ? (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11"
+          ) : null}
+          {anyone ? (
+            <p data-testid="chat-share-access-help" className="text-text-secondary text-xs">
+              {localize('com_chat_share_access_public_help')}
+            </p>
+          ) : null}
+          {anyone && startupConfig?.sharedLinksInternalAddress === true ? (
+            <p data-testid="chat-share-internal" className="text-status-warning text-xs">
+              {localize('com_chat_share_access_internal')}
+            </p>
+          ) : null}
+
+          <p data-testid="chat-share-sees" className="text-text-secondary text-xs">
+            <ChatSees
+              preview={chat.preview}
+              loading={chat.previewLoading}
+              filesIncluded={chat.files}
+            />
+          </p>
+          {chat.preview.code ? (
+            <p data-testid="chat-share-preview-code" className="text-text-secondary text-xs">
+              {localize('com_chat_share_preview_code')}
+            </p>
+          ) : null}
+
+          {chat.expired ? expiry : null}
+
+          <AudienceFold>
+            <ChatExcerpts preview={chat.preview} />
+            {canShareFiles ? (
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <Label
+                    id="chat-share-files-label"
+                    htmlFor="chat-share-files"
+                    className="text-sm font-medium"
+                  >
+                    {localize('com_chat_share_files')}
+                  </Label>
+                  <p className="text-text-secondary text-xs">
+                    {localize('com_chat_share_files_help')}
+                  </p>
+                </div>
+                <Switch
+                  id="chat-share-files"
+                  aria-labelledby="chat-share-files-label"
+                  checked={chat.files}
+                  onCheckedChange={chat.setFiles}
+                  disabled={busy}
+                  data-testid="chat-share-files"
+                />
+              </div>
+            ) : null}
+            <GuestInvite
+              kind="chats"
+              chosenIds={chosen.map((p) => String(p.id ?? p.idOnTheSource))}
               disabled={busy}
-              onClick={chat.refresh}
-              data-testid="chat-share-refresh"
-            >
-              {localize('com_chat_share_refresh')}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive-soft"
-              className="min-h-11"
-              disabled={busy}
-              onClick={chat.stop}
-              data-testid="chat-share-stop"
-            >
-              {localize('com_chat_share_stop')}
-            </Button>
-          </div>
-        ) : null}
-      </AudienceFold>
+              onPick={chat.addGuest}
+            />
+            {chat.expired ? null : expiry}
+            {chat.linked ? (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  disabled={busy}
+                  onClick={chat.refresh}
+                  data-testid="chat-share-refresh"
+                >
+                  {localize('com_chat_share_refresh')}
+                </Button>
+                {stopButton}
+              </div>
+            ) : null}
+          </AudienceFold>
+        </>
+      )}
     </AudiencePanel>
   );
 }

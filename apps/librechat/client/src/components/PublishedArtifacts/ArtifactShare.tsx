@@ -28,7 +28,13 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
   const chosenIds = new Set(people.map((person) => person.id));
 
   const toggle = (next: boolean) => {
-    if (!next) {
+    if (next) {
+      share.refetch();
+    } else {
+      /* A save under way is seen through: what it answers belongs on screen. */
+      if (share.saving) {
+        return;
+      }
       setQuery('');
       share.reset();
     }
@@ -44,6 +50,18 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
       : person.email;
   };
 
+  const expiry =
+    access === 'link' && state?.publicPath != null ? (
+      <LinkExpiry
+        testId="artifact-share-expiry"
+        until={state.publicExpiresAt}
+        pageUntil={state.artifactExpiresAt}
+        days={PAGE_LINK_DAYS}
+        busy={busy}
+        onChange={share.setExpiry}
+      />
+    ) : null;
+
   return (
     <AudiencePanel
       audience={share.audience}
@@ -57,7 +75,7 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
           testId="artifact-share"
           copyUrl={share.copyUrl}
           shared={isShared(share.audience)}
-          disabled={!share.changed}
+          disabled={share.fetching || !share.changed}
           busy={busy}
           error={share.failed ? localize('com_artifacts_share_error') : null}
           onSubmit={share.save}
@@ -132,6 +150,8 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
         )}
       </p>
 
+      {share.expired ? expiry : null}
+
       <AudienceFold>
         <GuestInvite
           kind="artifacts"
@@ -141,16 +161,7 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
             share.add({ id: guest.id, name: guest.name, email: guest.email, guest: true })
           }
         />
-        {access === 'link' && state?.publicPath != null ? (
-          <LinkExpiry
-            testId="artifact-share-expiry"
-            until={state.publicExpiresAt}
-            pageUntil={state.artifactExpiresAt}
-            days={PAGE_LINK_DAYS}
-            busy={busy}
-            onChange={share.setExpiry}
-          />
-        ) : null}
+        {share.expired ? null : expiry}
       </AudienceFold>
     </AudiencePanel>
   );

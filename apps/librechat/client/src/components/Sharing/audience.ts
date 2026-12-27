@@ -3,13 +3,23 @@ import type { TPrincipal } from 'librechat-data-provider';
 /** Who sees a thing now, as the button beside its name says it. */
 export type Audience =
   | { kind: 'unknown' }
-  | { kind: 'failed'; retry: () => void }
+  /** Who sees it could not be read. With `retry` there is no panel to open: the button reads it again. */
+  | { kind: 'failed'; retry?: () => void }
   | { kind: 'private' }
   | { kind: 'people'; first: TPrincipal; others: number }
   | { kind: 'everyone' }
   | { kind: 'link' };
 
 export const UNKNOWN_AUDIENCE: Audience = { kind: 'unknown' };
+
+/**
+ * How what the button says is kept true: read again each time it comes on screen and each time the window is looked at again,
+ * since another tab or another person can have changed it.
+ */
+export const LIVE_AUDIENCE_QUERY = {
+  refetchOnMount: 'always',
+  refetchOnWindowFocus: 'always',
+} as const;
 
 export function audienceOf({
   people = [],
