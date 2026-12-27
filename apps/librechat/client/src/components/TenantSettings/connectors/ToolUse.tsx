@@ -1,6 +1,8 @@
 import { usePageVisitsQuery } from '~/data-provider/Initiative';
 import type { PageVisit } from '~/data-provider/Initiative';
+import { useTranslation } from 'react-i18next';
 import { useLocalize } from '~/hooks';
+import { formatWhen } from '~/utils/format';
 import { Block } from '../ui';
 
 /** What Vera's own checks do with a connector's tools, from what it was last listed with. */
@@ -73,16 +75,17 @@ const VISIT = {
   signed_out: 'com_tenant_settings_page_visit_signed_out',
 } as const;
 
-function lastVisit({ at, outcome }: PageVisit, t: ReturnType<typeof useLocalize>) {
+function lastVisit({ at, outcome }: PageVisit, t: ReturnType<typeof useLocalize>, lang: string) {
   if (outcome == null) {
     return t('com_tenant_settings_page_visit_never');
   }
-  return t(VISIT[outcome], { 0: at ? new Date(at).toLocaleString() : '-' });
+  return t(VISIT[outcome], { 0: at ? formatWhen(at, lang) : '-' });
 }
 
 /** The pages of the person's browser Vera looks at once a day, one line each. Information only, as above. */
 export function PageVisits() {
   const t = useLocalize();
+  const { i18n } = useTranslation();
   const visits = usePageVisitsQuery().data?.visits ?? [];
   if (visits.length === 0) {
     return null;
@@ -98,7 +101,7 @@ export function PageVisits() {
             <p className="font-medium">
               {visit.name} ({visit.profile})
             </p>
-            <p className="text-text-secondary">{lastVisit(visit, t)}</p>
+            <p className="text-text-secondary">{lastVisit(visit, t, i18n.language)}</p>
             {visit.truncated && (
               <p className="text-text-secondary">{t('com_tenant_settings_page_visit_truncated')}</p>
             )}
