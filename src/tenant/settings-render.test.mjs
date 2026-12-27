@@ -93,8 +93,8 @@ test("a vault credential whose key is gone names the problem and the ref, not a 
   process.env.VERA_VAULT_KEY_FILE = join(clients, "vault.key");
   try {
     writeVaultCredential(join(clients, "homebase", "linear-studio.pat"), "x-secret", { aad: credentialAad("homebase", "LINEAR_STUDIO_API_KEY") });
-    rmSync(join(clients, "vault.key"));
-    assert.throws(() => renderSecrets(tenant, { clientsDir: clients, outDir: out }), (err) => /LINEAR_STUDIO_API_KEY/.test(err.message) && /no key file/.test(err.message) && !err.message.includes("x-secret"));
+    rmSync(join(clients, "vault-keys", "wrapping"), { recursive: true });
+    assert.throws(() => renderSecrets(tenant, { clientsDir: clients, outDir: out }), (err) => /LINEAR_STUDIO_API_KEY/.test(err.message) && /wrapping key [0-9a-f]{16} is not at/.test(err.message) && !err.message.includes("x-secret"));
   } finally {
     delete process.env.VERA_VAULT_KEY_FILE;
   }
