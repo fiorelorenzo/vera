@@ -158,3 +158,30 @@ test("a round's tools of a messaging account hold nothing that sends, marks or s
     assert.deepEqual(reads.box.filter((name) => /send|reply|react|forward|mark|typing|presence|draft|schedule/i.test(name)), [], kind);
   }
 });
+
+test("a visit goes to the voice whose browser it is, at the table's address, and nowhere the service has a connector", () => {
+  const doc = {
+    access: { owner: "owner@example.com" },
+    servers: [
+      { name: "browser-work", transport: { kind: "stdio", command: "node", args: [] } },
+      { name: "buffer", transport: { kind: "streamable-http", url: "https://mcp.buffer.com/mcp" } },
+      { name: "files", transport: { kind: "streamable-http", url: "https://files.example/mcp" } },
+    ],
+    voices: [
+      { id: "general", servers: ["browser-work"], softDefault: true },
+      { id: "wide", servers: ["browser-work", "files"] },
+      { id: "acme", servers: ["browser-work"] },
+    ],
+  };
+  const signIns = { "browser-work": { profile: "work", items: [{ key: "buffer", since: "2026-03-01", expiresAt: null }, { key: "slack" }] } };
+  const visits = (tenant) => Object.fromEntries(initiativeSources(tenant, { email: "owner@example.com" }, signIns).voices.map((v) => [v.id, v.visits.map((x) => [x.service, x.signedIn])]));
+  assert.deepEqual(visits(doc), { general: [], wide: [], acme: [["buffer", true], ["meta", false], ["microsoft", false]] });
+  // Alone on the profile, the general voice is the one.
+  assert.deepEqual(visits({ ...doc, voices: [doc.voices[0]] }).general.length, 3);
+  // Any voice on the profile with the connector, and nobody visits the service there.
+  const connected = { ...doc, voices: [...doc.voices.slice(0, 2), doc.voices[2], { id: "social", servers: ["browser-work", "buffer"] }] };
+  assert.deepEqual(visits(connected).acme, [["meta", false], ["microsoft", false]]);
+  const [first] = initiativeSources(doc, { email: "owner@example.com" }, signIns).voices[2].visits;
+  assert.deepEqual([first.start, first.server, first.profile, first.key], ["https://publish.buffer.com/", "browser-work", "work", "work|buffer"]);
+  assert.deepEqual(initiativeSources(doc, { email: "owner@example.com" }).voices[2].visits, [], "nothing is known of the profiles");
+});

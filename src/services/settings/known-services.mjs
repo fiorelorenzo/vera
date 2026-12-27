@@ -96,6 +96,7 @@ export const KNOWN_SERVICES = [
   { key: "linkedin", name: "LinkedIn", site: "linkedin.com", hosts: ["linkedin.com"], names: ["li_at"] },
   { key: "cloudflare", name: "Cloudflare", site: "cloudflare.com", hosts: ["dash.cloudflare.com", "cloudflare.com"], names: ["vses2"] },
   { key: "x", name: "X", site: "x.com", hosts: ["x.com", "twitter.com"], names: ["auth_token"] },
+  { key: "buffer", name: "Buffer", site: "buffer.com", hosts: ["buffer.com"], pattern: true },
   { key: "openai", name: "ChatGPT", site: "chatgpt.com", hosts: ["chatgpt.com", "openai.com"], names: ["__Secure-next-auth.session-token", "__Secure-next-auth.session-token.0"] },
 ];
 

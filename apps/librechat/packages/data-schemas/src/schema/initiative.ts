@@ -11,6 +11,33 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
       type: [new Schema({ key: { type: String, required: true }, seen: [String] }, { _id: false })],
       default: [],
     },
+    /** What the daily visits keep (`services/initiative/visits.js`): hashes of a page's lines, never its text. */
+    visits: {
+      type: [
+        new Schema(
+          {
+            key: { type: String, required: true },
+            server: String,
+            voice: String,
+            name: String,
+            day: String,
+            at: Date,
+            outcome: String,
+            stamp: String,
+            out: Boolean,
+            gone: Boolean,
+            matter: String,
+            lines: [String],
+            truncated: Boolean,
+            tried: Date,
+            told: String,
+            untold: Boolean,
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     pending: {
       type: [
         new Schema(
@@ -26,6 +53,8 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
               ),
             ],
             others: [new Schema({ kind: String, id: String }, { _id: false })],
+            /** The daily visits whose page changed, by their key. */
+            pages: { type: [String], default: undefined },
           },
           { _id: false },
         ),

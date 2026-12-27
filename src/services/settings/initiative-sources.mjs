@@ -2,7 +2,7 @@
 // only read, for the head to compare with what it saw before. A probe belongs to a kind of connector (a catalog entry), never to a server's
 // name, so any installation's mail, calendar or tracker is covered once it is one the catalog knows.
 //
-//   GET  /v1/initiative/sources  { voices: [{ id, sources: [{ server, kind, prepare?, tools, pattern? }], servers, memory, web, workspace }] }: the
+//   GET  /v1/initiative/sources  { voices: [{ id, sources: [{ server, kind, prepare?, tools, pattern? }], visits, servers, memory, web, workspace }] }: the
 //                                voices the signed-in person may use and, for each, the probes of the connectors it mounts and the person
 //                                reaches, and what a round of it may read: `servers` to ask for their tools, `memory` with the voice's
 //                                tags, `web` the web server where the voice has it, `workspace` what the maker may do in the voice's folder
@@ -11,6 +11,10 @@
 //
 // `toolUse` says, per connector, how many of its tools a round uses and why the others are skipped: Settings shows it.
 //
+// `visits` are the pages of the daily visit (`known-pages.mjs`): per browser profile the voice mounts, the services it is signed
+// in to (or was: `signedIn: false`) that no voice on the profile has a connector of. A profile and service go to one voice, the one
+// whose browser it is (the fewest mounts, the general voice last). The address is the table's: the head never decides one.
+//
 // A tool is offered only when the voice holds it (`deny`, `keep`) and it is known to only read (`isRead`): nothing else is ever named.
 // `tools` are candidates, the first one the server lists is called. `pattern` cuts a text answer into items; without it the answer is JSON.
 // Pure: no I/O.
@@ -18,6 +22,8 @@ import { createHash } from "node:crypto";
 import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { LINKS } from "./connector-catalog/chat.mjs";
+import { SERVICE_PAGES } from "./known-pages.mjs";
+import { serviceByKey } from "./known-services.mjs";
 import { catalogEntry, isListedUnsafe, isRead, toolNames } from "../../tenant/helpers.mjs";
 import { voiceTags } from "../../tenant/memory-bank.mjs";
 import { isLocalService, isOwnService } from "../../tenant/service-servers.mjs";
@@ -125,14 +131,68 @@ const isPublicService = (server, tenant) =>
 /** A server whose tools a round may be offered: no memory (recall is its own, tagged), no web, no browser and no public service. */
 const readable = (tenant) => (server) => server.memory === undefined && server.name !== WEB && !isBrowserMount(server.name) && !isPublicService(server, tenant);
 
+/** Whether one of the voice's servers is a connector of the service a page is of. */
+const connects = (tenant, page, mounted) =>
+  mounted.some((server) => !isBrowserMount(server.name)
+    && [server.name, catalogEntry(server, tenant)?.id, server.transport?.url, ...(server.transport?.args ?? [])].some((said) => said && page.connector.test(String(said))));
+
+/**
+ * The visits of each voice the person may use, by voice id. A profile and service go to the voice whose browser it is: of those
+ * that mount the profile, the one with the fewest mounts, and the general voice (the one new chats start on) only where no other
+ * mounts it. None where any of them holds a connector of the service: what a page would show is already read, or is an account
+ * another voice has.
+ */
+function visitsOf(tenant, reached, signIns) {
+  const profiles = new Map();
+  for (const { voice, mounted } of reached) {
+    for (const server of mounted) {
+      if (!isBrowserMount(server.name) || !Object.hasOwn(signIns, server.name)) continue;
+      const { profile, items } = signIns[server.name];
+      const found = profiles.get(profile) ?? { items, holders: new Map() };
+      if (!found.holders.has(voice.id)) found.holders.set(voice.id, { voice, mounted, server: server.name });
+      profiles.set(profile, found);
+    }
+  }
+  const general = (reached.find(({ voice }) => voice.softDefault) ?? reached[0])?.voice.id;
+  const visits = new Map();
+  for (const [profile, { items, holders }] of profiles) {
+    const all = [...holders.values()];
+    const others = all.filter(({ voice }) => voice.id !== general);
+    // A stable sort, so voices with as many mounts keep the file's order.
+    const [owner] = [...(others.length > 0 ? others : all)].sort((a, b) => a.mounted.length - b.mounted.length);
+    for (const [service, page] of Object.entries(SERVICE_PAGES)) {
+      if (all.some(({ mounted }) => connects(tenant, page, mounted))) continue;
+      const signIn = items.find((item) => item.key === service);
+      visits.set(owner.voice.id, [...(visits.get(owner.voice.id) ?? []), {
+        key: `${profile}|${service}`,
+        service,
+        name: serviceByKey(service).name,
+        server: owner.server,
+        profile,
+        start: page.start,
+        hosts: page.hosts,
+        what: page.what,
+        signedIn: signIn !== undefined,
+        // Changes when the person signs in again: the session's end and when it was first seen.
+        ...(signIn ? { stamp: `${signIn.since ?? ""}|${signIn.expiresAt ?? ""}` } : {}),
+      }]);
+    }
+  }
+  return visits;
+}
+
 /**
  * @param {object} tenant the loaded tenant
  * @param {{ email?: string }} caller
+ * @param {Record<string, { profile: string, items: object[] }>} [signIns] by browser mount (`browsers.signInsByMount`)
  */
-export function initiativeSources(tenant, caller) {
-  const voices = reachedVoices(tenant, normalizeEmail(caller?.email)).map(({ voice, mounted }) => ({
+export function initiativeSources(tenant, caller, signIns = {}) {
+  const reached = reachedVoices(tenant, normalizeEmail(caller?.email));
+  const visits = visitsOf(tenant, reached, signIns);
+  const voices = reached.map(({ voice, mounted }) => ({
     id: voice.id,
     sources: mounted.flatMap((server) => probesOf(tenant, voice, server)),
+    visits: visits.get(voice.id) ?? [],
     servers: mounted.filter(readable(tenant)).map((server) => server.name),
     memory: mounted
       .filter((server) => server.memory !== undefined && held(voice, server, "recall"))

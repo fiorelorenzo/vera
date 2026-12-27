@@ -23,7 +23,7 @@ const { askedRefs } = require('~/server/services/initiative/asked');
 const { initiativeOn, personWants } = require('~/server/services/initiative');
 const { MORNING_HOUR, localTime, zoneOf } = require('~/server/services/initiative/timezone');
 const { answerMatter } = require('~/server/services/matters');
-const { getUserById, updateUser, saveInitiativeCheck } = require('~/models');
+const { getUserById, updateUser, getInitiativeCheck, saveInitiativeCheck } = require('~/models');
 
 const router = express.Router();
 
@@ -82,6 +82,37 @@ router.get('/matters', async (req, res) => {
   } catch (error) {
     logger.error(`[tenant/initiative] the matters could not be read: ${error?.message ?? error}`);
     return res.status(500).json({ error: 'could not read the matters' });
+  }
+});
+
+/** The pages Vera looks at once a day for this person, with how the last visit went. Nothing to set: what Settings shows. */
+router.get('/visits', async (req, res) => {
+  try {
+    const voices = (await initiativeOn(req.user)) ? await fetchInitiativeSources(req.user) : null;
+    if (voices == null) {
+      return res.json({ visits: [] });
+    }
+    const record = await getInitiativeCheck(req.user.id);
+    const kept = new Map((record?.visits ?? []).map((visit) => [visit.key, visit]));
+    const visits = voices.flatMap((voice) =>
+      (voice.visits ?? [])
+        .filter((visit) => visit.signedIn || kept.has(visit.key))
+        .map(({ key, name, profile, signedIn }) => {
+          const last = kept.get(key);
+          return {
+            key,
+            name,
+            profile,
+            ...(last?.at && { at: last.at }),
+            outcome: !signedIn || last?.out ? 'signed_out' : last?.outcome,
+            ...(last?.truncated && { truncated: true }),
+          };
+        }),
+    );
+    return res.json({ visits });
+  } catch (error) {
+    logger.error(`[tenant/initiative] the visits could not be read: ${error?.message ?? error}`);
+    return res.status(500).json({ error: 'could not read the visits' });
   }
 });
 
