@@ -3,6 +3,7 @@ import {
   createMethods,
   getTransactionSupport,
   logger,
+  openListed,
   runAfterTransaction,
 } from '@librechat/data-schemas';
 import {
@@ -247,12 +248,14 @@ export class AccessControlService {
   }): Promise<Types.ObjectId[]> {
     try {
       const principalsList = await this.getUserPrincipals({ userId, role });
-      return await this.findAccessibleResourcesForPrincipals({
+      const ids = await this.findAccessibleResourcesForPrincipals({
         principalsList,
         resourceType,
         requiredPermissions,
         resourceIds,
       });
+      openListed(resourceType, userId, ids);
+      return ids;
     } catch (error) {
       if (error instanceof Error) {
         logger.error(`[PermissionService.findAccessibleResources] Error: ${error.message}`);

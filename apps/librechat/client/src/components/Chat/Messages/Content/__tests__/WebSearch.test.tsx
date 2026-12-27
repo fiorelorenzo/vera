@@ -553,10 +553,9 @@ describe('WebSearch', () => {
 
       const imageLink = screen.getByLabelText('Rain vortex');
       expect(imageLink).toHaveAttribute('href', 'https://host.example.com/page');
-      expect(imageLink.querySelector('img')).toHaveAttribute(
-        'src',
-        'https://img.example.com/thumb.jpg',
-      );
+      /* A thumbnail of another site waits for a press, which does not follow the link around it. */
+      expect(imageLink.querySelector('img')).toBeNull();
+      expect(screen.getByTitle('https://img.example.com/thumb.jpg')).toBeInTheDocument();
 
       const product = screen.getByText('Gingko Mini Smart Book').closest('a');
       expect(product).toHaveAttribute('href', 'https://shop.example.com/book');

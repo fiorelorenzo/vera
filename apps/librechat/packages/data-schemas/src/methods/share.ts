@@ -17,7 +17,9 @@ import {
   stripMessageUIResourceMarkers,
 } from '~/utils/stripUIResourceMarkers';
 import { activeExpirationFilter, openSharedLinkFilter } from '~/utils/retention';
+import { bringToPass } from '~/tenant/door';
 import { isValidObjectIdString } from '~/utils/objectId';
+import { runAsSystem } from '~/config/tenantContext';
 import { MEILI_SEARCH_LIMIT } from '~/common/search';
 import { CLIENT_MESSAGE_SELECT } from './message';
 import logger from '~/config/winston';
@@ -270,6 +272,8 @@ async function readFileSnapshots(
   }
 
   const File = mongoose.models.File as Model<t.IMongoFile>;
+  /* TENANT-ONLY: these ids are off the shared chat itself, so a pass for its link brings them. */
+  bringToPass('files', 'file_id', fileIds);
   const files = await File.find({ file_id: { $in: Array.from(fileIds) }, user: ownerId })
     .select(
       'file_id source storageKey filepath type filename bytes width height model llmDeliveryPath previewRevision metadata.sourceDispatchedAt tenantId',
@@ -932,6 +936,22 @@ function getMessagesUpToTarget(messages: t.IMessage[], targetMessageId: string):
   return Array.from(results);
 }
 
+/** A link as its reader's "Shared with you" list reads it: never the messages, the files or anybody else's opening. */
+export interface ListedSharedLink {
+  _id: string;
+  shareId?: string;
+  title?: string;
+  user?: string;
+  updatedAt?: Date;
+  /** Present on a link made before grants, which opening it moves to them. */
+  isPublic?: boolean;
+  /** When the asking person last opened it. */
+  seenAt?: Date;
+}
+
+/** How many openings a link remembers; the oldest goes first, and only brings that person's dot back. */
+const SEEN_BY_MAX = 500;
+
 export interface SharedLinkAccessRecord {
   _id: string;
   conversationId: string;
@@ -955,6 +975,12 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
   ) => Promise<{ isTemporary?: boolean; expiredAt?: Date } | null>;
   findActiveSharedLink: (shareId: string) => Promise<SharedLinkAccessRecord | null>;
   findSharedLinkById: (resourceId: string) => Promise<SharedLinkAccessRecord | null>;
+  findOpenSharedLinksAmong: (
+    resourceIds: Types.ObjectId[],
+    viewerId: string,
+  ) => Promise<ListedSharedLink[]>;
+  markSharedLinkSeen: (resourceId: string, userId: string) => Promise<void>;
+  forgetSharedLinkViewer: (userId: string) => Promise<number>;
   findOwnedSharedLink: (user: string, shareId: string) => Promise<SharedLinkAccessRecord | null>;
   clearSharedLinkLegacyVisibility: (resourceId: string) => Promise<void>;
   deleteSharedLinkById: (resourceId: string) => Promise<void>;
@@ -1068,6 +1094,72 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     );
   }
 
+  /** Which of these links are served now and are somebody else's than the viewer's. Read by `_id`, so their grants bound the read. */
+  async function findOpenSharedLinksAmong(
+    resourceIds: Types.ObjectId[],
+    viewerId: string,
+  ): Promise<ListedSharedLink[]> {
+    const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    const links = await SharedLink.find({
+      _id: { $in: resourceIds },
+      user: { $ne: viewerId },
+      ...openSharedLinkFilter<t.ISharedLink>(),
+    })
+      .select({
+        shareId: 1,
+        title: 1,
+        user: 1,
+        updatedAt: 1,
+        isPublic: 1,
+        seenBy: { $elemMatch: { user: viewerId } },
+      })
+      .lean<(t.ISharedLink & { _id: Types.ObjectId; isPublic?: boolean })[]>();
+    return links.map(({ _id, shareId, title, user, updatedAt, seenBy, isPublic }) => ({
+      _id: _id.toString(),
+      shareId,
+      title,
+      user,
+      updatedAt,
+      ...(isPublic === undefined ? {} : { isPublic }),
+      seenAt: seenBy?.[0]?.at,
+    }));
+  }
+
+  /** Records that this person opened the copy now. Not an update of the copy: `updatedAt` stays. */
+  async function markSharedLinkSeen(resourceId: string, userId: string): Promise<void> {
+    const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    const at = new Date();
+    const again = await SharedLink.updateOne(
+      { _id: resourceId, 'seenBy.user': userId },
+      { $set: { 'seenBy.$.at': at } },
+      { timestamps: false },
+    );
+    if (again.matchedCount > 0) {
+      return;
+    }
+    await SharedLink.updateOne(
+      { _id: resourceId, 'seenBy.user': { $ne: userId } },
+      { $push: { seenBy: { $each: [{ user: userId, at }], $slice: -SEEN_BY_MAX } } },
+      { timestamps: false },
+    );
+  }
+
+  /**
+   * Takes a person's openings off every link, which stays its owner's and unchanged for its readers. In no tenant's scope: an id is
+   * one account's. Answers how many links held one.
+   */
+  async function forgetSharedLinkViewer(userId: string): Promise<number> {
+    const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    return runAsSystem(async () => {
+      const result = await SharedLink.updateMany(
+        { 'seenBy.user': userId },
+        { $pull: { seenBy: { user: userId } } },
+        { timestamps: false },
+      );
+      return result.modifiedCount;
+    });
+  }
+
   async function clearSharedLinkLegacyVisibility(resourceId: string): Promise<void> {
     await mongoose.connection
       .db!.collection('sharedlinks')
@@ -1093,17 +1185,20 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         ? SharedLink.findOne({ _id: shareObjectId, ...openSharedLinkFilter<t.ISharedLink>() })
         : SharedLink.findOne({ shareId, ...openSharedLinkFilter<t.ISharedLink>() });
 
-      const share = (await query
-        .populate({
-          path: 'messages',
-          select: `${CLIENT_MESSAGE_SELECT.replace(' -privateTextTokens', '')} +privateTextTokens`,
-        })
-        .select('-__v')
-        .lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;
+      const share = (await query.select('-__v').lean()) as
+        | (t.ISharedLink & { messages: t.IMessage[] })
+        | null;
 
       if (!share?.conversationId) {
         return null;
       }
+      /* TENANT-ONLY: asked by its chat too, so that the query says what a pass for this link may read. */
+      await SharedLink.populate(share, {
+        path: 'messages',
+        match: { conversationId: share.conversationId },
+        select: `${CLIENT_MESSAGE_SELECT.replace(' -privateTextTokens', '')} +privateTextTokens`,
+        options: { lean: true },
+      });
 
       /** Filtered messages based on targetMessageId if present (branch-specific sharing) */
       let messagesToShare: t.IMessage[] = share.messages;
@@ -1720,6 +1815,8 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       closesAt == null
         ? { $unset: { closesAt: 1, expiredAt: 1 } }
         : { $set: { closesAt }, $unset: { expiredAt: 1 } },
+      /* `updatedAt` is when the copy changed, which is what its readers are told about. */
+      { timestamps: false },
     );
     return result.matchedCount > 0;
   }
@@ -1803,13 +1900,17 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       const share = (await SharedLink.findOne({
         shareId,
         ...openSharedLinkFilter<t.ISharedLink>(),
-      })
-        .populate({ path: 'messages', select: '-_id -__v -user' })
-        .lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;
+      }).lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;
 
       if (!share) {
         return null;
       }
+      await SharedLink.populate(share, {
+        path: 'messages',
+        match: { conversationId: share.conversationId },
+        select: '-_id -__v -user',
+        options: { lean: true },
+      });
 
       let messages: t.IMessage[] = share.messages ?? [];
       if (share.targetMessageId) {
@@ -1840,6 +1941,9 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     findShareConversationRetention,
     findActiveSharedLink,
     findSharedLinkById,
+    findOpenSharedLinksAmong,
+    markSharedLinkSeen,
+    forgetSharedLinkViewer,
     findOwnedSharedLink,
     clearSharedLinkLegacyVisibility,
     deleteSharedLinkById,

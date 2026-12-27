@@ -7,6 +7,7 @@ import type {
   PlaceResult,
   ShoppingResult,
 } from 'librechat-data-provider';
+import SafeImage from '~/components/RemoteImage/SafeImage';
 import { isSafeUrl } from '~/utils/markdown';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -131,10 +132,11 @@ function ImageStrip({ images, label }: { images: ImageResult[]; label: string })
               className="border-border-light focus-visible:ring-focus-subtle block h-28 overflow-hidden rounded-xl border no-underline focus-visible:ring-2 focus-visible:outline-hidden"
               style={{ aspectRatio: ratio }}
             >
-              <img
+              <SafeImage
                 src={imageSource(image)}
                 alt={image.title || ''}
                 className="h-full w-full object-cover"
+                heldClassName="h-full w-full overflow-auto p-1 text-xs"
                 loading="lazy"
               />
             </a>
@@ -161,10 +163,11 @@ function ShoppingStrip({ items, label }: { items: ShoppingResult[]; label: strin
           >
             {safeUrl(item.imageUrl) && (
               <div className="bg-surface-tertiary mb-2 aspect-square w-full shrink-0 overflow-hidden rounded-lg">
-                <img
+                <SafeImage
                   src={safeUrl(item.imageUrl)}
                   alt=""
                   className="h-full w-full object-cover"
+                  heldClassName="h-full w-full overflow-auto p-1 text-xs"
                   loading="lazy"
                 />
               </div>

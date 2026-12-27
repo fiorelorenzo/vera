@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { DESKTOP_DIR } from "../services/workspace/desktop-shape.mjs";
+import { DESKTOP_DIR, DRAFT_DIR } from "../services/workspace/desktop-shape.mjs";
 import { SANDBOX_SCRATCH } from "../services/workspace/sandbox-shape.mjs";
 import { RELAY_SPEND_FILE } from "../services/websearch/model-relay.mjs";
 
@@ -19,10 +19,10 @@ export const RUNS_EXPORT_EXCLUDE = `${RUNS_DIR}/worktrees`;
  * earlier config let it write beside the sign-ins. The rest is left out because the coding work that wrote it is gone: the run records live in the services' state (`svc-state`) and the sealed GitHub App records
  * under the Settings service's state (`state`, as `settings/github`). The clones (`home/projects`) were never in a copy. A restore of an older backup that still has them skips them with the same list.
  * Under the workspace (`workspace`), `scratch/`: the directories of offline runs and of project checks, which live only as long as their run and may hold a copy of a repository; and
- * `desktops/`: the documents and sockets of the open desktops, thrown away with them by design, so a copy never holds one.
+ * `desktops/`: the documents and sockets of the open desktops, thrown away with them by design, so a copy never holds one; and `drafts/`: what was saved in a desktop and not copied back, kept a day, so a copy that lives longer never holds one.
  * Also left out of the services' state: the hour of research spend the model relay keeps across restarts, which is worth nothing later.
  */
-export const BACKUP_LEFT_OUT = Object.freeze({ "svc-state": Object.freeze([`./${RUNS_DIR}`, `./${RELAY_SPEND_FILE}`]), state: Object.freeze(["settings/github"]), data: Object.freeze(["subscription-proxy/logs"]), workspace: Object.freeze([`./${SANDBOX_SCRATCH}`, `./${DESKTOP_DIR}`]) });
+export const BACKUP_LEFT_OUT = Object.freeze({ "svc-state": Object.freeze([`./${RUNS_DIR}`, `./${RELAY_SPEND_FILE}`]), state: Object.freeze(["settings/github"]), data: Object.freeze(["subscription-proxy/logs"]), workspace: Object.freeze([`./${SANDBOX_SCRATCH}`, `./${DESKTOP_DIR}`, `./${DRAFT_DIR}`]) });
 
 /**
  * The three places, in the order they are shown and removed.

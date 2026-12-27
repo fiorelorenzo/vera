@@ -652,16 +652,13 @@ function requireSkillCreate(req, res, next) {
 }
 
 /**
- * Whether `user` owns a record stamped `stampedUserId` (`ownsRecord` in `src/tenant/scope.mjs`): a record with no stamp is
- * the owner's, any other is its stamped user's alone. With `TENANT_ACCESS` set but unreadable the head fails closed: nothing is
+ * Whether `user` owns a record stamped `stampedUserId` (`ownsRecord` in `src/tenant/scope.mjs`): a record is its stamped
+ * user's alone, and one with no stamp is nobody's. With `TENANT_ACCESS` set but unreadable the head fails closed: nothing is
  * anyone's.
  */
 function ownsRecord(user, stampedUserId) {
   if (!tenantActive() && !isGuest(user)) {
     return true;
-  }
-  if (stampedUserId === undefined || stampedUserId === null || stampedUserId === '') {
-    return isOwner(user);
   }
   const uid = String(user?.id ?? user?._id ?? '');
   return uid !== '' && uid === stampedUserId;

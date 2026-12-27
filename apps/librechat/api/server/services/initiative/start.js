@@ -21,6 +21,7 @@ const { createInitiativeCheck } = require('./check');
 const { askedRefs } = require('./asked');
 const { pushUrgent } = require('./urgent');
 const { createReader } = require('./sources');
+const { SIGN_IN, runVisits, signInMatters } = require('./visits');
 const { modelFor, runRound, runLastPass } = require('./round');
 const { localTime, zoneOf } = require('./timezone');
 
@@ -56,7 +57,10 @@ async function voiceAgents() {
 
 /** Whether the start of `day` is worth a round: a matter of the voice still to check, or one put off whose deadline is that day. */
 async function hasMatters(person, voice, day, zone) {
-  const rows = (await db.getVoiceMatters(person.id, voice)).filter(ofRounds);
+  /** A matter that asks to sign in is nothing a round can look at. */
+  const rows = (await db.getVoiceMatters(person.id, voice)).filter(
+    (row) => ofRounds(row) && !row.sources.some(({ kind }) => kind === SIGN_IN),
+  );
   const closed = await matters.closedKeys(
     person.id,
     rows.map((row) => row.key),
@@ -138,6 +142,11 @@ function startInitiativeCheck() {
       readerFor,
       sortItems,
       hasMatters,
+      visitPages: (args) =>
+        runVisits({
+          ...args,
+          signIn: signInMatters({ matters, standings: db.getMatterStandings, languageOf }),
+        }),
       runLastPass: (pass) => runLastPass(pass, { zoneOf, languageOf, loadPerson }),
       runRound: async (round) =>
         runRound(

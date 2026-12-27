@@ -22,6 +22,7 @@ import type {
   TCheckUserKeyResponse,
   SharedLinksListParams,
   SharedLinksResponse,
+  SharedWithMeChatsResponse,
 } from 'librechat-data-provider';
 import type {
   UseInfiniteQueryOptions,
@@ -363,6 +364,19 @@ export const useSharedLinksQuery = (
     ...config,
   });
 };
+
+/** TENANT-ONLY: the chats shared with the signed-in person, read again when the list is drawn or the window comes back. */
+export const useSharedWithMeChatsQuery = (config?: UseQueryOptions<SharedWithMeChatsResponse>) =>
+  useQuery<SharedWithMeChatsResponse>(
+    [QueryKeys.sharedWithMeChats],
+    () => dataService.getSharedWithMeChats(),
+    {
+      staleTime: 30 * 1000,
+      refetchOnMount: 'always',
+      refetchOnWindowFocus: true,
+      ...config,
+    },
+  );
 
 export const useConversationTagsQuery = (
   config?: UseQueryOptions<t.TConversationTagsResponse>,

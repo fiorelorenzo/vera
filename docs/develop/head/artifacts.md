@@ -97,7 +97,7 @@ An agent that wants a decision on a sketch, a set of options or a diagram publis
   (and sends nothing without an identity). `ownsRecord` and `isOwner` in `services/tenantAccess.js` are the rule, cross-checked
   by a spec against `src/tenant/scope.mjs`. `/view/<ticket>/` keeps no session: a ticket is minted only for an artifact the
   session owns.
-- **Sharing.** An artifact is private to the person it was published for until they share it, from the viewer's Share button,
+- **Sharing.** An artifact is private to the person it was published for until they share it, from the button beside its title in the viewer,
   with chosen people of the installation or with everyone in it (`share: { everyone, users }` in the manifest, written only by the
   artifacts service, which refuses anyone but the owner). `services/publishedArtifacts.js` reads the mount with one rule, `roleOf`:
   `owner` (`ownsRecord`), `reader` (shared with everyone, or with the signed-in person's account id) or nothing, which is "not found"
@@ -110,17 +110,18 @@ An agent that wants a decision on a sketch, a set of options or a diagram publis
   `GET`/`POST /api/artifacts/items/:slug/share` (the share by name; `POST { everyone?, users? }` replaces it at the service as the
   signed-in person, the head first checking that every id is an account of this head and never sending the owner's own) and
   `GET /items/:slug/people?q=` (at most ten accounts whose name or address matches, the owner excluded and only people whose role
-  shows the Artifacts section, searched with the upstream principal search, never the people picker's permission). The dialog
-  (`ArtifactShare.tsx`) saves each change as it is made. The push for a share goes through the escalation service, not here
+  shows the Artifacts section, searched with the upstream principal search, never the people picker's permission). The panel
+  (`ArtifactShare.tsx`, `useArtifactAudience.ts`) writes nothing until Share or Save is pressed, then closes the public link first,
+  replaces the share, and opens the link last, so a failure part way never leaves it more open than chosen. The push for a share goes through the escalation service, not here
   (`docs/develop/servers/artifacts.md`, "The push").
-- **The public link.** The Share dialog's "Anyone with the link" choice (the one General access select) calls `POST /api/artifacts/items/:slug/public `GET /api/artifacts/public-links` (the caller's own artifacts with a public link, open or past its end) and `DELETE /items/:slug/public` (turns one off) need no section, for the page of who can get in ([outside-doors.md](../outside-doors.md)). The list keeps an owner's linked artifact past its cap of 200.
-  { enabled, expires? }` (`routes/publishedArtifactShare.js`; the dialog also renews the link or removes its end), which asks the artifacts service, as the signed-in person, to write or remove
+- **The public link.** The panel's "Anyone with the link" choice (under General access) calls `POST /api/artifacts/items/:slug/public `GET /api/artifacts/public-links` (the caller's own artifacts with a public link, open or past its end) and `DELETE /items/:slug/public` (turns one off) need no section, for the page of who can get in ([outside-doors.md](../outside-doors.md)). The list keeps an owner's linked artifact past its cap of 200.
+  { enabled, expires? }` (`routes/publishedArtifactShare.js`; the panel also renews the link or removes its end, at once), which asks the artifacts service, as the signed-in person, to write or remove
   `publicToken` in the manifest (`docs/develop/servers/artifacts.md`, "The public link"). The head only reads it: `GET /api/artifacts/public/
   <slug>/<token>/*path` (`routes/publishedArtifacts.js`) checks the token against the manifest on every request (`isPublicLink`,
   constant time, 32-character base64url shape) and then runs the same `serveArtifact` as `/view/<ticket>/`: same shell, sandbox,
   headers and `mayBeFramed`, plus `X-Robots-Tag: noindex, nofollow`, and `artifact.json` is a 404 there and under a ticket. Off or closed is a 404 on the
   next request; every refusal is the bare `ARTIFACT_NOT_FOUND`, except a person following the link itself in a tab (`Sec-Fetch-Dest:
-  document`, `Sec-Fetch-Mode: navigate`), who is redirected to the head's public page `/artifact-unavailable` (`ArtifactUnavailable.tsx`, signed in or not like `/share/:id`; it says the same thing whatever the reason). The owner's viewer shows a "Public link on" mark (`artifact-public`).
+  document`, `Sec-Fetch-Mode: navigate`), who is redirected to the head's public page `/artifact-unavailable` (`ArtifactUnavailable.tsx`, signed in or not like `/share/:id`; it says the same thing whatever the reason). The owner reads "Anyone with the link", in the warning colour, on the button beside the title; a reader the link is on for sees a "Public link on" mark (`artifact-public`).
   `publishedArtifacts.public.spec.js` covers on, off, closed, guessed tokens, the paths that must not answer and the framing rule.
 - **Questions.** An artifact may carry `questions` (`docs/develop/servers/artifacts.md`, "Questions"); the manifest the head reads then
   holds each one with its `answer`, the conversation it came from (`conversationId`) and when its answers were posted (`postedAt`).

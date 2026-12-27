@@ -47,6 +47,7 @@ jest.mock('../../../../packages/api/src/mcp/oauth/cleanup', () => ({
 jest.mock('@librechat/data-schemas', () => ({
   logger: { error: jest.fn(), info: jest.fn() },
   webSearchKeys: [],
+  installationWork: (_reason, work) => work(),
 }));
 
 jest.mock('librechat-data-provider', () => ({
@@ -99,6 +100,7 @@ jest.mock('~/models', () => ({
   deleteAllUserSessions: (...args) => mockDeleteAllUserSessions(...args),
   deletePasskeysByUser: (...args) => mockDeletePasskeysByUser(...args),
   deleteAllSharedLinks: (...args) => mockDeleteAllSharedLinks(...args),
+  forgetSharedLinkViewer: jest.fn(),
   updateUserPlugins: (...args) => mockUpdateUserPlugins(...args),
   deleteUserById: (...args) => mockDeleteUserById(...args),
   deleteAllUserPluginAuths: (...args) => mockDeleteAllUserPluginAuths(...args),

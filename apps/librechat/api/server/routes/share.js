@@ -30,7 +30,10 @@ const {
 const {
   logger,
   runAsSystem,
+  readThrough,
+  bringToPass,
   tenantStorage,
+  installationWork,
   createChatExpirationDate,
 } = require('@librechat/data-schemas');
 const {
@@ -55,10 +58,12 @@ const {
   backfillSharedLinkFiles,
   getMessages,
   getRoleByName,
+  markSharedLinkSeen,
 } = require('~/models');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { cleanFileName, getContentDisposition } = require('~/server/utils/files');
 const canAccessSharedLink = require('~/server/middleware/canAccessSharedLink');
+const { listSharedWithMe } = require('~/server/middleware/canAccessSharedLink');
 const { forkSharedConversation } = require('~/server/utils/import/fork');
 const { createForkLimiters, createShareLimiters } = require('~/server/middleware/limiters');
 const optionalShareFileAuth = require('~/server/middleware/optionalShareFileAuth');
@@ -219,6 +224,22 @@ const SAFE_INLINE_TYPES = new Set([
 ]);
 
 /**
+ * TENANT-ONLY: a colleague opened the copy, which clears the dot in their list. Never the owner's own opening nor one from another
+ * tenant, and a failure to write it down never fails the view.
+ */
+const recordOpening = async (req) => {
+  const viewer = req.user;
+  if (!viewer || viewer.id === req.shareOwnerId || viewer.tenantId !== req.shareTenantId) {
+    return;
+  }
+  try {
+    await readThrough(req.sharePass, () => markSharedLinkSeen(req.shareResourceId, viewer.id));
+  } catch (error) {
+    logger.warn('[share] Could not record that a shared chat was opened', error);
+  }
+};
+
+/**
  * Resolve a snapshotted file for a shared link. A file_id absent from the
  * share's snapshot is denied (404) — this prevents a viewer from reaching files
  * outside the shared-link snapshot. Only legacy shares (no `fileSnapshots` field
@@ -235,14 +256,16 @@ const resolveShareFile = async (req, res, next) => {
     }
 
     const { shareId, file_id } = req.params;
-    const { file, hasSnapshots, optedOut } = await getSharedLinkFile(shareId, file_id);
+    const { file, hasSnapshots, optedOut } = await readThrough(req.sharePass, () =>
+      getSharedLinkFile(shareId, file_id),
+    );
     // Per-link opt-out: never serve and never backfill an opted-out link.
     if (optedOut) {
       return res.status(404).json({ message: 'File not found in shared link' });
     }
     let snapshot = file;
     if (!snapshot && !hasSnapshots) {
-      snapshot = await backfillSharedLinkFiles(shareId, file_id);
+      snapshot = await readThrough(req.sharePass, () => backfillSharedLinkFiles(shareId, file_id));
     }
     if (!snapshot) {
       logger.warn(
@@ -251,7 +274,11 @@ const resolveShareFile = async (req, res, next) => {
       return res.status(404).json({ message: 'File not found in shared link' });
     }
 
-    const [liveFile] = await getFiles({ file_id }, null, {});
+    const [liveFile] = await readThrough(req.sharePass, () => {
+      /* In the link's snapshot, so the link brings it. */
+      bringToPass('files', 'file_id', [file_id]);
+      return getFiles({ file_id }, null, {});
+    });
     if (!liveFile) {
       logger.warn(
         `[shareFileAccess] Snapshotted file ${file_id} no longer available for share ${shareId}`,
@@ -391,6 +418,35 @@ if (allowSharedLinks) {
   const { forkIpLimiter, forkUserLimiter } = createForkLimiters();
   const { shareIpLimiter, shareUserLimiter } = createShareLimiters();
 
+  /**
+   * TENANT-ONLY: the chats shared with the signed-in person. Two segments, so it is never a shared link and no guest route. A grant
+   * reaches them in their own tenant, so its policy is the one a view of any listed link would apply.
+   */
+  router.get(
+    '/with-me/chats',
+    requireJwtAuth,
+    (req, _res, next) => {
+      req.shareTenantId = req.user.tenantId;
+      next();
+    },
+    sharedLinkConfigMiddleware,
+    async (req, res) => {
+      try {
+        const titlePreflight = createShareContentPreflight(req.config?.filters, {
+          onTraversalFailure: reportLocatorTraversalFailure,
+          sharedFileMetadata: true,
+          legacyPii: req.config?.messageFilter?.pii,
+        });
+        const chats = await listSharedWithMe(req.user, titlePreflight);
+        res.set('Cache-Control', 'private, no-store');
+        res.status(200).json({ chats });
+      } catch (error) {
+        logger.error('Error listing the chats shared with a person:', error);
+        res.status(500).json({ message: 'Error listing the chats shared with you' });
+      }
+    },
+  );
+
   router.get(
     '/:shareId/config',
     optionalJwtAuth,
@@ -422,12 +478,14 @@ if (allowSharedLinks) {
           sharedFileMetadata: true,
           legacyPii: req.config?.messageFilter?.pii,
         });
-        const sharePromise = getSharedMessages(req.params.shareId, req.shareResourceId, {
-          // Viewer-independent: the per-link choice (stored on the share) decides
-          // file inclusion; only a global env kill switch can force it off here.
-          snapshotFiles: !isFileSnapshotKillSwitchActive(),
-          preflight: contentPreflight,
-        });
+        const sharePromise = readThrough(req.sharePass, () =>
+          getSharedMessages(req.params.shareId, req.shareResourceId, {
+            // Viewer-independent: the per-link choice (stored on the share) decides
+            // file inclusion; only a global env kill switch can force it off here.
+            snapshotFiles: !isFileSnapshotKillSwitchActive(),
+            preflight: contentPreflight,
+          }),
+        );
         const langfuseSessionPromise = getSharedLangfuseSessionUrl({
           viewer: req.user,
           shareTenantId: req.shareTenantId,
@@ -443,6 +501,8 @@ if (allowSharedLinks) {
           langfuseSessionPromise,
         ]);
         if (share) {
+          /* Not awaited: a slow write must not hold the copy back. It catches its own failures. */
+          recordOpening(req);
           res.set('Cache-Control', 'private, no-store');
           res
             .status(200)
@@ -470,23 +530,26 @@ if (allowSharedLinks) {
     async (req, res) => {
       try {
         const previewToolCalls = prepareResultToolCallPreviews(req, { getAppConfig });
-        const result = await forkSharedConversation({
-          shareId: req.params.shareId,
-          shareResourceId: req.shareResourceId,
-          requestUserId: req.user.id,
-          userRole: req.user.role,
-          userTenantId: req.user.tenantId,
-          targetMessageIndex: req.body?.targetMessageIndex,
-          shareRevision: req.body?.shareRevision,
-          // Viewer-independent: honor the global shared-file kill switch, matching
-          // the GET share route so disabled file snapshots aren't copied into forks.
-          snapshotFiles: !isFileSnapshotKillSwitchActive(),
-          sharedContentPreflight: createShareContentPreflight(req.config?.filters, {
-            onTraversalFailure: reportLocatorTraversalFailure,
-            sharedFileMetadata: true,
-            legacyPii: req.config?.messageFilter?.pii,
+        /* The source is read through the link's pass; the copy is written as the viewer, in a context of its own. */
+        const result = await readThrough(req.sharePass, () =>
+          forkSharedConversation({
+            shareId: req.params.shareId,
+            shareResourceId: req.shareResourceId,
+            requestUserId: req.user.id,
+            userRole: req.user.role,
+            userTenantId: req.user.tenantId,
+            targetMessageIndex: req.body?.targetMessageIndex,
+            shareRevision: req.body?.shareRevision,
+            // Viewer-independent: honor the global shared-file kill switch, matching
+            // the GET share route so disabled file snapshots aren't copied into forks.
+            snapshotFiles: !isFileSnapshotKillSwitchActive(),
+            sharedContentPreflight: createShareContentPreflight(req.config?.filters, {
+              onTraversalFailure: reportLocatorTraversalFailure,
+              sharedFileMetadata: true,
+              legacyPii: req.config?.messageFilter?.pii,
+            }),
           }),
-        });
+        );
         if (!result) {
           return res.status(404).json({ message: 'Shared conversation not found' });
         }
@@ -528,9 +591,12 @@ if (allowSharedLinks) {
         if (liveFile?.status === 'pending' && liveFile.updatedAt instanceof Date) {
           const ageMs = Date.now() - liveFile.updatedAt.getTime();
           if (ageMs > PREVIEW_LAZY_SWEEP_CUTOFF_MS) {
-            const swept = await updateFile(
-              { file_id, status: 'failed', previewError: 'orphaned' },
-              { status: 'pending', updatedAt: liveFile.updatedAt },
+            /* A viewer's poll ends a render that died: the head's own repair of the record. */
+            const swept = await installationWork('timed-job', () =>
+              updateFile(
+                { file_id, status: 'failed', previewError: 'orphaned' },
+                { status: 'pending', updatedAt: liveFile.updatedAt },
+              ),
             );
             if (swept) {
               liveFile = swept;

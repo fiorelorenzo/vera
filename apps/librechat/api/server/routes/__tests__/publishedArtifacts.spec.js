@@ -52,6 +52,7 @@ function publish(root, slug, over = {}) {
       question: 'Which one?',
       createdAt: '2026-10-19T08:00:00Z',
       by: 'omp',
+      userId: 'user-1',
       ...over,
     }),
   );
@@ -76,7 +77,7 @@ describe('/api/artifacts', () => {
     fs.mkdirSync(root);
     process.env.TENANT_ARTIFACTS_DIR = root;
     process.env.JWT_SECRET = 'a-jwt-secret-for-the-tests';
-    /** An artifact with no stamp is the owner's: the session of these tests is the owner. */
+    /** The session of these tests is the owner, and the artifacts are theirs unless a test says whose. */
     process.env.TENANT_ACCESS = JSON.stringify({
       owner: SESSION.email,
       member: { grants: [], voices: ['*'], connectors: ['*'] },
@@ -822,7 +823,7 @@ describe('/api/artifacts', () => {
 
     it('shows a guest nothing when the tenant layer is off, whoever stamped the artifact', async () => {
       delete process.env.TENANT_ACCESS;
-      publish(root, 'unstamped', {});
+      publish(root, 'unstamped', { userId: undefined });
       publish(root, 'for-all', { userId: 'uA', share: { everyone: true, users: [] } });
       mockUser = { id: 'uGuest', email: 'guest@example.test', role: 'GUEST' };
       expect((await request(app).get('/api/artifacts/items')).body.items).toEqual([]);
@@ -871,14 +872,13 @@ describe('/api/artifacts', () => {
       expect(claims).toMatchObject({ uid: 'uA', aud: 'artifacts' });
     });
 
-    it('gives an artifact with no stamp to the owner and to nobody else', async () => {
-      publish(root, 'old-one');
-      mockUser = A;
-      expect((await request(app).get('/api/artifacts/items')).body.count).toBe(0);
-      expect((await request(app).get('/api/artifacts/items/old-one/ticket')).status).toBe(404);
-      mockUser = OWNER;
-      expect((await request(app).get('/api/artifacts/items')).body.count).toBe(1);
-      expect((await request(app).get('/api/artifacts/items/old-one/ticket')).status).toBe(200);
+    it('gives an artifact with no stamp to nobody, the owner included', async () => {
+      publish(root, 'old-one', { userId: undefined });
+      for (const user of [A, OWNER]) {
+        mockUser = user;
+        expect((await request(app).get('/api/artifacts/items')).body.count).toBe(0);
+        expect((await request(app).get('/api/artifacts/items/old-one/ticket')).status).toBe(404);
+      }
     });
 
     it('a ticket the owner of the artifact was given opens its files, and no session is asked', async () => {

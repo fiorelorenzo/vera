@@ -102,9 +102,26 @@ Beside the tenant lists, `apps/librechat/config/record-owners.js` puts every one
 
 A spec fails when a collection is in no kind or in two, or names a field its model does not have. The fields no schema can prove, of a collection with no model or inside a free-form value, are written out in the spec. Nothing filters by these kinds yet: they change no query and no record.
 
+## One door to another person's record
+
+What somebody else owns is read one way (`data-schemas/src/tenant/door.ts`): the grant is checked first, then a **pass** is made for that record alone, with what the record brings with it, named in `SHARED_KINDS`:
+
+| Shared | It brings |
+| --- | --- |
+| a chat (its shared link) | the chat, its messages and the files they hold |
+| a project | nothing: a member's chats and files in it are their own |
+| an agent | its actions and attached files (its avatar is a field of the record) |
+| a skill | its files |
+| a prompt group | its prompts |
+| a file, a connector, a code environment | nothing |
+
+A narrow read runs through the pass (`readThrough`): a query of a model for anything else, another record of the same owner included, is refused there, and so is any write but an update of the record itself. The guard sits where the tenant rule does, so a model's own `bulkWrite` and the database driver are outside it. A route or a run that also reads the person's own records keeps the record open for the request instead (`leaveOpen`), and the rule that filters by owner asks `isOpened` about each query; an open record does not yet say whether its grant was to read or to change it. Nothing filters by owner yet, so outside `readThrough` no query is refused. An artifact's door is its service's own (`src/services/artifacts/store.mjs`), which answers "not found" for every artifact the person has no grant on.
+
+The installation's own work over people's records names why, from the closed list `INSTALLATION_REASONS`: `installationWork` within the tenant (erasure, export, an administrator's usage, the lists of guests and invitations), `runAsSystem` across tenants. Every file that uses `runAsSystem` or the database driver past the models is listed with its reason in `apps/librechat/config/system-calls.js`, and a spec fails on a new use.
+
 ## Queries that name no owner
 
-Before anything is refused, the head can say what would be. It is off unless `VERA_OWNER_REPORT` is set: `true` logs one warning a place (`[owner] would refuse ...`), an absolute path appends one JSON line a place to that file. A report holds the collection, the operation, the calling file and the one it was called from, why (no person named, or another one) and who asked (a signed-in person, nobody, the system). It never holds a filter or a record, and the query runs exactly as before.
+Before anything is refused, the head can say what would be. It is off unless `VERA_OWNER_REPORT` is set: `true` logs one warning a place (`[owner] would refuse ...`), an absolute path appends one JSON line a place to that file. A report holds the collection, the operation, the calling file and the one it was called from, why (no person named, or another one) and who asked (a signed-in person or nobody). It never holds a filter or a record, and the query runs exactly as before.
 
 An installation turns it on with `VERA_OWNER_REPORT=true` in `install.env` ([running](../operate/running.md#finding-queries-that-name-no-owner)); the head is then given the file's path. A hand edit of the head's env file does not last over a render. Prefer a path to `true`: the log is rotated away. Neither a line nor its fallback to the log carries a person's id, a request id or a request path.
 
@@ -113,7 +130,8 @@ It covers the person and shared collections kept by a model or by `tenantCollect
 - **Only the head is covered.** The services that read the database with their own drivers (skills, planning, projects, routine notify, Settings, the spend ledger) report nothing.
 - **Silence means nothing ran.** A path nobody used while it was on is never listed.
 - **Another person** is only told apart where the owner is an account id and somebody is signed in. Another person's email or owner hash goes unsaid, and so do the encrypted collections.
-- **Exceptions are wide.** `OWNER_EXCEPTIONS` (`packages/data-schemas/src/tenant/owner.ts`) skips all of `aclentries`, and a file exception hides any query of that collection with the file anywhere among its callers.
+- **Named work and open records are not said.** The installation's own work (`installationWork`, `runAsSystem`) and a query that asks only for records a grant opened to the request (see below) are left out, a write to an opened record included.
+- **Exceptions are wide.** `OWNER_EXCEPTIONS` (`packages/data-schemas/src/tenant/owner.ts`) skips all of `aclentries`.
 - A native query written without the wrapper, a model's own `bulkWrite`, a `$lookup` or `$unionWith` into another collection, an owner an update or a replacement removes, an upsert written as a pipeline and a team's records (no owner field yet) are not judged. The query a `populate` makes may name no file.
 
 ## Updating from the shared secret

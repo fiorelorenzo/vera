@@ -48,6 +48,7 @@ function publish(root, slug, over = {}) {
       question: 'Which layout?',
       createdAt: '2026-10-19T08:00:00Z',
       by: 'omp',
+      userId: 'user-1',
       questions: QUESTIONS,
       conversationId: CONVERSATION,
       ...over,

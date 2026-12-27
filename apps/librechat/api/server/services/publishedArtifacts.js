@@ -212,8 +212,8 @@ function readShare(stored) {
 }
 
 /**
- * What `user` is to the artifact whose manifest is `raw`: `'owner'` (the person it was published for; an unstamped one is the
- * owner's), `'reader'` (it is shared with everyone, or with them by name: read only; "everyone" is the installation's people, never a
+ * What `user` is to the artifact whose manifest is `raw`: `'owner'` (the person it was published for; an unstamped one is
+ * nobody's), `'reader'` (it is shared with everyone, or with them by name: read only; "everyone" is the installation's people, never a
  * guest, which reads only what names it), or `null` (it is none of theirs, and then it
  * does not exist for them). With the tenant layer off every person is the owner, as for every other record.
  */

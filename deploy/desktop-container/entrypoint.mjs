@@ -13,7 +13,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readDocument, storeDocument } from "./document.mjs";
+import { listDocuments, readDocument, storeDocument } from "./document.mjs";
 import { controllerAt, createFront, dial } from "./front.mjs";
 
 const DOCUMENTS = "/data/documents";
@@ -24,11 +24,18 @@ const GEOMETRY = "1280x800";
 const SOCKET = "/run/desktop/front.sock";
 const CONTROLLER_PORT = 8000;
 const START_MS = 60_000;
+/** How long a desktop whose document was closed stays up, so that its caller takes what was saved: the caller looks every few seconds. */
+const ENDED_MS = 20_000;
 
 const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
+let state = "waiting";
 const fail = (why) => {
+  if (state === "ended") return;
   process.stderr.write(`desktop: ${why}\n`);
-  process.exit(1);
+  // Once the document showed there may be saved work in memory: the front goes on giving it out for a while.
+  if (state !== "ready") process.exit(1);
+  state = "ended";
+  setTimeout(() => process.exit(1), ENDED_MS);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => process.exit(0));
@@ -116,7 +123,6 @@ async function ask(path) {
   }
 }
 await until("the desktop controller was not ready", async () => Boolean(await ask("/health/ready")));
-let state = "waiting";
 /** Starts LibreOffice on the document that arrived, or on an empty one, and is ready once it shows. */
 async function open({ name, bytes, app }) {
   state = "starting";
@@ -126,7 +132,8 @@ async function open({ name, bytes, app }) {
     "LibreOffice",
     "/usr/lib/libreoffice/program/soffice",
     [`-env:UserInstallation=file://${PROFILE}`, "--norestore", "--nologo", "--nofirststartwizard", name === undefined ? `--${app}` : join(DOCUMENTS, name)],
-    { extra: { GTK_MODULES: "gail:atk-bridge", SAL_USE_VCLPLUGIN: "gtk3", NO_AT_BRIDGE: "0" } },
+    // Its home is the document directory, so that "Save" of a new document and "Save as" start where a saved file is taken out from.
+    { extra: { HOME: DOCUMENTS, GTK_MODULES: "gail:atk-bridge", SAL_USE_VCLPLUGIN: "gtk3", NO_AT_BRIDGE: "0" } },
   );
   let shown = false;
   const watcher = run("the document watcher", "python3", ["/opt/desktop/watch.py"], {
@@ -143,6 +150,7 @@ async function open({ name, bytes, app }) {
 const desktop = {
   state: () => state,
   read: (name) => readDocument(DOCUMENTS, name),
+  list: () => listDocuments(DOCUMENTS),
   open: (document) => open(document).catch((err) => fail(`the document could not be opened (${err.code ?? err.message})`)),
 };
 dial(createFront({ token: TOKEN, controller, desktop }), SOCKET);

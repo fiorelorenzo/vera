@@ -46,6 +46,7 @@ jest.mock('~/server/services/Config/app', () => ({
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
   USAGE_GROUP_BY: ['person', 'voice', 'model', 'provider', 'project', 'conversation', 'job', 'day'],
+  installationWork: (_reason, work) => work(),
 }));
 
 const router = require('../tenantUsage');

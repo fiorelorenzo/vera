@@ -52,7 +52,7 @@ const path = require('path');
 const { createHash, timingSafeEqual } = require('node:crypto');
 const express = require('express');
 const mongoose = require('mongoose');
-const { logger, USAGE_GROUP_BY } = require('@librechat/data-schemas');
+const { logger, USAGE_GROUP_BY, installationWork } = require('@librechat/data-schemas');
 const {
   getBalanceConfig,
   modelProviderIndex,
@@ -295,7 +295,7 @@ router.get('/', requireJwtAuth, async (req, res) => {
   /** The person's rows, whatever `scope` says, unless the person may see everyone's. */
   const everyone = seesEveryone(req.user) && requested === 'all';
 
-  try {
+  const read = async () => {
     const report = await db.aggregateUsage({
       from,
       to,
@@ -307,6 +307,13 @@ router.get('/', requireJwtAuth, async (req, res) => {
       groupBy,
       report.groups.map((group) => group.key),
     );
+    return { report, labels };
+  };
+
+  try {
+    const { report, labels } = everyone
+      ? await installationWork('admin-usage', read)
+      : await read();
     res.set('Cache-Control', 'no-store');
     return res.json({
       from: from.toISOString(),

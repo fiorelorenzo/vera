@@ -4,7 +4,12 @@
 const path = require('path');
 const mongoose = require('mongoose');
 const { randomUUID } = require('node:crypto');
-const { createModels, runAsSystem, tenantStorage } = require('@librechat/data-schemas');
+const {
+  createModels,
+  runAsSystem,
+  tenantStorage,
+  installationWork,
+} = require('@librechat/data-schemas');
 const { User } = createModels(mongoose);
 require('module-alias')({ base: path.resolve(__dirname, '..', 'api') });
 const {
@@ -65,7 +70,9 @@ async function gracefulExit(code = 0) {
   }
 
   // 2) Find user
-  const user = await User.findOne({ email: email.toLowerCase() });
+  const user = await installationWork('erasure', () =>
+    User.findOne({ email: email.toLowerCase() }),
+  );
   if (!user) {
     console.yellow(`No user found with email "${email}"`);
     return gracefulExit(0);

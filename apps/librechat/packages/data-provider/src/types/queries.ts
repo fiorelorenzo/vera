@@ -184,6 +184,21 @@ export interface SharedLinksResponse {
   hasNextPage: boolean;
 }
 
+/** A chat shared with the signed-in person by name or through their role. */
+export interface SharedWithMeChat {
+  shareId: string;
+  title: string;
+  sharedBy: { name: string; avatar?: string };
+  /** When it was shared with them or last updated, whichever is later. */
+  sharedAt: string;
+  /** Opened since it was last updated. */
+  seen: boolean;
+}
+
+export interface SharedWithMeChatsResponse {
+  chats: SharedWithMeChat[];
+}
+
 export interface SharedLinkQueryData {
   pages: SharedLinksResponse[];
   pageParams: (string | null)[];

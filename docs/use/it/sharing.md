@@ -2,25 +2,34 @@
 
 Fai leggere o lavorare gli altri su qualcosa di tuo. Cosa puoi condividere dipende dal tuo ruolo.
 
+Accanto al nome di una chat, di un progetto, di un artefatto e di un agente, un pulsante dice chi lo vede: **Solo tu**, una persona, **Marta e altre 2**, un ruolo, **Tutti** o **Chiunque abbia il link**. Premilo per cambiarlo. Sul telefono, in una chat e in un artefatto si vede solo l'icona. Non cambia nulla finché non premi **Condividi** (o **Salva**); se chiudi il pannello, le scelte si perdono.
+
 ## Una chat
 
-1. Apri il menu della chat e scegli **Condividi**.
-2. Aggiungi persone o ruoli, o scegli chi ha il link. **Cosa vedranno** mostra la copia.
+1. Premi il pulsante nell'intestazione della chat, o scegli **Condividi** nel menu della chat.
+2. Aggiungi persone o ruoli, o scegli chi ha il link. La riga sotto dice cosa vedranno; **Altre opzioni** mostra la copia.
+3. Premi **Condividi**.
 
 La copia è di sola lettura. Smette di funzionare alla data indicata.
+
+Una chat condivisa con te per nome o con il tuo ruolo si trova anche nell'elenco delle chat, sotto **Condivise con te**, con chi l'ha condivisa. Un punto segna ciò che non hai aperto, o ciò che è stato aggiornato da quando l'hai fatto. Esce dall'elenco quando la condivisione finisce.
 
 Dove l'installazione lo permette, **Chiunque abbia il link** fa leggere la chat a chi ha il link, risultati degli strumenti compresi, senza accedere. Anche un artefatto può avere un link pubblico.
 
 ## Un progetto
 
 1. Apri il progetto.
-2. Premi il pulsante di condivisione in alto e aggiungi le persone.
+2. Premi il pulsante in alto, aggiungi le persone e premi **Condividi**.
 
 Chi aggiungi può modificare o solo leggere. Legge anche ciò che c'è già nelle pagine e ciò che aspetta il tuo sì. Le sue chat nel progetto restano private.
 
 ## Un artefatto
 
-Apri **Artefatti**, scegline uno e premi **Condividi**.
+Apri **Artefatti**, scegline uno e premi il pulsante accanto al titolo.
+
+## Un agente
+
+Apri l'agente nell'editor e premi il pulsante sopra **Salva**. Chi lo usa lavora con i propri account.
 
 ## Qualcuno di fuori
 
