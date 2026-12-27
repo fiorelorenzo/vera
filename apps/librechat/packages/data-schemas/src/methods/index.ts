@@ -55,6 +55,7 @@ import {
 } from './refreshTokenBridge';
 import { createSessionMethods, DEFAULT_REFRESH_TOKEN_EXPIRY, type SessionMethods } from './session';
 import { createPasskeyMethods, type PasskeyMethods } from './passkey';
+import { createPersonAgentMethods, type PersonAgentMethods } from './personAgent';
 import { createUserMethods, DEFAULT_SESSION_EXPIRY, type UserMethods } from './user';
 import { createTokenMethods, type TokenMethods } from './token';
 import { createTokenListMethods, type TokenListMethods } from './tokenList';
@@ -343,6 +344,7 @@ export type AllMethods = PermissionPrincipalStorage &
   OpenIDRefreshFlightMethods &
   ResourceLockMethods &
   PasskeyMethods &
+  PersonAgentMethods &
   RoleMethods &
   KeyMethods &
   FileMethods &
@@ -599,6 +601,7 @@ export function createMethods(
     ...createResourceLockMethods(mongoose),
     ...createSubagentContentMethods(mongoose),
     ...createPasskeyMethods(mongoose),
+    ...createPersonAgentMethods(mongoose),
     ...roleMethods,
     ...createKeyMethods(mongoose),
     ...createFileMethods(mongoose),
@@ -672,6 +675,7 @@ export {
 export type {
   UserMethods,
   PasskeyMethods,
+  PersonAgentMethods,
   SessionMethods,
   TokenMethods,
   RefreshTokenBridgeMethods,

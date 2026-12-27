@@ -28,6 +28,7 @@ const {
   choicesOf,
   servicesFor,
 } = require('~/server/services/tenantVera');
+const { isLookOrAnswerPart } = require('~/server/services/tenantAgentParts');
 const { setUserVera, setUserVeraServer } = require('~/models');
 
 const router = express.Router();
@@ -82,7 +83,7 @@ function writePart(part, values) {
       return res.status(400).json({ error: `one of ${Object.keys(values).join(', ')} at a time` });
     }
     const [[key, value]] = set;
-    if (!Object.hasOwn(values, key) || (value !== null && !values[key].includes(value))) {
+    if (!isLookOrAnswerPart(values, key, value)) {
       return res.status(400).json({ error: `${part} has no such value` });
     }
     try {

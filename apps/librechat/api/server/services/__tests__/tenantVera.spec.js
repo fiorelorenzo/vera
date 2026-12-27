@@ -38,6 +38,7 @@ const {
   withPersonalLook,
   withoutOffSources,
 } = require('../tenantVera');
+const { LOOK_VALUES: EVERY_LOOK } = require('../tenantAgentParts');
 
 const ada = {
   id: 'ada',
@@ -79,6 +80,7 @@ it('knows the ids the head draws, and of the characters only the women', () => {
   expect(LOOK_VALUES.character).toEqual([...head.WOMEN]);
   expect(LOOK_VALUES.color).toEqual([...head.FACE_COLORS]);
   expect(LOOK_VALUES.accessory).toEqual([...head.FACE_ACCESSORIES]);
+  expect(EVERY_LOOK.character).toEqual([...head.CHARACTER_IDS]);
 });
 
 describe('a service turned off', () => {

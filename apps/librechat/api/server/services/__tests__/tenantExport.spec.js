@@ -90,6 +90,12 @@ beforeEach(async () => {
         headers: { authorization: `${mark}-header-secret` },
       },
     });
+    await mongoose.connection.db.collection('personagents').insertOne({
+      user: new mongoose.Types.ObjectId(userId),
+      state: 'live',
+      name: `${mark}-agent`,
+      instructions: `${mark}-wishes`,
+    });
     const uploads = path.join(root, 'uploads', userId);
     fs.mkdirSync(uploads, { recursive: true });
     fs.writeFileSync(path.join(uploads, `${name}-file__note.txt`), `${mark}-file`);
@@ -195,6 +201,7 @@ describe('a person’s export', () => {
       initiative: false,
     });
     expect(entries['made/connectors.json']).toContain('https://mcp.example.com');
+    expect(entries['made/own agents.json']).toContain('zzada-wishes');
     expect(all).not.toMatch(/zzbea|Bea|bbbbbbbbbbbbbbbbbbbbbbbb/);
     expect(all).not.toMatch(/password-hash|totp-secret|key-value|header-secret|token-in-the-path/);
   });
