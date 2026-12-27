@@ -30,6 +30,8 @@ export const EXPORT_PATH = "/export";
 export const EXPORT_AUDIENCE = "export";
 /** How many bytes of files the head still takes for this export. */
 export const EXPORT_BUDGET_HEADER = "x-vera-export-budget";
+/** Where an answer that was lost stood, as the service said it (`{"at": ...}`): base64url JSON. */
+export const EXPORT_RESUME_HEADER = "x-vera-export-resume";
 /** The head's account ids, which is all a person is ever erased by. */
 export const ACCOUNT_ID = /^[0-9a-f]{24}$/;
 
@@ -70,17 +72,38 @@ export function exportPerson(headers, { tenant, key, now }) {
   return { ok: true, person: { userId, email, addresses } };
 }
 
-/** Writes each store's part into `res`; one that throws is reported failed, and the head asks the service again. */
-async function give(res, exporters, person, { budget, log }) {
+const resumeFrom = (header) => {
+  try {
+    return header ? JSON.parse(Buffer.from(String(header), "base64url").toString("utf8")) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Writes each store's part into `res`; one that throws is reported failed, and the head asks the service again, which goes on from where the answer stood. */
+async function give(res, exporters, person, { budget, resume, log }) {
   res.writeHead(200, { "content-type": BUNDLE_TYPE, "cache-control": "no-store" });
   const bundle = createBundle(res, { budget });
-  const results = {};
+  const results = { ...resume?.done };
+  // Once a store failed nothing after it is marked: asked again, the head drops what came since and the failed one is written from where it stood.
+  let sound = true;
   for (const [store, run] of Object.entries(exporters)) {
-    const part = bundle.part();
+    if (results[store]) continue;
+    await bundle.say(store);
+    const here = resume?.store === store ? resume : {};
+    const part = bundle.part({
+      from: here.from,
+      count: here.count,
+      mark: async (from, count) => {
+        if (sound) await bundle.at({ done: results, store, from, count });
+      },
+    });
     try {
       await run(person, part);
       results[store] = outcome(part.count);
+      if (sound) await bundle.at({ done: results });
     } catch (error) {
+      sound = false;
       if (bundle.broken()) throw error;
       log({ level: "error", msg: "export failed", store, error: String(error?.message ?? error).slice(0, 300) });
       results[store] = failed(error?.message ?? error);
@@ -177,7 +200,7 @@ export function createErasureRoute({ tenant, tenantId, erase, remaining, erased,
       }
       const budget = Number(req.headers[EXPORT_BUDGET_HEADER] ?? Infinity);
       try {
-        await give(res, exporters, asked.person, { budget: budget >= 0 ? budget : Infinity, log });
+        await give(res, exporters, asked.person, { budget: budget >= 0 ? budget : Infinity, resume: resumeFrom(req.headers[EXPORT_RESUME_HEADER]), log });
       } catch (error) {
         log({ level: "error", msg: "export cut", error: String(error?.message ?? error).slice(0, 300) });
         res.destroy();

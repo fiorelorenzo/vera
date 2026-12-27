@@ -514,7 +514,13 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
       made?.log.flush({ all: true });
       const name = sandboxEgressDirName(userId);
       const theirs = readdirSync(logDir).filter((file) => file === `${name}.log` || file.startsWith(`${name}.log.`) || file === `${name}.deny.log` || file.startsWith(`${name}.deny.log.`));
-      return theirs.sort().map((file) => ({ name: file.slice(name.length + 1), text: readFileSync(join(logDir, file), "utf8") }));
+      // Held whole on the way out: past this the newest are given and the others named.
+      let left = 16 * 1024 * 1024;
+      return theirs.sort().map((file) => {
+        const size = statSync(join(logDir, file)).size;
+        left -= size;
+        return { name: file.slice(name.length + 1), text: left >= 0 ? readFileSync(join(logDir, file), "utf8") : `(left out: ${size} bytes, past what an export holds of these logs)\n` };
+      });
     },
 
     /** The person's own proxy objects, for a test: what keys it holds and the log's path. */

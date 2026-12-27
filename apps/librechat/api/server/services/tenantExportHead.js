@@ -124,17 +124,13 @@ function textOf(message) {
     .join('\n\n');
 }
 
-const transcript = (conversation, messages) =>
-  [
-    `# ${conversation.title || conversation.conversationId}`,
-    '',
-    ...messages.flatMap((message) => [
-      `## ${message.sender || (message.isCreatedByUser ? 'You' : 'Vera')} (${day(message.createdAt)})`,
-      '',
-      textOf(message),
-      '',
-    ]),
-  ].join('\n');
+async function* transcript(conversation, messages) {
+  yield Buffer.from(`# ${conversation.title || conversation.conversationId}\n\n`);
+  for await (const message of messages) {
+    const sender = message.sender || (message.isCreatedByUser ? 'You' : 'Vera');
+    yield Buffer.from(`## ${sender} (${day(message.createdAt)})\n\n${textOf(message)}\n\n`);
+  }
+}
 
 const csvLine = (row, columns) =>
   columns
@@ -154,22 +150,59 @@ async function* csv(rows, columns) {
   }
 }
 
-/** Every record of `collection` that is theirs, oldest first, with only `fields`. */
+/** Every record of `collection` that is theirs, oldest first, with only `fields`: read one by one, never all at once. */
 const theirs = (ctx, collection, filter, fields) =>
   ctx.db
     .collection(collection)
     .find(filter, {
       projection: { _id: 0, ...Object.fromEntries(fields.map((field) => [field, 1])) },
     })
-    .sort({ _id: 1 })
-    .toArray();
+    .sort({ _id: 1 });
 
-/** Writes `records` as `name`, or nothing when there are none. */
-const list = async (out, name, records) => {
-  if (records.length > 0) {
-    await out.json(name, records);
+/** The records of each source as the items of a JSON array, `,` between them. */
+async function* items(sources, map = (record) => record) {
+  let count = 0;
+  for (const source of sources) {
+    for await (const record of source) {
+      yield Buffer.from(`${count++ > 0 ? ',' : ''}\n${JSON.stringify(map(record))}`);
+    }
   }
-};
+}
+
+/** `head`, the items and `tail` as `name`; nothing when there are no records, unless `always`. */
+async function array(out, name, sources, { map, head = '[', tail = '\n]\n', always } = {}) {
+  const rows = items(sources, map);
+  const first = await rows.next();
+  if (first.done && !always) {
+    return;
+  }
+  await out.stream(
+    name,
+    Readable.from(
+      (async function* () {
+        yield Buffer.from(head);
+        if (!first.done) {
+          yield first.value;
+          yield* rows;
+        }
+        yield Buffer.from(tail);
+      })(),
+    ),
+  );
+}
+
+/** Writes the records as `name`, or nothing when there are none. */
+const list = (out, name, sources, map) => array(out, name, [sources].flat(), { map });
+
+/** Few records by their nature, held to be put together: past this many the part is refused rather than the head fill up. */
+const HELD = 10_000;
+async function held(cursor) {
+  const records = await cursor.limit(HELD + 1).toArray();
+  if (records.length > HELD) {
+    throw new Error('too large to hold');
+  }
+  return records;
+}
 
 /** Their id as the head's records keep it: a string in some, an ObjectId in others. */
 const eitherId = (ctx) => ({ $in: ctx.ids });
@@ -191,27 +224,27 @@ const EXPORTERS = {
     await list(
       out,
       'account/sign-in devices.json',
-      await theirs(ctx, 'tenantsignindevices', { userId: ctx.userId }, ['at']),
+      theirs(ctx, 'tenantsignindevices', { userId: ctx.userId }, ['at']),
     );
     await list(out, 'account/keys.json', [
-      ...(await theirs(ctx, ctx.models('Key'), mine, ['name', 'expiresAt'])),
-      ...(await theirs(ctx, ctx.models('AgentApiKey'), mine, [
+      theirs(ctx, ctx.models('Key'), mine, ['name', 'expiresAt']),
+      theirs(ctx, ctx.models('AgentApiKey'), mine, [
         'name',
         'createdAt',
         'lastUsedAt',
         'expiresAt',
-      ])),
-      ...(await theirs(ctx, 'tenantprogramkeys', { userId: ctx.userId }, [
+      ]),
+      theirs(ctx, 'tenantprogramkeys', { userId: ctx.userId }, [
         'name',
         'createdAt',
         'lastUsedAt',
         'expiresAt',
-      ])),
+      ]),
     ]);
     await list(
       out,
       'account/apps let in.json',
-      await theirs(ctx, 'tenantoutsideaccesses', { userId: ctx.userId }, [
+      theirs(ctx, 'tenantoutsideaccesses', { userId: ctx.userId }, [
         'name',
         'createdAt',
         'endedAt',
@@ -221,12 +254,12 @@ const EXPORTERS = {
     await list(
       out,
       'account/apps let in, choices.json',
-      await theirs(ctx, 'tenantoutsidechoices', { userId: ctx.userId }, ['levels']),
+      theirs(ctx, 'tenantoutsidechoices', { userId: ctx.userId }, ['levels']),
     );
     await list(
       out,
       'account/apps let in, calls.json',
-      await theirs(ctx, 'tenantoutsidecalls', { userId: ctx.userId }, [
+      theirs(ctx, 'tenantoutsidecalls', { userId: ctx.userId }, [
         'tool',
         'function',
         'outcome',
@@ -243,33 +276,30 @@ const EXPORTERS = {
       .find(mine)
       .sort({ createdAt: 1 });
     for await (const conversation of conversations) {
-      const said = await messages
-        .find(
-          { ...mine, conversationId: conversation.conversationId },
-          { projection: { _id: 0, ...Object.fromEntries(PICK.message.map((key) => [key, 1])) } },
-        )
-        .sort({ createdAt: 1, _id: 1 })
-        .toArray();
+      const said = () =>
+        messages
+          .find(
+            { ...mine, conversationId: conversation.conversationId },
+            { projection: { _id: 0, ...Object.fromEntries(PICK.message.map((key) => [key, 1])) } },
+          )
+          .sort({ createdAt: 1, _id: 1 });
       const name = `chats/${day(conversation.createdAt).slice(0, 10)} ${safeName(conversation.title)} (${String(conversation.conversationId).slice(0, 8)})`;
-      await out.json(`${name}.json`, {
-        ...picked(conversation, PICK.conversation),
-        messages: said.map(({ content, ...message }) => ({
-          ...message,
-          content: partsOf(content),
-        })),
+      const about = JSON.stringify(picked(conversation, PICK.conversation)).slice(0, -1);
+      await array(out, `${name}.json`, [said()], {
+        map: ({ content, ...message }) => ({ ...message, content: partsOf(content) }),
+        head: `${about}${about === '{' ? '' : ','}"messages":[`,
+        tail: '\n]}\n',
+        always: true,
       });
-      await out.file(`${name}.md`, transcript(conversation, said));
+      await out.stream(`${name}.md`, Readable.from(transcript(conversation, said())));
     }
-    const records = await theirs(ctx, ctx.models('File'), mine, ['filename', 'filepath', 'source']);
     /** The name a file was given, by the name it is stored under. */
-    const given = new Map(
-      records
-        .filter((record) => record.filepath)
-        .map((record) => [
-          path.posix.basename(String(record.filepath).split('?')[0]),
-          record.filename,
-        ]),
-    );
+    const given = new Map();
+    for await (const record of theirs(ctx, ctx.models('File'), mine, ['filename', 'filepath'])) {
+      if (record.filepath) {
+        given.set(path.posix.basename(String(record.filepath).split('?')[0]), record.filename);
+      }
+    }
     for (const file of await ctx.files.list(ctx.userId)) {
       const stored = path.posix.basename(file.name);
       const name = given.get(stored) ?? given.get(encodeURIComponent(stored)) ?? stored;
@@ -292,7 +322,7 @@ const EXPORTERS = {
     await list(
       out,
       'chats/shared links.json',
-      await theirs(ctx, ctx.models('SharedLink'), mine, [
+      theirs(ctx, ctx.models('SharedLink'), mine, [
         'title',
         'conversationId',
         'createdAt',
@@ -302,12 +332,12 @@ const EXPORTERS = {
     await list(
       out,
       'chats/tags.json',
-      await theirs(ctx, ctx.models('ConversationTag'), mine, ['tag', 'description', 'count']),
+      theirs(ctx, ctx.models('ConversationTag'), mine, ['tag', 'description', 'count']),
     );
     await list(
       out,
       'chats/presets.json',
-      await theirs(ctx, ctx.models('Preset'), mine, [
+      theirs(ctx, ctx.models('Preset'), mine, [
         'title',
         'endpoint',
         'model',
@@ -319,17 +349,17 @@ const EXPORTERS = {
     await list(
       out,
       'chats/favorite tools.json',
-      await theirs(ctx, ctx.models('ToolFavorite'), mine, ['toolKey', 'type', 'createdAt']),
+      theirs(ctx, ctx.models('ToolFavorite'), mine, ['toolKey', 'type', 'createdAt']),
     );
     await list(
       out,
       'chats/suggested prompts.json',
-      await theirs(ctx, 'quickprompts', mine, ['prompts', 'createdAt']),
+      theirs(ctx, 'quickprompts', mine, ['prompts', 'createdAt']),
     );
     await list(
       out,
       'memory/notes.json',
-      await theirs(ctx, ctx.models('MemoryEntry'), { userId: eitherId(ctx) }, [
+      theirs(ctx, ctx.models('MemoryEntry'), { userId: eitherId(ctx) }, [
         'key',
         'value',
         'updated_at',
@@ -338,7 +368,7 @@ const EXPORTERS = {
     await list(
       out,
       'schedules/schedules.json',
-      await theirs(ctx, ctx.models('Schedule'), mine, [
+      theirs(ctx, ctx.models('Schedule'), mine, [
         'id',
         'name',
         'prompt',
@@ -357,7 +387,7 @@ const EXPORTERS = {
     await list(
       out,
       'schedules/runs.json',
-      await theirs(ctx, ctx.models('ScheduleRun'), mine, [
+      theirs(ctx, ctx.models('ScheduleRun'), mine, [
         'scheduleId',
         'firedAt',
         'status',
@@ -370,28 +400,26 @@ const EXPORTERS = {
 
   async creations(ctx, out) {
     const by = { author: eitherId(ctx) };
-    await list(out, 'made/agents.json', await theirs(ctx, ctx.models('Agent'), by, PICK.agent));
-    const groups = await ctx.db
-      .collection(ctx.models('PromptGroup'))
-      .find(by)
-      .sort({ _id: 1 })
-      .toArray();
+    await list(out, 'made/agents.json', theirs(ctx, ctx.models('Agent'), by, PICK.agent));
+    const groups = ctx.db.collection(ctx.models('PromptGroup')).find(by).sort({ _id: 1 });
     const prompts = ctx.db.collection(ctx.models('Prompt'));
-    const written = [];
-    for (const group of groups) {
-      const versions = await prompts
-        .find(
-          { groupId: group._id, ...by },
-          { projection: { _id: 0, type: 1, prompt: 1, createdAt: 1 } },
-        )
-        .sort({ createdAt: 1 })
-        .toArray();
-      written.push({
-        ...picked(group, ['name', 'category', 'oneliner', 'command', 'createdAt']),
-        versions,
-      });
+    async function* written() {
+      for await (const group of groups) {
+        const versions = await held(
+          prompts
+            .find(
+              { groupId: group._id, ...by },
+              { projection: { _id: 0, type: 1, prompt: 1, createdAt: 1 } },
+            )
+            .sort({ createdAt: 1 }),
+        );
+        yield {
+          ...picked(group, ['name', 'category', 'oneliner', 'command', 'createdAt']),
+          versions,
+        };
+      }
     }
-    await list(out, 'made/prompts.json', written);
+    await list(out, 'made/prompts.json', written());
     const skillFiles = ctx.db.collection(ctx.models('SkillFile'));
     for await (const skill of ctx.db.collection(ctx.models('Skill')).find(by)) {
       const folder = `made/skills/${safeName(skill.name)} (${String(skill._id).slice(-6)})`;
@@ -416,28 +444,23 @@ const EXPORTERS = {
       }
     }
     /** A connector's configuration holds keys, and its address may too: its name and where it points. */
-    const connectors = await theirs(ctx, ctx.models('MCPServer'), by, ['serverName', 'config']);
-    await list(
-      out,
-      'made/connectors.json',
-      connectors.map(({ serverName, config }) => ({
-        name: serverName,
-        title: config?.title ?? null,
-        description: config?.description ?? null,
-        address: originOf(config?.url),
-      })),
-    );
+    const connectors = theirs(ctx, ctx.models('MCPServer'), by, ['serverName', 'config']);
+    await list(out, 'made/connectors.json', connectors, ({ serverName, config }) => ({
+      name: serverName,
+      title: config?.title ?? null,
+      description: config?.description ?? null,
+      address: originOf(config?.url),
+    }));
     const user = { user: eitherId(ctx) };
-    const actions = await theirs(ctx, ctx.models('Action'), user, ['action_id', 'metadata']);
-    await list(
-      out,
-      'made/actions.json',
-      actions.map(({ action_id: id, metadata }) => ({ id, domain: metadata?.domain ?? null })),
-    );
+    const actions = theirs(ctx, ctx.models('Action'), user, ['action_id', 'metadata']);
+    await list(out, 'made/actions.json', actions, ({ action_id: id, metadata }) => ({
+      id,
+      domain: metadata?.domain ?? null,
+    }));
     await list(
       out,
       'made/assistants.json',
-      await theirs(ctx, ctx.models('Assistant'), user, [
+      theirs(ctx, ctx.models('Assistant'), user, [
         'assistant_id',
         'endpoint',
         'conversation_starters',
@@ -446,7 +469,7 @@ const EXPORTERS = {
     await list(
       out,
       'made/code environments.json',
-      await theirs(ctx, ctx.models('CodeEnvironment'), { createdBy: eitherId(ctx) }, [
+      theirs(ctx, ctx.models('CodeEnvironment'), { createdBy: eitherId(ctx) }, [
         'name',
         'createdAt',
       ]),
@@ -457,7 +480,7 @@ const EXPORTERS = {
     await list(
       out,
       'chat projects/projects.json',
-      await theirs(ctx, ctx.models('ChatProject'), { user: eitherId(ctx) }, [
+      theirs(ctx, ctx.models('ChatProject'), { user: eitherId(ctx) }, [
         'name',
         'description',
         'instructions',
@@ -466,17 +489,23 @@ const EXPORTERS = {
   },
 
   async grants(ctx, out) {
-    const groups = await theirs(ctx, ctx.models('Group'), { memberIds: ctx.userId }, ['name']);
-    const grants = await theirs(ctx, ctx.models('SystemGrant'), { principalId: eitherId(ctx) }, [
-      'capability',
-      'grantedAt',
-    ]);
-    const guests = await theirs(ctx, 'tenantguests', { inviterId: ctx.userId }, [
-      'email',
-      'days',
-      'expiresAt',
-      'createdAt',
-    ]);
+    const groups = await held(
+      theirs(ctx, ctx.models('Group'), { memberIds: ctx.userId }, ['name']),
+    );
+    const grants = await held(
+      theirs(ctx, ctx.models('SystemGrant'), { principalId: eitherId(ctx) }, [
+        'capability',
+        'grantedAt',
+      ]),
+    );
+    const guests = await held(
+      theirs(ctx, 'tenantguests', { inviterId: ctx.userId }, [
+        'email',
+        'days',
+        'expiresAt',
+        'createdAt',
+      ]),
+    );
     if (groups.length + grants.length + guests.length > 0) {
       await out.json('account/groups, grants and guests.json', {
         groups: groups.map((group) => group.name),
@@ -509,7 +538,7 @@ const EXPORTERS = {
     await list(
       out,
       'usage/balance.json',
-      await theirs(ctx, ctx.models('Balance'), { user: eitherId(ctx) }, [
+      theirs(ctx, ctx.models('Balance'), { user: eitherId(ctx) }, [
         'tokenCredits',
         'refillAmount',
         'refillIntervalValue',
@@ -525,7 +554,7 @@ const EXPORTERS = {
     await list(
       out,
       'account/machines.json',
-      await theirs(ctx, ctx.models('Machine'), mine, [
+      theirs(ctx, ctx.models('Machine'), mine, [
         'name',
         'hostname',
         'os',
@@ -538,31 +567,21 @@ const EXPORTERS = {
     await list(
       out,
       'account/machine calls.json',
-      await theirs(ctx, ctx.models('MachineCall'), mine, [
-        'machine',
-        'server',
-        'tool',
-        'result',
-        'at',
-      ]),
+      theirs(ctx, ctx.models('MachineCall'), mine, ['machine', 'server', 'tool', 'result', 'at']),
     );
   },
 
   async channels(ctx, out) {
-    const channels = await theirs(ctx, ctx.models('ChannelIdentity'), { userId: ctx.userId }, [
+    const channels = theirs(ctx, ctx.models('ChannelIdentity'), { userId: ctx.userId }, [
       'accountLabel',
       'identity',
       'state',
       'createdAt',
     ]);
-    await list(
-      out,
-      'account/chat channels.json',
-      channels.map(({ identity, ...channel }) => ({
-        ...channel,
-        channel: identity?.channelId ?? null,
-      })),
-    );
+    await list(out, 'account/chat channels.json', channels, ({ identity, ...channel }) => ({
+      ...channel,
+      channel: identity?.channelId ?? null,
+    }));
   },
 };
 

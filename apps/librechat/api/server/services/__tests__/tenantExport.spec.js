@@ -222,6 +222,54 @@ describe('a person’s export', () => {
     expect(fs.readdirSync(path.join(root, 'exports'))).toEqual([`${first.ref}.zip`]);
   });
 
+  it('goes on from where a service’s answer stood when it was cut', async () => {
+    let now = Date.now();
+    const asked = [];
+    const exports_ = make({
+      now: () => now,
+      fetchFn: async (_url, { headers }) => {
+        const from = headers['x-vera-export-resume'];
+        asked.push(from && JSON.parse(Buffer.from(from, 'base64url')));
+        const frames = from
+          ? ['{"a":"pages/long.md","n":3}\ndef', '{"end":{"pages":{"state":"done","count":1}}}\n']
+          : [
+              '{"part":"pages"}\n{"f":"pages/long.md","n":3}\nabc',
+              '{"at":{"store":"pages","from":3}}\n{"a":"pages/long.md","n":3}\nxx',
+            ];
+        const response = Readable.from(frames.map((frame) => Buffer.from(frame)));
+        response.statusCode = 200;
+        return response;
+      },
+    });
+    const { ref } = await exports_.request(ADA);
+    await exports_.run(ref);
+    now += 10 * 60_000;
+    await exports_.tick();
+    expect(asked).toEqual([undefined, { store: 'pages', from: 3 }]);
+    const entries = await unzipped(path.join(root, 'exports', `${ref}.zip`));
+    expect(entries['pages/long.md']).toBe('abcdef');
+  });
+
+  it('gives up at once on what is too large to hold', async () => {
+    const exports_ = make({
+      fetchFn: async () => {
+        const response = Readable.from([
+          Buffer.from(
+            '{"end":{"pages":{"state":"failed","detail":"pages.md is too large to hold"}}}\n',
+          ),
+        ]);
+        response.statusCode = 200;
+        return response;
+      },
+    });
+    const { ref } = await exports_.request(ADA);
+    await exports_.run(ref);
+    expect(await exports_.view(ADA)).toMatchObject({
+      state: 'failed',
+      failure: { part: 'pages', code: 'large' },
+    });
+  });
+
   it('is removed when its days are over, and only then another may be asked', async () => {
     let now = Date.now();
     const exports_ = make({ now: () => now });
@@ -253,9 +301,11 @@ describe('a person’s export', () => {
       now += 60 * 60_000;
     }
     now -= 60 * 60_000;
-    expect(await failing.view(ADA)).toMatchObject({ state: 'failed' });
-    expect(await failing.request(ADA)).toMatchObject({ ok: false, status: 429, code: 'too_soon' });
-    now += 60 * 60_000;
+    /** It says which part stopped it and how, and may be asked again at once. */
+    expect(await failing.view(ADA)).toMatchObject({
+      state: 'failed',
+      failure: { part: 'pages', code: 'cut' },
+    });
     expect((await failing.request(ADA)).ref).not.toBe(ref);
 
     const small = make({ limit: 20 });
@@ -286,6 +336,10 @@ describe('the staging of an export', () => {
     expect(staging.files.map((file) => file.name)).toEqual(['a.txt', 'a (2).txt', 'a (3).txt']);
     expect(staging.skipped.map((file) => file.name)).toEqual(['b.txt', 'c.txt']);
     expect(staging.skippedCount()).toBe(2);
+    /** A file already there still grows once the number of files is reached. */
+    await staging.append('b.txt', Readable.from([Buffer.from('y')]));
+    await staging.append('a.txt', Readable.from([Buffer.from('y')]));
+    expect(staging.files.map((file) => file.size)).toEqual([1, 1, 2]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
