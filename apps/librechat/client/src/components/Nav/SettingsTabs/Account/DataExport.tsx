@@ -15,8 +15,8 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { FormEvent } from 'react';
 import type { TranslationKeys } from '~/hooks';
 import { isBackupCode } from '~/components/Auth/BackupCodeInput';
+import { formatSize, formatWhen } from '~/utils/format';
 import { useLocalize } from '~/hooks';
-import { formatFileSize } from '~/utils/files';
 import ActionRow from '../ActionRow';
 
 /** A person's own export (`docs/administer/multi-user.md`, "A person's own export"): where the server says theirs stands. */
@@ -51,10 +51,6 @@ function problemKey(error: unknown): TranslationKeys {
   }
   return PROBLEMS[response?.data?.code ?? ''] ?? 'com_export_error_failed';
 }
-
-/** A date in the language the screen is in, so a sentence never mixes two. */
-const when = (value: string, language: string) =>
-  new Date(value).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Asks for a fresh proof of who they are, then sends the browser to the one-time address of the archive. */
 function DownloadDialog({
@@ -180,8 +176,8 @@ export default function DataExport() {
     help = localize('com_export_preparing_help');
   } else if (state === 'ready') {
     help = localize('com_export_ready', {
-      date: when(status.expiresAt ?? '', i18n.language),
-      size: formatFileSize(status.bytes ?? 0),
+      date: formatWhen(status.expiresAt, i18n.language),
+      size: formatSize(status.bytes ?? 0, i18n.language),
     });
     if (status.skipped) {
       help = `${help} ${localize('com_export_skipped', { number: status.skipped })}`;
@@ -192,7 +188,7 @@ export default function DataExport() {
     help = localize('com_export_expired');
   }
   if (next && !preparing) {
-    help = `${help} ${localize('com_export_next', { date: when(next, i18n.language) })}`;
+    help = `${help} ${localize('com_export_next', { date: formatWhen(next, i18n.language) })}`;
   }
   if (error != null) {
     help = localize(problemKey(error));
