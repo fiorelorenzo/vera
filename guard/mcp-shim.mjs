@@ -42,6 +42,7 @@ import { HANDOFF_IDENTITY_META, HANDOFF_TOOL_NAMES, handoffTools, createHandoffC
 import { WORKSPACE_TOOL_NAMES, WORKSPACE_ENV, IDENTITY_META, workspaceTools, createWorkspaceClient } from "./workspace-tools.mjs";
 import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, enterOf, isCodeHost, isMessagePage, isMoneyPage, isSubmitCall } from "./gate-rules.mjs";
 import { readScript, SCRIPT_REFUSAL_HINT } from "./script-reader.mjs";
+import { shortReading } from "./short-reading.mjs";
 import { randomBytes } from "node:crypto";
 import {
   secretTools, registerFn, probeFn, fillFn, stateFn, parseEvalResult, parsePagesAgainst, runsScript, isPageTarget, workersFn, pageIdOf, originOfUrl, collectStrings, clearFn, sweepFn, refusalText, createSecretGuard,
@@ -274,6 +275,21 @@ async function clear(tool, args, listed) {
 const SNAPSHOT_TOOLS = new Set(["take_snapshot", "wait_for", "click", "drag", "hover", "fill", "fill_form", "type_text", "press_key", "handle_dialog", "upload_file", "navigate_page", "new_page", "select_page", "close_page", "resize_page", "emulate"]);
 const TOUCH_TOOLS = new Set(["click", "fill", "fill_form"]);
 const SNAPSHOT_TEXT_MAX = 4_000_000;
+// The model is given each tree without what it says twice (`short-reading.mjs`), after everything that reads the whole one has
+// read it. A `verbose` snapshot it asked for itself is the server's own: the one call that gives every address whole.
+// Answers the texts as they were, which the password guard looks at too, or nothing where none changed.
+function shortenResult(pending, msg) {
+  if (!SNAPSHOT_TOOLS.has(pending.tool) || (pending.tool === "take_snapshot" && pending.args?.verbose === true)) return undefined;
+  const whole = [];
+  for (const part of Array.isArray(msg.result?.content) ? msg.result.content : []) {
+    if (part?.type !== "text" || typeof part.text !== "string" || !hasSnapshotLines(part.text)) continue;
+    const short = shortReading(part.text);
+    if (short === part.text) continue;
+    whole.push(part.text);
+    part.text = short;
+  }
+  return whole.length ? whole : undefined;
+}
 // Whether the browser server has handed out uids in this shim's life.
 let sawTree = false;
 async function noteSnapshot(text, pageId) {
@@ -944,14 +960,15 @@ function isServiceAddress(url) {
 
 // An answer to the model goes through here. While a typed value is held, one that carries it, in
 // any spelling `secret-tools.mjs` knows, is withheld whole; a notification that carries it is dropped.
-function emit(msg, raw, tool) {
+// `whole` is what a shortened reading was made of: the value is looked for in it too, however shortening took it apart.
+function emit(msg, raw, tool, whole = []) {
   if (msg?.method === undefined && givenUp.has(msg?.id)) return;
   const wire = raw ?? JSON.stringify(msg);
   if (secretGuard.holding()) {
     // Everything that could be read: every string and key of the message, numbers as text, and the line
     // exactly as it goes out (which is also what catches a JSON value that is not a JSON-RPC message).
     const strings = msg && typeof msg === "object" ? collectStrings(msg) : [];
-    strings.push(wire);
+    strings.push(wire, ...whole);
     if (secretGuard.scan(strings)) {
       console.error("[browser-guard] a message was withheld: it carried the typed password");
       if (msg && typeof msg === "object" && !Array.isArray(msg) && msg.id !== undefined) {
@@ -1499,7 +1516,7 @@ async function lockNewPage() {
     open();
   };
 }
-const send = (msg, tool) => emit(msg, undefined, tool);
+const send = (msg, tool, whole) => emit(msg, undefined, tool, whole);
 const handoffClient = HANDOFF_ON ? createHandoffClient() : null;
 const workspaceClient = WORKSPACE_ON ? createWorkspaceClient({ cdpUrl: CDP_URL }) : null;
 const forward = (line) => child.stdin.write(`${line}\n`);
@@ -1678,7 +1695,8 @@ const onChildLine = (line) => {
       times.enter(msg.id, "after");
       if (framed) msg.result.content.push({ type: "text", text: framed });
     }
-    send(msg, pending.tool);
+    // Last: the labels, the challenge check and the frame have all read the whole tree.
+    send(msg, pending.tool, succeeded ? shortenResult(pending, msg) : undefined);
   }).catch(() => (watched ? withhold() : emit(msg, line, pending.tool)));
 };
 onLines(child.stdout, onChildLine);

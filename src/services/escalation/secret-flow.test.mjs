@@ -108,9 +108,12 @@ async function boot(t, { routing = false, pageUrl, env = {}, shimEnv } = {}) {
       for (const fn of out.shimLines) fn(m);
     }
   });
-  t.after(() => {
+  // Both write under `home` until they are gone: it is removed only then.
+  const ended = (child) => new Promise((done) => (child.exitCode !== null || child.signalCode !== null ? done() : child.once("exit", done)));
+  t.after(async () => {
     shim.kill();
     server.kill("SIGTERM");
+    await Promise.all([ended(shim), ended(server)]);
     rmSync(home, { recursive: true, force: true });
   });
   let seq = 0;
@@ -640,6 +643,8 @@ test("a page that copies the typed value into its title, address, hash, text or 
     ["hash", ["list_pages", "take_snapshot"]],
     ["text", ["take_snapshot"]],
     ["console", ["list_console_messages"]],
+    // The reading the model gets would not show it: the whole one is looked at.
+    ["link", ["take_snapshot"]],
   ]) {
     await copy(where);
     for (const name of reads) {

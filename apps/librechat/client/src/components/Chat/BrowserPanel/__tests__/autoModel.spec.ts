@@ -67,4 +67,15 @@ describe('what the panel is asked to bring forward with two handoffs', () => {
     const asked = ended({ handoffs: ['work'], approvals: ['spare'] });
     expect(wantOf(asked)?.key).toBe('handoff:work');
   });
+
+  it('asks for the profile the turn is on, and only while no approval or handoff comes first', () => {
+    expect(wantOf(ended({ drives: 'work' }))).toEqual({
+      profile: 'work',
+      kind: 'driving',
+      control: false,
+      key: null,
+    });
+    expect(wantOf(ended({ drives: 'work', handoffs: ['spare'] }))?.profile).toBe('spare');
+    expect(wantOf(ended({}))).toBeNull();
+  });
 });

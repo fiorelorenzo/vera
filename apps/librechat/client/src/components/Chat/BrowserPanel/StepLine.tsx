@@ -1,8 +1,8 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The step under way on a driven browser profile, in plain words with the voice's name as subject: a still dot and one
- * sentence per kind of step, under the panel's picture and on the phone strip. Nothing of the page, an address or a typed
+ * The step under way on a driven browser profile, in plain words with no subject ("Filling in a field"): a still dot and
+ * one sentence per kind of step, under the panel's picture and on the phone strip. Nothing of the page, an address or a typed
  * value can be in it: a sentence is chosen by the kind of step alone (`activityModel`). A screen reader is told once a turn
  * that the voice started working (`StepAnnouncer`), never each step.
  */
@@ -10,7 +10,6 @@ import { useContext, useEffect, useState } from 'react';
 import { Constants } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import type { BrowserVerb } from '~/components/Chat/Messages/Content/ToolResultCards/browserSessions';
-import { useVoiceName } from '~/components/Face/useFace';
 import { ChatContext } from '~/Providers/ChatContext';
 import { useActivity } from '~/hooks/Activity';
 import { useLocalize } from '~/hooks';
@@ -49,23 +48,12 @@ const DOING_KEY: Record<BrowserVerb, TranslationKeys> = {
   other: 'com_ui_browser_doing_misc',
 };
 
-/** This conversation's voice, by the name the head shows it with. */
-function useSpeaker(): string {
-  const conversation = useContext(ChatContext)?.conversation;
-  return useVoiceName({ voiceId: conversation?.spec, agentId: conversation?.agent_id });
-}
-
 /** The sentence of a step; `null`, a profile nothing of this chat is on, only says it is in use. */
-function useStepSentence(): (step: BrowserVerb | null) => string {
-  const localize = useLocalize();
-  const name = useSpeaker();
-  return (step) =>
-    step == null ? localize('com_ui_browser_in_use') : localize(DOING_KEY[step], { 0: name });
-}
+const stepKey = (step: BrowserVerb | null): TranslationKeys =>
+  step == null ? 'com_ui_browser_in_use' : DOING_KEY[step];
 
 function Announcement() {
   const localize = useLocalize();
-  const name = useSpeaker();
   const conversationId =
     useContext(ChatContext)?.conversation?.conversationId ?? Constants.NEW_CONVO;
   const { turn, submitting, working } = useActivity(conversationId);
@@ -80,7 +68,7 @@ function Announcement() {
   }, [started, key]);
   return (
     <span aria-live="polite" className="sr-only" data-testid="browser-step-announcer">
-      {submitting && said === key ? localize('com_ui_browser_doing_here', { 0: name }) : ''}
+      {submitting && said === key ? localize('com_ui_browser_doing_here') : ''}
     </span>
   );
 }
@@ -120,12 +108,11 @@ export function StripStepLine({
   step: BrowserVerb | null | undefined;
 }) {
   const localize = useLocalize();
-  const sentence = useStepSentence();
   let words = '\u00a0';
   if (waiting) {
     words = localize('com_ui_browser_live_state_waiting');
   } else if (step !== undefined) {
-    words = sentence(step);
+    words = localize(stepKey(step));
   }
   return (
     <span id={id} className="text-text-secondary text-2xs flex items-center gap-1.5">
@@ -140,7 +127,7 @@ export function StripStepLine({
  * around it moves.
  */
 export default function StepLine({ step }: { step: BrowserVerb | null | undefined }) {
-  const sentence = useStepSentence();
+  const localize = useLocalize();
   return (
     <p
       data-testid="browser-live-step"
@@ -149,7 +136,7 @@ export default function StepLine({ step }: { step: BrowserVerb | null | undefine
       {step !== undefined && (
         <>
           <StillDot tone="driving" />
-          <span className="min-w-0 truncate">{sentence(step)}</span>
+          <span className="min-w-0 truncate">{localize(stepKey(step))}</span>
         </>
       )}
     </p>

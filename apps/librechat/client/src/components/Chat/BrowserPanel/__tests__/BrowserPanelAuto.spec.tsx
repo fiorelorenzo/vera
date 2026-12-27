@@ -8,9 +8,11 @@ import type { Agents, TMessage } from 'librechat-data-provider';
 import { AuthContext } from '~/hooks/AuthContext';
 import { ChatContext } from '~/Providers/ChatContext';
 import {
+  activeSubagentPanel,
   isSubmittingFamily,
   pendingApprovalActionFamily,
   reduceSubagentProgress,
+  submissionStartFamily,
   subagentProgressByToolCallId,
   subagentProgressKey,
 } from '@librechat/chat/react';
@@ -45,9 +47,6 @@ jest.mock('~/hooks/MCP', () => ({ useMCPServerTitles: () => new Map<string, stri
 jest.mock('~/data-provider', () => ({
   useSubmitToolApprovalMutation: () => ({ mutate: jest.fn() }),
   useSubmitAskAnswerMutation: () => ({ mutate: jest.fn() }),
-  useGetStartupConfig: () => ({
-    data: { modelSpecs: { list: [{ name: 'studio', label: 'Nova', softDefault: true }] } },
-  }),
 }));
 let mockAsks: Array<{ status: string; profile: string | null }> = [];
 jest.mock('~/hooks/useTenantAsks', () => ({ useTenantAsks: () => ({ asks: mockAsks }) }));
@@ -120,11 +119,11 @@ const STATE = parseLiveState({
 });
 
 type Call = { id: string; name: string; server?: string; output?: string; args?: string };
-const assistant = (calls: Call[], text = ''): TMessage =>
+const assistant = (calls: Call[], text = '', request = 'm1'): TMessage =>
   ({
     messageId: 'm2',
     conversationId: CONVO,
-    parentMessageId: 'm1',
+    parentMessageId: request,
     isCreatedByUser: false,
     content: [
       ...calls.map((call) => ({
@@ -156,12 +155,19 @@ const approval = (id: string, name: string): Agents.PendingAction =>
   }) as Agents.PendingAction;
 
 interface Controls {
+  /** A send starts a generation now; `false` ends it. */
   submitting: (value: boolean) => void;
-  messages: (list: TMessage[]) => void;
+  /** A reloaded page attaches to the generation that started at `startedAt`. */
+  resume: (startedAt: number) => void;
+  /** The person goes to another chat (or the new one takes its id). */
+  conversation: (conversationId: string) => void;
+  messages: (list: TMessage[], conversationId?: string) => void;
   pending: (action: Agents.PendingAction | null) => void;
   person: (panel: 'browser' | 'questions' | null) => void;
   /** The stream folds a helper's own updates for the subagent call at `index` of the response. */
   helper: (callId: string, index: number, calls: Array<{ id: string; name: string }>) => void;
+  /** The person opens a subagent's thread in the slot, or leaves it. */
+  reading: (on: boolean) => void;
 }
 let controls: Controls;
 const readout: {
@@ -195,11 +201,26 @@ function Host() {
 function Wiring({ client, jotai }: { client: QueryClient; jotai: ReturnType<typeof createStore> }) {
   const setSubmitting = useSetAtom(isSubmittingFamily(0));
   const setPanel = useSetRecoilState(store.rightPanel);
+  const setConversation = useSetRecoilState(store.conversationByIndex(0));
   controls = {
-    submitting: (value) => setSubmitting(value),
-    messages: (list) => client.setQueryData([QueryKeys.messages, CONVO], list),
+    submitting: (value) => {
+      if (value) {
+        jest.advanceTimersByTime(1000);
+        jotai.set(submissionStartFamily(0), Date.now());
+      }
+      setSubmitting(value);
+    },
+    resume: (startedAt) => {
+      jotai.set(submissionStartFamily(0), startedAt);
+      setSubmitting(true);
+    },
+    conversation: (conversationId) => setConversation({ conversationId } as never),
+    messages: (list, conversationId = CONVO) =>
+      client.setQueryData([QueryKeys.messages, conversationId], list),
     pending: (action) => jotai.set(pendingApprovalActionFamily(CONVO), action),
     person: (panel) => setPanel(panel),
+    reading: (on) =>
+      jotai.set(activeSubagentPanel, on ? ({ host: 'conversation' } as never) : null),
     helper: (callId, index, calls) =>
       jotai.set(subagentProgressByToolCallId(subagentProgressKey('m2', callId, index)), (prev) =>
         reduceSubagentProgress(
@@ -224,7 +245,7 @@ function Wiring({ client, jotai }: { client: QueryClient; jotai: ReturnType<type
   return null;
 }
 
-function mount(spec?: string) {
+function mount() {
   const client = new QueryClient();
   client.setQueryData([QueryKeys.startupConfig, true, 'default'], { browserPanelEnabled: true });
   client.setQueryData([QueryKeys.messages, CONVO], [assistant([])]);
@@ -239,9 +260,7 @@ function mount(spec?: string) {
         <JotaiProvider store={jotai}>
           <AuthContext.Provider value={{ token: 'tok' } as never}>
             <ApprovalProvider pendingAction={jotai.get(pendingApprovalActionFamily(CONVO))}>
-              <ChatContext.Provider
-                value={{ conversation: { conversationId: CONVO, spec } } as never}
-              >
+              <ChatContext.Provider value={{ conversation: { conversationId: CONVO } } as never}>
                 <RightPanelProvider>
                   <BrowserLiveProvider>
                     <Wiring client={client} jotai={jotai} />
@@ -275,6 +294,7 @@ const done = (call: Call): Call => ({ ...call, output: 'ok' });
 beforeEach(() => {
   jest.useFakeTimers();
   localStorage.clear();
+  sessionStorage.clear();
   mockPhone = false;
   mockAsks = [];
   intentSets = 0;
@@ -500,7 +520,7 @@ describe('the head brings the panel forward for a question', () => {
   });
 });
 
-describe('the step under way is said in words, with the voice as its subject', () => {
+describe('the step under way is said in words, with no subject', () => {
   const fill: Call = {
     id: 'call-3',
     name: 'fill_mcp_browser',
@@ -511,10 +531,10 @@ describe('the step under way is said in words, with the voice as its subject', (
   const line = () => screen.getByTestId('browser-live-step').textContent;
 
   it('says the kind of step under the picture, with a still dot, and nothing of the page', async () => {
-    mount('studio');
+    mount();
     await step(() => controls.submitting(true));
     await step(() => controls.messages([assistant([fill])]));
-    expect(line()).toBe('Nova fills in a field');
+    expect(line()).toBe('Filling in a field');
     expect(screen.getByTestId('browser-live-step').innerHTML).not.toMatch(
       /hunter2|bank\.example|7_41/,
     );
@@ -529,9 +549,9 @@ describe('the step under way is said in words, with the voice as its subject', (
     mount();
     await step(() => controls.submitting(true));
     await step(() => controls.messages([assistant([navigate])]));
-    expect(line()).toBe('Vera opens a page');
+    expect(line()).toBe('Opening a page');
     await step(() => controls.messages([assistant([done(navigate)])]));
-    expect(line()).toBe('Vera opens a page');
+    expect(line()).toBe('Opening a page');
     await step(() => controls.submitting(false));
     // The head closed what it opened; a panel the person opens now has nothing under way to say.
     await step(() => controls.person('browser'));
@@ -540,15 +560,15 @@ describe('the step under way is said in words, with the voice as its subject', (
 
   it('says in the strip the step a helper takes, and keeps the name of the strip stable', async () => {
     mockPhone = true;
-    mount('studio');
+    mount();
     await step(() => controls.submitting(true));
     await step(() => controls.messages([assistant([navigate])]));
     const strip = screen.getByTestId('browser-strip');
     const name = strip.getAttribute('aria-label');
-    expect(strip.textContent).toContain('Nova opens a page');
+    expect(strip.textContent).toContain('Opening a page');
     await step(() => controls.messages([assistant([done(navigate), helper])]));
     await step(() => controls.helper('sub-1', 1, [{ id: 'h1', name: 'fill_form_mcp_browser' }]));
-    expect(strip.textContent).toContain('Nova fills in a form');
+    expect(strip.textContent).toContain('Filling in a form');
     expect(strip.getAttribute('aria-label')).toBe(name);
     expect(strip.querySelector('[aria-live], [role="status"]')).toBeNull();
     expect(strip.querySelector('[class*="animate-mark-draw"]')).toBeNull();
@@ -563,9 +583,9 @@ describe('the step under way is said in words, with the voice as its subject', (
     await step(() =>
       controls.helper('sub-2', 1, [{ id: 'h2', name: 'take_snapshot_mcp_browser-work' }]),
     );
-    expect(line()).toBe('Vera clicks on the page');
+    expect(line()).toBe('Clicking on the page');
     fireEvent.click(screen.getByRole('tab', { name: /Work/ }));
-    expect(line()).toBe('Vera reads the page');
+    expect(line()).toBe('Reading the page');
   });
 
   it('says only that a browser is in use where nothing of the chat is on it', async () => {
@@ -577,12 +597,12 @@ describe('the step under way is said in words, with the voice as its subject', (
   });
 
   it('says once a turn that the voice started, in a region that was there before its words', async () => {
-    mount('studio');
+    mount();
     const region = screen.getByTestId('browser-step-announcer');
     expect(region.textContent).toBe('');
     await step(() => controls.submitting(true));
     await step(() => controls.messages([assistant([navigate])]));
-    expect(region.textContent).toBe('Nova is working here');
+    expect(region.textContent).toBe('Working in the browser');
     const said: string[] = [];
     const observer = new MutationObserver(() => said.push(region.textContent ?? ''));
     observer.observe(region, { childList: true, characterData: true, subtree: true });
@@ -609,6 +629,186 @@ describe('the step under way is said in words, with the voice as its subject', (
     expect(strip.getAttribute('data-kind')).toBe('attention');
     await step(() => view.refeed(feedOf({ name: 'browser', movedMs: 100 })));
     expect(strip.getAttribute('data-kind')).toBe('driving');
-    expect(strip.textContent).toContain('Vera opens a page');
+    expect(strip.textContent).toContain('Opening a page');
+  });
+});
+
+describe("a helper's browser call moves the head like the voice's own", () => {
+  const helper: Call = { id: 'sub-1', name: 'subagent' };
+  const on = (tool: string, id = 'h1') => [{ id, name: `${tool}_mcp_browser-work` }];
+  /** A turn in which the voice has handed the work to a helper that drives the work profile. */
+  const delegate = async (request = 'm1') => {
+    await step(() => controls.submitting(true));
+    await step(() => controls.messages([assistant([helper], '', request)]));
+    await step(() => controls.helper('sub-1', 0, on('click')));
+  };
+  const end = async () => {
+    await step(() => controls.messages([assistant([done(helper)], 'Done.')]));
+    await step(() => controls.submitting(false));
+  };
+
+  it("opens the panel on the helper's profile and closes it as the turn ends", async () => {
+    mount();
+    await delegate();
+    expect(readout.panel).toBe('browser');
+    expect(readout.auto).toBe(true);
+    expect(readout.lastIntent?.browser).toMatchObject({ profile: 'browser-work', control: false });
+    await end();
+    expect(readout.panel).toBeNull();
+  });
+
+  it('stays closed for the rest of the turn once the person closed it, and opens in the next', async () => {
+    mount();
+    await delegate();
+    expect(readout.panel).toBe('browser');
+    await step(() => controls.person(null));
+    await step(() => controls.helper('sub-1', 0, on('fill', 'h2')));
+    expect(readout.panel).toBeNull();
+    await end();
+    await delegate('m3');
+    expect(readout.panel).toBe('browser');
+  });
+
+  /** A reloaded page: the generation is the one that started at `startedAt`, and the helper's next call is streamed. */
+  const reload = async (startedAt: number, conversationId = 'convo-1') => {
+    const view = mount();
+    await step(() => controls.conversation(conversationId));
+    await step(() => controls.resume(startedAt));
+    await step(() => controls.messages([assistant([helper])], conversationId));
+    await step(() => controls.helper('sub-1', 0, on('click')));
+    return view;
+  };
+  /** The turn of a helper in any chat. */
+  const drive = async (conversationId: string) => {
+    await step(() => controls.messages([assistant([helper])], conversationId));
+    await step(() => controls.helper('sub-1', 0, on('click')));
+  };
+  /** The person presses the browser button off. */
+  const close = async () => {
+    jest.advanceTimersByTime(1000);
+    await step(() => controls.person(null));
+  };
+
+  it('stays closed when the page is reloaded in the same turn', async () => {
+    const first = mount();
+    await delegate();
+    const startedAt = Date.now();
+    expect(readout.panel).toBe('browser');
+    await close();
+    first.unmount();
+    await reload(startedAt);
+    expect(readout.panel).toBeNull();
+  });
+
+  it('opens again for a later generation of the same request after a reload', async () => {
+    const first = mount();
+    await delegate();
+    await close();
+    first.unmount();
+    // The run ended while the page was away; the person regenerates the answer.
+    mount();
+    await delegate();
+    expect(readout.panel).toBe('browser');
+  });
+
+  it('opens in a second chat whose turn has the same number', async () => {
+    mount();
+    await delegate();
+    await end();
+    expect(readout.panel).toBeNull();
+    await step(() => controls.conversation('convo-2'));
+    await step(() => controls.submitting(true));
+    await drive('convo-2');
+    expect(readout.panel).toBe('browser');
+  });
+
+  it('keeps each of two running chats closed or open on its own', async () => {
+    const first = mount();
+    await delegate();
+    const startedAt = Date.now();
+    await close();
+    await step(() => controls.conversation('convo-2'));
+    await drive('convo-2');
+    expect(readout.panel).toBe('browser');
+    await close();
+    await step(() => controls.conversation('convo-1'));
+    expect(readout.panel).toBeNull();
+    await step(() => controls.conversation('convo-2'));
+    expect(readout.panel).toBeNull();
+    first.unmount();
+    await reload(startedAt);
+    expect(readout.panel).toBeNull();
+  });
+
+  it('opens once for a new chat that takes its id in the middle of its first turn', async () => {
+    mount();
+    await step(() => controls.conversation('new'));
+    await step(() => controls.submitting(true));
+    await drive('new');
+    expect(intentSets).toBe(1);
+    jest.advanceTimersByTime(1000);
+    await step(() => controls.messages([assistant([helper])], 'convo-9'));
+    await step(() => controls.conversation('convo-9'));
+    expect(readout.panel).toBe('browser');
+    expect(intentSets).toBe(1);
+  });
+
+  it('keeps the close of a new chat once it has its id, and after a reload', async () => {
+    const first = mount();
+    await step(() => controls.conversation('new'));
+    await step(() => controls.submitting(true));
+    const startedAt = Date.now();
+    await drive('new');
+    await close();
+    await step(() => controls.messages([assistant([helper])], 'convo-9'));
+    await step(() => controls.conversation('convo-9'));
+    expect(readout.panel).toBeNull();
+    first.unmount();
+    await reload(startedAt, 'convo-9');
+    expect(readout.panel).toBeNull();
+  });
+
+  it('never closes a panel the person opened', async () => {
+    mount();
+    await step(() => controls.person('browser'));
+    await delegate();
+    expect(readout.lastIntent?.browser).toMatchObject({ profile: 'browser-work' });
+    expect(readout.auto).toBe(false);
+    await end();
+    expect(readout.panel).toBe('browser');
+  });
+
+  it("leaves the slot to a subagent's thread, and opens in a later turn once it is left", async () => {
+    mount();
+    await step(() => controls.reading(true));
+    await delegate();
+    expect(readout.panel).toBeNull();
+    expect(intentSets).toBe(0);
+    await end();
+    await step(() => controls.reading(false));
+    await delegate('m3');
+    expect(readout.panel).toBe('browser');
+  });
+
+  it('raises the strip on a phone, never the sheet, and takes it down at the end', async () => {
+    mockPhone = true;
+    mount();
+    await delegate();
+    expect(readout.panel).toBeNull();
+    expect(readout.strip).toEqual({ profile: 'browser-work' });
+    await end();
+    expect(screen.queryByTestId('browser-strip')).toBeNull();
+    expect(readout.strip).toBeNull();
+  });
+
+  it('opens nothing for a profile something else moves, and then only on the one its helper calls', async () => {
+    const view = mount();
+    await step(() => controls.submitting(true));
+    await step(() => controls.messages([assistant([helper])]));
+    await step(() => view.refeed(feedOf({ name: 'browser', movedMs: 100 })));
+    expect(readout.panel).toBeNull();
+    await step(() => controls.helper('sub-1', 0, on('click')));
+    expect(readout.lastIntent?.browser).toMatchObject({ profile: 'browser-work' });
+    expect(intentSets).toBe(1);
   });
 });

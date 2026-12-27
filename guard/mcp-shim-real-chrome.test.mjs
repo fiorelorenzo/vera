@@ -49,6 +49,8 @@ const PAGES = {
   // A form that posts itself, and a slow result: busy for some seconds, and then there.
   "/form": '<title>Form</title><form method="post" action="/receipt"><input name="q" value="1"></form><script>setTimeout(() => document.forms[0].submit(), 100)</script>',
   "/receipt": '<title>Receipt</title><h1>Paid once</h1><script>setTimeout(() => { const end = Date.now() + 9000; while (Date.now() < end) {} }, 1000)</script>',
+  // The words of each link are in the link and again inside it, and each line has a button of the same name.
+  "/list": '<title>Things</title><main><h1>Things</h1><table aria-label="Things"><tbody><tr><td><div><a href="/shop?from=list"><span>Blue kettle</span></a></div></td><td><div><button onclick="fetch(\'/bought/kettle\')"><span>Keep</span></button></div></td></tr><tr><td><div><a href="/comment"><span>Red lamp</span></a></div></td><td><div><button onclick="fetch(\'/bought/lamp\')"><span>Keep</span></button></div></td></tr></tbody></table></main>',
 };
 
 async function boot(t, env = {}) {
@@ -185,6 +187,26 @@ test("a page that never yields: the answer comes within 20 s, every other tab is
   assert.match((await s.call("take_snapshot", { pageId: shop })).text, /Catalogue/);
   assert.match((await s.call("take_snapshot", { pageId: alert })).text, /A dialog is open/);
   for (const path of ["/shop", "/alert", "/busy-b", "/busy-a"]) assert.equal(s.asked(`GET ${path}`), 1, `${path} was loaded again`);
+});
+
+test("the shortened reading says each thing once, and the uids it shows are the ones to act on", { skip: SKIP, timeout: 120_000 }, async (t) => {
+  const s = await boot(t);
+  const page = selectedPageId((await s.call("new_page", { url: `${s.origin}/list` })).text);
+  const tree = (await s.call("take_snapshot", { pageId: page })).text;
+  assert.equal(tree.match(/Red lamp/g).length, 1, `the link, and no text inside it:\n${tree}`);
+  assert.equal(tree.match(/"Keep"/g).length, 2, `the two buttons, and no text inside them:\n${tree}`);
+  assert.match(tree, /link "Blue kettle" url="\/shop\?from=list"/);
+  const whole = (await s.call("take_snapshot", { pageId: page, verbose: true })).text;
+  assert.ok(whole.includes(`url="${s.origin}/shop?from=list"`), "verbose gives the address whole");
+
+  const [, lamp] = [...tree.matchAll(/uid=(\S+) button "Keep"/g)].map((m) => m[1]);
+  assert.equal((await s.call("click", { pageId: page, uid: lamp })).isError, false);
+  for (const until = Date.now() + 5000; !s.asked("GET /bought/lamp"); await sleep(50)) assert.ok(Date.now() < until, "the second line's button was not the one clicked");
+  assert.equal(s.asked("GET /bought/kettle"), 0);
+  const link = /uid=(\S+) link "Red lamp"/.exec(tree)[1];
+  const next = await s.call("click", { pageId: page, uid: link, includeSnapshot: true });
+  assert.equal(next.isError, false, next.text);
+  for (const until = Date.now() + 5000; !s.asked("GET /comment"); await sleep(50)) assert.ok(Date.now() < until, "the link was not followed");
 });
 
 test("a script reads an ordinary page and cannot act on it, none runs on a money page or over a draft; an unread element is looked up and judged", { skip: SKIP, timeout: 120_000 }, async (t) => {

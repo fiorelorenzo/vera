@@ -325,4 +325,18 @@ describe('the step under way', () => {
     const two = [tool('s1', 'subagent'), tool('s2', 'subagent', { output: 'ok' })];
     expect(working(two, { helpers })).toEqual({ browser: 'click' });
   });
+
+  it("names the profile the turn is on, the voice's call or a helper's, until it answers or waits", () => {
+    const drives = (parts: TMessageContentParts[], over: Partial<ActivityInputs> = {}) =>
+      reduceActivity(IDLE_ACTIVITY, inputs(parts, over)).drives;
+    const helpers = new Map([[1, [tool('h1', 'click_mcp_browser-work')]]]);
+    // The call still running comes before the one that finished.
+    expect(drives([click, tool('s', 'subagent')], { helpers })).toBe('browser-work');
+    expect(drives([click])).toBe('browser');
+    expect(drives([click, answer])).toBeNull();
+    expect(drives([click], { pendingAction: ask })).toBeNull();
+    expect(drives([click], { asks: [{ profile: null }] })).toBeNull();
+    expect(drives([click], { submitting: false })).toBeNull();
+    expect(drives([], { feed: recent })).toBeNull();
+  });
 });

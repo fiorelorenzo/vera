@@ -60,6 +60,23 @@ how pages are read:
 A second run of the garden and hall pages alone answered all of them again. Characters and tokens move with what the model asks
 for: a snapshot with `verbose` is longer, so compare them over a page and not one question.
 
+## The shortened reading
+
+One run on 27 December 2026, the same model, image and questions, with the guard giving the model each tree without what it says twice
+([servers/browser.md](servers/browser.md), "The reading the model gets"):
+
+| Page | Right | Tool calls | Input tokens | Output tokens | Characters read |
+| --- | --- | --- | --- | --- | --- |
+| depot | 6/6 | 7 | 170161 | 708 | 187265 |
+| shop | 6/6 | 7 | 92033 | 704 | 83528 |
+| garden | 6/6 | 7 | 88531 | 755 | 127269 |
+| hall | 6/6 | 9 | 55639 | 987 | 22066 |
+| all | 24/24 | 30 | 406364 | 3154 | 420128 |
+
+The characters of the middle question went from 26,476 to 14,851. One snapshot of each page went from 52,189 to 31,205 (depot), 26,476
+to 13,756 (shop), 19,433 to 15,449 (garden, which is mostly prose) and 4,677 to 2,900 (hall). The model asked for a `verbose` snapshot
+where it did before, which is untouched.
+
 ## Tests
 
 `tools/evals/browser-reading.test.mjs` covers the checker, the summary, the report and the comparison over made-up results. It
