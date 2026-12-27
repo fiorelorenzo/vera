@@ -287,4 +287,4 @@ With the feature off a key works and is made as before; keys are marked as made 
 
 The OWASP MCP Top 10 entries these cover: MCP01 tokens (E4, E6, S7), MCP02 excessive permissions (M4, M5, W1), MCP03 tool poisoning (M8), MCP06 prompt injection through content (W1, W3, only in part), MCP07 authorization (M1, M2), MCP08 audit (R1), MCP10 context over-sharing (M6, M7). Supply chain (MCP04), command injection (MCP05) and unlisted servers (MCP09) are outside this page.
 
-LOR-1847 turns every row of "Planned" into a test in CI, runs the MCP conformance suite, and has someone who did not write the doors review them.
+LOR-1847 turns every row of "Planned" into a test in CI, runs the MCP conformance suite, and has someone who did not write the doors review them. The suite (`deploy/ci/mcp-conformance`, pinned) runs every night against `/mcp` with invented data, at the revisions of 2026-07-28 and 2025-11-25 (`routes/__tests__/outsideServe.spec.js`, "the MCP conformance suite"): the handshake, the list of tools and the refusal of a foreign origin pass, and the scenarios it fails are listed beside it with why.

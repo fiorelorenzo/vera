@@ -1,2 +1,39 @@
-# What the suite expects of a server that a server of tools alone does not offer (`outsideServe.spec.js`, "the MCP conformance suite").
-server: []
+# Scenarios of the MCP conformance suite that a server of tools alone does not pass (`outsideServe.spec.js`, "the MCP conformance suite").
+# One that starts passing fails the run until it is taken off this list.
+server:
+  # These call the suite's own diagnostic tools (`test_*`), which /mcp does not serve: its tools are the person's open functions.
+  # server-stateless: four of its checks need those tools and are "not testable" without them; every other one passes.
+  - server-stateless
+  - tools-call-simple-text
+  - tools-call-image
+  - tools-call-audio
+  - tools-call-embedded-resource
+  - tools-call-mixed-content
+  - tools-call-error
+  - tools-call-with-progress
+  - input-required-result-basic-elicitation
+  - input-required-result-basic-sampling
+  - input-required-result-basic-list-roots
+  - input-required-result-request-state
+  - input-required-result-multiple-input-requests
+  - input-required-result-multi-round
+  - input-required-result-missing-input-response
+  - input-required-result-non-tool-request
+  - input-required-result-result-type
+  - input-required-result-tampered-state
+  - input-required-result-capability-check
+  - input-required-result-ignore-extra-params
+  # These ask for what /mcp does not offer: it says it has tools and nothing else (no resources, prompts, completions or logging).
+  - completion-complete
+  - resources-list
+  - resources-read-text
+  - resources-read-binary
+  - resources-templates-read
+  - sep-2164-resource-not-found
+  - prompts-list
+  - prompts-get-simple
+  - prompts-get-with-args
+  - prompts-get-embedded-resource
+  - prompts-get-with-image
+  # caching: the cache hints of tools/list hold; its three failed checks ask for them on prompts and resources.
+  - caching
