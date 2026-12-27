@@ -580,7 +580,7 @@ describe('the head’s own records', () => {
     revoke = jest.fn(async () => ({ failed: 0, shared: 0 }));
   });
 
-  const eraser = () =>
+  const eraser = (over = {}) =>
     createHeadEraser({
       mongoose,
       records,
@@ -599,6 +599,7 @@ describe('the head’s own records', () => {
       revokeConnectorTokens: revoke,
       forgetPushState: push,
       redactAudit: audit,
+      ...over,
     });
   const person = (userId = ADA, email = 'ada@example.com') => ({
     userId,
@@ -763,6 +764,33 @@ describe('the head’s own records', () => {
 
     expect(resumed['shared-projects']).toEqual({ state: 'done', passedOn: 1 });
     expect(resumed).toEqual(clean);
+  });
+
+  it('removes the files under their tenant in a run taken up after the account row is gone', async () => {
+    await seed(ADA, 'ada@example.com');
+    await models.User.collection.updateOne(
+      { _id: new mongoose.Types.ObjectId(ADA) },
+      { $set: { tenantId: 'acme' } },
+    );
+    const held = new Set([`t/acme/uploads/${ADA}/notes.txt`]);
+    /** A bucket, which lists a tenant's files only when asked under that tenant. */
+    const bucket = {
+      list: jest.fn(async (_userId, tenantId) =>
+        tenantId === 'acme' ? [...held].map((ref) => ({ name: 'notes.txt', ref })) : [],
+      ),
+      remove: async (ref) => held.delete(ref),
+    };
+    bucket.list.mockRejectedValueOnce(new Error('storage_off'));
+    const erase = eraser({ files: createFileEraser({ stores: [bucket] }) });
+    const job = { ...person(), tenantId: 'acme' };
+
+    await expect(erase(job)).rejects.toThrow('storage_off');
+    expect(await models.User.collection.countDocuments()).toBe(0);
+    await erase(job);
+
+    expect([...held]).toEqual([]);
+    /** The last listing is the leftover check, under the same tenant. */
+    expect(bucket.list).toHaveBeenLastCalledWith(ADA, 'acme');
   });
 
   it('forgets the addresses they had only once nothing is left, so a run taken up again still knows them', async () => {

@@ -298,6 +298,7 @@ function createHeadEraser(deps) {
     email,
     addresses,
     opaque,
+    tenantId: jobTenantId,
     devices = 0,
     unrevoked,
     keepUnrevoked,
@@ -352,7 +353,8 @@ function createHeadEraser(deps) {
       { _id: ids[1] },
       { projection: { tenantId: 1 } },
     );
-    const tenantId = user?.tenantId;
+    /** Their files sit under the tenant's prefix, and a run taken up after the account row is gone has only the job to name it. */
+    const tenantId = user?.tenantId ?? jobTenantId;
 
     /** Before any step: the connector revocation and the cascade remove rows these count. */
     for (const store of Object.keys(SWEEP)) {
