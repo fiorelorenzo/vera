@@ -23,18 +23,22 @@ function front(req, res, container) {
   req.on("data", (chunk) => chunks.push(chunk));
   req.on("end", () => {
     const body = Buffer.concat(chunks);
+    if (url.pathname === "/documents") return json(res, 200, { files: [...container.files].map(([name, { bytes, modified }]) => ({ name, size: bytes.length, modified })), ended: container.ended });
     if (url.pathname !== "/document") return json(res, 200, { desktop: container.name, method: req.method, path: req.url, body: body.toString("utf8") });
     if (req.method === "PUT") {
       container.document = { name: url.searchParams.get("name"), app: url.searchParams.get("app"), bytes: body };
+      if (container.document.name !== null) container.save(container.document.name, body);
       return json(res, 200, { ok: true });
     }
-    if (container.document?.name !== url.searchParams.get("name")) return json(res, 404, { error: "not found" });
+    const file = container.files.get(url.searchParams.get("name"));
+    if (!file) return json(res, 404, { error: "not found" });
     res.writeHead(200, { "content-type": "application/octet-stream" });
-    res.end(container.document.bytes);
+    res.end(file.bytes);
   });
 }
 
 export function fakeEngine() {
+  let saves = 0;
   /** name -> container */
   const containers = new Map();
   const engine = {
@@ -81,7 +85,12 @@ export function fakeEngine() {
       const name = searchParams.get("name");
       const body = JSON.parse(Buffer.concat(chunks));
       containers.set(name, {
-        name, body, running: false, said: "", document: null,
+        name, body, running: false, said: "", document: null, ended: false,
+        /** The files of its document directory, by name, as the app in it would save them. */
+        files: new Map(),
+        save(file, bytes) {
+          this.files.set(file, { bytes: Buffer.from(bytes), modified: (saves += 1) });
+        },
         token: body.Env.find((entry) => entry.startsWith("DESKTOP_TOKEN="))?.slice("DESKTOP_TOKEN=".length),
         run: body.HostConfig.Binds.map((entry) => entry.split(":")).find(([, at]) => at === DESKTOP_RUN)?.[0],
         ready: engine.ready, behaviour: engine.behaviour, close: () => {},

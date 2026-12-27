@@ -1,7 +1,8 @@
-// A person's workspace in their export (`../../erasure`): the files of each voice's folder as they are, what is still in the trash, and the addresses their
-// sandbox runs reached. Not the home of those runs: a run keeps there the tools it fetched and may keep a key it used.
+// A person's workspace in their export (`../../erasure`): the files of each voice's folder as they are, what is still in the trash, what was saved in a desktop and not copied back (its
+// draft, while it is kept), and the addresses their sandbox runs reached. Not the home of those runs: a run keeps there the tools it fetched and may keep a key it used.
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { shownName } from "./desktop-copy.mjs";
 
 const folders = async (dir) =>
   (await readdir(dir, { withFileTypes: true }).catch((error) => {
@@ -11,8 +12,8 @@ const folders = async (dir) =>
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
 
-/** @param {{ dir: string, egress?: () => ({ logs: Function } | null) }} deps */
-export const workspaceExporters = ({ dir, egress = () => null }) => ({
+/** @param {{ dir: string, drafts: ReturnType<typeof import("./desktop-drafts.mjs").createDrafts>, egress?: () => ({ logs: Function } | null) }} deps */
+export const workspaceExporters = ({ dir, drafts, egress = () => null }) => ({
   async files({ userId }, out) {
     const person = join(dir, "people", `u-${userId}`);
     await out.tree("files", join(person, "files"));
@@ -27,6 +28,8 @@ export const workspaceExporters = ({ dir, egress = () => null }) => ({
         else if (item?.isFile()) await out.copy(name, join(path, "item"));
       }
     }
+    // Through the service's own drafts, one at a time with their writing: a second reader would take one being written for half a draft, and remove it.
+    for (const draft of await drafts.owned(userId)) await out.file(`files/not copied back/${draft.voice}/${shownName(draft.name)}`, draft.bytes);
   },
   async "sandbox-logs"({ userId }, out) {
     const service = egress();

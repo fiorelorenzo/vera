@@ -16,6 +16,7 @@ import { artifactsExporters } from "../services/artifacts/export.mjs";
 import { projectsExporters } from "../services/projects/export.mjs";
 import { createStore as createProjectStore } from "../services/projects/store.mjs";
 import { workspaceExporters } from "../services/workspace/export.mjs";
+import { createDrafts } from "../services/workspace/desktop-drafts.mjs";
 import { ownsRecord } from "../tenant/scope.mjs";
 import { createErasureRoute } from "./route.mjs";
 
@@ -196,8 +197,32 @@ test("the workspace gives a person's files and trash, never the home of their ru
   put("trash/vera/slot/item", "deleted");
   put("trash/vera/slot/meta.json", JSON.stringify({ path: "old/draft.txt" }));
   put("home/.netrc", "a key a run used");
-  const files = await run(t, workspaceExporters({ dir }), { userId: ADA });
-  assert.deepEqual(files, { "files/vera/note.txt": "kept", "files/deleted/vera/slot/old/draft.txt": "deleted" });
+  const drafts = createDrafts({ dir, tenantId: "acme" });
+  await drafts.write({ userId: ADA, voice: "vera" }, { name: "report.odt", bytes: Buffer.from("saved, not copied"), source: null, replace: false, out: { made: [], last: null, lost: false } });
+  const files = await run(t, workspaceExporters({ dir, drafts }), { userId: ADA });
+  assert.deepEqual(files, { "files/vera/note.txt": "kept", "files/deleted/vera/slot/old/draft.txt": "deleted", "files/not copied back/vera/report.odt": "saved, not copied" });
+});
+
+test("an export while a desktop draft is written or replaced takes the whole of it and removes nothing", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "export-drafts-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const drafts = createDrafts({ dir, tenantId: "acme" });
+  const owner = { userId: ADA, voice: "vera" };
+  const write = (text) => drafts.write(owner, { name: "report.odt", bytes: Buffer.from(text), source: null, replace: false, out: { made: [], last: null, lost: false } });
+  const exported = async () => {
+    const files = [];
+    const out = { tree: async () => {}, copy: async () => {}, file: async (path, bytes) => files.push(bytes.toString()) };
+    await workspaceExporters({ dir, drafts }).files({ userId: ADA }, out);
+    return files;
+  };
+  for (let i = 0; i < 30; i++) {
+    await drafts.remove(owner);
+    for (const text of ["first", "second"]) {
+      const [, files] = await Promise.all([write(text), exported()]);
+      assert.deepEqual(files, [text]);
+      assert.equal((await drafts.read(owner))?.name, "report.odt");
+    }
+  }
 });
 
 // A run can leave a link anywhere it writes; the export reads with the service's eyes, which see everybody.
@@ -213,7 +238,7 @@ test("a link a run left, thrown away or not, never gives somebody else's files",
   symlinkSync(theirs, join(person, "trash", "vera", "slot", "item"));
   symlinkSync(theirs, join(person, "files", "vera", "folder"));
   symlinkSync(join(theirs, "secret.txt"), join(person, "files", "vera", "file"));
-  const route = await door(t, workspaceExporters({ dir }));
+  const route = await door(t, workspaceExporters({ dir, drafts: createDrafts({ dir, tenantId: "acme" }) }));
   const { files } = await staged(route.dir, await route.ask({ uid: ADA, email: "ada@example.com", aud: "export" }));
   assert.deepEqual(files, {});
 });
