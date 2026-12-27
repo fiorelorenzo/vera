@@ -5,6 +5,7 @@
  * `anyOf`-widened `base64_content`.
  */
 import { HumanMessage } from '@langchain/core/messages';
+import { MCPServersSchema } from 'librechat-data-provider';
 import {
   FakeChatModel,
   GraphEvents,
@@ -16,6 +17,7 @@ import type { ToolExecuteBatchRequest, ToolExecuteResult } from '@librechat/agen
 import { createRun, getRunDiscoveredTools } from '~/agents/run';
 import { loadToolDefinitions } from '~/tools/definitions';
 import { formatMCPServerTools } from '~/mcp/tools';
+import type { LCAvailableTools } from '~/mcp/types';
 import { applyIntentLabels } from '~/agents/intent';
 import { applyBackgroundToolCalls } from '~/agents/background';
 import { applyDeferredToolLoading } from '~/agents/deferral';
@@ -592,6 +594,178 @@ describe('a subagent run twice in one conversation', () => {
       expect(run[0].names).toEqual(['tool_search']);
       expect(run[1].names).toEqual(expect.arrayContaining([LIST, CREATE]));
     }
+  });
+
+  /** A voice another voice delegates to: the personal memory and the sandbox, every tool deferred, built as `initializeAgent` does. */
+  async function buildVoice() {
+    const catalogs: Record<string, LCAvailableTools> = Object.fromEntries(
+      Object.entries({ memory: ['recall', 'retain'], workspace: ['run', 'list'] }).map(
+        ([server, names]) => [
+          server,
+          formatMCPServerTools(
+            server,
+            names.map((name) => ({
+              name,
+              description: `The ${name} tool.`,
+              inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+            })) as never,
+          ),
+        ],
+      ),
+    );
+    const tools = Object.values(catalogs).flatMap((catalog) => Object.keys(catalog));
+    const toolOptions = Object.fromEntries(tools.map((name) => [name, { defer_loading: true }]));
+    const loaded = await loadToolDefinitions(
+      {
+        userId: 'user-1',
+        agentId: 'agent_voice',
+        tools,
+        toolOptions,
+        deferredToolsEnabled: true,
+        provider: Providers.ANTHROPIC,
+        mcpServerNames: Object.keys(catalogs),
+        rawServerNames: Object.keys(catalogs),
+        accessibleServerNames: Object.keys(catalogs),
+      },
+      {
+        isBuiltInTool: () => false,
+        getOrFetchMCPServerTools: async (_user: string, server: string) => catalogs[server],
+      } as never,
+    );
+    const deferral = applyDeferredToolLoading({
+      toolDefinitions: loaded.toolDefinitions,
+      toolRegistry: loaded.toolRegistry,
+      toolOptions,
+      provider: Providers.ANTHROPIC,
+      hasDeferredTools: loaded.hasDeferredTools,
+    });
+    registry = deferral.toolRegistry as never;
+    return {
+      ...base,
+      id: 'agent_voice',
+      name: 'Voice',
+      instructions: 'You are the voice.',
+      toolDefinitions: deferral.toolDefinitions,
+      toolRegistry: deferral.toolRegistry,
+      hasDeferredTools: deferral.hasDeferredTools,
+    };
+  }
+
+  /** The head's configuration as its schema reads what the renderer writes. */
+  const delegatedServers = {
+    mcpConfig: MCPServersSchema.parse({
+      memory: { url: 'http://127.0.0.1:1/mcp', loadedWhenDelegated: ['recall'] },
+      workspace: { url: 'http://127.0.0.1:2/mcp', loadedWhenDelegated: ['run'] },
+    }),
+  };
+  const RECALL = 'recall_mcp_memory';
+  const RUN = 'run_mcp_workspace';
+  const RETAIN = 'retain_mcp_memory';
+  const FILES = 'list_mcp_workspace';
+
+  test('gives a delegated voice the tools its servers name for a delegation at its first step, with no search', async () => {
+    bound = [];
+    executed = [];
+    /** Each model answers once with its calls and then stops: the parent delegates, the voice acts at once. */
+    const script = (first: Call[]) =>
+      new (class extends FakeChatModel {
+        constructor() {
+          super({ responses: [''] });
+        }
+        async *_streamResponseChunks(messages: never[], options: never, runManager: never) {
+          const answered = (messages as Array<{ _getType: () => string }>).some(
+            (message) => message._getType() === 'tool',
+          );
+          const toolCalls = answered ? [] : first;
+          const inner = new FakeChatModel({
+            responses: [toolCalls.length > 0 ? '' : 'Done.'],
+            toolCalls,
+          });
+          yield* inner._streamResponseChunks(messages, options, runManager);
+        }
+      })();
+    const run = await createRun({
+      agents: [
+        {
+          ...base,
+          id: 'agent_parent',
+          name: 'Parent',
+          instructions: 'You are the parent.',
+          subagents: { enabled: true, allowSelf: false, agent_ids: ['agent_voice'] },
+          lazySubagentConfigs: [
+            {
+              ...base,
+              id: 'agent_voice',
+              name: 'Voice',
+              description: 'Checks the queue.',
+              configId: 'agent_voice:1',
+              resolve: buildVoice,
+            },
+          ],
+        },
+      ],
+      appConfig: delegatedServers,
+      conversationId: 'c3',
+      runId: 'run-3',
+      messages: [],
+      signal: new AbortController().signal,
+      user: { id: 'user-1' },
+      requestBody: { conversationId: 'c3' },
+      tokenCounter: (text: string) => String(text ?? '').length,
+      indexTokenCountMap: {},
+      customHandlers: { [GraphEvents.ON_TOOL_EXECUTE]: toolExecuteHandler },
+    } as never);
+    run.Graph!.overrideModel = script([
+      call('subagent', { description: 'check', subagent_type: 'agent_voice' }, 'p0'),
+    ]);
+    run.Graph!.setSubagentModelOverride(
+      script([call(RECALL, { query: 'queue' }, 'r0'), call(RUN, { query: 'audit' }, 'r1')]),
+    );
+    await run.processStream({ messages: [new HumanMessage('check the queue')] }, {
+      runName: 'AgentRun',
+      configurable: { thread_id: 'c3', user_id: 'user-1' },
+      streamMode: 'values',
+      version: 'v2',
+    } as never);
+
+    const [first] = bound.filter((step) => step.agentId === 'agent_voice');
+    expect(first.names).toEqual(expect.arrayContaining([RECALL, RUN, 'tool_search']));
+    expect(first.names).not.toContain(RETAIN);
+    expect(first.names).not.toContain(FILES);
+    /** What is loaded is no longer announced as waiting behind the search; the rest still is. */
+    expect(first.instructions).toContain('- memory: retain\n- workspace: list');
+    expect(executed.map((c) => c.name)).toEqual([RECALL, RUN]);
+  });
+
+  test('leaves the agent the person talks to with those tools behind the search', async () => {
+    bound = [];
+    executed = [];
+    childViews = [];
+    childRuns = 0;
+    const agent = { ...(await buildVoice()), id: 'agent_primary' };
+    const run = await createRun({
+      agents: [agent],
+      appConfig: delegatedServers,
+      conversationId: 'c4',
+      runId: 'run-4',
+      messages: [],
+      signal: new AbortController().signal,
+      user: { id: 'user-1' },
+      requestBody: { conversationId: 'c4' },
+      tokenCounter: (text: string) => String(text ?? '').length,
+      indexTokenCountMap: {},
+      customHandlers: { [GraphEvents.ON_TOOL_EXECUTE]: toolExecuteHandler },
+    } as never);
+    run.Graph!.overrideModel = new FakeChatModel({ responses: ['Done.'] });
+    await run.processStream({ messages: [new HumanMessage('hello')] }, {
+      runName: 'AgentRun',
+      configurable: { thread_id: 'c4', user_id: 'user-1' },
+      streamMode: 'values',
+      version: 'v2',
+    } as never);
+    const [first] = bound.filter((step) => step.agentId === 'agent_primary');
+    expect(first.names).toEqual(['tool_search']);
+    expect(first.instructions).toContain('- memory: recall, retain');
   });
 
   test('binds the tool a skill the child loaded names, before its first call, and again after a resolution for the same execution', async () => {
