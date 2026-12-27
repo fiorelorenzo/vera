@@ -404,6 +404,9 @@ features:
   # a file area per person with a folder per voice (`workspace` service). Needs a `workspace` server
   # entry on http://127.0.0.1:<port>/mcp and the `WORKSPACE_API_KEY` credential. docs/develop/servers/workspace.md.
   workspace: false
+  # EXPERIMENTAL: the workspace service may open a throwaway LibreOffice desktop for a person and a voice, with no network. Needs
+  # `workspace` and a desktop image; its limits are the `desktop` block. docs/develop/servers/desktop-container.md.
+  desktop: false
   # The installation checks itself every minute and pushes the owner once when a part stops working and once when it works
   # again (`vera-self-monitor`). It asks the compose project which containers run. docs/operate/running.md.
   selfMonitor: false
