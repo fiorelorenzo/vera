@@ -1,4 +1,5 @@
 import { Constants } from '@librechat/agents';
+import { tenantStorage } from '@librechat/data-schemas';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { getScheduledMCPToolDefinitionDigest, isScheduledMCPToolReadOnly } from './policy';
 import { executionFixture, readTool } from './execution.helper';
@@ -7,6 +8,7 @@ import { createMCPRequestContext } from '~/mcp/request';
 import { ScheduledMCPBearerError } from '~/mcp/errors';
 import { createScheduledMCPRunPolicy } from './run';
 import { ScheduledMCPPolicyError } from './policy';
+import { createSafeUser } from '~/utils/env';
 
 const catalog = (tools: Tool[] = [readTool]) => ({ tools, complete: true });
 
@@ -431,3 +433,19 @@ it.each(['consent_revoked', 'rbac_denied', 'binding_mismatch'] as const)(
     ).rejects.toBe(error);
   },
 );
+
+it('takes the tenant of a run whose copy of the person has none from its request, and from nowhere else', async () => {
+  const f = await executionFixture();
+  const call = () =>
+    f.invocation().authorize({
+      user: createSafeUser(f.user) as { id: string },
+      serverName: 'warehouse',
+      serverConfig: f.config,
+      toolName: 'query',
+      loadTools: async () => catalog(),
+    });
+  await expect(tenantStorage.run({ tenantId: 'tenant' }, call)).resolves.toBeUndefined();
+  for (const refused of [tenantStorage.run({ tenantId: 'other' }, call), call()]) {
+    await expect(refused).rejects.toMatchObject({ failure: { reason: 'binding_mismatch' } });
+  }
+});
