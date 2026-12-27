@@ -10,7 +10,8 @@ const readable = (memory) => `- ${String(memory.text ?? "").replace(/\s+/g, " ")
 
 /**
  * The memories of a bank as `<name>.json` and `<name>.md`, written page by page: nothing is held of them beyond one page, something moves all the time,
- * and after a lost answer it goes on from the last page the head has. Newest first, so what is remembered meanwhile can at most repeat one, never lose one.
+ * and after a lost answer it goes on from the last page the head has. Pages are asked by offset, newest first: a memory remembered meanwhile can be given
+ * twice, and one removed meanwhile (a cleanup, a consolidation) can make another be missed.
  */
 async function writeMemories(call, out, name, { types = TYPES, mine = () => true } = {}) {
   let { type = 0, offset = 0, written = 0 } = out.from ?? {};

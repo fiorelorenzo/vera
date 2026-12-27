@@ -288,9 +288,12 @@ function createExports(deps) {
       }
       throw error;
     });
+    /** An archive half packed by an attempt before this one is made again. */
+    await gone(`${archiveOf(job.ref)}.part`);
     /** The files are kept twice for a moment, staged and packed, and the disk is never filled. */
     const { bavail, bsize } = await fs.promises.statfs(work);
-    const room = Math.floor((bavail * bsize - reserve) / 2);
+    /** What is staged already is off the free space and counts against the limit too: it is given back here. */
+    const room = Math.floor((bavail * bsize + (kept?.staging.bytes ?? 0) - reserve) / 2);
     if (room <= 0) {
       throw new Error('not enough free disk for an export');
     }
@@ -350,7 +353,8 @@ function createExports(deps) {
         const response = await fetchFn(url, {
           headers: {
             ...headers,
-            [BUDGET_HEADER]: String(staging.left()),
+            /** Never below nothing, which a service would take for no bound at all. */
+            [BUDGET_HEADER]: String(Math.max(0, staging.left())),
             ...(at[name]
               ? { [RESUME_HEADER]: Buffer.from(JSON.stringify(at[name])).toString('base64url') }
               : {}),
@@ -473,7 +477,8 @@ function createExports(deps) {
         if (failure) {
           await Jobs.updateOne({ ref, state: 'preparing' }, { $set: { failure } });
         }
-        if (job.attempts >= ATTEMPTS) {
+        /** What is too large to hold is too large the next time too. */
+        if (job.attempts >= ATTEMPTS || failure?.code === 'large') {
           return fail();
         }
         /** What it got stays: the next attempt goes on from it. */

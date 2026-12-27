@@ -104,7 +104,7 @@ function createStaging(dir, { limit, most = MOST_FILES, from = null }) {
   }
 
   /** Writes `readable` to `source`, read to its end whatever becomes of it: its size, and whether it passed the limit. */
-  async function drain(source, readable, flags) {
+  async function drain(source, readable, flags, fits = full) {
     const out = fs.createWriteStream(source, { mode: 0o600, flags });
     /** Listened to from the start: a write that fails (a full disk, the folder removed) is this file's failure, never the process's. */
     const written = finished(out);
@@ -117,7 +117,7 @@ function createStaging(dir, { limit, most = MOST_FILES, from = null }) {
       for await (const chunk of readable) {
         idle.refresh();
         size += chunk.length;
-        over = over || full(size);
+        over = over || fits(size);
         if (!over && !out.write(chunk)) {
           await once(out, 'drain');
         }
@@ -144,7 +144,13 @@ function createStaging(dir, { limit, most = MOST_FILES, from = null }) {
   /** More of a file already here; of one that did not fit, nothing. */
   async function append(name, readable) {
     const file = byName.get(name);
-    const { size, over } = await drain(file?.source ?? '/dev/null', readable, 'a');
+    /** More of a file is no new file: the bytes alone bound it. */
+    const { size, over } = await drain(
+      file?.source ?? '/dev/null',
+      readable,
+      'a',
+      (more) => bytes + more > limit,
+    );
     if (file && !over) {
       file.size += size;
       bytes += size;
