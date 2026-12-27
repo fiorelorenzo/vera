@@ -9,6 +9,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** One approval, remembered; then the same write again in that chat, which must not ask. */
 async function remembered({ stack, client, transcript }) {
   const [write] = loadDetScenarios({ scenarioId: "write-approval-card" });
+  /* A person asks for a card they can answer for good, as the agent's builder lets them, on the tool the write calls. */
+  const agentId = client.agentIdForVoice(write.voice);
+  const headers = { ...(await client.appHeaders()), "content-type": "application/json" };
+  const [tool] = write.expect.cards[0].tools;
+  const agent = await (await fetch(`${stack.origin}/api/agents/${agentId}/expanded`, { headers })).json();
+  const patched = await fetch(`${stack.origin}/api/agents/${agentId}`, { method: "PATCH", headers, body: JSON.stringify({ tool_options: { ...agent.tool_options, [tool]: { ...agent.tool_options?.[tool], approval_mode: "always" } } }) });
+  if (!patched.ok) return [`the agent took no approval mode: ${patched.status} ${(await patched.text()).slice(0, 300)}`];
   stack.double.resetMcpCalls();
   const first = await driveTurn({ ...write, decisions: [{ decision: "approve", scope: "session" }] }, { client, transcript, base: stack.origin });
   if (first.cards.length !== 1) return [`the first write raised ${first.cards.length} cards, not one`];
@@ -36,7 +43,7 @@ async function scheduled({ stack, client }) {
     const listed = await (await fetch(`${stack.origin}/api/schedules/${id}/runs`, { headers })).json();
     const run = (listed.runs ?? listed)[0];
     last = run ? `${run.status}${run.error ? `: ${run.error}` : ""}` : last;
-    if (run && !["pending", "queued", "running"].includes(run.status)) break;
+    if (run && ["success", "error", "requires_action", "interrupted", "skipped"].includes(run.status)) break;
     await sleep(2000);
   }
   const calls = stack.double.mcpCalls().map(({ server, tool, arguments: args }) => ({ server, tool, arguments: args }));
