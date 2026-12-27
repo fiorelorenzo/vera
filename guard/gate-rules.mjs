@@ -461,9 +461,20 @@ const SINGULAR_MONEY = /^(pagamento|payment|bonifico|ordine|order|acquisto|purch
 // matched the `//` of the scheme.
 const ACTION_PATH = /(^|\/)(checkout|check-out|cassa|payouts?|withdraw(als?)?|transfers?|bonific[oi]|giroconto|refunds?|rimbors[oi]|delete-account|elimina-(account|profilo)|close-account|cancel-subscription|subscriptions?\/cancel|pay|pay-now|pagamento\/conferma|payments?\/(confirm|new|create)|confirm-payment|place-order|ordine\/(riepilogo|conferma)|order\/(summary|review)|danger-zone|settings\/danger|api-?keys?|chiavi-api|go-live)(\/|$|[?#.-])/i;
 
+/**
+ * `text` with its percent escapes read, one run of them at a time: a run that does not decode (a stray `%ff`) keeps only its
+ * bytes above ASCII as written, so one bad escape anywhere never leaves the rest of an address unread.
+ */
+export const unescapeRuns = (text) => String(text).replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+  try {
+    return decodeURIComponent(run);
+  } catch {
+    return run.replace(/%[0-7][0-9a-f]/gi, (one) => decodeURIComponent(one));
+  }
+});
 const pathOf = (url) => {
   try {
-    return decodeURIComponent(new URL(String(url)).pathname).toLowerCase();
+    return unescapeRuns(new URL(String(url)).pathname).toLowerCase();
   } catch {
     return String(url ?? "").toLowerCase();
   }
@@ -484,14 +495,10 @@ export function addressWords(url) {
   } catch {
     text = String(url ?? "");
   }
-  try {
-    text = decodeURIComponent(text);
-  } catch {
-    // Read as written.
-  }
   const out = [];
-  for (const segment of text.split(/[/?&=;,:#+!]+/)) {
-    const words = segment.split(/[-_.\s]+|(?<=[a-z])(?=[A-Z])/).filter(Boolean).map((w) => w.toLowerCase());
+  for (const segment of unescapeRuns(text).split(/[/?&=;,:#+!]+/)) {
+    // A `%` left over is an escape that could not be read: the words beside it still are.
+    const words = segment.split(/[-_.%\s]+|(?<=[a-z])(?=[A-Z])/).filter(Boolean).map((w) => w.toLowerCase());
     out.push(...words);
     for (const size of [2, 3]) for (let i = 0; i + size <= words.length; i++) out.push(words.slice(i, i + size).join(""));
     if (words.length > 3) out.push(words.join(""));

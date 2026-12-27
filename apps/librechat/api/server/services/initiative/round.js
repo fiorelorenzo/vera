@@ -153,8 +153,8 @@ async function knownMatters({ person, voice }) {
  * source had, empty for `day`; what they are is for the round to read, since the check keeps no word of them
  * @param {string} round.ref the model, `<provider id>/<model id>[#<account id>]`
  * @param {Date} round.at
- * @param {Array<{ server: string, start: string }>} [round.pages] browser mounts whose site this round may read, each from
- * the address code chose (`toolbox.js`); none when unset
+ * @param {Array<{ server: string, start: string, hosts?: string[] }>} [round.pages] browser mounts whose site this round may
+ * read, each from the address code chose (`toolbox.js`); none when unset
  * @param {object} deps `{ contextOf, loadPerson, initiativeFor, zoneOf }`
  * @returns {Promise<{ ended: string, matters: number }>}
  */

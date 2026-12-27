@@ -6,7 +6,8 @@
 // It opens one tab of its own, in the background, and reads only that tab. Before the first address is loaded it holds that
 // tab's debugging socket: every document request, each redirect hop included, is judged (`read-rules.mjs`) before it leaves, a
 // request that is not a GET is not made, and every page it loads is put under a CSP `sandbox` of the guard's own, which the
-// browser itself enforces: no popup, no dialog, no form submission, no download. The page's own scripts still run.
+// browser itself enforces: no popup, no dialog, no form submission, no download. The page's own scripts still run. Nothing a
+// frame shows is ever part of what is read.
 //
 // Before and after every call, and every two seconds while the tab is open, the escalation service is asked whether a person
 // holds the profile or is being asked for a password on it. Anything but a clear "no" closes the tab and ends the session.
@@ -16,7 +17,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { detectChallenge } from "./challenge-detect.mjs";
-import { hasSnapshotLines, parseSnapshot } from "./gate-rules.mjs";
+import { hasSnapshotLines } from "./gate-rules.mjs";
 import { WORKSPACE_ENV } from "./workspace-tools.mjs";
 import { childEnv } from "./handoff-tools.mjs";
 import { onLines } from "./lines.mjs";
@@ -36,11 +37,40 @@ const SANDBOX_HEADER = { name: "Content-Security-Policy", value: "sandbox allow-
 const DROPPED_HEADERS = new Set(["content-encoding", "content-length", "transfer-encoding"]);
 const MARKER = "## Latest page snapshot\n";
 const PAGE_TYPE = /^\s*(text\/html|application\/xhtml\+xml|text\/plain)\b/i;
+// The roles under which a tree shows another document: what is nested in them is never handed on.
+const FRAME_ROLE = /^(?: {2})*uid=\d+_\d+ (?:iframe|iframepresentational|embeddedobject|pluginobject|fencedframe)\b/i;
+const UID_INDENT = /^((?: {2})*)uid=\d+_\d+ /;
+
+/** The tree without anything under a frame: its own line stays, so the model knows one is there. */
+export function withoutFrames(tree) {
+  const out = [];
+  let inside = null; // the indent of the frame whose lines are being left out
+  for (const line of tree.split("\n")) {
+    const indent = UID_INDENT.exec(line)?.[1].length;
+    // A line of a name that runs over lines carries no uid and stays with what it belongs to.
+    if (inside !== null && (indent === undefined || indent > inside)) continue;
+    inside = FRAME_ROLE.test(line) ? indent : null;
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
+/** The address a tree says it is of: the last `url` of its first line, since a title can hold anything before it. */
+const treeAddress = (tree) => /^uid=\d+_\d+ RootWebArea .* url="([^"]*)"/.exec(tree)?.[1];
+const withoutHash = (url) => {
+  try {
+    const u = new URL(url);
+    u.hash = "";
+    return u.href;
+  } catch {
+    return null;
+  }
+};
 
 const NOTHING = { type: "object", properties: {}, additionalProperties: false };
 const tool = (name, description, inputSchema) => ({ name, description, inputSchema, annotations: { readOnlyHint: true, destructiveHint: false } });
 export const READ_TOOLS = [
-  tool("open_page", "Open an address of the site in this round's own tab. With no url, the start page.", { type: "object", properties: { url: { type: "string" } }, additionalProperties: false }),
+  tool("open_page", "Open an address of the site in this round's own tab, whole or as a link of the page shows it. With no url, the start page.", { type: "object", properties: { url: { type: "string" } }, additionalProperties: false }),
   tool("take_snapshot", "Read the open page as text.", { type: "object", properties: { verbose: { type: "boolean", description: "Every element and whole addresses." } }, additionalProperties: false }),
   tool("wait_for", "Wait until one of these texts is on the page, then read it.", {
     type: "object",
@@ -74,6 +104,7 @@ const WORDS = {
   local: "Not opened: that address is this machine's or its network's.",
   signin: "Not opened: a sign-in page is not opened.",
   site: "Not opened: that address is on another site than the one this round reads.",
+  cut: "Not opened: that address is cut short; take_snapshot with verbose shows it whole.",
   redirected: "Not opened: the page redirected off the site.",
   action: "Not opened: opening that address would itself do something (sign out, delete, confirm, pay or the like).",
   closed: "Not opened: money, bank, password and account pages are never read.",
@@ -102,16 +133,21 @@ export async function dropTab(id, door) {
   }
 }
 
-// The one who closes the tab when this process cannot (killed, crashed): a child of its own session that is told each tab's
-// id and acts when the pipe to its parent closes, however that happens.
+/** Closes every tab still at the blank address a round's tab is born with: one that was made and never told apart. */
+async function dropMarked(mark, door) {
+  for (const page of await tabs(door)) if (page.url === mark) await dropTab(page.id, door);
+}
+
+// The one who closes the tab when this process cannot (killed, crashed): a child of its own session that is told the blank
+// address a tab is about to be made with, then the tab's id, and acts when the pipe to its parent closes, however that happens.
 function reap(cdpUrl) {
-  const ids = [];
-  onLines(process.stdin, (line) => ids.push(line));
+  const told = [];
+  onLines(process.stdin, (line) => told.push(line));
   process.stdin.on("end", async () => {
     const door = { cdpUrl, token: process.env.BROWSER_TOKEN };
     // The parent closes its own tab first on every orderly end.
     await new Promise((r) => setTimeout(r, 500));
-    for (const id of ids) await dropTab(id, door).catch(() => {});
+    for (const line of told) await (line.startsWith("about:") ? dropMarked(line, door) : dropTab(line, door)).catch(() => {});
     process.exit(0);
   });
 }
@@ -132,6 +168,8 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
   // The start address is this process's own argument: set by whoever launched it, fixed for its life.
   const startFlag = flags.indexOf("--read-start");
   const start = startFlag >= 0 ? flags[startFlag + 1] : undefined;
+  // Further hosts of the same service, one `--read-host` each, named by the same code that named the start.
+  const hosts = flags.flatMap((flag, i) => (flag === "--read-host" && flags[i + 1] ? [flags[i + 1]] : []));
   const log = (text) => console.error(`[browser-guard] read mode: ${text}`);
   const reply = (id, result) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
 
@@ -237,7 +275,13 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
   const textOf = (result) => (Array.isArray(result?.content) ? result.content : []).filter((c) => c?.type === "text").map((c) => c.text).join("\n");
 
   function judged(url, title) {
-    return refusedAddress(url, { start, money, title });
+    return refusedAddress(url, { start, hosts, money, title });
+  }
+
+  /** Thrown where a person turns out to hold the profile just before something would be done in it. */
+  const HELD = new Error("a person holds the profile");
+  async function stillFree() {
+    if (!(await free())) throw HELD;
   }
 
   async function onPaused(t, event) {
@@ -253,7 +297,7 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     };
     if (event.responseStatusCode === undefined && event.responseErrorReason === undefined) {
       const why = judged(request.url);
-      if (!main) return why && why !== "site" && why !== "signin" ? fail() : go();
+      if (!main) return why ? fail() : go();
       // Every document but the one asked for is one the page sent itself to.
       const moved = t.nav.asked !== request.url.split("#")[0] || event.redirectedRequestId !== undefined;
       if (why === "signin" && moved) return refuse("signed_out");
@@ -305,14 +349,24 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     if (!browser) browser = startBrowser();
     await browser.ready;
     const mark = `about:blank#vera-read-${randomBytes(12).toString("hex")}`;
-    const opened = await browser.call("new_page", { url: mark, background: true });
-    const pageId = Number(textOf(opened).split("\n").find((line) => line.includes(mark))?.match(/^(\d+):/)?.[1]);
-    const page = (await tabs(door)).find((other) => other.url === mark);
-    if (!page || !Number.isInteger(pageId)) throw new Error("the round's tab could not be told from the others");
     if (!reaper) {
       reaper = spawn(process.execPath, [SELF, "--reap", cdpUrl], { detached: true, stdio: ["pipe", "ignore", "ignore"], env: env.BROWSER_TOKEN ? { BROWSER_TOKEN: env.BROWSER_TOKEN } : {} });
       reaper.stdin.on("error", () => {});
       reaper.unref();
+    }
+    // Told before the tab exists: from here on it is closed whatever happens to this process.
+    reaper.stdin.write(`${mark}\n`);
+    await stillFree();
+    let pageId;
+    let page;
+    try {
+      const opened = await browser.call("new_page", { url: mark, background: true });
+      pageId = Number(textOf(opened).split("\n").find((line) => line.includes(mark))?.match(/^(\d+):/)?.[1]);
+      page = (await tabs(door)).find((other) => other.url === mark);
+      if (!page || !Number.isInteger(pageId)) throw new Error("the round's tab could not be told from the others");
+    } catch (err) {
+      await dropMarked(mark, door).catch(() => {});
+      throw err;
     }
     reaper.stdin.write(`${page.id}\n`);
     const t = { pageId, id: page.id, popups: new Set(), nav: { asked: null, refused: null }, loaded: null, signIn: false, dialog: false };
@@ -392,23 +446,38 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     return no(code);
   }
 
+  /** The whole address of what was asked: a link written from the page's own site (`/path`, `#part`) is read from where the tab is. */
+  async function addressOf(asked) {
+    // What a short link leaves out of its query (the tracking words) is not needed to open it.
+    const url = asked.replace(/[?&]…(?=#|$)/, "");
+    if (url.includes("…")) return { code: "cut" };
+    const here = tab ? (await tab.cdp.send("Page.getFrameTree")).frameTree.frame : null;
+    const base = here && /^https?:/i.test(here.url) ? `${here.url}${here.urlFragment ?? ""}` : start;
+    try {
+      return { url: new URL(url, base).href };
+    } catch {
+      return { code: "scheme" };
+    }
+  }
+
   async function openPage(args) {
     if (!start) return { isError: true, text: "Not opened: this session was given no start address." };
-    const url = args.url ?? start;
     try {
       await loadMoney();
     } catch {
       return { isError: true, text: "Not opened: the list of pages never to be read could not be had." };
     }
-    const why = judged(url);
+    const { url: address, code } = await addressOf(args.url ?? start);
+    const why = code ?? judged(address);
     if (why) return no(why);
     if (!tab) {
       if (!(await ensureProfile())) return { isError: true, text: "Not opened: the browser profile could not be started." };
       await openTab();
     }
     const t = tab;
-    const address = new URL(url).href;
     t.nav = { asked: address.split("#")[0], refused: null };
+    // Asked again here: starting the profile and the tab can take a while, long enough for a person to take the screen.
+    await stillFree();
     let timer;
     const loaded = new Promise((resolve) => {
       timer = setTimeout(resolve, NAV_TIMEOUT_MS);
@@ -444,10 +513,11 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     if (result?.isError === true || at < 0 || !hasSnapshotLines(all.slice(at))) {
       return { isError: true, text: name === "wait_for" ? "None of those texts appeared in time." : "The page could not be read." };
     }
-    const tree = all.slice(at + MARKER.length);
-    // The tree says whose it is: anything but this tab's own page is not handed on.
-    const shown = parseSnapshot(tree).page?.url;
-    if (shown && judged(shown)) return refusal("redirected");
+    const whole = all.slice(at + MARKER.length);
+    // The tree says whose it is, and only this tab's own page is handed on: a tree that does not say is nobody's.
+    const shown = withoutHash(treeAddress(whole));
+    if (!shown || shown !== withoutHash(after.url)) return { isError: true, text: "The page could not be read." };
+    const tree = withoutFrames(whole);
     if (detectChallenge(tree.slice(0, 200_000)).challenged) {
       return { isError: true, text: "Not read: the page is a bot challenge. Do not try to pass it." };
     }
@@ -505,7 +575,8 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     try {
       result = await run[name](args);
     } catch (err) {
-      log(`${name} failed: ${err.message}`);
+      if (err === HELD) await end("held");
+      else log(`${name} failed: ${err.message}`);
       result = { isError: true, text: `\`${name}\` could not be done.` };
     }
     // Asked again: what was read while a person took the screen is not handed on.

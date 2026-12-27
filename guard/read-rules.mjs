@@ -2,22 +2,19 @@
 // is about to ask for, every redirect included, and again on the address a page shows before anything of it is read.
 //
 // Self-contained: this directory is copied alone into the head's image, so it imports siblings only.
-import { actsWhenOpened, addressWords, isMoneyPage } from "./gate-rules.mjs";
-import { refusedHost, siteOfHost } from "./host-class.mjs";
+import { actsWhenOpened, addressWords, isMoneyPage, unescapeRuns } from "./gate-rules.mjs";
+import { refusedHost } from "./host-class.mjs";
 
-// Suffixes under which anybody can have a name, so two hosts under one are two owners' sites.
-const SHARED_SUFFIX = /(^|\.)(github\.io|gitlab\.io|blogspot\.com|wordpress\.com|herokuapp\.com|pages\.dev|workers\.dev|vercel\.app|netlify\.app|web\.app|firebaseapp\.com|appspot\.com|azurewebsites\.net|cloudfront\.net|amazonaws\.com|onrender\.com|fly\.dev|myshopify\.com|notion\.site|webflow\.io|wixsite\.com|sharepoint\.com|atlassian\.net|zendesk\.com)$/i;
-
-/** What two hosts must share to be one site: the registrable domain, one label more under a shared suffix; an address is only itself. */
-export function siteKey(hostname) {
-  const host = String(hostname).toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
-  const shared = SHARED_SUFFIX.exec(host);
-  if (shared) {
-    const suffix = shared[2];
-    if (host === suffix) return host;
-    return `${host.slice(0, -suffix.length - 1).split(".").at(-1)}.${suffix}`;
-  }
-  return siteOfHost(host) ?? host;
+const bareHost = (hostname) => String(hostname).toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+/**
+ * Whether `u` is on what a round may read: the start's own host (`www` aside) or one of the further hosts code named with it, on
+ * the start's scheme or `https` (never `http` from an `https` start) and on the start's port. Nothing is inferred from a domain:
+ * two names under one domain are often two owners, or two services with their own data.
+ */
+function onSite(u, from, hosts) {
+  return (u.protocol === from.protocol || u.protocol === "https:")
+    && u.port === from.port
+    && [from.hostname, ...hosts].some((host) => bareHost(host) === bareHost(u.hostname));
 }
 
 // A sign-in page, by a whole segment of its path or the first label of its host.
@@ -31,7 +28,7 @@ export function isSignInAddress(url) {
   } catch {
     return false;
   }
-  return SIGN_IN_HOST.test(u.hostname) || u.pathname.split("/").some((segment) => SIGN_IN_SEGMENT.test(segment));
+  return SIGN_IN_HOST.test(u.hostname) || unescapeRuns(u.pathname).split("/").some((segment) => SIGN_IN_SEGMENT.test(segment));
 }
 
 // The closed list of pages a round never loads: money, bank, password and account pages. Money surfaces and bank titles come
@@ -44,10 +41,11 @@ const CLOSED_HOST = /^(account|accounts|myaccount|id|secure|pay|payments?|billin
  * `scheme` (not a plain http(s) address), `local` (this machine or its network), `signin`, `site` (not the start's site),
  * `action` (it acts by being opened), `closed` (a money, bank, password or account page).
  * @param {string} url
- * @param {{ start: string, money?: RegExp[], title?: string }} of `money` are the service's money surfaces
+ * @param {{ start: string, hosts?: string[], money?: RegExp[], title?: string }} of `hosts` are the further hosts code named,
+ * `money` the service's money surfaces
  * @returns {"scheme" | "local" | "signin" | "site" | "action" | "closed" | null}
  */
-export function refusedAddress(url, { start, money = [], title = "" }) {
+export function refusedAddress(url, { start, hosts = [], money = [], title = "" }) {
   let u;
   let from;
   try {
@@ -59,7 +57,7 @@ export function refusedAddress(url, { start, money = [], title = "" }) {
   if (!/^https?:$/.test(u.protocol) || u.username || u.password) return "scheme";
   if (refusedHost(u.hostname)) return "local";
   if (isSignInAddress(u.href)) return "signin";
-  if (siteKey(u.hostname) !== siteKey(from.hostname)) return "site";
+  if (!onSite(u, from, hosts)) return "site";
   if (actsWhenOpened(u.href)) return "action";
   if (CLOSED_HOST.test(u.hostname) || addressWords(u.href).some((word) => CLOSED_WORD.test(word)) || isMoneyPage(u.href, title, money)) return "closed";
   return null;

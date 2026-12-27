@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 import { freePort } from "./free-port.fixture.mjs";
 import { onLines } from "./lines.mjs";
 import { actsWhenOpened } from "./gate-rules.mjs";
-import { refusedAddress, siteKey } from "./read-rules.mjs";
+import { withoutFrames } from "./read-mode.mjs";
+import { refusedAddress } from "./read-rules.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHIM = join(HERE, "mcp-shim.mjs");
@@ -123,16 +124,38 @@ test("an address that acts by being opened is told by whole words of its path an
     "https://a.example/logout", "https://a.example/users/sign_out", "https://a.example/x?action=markAsRead", "https://a.example/email/unsubscribe?t=1",
     "https://a.example/invites/9/accept", "https://a.example/o/5?do=confirm", "https://a.example/posts/4/delete", "https://a.example/verify-email/abc", "https://a.example/checkout",
     "https://a.example/#/log-out",
+    // Escapes are read one run at a time: a bad one elsewhere hides nothing.
+    "https://a.example/%6Cogout?x=%ff", "https://a.example/x?do=%64elete&y=%ff", "https://a.example/%63heckout/%ff", "https://a.example/%6Cog%6Fut%ff",
   ]) assert.equal(actsWhenOpened(url), true, url);
   for (const url of ["https://a.example/inbox", "https://a.example/deleted", "https://a.example/blog/signal", "https://a.example/issues/12?sort=updated", "https://a.example/payslips"]) {
     assert.equal(actsWhenOpened(url), false, url);
   }
 });
 
-test("a round reads only the start's site, never a sign-in, money, password or account page", () => {
+test("what is nested under a frame leaves the tree, a name over several lines with it", () => {
+  const tree = [
+    'uid=1_0 RootWebArea "Page" url="https://a.example/"',
+    '  uid=1_1 Iframe "Widget"',
+    '    uid=1_2 RootWebArea "Widget" url="https://b.example/"',
+    '      uid=1_3 StaticText "a name',
+    'that runs on"',
+    '  uid=1_4 StaticText "after the frame"',
+  ].join("\n");
+  assert.equal(withoutFrames(tree), ['uid=1_0 RootWebArea "Page" url="https://a.example/"', '  uid=1_1 Iframe "Widget"', '  uid=1_4 StaticText "after the frame"'].join("\n"));
+});
+
+test("a round reads only the start's origin and the hosts code named, never a sign-in, money, password or account page", () => {
   const start = "https://app.client.example/inbox";
   const why = (url, of = {}) => refusedAddress(url, { start, ...of });
-  assert.equal(why("https://files.client.example/a"), null);
+  assert.equal(why("https://app.client.example/a"), null);
+  assert.equal(why("https://www.app.client.example/a"), null);
+  assert.equal(why("https://files.client.example/a"), "site", "a domain says nothing");
+  assert.equal(why("https://files.client.example/a", { hosts: ["files.client.example"] }), null);
+  assert.equal(why("http://app.client.example/a"), "site", "never http from https");
+  assert.equal(why("http://files.client.example/a", { hosts: ["files.client.example"] }), "site");
+  assert.equal(why("https://app.client.example:8443/a"), "site", "never another port");
+  assert.equal(why("https://app.client.example/%73ettings?x=%ff"), "closed");
+  assert.equal(why("https://app.client.example/%6Cogin?x=%ff"), "signin");
   assert.equal(why("https://client.example.evil.test/"), "site");
   assert.equal(why("https://app.client.example/login?next=1"), "signin");
   assert.equal(why("https://accounts.other.example/"), "signin");
@@ -141,10 +164,7 @@ test("a round reads only the start's site, never a sign-in, money, password or a
   assert.equal(why("http://10.0.0.4/"), "local");
   assert.equal(why("https://app.client.example/settings/profile"), "closed");
   assert.equal(why("https://app.client.example/password/new"), "closed");
-  assert.equal(why("https://billing.client.example/"), "closed");
+  assert.equal(why("https://billing.client.example/", { hosts: ["billing.client.example"] }), "closed");
   assert.equal(why("https://app.client.example/x", { title: "Home banking" }), "closed");
   assert.equal(why("https://app.client.example/conto", { money: [/\/conto/] }), "closed");
-  // Two names under a shared suffix are two owners.
-  assert.equal(refusedAddress("https://mallory.github.io/", { start: "https://alice.github.io/" }), "site");
-  assert.equal(siteKey("a.b.example.co.uk"), "example.co.uk");
 });

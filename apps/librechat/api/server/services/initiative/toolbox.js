@@ -288,8 +288,8 @@ async function recentChats(person, agentId, now) {
  * @param {Array<{ ref: string, artifact?: true }>} [args.asked] what already asks the person (`asked.js`): an answer that
  * names one says so
  * @param {AbortSignal} [args.signal] the round's time, which connecting counts in
- * @param {Array<{ server: string, start: string }>} [args.pages] browser mounts whose site the round may read, each from the
- * address code chose; none unless code hands one
+ * @param {Array<{ server: string, start: string, hosts?: string[] }>} [args.pages] browser mounts whose site the round may
+ * read, each from the address code chose, with the further hosts it named; none unless code hands one
  * @returns {Promise<{ definitions: object[], use: (name: string, args: object, signal?: AbortSignal) => Promise<string>,
  *   cited: (url: string) => boolean, hasRead: (ref: string) => boolean, versionOf: (ref: string) => string | null,
  *   close: () => Promise<void> }>} `close` ends what reads the pages
@@ -523,10 +523,10 @@ async function createToolbox({
   const selfJudged = new Set(['web_fetch', 'web_search']);
   const starts = new Set();
   /** Last of what is awaited: nothing after a page's process is started may fail the toolbox and leave it running. */
-  for (const { server, start } of pages) {
+  for (const { server, start, hosts } of pages) {
     let browser;
     try {
-      browser = await session.browse(server, start);
+      browser = await session.browse(server, start, hosts);
     } catch (error) {
       logger.warn(
         `[initiative] the pages of ${server} cannot be read (${error instanceof SourceError ? error.message : (error?.name ?? 'Error')})`,

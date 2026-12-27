@@ -29,6 +29,18 @@ const CALL_TIMEOUT_MS = 30_000;
 /** A first page starts the profile and the browser server before it loads anything. */
 const PAGE_TIMEOUT_MS = 120_000;
 const GUARD_SHIM = /(?:^|\/)mcp-shim\.mjs$/;
+/** All of a mount's environment the read mode is given: nothing of the workspace, of a handoff or of anything else it holds. */
+const READ_ENV = [
+  'BROWSER_GATE_URL',
+  'BROWSER_GATE_KEY',
+  'BROWSER_TOKEN',
+  'BROWSER_BROKER_URL',
+  'BROWSER_BROKER_TIMEOUT_MS',
+  'BROWSER_RUN_ID',
+];
+/** The browser server's tools the read mode stands on, and those of them that change nothing (`guard/gated-tools.mjs`). */
+const MOUNT_TOOLS = ['new_page', 'navigate_page', 'take_snapshot', 'wait_for', 'close_page'];
+const MOUNT_READS = new Set(['new_page', 'take_snapshot', 'wait_for', 'close_page']);
 
 /** Why something was not read, in a word of ours: nothing a connector said is ever thrown on, since it is logged. */
 class SourceError extends Error {
@@ -45,12 +57,14 @@ const KIND_OF_ERROR =
 
 /**
  * The command that reads a browser mount's profile and can do nothing else: the mount's own shim and browser server, with the
- * read mode's flag and the start address in place of the mount's flags before the `--`. Null for anything that is not a
- * browser mount behind the guard, so nothing else is ever started this way.
+ * read mode's flag, the start address and the further hosts in place of the mount's flags before the `--`, and of the mount's
+ * environment only `READ_ENV`. Null for anything that is not a browser mount behind the guard, so nothing else is ever started
+ * this way.
  * @param {{ command?: string, args?: string[], env?: Record<string, string> } | null | undefined} config the mount's entry
  * @param {string} start the address a round was handed by code
+ * @param {string[]} [hosts] further hosts of the same service, handed by the same code
  */
-function readModeCommand(config, start) {
+function readModeCommand(config, start, hosts = []) {
   const args = config?.args ?? [];
   const shim = args.findIndex((arg) => GUARD_SHIM.test(arg));
   const separator = args.indexOf('--', shim + 1);
@@ -64,9 +78,18 @@ function readModeCommand(config, start) {
       '--read-only',
       '--read-start',
       start,
+      ...hosts.flatMap((host) => ['--read-host', host]),
       ...args.slice(separator),
     ],
-    env: { ...config.env, BROWSER_INITIATOR: 'scheduled' },
+    env: {
+      ...Object.fromEntries(
+        READ_ENV.filter((name) => config.env?.[name] != null).map((name) => [
+          name,
+          config.env[name],
+        ]),
+      ),
+      BROWSER_INITIATOR: 'scheduled',
+    },
   };
 }
 
@@ -133,9 +156,11 @@ function createSession({ person, contextOf, agentId }) {
 
   /**
    * One read-only process on a browser mount, from `start`: its tools and its answers are the guard's own words and the page.
+   * Nobody is there to ask, so a policy that asks about a tool the mode stands on refuses the mount, unless that tool only
+   * reads; a policy that refuses any of them refuses it.
    * @returns {Promise<{ tools: object[], use: (name: string, args: object, signal?: AbortSignal) => Promise<{ text: string, isError: boolean }> }>}
    */
-  async function browse(server, start) {
+  async function browse(server, start, hosts) {
     context ??= contextOf(person);
     const held = await context;
     const config = held?.setup.mcpConfig?.[server];
@@ -143,12 +168,19 @@ function createSession({ person, contextOf, agentId }) {
       throw new SourceError('not_configured');
     }
     const policy = held.req.config?.endpoints?.agents?.toolApproval;
-    if ((await approvalOf(policy, server)('take_snapshot', {})) === 'deny') {
-      throw new SourceError('tool_not_free');
+    for (const tool of MOUNT_TOOLS) {
+      const decision = await approvalOf(policy, server)(tool, {});
+      if (
+        decision === 'deny' ||
+        (decision === 'ask' && isHITLEnabled(policy) && !MOUNT_READS.has(tool))
+      ) {
+        throw new SourceError('tool_not_free');
+      }
     }
     const command = readModeCommand(
       processMCPEnv({ options: config, user: createSafeUser(held.req.user) }),
       start,
+      hosts,
     );
     if (command == null) {
       throw new SourceError('not_a_browser');
@@ -208,4 +240,4 @@ const textOf = (raw) => {
         .join('\n');
 };
 
-module.exports = { SourceError, createSession, readModeCommand, textOf };
+module.exports = { MOUNT_READS, SourceError, createSession, readModeCommand, textOf };

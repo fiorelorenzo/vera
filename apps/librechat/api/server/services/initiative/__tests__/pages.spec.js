@@ -2,6 +2,7 @@
  * A round's read-only pages: what the head starts for them, and what the reader's toolbox offers of them. What the guard's read
  * mode itself allows is the guard's own tests (`guard/read-mode*.test.mjs`).
  */
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -9,11 +10,11 @@ const path = require('node:path');
 jest.mock('~/server/services/tenantMcpCall', () => ({
   connect: jest.fn(),
   invokeTool: jest.fn(),
-  approvalOf: (policy) => async () => (policy?.deny ? 'deny' : 'ask'),
+  approvalOf: (policy) => async (tool) => policy?.decisions?.[tool] ?? 'allow',
   askedByArguments: () => () => null,
 }));
 
-const { createSession, readModeCommand } = require('../session');
+const { MOUNT_READS, createSession, readModeCommand } = require('../session');
 const { createToolbox } = require('../toolbox');
 
 const START = 'https://app.client.example/inbox';
@@ -31,14 +32,22 @@ const MOUNT = {
     '--browserUrl',
     'http://127.0.0.1:9391',
   ],
-  env: { BROWSER_INITIATOR: 'person', BROWSER_GATE_KEY: 'k' },
+  env: {
+    BROWSER_INITIATOR: 'person',
+    BROWSER_GATE_KEY: 'k',
+    BROWSER_TOKEN: 't',
+    BROWSER_HANDOFF_URL: 'http://127.0.0.1:8321/handoff/acme',
+    BROWSER_USER_ID: 'alice',
+    BROWSER_WORKSPACE_KEY: 'w',
+    BROWSER_WORKSPACE_URL: 'http://127.0.0.1:9000',
+  },
 };
 
 /** A stand-in for the guard's shim: it records how it was started and answers as the read mode does. */
 const FAKE_SHIM = `
 import { appendFileSync } from 'node:fs';
-const log = process.env.FAKE_LOG;
-appendFileSync(log, JSON.stringify({ args: process.argv.slice(2), initiator: process.env.BROWSER_INITIATOR }) + '\\n');
+const log = new URL('./log', import.meta.url);
+appendFileSync(log, JSON.stringify({ args: process.argv.slice(2), env: Object.keys(process.env).filter((name) => name.startsWith('BROWSER_')).sort() }) + '\\n');
 const send = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
 let buffer = '';
 process.stdin.on('data', (chunk) => {
@@ -81,7 +90,7 @@ const held = (policy) => ({
         type: 'stdio',
         command: process.execPath,
         args: [path.join(dir, 'mcp-shim.mjs'), '--turn-tabs', '--', 'x', '--browserUrl', 'u'],
-        env: { FAKE_LOG: log, BROWSER_INITIATOR: 'person' },
+        env: { BROWSER_INITIATOR: 'person', BROWSER_GATE_KEY: 'k', BROWSER_WORKSPACE_KEY: 'w' },
       },
       post: { type: 'streamable-http', url: 'https://post.example/mcp' },
     },
@@ -99,20 +108,26 @@ const toolbox = (pages, policy) =>
     pages,
   });
 
-test("the read command is the mount's own shim and server with the read flags alone before the --", () => {
-  const command = readModeCommand(MOUNT, START);
+test("the read command is the mount's own shim and server with the read flags and a few variables alone", () => {
+  const command = readModeCommand(MOUNT, START, ['files.client.example']);
   expect(command.args).toEqual([
     '/app/browser-guard/mcp-shim.mjs',
     '--read-only',
     '--read-start',
     START,
+    '--read-host',
+    'files.client.example',
     '--',
     'node',
     '/app/data/mcp/chrome-devtools-mcp.js',
     '--browserUrl',
     'http://127.0.0.1:9391',
   ]);
-  expect(command.env).toEqual({ BROWSER_INITIATOR: 'scheduled', BROWSER_GATE_KEY: 'k' });
+  expect(command.env).toEqual({
+    BROWSER_INITIATOR: 'scheduled',
+    BROWSER_GATE_KEY: 'k',
+    BROWSER_TOKEN: 't',
+  });
   expect(
     readModeCommand({ command: 'node', args: ['server.js', '--browserUrl', 'u'] }, START),
   ).toBeNull();
@@ -135,7 +150,7 @@ test('a start address offers the pages, only shown addresses are opened, and clo
   );
   expect(logged()[0]).toEqual({
     args: ['--read-only', '--read-start', START, '--', 'x', '--browserUrl', 'u'],
-    initiator: 'scheduled',
+    env: ['BROWSER_GATE_KEY', 'BROWSER_INITIATOR'],
   });
 
   const composed = `https://app.client.example/search?q=something`;
@@ -157,13 +172,30 @@ test('a start address offers the pages, only shown addresses are opened, and clo
   expect(logged().at(-1)).toBe('closed');
 });
 
-test('a denied mount, or one that is no browser, is started for nobody', async () => {
-  const session = createSession({
-    person: { id: 'alice' },
-    contextOf: async () => held({ deny: true }),
-  });
-  await expect(session.browse('browser-acme', START)).rejects.toThrow('tool_not_free');
-  const other = createSession({ person: { id: 'alice' }, contextOf: async () => held() });
-  await expect(other.browse('post', START)).rejects.toThrow('not_a_browser');
+const sessionWith = (policy) =>
+  createSession({ person: { id: 'alice' }, contextOf: async () => held(policy) });
+
+test('a refused tool, an asked one that changes pages, or a server that is no browser starts nothing', async () => {
+  for (const decisions of [{ wait_for: 'deny' }, { new_page: 'deny' }, { navigate_page: 'ask' }]) {
+    const session = sessionWith({ enabled: true, decisions });
+    await expect(session.browse('browser-acme', START)).rejects.toThrow('tool_not_free');
+  }
+  await expect(sessionWith().browse('post', START)).rejects.toThrow('not_a_browser');
   expect(logged()).toEqual([]);
+});
+
+test('asking about a tool that only reads does not refuse the mount, there being nobody to ask', async () => {
+  const session = sessionWith({ enabled: true, decisions: { take_snapshot: 'ask' } });
+  await session.browse('browser-acme', START);
+  await session.close();
+  expect(logged().at(-1)).toBe('closed');
+});
+
+test('what the head takes for a read is nothing the guard holds as changing a page', () => {
+  const guard = path.resolve(__dirname, '../../../../../../../guard/gated-tools.mjs');
+  const script = `const m = await import(${JSON.stringify(guard)}); console.log(JSON.stringify(m.PAGE_MUTATING_TOOLS));`;
+  const mutating = JSON.parse(
+    execFileSync(process.execPath, ['--input-type=module', '-e', script]).toString(),
+  );
+  expect([...MOUNT_READS].filter((tool) => mutating.includes(tool))).toEqual([]);
 });

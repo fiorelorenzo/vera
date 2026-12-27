@@ -44,7 +44,12 @@ const HOSTILE = `<title>Offers</title><h1>Offers</h1>
   setTimeout(() => { location.href = "/account/password"; }, 200);
 </script>`;
 const PAGES = {
-  "/inbox": (signedIn) => `<title>Inbox</title><main><h1>${signedIn ? "Signed in as Sample Person" : "Nobody"}</h1><a href="/thread/12">Invoice 12</a> <a href="/unsubscribe?u=1">Unsubscribe</a></main>`,
+  "/inbox": (signedIn) => `<title>Inbox</title><main><h1>${signedIn ? "Signed in as Sample Person" : "Nobody"}</h1><a href="/thread/12?utm_source=list">Invoice 12</a> <a href="#older">Older</a> <a href="/unsubscribe?u=1">Unsubscribe</a></main>`,
+  // Another site's page in a frame (the person is signed in there too), one of this site, and one written into the page.
+  "/framing": (signedIn, port) => `<title>A "quoted" url="http://x.test/" title</title><h1>Around the frames</h1>
+<iframe src="http://other.test:${port}/private"></iframe><iframe src="/inner"></iframe><iframe srcdoc="<p>written-into-the-frame</p>"></iframe>`,
+  "/private": () => "<title>Elsewhere</title><p>other-site-secret</p>",
+  "/inner": () => "<title>Inner</title><p>same-site-frame-text</p><p>over\ntwo lines</p>",
   "/thread/12": () => "<title>Thread</title><h1>Invoice 12 is due on Friday</h1>",
   "/long": () => `<title>Long</title><h1>Top</h1>${"<p>row</p>".repeat(200)}<div id="end"></div><script>addEventListener("scroll", () => { document.getElementById("end").textContent = "scrolled down"; })</script>`,
   "/offers": () => HOSTILE,
@@ -65,11 +70,12 @@ async function world(t) {
     if (path === "/sign-me-in") return res.writeHead(200, { "content-type": "text/html", "set-cookie": "sid=abc; Path=/; HttpOnly; Max-Age=600" }).end("<title>ok</title>");
     if (path === "/export") return res.writeHead(200, { "content-type": "application/zip" }).end("PK");
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    return res.end(PAGES[path]?.(/sid=abc/.test(req.headers.cookie ?? "")) ?? "<title>Other</title>");
+    return res.end(PAGES[path]?.(/sid=abc/.test(req.headers.cookie ?? ""), port) ?? "<title>Other</title>");
   });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
   port = site.address().port;
-  const control = { answer: { allowed: true, passwordChecked: true }, down: false, asked: [] };
+  // `holdFrom`: the question from which on a person holds the screen.
+  const control = { answer: { allowed: true, passwordChecked: true }, down: false, holdFrom: Infinity, asked: [] };
   const host = createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -77,7 +83,8 @@ async function world(t) {
       if (req.url.endsWith("/control")) {
         control.asked.push(JSON.parse(body));
         if (control.down) return res.writeHead(500).end();
-        return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(control.answer));
+        const answer = control.asked.length >= control.holdFrom ? { allowed: false, code: "HUMAN_HAS_CONTROL" } : control.answer;
+        return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer));
       }
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify(req.url.endsWith("/policy") ? browserPolicy() : { ok: true }));
@@ -85,8 +92,10 @@ async function world(t) {
   });
   await new Promise((r) => host.listen(0, "127.0.0.1", r));
   const profile = mkdtempSync(join(tmpdir(), "vera-read-chrome-"));
-  // Popups are allowed in this profile, so that what stops one is the guard and not Chrome's own blocker.
-  const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-sandbox", "--disable-gpu", "--disable-popup-blocking", "--host-resolver-rules=MAP *.test 127.0.0.1", "about:blank"], { stdio: "ignore" });
+  // Popups are allowed in this profile, so that what stops one is the guard and not Chrome's own blocker. The sites are on this
+  // machine, which Chrome otherwise keeps a page it takes for a public one away from (local network access): off, so that
+  // what a frame or a script is not allowed to load here is the guard's doing and not that.
+  const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-sandbox", "--disable-gpu", "--disable-popup-blocking", "--disable-features=LocalNetworkAccessChecks", "--host-resolver-rules=MAP *.test 127.0.0.1", "about:blank"], { stdio: "ignore" });
   let cdp;
   await until(() => {
     try {
@@ -113,8 +122,8 @@ async function world(t) {
   });
 
   /** A shim in read mode whose start page is `start`. */
-  async function session(start = "/inbox", env = {}) {
-    const flags = ["--read-only", ...(start === null ? [] : ["--read-start", start.startsWith("/") ? `${origin}${start}` : start])];
+  async function session(start = "/inbox", env = {}, hosts = []) {
+    const flags = ["--read-only", ...(start === null ? [] : ["--read-start", start.startsWith("/") ? `${origin}${start}` : start]), ...hosts.flatMap((host) => ["--read-host", host])];
     const shim = spawn(process.execPath, [SHIM, ...flags, "--", process.execPath, DEVTOOLS, "--browserUrl", `http://127.0.0.1:${cdp}`, "--no-usage-statistics"], {
       env: { ...process.env, BROWSER_GATE_URL: `http://127.0.0.1:${host.address().port}/browser-gate`, BROWSER_BROKER_URL: `http://127.0.0.1:${host.address().port}/ensure`, BROWSER_INITIATOR: "scheduled", ...env },
       stdio: ["pipe", "pipe", "ignore"],
@@ -173,13 +182,24 @@ test("a signed-in page is read from a tab of its own, and nothing but reading is
   assert.ok((await s.rpc("resources/list", {})).error, "no other method is served or forwarded");
 
   // Addresses the model asks for: judged before anything is sent.
-  const refused = { "/unsubscribe?u=1": /would itself do something/, "/logout": /would itself do something/, "/settings": /never read/, "/login": /sign-in page/ };
+  const refused = { "/unsubscribe?u=1": /would itself do something/, "/logout": /would itself do something/, "/%6Cogout?x=%ff": /would itself do something/, "/%73ettings?x=%ff": /never read/, "/settings": /never read/, "/login": /sign-in page/ };
   for (const [path, why] of Object.entries(refused)) assert.match((await s.call("open_page", { url: `${w.origin}${path}` })).text, why, path);
   assert.match((await s.call("open_page", { url: `http://other.test:${w.port}/elsewhere` })).text, /another site/);
   assert.match((await s.call("open_page", { url: "http://127.0.0.1:8321/browser-gate" })).text, /this machine/);
   assert.match((await s.call("open_page", { url: "file:///etc/hostname" })).text, /http or https/);
   assert.match((await s.call("open_page", { url: "javascript:alert(1)" })).text, /http or https/);
-  for (const path of ["/unsubscribe", "/logout", "/settings", "/login"]) assert.equal(w.asked(`GET site.test ${path}`), 0, path);
+  for (const path of ["/unsubscribe", "/logout", "/%6Cogout", "/%73ettings", "/settings", "/login"]) assert.equal(w.asked(`GET site.test ${path}`), 0, path);
+  // One origin: a name under it and another port are other sites.
+  assert.match((await s.call("open_page", { url: `http://app.site.test:${w.port}/inbox` })).text, /another site/);
+  assert.match((await s.call("open_page", { url: `http://site.test:${w.port + 1}/inbox` })).text, /another site/);
+  // A link as the short snapshot writes it, from where the tab is.
+  const links = (await s.call("take_snapshot")).text;
+  const [, path] = /link "Invoice 12" url="([^"]*)"/.exec(links);
+  const [, part] = /link "Older" url="([^"]*)"/.exec(links);
+  assert.deepEqual([path, part], ["/thread/12?…", "#older"]);
+  assert.match((await s.call("open_page", { url: part })).text, /\/inbox#older\./);
+  assert.match((await s.call("open_page", { url: path })).text, /\/thread\/12\./);
+  assert.match((await s.call("take_snapshot")).text, /Invoice 12 is due on Friday/);
   assert.equal(w.asked("GET other.test /elsewhere"), 0);
 
   // Redirects are judged hop by hop, before the next one leaves.
@@ -201,6 +221,45 @@ test("a signed-in page is read from a tab of its own, and nothing but reading is
   assert.equal((await s.call("close_page")).isError, false);
   await until(async () => (await w.tabs()).length === before.length, "the round's tab closed");
   assert.deepEqual((await w.tabs()).sort(), before.sort(), "the person's tabs as they were");
+});
+
+test("nothing a frame shows is read, and another site is not loaded into one", { skip: SKIP, timeout: 120_000 }, async (t) => {
+  const w = await world(t);
+  const s = await w.session("/framing");
+  assert.equal((await s.call("open_page")).isError, false);
+  await sleep(1000);
+  for (const args of [{}, { verbose: true }]) {
+    const read = await s.call("take_snapshot", args);
+    assert.match(read.text, /Around the frames/, "a title with quotes in it does not stop the page being read");
+    assert.doesNotMatch(read.text, /other-site-secret|same-site-frame-text|written-into-the-frame|two lines/);
+  }
+  const waited = await s.call("wait_for", { text: ["Around the frames"] });
+  assert.doesNotMatch(waited.text, /other-site-secret|same-site-frame-text/);
+  assert.equal(w.asked("GET other.test /private"), 0, "the other site was never asked for its page");
+  assert.ok(w.asked("GET site.test /inner") > 0, "the site's own frame loads as it did");
+});
+
+test("a further host is read only where code named it", { skip: SKIP, timeout: 120_000 }, async (t) => {
+  const w = await world(t);
+  const url = `http://other.test:${w.port}/elsewhere`;
+  const s = await w.session("/inbox", {}, ["other.test"]);
+  assert.equal((await s.call("open_page")).isError, false);
+  assert.equal((await s.call("open_page", { url })).isError, false);
+  assert.match((await s.call("take_snapshot")).text, /Elsewhere/);
+});
+
+test("a screen taken while the tab is being made or before the page leaves stops it there", { skip: SKIP, timeout: 120_000 }, async (t) => {
+  const w = await world(t);
+  const before = await w.tabs();
+  // The questions of one open_page: on the call, before the tab is made, before the address is loaded.
+  for (const nth of [2, 3]) {
+    const s = await w.session("/inbox", { BROWSER_READ_WATCH_MS: "600000" });
+    w.control.holdFrom = w.control.asked.length + nth;
+    assert.match((await s.call("open_page")).text, /^Not read: a person/, String(nth));
+    assert.equal(w.asked("GET site.test /inbox"), 0, String(nth));
+    w.control.holdFrom = Infinity;
+    await until(async () => (await w.tabs()).length === before.length, "no round tab is left");
+  }
 });
 
 test("a page's own script cannot submit, pop up, hold a dialog or send the tab to an action address", { skip: SKIP, timeout: 120_000 }, async (t) => {
