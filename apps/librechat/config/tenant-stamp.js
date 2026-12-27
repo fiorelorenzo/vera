@@ -142,6 +142,65 @@ const OUTSIDE = {
   projects: "upstream's project records from before access lists, read only by its migrations",
 };
 
+/**
+ * The unique indexes that hold the tenant, judged one by one: a release from before writes without one, so beside a stamped
+ * record it can write the same one again, and the two then stay apart for good. Where Vera makes the record again (`REMADE`),
+ * the bare one is removed as the head starts, with the filter it says; where a person wrote it, or it is history (`KEPT`), both
+ * stay, the start's log names them and `doctor` has a row.
+ */
+const REMADE = {
+  initiativechecks: {
+    why: "the claim of the check for something new: the older head's claim makes a second one, which the next check makes again",
+  },
+  mcpnames: { why: 'the reservation of a server name, which the stamped one already holds' },
+  systemgrants: {
+    why: 'the same grant twice, which the role sync gives again; a bare one would outlive a revoke and apply to every tenant',
+  },
+  agentcategories: {
+    why: 'the default categories, which the head seeds at every start',
+    filter: { isCustom: { $ne: true } },
+  },
+};
+
+const KEPT = {
+  accessroles: 'sharing entries point at the record by its id',
+  agentqueuedturns: 'messages a person queued',
+  agents: 'an agent a person made',
+  approvaldecisions: 'what a person answered to a card, and the record of it',
+  channelfeedbackevents: 'feedback a person sent',
+  channelfeedbacks: 'feedback a person sent',
+  channelidentities: 'an account a person linked',
+  channellanes: 'the order of a conversation in a channel, which its runs point at',
+  channelreplies: 'what was sent to somebody',
+  channelruns: 'what was asked in a channel, and what it did',
+  codeenvironments: 'an environment a person set up',
+  configs: "an administrator's settings",
+  conversations: "a person's chats",
+  conversationtags: "a person's tags",
+  files: 'files of a chat',
+  groups: 'groups and their members',
+  hooksettings: "a person's settings",
+  machines: 'a machine a person paired, with its key',
+  matters: 'what Vera noted and the person pinned or closed',
+  mcpservers: 'a server somebody added',
+  messages: "a person's chats",
+  presets: "a person's presets",
+  promptgroups: "a person's prompts",
+  roles: "a role's permissions; the bare platform templates are not the tenant's (`unstampedOf`)",
+  schedules: 'what a person scheduled',
+  skills: 'a skill somebody wrote',
+  skillsyncstatuses: 'outside the isolation: see `OUTSIDE`',
+  storedresponses: 'answers given to a program, which reads them by id',
+  subagentcontents: 'what a chat shows of its sub-agents',
+  toolapprovalgrants: 'a standing approval a person gave',
+  transactions: 'the ledger of what was spent',
+  users: 'accounts',
+  refreshtokenbridges: 'outside the isolation: see `OUTSIDE`',
+  tenantaccessendeds: 'who had access and lost it',
+  tenantguests: 'a guest somebody invited',
+  tenantinviteds: 'who was invited',
+};
+
 /** A tenantless record: the field absent, `null` or empty. */
 const UNSTAMPED = { tenantId: { $in: [null, ''] } };
 
@@ -166,12 +225,25 @@ async function unstampedOf(collection, name, tenantId) {
   return UNSTAMPED;
 }
 
+/** How many records of each scoped collection are still without the installation's tenant: hidden from their owner. */
+async function unstampedCounts(db, tenantId) {
+  const counts = {};
+  for (const name of SCOPED) {
+    const collection = db.collection(name);
+    const count = await collection.countDocuments(await unstampedOf(collection, name, tenantId));
+    if (count > 0) {
+      counts[name] = count;
+    }
+  }
+  return counts;
+}
+
 /**
  * @param {import('mongodb').Db} db
  * @param {string} tenantId
- * @returns {Promise<{ stamped: Record<string, number>, refused: Record<string, number> }>} `stamped` per collection, only those
- * where something changed; `refused` counts records a unique index would not take (the same record written both ways), which
- * stay as they were.
+ * @returns {Promise<{ stamped: Record<string, number>, refused: Record<string, number>, removed: Record<string, number> }>} per
+ * collection, only those where something changed. A record a unique index would not take (the same one written both ways) is
+ * `removed` where Vera makes it again (`REMADE`), else `refused`: it stays as it was.
  */
 async function stampTenant(db, tenantId) {
   if (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(tenantId)) {
@@ -179,6 +251,7 @@ async function stampTenant(db, tenantId) {
   }
   const stamped = {};
   const refused = {};
+  const removed = {};
   const set = { $set: { tenantId } };
   for (const name of SCOPED) {
     const collection = db.collection(name);
@@ -201,12 +274,17 @@ async function stampTenant(db, tenantId) {
           if (inner?.code !== 11000) {
             throw inner;
           }
-          refused[name] = (refused[name] ?? 0) + 1;
+          const remade = REMADE[name];
+          const gone = remade
+            ? (await collection.deleteOne({ _id, ...UNSTAMPED, ...remade.filter })).deletedCount
+            : 0;
+          const tally = gone ? removed : refused;
+          tally[name] = (tally[name] ?? 0) + 1;
         }
       }
     }
   }
-  return { stamped, refused };
+  return { stamped, refused, removed };
 }
 
-module.exports = { SCOPED, OUTSIDE, stampTenant };
+module.exports = { SCOPED, OUTSIDE, REMADE, KEPT, stampTenant, unstampedCounts };

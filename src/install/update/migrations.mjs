@@ -18,12 +18,12 @@ import { readJson, updatePaths, writeJson } from "./state.mjs";
 const TENANT_STAMP = fileURLToPath(new URL("../../../apps/librechat/config/tenant-stamp.js", import.meta.url));
 
 /** What runs after that module's text, inside the head: its database and its drivers, and one line saying what changed. */
-const stampInHead = (tenantId) => `
+const inHead = (expression) => `
 const mongoose = require("mongoose");
 (async () => {
   await mongoose.connect(process.env.MONGO_URI);
   try {
-    console.log(JSON.stringify(await stampTenant(mongoose.connection.db, ${JSON.stringify(tenantId)})));
+    console.log(JSON.stringify(${expression}));
   } finally {
     await mongoose.disconnect();
   }
@@ -44,11 +44,24 @@ export async function stampTenantRecords({ exec, tenantId, log }) {
     log("the head is not running: the next one gives the records their tenant as it starts");
     return;
   }
-  const done = await exec("docker", ["exec", "-i", HEAD_CONTAINER, "node", "-"], { input: readFileSync(TENANT_STAMP, "utf8") + stampInHead(tenantId) });
+  const done = await exec("docker", ["exec", "-i", HEAD_CONTAINER, "node", "-"], { input: readFileSync(TENANT_STAMP, "utf8") + inHead(`await stampTenant(mongoose.connection.db, ${JSON.stringify(tenantId)})`) });
   if (done.code !== 0) throw new Error(`giving the records their tenant failed (exit ${done.code}): ${(done.stderr || done.stdout).trim().slice(-500)}`);
-  const { stamped, refused } = JSON.parse(done.stdout.trim().split("\n").at(-1));
+  const { stamped, refused, removed = {} } = JSON.parse(done.stdout.trim().split("\n").at(-1));
   const count = (counts) => Object.values(counts).reduce((sum, each) => sum + each, 0);
-  log(`${count(stamped)} records were given their tenant${count(refused) ? `; ${count(refused)} stay without one, a unique index holding them both ways (${Object.keys(refused).join(", ")})` : ""}`);
+  log(`${count(stamped)} records were given their tenant${count(removed) ? `; ${count(removed)} written twice and made again by Vera were removed` : ""}${count(refused) ? `; ${count(refused)} stay without one, a unique index holding them both ways (${Object.keys(refused).join(", ")})` : ""}`);
+}
+
+/**
+ * `doctor`'s row: records the installation's tenant does not reach, hidden from their owner. Asked inside the head, whose
+ * database and login it has; a warning, never a failure, so it does not undo an update.
+ */
+export async function checkUnstampedRecords({ exec, tenantId }) {
+  const name = "unstamped-records";
+  const asked = await exec("docker", ["exec", "-i", HEAD_CONTAINER, "node", "-"], { input: readFileSync(TENANT_STAMP, "utf8") + inHead(`await unstampedCounts(mongoose.connection.db, ${JSON.stringify(tenantId)})`) });
+  if (asked.code !== 0) return { name, status: "skipped", reason: "the head's database could not be asked from here" };
+  const counts = Object.entries(JSON.parse(asked.stdout.trim().split("\n").at(-1)));
+  if (counts.length === 0) return { name, status: "pass" };
+  return { name, status: "warn", reason: `records without a tenant, hidden from their owner: ${counts.map(([collection, count]) => `${collection} ${count}`).join(", ")}` };
 }
 
 /** The migrations the product has, oldest first. A migration is added here in the pull request that needs it, with a test that runs it twice. */
