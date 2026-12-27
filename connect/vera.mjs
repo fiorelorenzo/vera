@@ -29,7 +29,7 @@ import { constants as osConstants, freemem, homedir, hostname, platform, release
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const CLIENT_VERSION = "1.20.0";
+export const CLIENT_VERSION = "1.21.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -1726,6 +1726,8 @@ async function call(ctx, origin, path, { method = "GET", body, raw, key, headers
       /* not JSON */
     }
   }
+  /* A key that ended for want of use: the head's one sentence says what to do, and nothing here is removed, as a 401 would have it. */
+  if (response.status === 410 && json?.code === "MACHINE_KEY_ENDED" && typeof json.message === "string") throw new RelayError(410, json, json.message);
   return { status: response.status, json, etag: response.headers.get("etag") };
 }
 

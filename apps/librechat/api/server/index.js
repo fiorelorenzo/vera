@@ -766,6 +766,8 @@ const startServer = async () => {
         require('./services/tenantExport').startExportRunner();
         /** TENANT-ONLY: records the end of an app's access whose day has passed, where apps may be let in. */
         require('./services/outside/access').startOutsideSweep();
+        /** TENANT-ONLY: ends machine keys nobody uses, and tells their person a week before (`services/machines.js`). */
+        require('./services/machines').startKeySweep();
       });
       serverReady = true;
       logger.info('Server readiness checks passing.');

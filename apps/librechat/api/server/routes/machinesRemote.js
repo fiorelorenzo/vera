@@ -269,6 +269,14 @@ function callerHeaders(incoming, { conditional = false } = {}) {
   return headers;
 }
 
+/** 410 and not 401: a client takes a 401 for a machine disconnected in Vera and removes everything it set up. */
+const KEY_ENDED = {
+  status: 410,
+  code: 'MACHINE_KEY_ENDED',
+  message:
+    "This machine's key ended after 90 days without use: pair the machine again, from Connections, Machines in Vera.",
+};
+
 /** The machine and person a key header names, or the refusal for it: `{ found }` or `{ status, code }`. */
 async function lookupKey(header, options) {
   const match = KEY_HEADER.exec(header ?? '');
@@ -285,6 +293,9 @@ async function lookupKey(header, options) {
   if (!found) {
     return { status: 401, code: 'MACHINE_KEY_INVALID' };
   }
+  if (found.ended && !options?.allowEnded) {
+    return KEY_ENDED;
+  }
   /** A service of the profile the person switched off for this machine. */
   const state = options?.door ? found.machine.doors?.[options.door] : undefined;
   if (options?.door && (options.optIn ? state !== true : state === false)) {
@@ -300,6 +311,7 @@ async function authenticate(req, res, options) {
     send(res, looked.status, {
       code: looked.code,
       ...(looked.needs ? { needs: looked.needs } : {}),
+      ...(looked.message ? { message: looked.message } : {}),
     });
     return null;
   }
@@ -307,18 +319,23 @@ async function authenticate(req, res, options) {
 }
 
 router.post('/status', async (req, res, next) => {
-  /** A revoked key still reaches here, for the cleanup report only (checked once the body is read). */
-  const found = await authenticate(req, res, { allowRevoked: true });
+  /** A revoked or ended key still reaches here, for the cleanup report only (checked once the body is read). */
+  const found = await authenticate(req, res, { allowRevoked: true, allowEnded: true });
   if (!found) {
     return undefined;
   }
   req.machine = found.machine;
+  req.keyEnded = found.ended === true;
   req.personOfMachine = found.user;
   return next();
 });
 router.post('/status', jsonBody, bodyError, async (req, res) => {
   if (req.machine.revokedAt && req.body?.disconnected !== true) {
     return send(res, 401, { code: 'MACHINE_KEY_INVALID' });
+  }
+  if (req.keyEnded && req.body?.disconnected !== true) {
+    const { status, ...refusal } = KEY_ENDED;
+    return send(res, status, refusal);
   }
   try {
     const saved = await machines.recordStatus(req.machine, req.body ?? {});

@@ -15,4 +15,8 @@ Il comando non contiene chiavi: il computer ne riceve una solo dopo il tuo sì.
 
 Sulla riga della macchina, gli interruttori sotto **Cosa può raggiungere** valgono dalla chiamata successiva. **Scollega** chiude subito la sua chiave; poi **Rimuovi** toglie la riga.
 
+## Una chiave che non si usa scade
+
+La chiave di una macchina vale finché la usi: ogni uso fa ripartire il conto dei 90 giorni. La riga dice quando la chiave è stata usata l'ultima volta e quando scade se resta ferma, e una settimana prima ricevi una notifica (non per una macchina che non ha mai usato la sua chiave). Dopo la scadenza il computer si sente dire di ricollegarsi: nulla di ciò che contiene viene rimosso. Collegalo di nuovo come sopra.
+
 Un amministratore vede quali macchine sono collegate, non cosa ci tieni.

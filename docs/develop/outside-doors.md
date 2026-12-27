@@ -28,7 +28,7 @@ Spec paths below are under `apps/librechat/api/server` unless they start with `s
 | Guest session | a person from outside, invited | the allowlist in `middleware/guestSession.js` | the guest's own sign-in | its date, the inviter, an administrator |
 | Shared chat link | signed-in people granted, or anyone where public links are on | a copy of one chat | the link and the grant | its expiry, "stop sharing", owner's access ended |
 | Artifact ticket and public link | whoever holds the address | one artifact's files | a signed ticket (1 h) or a 192-bit token in the path | the hour; the switch; the artifact closing |
-| Connected machine relay (`/api/machines/remote`) | a person's own computer | their memory, skills, rules, connectors, browsers, granted keys, projects, artifacts | `vm_` key, hashed; pairing by ticket and approval code | disconnect, Remove access; **no end date** |
+| Connected machine relay (`/api/machines/remote`) | a person's own computer | their memory, skills, rules, connectors, browsers, granted keys, projects, artifacts | `vm_` key, hashed; pairing by ticket and approval code | disconnect, Remove access, 90 days without use |
 | Inbox (`POST /api/tenant/inbox`) | a configured sender | writes a message into one person's chat as Vera | a bearer token per sender | removed from the tenant file |
 | Tracker webhooks (`/hooks/linear`, `/hooks/github`) | the tracker | one POST each, to the code service | the tracker's signature over the body | the installation removed |
 | Agent API (`/api/agents/v1`, keys at `/api/api-keys`) | a program of a person whose role holds `REMOTE_AGENTS` (by the head's default roles, administrators) | runs agents as that person | an API key | key deleted, Remove access |
@@ -62,7 +62,6 @@ The agent API and the channel routes are upstream's. The agent API comes under t
 
 ### Gaps of today's doors
 
-- A machine key has no end date (LOR-1846).
 - An artifact ticket is not bound to a person, and a public artifact link and a watch outlive Remove access ([multi-user.md](../administer/multi-user.md), "Ending a person's access").
 - A chat link ends `sharing.expiryDays` after it was made or updated (30 unless the tenant sets it), and its owner can renew it or, where signed-in people alone open it, remove that end. A new public artifact link ends after 90 days unless removed ([artifacts.md](servers/artifacts.md)); one made before has no end of its own until its owner sets one.
 - The agent API takes keys that may never expire and are under none of the rules below (LOR-1839, LOR-1846).
@@ -250,7 +249,7 @@ Vera words them (`connection-route.mjs`) and the head keeps what was told on the
 | --- | --- | --- |
 | D1 | an app's access or a program key past its date (90 days at most) | `routes/__tests__/outside.spec.js`, "D1: refuses a length past ...", "D1: on its day ...", "D1: past a longest access lowered since ..."; a program key is LOR-1846 |
 | D2 | a program key made before these rules, from the moment the feature is turned on | `routes/__tests__/programKeys.spec.js`, "a key made before the rules ..." |
-| D3 | a machine key that was not used until its end date; a machine in use renews it and notices nothing | LOR-1846 |
+| D3 | a machine key that was not used until its end date (90 days after its last use); a machine in use renews it and notices nothing. A key made before this rule counts from the update | `routes/__tests__/machines.spec.js`, "D3: a machine key nobody uses ..."; the client removes nothing on it, `connect/vera.agents.test.mjs`, "an ended key says in one sentence ..." |
 | D4 | a shared link past its end: a chat link after `sharing.expiryDays`, a public artifact link made after the update after 90 days. Its owner can remove the end, except on a chat anyone can open. A link made before keeps the lifetime it was made with | `routes/__tests__/share.spec.js`, "gives the link the installation lifetime ...", "cannot be removed from a link anyone can open ..."; `src/services/artifacts/multiuser.test.mjs`, "a public link ends 90 days after it is made ..." |
 | D5 | the next request of the one tool a person closed, and a stream of its in progress within a bound; their other tools go on | `routes/__tests__/outsideApps.spec.js`, "D5: closing one ...", "closes all of one person’s at once ..."; `/mcp` holds no stream past a request |
 
@@ -270,7 +269,7 @@ A program key is a key of the agent API. With `features.outside` on:
 * a key made before these rules stops answering the moment the feature is turned on. Settings asks first and says how many keys, of how many people, stop; each person sees theirs as closed, to make a new one. Turning the feature off brings them back as before (changed from the file or with `veractl`, it is not asked);
 * its person is told once, a week before it ends.
 
-With the feature off a key works and is made as before; keys are marked as made before the rules. A key bound to a channel is the channel's and none of this touches it. Machine keys have no end: D3 is not built, and a paired machine's key lives until it is disconnected or its person's access ends.
+With the feature off a key works and is made as before; keys are marked as made before the rules. A key bound to a channel is the channel's and none of this touches it. A machine's key is not one of these: it ends by D3, with or without the feature.
 
 ## The attacks, and what stops them
 

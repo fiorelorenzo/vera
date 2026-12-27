@@ -265,6 +265,18 @@ test("a 401 undoes everything this client set up, and the owner's files are as t
   });
 });
 
+test("an ended key says in one sentence what to do, and removes nothing", async () => {
+  await withMachine(async ({ t, relay, ctx }) => {
+    await connect(ctx, { origin: relay.origin, ticket: TICKET });
+    const connected = snapshot(t.home);
+    relay.state.ended = "This machine's key ended after 90 days without use: pair the machine again, from Connections, Machines in Vera.";
+    await assert.rejects(sync(ctx, {}), { message: relay.state.ended });
+    /* The hook and the timer sync quietly: they neither fail nor remove anything. */
+    assert.equal((await sync(ctx, { quiet: true })).disconnected, undefined);
+    assert.deepEqual(snapshot(t.home), connected);
+  });
+});
+
 test("an install that is not for a machine without agents still connects, and says so", async () => {
   await withMachine(async ({ t, relay, ctx }) => {
     await connect(ctx, { origin: relay.origin, ticket: TICKET });

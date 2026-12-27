@@ -47,11 +47,13 @@ jest.mock('@librechat/data-schemas', () => ({
   ...jest.requireActual('@librechat/data-schemas'),
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
+const mockTell = jest.fn();
+jest.mock('~/server/services/outside/notices', () => ({ tell: (...args) => mockTell(...args) }));
 
 const machinesRemote = require('../machinesRemote');
 const machinesRouter = require('../machines');
 const { Machine, MachinePairing } = require('~/db/models');
-const { sha256, slugOf } = require('~/server/services/machines');
+const { sha256, slugOf, sweepKeys } = require('~/server/services/machines');
 const { IDENTITY_ENV, coreVerify } = require('../../../test/identity');
 
 const ADA = { id: '65f0c0ffee0123456789abcd', email: 'ada@example.com' };
@@ -204,6 +206,85 @@ async function connect(user, body = { name: 'Work laptop' }) {
   const got = (await poll(asked.pollToken)).body;
   return { key: got.key, machineId: got.machineId, auth: { Authorization: `Bearer ${got.key}` } };
 }
+
+describe('D3: a machine key nobody uses for 90 days ends (docs/develop/outside-doors.md)', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const ago = (days) => new Date(Date.now() - days * DAY);
+  const daysLeft = (endsAt) => (Date.parse(endsAt) - Date.now()) / DAY;
+  /** A machine paired `days` ago and, unless `used` is null, last used `used` days ago. */
+  const aged = (machineId, days, used = days) =>
+    Machine.updateOne(
+      { id: machineId },
+      { $set: { endCountsFrom: ago(days), lastSeenAt: used === null ? null : ago(used) } },
+    );
+  const settings = (auth) => request(app).get('/api/machines/remote/settings').set(auth);
+  const shown = async (machineId) =>
+    (await request(app).get('/api/machines').set(asUser(ADA))).body.machines.find(
+      (machine) => machine.id === machineId,
+    );
+
+  beforeEach(() => mockTell.mockClear());
+
+  it('refuses a key nobody used, saying what to do, and renews nothing', async () => {
+    const { auth, machineId } = await connect(ADA);
+    await aged(machineId, 91);
+    const refused = await settings(auth);
+    expect([refused.status, refused.body.code]).toEqual([410, 'MACHINE_KEY_ENDED']);
+    expect(refused.body.message).toMatch(/pair the machine again/);
+    const still = await shown(machineId);
+    expect(daysLeft(still.endsAt)).toBeLessThan(0);
+    expect(Date.now() - Date.parse(still.lastSeenAt)).toBeGreaterThan(90 * DAY);
+    /* It may still say that it removed what it had set up, and nothing else. */
+    const status = (body) => request(app).post('/api/machines/remote/status').set(auth).send(body);
+    expect((await status({ clientVersion: '1.21.0' })).status).toBe(410);
+    expect((await status({ disconnected: true })).status).toBe(200);
+  });
+
+  it('renews a machine in use, which notices nothing', async () => {
+    const { auth, machineId } = await connect(ADA);
+    await aged(machineId, 200, 89);
+    expect((await settings(auth)).status).toBe(200);
+    expect(daysLeft((await shown(machineId)).endsAt)).toBeGreaterThan(89.9);
+  });
+
+  it('counts a key made before keys had an end from the update, so none stops the day it ships', async () => {
+    const { auth, machineId } = await connect(ADA);
+    await Machine.updateOne(
+      { id: machineId },
+      { $unset: { endCountsFrom: 1 }, $set: { lastSeenAt: ago(400) } },
+    );
+    await sweepKeys();
+    expect(daysLeft((await shown(machineId)).endsAt)).toBeGreaterThan(89.9);
+    expect(mockTell).not.toHaveBeenCalled();
+    expect((await settings(auth)).status).toBe(200);
+  });
+
+  it('tells the person once, a week before, and only of a machine that was used', async () => {
+    const due = await connect(ADA, { name: 'Due' });
+    const unused = await connect(ADA, { name: 'Unused' });
+    const busy = await connect(ADA, { name: 'Busy' });
+    await aged(due.machineId, 84);
+    await aged(unused.machineId, 84, null);
+    await aged(busy.machineId, 84, 1);
+    await sweepKeys();
+    await sweepKeys();
+    expect(mockTell.mock.calls).toEqual([
+      ['machine', { userId: ADA.id, grantId: due.machineId, name: 'Due' }],
+    ]);
+    /* Used again, then left again: the new end is told as well. */
+    await settings(due.auth);
+    await sweepKeys(Date.now() + 84 * DAY);
+    expect(mockTell.mock.calls.filter(([, told]) => told.name === 'Due')).toHaveLength(2);
+  });
+
+  it('says a disconnected machine is disconnected, not ended', async () => {
+    const { auth, machineId } = await connect(ADA);
+    await aged(machineId, 91);
+    await request(app).delete(`/api/machines/${machineId}`).set(asUser(ADA));
+    const refused = await settings(auth);
+    expect([refused.status, refused.body.code]).toEqual([401, 'MACHINE_KEY_INVALID']);
+  });
+});
 
 describe('tickets', () => {
   it('needs a session and the connections section', async () => {
