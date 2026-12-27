@@ -149,3 +149,10 @@ test("the head is told where each service the tenant runs erases, and no address
   assert.equal(all.services.workspace, undefined);
   assert.deepEqual(all.stores.head, storesOf("head"));
 });
+
+test("the head is told where to say that access ended only where desktops may be open", () => {
+  const workspace = { name: "workspace", transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/mcp" } };
+  const targets = (features) => erasureTargets({ features, servers: [workspace] });
+  assert.equal(targets({ workspace: true }).accessEnded, undefined);
+  assert.deepEqual(targets({ workspace: true, desktop: true }).accessEnded, ["http://127.0.0.1:8330/erase/access-ended"]);
+});
