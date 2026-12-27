@@ -6,6 +6,8 @@ import type { InitializedAgent } from './initialize';
 import type { ServerRequest } from '~/types';
 
 jest.mock('@librechat/data-schemas', () => ({
+  openGranted: jest.fn(),
+  installationWork: (_reason: string, work: () => unknown) => Promise.resolve(work()),
   logger: {
     debug: jest.fn(),
     info: jest.fn(),

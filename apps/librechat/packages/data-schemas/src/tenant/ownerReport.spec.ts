@@ -6,6 +6,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { filterOwners, ownerGap, ownerOf } from './owner';
 import { resetOwnerReport } from './ownerReport';
 import type { OwnerReport } from './ownerReport';
+import { installationWork, leaveOpen, passOf } from './door';
 import { applyTenantIsolation } from '~/models/plugins/tenantIsolation';
 import { runAsSystem, tenantStorage } from '~/config/tenantContext';
 import { tenantCollection } from '~/config/installationTenant';
@@ -141,18 +142,31 @@ describe('the report', () => {
     expect(reports().map(({ collection }) => collection)).toEqual(['tokens']);
   });
 
-  it('says a record inserted with no owner, a native query and the system apart', async () => {
-    await asPerson('ada', () => Message.create({ text: 'no owner' }));
-    await runAsSystem(async () => {
-      await Message.countDocuments({});
+  it('says nothing of the installation naming itself, nor of a record its grant opened', async () => {
+    const link = new mongoose.Types.ObjectId();
+    await asPerson('bob', async () => {
+      await installationWork('erasure', () => Message.countDocuments({ text: 'x' }));
+      await runAsSystem(async () => {
+        await Message.countDocuments({});
+      });
+      leaveOpen(passOf('chat', { _id: link, conversationId: 'shared', user: 'ada' }));
+      await Message.find({ conversationId: 'shared' });
+      await Message.find({ conversationId: 'another of ada' });
     });
+
+    expect(reports().map(({ operation, why, who }) => [operation, why, who])).toEqual([
+      ['find', 'unnamed', 'person'],
+    ]);
+  });
+
+  it('says a record inserted with no owner and a native query apart', async () => {
+    await asPerson('ada', () => Message.create({ text: 'no owner' }));
     await asPerson('ada', async () => {
       await tenantCollection(mongoose.connection.collection('messages')).findOne({ text: 'x' });
     });
 
     expect(reports().map(({ operation, who }) => [operation, who])).toEqual([
       ['insert', 'person'],
-      ['countDocuments', 'system'],
       ['findOne', 'person'],
     ]);
   });

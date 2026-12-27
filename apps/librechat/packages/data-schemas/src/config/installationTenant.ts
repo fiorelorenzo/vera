@@ -8,6 +8,7 @@
  */
 import { runAsSystem, tenantStorage, SYSTEM_TENANT_ID, isReservedTenantId } from './tenantContext';
 import { isTenantIsolationStrict, resolveTenantScope, tenantFilter } from '~/tenant/policy';
+import { guardPass } from '~/tenant/door';
 import { leadingMatch, reportFilter, reportRecord, reportUpsert } from '~/tenant/ownerReport';
 import type {
   Filter,
@@ -88,7 +89,11 @@ export type TenantCollection<T extends Document = Document> = Pick<
 export function tenantCollection<T extends Document = Document>(
   collection: Collection<T>,
 ): TenantCollection<T> {
-  const match = () => tenantMatch(`A query of ${collection.collectionName}`);
+  const match = () => {
+    /* A pass reads through the models, which can judge what a query names. */
+    guardPass(collection.collectionName, 'native');
+    return tenantMatch(`A query of ${collection.collectionName}`);
+  };
   const { collectionName } = collection;
   const scoped = (operation: string, filter?: Filter<T>) => {
     const tenant = match();

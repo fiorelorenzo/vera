@@ -1,4 +1,4 @@
-import { logger, getTenantId } from '@librechat/data-schemas';
+import { logger, getTenantId, installationWork } from '@librechat/data-schemas';
 import { Constants, PrincipalType, type MCPOptions } from 'librechat-data-provider';
 import type { TokenMethods } from '@librechat/data-schemas';
 import type { FlowStateManager } from '~/flow/manager';
@@ -49,13 +49,16 @@ export async function prepareMCPServerOAuthDeletion({
   getAclEntries,
   getViewerUserIds,
 }: PrepareDeletionParams): Promise<MCPServerOAuthDeletionSnapshot> {
-  const [tokenUserIds, { aclEntries, viewerUserIds }] = await Promise.all([
-    getTokenUserIds(),
-    getAclEntries().then(async (entries) => ({
-      aclEntries: entries,
-      viewerUserIds: getViewerUserIds ? (await getViewerUserIds(entries)).map(String) : [],
-    })),
-  ]);
+  /* A server going away takes every person's sign-in to it: the installation's work. */
+  const [tokenUserIds, { aclEntries, viewerUserIds }] = await installationWork('erasure', () =>
+    Promise.all([
+      getTokenUserIds(),
+      getAclEntries().then(async (entries) => ({
+        aclEntries: entries,
+        viewerUserIds: getViewerUserIds ? (await getViewerUserIds(entries)).map(String) : [],
+      })),
+    ]),
+  );
   return { tokenUserIds: tokenUserIds.map(String), aclEntries, viewerUserIds };
 }
 
@@ -153,7 +156,7 @@ export async function cleanupDeletedMCPServerOAuthUsers({
   strictRevocation,
   retainFence,
 }: CleanupDeletedUsersParams): Promise<MCPOAuthRevocationFailure[]> {
-  const tokenUserIdsAfterDelete = (await getTokenUserIds()).map(String);
+  const tokenUserIdsAfterDelete = (await installationWork('erasure', getTokenUserIds)).map(String);
   const candidateUserIds = [
     ...new Set([ownerUserId, ...snapshot.tokenUserIds, ...tokenUserIdsAfterDelete]),
   ];

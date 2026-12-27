@@ -299,8 +299,8 @@ test.describe('semantic colour roles on builder, tools and sharing surfaces', ()
       for (const mode of MODES) {
         await page.goto(`/c/new?${THEME_PARAM}=${mode}`);
         await selectAgentInBuilder(page, name);
-        await page.getByRole('button', { name: `Share ${name}` }).click();
-        const dialog = page.getByRole('dialog').filter({ hasText: `Share ${name}` });
+        await page.getByRole('button', { name: `Who sees ${name}: Only you` }).click();
+        const dialog = page.getByRole('dialog', { name: `Who sees ${name}` });
         await expect(dialog).toBeVisible();
 
         const icon = dialog.locator('svg.lucide-user').first();

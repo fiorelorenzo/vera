@@ -10,6 +10,7 @@ import type {
 import { startRequiredTransactionSession } from '~/utils/transactions';
 import { getTenantId, SYSTEM_TENANT_ID } from '~/config/tenantContext';
 import { prepareChannelOwnerAdmission } from './channelOwner';
+import { installationWork } from '~/tenant/door';
 import { createChannelIndexGate } from './channelIndexes';
 import { hashToken, getRandomValues } from '~/crypto';
 import logger from '~/config/winston';
@@ -117,7 +118,10 @@ export function createAgentApiKeyMethods(mongoose: typeof import('mongoose')): {
     }
   }
 
-  async function lookupKey(apiKey: string): Promise<{
+  /** A program's key is how it signs in: looked up before there is a person to ask as. */
+  const lookupKey = (apiKey: string) => installationWork('sign-in', () => readKey(apiKey));
+
+  async function readKey(apiKey: string): Promise<{
     userId: Types.ObjectId;
     keyId: Types.ObjectId;
     binding?: AgentApiKeyBinding;

@@ -243,12 +243,12 @@ it, and take that back, with `POST /artifacts/<id>/share` (the head calls it as 
 owner only; `GET /api/artifacts/items/<id>/people?q=` is the owner's search of the installation's people who hold the artifacts section).
 There is no MCP tool for it: an agent must not widen who sees something.
 
-**The dialog** has one access choice, as in Google Docs: the people search on top, the people list (the owner first), then
-"General access", one select with three choices: "Only people added" (`everyone: false`, public link off), "Everyone in Vera"
+**The panel** (the button beside the title) has one access choice: the people list (the owner first), the search under it, then
+"General access", one choice of three: "Only people added" (`everyone: false`, public link off), "Everyone in Vera"
 (`everyone: true`, public link off) and "Anyone with the link" (the public link on; `everyone` and `users` are left as they are, since
 the link adds no one to a list). Leaving "Anyone with the link" turns the link off first. One "Copy link" button in the footer copies
 the address that works for the current choice: the public address when public, otherwise the artifact's address in the app
-(`<origin>/artifacts/<slug>`). Each change is saved as it is made.
+(`<origin>/artifacts/<slug>`). Nothing is saved until Share or Save is pressed; closing the panel drops what was chosen.
 
 - **The share** is `share: { everyone: boolean, users: string[] }` in `artifact.json`, written only by the service. `users` are head user
   ids (`^[A-Za-z0-9._:-]{1,64}$`), at most 50, with no repeat and without the owner's own id. Sharing with nobody removes the field, so

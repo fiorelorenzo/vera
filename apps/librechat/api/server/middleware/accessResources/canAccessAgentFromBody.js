@@ -1,4 +1,4 @@
-const { logger } = require('@librechat/data-schemas');
+const { logger, openGranted, installationWork } = require('@librechat/data-schemas');
 const {
   Constants,
   Permissions,
@@ -109,10 +109,11 @@ const checkAddedConvoAccess = (requiredPermission) => async (req, res, next) => 
     }
 
     if (req.user.role === SystemRoles.ADMIN) {
+      openGranted(ResourceType.AGENT, { id: addedAgentId });
       return next();
     }
 
-    const agent = await resolveAgentIdFromBody(addedAgentId);
+    const agent = await installationWork('grant-check', () => resolveAgentIdFromBody(addedAgentId));
     if (!agent) {
       return res.status(404).json({
         error: 'Not Found',
@@ -135,6 +136,7 @@ const checkAddedConvoAccess = (requiredPermission) => async (req, res, next) => 
       });
     }
 
+    openGranted(ResourceType.AGENT, agent);
     req.resolvedAddedAgent = agent;
     return next();
   } catch (error) {

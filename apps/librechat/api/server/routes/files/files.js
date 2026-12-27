@@ -1,6 +1,6 @@
 const fs = require('fs').promises;
 const express = require('express');
-const { logger, SystemCapabilities } = require('@librechat/data-schemas');
+const { logger, openGranted, SystemCapabilities } = require('@librechat/data-schemas');
 const {
   logAxiosError,
   getSafeErrorMetadata,
@@ -126,6 +126,7 @@ router.get('/agent/:agent_id', async (req, res) => {
       if (!hasEditPermission) {
         return res.status(200).json([]);
       }
+      openGranted(ResourceType.AGENT, agent);
     }
 
     const agentFileIds = new Set();

@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, openGranted, installationWork } from '@librechat/data-schemas';
 import {
   ResourceType,
   PermissionBits,
@@ -194,7 +194,7 @@ function createAgentAccessMiddleware(
     }
 
     try {
-      const agent = await deps.getAgent({ id: agentId });
+      const agent = await installationWork('grant-check', () => deps.getAgent({ id: agentId }));
 
       if (!agent) {
         res.status(404).json({
@@ -222,6 +222,7 @@ function createAgentAccessMiddleware(
         return;
       }
 
+      openGranted(ResourceType.REMOTE_AGENT, agent);
       req.agent = agent;
       req.agentPermissions = permissions;
 
