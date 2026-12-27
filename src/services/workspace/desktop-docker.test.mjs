@@ -3,9 +3,7 @@
 // (deploy/desktop-container/Dockerfile). At most two desktops are up at once.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdtempSync, openSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
-import { createServer as createNetServer } from "node:net";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
@@ -233,7 +231,7 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
     const id = "f".repeat(32);
     for (const tenant of [a.tenant, b.tenant]) {
       // Theirs under their name, and its own name and labels over their directories.
-      const body = desktopCreateBody({ image: IMAGE, tenant, person: ANA, voice: "chat", id, hostRoot: a.root, token: first.token, app: "writer", memory: MEMORY_MB * 1024 ** 2 });
+      const body = desktopCreateBody({ image: IMAGE, tenant, person: ANA, voice: "chat", id, hostRoot: a.root, token: first.token, memory: MEMORY_MB * 1024 ** 2 });
       await assert.rejects(b.client.create(desktopName({ tenant, person: ANA, voice: "chat", id }), body), (error) => error.status === 403);
     }
     const next = b.make();
@@ -294,11 +292,16 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
   await t.test("a full document directory, and a deleted file held open, stop at the tmpfs's size and hurt that desktop alone", async () => {
     await open(a.desktops, ben);
     const hostile = await containerOf(a, ben);
-    await assert.rejects(docker("exec", hostile.name, "sh", "-c", "head -c 210M /dev/zero > /data/documents/one"));
-    assert.equal(Number(await docker("exec", hostile.name, "stat", "-c", "%s", "/data/documents/one")), 200 * 1024 ** 2);
-    await docker("exec", hostile.name, "sh", "-c", "fallocate -l 190M /data/documents/two && fallocate -l 190M /data/documents/three");
-    await a.desktops.tick();
-    assert.equal(a.desktops.state(ben).open, false);
+    const took = JSON.parse(await inside(hostile.name, FILL));
+    for (const [dir, [bytes, code]] of Object.entries(took)) {
+      assert.equal(code, "ENOSPC", dir);
+      assert.ok(bytes <= 256 * 1024 ** 2 && bytes > 200 * 1024 ** 2, `${dir}: ${bytes}`);
+    }
+    // Names, up to the filesystem's own limit of them.
+    await docker("exec", hostile.name, "sh", "-c", "head -c 300M /dev/zero > /data/documents/full || true");
+    assert.equal((await a.desktops.call(ana, { path: "/accessibility/windows" })).status, 200);
+    assert.deepEqual(readdirSync(hostile.dir), ["front.sock"], "the host's side holds its socket and nothing else");
+    await a.desktops.close(ben);
     assert.equal(await containerOf(a, ben), null);
     assert.equal(existsSync(hostile.dir), false);
   });
