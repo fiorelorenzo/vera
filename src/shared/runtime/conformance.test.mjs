@@ -369,13 +369,12 @@ conformance(
   { skip: optIn("VERA_TEST_SANDBOX_IMAGE", "a built sandbox image (deploy/sandbox/Dockerfile)") },
 );
 
-// -- desktops: the Engine API, a front on a socket and files of their own -------------------------------------------------------------------------
+// -- desktops: the Engine API, and a front that connects to the adapter's socket  -------------------------------------------------------------------------
 
 const desktopSpec = (tenant, image) => () => ({
   owner: { tenant, person: "uA", use: "desktop" },
   name: "chat",
   image,
-  env: { DESKTOP_APP: "writer" },
   secrets: { DESKTOP_TOKEN: randomBytes(32).toString("hex") },
   limits: { memory: 1536 * MIB, pids: 512 },
 });
