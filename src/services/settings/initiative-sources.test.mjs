@@ -158,3 +158,22 @@ test("a round's tools of a messaging account hold nothing that sends, marks or s
     assert.deepEqual(reads.box.filter((name) => /send|reply|react|forward|mark|typing|presence|draft|schedule/i.test(name)), [], kind);
   }
 });
+
+test("a visit goes to one voice per profile and service, only where signed in there is no connector, at the table's address", () => {
+  const doc = {
+    access: { owner: "owner@example.com" },
+    servers: [
+      { name: "browser-work", transport: { kind: "stdio", command: "node", args: [] } },
+      { name: "buffer", transport: { kind: "streamable-http", url: "https://mcp.buffer.com/mcp" } },
+    ],
+    voices: [{ id: "chat", servers: ["browser-work"] }, { id: "acme", servers: ["browser-work", "buffer"] }],
+  };
+  const signIns = { "browser-work": { profile: "work", items: [{ key: "buffer", since: "2026-03-01", expiresAt: null }, { key: "slack" }] } };
+  const visits = (list) => Object.fromEntries(initiativeSources(list, { email: "owner@example.com" }, signIns).voices.map((v) => [v.id, v.visits.map((x) => [x.service, x.signedIn])]));
+  assert.deepEqual(visits(doc), { chat: [["buffer", true], ["meta", false], ["microsoft", false]], acme: [] });
+  // The voice with the connector comes first: it takes the others, and the voice without one takes Buffer.
+  assert.deepEqual(visits({ ...doc, voices: [doc.voices[1], doc.voices[0]] }), { acme: [["meta", false], ["microsoft", false]], chat: [["buffer", true]] });
+  const [first] = initiativeSources(doc, { email: "owner@example.com" }, signIns).voices[0].visits;
+  assert.deepEqual([first.start, first.server, first.profile, first.key], ["https://publish.buffer.com/", "browser-work", "work", "work|buffer"]);
+  assert.deepEqual(initiativeSources(doc, { email: "owner@example.com" }).voices[0].visits, [], "nothing is known of the profiles");
+});

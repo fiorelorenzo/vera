@@ -2,7 +2,7 @@
 // only read, for the head to compare with what it saw before. A probe belongs to a kind of connector (a catalog entry), never to a server's
 // name, so any installation's mail, calendar or tracker is covered once it is one the catalog knows.
 //
-//   GET  /v1/initiative/sources  { voices: [{ id, sources: [{ server, kind, prepare?, tools, pattern? }], servers, memory, web, workspace }] }: the
+//   GET  /v1/initiative/sources  { voices: [{ id, sources: [{ server, kind, prepare?, tools, pattern? }], visits, servers, memory, web, workspace }] }: the
 //                                voices the signed-in person may use and, for each, the probes of the connectors it mounts and the person
 //                                reaches, and what a round of it may read: `servers` to ask for their tools, `memory` with the voice's
 //                                tags, `web` the web server where the voice has it, `workspace` what the maker may do in the voice's folder
@@ -11,6 +11,10 @@
 //
 // `toolUse` says, per connector, how many of its tools a round uses and why the others are skipped: Settings shows it.
 //
+// `visits` are the pages of the daily visit (`known-pages.mjs`): per browser profile the voice mounts, the services it is signed
+// in to (or was: `signedIn: false`) that the voice has no connector of. A profile and service go to one voice, the first in the
+// file that mounts it, however many do. The address is the table's: the head never decides one.
+//
 // A tool is offered only when the voice holds it (`deny`, `keep`) and it is known to only read (`isRead`): nothing else is ever named.
 // `tools` are candidates, the first one the server lists is called. `pattern` cuts a text answer into items; without it the answer is JSON.
 // Pure: no I/O.
@@ -18,6 +22,8 @@ import { createHash } from "node:crypto";
 import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { LINKS } from "./connector-catalog/chat.mjs";
+import { SERVICE_PAGES } from "./known-pages.mjs";
+import { serviceByKey } from "./known-services.mjs";
 import { catalogEntry, isListedUnsafe, isRead, toolNames } from "../../tenant/helpers.mjs";
 import { voiceTags } from "../../tenant/memory-bank.mjs";
 import { isLocalService, isOwnService } from "../../tenant/service-servers.mjs";
@@ -125,14 +131,51 @@ const isPublicService = (server, tenant) =>
 /** A server whose tools a round may be offered: no memory (recall is its own, tagged), no web, no browser and no public service. */
 const readable = (tenant) => (server) => server.memory === undefined && server.name !== WEB && !isBrowserMount(server.name) && !isPublicService(server, tenant);
 
+/** Whether one of the voice's servers is a connector of the service a page is of. */
+const connects = (tenant, page, mounted) =>
+  mounted.some((server) => !isBrowserMount(server.name)
+    && [server.name, catalogEntry(server, tenant)?.id, server.transport?.url, ...(server.transport?.args ?? [])].some((said) => said && page.connector.test(String(said))));
+
+/**
+ * The visits of one voice: what its own browser profiles are signed in to and it has no connector of. `taken` holds the profiles
+ * and services another voice already has.
+ */
+function visitsOf(tenant, mounted, signIns, taken) {
+  return mounted.filter((server) => isBrowserMount(server.name) && Object.hasOwn(signIns, server.name)).flatMap((server) => {
+    const { profile, items } = signIns[server.name];
+    return Object.entries(SERVICE_PAGES).flatMap(([service, page]) => {
+      const key = `${profile}|${service}`;
+      if (taken.has(key) || connects(tenant, page, mounted)) return [];
+      taken.add(key);
+      const signIn = items.find((item) => item.key === service);
+      return [{
+        key,
+        service,
+        name: serviceByKey(service).name,
+        server: server.name,
+        profile,
+        start: page.start,
+        hosts: page.hosts,
+        what: page.what,
+        signedIn: signIn !== undefined,
+        // Changes when the person signs in again: the session's end and when it was first seen.
+        ...(signIn ? { stamp: `${signIn.since ?? ""}|${signIn.expiresAt ?? ""}` } : {}),
+      }];
+    });
+  });
+}
+
 /**
  * @param {object} tenant the loaded tenant
  * @param {{ email?: string }} caller
+ * @param {Record<string, { profile: string, items: object[] }>} [signIns] by browser mount (`browsers.signInsByMount`)
  */
-export function initiativeSources(tenant, caller) {
+export function initiativeSources(tenant, caller, signIns = {}) {
+  const taken = new Set();
   const voices = reachedVoices(tenant, normalizeEmail(caller?.email)).map(({ voice, mounted }) => ({
     id: voice.id,
     sources: mounted.flatMap((server) => probesOf(tenant, voice, server)),
+    visits: visitsOf(tenant, mounted, signIns, taken),
     servers: mounted.filter(readable(tenant)).map((server) => server.name),
     memory: mounted
       .filter((server) => server.memory !== undefined && held(voice, server, "recall"))

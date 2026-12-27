@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels, createMethods } = require('@librechat/data-schemas');
 const { createInitiativeCheck } = require('../check');
+const { runVisits } = require('../visits');
 
 const HOUR = 60 * 60 * 1000;
 /** 08:00 in Rome. */
@@ -77,6 +78,35 @@ function setup(overrides = {}) {
 }
 
 describe('the check for something new', () => {
+  it('visits a page once a day after the sources, and a change starts a round of its voice with it', async () => {
+    const visit = {
+      key: 'work|buffer',
+      server: 'browser-work',
+      name: 'Buffer',
+      start: 'https://publish.buffer.com/',
+      hosts: [],
+      signedIn: true,
+      stamp: 'a',
+    };
+    const page = { lines: ['a', 'b'] };
+    const visits = jest.fn(async () => ({ outcome: 'read', lines: page.lines }));
+    const { after, read, runRound } = setup({
+      fetchSources: async () => [VOICES[0], { ...VOICES[1], visits: [visit] }],
+      visitPages: (args) => runVisits({ ...args, signIn: {}, now: () => Date.now() }),
+    });
+    read.page = visits;
+    await after(0);
+    for (let hour = 1; hour < 10; hour += 1) {
+      expect(await after(HOUR)).toEqual([]);
+    }
+    expect(visits).toHaveBeenCalledTimes(1);
+    page.lines = ['a', 'b', 'c'];
+    expect(await after(15 * HOUR)).toContainEqual(['acme', 'new', [{ kind: 'page', count: 1 }]]);
+    expect(runRound.mock.calls.find(([round]) => round.voice.id === 'acme')[0].pages).toEqual([
+      { server: 'browser-work', start: 'https://publish.buffer.com/', hosts: [], name: 'Buffer' },
+    ]);
+  });
+
   it("asks a round of every voice as the person's day starts, then none while nothing is new", async () => {
     const { after } = setup();
     expect(await after(0)).toEqual([

@@ -48,6 +48,9 @@ const PERSON_BUDGET_MS = 10 * MINUTE_MS;
  * @param {(round: object) => Promise<{ ended: string } | void>} deps.runRound
  * @param {(pass: { person: object, ref: string, voices: string[] }) => Promise<void>} deps.runLastPass the order and the opening
  * line over every voice, after rounds ran
+ * @param {(args: { person: object, visits: object[], before: object[], local: object, visit: Function }) =>
+ * Promise<{ kept: object[], changed: object[] }>} [deps.visitPages] the daily visits (`visits.js`), made after every source;
+ * `visit` is the reader's own `page`
  * @param {(person: object, voice: string, day: string, zone: string) => Promise<boolean>} deps.hasMatters whether the voice has
  * a matter the start of `day` is worth a round for
  * @param {(pass: { person: object, voices: string[] }) => Promise<unknown>} [deps.pushUrgent] sends to the phone what cannot
@@ -68,6 +71,7 @@ function createInitiativeCheck({
   runRound,
   runLastPass,
   hasMatters,
+  visitPages,
   sortItems,
   pushUrgent,
   store,
@@ -290,6 +294,20 @@ function createInitiativeCheck({
         cursors.push({ key, seen: [...new Set([...hashes, ...(seen ?? [])])].slice(0, MAX_SEEN) });
       }
     }
+    /** After every source, so no page holds up what else there is to read; one at a time, so never two on one profile. */
+    const visits = voices.flatMap((voice) =>
+      (voice.visits ?? []).map((visit) => ({ ...visit, voice: voice.id })),
+    );
+    const visited =
+      visitPages && visits.length > 0
+        ? await visitPages({
+            person,
+            visits,
+            before: state.visits ?? [],
+            local,
+            visit: read.page,
+          })
+        : null;
     const { own, others, cost } = await sorted(person, answer.ref, read, arrived, boxes);
     /**
      * The voices whose items of a kind can be told to be the same things as a voice's: all they read of that kind is the one box
@@ -355,6 +373,11 @@ function createInitiativeCheck({
       for (const { kind, count } of waiting?.news ?? []) {
         counts.set(kind, (counts.get(kind) ?? 0) + count);
       }
+      const changed = visited?.changed.filter((visit) => visit.voice === voice.id) ?? [];
+      if (changed.length > 0) {
+        counts.set('page', (counts.get('page') ?? 0) + changed.length);
+      }
+      const pageKeys = [...new Set([...(waiting?.pages ?? []), ...changed.map(({ key }) => key)])];
       /** A chat is one, however often it was noticed. */
       for (const { kind } of items.filter(({ kind }) => isMessaging(kind))) {
         counts.set(kind, (counts.get(kind) ?? 0) + 1);
@@ -375,6 +398,7 @@ function createInitiativeCheck({
         reason: counts.size > 0 ? 'new' : 'day',
         news: [...counts].map(([kind, count]) => ({ kind, count })),
         items,
+        pageKeys,
         shared: sharedWith(voice.id),
         others: merged(waiting?.others, others.get(voice.id))
           .filter((item) => !answered(voice.id, item))
@@ -383,13 +407,14 @@ function createInitiativeCheck({
     }
     /** Those that waited go first, so a voice late in the list is not left behind for good. */
     due.sort((a, b) => Number(b.waited) - Number(a.waited));
-    const kept = ({ voice, reason, news, items, others, retried }) => ({
+    const kept = ({ voice, reason, news, items, others, retried, pageKeys }) => ({
       voice: voice.id,
       reason,
       news,
       ...(items?.length ? { items } : {}),
       ...(others?.length ? { others } : {}),
       ...(retried ? { retried } : {}),
+      ...(pageKeys?.length ? { pages: pageKeys } : {}),
     });
     /**
      * Saved before any round, with every round due as pending: a failure or a head that stops never asks an earlier voice
@@ -397,6 +422,7 @@ function createInitiativeCheck({
      */
     await store.saveInitiativeCheck(person.id, {
       cursors,
+      ...(visited && { visits: visited.kept }),
       pending: due.map(kept),
       ...(morning ? { day: local.day } : {}),
     });
@@ -406,8 +432,13 @@ function createInitiativeCheck({
     let current = answer;
     /** What sorting the new items cost is on the first round's record. */
     let sorting = cost;
-    for (const [index, { voice, reason, news, items, others, shared, retried }] of due.entries()) {
-      const round = { voice, reason, news, items, others, shared };
+    for (const [index, entry] of due.entries()) {
+      const { voice, reason, news, items, others, shared, retried, pageKeys } = entry;
+      /** The addresses are the Settings service's, as it says them now: only which pages changed was kept. */
+      const pages = (voice.visits ?? [])
+        .filter(({ key, signedIn }) => signedIn && pageKeys.includes(key))
+        .map(({ server, start, hosts, name, what }) => ({ server, start, hosts, name, what }));
+      const round = { voice, reason, news, items, others, shared, pageKeys, pages };
       /** As it is kept to be asked again: its items have then had their second try. */
       const again = () =>
         kept({ ...round, items: items.map((item) => ({ ...item, again: true })), retried: true });

@@ -21,6 +21,7 @@ const { createInitiativeCheck } = require('./check');
 const { askedRefs } = require('./asked');
 const { pushUrgent } = require('./urgent');
 const { createReader } = require('./sources');
+const { runVisits, signInMatters } = require('./visits');
 const { modelFor, runRound, runLastPass } = require('./round');
 const { localTime, zoneOf } = require('./timezone');
 
@@ -138,6 +139,11 @@ function startInitiativeCheck() {
       readerFor,
       sortItems,
       hasMatters,
+      visitPages: (args) =>
+        runVisits({
+          ...args,
+          signIn: signInMatters({ matters, standings: db.getMatterStandings, languageOf }),
+        }),
       runLastPass: (pass) => runLastPass(pass, { zoneOf, languageOf, loadPerson }),
       runRound: async (round) =>
         runRound(

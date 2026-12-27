@@ -48,7 +48,27 @@ export type IInitiativePending = Pick<IInitiativeRound, 'voice' | 'reason' | 'ne
   others?: IInitiativeItem[];
   /** It already failed once. */
   retried?: boolean;
+  /** The daily visits whose page changed, by their key. */
+  pages?: string[];
 };
+
+/** What one daily visit keeps of a profile and service: when it was made and hashes of the page's lines. */
+export interface IInitiativeVisit {
+  key: string;
+  server: string;
+  voice: string;
+  name: string;
+  /** The person's local day it was last made. */
+  day?: string | null;
+  at?: Date;
+  outcome?: string;
+  stamp?: string;
+  /** The page asked to sign in, or the sign-in was lost: nothing is visited until it is back. */
+  out?: boolean;
+  gone?: boolean;
+  matter?: string | null;
+  lines?: string[];
+}
 
 /** What the last pass made of every voice's open matters, by their keys. */
 export interface IInitiativeBrief {
@@ -71,6 +91,7 @@ export interface IInitiativeCheck {
   cursors: IInitiativeCursor[];
   rounds: IInitiativeRound[];
   pending?: IInitiativePending[];
+  visits?: IInitiativeVisit[];
   /** For the person's eyes only: no round is given it. */
   brief?: IInitiativeBrief;
   /** When the person last read the new chat's list. */

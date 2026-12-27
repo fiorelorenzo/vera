@@ -1,3 +1,5 @@
+import { usePageVisitsQuery } from '~/data-provider/Initiative';
+import type { PageVisit } from '~/data-provider/Initiative';
 import { useLocalize } from '~/hooks';
 import { Block } from '../ui';
 
@@ -58,6 +60,45 @@ export function ToolUse({
           <li key={server} data-testid={`tool-use-${server}`} className="py-2">
             <p className="font-medium">{titleOf(server)}</p>
             <Use use={use[server]} />
+          </li>
+        ))}
+      </ul>
+    </Block>
+  );
+}
+
+const VISIT = {
+  read: 'com_tenant_settings_page_visit_read',
+  failed: 'com_tenant_settings_page_visit_failed',
+  signed_out: 'com_tenant_settings_page_visit_signed_out',
+} as const;
+
+function lastVisit({ at, outcome }: PageVisit, t: ReturnType<typeof useLocalize>) {
+  if (outcome == null) {
+    return t('com_tenant_settings_page_visit_never');
+  }
+  return t(VISIT[outcome], { 0: at ? new Date(at).toLocaleString() : '-' });
+}
+
+/** The pages of the person's browser Vera looks at once a day, one line each. Information only, as above. */
+export function PageVisits() {
+  const t = useLocalize();
+  const visits = usePageVisitsQuery().data?.visits ?? [];
+  if (visits.length === 0) {
+    return null;
+  }
+  return (
+    <Block
+      title={t('com_tenant_settings_page_visits_title')}
+      help={t('com_tenant_settings_page_visits_help')}
+    >
+      <ul className="divide-border-light divide-y text-sm">
+        {visits.map((visit) => (
+          <li key={visit.key} data-testid={`page-visit-${visit.key}`} className="py-2">
+            <p className="font-medium">
+              {visit.name} ({visit.profile})
+            </p>
+            <p className="text-text-secondary">{lastVisit(visit, t)}</p>
           </li>
         ))}
       </ul>

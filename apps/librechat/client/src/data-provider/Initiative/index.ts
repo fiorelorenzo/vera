@@ -51,3 +51,20 @@ export function useInitiativePushMutation() {
     },
   );
 }
+
+/** One page Vera looks at once a day, and how her last visit went. */
+export type PageVisit = {
+  key: string;
+  name: string;
+  profile: string;
+  at?: string;
+  outcome?: 'read' | 'failed' | 'signed_out';
+};
+
+export function usePageVisitsQuery() {
+  return useQuery<{ visits: PageVisit[] }>(
+    [...INITIATIVE_KEY, 'visits'],
+    () => request.get<{ visits: PageVisit[] }>(`${url()}/visits`),
+    { staleTime: 0, refetchOnWindowFocus: false, retry: false },
+  );
+}
