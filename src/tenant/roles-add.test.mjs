@@ -126,14 +126,14 @@ async function head(t, accounts, { keepsExtraRoles = true } = {}) {
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://head");
     if (url.pathname === "/api/admin/extra-roles") {
-      const holders = accounts.filter((account) => account.extraRoles?.length).map(({ id, email, extraRoles }) => ({ userId: id, email, extraRoles }));
+      const holders = accounts.filter((account) => account.extraRoles?.length).map(({ id, email, extraRoles, stale = false }) => ({ userId: id, email, extraRoles: stale ? [] : extraRoles, stale }));
       res.writeHead(keepsExtraRoles ? 200 : 404, { "content-type": "application/json" });
       return res.end(JSON.stringify(keepsExtraRoles ? { users: holders } : { error: "not found" }));
     }
     const members = /^\/api\/admin\/roles\/([^/]+)\/members$/.exec(url.pathname);
-    const held = members ? accounts.filter((account) => account.role === members[1]) : [];
+    const held = members ? accounts.filter((account) => account.role === members[1] || account.extraRoles?.includes(members[1])) : [];
     const body = members
-      ? { members: held.map(({ id, email }) => ({ userId: id, email })), total: held.length }
+      ? { members: held.map(({ id, email, role }) => ({ userId: id, email, ...(role !== members[1] && { extra: true }) })), total: held.length }
       : url.pathname === "/api/admin/users/search"
         ? { users: accounts.filter((account) => account.email === url.searchParams.get("q")).map(({ id, email }) => ({ id, email })) }
         : url.pathname.startsWith("/api/admin/grants/")
@@ -172,6 +172,24 @@ test("the other roles of a person go beside their one, are given again after a m
   Object.assign(accounts[1], { role: "sellers", extraRoles: ["builders"] });
   delete accounts[2].extraRoles;
   assert.deepEqual(await extras(), []);
+  // Stored beside another role than the one they hold now: written again.
+  accounts[1].stale = true;
+  assert.deepEqual(await extras(), [[BEN, ["builders"]]]);
+});
+
+test("who holds a role beside their own is neither assigned by it nor taken out of it, and the syncing account's own are left alone", async (t) => {
+  const accounts = [
+    { id: "a", email: ANA, role: "ADMIN" },
+    { id: "b", email: BEN, role: "sellers", extraRoles: ["builders"] },
+  ];
+  const base = await head(t, accounts);
+  const tenant = load({ roles: [sellers([ANA, BEN]), builders([BEN]), boss()] });
+  const { steps, warnings } = await buildPlan(tenant, base, "token", ANA);
+  assert.deepEqual(steps.filter((step) => step.action.endsWith("-member") || step.action === "set-extra-roles"), []);
+  assert.match(warnings.join("\n"), new RegExp(`leaving ${ANA.replaceAll(".", "\\.")}'s other roles`));
+  // Listed in builders first, they are moved there rather than taken to be in it already.
+  const moved = await buildPlan(load({ roles: [builders([BEN]), sellers([ANA, BEN]), boss()] }), base, "token", ANA);
+  assert.deepEqual(moved.steps.filter((step) => step.action === "assign-member").map((step) => [step.email, step.role]), [[BEN, "builders"]]);
 });
 
 test("a head that keeps one role for each account is left alone, unless the file gives someone more", async (t) => {

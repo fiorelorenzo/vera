@@ -1,7 +1,8 @@
 /**
  * TENANT-ONLY. A person in several roles has one `user.role` and the rest in `extraRoles`, so a place that reads `role` alone or
- * asks for one role's document can leave the others out. Every such place in the head is listed in `config/role-reads.js` with
- * why that is right there; a new one, or one more in a listed file, fails here until it is judged.
+ * asks for one role's document can leave the others out. Every `.role` read in the head, under whatever name the person goes by,
+ * and every such call is listed in `config/role-reads.js` with why that is right there; a new one, or one more in a listed file,
+ * fails here until it is judged.
  */
 const { readFileSync, readdirSync } = require('node:fs');
 const { join, resolve } = require('node:path');
@@ -25,9 +26,12 @@ function sources(dir) {
   });
 }
 
-/** `.role` of a value named for a person, or `role` taken out of a user. A message's role is not one. */
+/**
+ * `.role` of anything but a message (or an author of one), or `role` taken out of anything but one: a person is read under many
+ * names (`person`, `who`, `caller`), so the names left out are the ones that are never a person.
+ */
 const READS =
-  /(?:\b[A-Za-z_$]*(?:[Uu]ser|[Aa]ctor|[Vv]iewer|[Aa]ccount|[Oo]wner|[Pp]rincipal|[Rr]equester|[Mm]ember|[Ss]ubject|[Ff]ound|[Cc]aller|[Tt]arget|[Ii]dentity)[A-Za-z_$]*(?:\?\.|\.)role\b)|\{[^{}()]*\brole\b[^{}()]*\}\s*=\s*(?:await\s+)?(?:req\.)?[A-Za-z]*[Uu]ser\b/g;
+  /(?:\b(?!(?:\w*[Mm]essage\w*|msg|delta|choice|additional_kwargs|author)\b)[A-Za-z_$][\w$]*|\))(?:\?\.|!\.|\.)role\b|\{[^{}()]*\brole\b[^{}()]*\}\s*=\s*(?:await\s+)?(?![\w$.?]*(?:[Mm]essage|msg)\b)[\w$][\w$.?]*/g;
 const DOCUMENTS = /\b(?:getRoleByName|getRole)\s*\(/g;
 
 /** A name in a comment is no read. */

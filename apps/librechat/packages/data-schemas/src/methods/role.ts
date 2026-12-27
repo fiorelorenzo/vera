@@ -9,6 +9,7 @@ import type { FilterQuery, Model } from 'mongoose';
 import type { CacheStore, IRole, IUser } from '~/types';
 import { scopedCacheKey, getTenantId, runAsSystem, SYSTEM_TENANT_ID } from '~/config/tenantContext';
 import { tenantPartitionFilter } from '~/models/plugins/tenantIsolation';
+import { EXTRA_ROLE_FIELDS } from '~/tenant/rolesHeld';
 import { evictAuthUserDocsForUsers } from '~/utils/eviction';
 import { escapeRegExp } from '~/utils/string';
 import logger from '~/config/winston';
@@ -132,6 +133,15 @@ export function createRoleMethods(
    */
   function roleMembersFilter(roleName: string, operation: string): FilterQuery<IUser> {
     return { role: roleName, ...tenantPartitionFilter(operation) };
+  }
+
+  /** TENANT-ONLY: the members of `roleName` and whoever holds it beside their own (tenant/rolesHeld.ts). */
+  function roleHoldersFilter(roleName: string, operation: string): FilterQuery<IUser> {
+    /* Under `$and`, since the platform partition is an `$or` of its own. */
+    return {
+      ...tenantPartitionFilter(operation),
+      $and: [{ $or: [{ role: roleName }, { extraRoles: roleName }] }],
+    };
   }
 
   /**
@@ -868,8 +878,9 @@ export function createRoleMethods(
     const User = mongoose.models.User as Model<IUser>;
     const limit = options?.limit ?? 50;
     const offset = options?.offset ?? 0;
-    return await User.find(roleMembersFilter(roleName, 'listUsersByRole'))
-      .select('_id name email avatar')
+    /* TENANT-ONLY: with whoever holds it beside their own role, whose `role` says so (tenant/rolesHeld.ts). */
+    return await User.find(roleHoldersFilter(roleName, 'listUsersByRole'))
+      .select(`_id name email avatar ${EXTRA_ROLE_FIELDS}`)
       .sort({ _id: 1 })
       .skip(offset)
       .limit(limit)
@@ -879,7 +890,7 @@ export function createRoleMethods(
   /** Counts the users {@link listUsersByRole} lists. */
   async function countUsersByRole(roleName: string): Promise<number> {
     const User = mongoose.models.User as Model<IUser>;
-    return await User.countDocuments(roleMembersFilter(roleName, 'countUsersByRole'));
+    return await User.countDocuments(roleHoldersFilter(roleName, 'countUsersByRole'));
   }
 
   return {

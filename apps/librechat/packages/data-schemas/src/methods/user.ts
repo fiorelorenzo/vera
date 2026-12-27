@@ -24,7 +24,7 @@ import {
 import { closeResponseScopes, eraseResponseRecords } from './responseScope';
 import { scoreSearchMatch, buildUserSearchFilter } from '~/utils/search';
 import { evictAuthUserDocsForUsers } from '~/utils/eviction';
-import { EXTRA_ROLES_WRITER } from '~/tenant/rolesHeld';
+import { EXTRA_ROLES_WRITER, EXTRA_ROLE_FIELDS } from '~/tenant/rolesHeld';
 import { signPayload } from '~/crypto';
 import logger from '~/config/winston';
 
@@ -62,7 +62,7 @@ export function createUserMethods(
 ): {
   /* TENANT-ONLY */
   findExtraRoleHolders: () => Promise<IUser[]>;
-  setExtraRoles: (userId: string, roleNames: string[]) => Promise<void>;
+  setExtraRoles: (userId: string, roleNames: string[], beside: string) => Promise<void>;
   findScheduleOwner: (
     userId: string,
   ) => Promise<{ _id: string; tenantId?: string; role?: string; termsAccepted?: boolean } | null>;
@@ -1239,16 +1239,21 @@ export function createUserMethods(
   async function findExtraRoleHolders(): Promise<IUser[]> {
     const User = mongoose.models.User;
     return await User.find({ 'extraRoles.0': { $exists: true } })
-      .select('_id email role extraRoles')
+      .select(`_id email ${EXTRA_ROLE_FIELDS}`)
       .lean<IUser[]>();
   }
 
-  /** TENANT-ONLY: the one write of a person's other head roles (tenant/rolesHeld.ts). */
-  async function setExtraRoles(userId: string, roleNames: string[]): Promise<void> {
+  /**
+   * TENANT-ONLY: the one write of a person's other head roles (tenant/rolesHeld.ts), held beside the role `beside`, the one the
+   * caller read the account to hold: had it changed since, they count for nothing.
+   */
+  async function setExtraRoles(userId: string, roleNames: string[], beside: string): Promise<void> {
     const User = mongoose.models.User;
     await User.updateOne(
       { _id: userId },
-      roleNames.length > 0 ? { $set: { extraRoles: roleNames } } : { $unset: { extraRoles: '' } },
+      roleNames.length > 0
+        ? { $set: { extraRoles: roleNames, extraRolesFor: beside } }
+        : { $unset: { extraRoles: '', extraRolesFor: '' } },
     ).setOptions({ [EXTRA_ROLES_WRITER]: true });
   }
 

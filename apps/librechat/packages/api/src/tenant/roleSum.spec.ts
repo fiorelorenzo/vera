@@ -49,7 +49,7 @@ async function setup() {
     role: 'support',
     provider: 'local',
   });
-  await methods.setExtraRoles(String(user._id), ['sales']);
+  await methods.setExtraRoles(String(user._id), ['sales'], 'support');
   return { id: String(user._id), role: 'support' };
 }
 
@@ -76,7 +76,7 @@ it('gives an older head, which asks for `role` alone, fewer and never more', asy
 
 it('takes the extra roles from the account, never from the user it is given', async () => {
   const user = await setup();
-  await methods.setExtraRoles(user.id, []);
+  await methods.setExtraRoles(user.id, [], 'support');
   const claimed = { ...user, extraRoles: ['sales'] };
   expect(await rolesOfUser(claimed)).toEqual(['support']);
   expect(await rolesOfUser({ ...user, role: 'sales' })).toEqual(['sales']);
@@ -86,7 +86,7 @@ it('keeps one read for the length of a request', async () => {
   const user = await setup();
   const request = {};
   expect(await rolesOfUser(user, request)).toEqual(['support', 'sales']);
-  await methods.setExtraRoles(user.id, []);
+  await methods.setExtraRoles(user.id, [], 'support');
   expect(await rolesOfUser(user, request)).toEqual(['support', 'sales']);
   expect(await rolesOfUser(user, {})).toEqual(['support']);
 });

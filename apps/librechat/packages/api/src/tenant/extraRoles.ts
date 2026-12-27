@@ -2,46 +2,118 @@
  * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * A person's other head roles (data-schemas `tenant/rolesHeld.ts`), for the admin API: the role sync reads who holds any and
- * sets them. With the role members' routes they are the only writers of who holds what. `ADMIN` is never an extra role (the
- * checks that ask for the administrators read `role` alone, which the sync makes `ADMIN` for them), nor is `GUEST`.
+ * sets them, and the role members' routes take one away. They are the only writers. `ADMIN` is never an extra role (the checks
+ * that ask for the administrators read `role` alone, which the sync makes `ADMIN` for them), nor is `GUEST`. Nobody changes
+ * their own, and every change is written in the audit log with who made it.
  */
 import { SystemRoles } from 'librechat-data-provider';
-import { logger, isValidObjectIdString } from '@librechat/data-schemas';
+import { logger, isValidObjectIdString, rolesHeld } from '@librechat/data-schemas';
 import type { IRole, IUser } from '@librechat/data-schemas';
 import type { Response } from 'express';
+import type { RecordAuditEntry } from '~/admin/audit';
 import type { ServerRequest } from '~/types/http';
+import { createAdminAuditEmitter, getAuditActor } from '~/admin/audit';
 import { getActivePartition } from '~/admin/partition';
 
 export interface ExtraRolesDeps {
   findUser: (filter: { _id: string }) => Promise<IUser | null>;
   getRoleByName: (roleName: string) => Promise<IRole | null>;
   findExtraRoleHolders: () => Promise<IUser[]>;
-  setExtraRoles: (userId: string, roleNames: string[]) => Promise<void>;
+  setExtraRoles: (userId: string, roleNames: string[], beside: string) => Promise<void>;
+  recordAuditEntry?: RecordAuditEntry;
+  auditFailClosed?: boolean;
 }
 
 const NEVER_EXTRA = new Set<string>([SystemRoles.ADMIN, SystemRoles.GUEST]);
+
+/** Writes the extra roles of `user` and one audit entry for each role given or taken. */
+async function changeExtraRoles(
+  req: ServerRequest,
+  user: IUser,
+  names: string[],
+  {
+    setExtraRoles,
+    recordAuditEntry,
+    auditFailClosed,
+  }: Pick<ExtraRolesDeps, 'setExtraRoles' | 'recordAuditEntry' | 'auditFailClosed'>,
+): Promise<void> {
+  const userId = String(user._id);
+  const before = rolesHeld(user.role, user).slice(1);
+  await setExtraRoles(userId, names, user.role ?? '');
+  const emit = createAdminAuditEmitter({
+    recordAuditEntry,
+    failClosed: auditFailClosed,
+    logPrefix: '[admin/extra-roles]',
+  });
+  const changes = [
+    ...names
+      .filter((name) => !before.includes(name))
+      .map((name) => ['role.member_added', name] as const),
+    ...before
+      .filter((name) => !names.includes(name))
+      .map((name) => ['role.member_removed', name] as const),
+  ];
+  for (const [action, name] of changes) {
+    await emit(req, {
+      action,
+      severity: 'warning',
+      target: { type: 'role', id: name, name },
+      metadata: { userId, beside: true },
+    });
+  }
+}
+
+/**
+ * The members' route of `name` asked to remove someone who holds it beside their own role: takes it from there. False when
+ * they do not hold it so, which leaves the route's own answer.
+ */
+export async function takeExtraRole(
+  req: ServerRequest,
+  res: Response,
+  user: IUser,
+  name: string,
+  deps: Pick<ExtraRolesDeps, 'setExtraRoles' | 'recordAuditEntry' | 'auditFailClosed'>,
+): Promise<boolean> {
+  const held = rolesHeld(user.role, user).slice(1);
+  if (!held.includes(name)) {
+    return false;
+  }
+  if (getAuditActor(req)?.id === String(user._id)) {
+    res.status(403).json({ error: 'Nobody changes their own extra roles' });
+    return true;
+  }
+  await changeExtraRoles(
+    req,
+    user,
+    held.filter((each) => each !== name),
+    deps,
+  );
+  res.status(200).json({ success: true });
+  return true;
+}
 
 export interface ExtraRolesHandlers {
   list: (req: ServerRequest, res: Response) => Promise<Response>;
   set: (req: ServerRequest, res: Response) => Promise<Response>;
 }
 
-export function createExtraRolesHandlers({
-  findUser,
-  getRoleByName,
-  findExtraRoleHolders,
-  setExtraRoles,
-}: ExtraRolesDeps): ExtraRolesHandlers {
+export function createExtraRolesHandlers(deps: ExtraRolesDeps): ExtraRolesHandlers {
+  const { findUser, getRoleByName, findExtraRoleHolders } = deps;
   async function list(_req: ServerRequest, res: Response) {
     try {
       const holders = await findExtraRoleHolders();
       return res.status(200).json({
-        users: holders.map((user) => ({
-          userId: String(user._id),
-          email: user.email,
-          role: user.role,
-          extraRoles: user.extraRoles ?? [],
-        })),
+        users: holders.map((user) => {
+          const extraRoles = rolesHeld(user.role, user).slice(1);
+          return {
+            userId: String(user._id),
+            email: user.email,
+            role: user.role,
+            extraRoles,
+            /* What is stored counts for nothing: it was written beside another role. */
+            stale: extraRoles.length === 0,
+          };
+        }),
       });
     } catch (error) {
       logger.error('[admin/extra-roles] list failed', error);
@@ -71,6 +143,9 @@ export function createExtraRolesHandlers({
       if (!user || (user.tenantId || undefined) !== getActivePartition()) {
         return res.status(404).json({ error: 'User not found' });
       }
+      if (getAuditActor(req)?.id === userId) {
+        return res.status(403).json({ error: 'Nobody changes their own extra roles' });
+      }
       if (user.role === SystemRoles.GUEST) {
         return res.status(403).json({ error: 'A guest holds no other role' });
       }
@@ -79,11 +154,12 @@ export function createExtraRolesHandlers({
       if (missing !== undefined) {
         return res.status(404).json({ error: `Role not found: ${missing}` });
       }
-      await setExtraRoles(
-        userId,
+      await changeExtraRoles(
+        req,
+        user,
         names.filter((name) => name !== user.role),
+        deps,
       );
-      logger.info(`[admin/extra-roles] ${userId}: ${names.join(', ') || 'none'}`);
       return res.status(200).json({ success: true });
     } catch (error) {
       logger.error('[admin/extra-roles] set failed', error);

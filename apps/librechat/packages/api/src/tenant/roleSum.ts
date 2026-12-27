@@ -7,7 +7,7 @@
  * The read is here, not an injected method, so the callers that build their own role reader need nothing wired.
  */
 import mongoose from 'mongoose';
-import { rolesHeld } from '@librechat/data-schemas';
+import { rolesHeld, EXTRA_ROLE_FIELDS } from '@librechat/data-schemas';
 import type { IRole, IUser } from '@librechat/data-schemas';
 
 /** Whoever a permission is asked for: the account's id and the one head role it is taken to hold. */
@@ -20,18 +20,20 @@ export interface RoleHolder {
 /** One read of an account for the length of a request. */
 const requestReads = new WeakMap<object, Map<string, Promise<string[]>>>();
 
-async function readRoles(role: string, id: string): Promise<string[]> {
+/** Whether an account could hold a second role to read: the tenant layer is on and there is a database to read it from. */
+function readable(id: string): boolean {
   const User = mongoose.models.User as mongoose.Model<IUser> | undefined;
-  /* Without the tenant layer, or without a database (a caller that stands in for one), there is only the role it names. */
-  if (
-    !process.env.TENANT_ACCESS ||
-    !User ||
-    User.db.readyState !== 1 ||
-    !/^[a-f\d]{24}$/i.test(id)
-  ) {
+  return (
+    Boolean(process.env.TENANT_ACCESS) && User?.db.readyState === 1 && /^[a-f\d]{24}$/i.test(id)
+  );
+}
+
+async function readRoles(role: string, id: string): Promise<string[]> {
+  if (!readable(id)) {
     return [role];
   }
-  const account = await User.findById(id).select('role extraRoles').lean<IUser>();
+  const User = mongoose.models.User as mongoose.Model<IUser>;
+  const account = await User.findById(id).select(EXTRA_ROLE_FIELDS).lean<IUser>();
   return rolesHeld(role, account);
 }
 
@@ -69,15 +71,27 @@ type Permissions = Record<string, Record<string, boolean | undefined> | undefine
  * The role document `user` is answered by: `getRole` read once for each role they hold, the permissions added up under the
  * first role's name.
  */
-export async function roleDocumentOf<R extends { permissions?: IRole['permissions'] }>(
+export function roleDocumentOf<R extends { permissions?: IRole['permissions'] }>(
   user: RoleHolder | null | undefined,
   getRole: (roleName: string) => Promise<R | null | undefined>,
   request?: object,
 ): Promise<R | null> {
-  const names = await rolesOfUser(user, request);
-  if (names.length === 0) {
-    return null;
+  const role = user?.role;
+  if (!role) {
+    return Promise.resolve(null);
   }
+  /* With nothing to read besides, the role is asked for at once, as the caller would ask for it itself. */
+  if (!readable(String(user.id ?? user._id ?? ''))) {
+    return Promise.resolve(getRole(role)).then((document) => document ?? null);
+  }
+  return sumOf(rolesOfUser(user, request), getRole);
+}
+
+async function sumOf<R extends { permissions?: IRole['permissions'] }>(
+  held: Promise<string[]>,
+  getRole: (roleName: string) => Promise<R | null | undefined>,
+): Promise<R | null> {
+  const names = await held;
   if (names.length === 1) {
     return (await getRole(names[0])) ?? null;
   }
@@ -90,9 +104,9 @@ export async function roleDocumentOf<R extends { permissions?: IRole['permission
   const sum: Permissions = {};
   for (const { permissions } of documents) {
     for (const [type, bits] of Object.entries((permissions ?? {}) as Permissions)) {
-      const held = (sum[type] ??= {});
+      const added = (sum[type] ??= {});
       for (const [bit, on] of Object.entries(bits ?? {})) {
-        held[bit] = held[bit] === true || on === true;
+        added[bit] = added[bit] === true || on === true;
       }
     }
   }

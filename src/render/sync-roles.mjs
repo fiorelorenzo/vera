@@ -212,10 +212,11 @@ export async function readMembers(base, token, name) {
   for (let offset = 0; ; offset += 200) {
     const page = await api(base, token, `/api/admin/roles/${encodeURIComponent(name)}/members?limit=200&offset=${offset}`);
     const members = page?.members ?? [];
-    out.push(...members.map((m) => ({ userId: m.userId, email: (m.email ?? "").toLowerCase() })));
+    out.push(...members.map((m) => ({ userId: m.userId, email: (m.email ?? "").toLowerCase(), extra: m.extra === true })));
     if (members.length === 0 || out.length >= (page?.total ?? 0)) break;
   }
-  return out;
+  // Whose one role this is: who holds it beside another is kept by the extra roles' own steps.
+  return out.filter((member) => !member.extra).map(({ userId, email }) => ({ userId, email }));
 }
 
 /** `GET /api/admin/users/search` is a prefix-anchored regex on name/email/username
@@ -252,9 +253,10 @@ async function readExtraRoles(base, token) {
 
 /**
  * The steps that give each account the extra roles the file gives it, after the steps that move members: the head drops an
- * account's extra roles when its one role changes, so a moved account is given them again.
+ * account's extra roles when its one role changes, so a moved account is given them again. The head lets nobody change their
+ * own, the syncing account included.
  */
-async function planExtraRoles(tenant, base, token, moves, warnings) {
+async function planExtraRoles(tenant, base, token, moves, warnings, selfEmail) {
   const wanted = new Map();
   for (const email of new Set(rosteredEmails(tenant))) {
     const names = extraHeadRoles(tenant, email);
@@ -272,7 +274,11 @@ async function planExtraRoles(tenant, base, token, moves, warnings) {
     const names = wanted.get(email) ?? [];
     const holder = held.get(email);
     const now = holder?.extraRoles ?? [];
-    if (!moved.has(email) && now.length === names.length && names.every((name) => now.includes(name))) continue;
+    if (!moved.has(email) && !holder?.stale && now.length === names.length && names.every((name) => now.includes(name))) continue;
+    if (selfEmail !== null && email === normalizeEmail(selfEmail)) {
+      warnings.push(`leaving ${email}'s other roles as they are: it is the syncing account, and nobody changes their own`);
+      continue;
+    }
     const userId = holder?.userId ?? (await findUserByEmail(base, token, email))?.id;
     if (userId === undefined) {
       warnings.push(`${email} has no account yet; their other roles are given once they sign in`);
@@ -343,7 +349,7 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
   }
   steps.push(...planMember(tenant, await readRole(base, token, "USER")));
   steps.push(...planAdmin(await readRole(base, token, "ADMIN"), tenant));
-  steps.push(...(await planExtraRoles(tenant, base, token, steps, warnings)));
+  steps.push(...(await planExtraRoles(tenant, base, token, steps, warnings, selfEmail)));
   return { steps, warnings };
 }
 

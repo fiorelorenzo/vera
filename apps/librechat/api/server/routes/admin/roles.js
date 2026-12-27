@@ -41,6 +41,8 @@ const handlers = createAdminRolesHandlers({
   recordAuditEntry: db.recordAuditEntry,
   auditFailClosed: process.env.AUDIT_LOG_FAIL_CLOSED === 'true',
   invalidatePromptGroupAccessContext: db.invalidatePromptGroupAccessContext,
+  /* TENANT-ONLY: removing a member takes a role held beside their own, too. */
+  setExtraRoles: db.setExtraRoles,
 });
 
 router.use(requireJwtAuth, requireAdminAccess);

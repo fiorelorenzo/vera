@@ -18,6 +18,8 @@ const handlers = createExtraRolesHandlers({
   getRoleByName: db.getPartitionRole,
   findExtraRoleHolders: db.findExtraRoleHolders,
   setExtraRoles: db.setExtraRoles,
+  recordAuditEntry: db.recordAuditEntry,
+  auditFailClosed: process.env.AUDIT_LOG_FAIL_CLOSED === 'true',
 });
 
 router.use(requireJwtAuth, requireCapability(SystemCapabilities.ACCESS_ADMIN));
