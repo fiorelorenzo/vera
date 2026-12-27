@@ -23,6 +23,7 @@ jest.mock('~/server/services/Config', () => ({
     imageOutputType: 'PNG',
   }),
   setCachedTools: jest.fn(),
+  invalidateCodeEnvironmentConfigCache: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('~/app/clients/tools', () => ({
@@ -41,10 +42,16 @@ jest.mock('~/config', () => ({
 
 jest.mock('~/server/services/Agents/triggers', () => ({
   initializeAgentTriggerService: jest.fn().mockResolvedValue(undefined),
+  drainAgentTriggerDeliveriesForUser: jest.fn().mockResolvedValue(undefined),
+  prepareAgentTriggerUserPurge: jest.fn().mockResolvedValue(undefined),
+  cancelAgentTriggerUserPurge: jest.fn().mockResolvedValue(true),
+  purgeAgentTriggerDeliveriesForUser: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('~/server/services/Schedules', () => ({
   initializeScheduleEngine: jest.fn().mockResolvedValue(undefined),
+  quiesceUserSchedules: jest.fn().mockResolvedValue(true),
+  restoreUserSchedulesFromDeletion: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('@librechat/api/telemetry', () => ({
@@ -101,6 +108,12 @@ describe('a guest invited for one day', () => {
     req.set('Authorization', `Bearer ${guestToken}`).set('User-Agent', BROWSER);
   let guestToken;
   const tokenOf = (link) => link.split('#')[1];
+
+  /** Who the link remembers opening it (`seenBy`). */
+  const openers = async (share) =>
+    (await models.SharedLink.findById(share.linkId).select('+seenBy').lean()).seenBy?.map(
+      (entry) => entry.user,
+    ) ?? [];
 
   async function user(name, role = 'USER') {
     people[name] = await models.User.create({
@@ -365,6 +378,7 @@ describe('a guest invited for one day', () => {
         principalId: new mongoose.Types.ObjectId(id),
       });
     expect(await aclFor(guestId)).toBeGreaterThan(0);
+    expect(await openers(shares.hana)).toContain(guestId);
 
     // the day passes: the head's own clock is not moved, the moment the guest ends is
     const past = new Date(Date.now() - 1000);
@@ -390,6 +404,7 @@ describe('a guest invited for one day', () => {
     expect(swept).toEqual({ ended: 1, failed: 0 });
     expect(await models.Session.countDocuments({ user: guestId })).toBe(0);
     expect(await aclFor(guestId)).toBe(0);
+    expect(await openers(shares.hana)).not.toContain(guestId);
     /* the account goes with what it held, so the address is free: a company sign-in or a new guest finds nothing in its way */
     expect(await models.User.findById(guestId).lean()).toBeNull();
     expect((await as('hana', request(app).get('/api/tenant/guests'))).body.guests).toEqual([]);
@@ -407,5 +422,23 @@ describe('a guest invited for one day', () => {
     expect(await models.SharedLink.countDocuments({ shareId: shares.hana.shareId })).toBe(1);
     const gus = await models.User.findOne({ email: 'gus@outside.test' }).lean();
     expect(gus.accessEndedAt ?? null).toBeNull();
+  });
+
+  it('takes a guest who deletes its own account off the links it opened', async () => {
+    const gusId = String((await models.User.findOne({ email: 'gus@outside.test' }).lean())._id);
+    expect(await openers(shares.hugo)).toContain(gusId);
+    const login = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'gus@outside.test', password: PASSWORD });
+
+    const gone = await request(app)
+      .delete('/api/user/delete')
+      .set('Authorization', `Bearer ${login.body.token}`)
+      .set('User-Agent', BROWSER)
+      .send({});
+
+    expect(gone.status).toBe(200);
+    expect(await models.User.findById(gusId).lean()).toBeNull();
+    expect(await openers(shares.hugo)).not.toContain(gusId);
   });
 });

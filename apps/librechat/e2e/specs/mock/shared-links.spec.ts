@@ -346,6 +346,69 @@ test.describe('shared chats', () => {
     }
   });
 
+  test('lists a chat shared with a colleague beside their own, dotted until opened, and drops it when the sharing stops', async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(150000);
+    if (typeof baseURL !== 'string') {
+      throw new Error('baseURL must be configured for shared-link mock e2e tests');
+    }
+
+    const colleague = getSecondaryE2EUser();
+    const suffix = randomSuffix();
+    const message = `Listed for a colleague ${suffix}`;
+    const colleaguePage = await memberPage(browser, baseURL, colleague);
+
+    try {
+      await startChat(page, message);
+      const dialog = await openShareDialog(page);
+      await addPerson(dialog, colleague);
+      const [created] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === 'POST' &&
+            new URL(res.url()).pathname.startsWith('/api/share/') &&
+            res.status() === 200,
+          { timeout: 30000 },
+        ),
+        dialog.getByTestId('chat-share-save').click(),
+      ]);
+      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
+        'Shared with 1 person or role.',
+      );
+      const { shareId } = (await created.json()) as { shareId: string };
+
+      const row = colleaguePage
+        .getByTestId('shared-with-me')
+        .locator(`a[href$="/share/${shareId}"]`);
+      await colleaguePage.goto(NEW_CHAT_PATH, { timeout: 10000 });
+      await expect(row).toHaveAccessibleName(/shared by Test User/);
+      await expect(row.getByTestId('shared-chat-unread-dot')).toBeVisible();
+
+      await row.click();
+      await expect(
+        colleaguePage.getByTestId('messages-view').getByText(message, { exact: true }),
+      ).toBeVisible();
+
+      /** The head remembers it: the dot is gone on a fresh load, not only in the page that opened it. */
+      await colleaguePage.goto(NEW_CHAT_PATH, { timeout: 10000 });
+      await expect(row).toBeVisible();
+      await expect(row.getByTestId('shared-chat-unread-dot')).toHaveCount(0);
+
+      await dialog.getByTestId('chat-share-stop').click();
+      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
+        'Only you can see this chat.',
+      );
+      await colleaguePage.reload({ timeout: 10000 });
+      await expect(colleaguePage.getByRole('textbox', { name: 'Message input' })).toBeVisible();
+      await expect(row).toHaveCount(0);
+    } finally {
+      await colleaguePage.context().close();
+    }
+  });
+
   test('shares no file unless it is ticked, keeps the copy as it was until it is updated, and still migrates a link made before sharing went through ACLs', async ({
     page,
     browser,

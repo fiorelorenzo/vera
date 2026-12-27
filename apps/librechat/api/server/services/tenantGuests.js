@@ -593,6 +593,8 @@ function defaultGuests() {
           principalId: new mongoose.Types.ObjectId(userId),
         }),
       deleteAccount: async (userId) => {
+        /* Before the account: a run that fails here is taken up again, and finds the guest still there. */
+        await models.forgetSharedLinkViewer(userId);
         await mongoose.models.User.deleteOne({ _id: userId, role: GUEST_ROLE });
         await mongoose.models.Balance?.deleteMany({ user: userId });
       },

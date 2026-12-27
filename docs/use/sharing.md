@@ -12,6 +12,8 @@ Beside the name of a chat, a project, an artifact and an agent, one button says 
 
 The copy is read only. It stops working on the date shown.
 
+A chat shared with you by name or with your role is also in the chat list, under **Shared with you**, with who shared it. A dot marks what you have not opened, or what was updated since you did. It leaves the list when the sharing ends.
+
 Where the installation allows it, **Anyone with the link** lets whoever has the link read the chat, tool results included, without signing in. An artifact can have a public link too.
 
 ## A project
