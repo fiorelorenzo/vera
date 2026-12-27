@@ -143,6 +143,7 @@ const CALLERS: Readonly<Record<string, readonly [number, string]>> = {
   'client/src/components/Chat/Messages/Content/Parts/LogContent.tsx': [1, OWN],
   'client/src/components/Chat/Messages/Content/Parts/OpenAIImageGen/OpenAIImageGen.tsx': [1, OWN],
   'client/src/components/Chat/Messages/Content/Parts/renderers.tsx': [1, OWN],
+  'client/src/components/Conversations/SharedWithMeSection.tsx': [1, CATALOG],
   'client/src/components/Nav/AccountSettings.tsx': [1, CATALOG],
   'client/src/components/Web/Sources.tsx': [1, 'an icon of the same name, not the drawer'],
   'packages/chat/src/components/composer/files/FileRow.tsx': [1, OWN],

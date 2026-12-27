@@ -2195,6 +2195,7 @@
   "com_ui_close_settings": "Chiudi impostazioni",
   "com_ui_close_var": "Chiudi {{0}}",
   "com_ui_close_window": "Chiudi finestra",
+  "com_ui_code_editor_failed": "L'editor del codice non si è caricato: il codice è mostrato come testo semplice.",
   "com_ui_code": "Codice",
   "com_ui_code_approval_accept_edits": "Accetta le modifiche",
   "com_ui_code_approval_accept_edits_description": "Consenti le modifiche ai file; continua a chiedere prima dei comandi",
