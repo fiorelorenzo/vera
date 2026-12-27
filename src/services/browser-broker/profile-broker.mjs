@@ -53,7 +53,8 @@ import { UPDATE_RUNNING } from "../../secrets/identity.mjs";
 import { connect as netConnect } from "node:net";
 import { plainlyFramed } from "../../../deploy/browser-container/egress-proxy.mjs";
 import { BROWSER_GATE_KEY_HEADER, browserGateKeyFile, browserGateKeyMatches, defaultStateDir, readBrowserGateKey } from "../../secrets/browser-gate-key.mjs";
-import { readAvailableMemoryGB, listPages, closePage } from "./profile-policy.mjs";
+import { listPages, closePage } from "./profile-policy.mjs";
+import { MEMORY_FLOOR_GB, readAvailableMemoryGB } from "../../shared/host-memory.mjs";
 import { closeTurnTabs, openBrowserCdp } from "./turn-tabs.mjs";
 import { browserLifecycleFor } from "../../browsers/for-tenant.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
@@ -64,9 +65,6 @@ const PORT = Number(process.env.BROWSER_BROKER_PORT ?? 8322);
 export const authHeaders = (value) => (value ? { authorization: value } : undefined);
 // The idle window is the tenant's `containerBrowser.idleMinutes` (15 by default), read where the broker starts.
 const SWEEP_MS = Number(process.env.BROWSER_BROKER_SWEEP_MS ?? 30 * 1000);
-// `MemAvailable`, never summed RSS: see the header. Same override shape as the old policy's
-// BROWSER_MEMORY_FLOOR_GB so a demonstration run can move it.
-const FLOOR_GB = Number(process.env.BROWSER_MEMORY_FLOOR_GB ?? 1.5);
 // How long a caller waits for the box to have room before it is told no. Well inside the 120 s
 // per-call budget in `librechat.yaml`, so the answer arrives as an answer and not as a timeout.
 const WAIT_MS = Number(process.env.BROWSER_BROKER_WAIT_MS ?? 60 * 1000);
@@ -120,7 +118,7 @@ export function createBroker({
   readAvailableMemoryGBFn = readAvailableMemoryGB,
   now = Date.now,
   idleMs = 15 * 60 * 1000,
-  floorGb = FLOOR_GB,
+  floorGb = MEMORY_FLOOR_GB,
   waitMs = WAIT_MS,
   pollMs = POLL_MS,
   pageCap = PAGE_CAP,
@@ -842,7 +840,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const server = createServer(createBrokerHandler(broker, log, deps));
   server.on("upgrade", createBrokerUpgrade(broker, log, deps));
 
-  server.listen(PORT, "127.0.0.1", () => log(`listening on 127.0.0.1:${PORT} floor=${FLOOR_GB}GB idle=${idleMs}ms cap=${PAGE_CAP}`));
+  server.listen(PORT, "127.0.0.1", () => log(`listening on 127.0.0.1:${PORT} floor=${MEMORY_FLOOR_GB}GB idle=${idleMs}ms cap=${PAGE_CAP}`));
   const timer = setInterval(() => {
     broker.sweep().catch((e) => log(`sweep failed: ${e.message}`));
   }, SWEEP_MS);
