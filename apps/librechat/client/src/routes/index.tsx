@@ -63,6 +63,15 @@ const loadAgentsView = () =>
     Component: m.default,
   }));
 
+const loadFirstMinutes = () =>
+  importWithRecovery(() => import('~/components/FirstMinutes')).then((m) => ({
+    Component: () => (
+      <GuestGuard>
+        <m.default />
+      </GuestGuard>
+    ),
+  }));
+
 const loadApprovalLedgerView = () =>
   import('~/components/ApprovalLedger').then((m) => ({
     Component: m.default,
@@ -220,6 +229,12 @@ export const router = createBrowserRouter(
             },
             dashboardRoutes,
             codeSetupRoute,
+            {
+              /** TENANT-ONLY: the screens a new account walks before its first chat, with no rail. */
+              path: 'welcome/:step?',
+              lazy: loadFirstMinutes,
+              hydrateFallbackElement: <BootScreen />,
+            },
             {
               /** TENANT-ONLY: a guest's own pages (`docs/administer/multi-user.md`, "Guests"): what was shared with it, outside the app's layout. */
               path: 'guest',

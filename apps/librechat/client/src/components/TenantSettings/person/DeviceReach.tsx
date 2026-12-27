@@ -50,6 +50,17 @@ const HOME_SCREEN: TranslationKeys[] = [
   'com_settings_reach_home_3',
 ];
 
+/** How an iPhone or iPad gets the app on its Home screen, the only place its notifications work. */
+export function HomeScreenSteps() {
+  const localize = useLocalize();
+  return (
+    <>
+      <p className="text-sm font-semibold">{localize('com_settings_reach_home_title')}</p>
+      <Steps keys={HOME_SCREEN} />
+    </>
+  );
+}
+
 /**
  * Whether Vera can reach this device and how to install the app, on the person's own account page: the notification permission in words and
  * an icon with the one action that fits it, and the install hint of the platform. Where the browser cannot be asked again (blocked) only the way to
@@ -109,8 +120,7 @@ export default function DeviceReach() {
     reach.platform === 'ios' && !reach.installed ? (
       <div className={row} data-testid="reach-app" data-state="ios">
         <div className="min-w-0 flex-[1_1_16rem]">
-          <p className="text-sm font-semibold">{localize('com_settings_reach_home_title')}</p>
-          <Steps keys={HOME_SCREEN} />
+          <HomeScreenSteps />
         </div>
       </div>
     ) : null;

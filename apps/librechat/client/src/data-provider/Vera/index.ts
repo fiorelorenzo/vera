@@ -145,6 +145,10 @@ type Unsent = {
 
 const unsent = new Map<string, Unsent>();
 let sending = false;
+/** The queue's writes, the ones that left with the page, and the last re-read of the face: what `settleVera` waits for. */
+let writing: Promise<void> = Promise.resolve();
+let leaving: Promise<unknown> = Promise.resolve();
+let reading: Promise<unknown> = Promise.resolve();
 let rest: number | undefined;
 /** Counts the sessions that ended: the answer to a write of an earlier one is nobody's to hear. */
 let session = 0;
@@ -171,9 +175,6 @@ export function setVeraOwner(userId?: string | null): void {
 
 /** Writes what is due, one at a time and oldest first, each as it reads at the moment it is sent. */
 async function drain(): Promise<void> {
-  if (sending) {
-    return;
-  }
   sending = true;
   for (;;) {
     const next = Array.from(unsent).find(([, one]) => one.due);
@@ -189,7 +190,7 @@ async function drain(): Promise<void> {
         continue;
       }
       if (change.part === 'look') {
-        client.invalidateQueries([QueryKeys.startupConfig]);
+        reading = client.invalidateQueries([QueryKeys.startupConfig]);
       }
       onSaved();
     } catch {
@@ -216,7 +217,20 @@ function flush(): void {
   for (const one of unsent.values()) {
     one.due = true;
   }
-  void drain();
+  /* A queue that is writing takes these too, before it stops. */
+  if (!sending) {
+    writing = drain();
+  }
+}
+
+/**
+ * Sends everything chosen and answers once it has landed or been refused and, after a change of her look, the face everywhere
+ * has been read again: for a page that opens what shows her next.
+ */
+export async function settleVera(): Promise<void> {
+  flush();
+  await Promise.all([writing, leaving]);
+  await reading;
 }
 
 /** The page or the tab is going: everything unsent leaves at once, and the queue no longer holds it. */
@@ -224,12 +238,12 @@ function sendAllAway(): void {
   window.clearTimeout(rest);
   const left = Array.from(unsent.values());
   unsent.clear();
-  for (const { change, client, onFailed } of left) {
+  const sends = left.map(({ change, client, onFailed }) => {
     const read = () => {
       client.invalidateQueries(VERA_KEY);
-      client.invalidateQueries([QueryKeys.startupConfig]);
+      reading = client.invalidateQueries([QueryKeys.startupConfig]);
     };
-    sendAway(change).then(
+    return sendAway(change).then(
       (answer) => {
         if (!answer.ok) {
           onFailed();
@@ -241,7 +255,8 @@ function sendAllAway(): void {
         read();
       },
     );
-  }
+  });
+  leaving = Promise.all(sends);
 }
 
 window.addEventListener('pagehide', sendAllAway);

@@ -333,6 +333,8 @@ export type TUser = {
   twoFactorEnabled?: boolean;
   backupCodes?: TBackupCode[];
   personalization?: {
+    /** TENANT-ONLY: the screen of the first minutes a new account is at; absent otherwise. */
+    firstMinutes?: string;
     memories?: boolean;
     statefulCodeEnvironment?: StatefulCodeEnvironment;
   };

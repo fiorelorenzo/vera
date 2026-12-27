@@ -229,6 +229,8 @@ export function createUserMethods(
     value: string | boolean | null,
   ) => Promise<IUser | null>;
   setUserVeraServer: (userId: string, server: string, on: boolean) => Promise<IUser | null>;
+  /** TENANT-ONLY: the screen of the first minutes, or null to end them; only an account still in them. */
+  setUserFirstMinutes: (userId: string, step: string | null) => Promise<IUser | null>;
 } {
   /**
    * Normalizes email fields in search criteria to lowercase and trimmed.
@@ -363,6 +365,25 @@ export function createUserMethods(
   }
 
   /**
+   * TENANT-ONLY: what an account made from now on starts with (`docs/develop/head/new-chat.md`, "The first minutes"): the
+   * first screen of the four, and Vera's rounds off until the person turns them on. A guest, and every account where the tenant
+   * layer is off or `TENANT_FIRST_MINUTES` is `false`, is made as before.
+   */
+  function asNewAccount<T extends Partial<IUser>>(data: T): T {
+    if (
+      !process.env.TENANT_ACCESS ||
+      process.env.TENANT_FIRST_MINUTES === 'false' ||
+      data.guestExpiresAt
+    ) {
+      return data;
+    }
+    return {
+      ...data,
+      personalization: { ...data.personalization, firstMinutes: 'look', initiative: false },
+    };
+  }
+
+  /**
    * Creates a new user, optionally with a TTL of 1 week.
    */
   async function createUser(
@@ -374,7 +395,7 @@ export function createUserMethods(
     const User = mongoose.models.User;
 
     const userData: Partial<IUser> = {
-      ...data,
+      ...asNewAccount(data),
       expiresAt: disableTTL ? undefined : new Date(Date.now() + 604800 * 1000), // 1 week in milliseconds
     };
 
@@ -405,7 +426,7 @@ export function createUserMethods(
     balanceConfig?: BalanceConfig,
   ): Promise<CreateUserIfAbsentResult> {
     const User = mongoose.models.User as mongoose.Model<IUser>;
-    const userData: Partial<IUser> = { ...data };
+    const userData: Partial<IUser> = { ...asNewAccount(data) };
     delete userData.expiresAt;
 
     const user = new User(userData);
@@ -1069,6 +1090,24 @@ export function createUserMethods(
     });
 
   /**
+   * TENANT-ONLY: the screen of the first minutes the person is at, or `null` once they finished or left. Only an account
+   * still in them is touched, so nothing opens them again; null when there is none.
+   */
+  async function setUserFirstMinutes(userId: string, step: string | null): Promise<IUser | null> {
+    const User = mongoose.models.User;
+    const field = 'personalization.firstMinutes';
+    const updated = await User.findOneAndUpdate(
+      { _id: userId, [field]: { $exists: true } },
+      step === null ? { $unset: { [field]: '' } } : { $set: { [field]: step } },
+      { new: true, runValidators: true },
+    ).lean<IUser>();
+    if (updated) {
+      await invalidateAuthUserDocCache(userId);
+    }
+    return updated;
+  }
+
+  /**
    * Search for users by word prefix of name, email, or username (see `buildUserSearchFilter`)
    * @param searchPattern - The pattern to search for
    * @param limit - Maximum number of results to return
@@ -1265,6 +1304,7 @@ export function createUserMethods(
     updateUserStatefulCodeEnvironment,
     addUserPictureSite,
     removeUserPictureSite,
+    setUserFirstMinutes,
     setUserVera,
     setUserVeraServer,
   };
