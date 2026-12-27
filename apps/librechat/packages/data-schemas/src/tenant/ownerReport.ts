@@ -136,7 +136,7 @@ function say(
   if (
     OWNER_EXCEPTIONS.some(
       (one) =>
-        one.collection === collection &&
+        one.of === collection &&
         one.from &&
         frames.some((frame) => frame.startsWith(`${one.from}:`)),
     )
@@ -193,7 +193,7 @@ function judge(
     const person = system ? undefined : context?.userId;
     const why = ownerGap(owner, named(owner.field), person);
     const excepted =
-      why && OWNER_EXCEPTIONS.some((one) => one.collection === collection && !one.from);
+      why && OWNER_EXCEPTIONS.some((one) => one.of === collection && !one.from);
     if (!why || excepted) {
       return;
     }

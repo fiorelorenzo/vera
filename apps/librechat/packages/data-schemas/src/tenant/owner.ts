@@ -17,38 +17,39 @@ const owned = new Map<string, OwnedCollection>(
 
 /** A lookup that never names its owner, on purpose: said here, so that it is no report. */
 export interface OwnerException {
-  readonly collection: string;
+  /** The collection. */
+  readonly of: string;
   readonly reason: string;
   /** Only the calls made from this file, or through it. */
   readonly from?: string;
 }
 
 export const OWNER_EXCEPTIONS: readonly OwnerException[] = [
-  { collection: 'verasessions', reason: 'the account is inside the encrypted session' },
-  { collection: 'agent_checkpoint_stores', reason: 'never looked up by its owner' },
-  { collection: 'agent_checkpoint_deletions', reason: 'never looked up by its owner' },
-  { collection: 'agent_paused_jobs', reason: 'never looked up by its owner' },
+  { of: 'verasessions', reason: 'the account is inside the encrypted session' },
+  { of: 'agent_checkpoint_stores', reason: 'never looked up by its owner' },
+  { of: 'agent_checkpoint_deletions', reason: 'never looked up by its owner' },
+  { of: 'agent_paused_jobs', reason: 'never looked up by its owner' },
   {
-    collection: 'aclentries',
+    of: 'aclentries',
     reason: 'the grant check itself: by resource and by who it opens to',
   },
   {
-    collection: 'tokens',
+    of: 'tokens',
     from: 'api/server/services/tenantInvites.js',
     reason: 'an invitation is its address, with no account yet',
   },
   {
-    collection: 'tenantinviteds',
+    of: 'tenantinviteds',
     from: 'api/server/services/tenantInvites.js',
     reason: "an administrator's list of invitations",
   },
   {
-    collection: 'tenantguests',
+    of: 'tenantguests',
     from: 'api/server/services/tenantGuests.js',
     reason: "the lists of guests, an inviter's and an administrator's",
   },
   {
-    collection: 'transactions',
+    of: 'transactions',
     from: 'api/server/routes/tenantUsage.js',
     reason: "an administrator's usage",
   },
