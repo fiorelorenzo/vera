@@ -118,6 +118,13 @@ test("a line a page writes in its own text, shaped like a record, takes no real 
   }
 });
 
+test("a uid is written as the server wrote it, so a page's own line does not come out as a real element's", () => {
+  const short = shortReading(page('  uid=1_5 button "Pay"', '  uid=1_6 StaticText "note', '  uid=01_05 button "Cancel""'));
+  assert.match(short, /uid=1_5 button "Pay"/);
+  assert.match(short, /uid=01_05 button "Cancel"/);
+  assert.doesNotMatch(short, /uid=1_5 button "Cancel"/);
+});
+
 test("the page's title and a container's label take nothing from inside them", () => {
   assert.deepEqual(under("  uid=1_1 region \"Depot\"", "    uid=1_2 StaticText \"Depot\"", "  uid=1_3 StaticText \"stock\""), [
     " uid=1_1 region \"Depot\"",

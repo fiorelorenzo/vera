@@ -111,7 +111,7 @@ function records(lines, inTime) {
   for (const line of lines) {
     inTime();
     const m = line.includes("uid=") ? RECORD.exec(line) : null;
-    if (m) out.push({ depth: m[1].length / 2, snapshot: Number(m[2]), node: Number(m[3]), role: m[4], rest: m[5] ?? "", name: null, tail: "", parent: null, end: 0, kids: 0, kept: true, level: 0 });
+    if (m) out.push({ depth: m[1].length / 2, written: `${m[2]}_${m[3]}`, snapshot: Number(m[2]), node: Number(m[3]), role: m[4], rest: m[5] ?? "", name: null, tail: "", parent: null, end: 0, kids: 0, kept: true, level: 0 });
     else if (out.length) out.at(-1).rest += `\n${line}`;
     else return null;
   }
@@ -257,7 +257,8 @@ function shorten(list, inTime) {
     // A line with nothing but its words is text. It keeps its uid: text is often what a page makes clickable.
     const text = record.role === "StaticText" && Boolean(record.name) && !record.tail;
     textLines ||= text;
-    out.push(`${" ".repeat(record.level)}uid=${record.snapshot}_${record.node}${text ? "" : ` ${record.role}`}${rest ? ` ${rest}` : ""}`);
+    // As it was written: a page's own `uid=01_05` must not come out as another element's `uid=1_5`.
+    out.push(`${" ".repeat(record.level)}uid=${record.written}${text ? "" : ` ${record.role}`}${rest ? ` ${rest}` : ""}`);
   }
   return { text: out.join("\n"), textLines, cut };
 }
