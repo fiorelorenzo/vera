@@ -306,11 +306,11 @@ export const TENANT_INPUTS = {
   "docker-guard": ["containerBrowser"],
   "docker-guard-settings": ["containerBrowser"],
   // The caps a run is held to (`workspace.jobs`) and the image (`sandbox`) are read once, when the service and its guard start.
-  workspace: ["workspace", "sandbox"],
+  workspace: ["workspace", "sandbox", "desktop"],
   code: ["code"],
   // Which parts it works with (the drawings, Vera Code) and the language of its questions are read once, when it starts.
   planning: ["features", "codeReader", "artifacts", "locale", "domain"],
-  "docker-guard-sandbox": ["workspace", "sandbox"],
+  "docker-guard-sandbox": ["workspace", "sandbox", "desktop"],
   // The installation's own names (`domain`, `domainAliases`), which no run reaches, and the registries a check reads are read once, when it starts.
   "sandbox-egress": ["domain", "domainAliases", "workspace"],
   // Its targets: which request-only services the tenant runs (`features`) and the address of each (the `servers` entries, the `artifacts` block).

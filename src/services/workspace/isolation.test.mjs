@@ -57,7 +57,7 @@ async function start(t) {
   const workspace = createWorkspace({ dir: data });
   const access = serviceAccess({ aud: "workspace", tenant, tenantId: "t" });
   const tools = createTools({ workspace, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize });
-  const server = serveMcp({ port: 0, token: BEARER, serverName: "workspace", tools: tools.definitions, call: tools.call, http: createRoutes({ workspace, authorize: access.authorize, tenant: () => tenant }) });
+  const server = serveMcp({ port: 0, token: BEARER, serverName: "workspace", tools: tools.definitions, call: tools.call, http: createRoutes({ workspace, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize, tenant: () => tenant }) });
   await new Promise((resolve) => server.once("listening", resolve));
   t.after(() => {
     server.close();
@@ -422,4 +422,37 @@ test("a run is refused when its folder or its home is a symlink to someone else'
   assert.equal(r.ok, false, "a mount follows a link the file tools refuse");
   assert.equal(s.docker.calls.length, 0);
   assert.equal(readFileSync(join(bob, "return.txt"), "utf8"), SECRET);
+});
+
+test("no file tool, Files route or file run reaches desktops/, where each open desktop has its way in", async (t) => {
+  const s = await start(t);
+  plant(s);
+  const desktop = join(s.data, "desktops", "u-uA", "elia", "d".repeat(32));
+  mkdirSync(desktop, { recursive: true });
+  writeFileSync(join(desktop, "front.sock"), LUCIA_SECRET);
+  const before = snapshot(s.data);
+  const inside = `desktops/u-uA/elia/${"d".repeat(32)}/front.sock`;
+  // As the person whose desktop it is: there is no name of theirs for it, neither up from the voice's folder nor as a path of the workspace directory.
+  for (const path of ["desktops", "../desktops", `../../../../${inside}`, `../../../../../${inside}`, join(s.data, inside)]) {
+    await assertRefusedEverywhere(s, ALICE_ELIA, path, path, { landsInOwnFolder: !path.includes("..") && !path.startsWith("/") });
+  }
+  // The Files page's view starts at the person's voices, and nothing above them.
+  for (const path of ["desktops", "..", "../../desktops", `../../../${inside}`]) {
+    for (const route of ["/v1/person/list", "/v1/person/file"]) {
+      const answer = await s.http(route, ALICE_FILES, path);
+      assert.ok(!answer.text.includes("front.sock") && !leaks(answer.text), `${route} ${path}: ${answer.text.slice(0, 200)}`);
+    }
+  }
+  assert.ok(!(await s.mcp(ALICE_ELIA, "workspace_search", { query: "private" })).text.includes("front.sock"));
+  // What a run is given to mount is under the person's own files and home, and an offline run takes its inputs from the voice's folder alone.
+  const caller = { userId: "uA", voice: "elia" };
+  const begun = await s.workspace.beginRun(caller, { homeBytes: 1024 ** 2 });
+  for (const dir of [begun.run.files, begun.run.home]) assert.ok(dir.startsWith(`${s.person("uA")}/`), dir);
+  await s.workspace.endRun(begun.run);
+  const inputs = [`../../../../${inside}`, join(s.data, inside)];
+  const { scratch } = await s.workspace.beginScratch(caller, { folder: "Vera/Matter", inputs });
+  assert.deepEqual(scratch.missing, inputs, "neither is copied into an offline run");
+  assert.equal(scratch.given.size, 0);
+  await s.workspace.endScratch(caller, scratch);
+  assert.deepEqual(snapshot(join(s.data, "desktops")), Object.fromEntries(Object.entries(before).filter(([key]) => key.startsWith("desktops/") && key !== "desktops/").map(([key, value]) => [key.slice("desktops/".length), value])));
 });

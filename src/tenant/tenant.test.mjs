@@ -1402,6 +1402,24 @@ const workspaceOn = (t) => {
   t.servers.push(workspaceServer());
 };
 
+test("features.desktop is off by default, needs features.workspace, and its limits default to one desktop at once", () => {
+  const dir = exampleWith((t) => {
+    workspaceOn(t);
+    t.features.desktop = true;
+  });
+  const off = exampleWith(workspaceOn);
+  const without = exampleWith((t) => {
+    t.features.desktop = true;
+  });
+  try {
+    assert.equal(loadTenant(off).features.desktop, false);
+    assert.deepEqual(loadTenant(dir).desktop, { memoryMb: 1536, idleMinutes: 10, atOnce: 1 });
+    assert.throws(() => loadTenant(without), /features\.desktop requires features\.workspace/);
+  } finally {
+    for (const each of [dir, off, without]) rmSync(each, { recursive: true, force: true });
+  }
+});
+
 test("features.workspace defaults off, needs its credential and a loopback workspace server with the workspace_list healthcheck, and loads with no tool asking", () => {
   const off = exampleWith(() => {});
   try {

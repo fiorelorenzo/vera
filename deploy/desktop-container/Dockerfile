@@ -1,5 +1,5 @@
-# A throwaway desktop for one app: LibreOffice on its own X display, NVIDIA NOCA's desktop controller, and a front that is the one way in
-# (docs/develop/servers/desktop-container.md). EXPERIMENTAL: nothing in Vera starts it yet.
+# A throwaway desktop for one app: LibreOffice on its own X display, NVIDIA NOCA's desktop controller, and a front on a Unix socket that is the
+# one way in (docs/develop/servers/desktop-container.md). EXPERIMENTAL: the workspace service may open one (`features.desktop`), no release publishes it.
 #
 # Build from the repo root, with this directory as the build context:
 #   docker build -t vera-desktop:noca0.0.2 deploy/desktop-container
@@ -57,15 +57,11 @@ COPY entrypoint.mjs front.mjs document.mjs watch.py /opt/desktop/
 # Made readable here, not taken from the checkout, which a restrictive umask may have made 0600.
 RUN chmod -R a+rX /opt/desktop /opt/noca /usr/lib/libreoffice/share/registry/zz-lockdown.xcd
 
-# A dedicated non-root user; a new named volume on the document directory takes its ownership from here.
-RUN useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin desktop \
-    && mkdir -p /data/documents \
-    && chown desktop:desktop /data/documents
+# Uid 1000 (Ubuntu's own `ubuntu`), the user of the service that owns the desktop. The document directory is a tmpfs and /run/desktop, where the
+# service's socket is, a read-only bind: nothing of a desktop is written on the host.
+RUN mkdir -p /data/documents /run/desktop
 
-USER desktop
+USER 1000:1000
 ENV HOME=/tmp
 WORKDIR /opt/desktop
-EXPOSE 8932
-HEALTHCHECK --interval=5s --timeout=3s --start-period=15s --retries=6 \
-    CMD node -e "fetch('http://127.0.0.1:8932/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 ENTRYPOINT ["node", "/opt/desktop/entrypoint.mjs"]

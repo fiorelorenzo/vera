@@ -82,7 +82,7 @@ const LEFT_BEHIND = {
   escalation: ({ svcState }, { userId }) => filesIn(join(svcState, "agent-escalation", "gates")).some((file) => says(file, [userId])),
   code: ({ svcState, tenantId }, { userId, addresses }) => says(join(svcState, "vera", tenantId, "code", "board.json"), [userId, ...addresses]),
   workspace: ({ workspaceDir, svcState, tenantId }, { userId }) =>
-    Boolean(workspaceDir && existsSync(join(workspaceDir, "people", `u-${userId}`))) || entriesOf(join(svcState, "vera", tenantId, "sandbox-egress", "logs")).some((entry) => entry.name.startsWith(`${sandboxEgressDirName(userId)}.`)),
+    Boolean(workspaceDir && ["people", "desktops"].some((dir) => existsSync(join(workspaceDir, dir, `u-${userId}`)))) || entriesOf(join(svcState, "vera", tenantId, "sandbox-egress", "logs")).some((entry) => entry.name.startsWith(`${sandboxEgressDirName(userId)}.`)),
   artifacts: ({ artifactsDir }, { userId }) => Boolean(artifactsDir) && filesIn(artifactsDir).some((dir) => says(join(dir, "artifact.json"), [userId])),
   pages: ({ svcState, tenantId }, { userId }) => says(join(svcState, "vera", tenantId, "pages", "pages.json"), [userId]),
   watch: ({ svcState, tenantId }, { userId }) => says(join(svcState, "vera", tenantId, "watch", "watch.json"), [userId]),

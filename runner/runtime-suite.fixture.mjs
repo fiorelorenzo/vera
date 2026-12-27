@@ -4,7 +4,8 @@
 //
 //   runtime                the adapter
 //   spec(program)          a spec it runs, with no way out asked: "exit" prints `out` and ends with 3, "sleep" runs until stopped, "echo"
-//                          reads one line, prints `got <line>` and ends with 3; a service ignores it
+//                          reads one line, prints `got <line>` and ends with 3; a service ignores it. One that is called answers
+//                          `GET /health` once it is up
 //   instances()            what the engine holds of this harness's, running or not
 //   running(handle)        whether it runs
 //   closed(handle)         whether nothing outside is reached from it
@@ -128,6 +129,20 @@ export function conformance(title, setup, { skip = false, timeout = 180_000 } = 
       await h.runtime.kill(handle);
       assert.notEqual(await ended, 0);
       assert.equal(await h.running(handle), false);
+    });
+
+    test("one that is called answers its caller, and nobody once it is destroyed", async (t) => {
+      const h = await open(t);
+      if (!h.runtime.can.call) return t.skip("nothing here is called");
+      const { handle } = await running(h);
+      const health = () =>
+        h.runtime.call(handle, { method: "GET", path: "/health", signal: AbortSignal.timeout(2000) }).then(
+          (answer) => (answer.resume(), answer.statusCode),
+          () => null,
+        );
+      await until(async () => (await health()) !== null);
+      await h.runtime.destroy(handle);
+      assert.equal(await health(), null);
     });
 
     test("one that stays up answers on its port, is suspended with its disks kept, and goes on", async (t) => {
