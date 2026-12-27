@@ -26,6 +26,8 @@ jest.mock('~/models', () => mockDb);
 jest.mock('@librechat/api', () => ({
   GenerationJobManager: mockJobs,
   buildApprovalSummary: jest.requireActual('@librechat/api').buildApprovalSummary,
+  messagesSaid: jest.requireActual('@librechat/api').messagesSaid,
+  createMessageDescriber: jest.requireActual('@librechat/api').createMessageDescriber,
 }));
 jest.mock('~/db/models', () => ({
   User: { find: (...args) => mockUsers(...args) },
@@ -115,6 +117,40 @@ describe('approval summary at decision time', () => {
     });
     const [[rows]] = mockDb.recordApprovalDecisions.mock.calls;
     expect(rows[0]).not.toHaveProperty('summary');
+  });
+});
+
+describe('a message in the ledger', () => {
+  it('keeps the channel and the saved name, never the number or the words', async () => {
+    mockDb.recordApprovalDecisions.mockClear();
+    await recordApprovalDecisions({
+      userId: 'u1',
+      conversationId: 'c1',
+      pendingAction: {
+        actionId: 'act_m',
+        payload: {
+          type: 'tool_approval',
+          action_requests: [
+            {
+              name: 'MessageSendText_mcp_openwa',
+              tool_call_id: 'call_m',
+              arguments: { chatId: '393330000001@c.us', text: 'secret text' },
+              message: {
+                channel: 'whatsapp',
+                label: 'WhatsApp',
+                fields: { to: ['chatId'], text: 'text' },
+                editable: ['text'],
+                names: { '393330000001@c.us': 'Ada Rossi' },
+              },
+            },
+          ],
+        },
+      },
+      decisions: [{ tool_call_id: 'call_m', decision: 'approve' }],
+    });
+    const [[[row]]] = mockDb.recordApprovalDecisions.mock.calls;
+    expect(row.message).toEqual({ channel: 'WhatsApp', count: 1, to: 'Ada Rossi' });
+    expect(JSON.stringify(row)).not.toContain('secret text');
   });
 });
 

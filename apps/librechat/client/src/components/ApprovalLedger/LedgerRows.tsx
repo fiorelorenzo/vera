@@ -6,7 +6,8 @@ import type { StatusTone } from '@librechat/client';
 import { LOOK } from '~/components/Status/vocabulary';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
-import { factLines, summarize, toolTitle } from './summary';
+import { factLines, messageWords, summarize, toolTitle } from './summary';
+import type { LocalizeFunction } from '~/common';
 import type { LedgerRow, LedgerState } from './types';
 import { formatWhen } from '~/utils';
 import { useRecoilValue } from 'recoil';
@@ -46,73 +47,58 @@ export function DecisionChip({ state }: { state: LedgerState }) {
   );
 }
 
-function ToolName({ row }: { row: LedgerRow }) {
-  const localize = useLocalize();
+/** The row's headline: a message by who it goes to, any other call by the sentence it was asked with. */
+function headlineOf(row: LedgerRow, localize: LocalizeFunction): string {
   if (row.question != null) {
-    return (
-      <>
-        <span className="text-text-primary block text-sm font-semibold">
-          {localize('com_ui_question_voice')}
-        </span>
-        {row.question.card ? (
-          <span className="text-text-secondary block text-xs break-all">{row.question.card}</span>
-        ) : null}
-      </>
-    );
+    return row.question.title;
   }
-  return (
-    <>
-      <span className="text-text-primary block text-sm font-semibold break-words">
-        {toolTitle(row.tool)}
-      </span>
-      {row.server ? (
-        <span className="text-text-secondary block text-xs break-all">{row.server}</span>
-      ) : null}
-    </>
-  );
+  if (row.message != null) {
+    return messageWords(row.message, localize);
+  }
+  /** Rows from before the sentence was kept say the action's name. */
+  return row.asked?.ask ?? [toolTitle(row.tool), row.server].filter(Boolean).join(' \u00b7 ');
 }
 
-function Summary({ row }: { row: LedgerRow }) {
+function Action({ row }: { row: LedgerRow }) {
   const localize = useLocalize();
+  const headline = (
+    <span
+      data-testid="ledger-action"
+      className="text-text-primary block text-sm font-semibold break-words"
+    >
+      {headlineOf(row, localize)}
+    </span>
+  );
   if (row.question != null) {
     return (
       <>
-        <span className="text-text-primary block text-sm font-semibold break-words">
-          {row.question.title}
-        </span>
+        {headline}
         <span className="text-text-secondary block text-xs break-words">
-          {row.question.answer != null
-            ? localize('com_ui_row_done', { 0: row.question.answer })
-            : localize('com_ledger_summary_question')}
+          {[
+            localize('com_ui_question_voice'),
+            row.question.card,
+            row.question.answer != null
+              ? localize('com_ui_row_done', { 0: row.question.answer })
+              : localize('com_ledger_summary_question'),
+          ]
+            .filter(Boolean)
+            .join(' \u00b7 ')}
         </span>
       </>
     );
   }
   const { main, note } = summarize(row);
-  /** The sentence the person was asked says the facts itself. */
-  const facts = row.asked == null ? factLines(row.summary) : [];
-  const led = row.asked != null || facts.length > 0;
+  /** The sentence the person was asked says the facts itself; a message says who. */
+  const facts = row.asked == null && row.message == null ? factLines(row.summary) : [];
   return (
     <>
-      {row.asked != null ? (
-        <span data-testid="ledger-asked" className="text-text-primary block text-sm break-words">
-          {row.asked.ask}
-        </span>
-      ) : null}
+      {headline}
       {facts.length > 0 ? (
         <span data-testid="ledger-facts" className="text-text-primary block text-sm break-words">
-          {facts.map((line) => localize(line.key, line.values)).join(' · ')}
+          {facts.map((line) => localize(line.key, line.values)).join(' \u00b7 ')}
         </span>
       ) : null}
-      <span
-        className={
-          led
-            ? 'text-text-secondary block text-xs'
-            : 'text-text-primary block text-sm font-semibold'
-        }
-      >
-        {localize(main)}
-      </span>
+      <span className="text-text-secondary block text-xs">{localize(main)}</span>
       {note ? (
         <span className="text-text-secondary mt-0.5 line-clamp-2 block text-xs break-words">
           {localize(note.key, note.values)}
@@ -178,7 +164,7 @@ function OpenConversation({
     <Link
       to={`/c/${row.conversation.id}`}
       data-testid="ledger-open"
-      aria-label={localize('com_ledger_open_aria', { tool: row.tool, when })}
+      aria-label={localize('com_ledger_open_aria', { action: headlineOf(row, localize), when })}
       className="text-text-primary hover:text-text-secondary focus-visible:ring-text-primary rounded-sm text-sm font-medium underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
     >
       {localize('com_ledger_open')}
@@ -208,10 +194,7 @@ export function LedgerTable({ rows }: { rows: LedgerRow[] }) {
               {localize('com_ledger_col_when')}
             </th>
             <th scope="col" className={`${HEAD} border-border-light border-l`}>
-              {localize('com_ledger_col_tool')}
-            </th>
-            <th scope="col" className={`${HEAD} border-border-light border-l`}>
-              {localize('com_ledger_col_summary')}
+              {localize('com_ledger_col_action')}
             </th>
             <th scope="col" className={`${HEAD} border-border-light border-l`}>
               {localize('com_ledger_col_decision')}
@@ -238,11 +221,8 @@ export function LedgerTable({ rows }: { rows: LedgerRow[] }) {
                     {when}
                   </time>
                 </td>
-                <td className={`${CELL} min-w-[11rem]`}>
-                  <ToolName row={row} />
-                </td>
-                <td className={`${CELL} max-w-[26rem] min-w-[14rem]`}>
-                  <Summary row={row} />
+                <td className={`${CELL} max-w-[32rem] min-w-[18rem]`}>
+                  <Action row={row} />
                 </td>
                 <td className={`${CELL} whitespace-nowrap`}>
                   <DecisionChip state={row.state} />
@@ -283,10 +263,7 @@ export function LedgerCards({ rows }: { rows: LedgerRow[] }) {
               <DecisionChip state={row.state} />
             </div>
             <div className="mt-2">
-              <ToolName row={row} />
-            </div>
-            <div className="mt-2">
-              <Summary row={row} />
+              <Action row={row} />
             </div>
             <div className="text-text-secondary mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
               <span className="text-text-primary">

@@ -16,6 +16,9 @@ export type LedgerFacts = {
   file?: { name: string; sizeBytes?: number };
 };
 
+/** Messages as a list says them: the channel, how many, and who when one name stands for them all. */
+export type LedgerMessage = { channel?: string; count: number; to?: string; self?: boolean };
+
 export type LedgerRow = {
   id: string;
   decidedAt: string;
@@ -28,6 +31,8 @@ export type LedgerRow = {
   question?: { title: string; card?: string; answer?: string };
   /** The sentence the call was asked with; absent on rows recorded before it. */
   asked?: { ask: string; done: string } | null;
+  /** Present on a call that sends a message. */
+  message?: LedgerMessage | null;
   /** What the server answered once the approved call ran. */
   outcome: 'done' | 'failed' | 'unknown' | null;
   /** The call was approved but the receipts did not run it. */
