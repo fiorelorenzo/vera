@@ -1,5 +1,6 @@
 const { mkdtempSync, renameSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
+const { createHash } = require('node:crypto');
 const { join } = require('node:path');
 
 const settings = require('../tenantSettings');
@@ -103,7 +104,18 @@ describe('the file source', () => {
       ...start,
       roles: [guarded, { name: 'new', members: [bea.email], voices: ['help'], grants: [] }],
     };
-    put({ tenantId: 'home', revision: '2', access: moved, earlier: [added] });
+    const { roles: _roles, ...rest } = start;
+    const definition = createHash('sha256')
+      .update(
+        JSON.stringify({ ...rest, roles: start.roles.map(({ members: _m, ...role }) => role) }),
+      )
+      .digest('hex');
+    put({
+      tenantId: 'home',
+      revision: '2',
+      access: moved,
+      earlier: [{ definition, roles: added.roles.map(({ name, members }) => ({ name, members })) }],
+    });
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(accessOf(bea).voices).toEqual(['help']);
     expect(accessOf({ email: 'ann@example.com' }).voices).toEqual(['help']);

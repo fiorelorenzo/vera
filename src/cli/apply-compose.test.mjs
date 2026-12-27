@@ -200,7 +200,9 @@ test("render access writes who holds which role where compose mounts it, and not
     assert.deepEqual((await add((text) => text)).earlier, []);
     const changed = await add((text) => text.replace("admin@vera.example.test", "boss@vera.example.test"));
     assert.equal(changed.access.owner, "boss@vera.example.test");
-    assert.deepEqual(changed.earlier, [written.access]);
+    assert.equal(changed.earlier.length, 1);
+    // Nothing of somebody no role lists any more stays beside the current access, whatever the definition said of them.
+    assert.doesNotMatch(JSON.stringify(changed), /admin@vera/);
   } finally {
     saved === undefined ? delete process.env.VERA_TENANT_DIR : (process.env.VERA_TENANT_DIR = saved);
     rmSync(dir, { recursive: true, force: true });
