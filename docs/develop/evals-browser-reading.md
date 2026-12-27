@@ -80,20 +80,20 @@ where it did before, which is untouched.
 ## A long page read in parts
 
 One run on 27 December 2026, the same model and image, with the guard cutting a reading over 40,000 characters into parts
-([servers/browser.md](servers/browser.md), "A long page") and offering `within`, `find` and `full` on every page:
+([servers/browser.md](servers/browser.md), "A long page") and offering `within`, `find` and `full` on every page, each a new reading:
 
 | Page | Right | Tool calls | Input tokens | Output tokens | Characters read |
 | --- | --- | --- | --- | --- | --- |
-| depot | 6/6 | 9 | 140775 | 1050 | 125542 |
-| shop | 6/6 | 9 | 81829 | 973 | 49618 |
-| garden | 6/6 | 8 | 61362 | 977 | 36410 |
-| hall | 6/6 | 10 | 59663 | 1116 | 19831 |
-| handbook | 6/6 | 9 | 97000 | 1133 | 76709 |
-| all | 30/30 | 45 | 440629 | 5249 | 308110 |
+| depot | 6/6 | 10 | 144338 | 1343 | 125273 |
+| shop | 6/6 | 9 | 75318 | 956 | 38732 |
+| garden | 6/6 | 8 | 71786 | 884 | 64769 |
+| hall | 6/6 | 10 | 59764 | 1130 | 19509 |
+| handbook | 6/6 | 9 | 87312 | 1068 | 58062 |
+| all | 30/30 | 46 | 438518 | 5381 | 306345 |
 
-The handbook alone, read whole (`--reading-limit 100000000`): 6/6, 9 calls, 225088 input tokens, 219588 characters. The four pages
-under the limit are never cut, and still the model used `find` on them: 36 calls where the run above had 30, and 343,629 input tokens
-where it had 406,364.
+The handbook read whole (`--reading-limit 100000000`, measured with the first version of the parts, which changes nothing of a whole
+reading): 6/6, 9 calls, 225088 input tokens, 219588 characters. The four pages under the limit are never cut, and still the model
+used `find` on them: 37 calls where the run above had 30, and 351,206 input tokens where it had 406,364.
 
 `--reading-limit <characters>` sets the limit for a run.
 
