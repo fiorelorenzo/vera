@@ -19,7 +19,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Button, useMediaQuery } from '@librechat/client';
 import { PAGE_SECTION_PARTS } from '~/components/Nav/Settings/types';
 import type { RegistryPageSection } from '~/components/Nav/Settings/types';
@@ -296,6 +296,8 @@ function Rail({
 export default function SettingsView() {
   const localize = useLocalize();
   const lang = useRecoilValue(store.lang);
+  /* TENANT-ONLY: somebody still in the first minutes came here from them (the models, before a first chat can be answered). */
+  const inFirstMinutes = useRecoilValue(store.user)?.personalization?.firstMinutes != null;
   const isPhone = useMediaQuery(PAGE_PHONE_QUERY);
   const [params, setParams] = useSearchParams();
   const startup = useGetStartupConfig();
@@ -644,6 +646,14 @@ export default function SettingsView() {
       footer={footer}
     >
       <LeaveGuard count={count} saving={save.isLoading || saveBackup.isLoading} />
+      {inFirstMinutes ? (
+        <Button asChild variant="outline" className="mb-4 min-h-11 self-start">
+          <Link to="/welcome">
+            <ArrowLeft aria-hidden="true" className="size-4" />
+            {localize('com_welcome_return')}
+          </Link>
+        </Button>
+      ) : null}
       {askingOutside && state.data ? (
         <OutsideConfirm
           onCancel={() => setAskingOutside(false)}

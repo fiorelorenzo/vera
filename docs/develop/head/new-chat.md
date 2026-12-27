@@ -37,6 +37,26 @@ A voice the work is handed to shows its face only when it is one of the picker's
 
 **The rig** (`Face/rig`, a chunk of its own, loaded when the first face mounts; until then a face is a plain disc of the same size). Characters are data (`characters.js`), every pose is a set of numbers on springs, and blinks, gaze, small gestures at rest and the hair's swing go on by themselves. `rig/index.ts` holds the one clock: one `requestAnimationFrame` for every face, none when no face on screen moves or the tab is hidden; a face off screen does no work and is not prepared, and six are prepared per frame; a still face, and every face under `prefers-reduced-motion`, is drawn once per change and not again when it scrolls back into view, and when many are due at once (a grid of them) each frame draws what fits in a few milliseconds and leaves the rest for the next; the theme is the app's own `dark` class; a change of size or pixel ratio is drawn again. Under 34 px the eyes are simpler. The PWA icon and the favicon are not drawn here.
 
+## The first minutes
+
+`TENANT-ONLY`. A new account walks four screens before its first chat (`client/src/components/FirstMinutes`, the route `/welcome/:step?`, outside the app's frame).
+
+**Who.** The account-creation methods (`createUser` and `createUserIfAbsent`, which every sign-up path goes through) write `personalization.firstMinutes: "look"` and `personalization.initiative: false` on an account made while the tenant layer is on. A guest (`guestExpiresAt`) gets neither, and an account made before has no `firstMinutes` and is never touched: there is no migration, so an update shows the screens to nobody. `TENANT_FIRST_MINUTES=false` makes accounts as before (the mock browser suite). The field is on the user document, so a person's export carries it and their erasure removes it.
+
+**State** is the screen the person is at (`look`, `answer`, `tools`, `notify`), absent once they finish or leave. `/api/tenant/first-minutes` (`routes/tenantFirstMinutes.js`): `GET` answers `{ step, ready, admin }`; `PUT { step }` refuses another value (400) and an account that is not in them (409), so nothing opens them again; `DELETE` ends them.
+
+**Where they open.** The app (`routes/Root.tsx`, `useFirstMinutesDue`) sends an account that is still in them from the new chat to `/welcome`, after any terms are accepted. Another address is left alone, so a link to an artifact still opens. The address names the screen, so a reload stays; without one the record does, so a second device goes on from there.
+
+**The screens** reuse the person's own settings, saved as they are made: the look and the answers are the sections of `/agents` (`useVeraSave`). A screen with nothing to offer is not shown and the count follows: the look with faces off, both her screens where the person may not use the first agent, the accounts where nothing can be connected.
+
+- **Accounts** (`help.ts`, `useHelp.ts`): a row for mail and calendar, messages, work and code, holding only what this person has connected or may connect now, read as the Connections page reads it: the catalog (which the Settings service cuts to their permissions), whether a key is theirs to set, whether the installation hosts Google accounts, what a WhatsApp or Telegram account still needs, and the shared connectors they sign in to. A press opens the wizard of the Connections page on this route (`components/Connections/door.tsx`), which keeps its place in the address.
+- **Notifications** are the browser's own answer (`useDeviceReach`); an iPhone or iPad that runs Vera in Safari gets the Home screen steps. Where the installation has the rounds on, the person's switch ("Initiative" below) is offered there.
+- **No model.** `canAnswer` (`services/firstMinutes.js`) asks what their first turn would: on a plan, whether an account of theirs works; on a key, whether the endpoint builds with it. Whoever holds `settings.write` gets a screen before the first that leads to Models and accounts, which shows a way back while they are in the first minutes; anyone else is told in one line.
+
+**Then** the new chat opens at `/c/new?prompt=…` with one of four fixed questions in the composer, not sent (`question.ts`): with a Google account, what arrived today before noon and what is on tomorrow from noon; with work, messages or code connected, what is waiting; else one that needs no account. No model is called.
+
+**Under the first chat** (`Chat/StillMissing.tsx`), a person with no conversations sees only what is missing of an account they may connect and notifications, until they hide it (per device).
+
 ## Each person's Vera
 
 `TENANT-ONLY`. The first agent (the spec marked `softDefault`, or the only one) is one for the installation; each person has their own version of it (`api/server/services/tenantVera.js`). Nothing of a person's choice is written into the agent.
@@ -170,7 +190,7 @@ Vera checks for something new by herself, and a round **records matters and prep
 | on or off (`features.initiative`, off by default) | administrator | Settings, Features; off here is off for everyone |
 | how often (`initiative.every`: `30m`, `1h` the default, `3h`, `1d`) | administrator | under the switch |
 | model (`models.services.initiative.model`; unset, the middle one each person has) | administrator | Settings, Models and accounts, the Initiative row; no person chooses it |
-| on or off for themselves (on by default) | each person | Settings, Your models, under the Initiative row; drawn only while the installation has it on |
+| on or off for themselves (on by default; off for an account made with [the first minutes](#the-first-minutes) until they turn it on) | each person | their last screen there, or Settings, Your models, under the Initiative row; drawn only while the installation has it on |
 | the notification of what cannot wait (on by default) | each person | Settings, This device, Notifications; drawn only while their rounds are on; holds on every device |
 
 `initiativeFor(person)` (`api/server/services/initiative`) is the one answer: `{ runs: true, ref, everyMinutes }`, or `{ runs: false, reason }` with `unavailable` (no Settings service to ask), `off`, `person_off`, or why no model of theirs runs it. The installation's part comes from the Settings service (`GET /v1/initiative`), the model from the resolver (`GET /v1/accounts/model?job=initiative`, a job nobody may choose), the person's switch from their user record (`personalization.initiative`), set by `PUT /api/tenant/initiative`. The quick prompts job reads only whether they are on for a person, and then leaves that person alone.

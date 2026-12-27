@@ -7,13 +7,11 @@
 import { useToastContext } from '@librechat/client';
 import type { TModelSpec } from 'librechat-data-provider';
 import type { VeraData } from '~/data-provider';
-import type { FaceLook } from '~/components/Face/look';
-import { parseLook, styleOf, wornBy } from '~/components/Face/look';
 import VeraServicesSection from './VeraServicesSection';
 import VeraAnswerSection from './VeraAnswerSection';
 import VeraLookSection from './VeraLookSection';
-import { useFaceConfig } from '~/components/Face';
 import { useVeraSave } from '~/data-provider';
+import useVeraFace from './useVeraFace';
 import { NotificationSeverity } from '~/common';
 import { Face } from '~/components/Face';
 import { useLocalize } from '~/hooks';
@@ -23,8 +21,7 @@ import AgentFace from './AgentFace';
 export default function VeraSheet({ spec, data }: { spec: TModelSpec; data: VeraData }) {
   const localize = useLocalize();
   const { showToast } = useToastContext();
-  const config = useFaceConfig();
-  const faceStyle = styleOf(config ?? {});
+  const { faceStyle, starting, look } = useVeraFace(data);
   const { save, flush } = useVeraSave({
     onSaved: () => showToast({ message: localize('com_settings_saved'), status: 'success' }),
     onFailed: () =>
@@ -34,11 +31,6 @@ export default function VeraSheet({ spec, data }: { spec: TModelSpec; data: Vera
         showIcon: true,
       }),
   });
-
-  const starting =
-    data.look && (wornBy(parseLook(data.look.starting ?? undefined), true) as FaceLook);
-  const look: FaceLook | undefined =
-    starting && data.look ? ({ ...starting, ...data.look.own } as FaceLook) : undefined;
 
   return (
     <div className="flex flex-col gap-8" data-testid="vera-sheet">

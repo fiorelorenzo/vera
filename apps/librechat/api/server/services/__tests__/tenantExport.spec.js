@@ -60,6 +60,7 @@ beforeEach(async () => {
       email: `${name.toLowerCase()}@example.com`,
       password: `${mark}-password-hash`,
       totpSecret: `${mark}-totp-secret`,
+      personalization: { firstMinutes: 'tools', initiative: false },
     });
     await mongoose.connection.db.collection('conversations').insertOne({
       conversationId: `conv-${name}`,
@@ -189,6 +190,10 @@ describe('a person’s export', () => {
       expect(all).toContain(said);
     }
     expect(names.find((name) => name.endsWith('.md') && name.startsWith('chats/'))).toBeDefined();
+    expect(JSON.parse(entries['account/profile.json']).personalization).toMatchObject({
+      firstMinutes: 'tools',
+      initiative: false,
+    });
     expect(entries['made/connectors.json']).toContain('https://mcp.example.com');
     expect(all).not.toMatch(/zzbea|Bea|bbbbbbbbbbbbbbbbbbbbbbbb/);
     expect(all).not.toMatch(/password-hash|totp-secret|key-value|header-secret|token-in-the-path/);

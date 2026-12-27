@@ -1462,6 +1462,12 @@ html {
   transition-timing-function: var(--resize-ease);
 }
 
+/* A page's own foot, clear of a phone's gesture bar, which `--keyboard-safe-bottom` (`useKeyboardInset`) says is covered
+ * while the keyboard is up. */
+@utility pb-safe-foot {
+  padding-bottom: max(0.75rem, var(--keyboard-safe-bottom, env(safe-area-inset-bottom, 0px)));
+}
+
 .assistant-item {
   position: relative;
 }

@@ -6,7 +6,7 @@ import { EModelEndpoint } from 'librechat-data-provider';
 import { BirthdayIcon, TooltipAnchor } from '@librechat/client';
 import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/Providers';
 import Description from '~/components/ui/Description';
-import GetStarted from '~/components/Chat/GetStarted';
+import StillMissing from '~/components/Chat/StillMissing';
 import ConversationStarters from '~/components/Chat/Input/ConversationStarters';
 import Initiative from '~/components/Chat/Initiative/Initiative';
 import HeldMatters from '~/components/Chat/Initiative/HeldMatters';
@@ -277,7 +277,7 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
             className="animate-fadeIn text-text-secondary mt-4 max-w-md text-center text-sm font-normal"
           />
         )}
-        <GetStarted />
+        <StillMissing />
         {matters?.held ? <HeldMatters count={matters.held} /> : null}
         <Initiative fallback={<ConversationStarters />} />
       </div>

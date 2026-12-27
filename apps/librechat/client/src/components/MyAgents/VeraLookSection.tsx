@@ -47,6 +47,7 @@ export default function VeraLookSection({
   faceStyle,
   onChange,
   onSettle,
+  labelledBy,
 }: {
   /** What she wears now: the starting look with this person's parts over it. */
   look: FaceLook;
@@ -55,6 +56,8 @@ export default function VeraLookSection({
   faceStyle: FaceStyle;
   onChange: (change: VeraChange, later?: boolean) => void;
   onSettle: () => void;
+  /** A heading of the page's own, in place of the section's. */
+  labelledBy?: string;
 }) {
   const localize = useLocalize();
   const headingId = useId();
@@ -70,10 +73,12 @@ export default function VeraLookSection({
     onChange({ part: 'look', key, value }, later);
 
   return (
-    <section aria-labelledby={headingId} className="@container flex flex-col gap-3">
-      <h3 id={headingId} className="text-base font-semibold">
-        {localize('com_vera_look_title')}
-      </h3>
+    <section aria-labelledby={labelledBy ?? headingId} className="@container flex flex-col gap-3">
+      {labelledBy ? null : (
+        <h3 id={headingId} className="text-base font-semibold">
+          {localize('com_vera_look_title')}
+        </h3>
+      )}
       <SettledChoice onSettle={onSettle}>
         {(walking) => (
           <ChoiceList

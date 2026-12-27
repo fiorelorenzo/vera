@@ -80,6 +80,8 @@ export default function VeraAnswerSection({
   faceStyle,
   onChange,
   onSettle,
+  labelledBy,
+  labels,
 }: {
   answer: VeraAnswerStyle;
   /** Her face beside the example, where faces are on. */
@@ -87,6 +89,10 @@ export default function VeraAnswerSection({
   faceStyle: FaceStyle;
   onChange: (change: VeraChange, later?: boolean) => void;
   onSettle: () => void;
+  /** A heading of the page's own, in place of the section's. */
+  labelledBy?: string;
+  /** The page's own words for some of the rows, where she is the one asking. */
+  labels?: Partial<Record<Key, TranslationKeys>>;
 }) {
   const localize = useLocalize();
   const headingId = useId();
@@ -98,17 +104,21 @@ export default function VeraAnswerSection({
   const chosen = Object.keys(answer).length > 0;
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <h3 id={headingId} className="text-base font-semibold">
-        {localize('com_vera_answer_title')}
-      </h3>
+    <section aria-labelledby={labelledBy ?? headingId} className="flex flex-col gap-3">
+      {labelledBy ? null : (
+        <h3 id={headingId} className="text-base font-semibold">
+          {localize('com_vera_answer_title')}
+        </h3>
+      )}
       {rows.map((row) => (
         <div key={row.key} className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span className="text-text-secondary w-28 text-sm">{localize(row.label)}</span>
+          <span className="text-text-secondary w-28 text-sm">
+            {localize(labels?.[row.key] ?? row.label)}
+          </span>
           <SettledChoice onSettle={onSettle}>
             {(walking) => (
               <Segmented
-                label={localize(row.label)}
+                label={localize(labels?.[row.key] ?? row.label)}
                 value={answer[row.key]}
                 onChange={(value) => onChange({ part: 'answer', key: row.key, value }, walking())}
                 options={row.options.map(([value, label]) => ({ value, label: localize(label) }))}

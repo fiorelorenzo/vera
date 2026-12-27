@@ -89,7 +89,7 @@ jest.mock('~/components/Face', () => ({
   ),
 }));
 
-jest.mock('~/components/Chat/GetStarted', () => () => null);
+jest.mock('~/components/Chat/StillMissing', () => () => null);
 jest.mock('~/components/Chat/Input/ConversationStarters', () => () => null);
 jest.mock('~/components/Chat/Initiative/Initiative', () => () => null);
 jest.mock('~/components/Chat/Initiative/HeldMatters', () => () => null);
