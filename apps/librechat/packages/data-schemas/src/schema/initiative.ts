@@ -29,6 +29,7 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             matter: String,
             lines: [String],
             truncated: Boolean,
+            tried: Date,
             told: String,
             untold: Boolean,
           },

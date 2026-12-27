@@ -194,21 +194,47 @@ function createInitiativeCheck({
   };
 
   /**
-   * The keys of the pages that start a round for `voice` now: one round for page news a day, so what changes after it is
-   * marked on the visit and waits for the next day's.
+   * The keys of the pages that start a round for `voice` now: one round for page news a day, from the morning on and once
+   * every visit of theirs due today has been made. What cannot start one is marked on the visit and waits.
    */
-  function pageNews(visited, voice, day) {
+  function pageNews(visited, voice, { day, hour }) {
     const mine = (visited?.kept ?? []).filter((visit) => visit.voice === voice);
     const changed = new Set((visited?.changed ?? []).map(({ key }) => key));
     const fresh = mine.filter((visit) => visit.untold || changed.has(visit.key));
-    const told = mine.some((visit) => visit.told === day);
+    const hold =
+      hour < MORNING_HOUR ||
+      mine.some((visit) => visit.told === day) ||
+      (visited?.waiting ?? []).some((visit) => visit.voice === voice);
     for (const visit of fresh) {
-      visit.untold = told;
-      if (!told) {
+      visit.untold = hold;
+      if (!hold) {
         visit.told = day;
       }
     }
-    return told ? [] : fresh.map(({ key }) => key);
+    return hold ? [] : fresh.map(({ key }) => key);
+  }
+
+  /**
+   * The pages a round reads, each with the ref its matters rest on (one profile and page) and the name its tools go by: two
+   * services of one profile are two processes, so the second's are told apart.
+   */
+  function pagesOf(visits, keys) {
+    const taken = new Map();
+    return visits
+      .filter(({ key, signedIn }) => signedIn && keys.includes(key))
+      .map(({ profile, server, start, hosts, name, what }) => {
+        const count = (taken.get(server) ?? 0) + 1;
+        taken.set(server, count);
+        return {
+          server,
+          start,
+          hosts,
+          name,
+          what,
+          ref: `${start}#page:${profile}`,
+          prefix: count > 1 ? `${server}_${count}` : server,
+        };
+      });
   }
 
   async function urgent(person, voices) {
@@ -392,7 +418,7 @@ function createInitiativeCheck({
         counts.set(kind, (counts.get(kind) ?? 0) + count);
       }
       const pageKeys = [
-        ...new Set([...(waiting?.pages ?? []), ...pageNews(visited, voice.id, local.day)]),
+        ...new Set([...(waiting?.pages ?? []), ...pageNews(visited, voice.id, local)]),
       ];
       const added = pageKeys.length - (waiting?.pages?.length ?? 0);
       if (added > 0) {
@@ -455,17 +481,7 @@ function createInitiativeCheck({
     for (const [index, entry] of due.entries()) {
       const { voice, reason, news, items, others, shared, retried, pageKeys } = entry;
       /** The addresses are the Settings service's, as it says them now: only which pages changed was kept. */
-      const pages = (voice.visits ?? [])
-        .filter(({ key, signedIn }) => signedIn && pageKeys.includes(key))
-        .map(({ key, server, start, hosts, name, what }) => ({
-          server,
-          start,
-          hosts,
-          name,
-          what,
-          /** What a matter from this page is as of: the next visit that finds news makes it new again. */
-          version: `${key}|${visited?.kept.find((visit) => visit.key === key)?.day ?? ''}`,
-        }));
+      const pages = pagesOf(voice.visits ?? [], pageKeys);
       const round = { voice, reason, news, items, others, shared, pageKeys, pages };
       /** As it is kept to be asked again: its items have then had their second try. */
       const again = () =>

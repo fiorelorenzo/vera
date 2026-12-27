@@ -86,11 +86,19 @@ test('dates, counts, percentages and times are no news; a short status is read w
     const known = new Set(pageLines(tree(...before)));
     return pageLines(tree(...after)).some((line) => line.startsWith('+') && !known.has(line));
   };
-  expect(news(['Reach of the last post 1,204 views'], ['Reach of the last post 1,219 views'])).toBe(false);
-  expect(news(['Spring offer goes out Sat 14:32'], ['Spring offer goes out Sat 12/26'])).toBe(false);
+  expect(news(['Reach of the last post 1,204 views'], ['Reach of the last post 1,219 views'])).toBe(
+    false,
+  );
+  expect(news(['Spring offer goes out Sat 14:32'], ['Spring offer goes out Sat 12/26'])).toBe(
+    false,
+  );
   expect(news(['Page performance December 27'], ['Page performance December 28'])).toBe(false);
-  expect(news(['Spring offer for members', '2 days ago'], ['Spring offer for members', 'an hour ago'])).toBe(false);
-  expect(news(['Engagement went up by 4%', '12'], ['Engagement went up by 7.5%', '31'])).toBe(false);
+  expect(
+    news(['Spring offer for members', '2 days ago'], ['Spring offer for members', 'an hour ago']),
+  ).toBe(false);
+  expect(news(['Engagement went up by 4%', '12'], ['Engagement went up by 7.5%', '31'])).toBe(
+    false,
+  );
   expect(news(['Queue'], ['Queue', 'Drafts'])).toBe(false);
   expect(news(['Queue'], ['Queue', 'A new post waits'])).toBe(true);
   expect(
@@ -99,9 +107,9 @@ test('dates, counts, percentages and times are no news; a short status is read w
       ['Spring offer for members', 'Failed', '09:00'],
     ),
   ).toBe(true);
-  expect(
-    news(['Spring offer is scheduled for Tuesday'], ['Spring offer failed to publish']),
-  ).toBe(true);
+  expect(news(['Spring offer is scheduled for Tuesday'], ['Spring offer failed to publish'])).toBe(
+    true,
+  );
 });
 
 test('a start refused for lack of memory costs no day, and one check wakes two profiles at most', async () => {
@@ -118,6 +126,28 @@ test('a start refused for lack of memory costs no day, and one check wakes two p
   expect(visit.mock.calls.map(([of]) => of.key)).toEqual(['a|buffer', 'a|meta', 'b|buffer']);
   await run(all, 60 * 60 * 1000);
   expect(visit.mock.calls.at(-1)[0].key).toBe('c|buffer');
+});
+
+test('a failed visit after a new sign-in keeps the old stamp, so it is tried the next day', async () => {
+  const { state, visit, run } = world();
+  await run();
+  state.answer = { isError: true, text: 'signed_out: this profile is not signed in there' };
+  await run([buffer], DAY);
+  state.answer = { isError: true, text: 'Not opened: the page redirected off the site.' };
+  await run([{ ...buffer, stamp: 'b' }], DAY);
+  state.answer = null;
+  await run([{ ...buffer, stamp: 'b' }], DAY);
+  expect(visit).toHaveBeenCalledTimes(4);
+  expect(state.kept[0].out).toBe(false);
+});
+
+test('profiles held all day take turns with the ones after them', async () => {
+  const { state, visit, run } = world();
+  state.answer = { isError: true, text: "Not read: a person holds this browser's screen" };
+  const all = ['a', 'b', 'c'].map((profile) => ({ ...buffer, key: `${profile}|buffer`, profile }));
+  await run(all);
+  await run(all, 60 * 60 * 1000);
+  expect(visit.mock.calls.map(([of]) => of.profile)).toEqual(['a', 'b', 'c', 'a']);
 });
 
 test('a session that rolls its cookie while dead is tried once a day and settles nothing', async () => {

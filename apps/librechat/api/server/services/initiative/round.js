@@ -21,7 +21,7 @@ const { askedRefs } = require('./asked');
 const { lastPass } = require('./lastPass');
 const { localTime } = require('./timezone');
 const { ofRounds, openMatters } = require('./feed');
-const { SIGN_IN } = require('./visits');
+const { PAGE_REF, SIGN_IN } = require('./visits');
 
 const MAX_OUTPUT_TOKENS = 8192;
 const MAX_KNOWN = 30;
@@ -131,13 +131,18 @@ async function knownMatters({ person, voice }) {
     person.id,
     rows.map((row) => row.key),
   );
+  /** A page has one address for all it shows: its closed matters are given too, or one would come back under a new name. */
+  const fromPage = (row) => row.sources.some(({ ref }) => ref.includes(PAGE_REF));
   return (
     rows
       /** A matter that asks to sign in is the check's own: no round can look at its source or report it. */
-      .filter((row) => !closed.has(row.key) && !row.sources.some(({ kind }) => kind === SIGN_IN))
+      .filter((row) => !row.sources.some(({ kind }) => kind === SIGN_IN))
+      .filter((row) => !closed.has(row.key) || fromPage(row))
+      .sort((a, b) => Number(closed.has(a.key)) - Number(closed.has(b.key)))
       .slice(0, MAX_KNOWN)
       .map((row) => ({
         title: row.title,
+        ...(closed.has(row.key) && { closed: true }),
         sources: row.sources.map(({ kind, ref }) => ({
           kind: kind === 'topic' ? 'chat' : kind,
           ref,

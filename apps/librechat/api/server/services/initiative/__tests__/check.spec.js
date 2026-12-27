@@ -83,6 +83,7 @@ describe('the check for something new', () => {
       key: 'work|buffer',
       server: 'browser-work',
       name: 'Buffer',
+      profile: 'work',
       start: 'https://publish.buffer.com/',
       hosts: [],
       signedIn: true,
@@ -108,7 +109,8 @@ describe('the check for something new', () => {
         start: 'https://publish.buffer.com/',
         hosts: [],
         name: 'Buffer',
-        version: 'work|buffer|2026-03-03',
+        ref: 'https://publish.buffer.com/#page:work',
+        prefix: 'browser-work',
       },
     ]);
   });

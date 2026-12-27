@@ -25,6 +25,8 @@ const MIN_LINES = 5;
 const MAX_LINES = 2000;
 /** The kind of the source a sign-in matter rests on. */
 const SIGN_IN = 'signin';
+/** What marks the ref of a matter that rests on a visited page (`check.js`). */
+const PAGE_REF = '#page:';
 
 const UNIT =
   '(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|months?|y|years?|second[oi]|minut[oi]|or[ae]|giorn[oi]|settiman[ae]|mes[ei]|ann[oi])';
@@ -116,11 +118,13 @@ function pageOutcome({ text, isError }) {
  * @param {{ ask: (person: object, visit: object) => Promise<string>, settle: (person: object, matter: string) => Promise<unknown>,
  *   done: (person: object, matter: string) => Promise<boolean> }} args.signIn the matter that asks to sign in again
  * @param {() => number} [args.now]
- * @returns {Promise<{ kept: object[], changed: object[] }>} `changed`: the visits whose page says something new
+ * @returns {Promise<{ kept: object[], changed: object[], waiting: object[] }>} `changed`: the visits whose page says something
+ * new; `waiting`: those due today that this check left for the next
  */
 async function runVisits({ person, visits, before = [], local, visit, signIn, now = Date.now }) {
   const kept = new Map(before.map((entry) => [entry.key, { ...entry }]));
   const changed = [];
+  const waiting = [];
   const started = now();
   const woken = new Set();
   const save = (of, more) =>
@@ -138,15 +142,14 @@ async function runVisits({ person, visits, before = [], local, visit, signIn, no
     const matter = held ?? (await signIn.ask(person, of));
     save(of, { ...more, out: true, matter });
   };
-  /** The longest unvisited first, so none is always the one the budget leaves out. */
-  const due = [...visits].sort((a, b) =>
-    String(kept.get(a.key)?.day ?? '').localeCompare(String(kept.get(b.key)?.day ?? '')),
-  );
+  /** The longest untried first, so neither the limits nor a profile held all day leaves one out for good. */
+  const tried = (of) => new Date(kept.get(of.key)?.tried ?? 0).getTime();
+  const due = [...visits].sort((a, b) => tried(a) - tried(b));
   for (const of of due) {
     let last = kept.get(of.key);
     if (!of.signedIn) {
       /** Only a sign-in that was used once can be lost. */
-      if (last) {
+      if (last?.at) {
         await askToSignIn(of, { gone: true, outcome: 'signed_out' });
       }
       continue;
@@ -158,24 +161,28 @@ async function runVisits({ person, visits, before = [], local, visit, signIn, no
         continue;
       }
     }
+    if (local.hour < MORNING_HOUR || last?.day === local.day) {
+      continue;
+    }
     if (
-      local.hour < MORNING_HOUR ||
-      last?.day === local.day ||
       now() - started >= VISITS_BUDGET_MS ||
       (!woken.has(of.profile) && woken.size >= MAX_PROFILES)
     ) {
+      waiting.push(of);
       continue;
     }
     woken.add(of.profile);
+    save(of, { tried: new Date(now()) });
     const seen = await visit(of);
     /** Not this day's visit: tried again at the next check. */
     if (seen.outcome === 'later') {
       continue;
     }
     const at = new Date(now());
-    const today = { day: local.day, at, outcome: seen.outcome, stamp: of.stamp };
+    const today = { day: local.day, at, outcome: seen.outcome };
+    /** A failed visit says nothing of the session, so a new one stays new until a page answers. */
     if (seen.outcome === 'signed_out') {
-      await askToSignIn(of, today, done);
+      await askToSignIn(of, { ...today, stamp: of.stamp }, done);
       continue;
     }
     if (seen.outcome !== 'read') {
@@ -192,6 +199,7 @@ async function runVisits({ person, visits, before = [], local, visit, signIn, no
     }
     save(of, {
       ...today,
+      stamp: of.stamp,
       out: false,
       gone: false,
       matter: null,
@@ -199,7 +207,7 @@ async function runVisits({ person, visits, before = [], local, visit, signIn, no
       lines: [...new Set([...seen.lines, ...known])].slice(0, MAX_LINES),
     });
   }
-  return { kept: [...kept.values()], changed };
+  return { kept: [...kept.values()], changed, waiting };
 }
 
 const WORDS = {
@@ -243,6 +251,7 @@ function signInMatters({ matters, standings, languageOf }) {
 
 module.exports = {
   VISITS_BUDGET_MS,
+  PAGE_REF,
   SIGN_IN,
   pageLines,
   pageOutcome,

@@ -70,6 +70,8 @@ export interface IInitiativeVisit {
   lines?: string[];
   /** The page was longer than what is read of it. */
   truncated?: boolean;
+  /** When a visit was last started, whatever came of it. */
+  tried?: Date;
   /** The day a round was last started for its news, and whether news waits for the next. */
   told?: string;
   untold?: boolean;

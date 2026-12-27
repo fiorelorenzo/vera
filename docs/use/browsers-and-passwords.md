@@ -16,6 +16,10 @@ A browser is yours alone: your chats use it, and so can your own connected machi
 - A risky step, such as paying, sending or deleting, asks you first: see [Asking for something to be done](asking-and-approving.md).
 - To do a part yourself, such as signing in, press **Take control** in the browser panel, do it, then hand control back.
 
+## What she looks at once a day
+
+Where Vera's own rounds are on and a browser is signed in to Buffer, Meta Business or Outlook that you have no connector for, she looks once a day at that one page, without opening or changing anything, and prepares what is new there. She keeps no text of the page. A long page is read only in its first part. When the site asks you to sign in again, you get one note asking you to take control, and she leaves the page alone until you have. **Settings**, **Connectors** lists these pages and when each was last looked at.
+
 ## Passwords
 
 When a site asks for a password, Vera can ask you for it instead of guessing. You get a card that says **Vera asks for your password for** the site: type it and press **Send password**, or **No** if it is not the site you expect. It goes into the page and is never shown to the assistant or written in the chat. Never type a password into the chat.
