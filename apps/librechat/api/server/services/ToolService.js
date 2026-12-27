@@ -161,6 +161,7 @@ const {
 const { isAccessEnded } = require('./accessEnded');
 const { keepHeldMcpTools, keepReachableMcpTools } = require('./mcpToolHold');
 const { canReachConnector } = require('./tenantAccess');
+const { offServers, withoutOffTools } = require('./tenantVera');
 const { buildMcpKeyServers } = require('./mcpKeyServers');
 const { getFlowStateManager, getMCPServersRegistry } = require('~/config');
 const { getLogStores } = require('~/cache');
@@ -1873,7 +1874,7 @@ async function loadToolDefinitionsWrapper({
 async function loadAgentTools({
   req,
   res,
-  agent,
+  agent: given,
   requestBody,
   agentResourceType,
   signal,
@@ -1890,6 +1891,8 @@ async function loadAgentTools({
   upstreamTokenProvider,
   upstreamTokenProviderResolver,
 }) {
+  /** TENANT-ONLY: a service this person turned off for their first agent is not hers in their turn. */
+  const agent = await withoutOffTools({ req, agent: given, accessibleMcpServerNames });
   if (definitionsOnly) {
     try {
       return await loadToolDefinitionsWrapper({
@@ -2666,9 +2669,14 @@ async function loadToolsForExecution({
       .map((toolDef) => toolDef.name);
   }
 
+  const turnedOff = offServers(req.user, req.config?.modelSpecs, agent?.id);
   const requestedNonSpecialToolNames = await keepHeldMcpTools({
-    /** TENANT-ONLY: a connector the signed-in person's role does not include is "not found". */
-    canReachServer: (serverName) => canReachConnector(req.user, serverName),
+    /**
+     * TENANT-ONLY: a connector the signed-in person's role does not include is "not found", and so is one they turned off for
+     * their first agent when it is the one running.
+     */
+    canReachServer: (serverName) =>
+      canReachConnector(req.user, serverName) && !turnedOff?.has(serverName),
     agent,
     toolRegistry,
     getAgent,

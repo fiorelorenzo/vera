@@ -6,6 +6,13 @@ import type {
 } from 'librechat-data-provider';
 import type { Document, Types } from 'mongoose';
 
+/** TENANT-ONLY: a person's own version of the first agent. */
+export interface IUserVera {
+  look?: { character?: string; color?: string; accessory?: string; glasses?: boolean };
+  answer?: { length?: string; tone?: string; address?: string };
+  off?: string[];
+}
+
 export interface IUser extends Document {
   _id: Types.ObjectId;
   /**
@@ -98,6 +105,8 @@ export interface IUser extends Document {
     /** TENANT-ONLY: the person's own switch for Vera's rounds; on unless they turned it off. */
     initiative?: boolean;
     initiativePush?: boolean;
+    /** TENANT-ONLY: this person's own version of the first agent; absent parts are the installation's. */
+    vera?: IUserVera;
   };
   favorites?: TUserFavorite[];
   /** Display order for the sidebar's Pinned section: favorite and pinned-chat
