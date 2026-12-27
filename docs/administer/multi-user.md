@@ -31,7 +31,7 @@ servers:
     memory: personal                 # one archive per person; the memory gate binds it
 ```
 
-Every field has a label, a help text in Italian and English, a group and a restart class in `src/tenant/tenant-fields.mjs`. What the schema refuses: an `access` block with no `owner`; a role or `member` naming a voice or connector the tenant does not have; `grants`, `sections`, or `models` on the `admin: true` role (it holds everything); `servers[].owner` on a service of the installation (`escalation`, a memory server, `skills`, `watch`, `pages`, `artifacts`) or absent on a browser mount; `scope: user` on anything but a personal memory server; a person who is a member of two roles.
+Every field has a label, a help text in Italian and English, a group and a restart class in `src/tenant/tenant-fields.mjs`. What the schema refuses: an `access` block with no `owner`; a role or `member` naming a voice or connector the tenant does not have; `grants`, `sections`, or `models` on the `admin: true` role (it holds everything); `servers[].owner` on a service of the installation (`escalation`, a memory server, `skills`, `watch`, `pages`, `artifacts`) or absent on a browser mount; `scope: user` on anything but a personal memory server.
 
 ## Who a person is: the signed identity
 
@@ -44,10 +44,23 @@ The head signs for the people of the installation and for no one else: a guest (
 The role is not in the header. It is resolved from the tenant file by email (`src/tenant/capabilities.mjs`):
 
 1. the owner (`access.owner`) and the members of the role marked `admin: true` are administrators: every capability, voice and connector, except what belongs to one person (below);
-2. a member of a declared role holds that role's `grants`, `voices` and `connectors`;
+2. a person listed in declared roles holds what all of them give ("Several roles" below);
 3. everyone else holds `access.member`.
 
 A role edited in the file applies to the next call, and nothing the head signs can widen what the file grants. `src/render/sync-roles.mjs` keeps the head's own role records converged on the same file.
+
+## Several roles
+
+An address may be in the `members` of more than one role. The host services then answer with the sum, and no role takes anything away from another:
+
+- grants, voices, connectors, sections and models are all of theirs together, and a list one role leaves out means everything;
+- an account kind is refused only when none of their roles allows it, and the voice picker shows when one of them turns it on;
+- an administrator's role among them makes them an administrator;
+- a role's grant of a model, a key of a provider or a secret reaches them through each role they hold.
+
+`member` is one of the roles and not a floor under the others: a role may hold less than it (`sections: []` is chats only). Somebody listed in a role holds `member` too only where `access.member.members` names them. The head's account holds one role: the administrators' one, else the first of the file that lists the person.
+
+Settings gives a person one role. A release before this rule cannot load a file with two, so Settings writes neither a second role nor `access.member.members` until the release after the one that reads them; a file edited by hand that has either cannot be rolled back past this release. The head's own pages and routes still answer by the first role that lists a person: until they add up too, give a second role to nobody.
 
 ## Capabilities
 

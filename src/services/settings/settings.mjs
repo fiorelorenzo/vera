@@ -40,7 +40,7 @@ import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
 import { CODE_KEYS_KIND, CODE_READER_REF, CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
 import { accessEndedSubject, addressChangedSubject, describeChange, languageOf, say, subjectFor } from "./text.mjs";
-import { accessOf, accountAccess, mayConnectSome, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
+import { accessOf, accountAccess, mayConnectSome, normalizeEmail, ownerEmail, rosteredEmails, rostersOf } from "../../tenant/capabilities.mjs";
 import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
 import { StoreError } from "./store.mjs";
 import { pathToString } from "./ops.mjs";
@@ -98,7 +98,7 @@ const cleanNote = (note) =>
 function grantedBeyond(before, after, actorHolds) {
   const people = new Set(["", "nobody-in-particular@example.invalid"]);
   for (const tenant of [before, after]) {
-    for (const role of tenant.roles ?? []) for (const email of role.members ?? []) people.add(email);
+    for (const email of rosteredEmails(tenant)) people.add(email);
     if (tenant.access?.owner) people.add(tenant.access.owner);
   }
   const beyond = new Set();
@@ -117,7 +117,7 @@ function grantedBeyond(before, after, actorHolds) {
 function onlyAddsMembers(before, after, paths) {
   if (paths.length === 0 || !paths.every((path) => path[0] === "roles" && path[2] === "members")) return false;
   if (before.roles.length !== after.roles.length) return false;
-  const listed = new Set([ownerEmail(before), ...before.roles.flatMap((role) => role.members.map(normalizeEmail))]);
+  const listed = new Set([ownerEmail(before), ...rosteredEmails(before)]);
   return before.roles.every((role, index) => {
     const next = after.roles[index];
     if (next.name !== role.name) return false;
@@ -125,6 +125,18 @@ function onlyAddsMembers(before, after, paths) {
     const held = new Set(role.members.map(normalizeEmail));
     return [...held].every((email) => members.has(email)) && [...members].every((email) => held.has(email) || !listed.has(email));
   });
+}
+
+/**
+ * Why a change would give somebody a second role, or null. The host reads a person in several rosters, and `access.member.members`, and a release before loads
+ * neither: a rollback has to load the file, so Settings writes them only from the release after the one that reads them.
+ */
+function secondRole(before, after) {
+  const beside = new Set((before.access?.member?.members ?? []).map(normalizeEmail));
+  const added = (after.access?.member?.members ?? []).map(normalizeEmail).find((email) => !beside.has(email));
+  if (added !== undefined) return `${added}: member beside a role is not set from here yet`;
+  const twice = rosteredEmails(after).find((email) => rostersOf(after, email).length > Math.max(1, rostersOf(before, email).length));
+  return twice === undefined ? null : `${twice} is already in a role, and Settings gives a person one for now: take them out of it in the same change`;
 }
 
 const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a : b);
@@ -501,6 +513,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         if (file === null || (personal || takeover ? existsSync(file) : !credentials.freeForNew(file))) throw problem(`the file of ${ref} already exists; choose another name`);
         if (personal && verdict.tenant.credentials[ref] !== `${ref.toLowerCase()}.secret`) throw problem(`the file of ${ref} is ${ref.toLowerCase()}.secret, named after the key`);
       }
+      const second = secondRole(tenantNow, verdict.tenant);
+      if (second !== null) throw new ChangeError(second, { code: "invalid", status: 422, problems: [{ path: "roles", message: second }] });
       // Whoever may manage users may not hand out what they do not hold: no new grant, no new membership of a role that holds more,
       // no promotion to the administrators, and not a new owner.
       if (verdict.paths.some((path) => path[0] === "roles" || path[0] === "access")) {
@@ -1107,10 +1121,12 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much ends their access");
       }
       const ops = [];
-      (now.tenant.roles ?? []).forEach((role, index) => {
-        const kept = (role.members ?? []).filter((member) => normalizeEmail(member) !== email);
-        if (kept.length !== (role.members ?? []).length) ops.push({ op: "set", path: ["roles", index, "members"], value: kept });
-      });
+      const without = (members, path) => {
+        const kept = (members ?? []).filter((member) => normalizeEmail(member) !== email);
+        if (kept.length !== (members ?? []).length) ops.push({ op: "set", path, value: kept });
+      };
+      (now.tenant.roles ?? []).forEach((role, index) => without(role.members, ["roles", index, "members"]));
+      without(now.tenant.access?.member?.members, ["access", "member", "members"]);
       const senders = now.tenant.inbox?.senders ?? [];
       const keptSenders = senders.filter((sender) => normalizeEmail(sender.email) !== email);
       if (keptSenders.length !== senders.length) {

@@ -50,9 +50,10 @@
 //     this schema's vocabulary: reported, never touched. The ADMIN principal's grants are
 //     never touched at all - the startup seed gives it everything (`seedSystemGrants`,
 //     `packages/data-schemas/src/methods/systemGrant.ts:516-546`).
-//   - members: LibreChat's `user.role` is a single string, so a person holds exactly one
-//     role. Adding to a role moves them out of the previous one upstream (POST /members
-//     sets `role: name`, `packages/api/src/admin/roles.ts:553`). An email dropped from
+//   - members: LibreChat's `user.role` is a single string, so an account takes exactly one
+//     role: of a person listed in several, the administrators' first, else the first of the
+//     file (`rostersOf`). Adding to a role moves them out of the previous one upstream (POST
+//     /members sets `role: name`, `packages/api/src/admin/roles.ts:553`). An email dropped from
 //     EVERY role's roster is demoted to USER - the offboarding direction this file exists to
 //     make expressible - while an email that moved between two declared roles is simply
 //     assigned to its new one (never demoted first; that would race the move). The syncing
@@ -72,7 +73,7 @@ import { fileURLToPath } from "node:url";
 import { loadTenant, PERMISSION_CAPABILITIES, SYSTEM_CAPABILITIES } from "../tenant/tenant.mjs";
 import { librechatLoginFile, tenantDir } from "../tenant/tenant-dir.mjs";
 import { headSession, headSessionFile } from "../tenant/head-session.mjs";
-import { agentMode, ownerEmail } from "../tenant/capabilities.mjs";
+import { agentMode, ownerEmail, rostersOf } from "../tenant/capabilities.mjs";
 import { sectionPermissions, adminPermissions } from "../tenant/sections.mjs";
 
 const BASE = process.env.LIBRECHAT_URL ?? "http://127.0.0.1:3080";
@@ -251,7 +252,8 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
       }
     }
 
-    const declared = [...new Set(role.members.map((e) => e.toLowerCase()))].sort();
+    // Only the people whose one head role this is: listed here and in a role that comes first, they are moved there, never back and forth.
+    const declared = [...new Set(role.members.map((e) => e.toLowerCase()))].filter((email) => rostersOf(tenant, email)[0] === role).sort();
     const current = exists ? await readMembers(base, token, target) : [];
     for (const email of declared) {
       if (current.some((m) => m.email === email)) continue;
@@ -343,10 +345,9 @@ export async function main({ dir = tenantDir(), base = BASE, credsPath, write = 
   // and the count would hit zero - `packages/api/src/admin/roles.ts:544-550`), and a
   // mid-run 403 would leave the plan half-applied. If the syncing account itself appears in
   // a non-admin roster, this run would be moving the operator; refuse to plan at all.
-  for (const role of tenant.roles) {
-    if (!role.admin && role.members.some((e) => e.toLowerCase() === selfEmail.toLowerCase())) {
-      throw new Error(`the syncing account ${selfEmail} is a member of non-admin role "${role.name}"; this run would move it out of ADMIN and break its own remaining calls, remove it from that roster first`);
-    }
+  const own = rostersOf(tenant, selfEmail)[0];
+  if (own !== undefined && !own.admin) {
+    throw new Error(`the syncing account ${selfEmail} is a member of non-admin role "${own.name}"; this run would move it out of ADMIN and break its own remaining calls, remove it from that roster first`);
   }
 
   const { token } = await headSession({ base, email: selfEmail, password, file: headSessionFile(credsPath), log });

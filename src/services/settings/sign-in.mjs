@@ -9,7 +9,7 @@
 // A new OAuth client is saved only after a test passed with exactly its id and secret (`guard`), and every change of how people sign in is checked after it is
 // applied and put back when the check fails (`settings.mjs`).
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
+import { accessOf, normalizeEmail, ownerEmail, rosteredEmails } from "../../tenant/capabilities.mjs";
 import { OIDC_CREDENTIAL_REFS, oidcIssuer } from "../../tenant/tenant.mjs";
 import { UNSET_VALUE } from "../../install/secrets.mjs";
 import { ChangeError } from "./changes.mjs";
@@ -177,7 +177,7 @@ export function createSignIn({ current, readSecret, checkValue, can, audit, fetc
 
     const email = normalizeEmail(address);
     const domain = email.slice(email.lastIndexOf("@") + 1);
-    const listed = email === ownerEmail(tenant) || (tenant.roles ?? []).some((role) => (role.members ?? []).some((member) => normalizeEmail(member) === email));
+    const listed = email === ownerEmail(tenant) || rosteredEmails(tenant).includes(email);
     const access = listed ? accessOf(tenant, email) : null;
     return {
       ok: true,
@@ -185,7 +185,7 @@ export function createSignIn({ current, readSecret, checkValue, can, audit, fetc
       name: text(claims.name) ?? (`${text(claims.given_name) ?? ""} ${text(claims.family_name) ?? ""}`.trim() || null),
       emailVerified: claims.email_verified === true || claims.email_verified === "true" ? true : null,
       domain: { name: domain, allowed: entry.domains.includes(domain) },
-      listed: access ? { role: access.role, kind: access.kind } : null,
+      listed: access ? { role: access.roles.join(", "), kind: access.kind } : null,
       ...(tenant.auth.requiredGroup ? { group: [idClaims.groups ?? []].flat().includes(tenant.auth.requiredGroup) } : {}),
     };
   }

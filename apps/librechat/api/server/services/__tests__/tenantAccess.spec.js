@@ -9,7 +9,6 @@ const PEOPLE = [
   ' Owner@Example.COM ',
   'boss@example.com',
   'sam@example.com',
-  'dup@example.com',
   'olga@example.com',
   'rando@example.com',
   '',
@@ -62,7 +61,7 @@ const tenantFixture = () => ({
     {
       name: 'sales',
       admin: false,
-      members: ['Sam@Example.com', 'dup@example.com'],
+      members: ['Sam@Example.com'],
       grants: ['browser.use'],
       voices: ['support'],
       connectors: ['crm', 'dispatch'],
@@ -73,7 +72,7 @@ const tenantFixture = () => ({
     {
       name: 'ops',
       admin: false,
-      members: ['dup@example.com', 'olga@example.com'],
+      members: ['olga@example.com'],
       grants: ['browser.use', 'settings.read'],
       voices: [],
       connectors: ['crm', 'browser-sam', 'browser-olga'],
@@ -293,9 +292,8 @@ describe('tenantAccess against packages/core (the host rule)', () => {
       ]);
     }
     const user = (email) => ({ id: 'x', email });
-    // the first role that lists the email decides, an administrator role's switch included; the member role covers the rest
+    // the person's role decides, an administrator role's switch included; the member role covers the rest
     expect(access.canPickVoice(user('sam@example.com'))).toBe(true);
-    expect(access.canPickVoice(user('dup@example.com'))).toBe(true);
     expect(access.canPickVoice(user('boss@example.com'))).toBe(true);
     expect(access.canPickVoice(user('olga@example.com'))).toBe(false);
     expect(access.canPickVoice(user('rando@example.com'))).toBe(false);
@@ -425,9 +423,8 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.canReachConnector(user('olga@example.com'), 'skills')).toBe(false);
     expect(access.canReachConnector(user('rando@example.com'), 'skills')).toBe(true);
     expect(access.canReachConnector(user('sam@example.com'), 'artifacts')).toBe(false);
-    // the first declared role that lists the email wins
     // The fixture is a file from before: it keeps machines, plans and GitHub everybody's.
-    expect(access.accessOf(user('dup@example.com')).grants).toEqual(
+    expect(access.accessOf(user('sam@example.com')).grants).toEqual(
       new Set([
         'browser.use',
         'browsers.add',
@@ -436,7 +433,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
         'accounts.github',
       ]),
     );
-    expect(access.canUseVoice(user('dup@example.com'), 'other')).toBe(false);
+    expect(access.canUseVoice(user('sam@example.com'), 'other')).toBe(false);
     // a declared role with an empty voices list holds every voice
     expect(access.canUseVoice(user('olga@example.com'), 'sales-bot')).toBe(true);
     // everyone else is the member role, and an unnamed caller is a member too

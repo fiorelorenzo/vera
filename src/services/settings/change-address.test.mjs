@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { can as realCan, canUseVoice, ownerEmail, roleOf } from "../../tenant/capabilities.mjs";
+import { can as realCan, canUseVoice, ownerEmail, rolesOf } from "../../tenant/capabilities.mjs";
 import { parseTenantText } from "../../tenant/tenant.mjs";
 import { canReachServer, userIdOfEmail } from "../../tenant/scope.mjs";
 import { makeSettings } from "./test-support.mjs";
@@ -89,7 +89,7 @@ async function rejects(promise, { status, code, match }) {
 test("a renamed person keeps their role, their server, their sender and their grants: every slot moves in one change History attributes to the caller", async (t) => {
   const { s, config, tenant } = await setup(t);
   const before = tenant();
-  assert.equal(roleOf(before, SUE.email).name, "Support");
+  assert.deepEqual(rolesOf(before, SUE.email).names, ["Support"]);
   assert.equal(userIdOfEmail(before, SUE.email), SUE.userId);
   const mounts = (cfg, who) => cfg.servers.filter((server) => server.owner === who).map((server) => server.name);
   assert.deepEqual(mounts(config(), SUE.email), ["browser-studio"], "the fixture has a mount that is Sue's");
@@ -111,8 +111,8 @@ test("a renamed person keeps their role, their server, their sender and their gr
   assert.ok(!JSON.stringify(after).includes(SUE.email), "nothing of the file still names the old address");
 
   const renamed = tenant();
-  assert.equal(roleOf(renamed, NEW).name, "Support", "the role follows the address");
-  assert.equal(roleOf(renamed, SUE.email).kind, "member", "the old address is nobody's now");
+  assert.deepEqual(rolesOf(renamed, NEW).names, ["Support"], "the role follows the address");
+  assert.equal(rolesOf(renamed, SUE.email).kind, "member", "the old address is nobody's now");
   assert.equal(canUseVoice(renamed, NEW, "sue-notes"), true, "she still talks to her own voice");
   assert.equal(canUseVoice(renamed, SUE.email, "sue-notes"), false, "and the old address no longer does");
   assert.equal(canReachServer(renamed, { email: NEW }, "browser-studio"), true, "nor does she lose her browser");

@@ -23,7 +23,7 @@ import { peopleToTell } from "../services/memory-gate/digest.mjs";
 import { isAdministrator } from "../services/settings/member-limits.mjs";
 import { answersOf, peopleOfFile } from "./access-answers.mjs";
 import { accessForHead } from "./access-export.mjs";
-import { normalizeEmail, roleOf } from "./capabilities.mjs";
+import { normalizeEmail, rolesOf } from "./capabilities.mjs";
 import { loadTenant } from "./tenant.mjs";
 import { voiceSharing } from "./voice-sharing.mjs";
 
@@ -95,8 +95,8 @@ function secretsOf(tenant, email) {
   const grants = entries.flatMap(([, entry]) => entry.grants);
   const surfaces = [...new Set(["sandbox", machineSurface("any"), ...grants.map((grant) => grant.surface).filter(Boolean)])].sort();
   const runs = [undefined, ...new Set(grants.map((grant) => grant.run).filter(Boolean))];
-  const role = roleOf(tenant, email);
-  const holder = { email: normalizeEmail(email), roles: [role.name], admin: role.kind === "admin" };
+  const { names, kind } = rolesOf(tenant, email);
+  const holder = { email: normalizeEmail(email), roles: names, admin: kind === "admin" };
   const lent = [];
   for (const [name, entry] of entries) {
     for (const surface of surfaces) {

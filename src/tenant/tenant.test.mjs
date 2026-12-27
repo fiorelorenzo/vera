@@ -1160,16 +1160,6 @@ test("a role named after a system role or a reserved path segment fails to load"
   assert.throws(() => loadWithRoles([{ name: "members", capabilities: {} }]), /reserved by the admin API's sub-paths/);
 });
 
-test("an email in two rosters fails to load: user.role holds one string", () => {
-  assert.throws(
-    () => loadWithRoles([
-      { name: "sales", capabilities: {}, members: ["ana@acme.example.com"] },
-      { name: "ops", capabilities: {}, members: ["ana@acme.example.com"] },
-    ]),
-    /ana@acme.example.com is a member of both "sales" and "ops"/,
-  );
-});
-
 test("a member that is not an email fails to load", () => {
   assert.throws(
     () => loadWithRoles([{ name: "sales", capabilities: {}, members: ["ana"] }]),

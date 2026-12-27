@@ -30,7 +30,7 @@ import { BrokerError } from "../../secrets/broker-client.mjs";
 import { summarize } from "../../secrets/secret-access.mjs";
 import { MACHINE_ID, MULTILINE_TYPES, SECRET_NAME, SECRET_TYPES, asksFirst, granted, machineSurface, typedSecrets, visible } from "../../secrets/secret-schema.mjs";
 import { awsSecretProblem } from "../../secrets/aws-secret.mjs";
-import { normalizeEmail, roleOf } from "../../tenant/capabilities.mjs";
+import { normalizeEmail, rolesOf } from "../../tenant/capabilities.mjs";
 import { ChangeError } from "./changes.mjs";
 import { CAPABILITY } from "./fields.mjs";
 import { secretFileOf } from "./secret-rules.mjs";
@@ -73,8 +73,8 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
 
   /** The roles a person holds in this tenant, as a grant names them, and whether they administer it. */
   const holdsOf = (tenant, email) => {
-    const role = roleOf(tenant, email);
-    return { email, roles: [role.name], admin: role.kind === "admin" };
+    const { names, kind } = rolesOf(tenant, email);
+    return { email, roles: names, admin: kind === "admin" };
   };
   const entriesOf = (tenant) => [...typedSecrets(tenant.secrets)].sort(([a], [b]) => a.localeCompare(b));
   const machinesOf = (entry) => [...new Set(entry.grants.filter((grant) => grant.surface?.startsWith(MACHINE_PREFIX)).map((grant) => grant.surface.slice(MACHINE_PREFIX.length)))];

@@ -66,7 +66,8 @@ export function accessForHead(tenant) {
     agents: tenant.access.agents,
     // The models a person may pick besides their voice's own (`models`: a list of `<provider id>/<model id>`, empty = the voice's own only).
     // Whether a person sees the voice picker (`voicePicker`, off unless the role says so; the administrator role carries it too).
-    member: { grants: [...sourceGrants(tenant, tenant.access.member)], cannotConnect: sourceCannotConnect(tenant, tenant.access.member), voices: tenant.access.member.voices, connectors: tenant.access.member.connectors, models: tenant.access.member.models, voicePicker: tenant.access.member.voicePicker === true, ...sectionsKey(tenant.access.member) },
+    // `members`, those who hold the member role beside their declared ones, only where the file names any.
+    member: { grants: [...sourceGrants(tenant, tenant.access.member)], cannotConnect: sourceCannotConnect(tenant, tenant.access.member), voices: tenant.access.member.voices, connectors: tenant.access.member.connectors, models: tenant.access.member.models, voicePicker: tenant.access.member.voicePicker === true, ...sectionsKey(tenant.access.member), ...(tenant.access.member.members?.length ? { members: tenant.access.member.members.map(normalizeEmail) } : {}) },
     roles: tenant.roles.map((role) => ({
       name: role.name,
       admin: role.admin === true,
