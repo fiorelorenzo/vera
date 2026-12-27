@@ -110,31 +110,20 @@ const tenantFixture = () => ({
   inbox: { senders: [] },
 });
 
-/** What `capabilities.mjs`/`scope.mjs` say about every person, voice and server, plus what the head is told. */
+/**
+ * What the host answers about every person, voice and server (`access-answers.mjs`, the module the committed answer sheets are made
+ * from), plus what the head is told.
+ */
 function coreAnswers() {
   const script = `
+    const sheet = await import(${JSON.stringify(path.join(SRC, 'tenant/access-answers.mjs'))});
     const cap = await import(${JSON.stringify(path.join(SRC, 'tenant/capabilities.mjs'))});
-    const scope = await import(${JSON.stringify(path.join(SRC, 'tenant/scope.mjs'))});
     const exp = await import(${JSON.stringify(path.join(SRC, 'tenant/access-export.mjs'))});
     const tenant = ${JSON.stringify(tenantFixture())};
     const { people, voices, servers, owners, stamps } = JSON.parse(process.argv[1]);
-    const answers = {};
-    const owning = owners.map((who) => ({ who, owns: stamps.map((stamp) => {
-      const caller = who.id === '' ? { userId: '', email: cap.normalizeEmail(who.email), isOwner: cap.normalizeEmail(who.email) === cap.ownerEmail(tenant) } : scope.callerOf(tenant, { userId: who.id, email: who.email });
-      return scope.ownsRecord(caller, stamp === null ? undefined : stamp);
-    }) }));
-    for (const who of people) {
-      answers[who] = {
-        kind: cap.roleOf(tenant, who).kind,
-        grants: Object.fromEntries(cap.CAPABILITIES.map((c) => [c, cap.can(tenant, who, c)])),
-        voices: Object.fromEntries(voices.map((v) => [v, cap.canUseVoice(tenant, who, v)])),
-        servers: Object.fromEntries(servers.map((s) => [s, scope.canReachServer(tenant, { email: cap.normalizeEmail(who) }, s)])),
-        sections: [...cap.sectionsOf(tenant, who)],
-        models: cap.modelsOf(tenant, who),
-        voicePicker: cap.canPickVoice(tenant, who),
-      };
-    }
-    process.stdout.write(JSON.stringify({ export: exp.accessForHead(tenant), answers, owning }));
+    const answers = Object.fromEntries(people.map((who) => [who, sheet.answersOf(tenant, who, { voices, servers })]));
+    const owning = owners.map((who) => ({ who, owns: sheet.ownershipOf(tenant, who, stamps) }));
+    process.stdout.write(JSON.stringify({ export: exp.accessForHead(tenant), capabilities: cap.CAPABILITIES, answers, owning }));
   `;
   const out = execFileSync(
     process.execPath,
@@ -169,20 +158,86 @@ afterEach(() => {
 
 describe('tenantAccess against packages/core (the host rule)', () => {
   it('answers like capabilities.mjs and scope.mjs for every person, voice and connector', () => {
-    const { export: exported, answers } = coreAnswers();
+    const { export: exported, capabilities, answers } = coreAnswers();
     setEnv(exported);
     for (const who of PEOPLE) {
       const user = { id: 'x', email: who };
       const expected = answers[who];
       expect(access.accessOf(user).kind).toBe(expected.kind);
-      for (const [capability, held] of Object.entries(expected.grants)) {
-        expect([who, capability, access.can(user, capability)]).toEqual([who, capability, held]);
+      expect([who, access.accessOf(user).models]).toEqual([who, expected.models]);
+      expect([who, access.cannotConnect(user)]).toEqual([who, expected.cannotConnect]);
+      for (const capability of capabilities) {
+        expect([who, capability, access.can(user, capability)]).toEqual([
+          who,
+          capability,
+          expected.grants.includes(capability),
+        ]);
       }
-      for (const [voice, held] of Object.entries(expected.voices)) {
-        expect([who, voice, access.canUseVoice(user, voice)]).toEqual([who, voice, held]);
+      for (const voice of VOICES) {
+        expect([who, voice, access.canUseVoice(user, voice)]).toEqual([
+          who,
+          voice,
+          expected.voices.includes(voice),
+        ]);
       }
-      for (const [server, held] of Object.entries(expected.servers)) {
-        expect([who, server, access.canReachConnector(user, server)]).toEqual([who, server, held]);
+      for (const server of SERVERS) {
+        expect([who, server, access.canReachConnector(user, server)]).toEqual([
+          who,
+          server,
+          expected.reaches.includes(server),
+        ]);
+      }
+    }
+  });
+
+  it("answers the head's own questions as the host's roles and grants say", () => {
+    const { export: exported, answers } = coreAnswers();
+    setEnv(exported);
+    for (const who of PEOPLE) {
+      const user = { id: 'x', email: who };
+      const { kind, roles } = answers[who];
+      const email = who.trim().toLowerCase();
+      // A key granted to a role is spent by whoever holds the role, and by an administrator.
+      for (const role of ['root', 'sales', 'ops', 'member']) {
+        expect([who, role, access.holdsGrant(user, [`role:${role}`])]).toEqual([
+          who,
+          role,
+          kind === 'admin' || (email !== '' && roles.includes(role)),
+        ]);
+      }
+      // The role an invitation gives is the person's first; the owner and a person in no role have none.
+      const listed =
+        email === 'owner@example.com' || roles[0] === 'member'
+          ? null
+          : { name: roles[0], admin: kind === 'admin' };
+      expect([who, access.rosterRoleOf(who)]).toEqual([who, email === '' ? null : listed]);
+      // Who the roster names: whom a chat may be shared with, and who may sign in under the roster policy.
+      expect([who, access.isListedAddress(who)]).toEqual([
+        who,
+        email === 'owner@example.com' || (email !== '' && roles[0] !== 'member'),
+      ]);
+    }
+    // The roles a chat or a project is shared with: the two built-in ones and every declared role but the administrators'.
+    expect([...access.sharableRoleNames()]).toEqual(['USER', 'ADMIN', 'sales', 'ops']);
+    // Who may make a link for whom: an administrator for anyone but the owner, anyone else only with `users.manage`, for a person who
+    // is no administrator and holds nothing they do not.
+    const manager = { name: 'leads', members: ['lead@example.com'], grants: ['users.manage'] };
+    setEnv({ ...exported, roles: [...exported.roles, manager] });
+    const actors = ['owner@example.com', 'boss@example.com', 'lead@example.com', 'sam@example.com'];
+    for (const actor of actors) {
+      const mine = access.accessOf({ email: actor });
+      for (const target of [...actors, 'rando@example.com']) {
+        const theirs = access.accessOf({ email: target });
+        const may =
+          access.can({ email: actor }, 'users.manage') &&
+          target !== 'owner@example.com' &&
+          (mine.kind === 'admin' ||
+            (theirs.kind !== 'admin' && [...theirs.grants].every((each) => mine.grants.has(each))));
+        expect([actor, target, access.mayManagePerson({ email: actor }, target).ok]).toEqual([
+          actor,
+          target,
+          may,
+        ]);
       }
     }
   });
