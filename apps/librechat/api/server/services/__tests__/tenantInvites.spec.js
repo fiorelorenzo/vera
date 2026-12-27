@@ -1,10 +1,14 @@
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const { isAccessEnded } = require('../accessEnded');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels } = require('@librechat/data-schemas');
-const { createInvites, LIFETIME_SECONDS } = require('../tenantInvites');
+const { createInvites, watchRemovals, LIFETIME_SECONDS } = require('../tenantInvites');
+const { tenantAccess } = require('../tenantAccess');
 const { IDENTITY_ENV } = require('../../../test/identity');
 
 /** Built at run time: a literal that looks like a password is what the secrets scan exists to refuse. */
@@ -94,6 +98,12 @@ describe('invite and reset links', () => {
     process.env = ENV;
   });
 
+  const delist = (email) => {
+    process.env.TENANT_ACCESS = JSON.stringify({
+      ...ACCESS,
+      roles: ACCESS.roles.map((r) => ({ ...r, members: r.members.filter((m) => m !== email) })),
+    });
+  };
   const invite = (as, email) => invites.mint({ actor: actor(as), email, kind: 'invite' });
   const reset = (as, email) => invites.mint({ actor: actor(as), email, kind: 'reset' });
 
@@ -247,6 +257,60 @@ describe('invite and reset links', () => {
         status: 404,
       });
       expect(await User.countDocuments({})).toBe(0);
+    });
+
+    /** `POST /api/auth/register` takes an invite token too, and asks nothing about roles. */
+    it.each(['before', 'after'])(
+      'opens no account through the registration door, %s the person is taken out of every role',
+      async (when) => {
+        const made = await invite('boss@example.com', 'sam@example.com');
+        if (when === 'after') {
+          delist('sam@example.com');
+        }
+        const checkInviteUser = require('../../middleware/checkInviteUser');
+        const res = { status: jest.fn(() => res), json: jest.fn() };
+        const next = jest.fn();
+
+        await checkInviteUser({ body: { token: made.token, email: 'sam@example.com' } }, res, next);
+
+        expect(next).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(400);
+      },
+    );
+
+    it('goes with a person taken out of every role: listed again, the old link opens nothing', async () => {
+      const made = await invite('boss@example.com', 'sam@example.com');
+      const stays = await invite('boss@example.com', 'vic@example.com');
+      const stop = watchRemovals(() => invites);
+      try {
+        delist('sam@example.com');
+        /* What the head does when it starts on, or reads, the new roles. This installation has no tenant id. */
+        delete process.env.VERA_TENANT_ID;
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'access-'));
+        process.env.VERA_ACCESS_FILE = path.join(dir, 'access.json');
+        fs.writeFileSync(
+          process.env.VERA_ACCESS_FILE,
+          JSON.stringify({
+            revision: '2',
+            access: JSON.parse(process.env.TENANT_ACCESS),
+          }),
+        );
+        tenantAccess();
+        for (let left = 100; left > 0 && (await Token.countDocuments({})) > 1; left--) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        expect(await Token.countDocuments({})).toBe(1);
+      } finally {
+        stop();
+      }
+
+      process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
+      delete process.env.VERA_ACCESS_FILE;
+      expect(await invites.redeem({ token: made.token, password: FIRST })).toMatchObject({
+        ok: false,
+        status: 404,
+      });
+      expect((await invites.inspect(stays.token)).ok).toBe(true);
     });
 
     it("lands an administrator in the head's administrator role and a role the head does not have yet as a plain user", async () => {

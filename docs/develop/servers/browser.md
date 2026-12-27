@@ -479,6 +479,66 @@ picked option, an editable block with words, in the page or a frame of it; any f
 the voice kept it, or when it cannot be read. Walls are left while a person's own tool holds a DevTools socket or a question holds
 the profile. The records are in memory: after a restart of the broker or the head the older tabs are left to the idle stop.
 
+### A mode that can only read
+
+A round of the head's own, which runs with nobody watching (`docs/develop/head/new-chat.md`, "Initiative"), reads a signed-in
+profile through the same shim started with `--read-only --read-start <address>` before the `--`, and one `--read-host <host>` for
+each further host of that service (`guard/read-mode.mjs`). The head starts that process itself, one for a mount and a round, from
+the mount's own entry with the mount's other flags left out and, of its environment, only the gate's, the broker's and the
+browser's variables; there is no entry for it in `librechat.yaml`, so no voice mounts it and no picker lists it. The flags are the
+process's arguments: a shim started without `--read-only` never becomes read-only, nor the reverse. It is not the pass-through
+with a filter: nothing the client sends is forwarded, the file is the whole MCP server, and each call to the browser server is one
+it builds.
+
+The tool policy of the mount (`endpoints.agents.toolApproval`) still counts. A `deny` on `new_page`, `navigate_page`,
+`take_snapshot`, `wait_for` or `close_page` of the mount refuses it. `ask` means nobody: no person is there to answer in a round,
+so an `ask` on `navigate_page`, which the guard holds as changing a page, refuses the mount too; on the others, which the guard
+holds as reads, it does not.
+
+| tool | what it does |
+| --- | --- |
+| `open_page` | loads an address of the start's site in the round's own tab; with no `url`, the start |
+| `take_snapshot` (`verbose`) | the open page's tree, shortened as for a chat unless `verbose` |
+| `wait_for` (`text`, `timeout` at most 10 s) | waits for a text, then the tree |
+| `scroll_page` (`down`, `up`) | one fixed script of the guard's, in a world the page's scripts do not reach |
+| `close_page` | closes the round's tab |
+
+Every other name, and every other argument (a page id, a file path, a script), is refused without the browser server hearing of it.
+
+- **Frames.** A frame's address is judged like any other and one that would be refused is not loaded, another site's included.
+  What a frame shows is left out of every tree as far as the tree tells it apart (a frame of the same site can write text that looks like the page's own), so a
+  webmail that shows its messages in a frame reads as empty.
+- **One tab, its own.** Opened in the background, never brought to the front, closed with the session; a helper process of its own
+  closes it when the shim is killed. The person's tabs are never listed, selected or read. A popup of the round's tab is blocked,
+  and one that opens anyway is closed; a dialog is dismissed.
+- **Addresses.** The first one is the process's argument, set by code. Every document request is judged before it leaves, each
+  redirect hop included (`guard/read-rules.mjs`): http or https only; no name or address of this machine or its network; only the
+  start's own host (`www` aside) and the further hosts code named, never `http` from an `https` start and never another port; no
+  sign-in page; no address that acts by being opened (sign out, delete, unsubscribe, confirm, approve, accept, pay, mark as read,
+  read off its path and query, escapes read); no money, bank, password, account or settings page (the money surfaces the gate
+  asks about, and words of the address). Only a `GET` loads. A link may be given as the short snapshot writes it (`/path`,
+  `#part`): it is read from where the tab is, then judged.
+- **A page it opens** is put under a CSP `sandbox` of the guard's (`allow-same-origin allow-scripts`), so the browser refuses its
+  popups, dialogs, form submissions and downloads. A service worker is bypassed and the cache is off.
+- **Signed out.** A redirect or a move to a sign-in page, a `401`, or a password field drawn on the page is answered `signed_out`,
+  the tab is closed and nothing more is done in that session.
+- **A person first.** Before and after every call, again right before the tab is made and before an address is loaded, and every
+  2 seconds while the tab is open, the shim asks `POST /browser-gate/control` as an unattended caller. An open handoff, a password asked for or held on the profile, a record that
+  cannot be read, a service that does not answer: the tab is closed and the session is over. It never opens a tab in that state.
+
+**What it cannot promise.**
+
+- The page's own scripts run with the person's session and can send requests (the site's own `fetch`, a prefetch, a beacon). What
+  they leave behind, a cookie or a service worker, stays in the profile as with any tab.
+- Opening something may mark it as read.
+- An address that looks harmless may still do something when it is opened.
+- A person typing directly in that Chrome, with no handoff open and no password asked for, is not noticed.
+- If the whole head stops, the tab stays until the broker stops the idle profile.
+- What is read is text written by others, not to be trusted.
+- A tab in the background may not draw what a site loads only when it is on screen.
+- The browser server, as in every mount, attaches to every tab of the profile to work, though none can be named through this mode.
+- A site that needs a popup, a form or a redirect to finish signing its session in is answered `signed_out`.
+
 ### A password the person types outside the chat
 
 **Off by default. Switch it on per mount with `--secret-tools` before the `--` (or `BROWSER_SECRET=1` in the
@@ -1276,10 +1336,10 @@ on disk), at most `BROWSER_FRAME_MAX` (40) for `BROWSER_FRAME_TTL_MS` (15 minute
 Settings area made (`<state>/settings/browser-profiles.json`, with the owner each was made for) that the box's registry still lists, through the
 harness adapter's `list()` (`src/services/browser-broker/profile-access.mjs`, asked by the live service every 10 s while a panel is open
 and by the escalation service, so the two never disagree). A made profile is named as typed (`e2e-scratch`), a mount by its title. A mount is reached by `canReachServer` and a made profile only by the person it was made for
-(a record with no owner is the installation owner's; no role overrides an owner). `?browser=<name>` resolves by the panel's name or the registry's own.
+(a record of a made profile with no owner is nobody's; no role overrides an owner). `?browser=<name>` resolves by the panel's name or the registry's own.
 A profile of the machine that is neither mounted nor made here is nobody's, as in the Settings area, unless the tenant sets
 `browserPanel.machineProfiles: true`: then every profile of the registry is listed, named as the registry names it (`scratch`), and the
-ones no mount drives and Settings did not make are the installation owner's. It is off by default because the registry is the machine's,
+ones no mount drives and Settings did not make are the installation's, for its owner to use. It is off by default because the registry is the machine's,
 and on a box that serves several tenants it holds the others' profiles and the operator's own.
 
 **Who may see it.** Each person sees and takes only the profiles they may use, and the schema has no condition on `auth.kind`. Every request to the live

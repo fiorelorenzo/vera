@@ -30,11 +30,11 @@ async function setup(t, { merge = "ask", method = "merge", project: more = {} } 
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
   const project = { id: "app", checks: [], proofs: {}, ci: true, rounds: 3, repos: [{ repo: "acme/app", branch: "main" }], delivery: { merge, method, preview: { trigger: "none" }, production: { trigger: "none" } }, ...more };
   const notices = [];
-  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github.github, questions, strings, notify: (text) => notices.push(text), now });
+  const service = createCodeService({ userIdOf: (email) => (email === "ada@example.com" ? "u-owner" : null), stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github.github, questions, strings, notify: (text) => notices.push(text), now });
 
   /** A card delegated and claimed by a run, which writes `files` on its branch, opens the pull request and hands off. */
   const run = async (id, files) => {
-    service.board.enqueue({ installation: "lin", project: "app", delivery: `d-${id}`, card: { id, identifier: id.toUpperCase(), priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+    service.board.enqueue({ person: "ada@example.com", installation: "lin", project: "app", delivery: `d-${id}`, card: { id, identifier: id.toUpperCase(), priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
     const claim = await assign();
     github.push(claim.branch, files);
     github.open(claim.branch);

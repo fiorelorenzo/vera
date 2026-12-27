@@ -25,7 +25,8 @@ import { createGateBroker } from "../escalation/gate-store.mjs";
 import { leaveNotice } from "../escalation/notices.mjs";
 import { createRecords } from "../projects/records.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
-import { createMongo } from "../skills/mongo.mjs";
+import { createMongo, personOf } from "../skills/mongo.mjs";
+import { ownerMismatch } from "../../erasure/owner-account.mjs";
 import { artifactsIn } from "./artifacts.mjs";
 import { createBoardReader } from "./board.mjs";
 import { codeReports, headTurns } from "./clients.mjs";
@@ -35,6 +36,7 @@ import { createTransport } from "./transport.mjs";
 import { createHttp } from "./http.mjs";
 import { createPlans } from "./plans.mjs";
 import { createPlanStore } from "./store.mjs";
+import { planningExporters } from "./export.mjs";
 import { TEMPORARY_READS, createTools } from "./tools.mjs";
 
 const TICK_MS = 2000;
@@ -70,7 +72,7 @@ const plans = createPlans({
   store,
   records: createRecords({ mongo }),
   gates,
-  artifacts: tenant.features.artifacts ? artifactsIn(artifactsDirFor(tenant), { owner: ownerUserIdOf(tenant) }) : undefined,
+  artifacts: tenant.features.artifacts ? artifactsIn(artifactsDirFor(tenant)) : undefined,
   turn: headTurns({ url: headUrl, key: () => token }),
   filer,
   readBoard,
@@ -80,6 +82,18 @@ const plans = createPlans({
   strings,
   log,
 });
+
+// The plans that name nobody are the owner's from the first start (`../../erasure/unowned.mjs`); with the database away, from the next.
+const owner = ownerUserIdOf(tenant);
+if (owner) {
+  const adopt = async () => {
+    const problem = ownerMismatch(tenant, (await personOf(mongo, owner))?.email);
+    if (problem) return log({ level: "warn", msg: problem });
+    const count = await store.adoptUnowned(owner);
+    if (count) log({ level: "info", msg: "plans that named nobody are the installation owner's now", count });
+  };
+  adopt().catch((error) => log({ level: "warn", msg: "the plans that name nobody could not be given to the owner, the next start goes on", error: error.message }));
+} else log({ level: "warn", msg: "the installation owner's account id is not recorded (access.ownerUserId): plans that name nobody are left as they are and move for nobody" });
 
 let ticking = false;
 let failing = null;
@@ -112,6 +126,7 @@ const erase = createErasureRoute({
   log,
   erase: async (person) => ({ plans: outcome(await plans.erasePerson(person.userId)) }),
   remaining: async (person) => ({ plans: (await store.find({ by: person.userId }, { all: true })).length }),
+  exporters: planningExporters({ plans: store }),
 });
 
 const server = serveMcp({

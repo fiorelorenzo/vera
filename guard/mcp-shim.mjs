@@ -31,6 +31,7 @@
 import { spawn } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { onLines } from "./lines.mjs";
+import { runReadMode } from "./read-mode.mjs";
 import { createCallTimes } from "./call-times.mjs";
 import { webPages } from "./page-capture.mjs";
 import { closeTab, pageState } from "./page-state.mjs";
@@ -63,6 +64,10 @@ if (childArgv.length === 0) {
 // write (a tenant's `env:` takes credential names, never values). The refusal to drive the browser to the service's own ports
 // stays on in both modes: it is cheap and closes a general pattern, not a feature.
 const SHIM_FLAGS = process.argv.slice(2, sep >= 0 ? sep : undefined);
+// A mode that can only read, for the rounds that run with nobody watching (`--read-only`, `read-mode.mjs`). It is a server of its
+// own: nothing below this line runs, and nothing the client sends reaches the browser server as it came. Decided here, by this
+// process's own arguments, so a shim started without the flag can never become read-only, nor the reverse.
+if (SHIM_FLAGS.includes("--read-only")) await runReadMode({ flags: SHIM_FLAGS, childArgv });
 const SECRET_ON = process.env.BROWSER_SECRET === "1" || SHIM_FLAGS.includes("--secret-tools");
 // A picture of each page the agent changed, for the card in the chat. Off by default, like the secret tools, and
 // switched on per mount by `--page-frames` before the `--` (a tenant's `env:` takes names, never values) or

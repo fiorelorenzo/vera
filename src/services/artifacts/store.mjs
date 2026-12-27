@@ -17,8 +17,8 @@
 // here; the head serves it inside a sandboxed frame.
 //
 // Whose it is: an artifact carries the `userId` it was published for (the signed identity
-// of the caller, `access.stamp`), and a manifest with none is the owner's, which is how every artifact written before
-// there were several users stays the owner's. It is private by default. The person it belongs to may share it (// `share`) with chosen people of the installation or with everyone in it: they find it in their list and open it read only.
+// of the caller, `access.stamp`), and a manifest with none is nobody's: nothing is published without one, and the ones an
+// earlier release wrote are given to the owner as the service starts (`../../erasure/unowned.mjs`). It is private by default. The person it belongs to may share it (// `share`) with chosen people of the installation or with everyone in it: they find it in their list and open it read only.
 // `roleOf` is the one rule every call goes by: owner (writes, answers, shares, closes), reader (reads, records their own
 // opening), or nobody, for whom the artifact is "not found" in every call. A publish over another person's id, or over one
 // that is only shared with the caller, is refused as taken. Every method that serves a caller takes it last; the in-process
@@ -28,6 +28,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { SEEN_BY_MAX, SHARE_MAX_USERS, USER_ID, readShare, sharedWith } from "../../tenant/artifact-share.mjs";
+import { ownedBy } from "../../tenant/scope.mjs";
 
 /** A public link's secret: 24 random bytes, base64url (32 characters, 192 bits). What the head compares a request's against, so a stored value of any other shape is never a link. */
 export const PUBLIC_TOKEN = /^[A-Za-z0-9_-]{32}$/;
@@ -455,6 +456,9 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
     const taken = async () => Boolean(await fs.lstat(final).catch(() => null));
     // Fail before the render when it is plain that this will be refused; the check that counts is the one under the lock.
     if (!input.replace && (await taken())) throw fail(409, "exists", `${slug} already exists; close it first or publish with replace`);
+    // Refused before the work: an artifact is always somebody's. The operator key has no id to publish under until the owner's is recorded.
+    if (!caller?.userId) throw fail(409, "no_owner_id", "this installation does not know the account id to publish this under (access.ownerUserId): nothing was published");
+    const stamp = access.stamp(caller);
     const warnings = [];
     if (EXTERNAL_URL.test(input.html)) warnings.push("index.html references an external URL; an artifact must be self-contained and the head may block it");
 
@@ -475,11 +479,11 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
       return await exclusive(async () => {
         const exists = await taken();
         if (exists && !input.replace) throw fail(409, "exists", `${slug} already exists; close it first or publish with replace`);
-        // A directory with no readable manifest names no one, so it is the owner's like any unstamped record.
-        if (exists && caller !== undefined && !access.owns((await readManifest(slug)) ?? {}, caller)) throw fail(409, "exists", `${slug} is taken: publish under another id`);
+        // A directory with no readable manifest names no one, so nobody publishes over it.
+        if (exists && !access.owns((await readManifest(slug)) ?? {}, caller)) throw fail(409, "exists", `${slug} is taken: publish under another id`);
         const createdAt = isoSeconds(now());
         const expiresAt = days === null ? null : isoSeconds(now() + days * 86400 * 1000);
-        await writeManifestAtomic(stage, { slug, title, project, question, createdAt, expiresAt, by, ...(machine ? { machine } : {}), ...(questions.length ? { questions } : {}), ...(conversationId ? { conversationId } : {}), ...(caller === undefined ? {} : access.stamp(caller)) });
+        await writeManifestAtomic(stage, { slug, title, project, question, createdAt, expiresAt, by, ...(machine ? { machine } : {}), ...(questions.length ? { questions } : {}), ...(conversationId ? { conversationId } : {}), ...stamp });
         let old = null;
         if (exists) {
           old = path.join(root, `${STAGING_PREFIX}old-${slug}-${process.pid}`);
@@ -488,7 +492,7 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
         await fs.rename(stage, final);
         staged = false;
         if (old) await fs.rm(old, { recursive: true, force: true });
-        await records?.open(slug, questions, caller === undefined ? null : access.stamp(caller).userId);
+        await records?.open(slug, questions, stamp.userId);
         const drawn = await fs.lstat(path.join(final, "thumb.png")).then(() => true, () => false);
         return { slug, createdAt, expiresAt, warnings, thumbnail: drawn, toAnswer: questions.filter((q) => !q.optional).length };
       });
@@ -685,12 +689,12 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
   }
 
   /**
-   * Erases one person from the store, by their account id alone (an unstamped artifact is the owner's and is never matched). One of theirs that somebody
-   * else can read is passed on: its stamp goes, so it is the owner's, the same people keep reading it, and what was only the person's (the public link, the
+   * Erases one person from the store, by their account id alone (an unstamped artifact is never matched). One of theirs that somebody
+   * else can read is passed on to `heir`, the installation owner's account id, the same people keep reading it, and what was only the person's (the public link, the
    * conversation, their answers, their opening, their machine's name) goes. One of theirs shared with nobody is removed. Their id leaves every other
    * artifact's readers and openings. Answers `{ removed, passedOn, unnamed }`.
    */
-  function erase(userId) {
+  function erase(userId, heir) {
     if (typeof userId !== "string" || !USER_ID.test(userId)) throw fail(400, "invalid_field", "erasing needs an account id");
     return exclusive(async () => {
       const result = { removed: 0, passedOn: 0, unnamed: 0 };
@@ -715,7 +719,8 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
         else delete manifest.share;
         if (opened) delete manifest.seenBy[userId];
         if (theirs) {
-          for (const field of ["userId", "publicToken", "publicExpiresAt", "conversationId", "posted", "machine", "seenAt"]) delete manifest[field];
+          Object.assign(manifest, ownedBy(heir));
+          for (const field of ["publicToken", "publicExpiresAt", "conversationId", "posted", "machine", "seenAt"]) delete manifest[field];
           if (Array.isArray(manifest.questions)) manifest.questions = manifest.questions.map(({ answer: _theirs, ...question }) => question);
           await records?.settle(slug, { action: "cancel" });
           result.passedOn += 1;
@@ -776,5 +781,8 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
     });
   }
 
-  return { dir, retentionDays, maxBytes, list, get, thumb, publish, close, seen, answer, markPosted, share, setPublic, sweep, erase, countOf };
+  /** The files of one artifact (`export.mjs`, which has already asked whose it is). */
+  const files = (slug) => filesOf(path.join(dir, checkSlug(slug)));
+
+  return { dir, retentionDays, maxBytes, list, get, thumb, publish, close, seen, answer, markPosted, share, setPublic, sweep, erase, countOf, files };
 }

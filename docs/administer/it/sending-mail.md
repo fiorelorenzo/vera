@@ -4,7 +4,7 @@ Inviti, link per la password e avvisi per mail, dal tuo server SMTP. Senza, i li
 
 1. Scegli **SMTP** e compila server, sicurezza, porta, mittente e, se servono, utente e password.
 2. Premi **Invia una prova**. Va al tuo indirizzo.
-3. Premi **Salva**. Salvare riavvia l'assistente per circa un minuto.
+3. Premi **Salva**. Salvare riavvia l'assistente: ci vogliono circa tre minuti e nel frattempo continua a rispondere.
 
 Sotto **Il dominio del mittente** pubblica i record DNS indicati e premi **Controlla il DNS**: senza, la posta finisce spesso nello spam.
 

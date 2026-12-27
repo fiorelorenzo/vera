@@ -66,8 +66,8 @@ test("a card says its machine by name, and why it waits, in the table as in what
   assert.ok(drawn.messages[1].updateComponents.components.some((part) => part.text === `APP-3: ${why}`));
 });
 
-test("a card with nobody's name on it is the owner's", () => {
-  assert.deepEqual(ask("owner@example.com").cards.map((c) => c.card), ["APP-4"]);
+test("a card with nobody's name on it is nobody's, the owner's included", () => {
+  assert.deepEqual(ask("owner@example.com").cards.map((c) => c.card), []);
 });
 
 test("the tool answers the server's bearer and the signed person only", async (t) => {

@@ -107,6 +107,7 @@ export function mountsOf(tenant) {
     // a profile with no name of its own reads the same in Settings and in the panel.
     const fallback = server.name.replace(/^browser-?/, "") || "main";
     const label = { it: profileLabel(server.title?.it, fallback), en: profileLabel(server.title?.en, fallback) };
+    // A mount with no owner is the installation's: the tenant file's owner manages it.
     mounts.set(port, { server: server.name, label, owner: normalizeEmail(server.owner) || normalizeEmail(tenant?.access?.owner) || null });
   }
   return mounts;
@@ -401,6 +402,7 @@ export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audi
       }
 
       // The record first: a profile made and not recorded would be nobody's. A failed creation takes it back.
+      if (!owner) throw new Error("a browser profile needs the person it belongs to");
       const records = readRecords();
       records[name] = { owner, createdBy: normalizeEmail(caller.email), createdAt: now().toISOString(), imports: [], ...(purpose ? { purpose } : {}) };
       writeRecords(records);
@@ -822,5 +824,13 @@ export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audi
     });
   }
 
-  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner, erasePerson, countPerson };
+  /** The profiles of one person, by name and purpose, for their export (`export.mjs`): the caller is the person, and no login is read. */
+  async function listPerson(addresses) {
+    const tenant = await tenantNow();
+    if (tenant === null) throw new Error("the configuration does not load");
+    const { names, records } = await profilesOf(tenant, addresses);
+    return names.map((name) => ({ name, purpose: records[name]?.purpose ?? null }));
+  }
+
+  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner, erasePerson, countPerson, listPerson };
 }

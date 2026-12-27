@@ -80,7 +80,7 @@ const passwordStatus = (status) => ({ pending: "pending", submitted: "answered",
  * @param {() => number} [deps.now]
  */
 export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGate, state, claims, save, log = () => {}, now = Date.now }) {
-  const mine = (caller, userId) => ownsRecord(tenant(), caller, userId);
+  const mine = (caller, userId) => ownsRecord(caller, userId);
   const recent = (at) => at !== null && at !== undefined && now() - Number(at) < SETTLED_VISIBLE_MS;
 
   /**

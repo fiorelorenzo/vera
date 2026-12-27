@@ -88,14 +88,13 @@ test("list: a person's password request and gate, each with what the card shows;
   assert.equal(JSON.stringify(out).includes("claimKey"), false);
 });
 
-test("list: with several users a question is its person's alone; an unstamped one is the owner's", async () => {
+test("list: a question is its person's alone; an unstamped one is nobody's", async () => {
   const s = setup({ gates: [gate("g-a"), gate("g-b", { userId: BOB.userId }), gate("g-old", { userId: undefined })] });
   s.announce("pw-a", { userId: ALICE.userId, uid: "u1" });
   s.announce("pw-b", { userId: BOB.userId, uid: "u2" });
-  s.announce("pw-old", { uid: "u3" });
   assert.deepEqual(ids(await s.asks.list(ALICE)).sort(), ["g-a", "pw-a"]);
   assert.deepEqual(ids(await s.asks.list(BOB)).sort(), ["g-b", "pw-b"]);
-  assert.deepEqual(ids(await s.asks.list(OWNER)).sort(), ["g-old", "pw-old"]);
+  assert.deepEqual(ids(await s.asks.list(OWNER)), []);
 });
 
 test("list: the kinds the caller's role may see are the only ones listed", async () => {

@@ -65,7 +65,7 @@ export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn
     const record = PROFILE.test(String(profile)) ? openHandoffOn(profile) : null;
     if (!record) return null;
     const t = tenant();
-    if (!ownsRecord(t, caller, record.userId)) return null;
+    if (!ownsRecord(caller, record.userId)) return null;
     if (!mayUseProfileNamed(t, caller, profile, profileRecords(t))) return null;
     return record;
   }

@@ -22,7 +22,7 @@ test("a notice is pushed to its person once, tried again while no device takes i
   assert.deepEqual(told, [["u1", "filed"], ["u1", "filed"]]);
 
   taken = 0;
-  leaveNotice(dir, { text: "old" }, now);
+  leaveNotice(dir, { userId: "u1", text: "old" }, now);
   at += 25 * 3600_000;
   await deliverNotices(dir, push, now);
   await deliverNotices(dir, push, now);

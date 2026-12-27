@@ -43,6 +43,7 @@ const {
   cancel2FASetup,
 } = require('~/server/controllers/auth/TwoFactorAuthController');
 const { logoutController } = require('~/server/controllers/auth/LogoutController');
+const { forgetExportCookie } = require('~/server/services/tenantExportCookie');
 const { loginController } = require('~/server/controllers/auth/LoginController');
 const { findBalanceByUser, upsertBalanceFields } = require('~/models');
 const { getAppConfig } = require('~/server/services/Config');
@@ -70,7 +71,8 @@ const getCloudFrontAuthCookieRefreshResult = (req, res) => {
 
 const ldapAuth = !!process.env.LDAP_URL && !!process.env.LDAP_USER_SEARCH_BASE;
 //Local
-router.post('/logout', middleware.requireJwtAuth, logoutController);
+/** TENANT-ONLY: the person's own export does not outlive their session. */
+router.post('/logout', middleware.requireJwtAuth, forgetExportCookie, logoutController);
 router.post(
   '/login',
   requirePreAuthTenantContext,

@@ -10,6 +10,7 @@ import { clientsDir } from "../../tenant/install.mjs";
 import { DEFAULT_CODE_PORT, isCodeService, loadTenant } from "../../tenant/tenant.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { can, normalizeEmail } from "../../tenant/capabilities.mjs";
+import { adoptUnowned, cardsUnowned } from "../../erasure/unowned.mjs";
 import { userIdOfEmail } from "../../tenant/scope.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
@@ -41,8 +42,15 @@ if (!process.env.VERA_TENANT_DIR) throw new Error("code: VERA_TENANT_DIR is not 
 const tenant = loadTenant(process.env.VERA_TENANT_DIR);
 const questions = createGateBroker();
 const words = notificationsIn(tenant.locale.default);
-/** Leaves a notification for the escalation service to push (`escalation/notices.mjs`); with no `userId` it is the owner's. */
-const leave = ({ from, text }, userId) => leaveNotice(questions.dir(), { ...(userId ? { userId } : {}), title: from, text });
+// The cards an earlier release wrote with no person are the owner's from here (`../../erasure/unowned.mjs`): a card names its person by address.
+adoptUnowned({ tenant, log: (line) => log({ level: "info", msg: line }), as: (served) => normalizeEmail(served.access.owner), passes: [["delegated cards", (address) => cardsUnowned(join(stateDir, "board.json"), address)]] });
+/** Leaves a notification for the escalation service to push (`escalation/notices.mjs`), for the person `userId`; with none known nobody is told. */
+const leave = ({ from, text }, userId) => {
+  if (userId) leaveNotice(questions.dir(), { userId, title: from, text });
+  else log({ level: "warn", msg: "a notice was dropped: the installation knows no user id of its person" });
+};
+/** The owner's own user id: who is told what is the installation's to hear. */
+const ownerUserId = () => userIdOfEmail(tenant, tenant.access.owner);
 /** A Jira card is a client's to read: what goes wrong is said to the owner alone. */
 const jiraOf = ({ id, site, app, delegators }) =>
   createJira({
@@ -52,7 +60,7 @@ const jiraOf = ({ id, site, app, delegators }) =>
     delegators: delegators.map(({ accountId }) => accountId),
     // What a client reads is in the card's language (`language.mjs`), never the installation's.
     words: (language) => chatStrings(language ?? "en").code.jira.status,
-    tellOwner: (tell, subject) => leave(words.codeNotice({ kind: JIRA_NOTICES[tell], subject })),
+    tellOwner: (tell, subject) => leave(words.codeNotice({ kind: JIRA_NOTICES[tell], subject }), ownerUserId()),
   });
 // Vera's app of each Linear installation: the tracker adapter and the connecting from Settings use the same one, so its token is renewed once.
 const linearApps = new Map(tenant.code.installations.filter((each) => each.tracker === "linear").map((each) => [each.id, appOf(tenant, each, stateDir)]));
@@ -85,8 +93,8 @@ const service = createCodeService({
   userIdOf: (email) => userIdOfEmail(tenant, email),
   mayPublish: (email) => can(tenant, email, "users.manage"),
   notify: (notice, person, userId) => {
-    if (person && !userId && normalizeEmail(person) !== normalizeEmail(tenant.access.owner)) return;
-    leave(notice, userId);
+    const owners = !person || normalizeEmail(person) === normalizeEmail(tenant.access.owner);
+    leave(notice, userId ?? (owners ? ownerUserId() : null));
   },
   zone: tenant.locale.timezone,
   strings: chatStrings(tenant.locale.default).code,
@@ -117,7 +125,7 @@ const mcp = tenant.servers.some(isCodeService)
       find: service.find,
       ticket: service.ticket,
       authorize: access.authorize,
-      overview: ({ email, project }) => overview({ trackerDown: chatStrings(tenant.locale.default).code.surface.trackerDown, board: service.store.state, status: service.status(), email, owner: tenant.access.owner, project, now: Date.now() }),
+      overview: ({ email, project }) => overview({ trackerDown: chatStrings(tenant.locale.default).code.surface.trackerDown, board: service.store.state, status: service.status(), email, project, now: Date.now() }),
     })
   : undefined;
 
@@ -128,7 +136,7 @@ const currentTenant = () => {
     return null;
   }
 };
-const erase = createErasureRoute({ tenant: currentTenant, tenantId: tenant.id, log, erase: async (person) => service.erase(person), remaining: (person) => service.eraseRemaining(person), cancel: (person) => service.eraseOver(person), done: (person) => service.eraseOver(person) });
+const erase = createErasureRoute({ tenant: currentTenant, tenantId: tenant.id, log, erase: async (person) => service.erase(person), remaining: (person) => service.eraseRemaining(person), cancel: (person) => service.eraseOver(person), done: (person) => service.eraseOver(person), exporters: service.exporters });
 
 const administers = administersFrom(() => loadTenant(process.env.VERA_TENANT_DIR), can);
 const setup = createSetup({ domain: tenant.domain, linear: linearApps, administers, app, projects: tenant.code.projects, tokenOf: ({ credential }) => credentialReader(tenant, credential)(), log });

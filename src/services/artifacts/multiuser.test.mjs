@@ -138,20 +138,18 @@ test("an id another person holds is taken, with or without replace, and the arti
   assert.equal(JSON.parse(readFileSync(join(s.root, "shared-id", "artifact.json"), "utf8")).userId, "uA");
 });
 
-test("an artifact with no stamp is the owner's and nobody else's", async (t) => {
+test("an artifact with no stamp is nobody's, the owner's included", async (t) => {
   const s = await start(t);
   const legacy = join(s.root, "old-one");
   mkdirSync(legacy, { recursive: true });
   writeFileSync(join(legacy, "index.html"), HTML);
   writeFileSync(join(legacy, "artifact.json"), JSON.stringify({ slug: "old-one", title: "Old", project: "p", question: "q", by: "agent", createdAt: "2026-01-01T00:00:00Z" }));
-  assert.deepEqual((await (await s.rest(OWNER, "GET", "/artifacts")).json()).items.map((i) => i.slug), ["old-one"]);
-  assert.deepEqual((await (await s.rest(A, "GET", "/artifacts")).json()).items, []);
-  assert.equal((await s.rest(A, "GET", "/artifacts/old-one")).status, 404);
-  assert.equal((await s.rest(A, "POST", "/artifacts/old-one/close", {})).status, 404);
-  assert.equal((await s.tool(A, "close_artifact", { slug: "old-one" })).isError, true);
-  assert.equal((await s.rest(A, "POST", "/artifacts", body("old-one", { replace: true }))).status, 409, "and it cannot be replaced by another person");
-  assert.equal((await s.rest(OWNER, "POST", "/artifacts/old-one/seen", {})).status, 200);
-  assert.equal((await s.tool(OWNER, "close_artifact", { slug: "old-one" })).isError, false);
+  for (const who of [OWNER, A]) {
+    assert.deepEqual((await (await s.rest(who, "GET", "/artifacts")).json()).items, []);
+    assert.equal((await s.rest(who, "GET", "/artifacts/old-one")).status, 404);
+    assert.equal((await s.rest(who, "POST", "/artifacts/old-one/close", {})).status, 404);
+    assert.equal((await s.rest(who, "POST", "/artifacts", body("old-one", { replace: true }))).status, 409, "and nobody replaces it");
+  }
 });
 
 test("a call with no identity, a forged one, or one minted for another service is refused", async (t) => {
@@ -202,12 +200,11 @@ test("the push of a new artifact goes to its person's devices only, and its clos
     startedAt: Date.now(),
   });
   await w.tick();
-  assert.deepEqual(pushes.sort(), [["artifact-a-pushed", "uA"], ["artifact-b-pushed", "uB"], ["artifact-old-pushed", null]].sort());
+  assert.deepEqual(pushes.sort(), [["artifact-a-pushed", "uA"], ["artifact-b-pushed", "uB"]]);
   await s.rest(A, "POST", "/artifacts/a-pushed/close", {});
   await s.rest(B, "POST", "/artifacts/b-pushed/close", {});
-  await s.store.close("old-pushed");
   await w.tick();
-  assert.deepEqual(closes.map(([tags, uid]) => [[...tags], uid]).sort((x, y) => String(x[1]).localeCompare(String(y[1]))), [[["artifact-old-pushed"], null], [["artifact-a-pushed"], "uA"], [["artifact-b-pushed"], "uB"]].sort((x, y) => String(x[1]).localeCompare(String(y[1]))), "one close per person");
+  assert.deepEqual(closes.map(([tags, uid]) => [[...tags], uid]).sort((x, y) => String(x[1]).localeCompare(String(y[1]))), [[["artifact-a-pushed"], "uA"], [["artifact-b-pushed"], "uB"]]);
 });
 
 test("the operator key acts as the owner: the owner's records, nobody else's, over HTTP and MCP", async (t) => {
@@ -215,7 +212,7 @@ test("the operator key acts as the owner: the owner's records, nobody else's, ov
   const legacy = join(s.root, "old-one");
   mkdirSync(legacy, { recursive: true });
   writeFileSync(join(legacy, "index.html"), HTML);
-  writeFileSync(join(legacy, "artifact.json"), JSON.stringify({ slug: "old-one", title: "Old", project: "p", question: "q", by: "agent", createdAt: "2026-01-01T00:00:00Z" }));
+  writeFileSync(join(legacy, "artifact.json"), JSON.stringify({ slug: "old-one", title: "Old", project: "p", question: "q", by: "agent", createdAt: "2026-01-01T00:00:00Z", userId: "uOwner" }));
   await s.rest(OWNER, "POST", "/artifacts", body("owner-made"));
   await s.rest(A, "POST", "/artifacts", body("a-sketch"));
   const op = (method, path, payload) => s.rest(null, method, path, payload, OPERATOR);

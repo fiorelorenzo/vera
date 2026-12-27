@@ -4,7 +4,7 @@ Let people delegate tracker cards to Vera, worked on their own computers. Open *
 
 ## Set it up
 
-1. Press **Turn Vera Code on**. It takes about a minute, during which the assistant may not answer.
+1. Press **Turn Vera Code on**. It takes about three minutes, during which the assistant keeps answering.
 2. Under **Connect Linear**, make Vera's app in Linear, paste the three keys and approve it.
 3. Add the **GitHub App**: press **Create the App on GitHub**, or use an app you already have.
 4. Press **Add a project** and say which repository a card of it is worked in.

@@ -241,6 +241,8 @@ const startServer = async () => {
   logger.info('Connected to MongoDB');
   /** TENANT-ONLY: before anything writes, records without a tenant get the installation's. */
   await require('./services/tenantScope').stampInstallationRecords();
+  /** TENANT-ONLY: somebody taken out of every role takes their pending invite link with them (`services/tenantInvites.js`). */
+  require('./services/tenantInvites').watchRemovals();
   /** TENANT-ONLY: with the database as the settings source, the current settings are read before anything is served. */
   await require('./services/tenantSettings').start({ db: () => mongoose.connection.db });
   startCodeEnvironmentLifecycleReconciler({ mongoose });
@@ -289,6 +291,8 @@ const startServer = async () => {
   await initializeFavorites(await loadCustomConfig(false, { storageSelection: true }));
   registerShutdownTask('favorites persistence', closeFavorites, { priority: -100 });
   const appConfig = await getAppConfig({ baseOnly: true });
+  /** TENANT-ONLY: what this head starts with, which a configuration taken later is compared with. */
+  require('./services/tenantConfigReload').remember();
   await configureSubagentTaskRouting(appConfig?.endpoints?.agents?.subagentActivity);
   registerBackgroundTaskShutdown({
     interruptGraceMs: appConfig?.endpoints?.agents?.backgroundTasks?.shutdownInterruptGraceMs,
@@ -565,6 +569,7 @@ const startServer = async () => {
   app.use('/api/messages', routes.messages);
   app.use('/api/convos', routes.convos);
   /** TENANT-ONLY: invite and reset links; two of its calls take no session, so it is mounted before the router below. */
+  app.use('/api/tenant/config', routes.tenantConfig);
   app.use('/api/tenant/invites', routes.tenantInvites);
   /** TENANT-ONLY: a person's guests from outside the installation: invite one from a share dialog, list and end one's own. */
   app.use('/api/tenant/guests', routes.tenantGuests);
@@ -753,6 +758,8 @@ const startServer = async () => {
         require('./services/tenantGuests').startGuestSweep();
         /** TENANT-ONLY: takes up the erasures a restart or a failure left unfinished, every half minute (`services/tenantErasure.js`). */
         require('./services/tenantErasure').startErasureRunner();
+        /** TENANT-ONLY: prepares the exports people asked for and removes the expired ones (`services/tenantExport.js`). */
+        require('./services/tenantExport').startExportRunner();
         /** TENANT-ONLY: records the end of an app's access whose day has passed, where apps may be let in. */
         require('./services/outside/access').startOutsideSweep();
       });

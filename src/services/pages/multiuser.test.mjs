@@ -128,15 +128,14 @@ test("the count and size caps are each person's own: A filling theirs does not r
   assert.equal((await s.call(B, "page_list")).json.total, 1, "and B's list says nothing of A's 500");
 });
 
-test("a page with no stamp is the owner's and nobody else's", async (t) => {
+test("a page with no stamp is nobody's, the owner's included", async (t) => {
   const legacy = { id: "a1".repeat(8), title: "Old draft", content: "from before", parentId: null, revision: 1, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", history: [] };
   const s = await start(t, { seed: [legacy] });
-  assert.equal((await s.call(OWNER, "page_read", { id: legacy.id })).json.content, "from before");
-  assert.equal((await s.call(OWNER, "page_edit", { id: legacy.id, baseRevision: 1, content: "edited" })).json.revision, 2);
-  assert.equal((await s.call(A, "page_read", { id: legacy.id })).isError, true);
-  assert.equal((await s.call(A, "page_list")).json.total, 0);
-  assert.equal((await s.call(A, "page_edit", { id: legacy.id, baseRevision: 2, content: "stolen" })).isError, true);
-  assert.equal(JSON.parse(readFileSync(s.file, "utf8")).pages[0].userId, undefined, "an edit by the owner leaves it as it was written");
+  for (const who of [OWNER, A]) {
+    assert.equal((await s.call(who, "page_read", { id: legacy.id })).isError, true);
+    assert.equal((await s.call(who, "page_list")).json.total, 0);
+    assert.equal((await s.call(who, "page_edit", { id: legacy.id, baseRevision: 1, content: "stolen" })).isError, true);
+  }
 });
 
 test("a call with no identity, a forged one, or one minted for another service is refused", async (t) => {

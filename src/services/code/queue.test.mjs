@@ -20,7 +20,7 @@ function setup(t, options = {}) {
   const board = createBoard({ store, tracker: () => tracker, strings: chatStrings("en").code.waits, now: () => clock.at, ...options });
   const card = (id, facts = {}, createdAt = "2026-01-01T00:00:00Z") => {
     tracker.cards[id] = facts;
-    board.enqueue({ installation: "lin", delivery: `d-${id}`, sessionId: `s-${id}`, card: { id, identifier: id.toUpperCase(), priority: facts.priority ?? 0, createdAt, due: facts.due, position: facts.position, blockedBy: facts.blockedBy } });
+    board.enqueue({ person: "ada@example.com", installation: "lin", delivery: `d-${id}`, sessionId: `s-${id}`, card: { id, identifier: id.toUpperCase(), priority: facts.priority ?? 0, createdAt, due: facts.due, position: facts.position, blockedBy: facts.blockedBy } });
   };
   const change = (id, facts) => Object.assign(tracker.cards[id], facts);
   const take = async () => {
@@ -201,12 +201,12 @@ test("the lowest of the total, the project's, the machine's by name and the mach
   const { board, tracker } = setup(t, { limits, projects: [{ id: "app" }, { id: "web", atOnce: 1 }] });
   for (const [id, project] of [["w1", "web"], ["w2", "web"], ["a1", "app"], ["a2", "app"], ["a3", "app"], ["a4", "app"]]) {
     tracker.cards[id] = {};
-    board.enqueue({ installation: "lin", project, delivery: `d-${id}`, card: { id, priority: 0, createdAt: "2026-01-01T00:00:00Z", identifier: id } });
+    board.enqueue({ person: "ada@example.com", installation: "lin", project, delivery: `d-${id}`, card: { id, priority: 0, createdAt: "2026-01-01T00:00:00Z", identifier: id } });
   }
   // One card a project of one takes comes first in the order.
   board.first("lin:w2", true);
   board.first("lin:w1", true);
-  const about = (name, capacity) => ({ name, capacity, canRun: true });
+  const about = (name, capacity) => ({ name, capacity, canRun: true, person: "ada@example.com" });
   board.report("desk", about("desk", 16));
   board.report("laptop", about("laptop", 1));
   const take = async (runner, capacity) => (await board.assign({ runner, capacity }))?.id ?? null;

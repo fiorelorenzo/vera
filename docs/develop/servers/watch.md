@@ -139,7 +139,7 @@ A watch belongs to the user who created it: `/mcp` reads the signed identity (`x
 audience `watch`; the bearer is unchanged and still required) and every `watch_*` tool shows and touches only the caller's
 watches. Another user's id answers "no such watch", as an unknown id does; the same page and rule can be watched by two
 users, and the limits (20 active, 100 stored) count per user. An alert is posted to the watch's owner through
-`say({ userId })`: that user's own inbox sender and that user's devices. A watch written before the installation had several
-users carries no user and is the owner's. A call with no identity, or a forged one, is refused. With one user nothing is
+`say({ userId })`: that user's own inbox sender and that user's devices. A watch that names nobody is nobody's: it is neither checked
+nor alerted; those an earlier release wrote are given to the owner as the service starts. A call with no identity, or a forged one, is refused. With one user nothing is
 stamped, nothing is filtered and the service keeps pinning the one sender's token file (`LIBRECHAT_INBOX_TOKEN_FILE`); with
 several users it leaves that variable empty and `say` resolves each recipient's sender from the tenant.

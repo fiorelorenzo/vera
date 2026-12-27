@@ -48,7 +48,7 @@ function intake(t, { installation = {}, projects = [{ id: "app", installation: "
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-12-22T12:00:00Z") };
   const tracker = linear();
-  const service = createCodeService({ stateDir: dir, owner: OWNER, installations: [{ id: "lin", ...installation }], projects, trackers: new Map([["lin", tracker]]), questions: createGateBroker({ dir: () => join(dir, "gates") }), strings, webhookSecret: () => secret, now: () => clock.at });
+  const service = createCodeService({ userIdOf: (email) => (email === OWNER ? "u-owner" : null), stateDir: dir, owner: OWNER, installations: [{ id: "lin", ...installation }], projects, trackers: new Map([["lin", tracker]]), questions: createGateBroker({ dir: () => join(dir, "gates") }), strings, webhookSecret: () => secret, now: () => clock.at });
   const send = async (name, options) => {
     const { raw, headers, body } = delivery(name, { at: clock.at, ...options });
     const answer = service.intake.receive(headers, raw);
@@ -139,7 +139,7 @@ test("a session is left at work only where its card is in hand: a reply or a men
 
 test("a reply answers the run's question only in the session it was asked in, written after it, by whom it was put to", async (t) => {
   const { code, issueId, session } = await delegated(t);
-  const { gateId } = await code.questions.create({ question: "Quale?", options: ["Il primo", "Il secondo"], form: { code: true } });
+  const { gateId } = await code.questions.create({ question: "Quale?", options: ["Il primo", "Il secondo"], form: { code: true }, userId: "u-owner" });
   const ask = { gate: gateId, question: "Quale?", options: ["Il primo", "Il secondo"], cardOptions: ["The first", "The second"], sessionId: session, to: OWNER, at: code.clock.at };
   const asked = (over) => code.service.store.update((state) => (Object.values(state.cards)[0].ask = { ...ask, ...over }));
   let n = 0;

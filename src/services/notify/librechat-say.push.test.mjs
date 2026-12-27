@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { useInboxTenant } from "../../shared/multi-user.fixture.mjs";
+import { USERS, useInboxTenant } from "../../shared/multi-user.fixture.mjs";
+
+/** Whose pushes these are: the installation's one person. */
+const ME = USERS.owner.uid;
 
 // Subscription and presence files are read at import: point them at a scratch directory first,
 // so nothing here reads or prunes the live subscription list.
@@ -13,8 +16,8 @@ let pushToEveryDevice;
 let escalate;
 const NOW = 2_000_000_000_000;
 const subs = [
-  { endpoint: "https://push/mac", keys: {}, deviceId: "mac", kind: "desktop" },
-  { endpoint: "https://push/phone", keys: {}, deviceId: "phone", kind: "mobile" },
+  { endpoint: "https://push/mac", keys: {}, deviceId: "mac", kind: "desktop", userId: ME },
+  { endpoint: "https://push/phone", keys: {}, deviceId: "phone", kind: "mobile", userId: ME },
 ];
 const payload = { from: "task-a", conversationId: "c1", text: "done", tag: "chat-c1" };
 
@@ -23,7 +26,10 @@ before(async () => {
   useInboxTenant(dir);
   process.env.LIBRECHAT_PUSH_FILE = join(dir, "subscriptions.json");
   process.env.LIBRECHAT_PRESENCE_FILE = join(dir, "presence.json");
-  ({ pushToSubscribers, pushToEveryDevice, escalate } = await import("./librechat-say.mjs"));
+  const real = await import("./librechat-say.mjs");
+  ({ escalate } = real);
+  pushToSubscribers = (payload, deps) => real.pushToSubscribers(payload, { userId: ME, ...deps });
+  pushToEveryDevice = (payload, deps) => real.pushToEveryDevice(payload, { userId: ME, ...deps });
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
 beforeEach(() => {
@@ -49,7 +55,7 @@ function recorder(overrides = {}) {
 }
 
 test("an active desktop keeps the phone quiet now and schedules it behind the delay", async () => {
-  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 5_000 } });
+  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 5_000, userId: ME } });
   const r = recorder();
   const result = await pushToSubscribers(payload, r.deps);
   assert.deepEqual(r.sent, []);
@@ -75,23 +81,23 @@ test("a subscription the push service reports gone is removed from the list", as
 });
 
 test("escalation: he left the desktop, so the held-back phone is notified", async () => {
-  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 200_000 } });
+  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 200_000, userId: ME } });
   const r = recorder();
-  const out = await escalate({ payload, endpoints: ["https://push/phone"], delayMs: 1 }, { now: () => NOW, sleep: async () => {}, send: r.deps.send });
+  const out = await escalate({ payload, endpoints: ["https://push/phone"], delayMs: 1, userId: ME }, { now: () => NOW, sleep: async () => {}, send: r.deps.send });
   assert.deepEqual(r.sent.map((s) => s.endpoint), ["https://push/phone"]);
   assert.equal(out.sent, 1);
 });
 
 test("escalation: he is still looking after the delay, so the phone stays silent", async () => {
-  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 10_000 } });
+  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 10_000, userId: ME } });
   const r = recorder();
-  const out = await escalate({ payload, endpoints: ["https://push/phone"], delayMs: 1 }, { now: () => NOW, sleep: async () => {}, send: r.deps.send });
+  const out = await escalate({ payload, endpoints: ["https://push/phone"], delayMs: 1, userId: ME }, { now: () => NOW, sleep: async () => {}, send: r.deps.send });
   assert.equal(out.skipped, true);
   assert.deepEqual(r.sent, []);
 });
 
 test("pushToEveryDevice: every device is pushed now even while a desktop is active, with the path and tag intact", async () => {
-  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 5_000 } });
+  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 5_000, userId: ME } });
   const seen = [];
   const send = async (s, p, opts) => { seen.push({ endpoint: s.endpoint, urgency: opts?.urgency, p }); return { ok: true, gone: false, status: 201, detail: "" }; };
   const decision = { from: "Aria", text: "Approve the payout?", path: "/c/new?ask=gate_x", tag: "gate-g1", conversationId: null };

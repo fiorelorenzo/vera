@@ -198,6 +198,14 @@ test("an action page is read from the path, never the host", () => {
   for (const url of ["https://checkout.e.test/", "https://billing-cost.console.alibabacloud.com/home", "https://e.test/billing", "https://e.test/payments/payment-history", "https://e.test/invoice/home/intl/record", "https://e.test/checkouts-are-fun-to-read-about", "", "not a url"]) assert.equal(isActionPage(url), false, url);
 });
 
+test("a chat's page with a bad escape in its address is still read for what it is", () => {
+  for (const url of ["https://e.test/%63heckout?x=%ff", "https://e.test/%63heckout/%ff", "https://e.test/%63he%63kout/%ff", "https://e.test/a/%70ayouts?y=%E0%A4%A"]) {
+    assert.equal(isActionPage(url), true, url);
+    assert.deepEqual(judgeCall({ tool: "press_key", args: '{"key":"Enter"}', target: { elements: [], page: { title: "Page", url } } }, { classes: [] }).map((h) => h.rule), ["page:action-path"], url);
+  }
+  assert.equal(isActionPage("https://e.test/inbox%ff?x=checkout"), false);
+});
+
 test("judgeCall: navigation, a script and a password fill are never held, and an upload is judged by the control it goes to", () => {
   const rules = { classes: [["deletion", /\bdelete\b/i]] };
   assert.deepEqual(judgeCall({ tool: "navigate_page", args: '{"url":"https://e.test/delete"}' }, rules), []);

@@ -5,7 +5,10 @@ import http from "node:http";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { useInboxTenant } from "../../shared/multi-user.fixture.mjs";
+import { USERS, useInboxTenant } from "../../shared/multi-user.fixture.mjs";
+
+/** Whose pushes these are: the installation's one person. */
+const ME = USERS.owner.uid;
 
 // The push, presence, close and closed-tag files all hang off one scratch directory, set before
 // the module loads, so nothing here reads or writes the live push state.
@@ -21,9 +24,9 @@ let inboxConversation = "conv-77";
 const inboxBodies = [];
 const NOW = 2_000_000_000_000;
 const subs = [
-  { endpoint: "https://push/mac", keys: {}, deviceId: "mac", kind: "desktop" },
-  { endpoint: "https://push/phone", keys: {}, deviceId: "phone", kind: "mobile" },
-  { endpoint: "https://push/tablet", keys: {}, deviceId: "tablet", kind: "mobile" },
+  { endpoint: "https://push/mac", keys: {}, deviceId: "mac", kind: "desktop", userId: ME },
+  { endpoint: "https://push/phone", keys: {}, deviceId: "phone", kind: "mobile", userId: ME },
+  { endpoint: "https://push/tablet", keys: {}, deviceId: "tablet", kind: "mobile", userId: ME },
 ];
 const ok = { ok: true, gone: false, status: 201, detail: "" };
 
@@ -44,7 +47,11 @@ before(async () => {
   useInboxTenant(dir);
   process.env.LIBRECHAT_PUSH_FILE = join(dir, "subscriptions.json");
   process.env.LIBRECHAT_PRESENCE_FILE = join(dir, "presence.json");
-  ({ say, pushToSubscribers, pushToEveryDevice, closeNotifications, drainClosures, escalate } = await import("./librechat-say.mjs"));
+  const real = await import("./librechat-say.mjs");
+  ({ closeNotifications, drainClosures, escalate } = real);
+  say = (args, deps) => real.say({ userId: ME, ...args }, deps);
+  pushToSubscribers = (payload, deps) => real.pushToSubscribers(payload, { userId: ME, ...deps });
+  pushToEveryDevice = (payload, deps) => real.pushToEveryDevice(payload, { userId: ME, ...deps });
 });
 after(() => {
   server.close();
@@ -139,7 +146,7 @@ test("a push without a tag is a programming error: it throws and sends nothing, 
 });
 
 test("the delayed wave carries the same tag and the time it was scheduled", async () => {
-  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 5_000 } });
+  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 5_000, userId: ME } });
   const jobs = [];
   const r = recorder();
   await pushToSubscribers({ from: "x", text: "y", conversationId: "c1", tag: "chat-c1" }, { send: r.send, now: NOW, schedule: (j) => jobs.push(j) });
@@ -149,7 +156,7 @@ test("the delayed wave carries the same tag and the time it was scheduled", asyn
 });
 
 test("a close goes to EVERY subscription even while a desktop is active, as a close payload with high urgency", async () => {
-  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 5_000 } });
+  setPresence({ mac: { kind: "desktop", active: true, at: NOW - 5_000, userId: ME } });
   await pushed("gate-g1");
   const r = recorder();
   const out = await closeNotifications({ tags: ["gate-g1"], at: NOW }, { send: r.send, now: NOW });
@@ -160,7 +167,7 @@ test("a close goes to EVERY subscription even while a desktop is active, as a cl
 });
 
 test("a close for a conversation names every tag it holds but a gate's, and the conversation; and also ignores an active phone", async () => {
-  setPresence({ phone: { kind: "mobile", active: true, at: NOW - 1_000 } });
+  setPresence({ phone: { kind: "mobile", active: true, at: NOW - 1_000, userId: ME } });
   await pushed("chat-conv-5", "conv-5");
   await pushed("run-ENG-1", "conv-5");
   await pushed("gate-g9", "conv-5");
@@ -233,7 +240,7 @@ test("no subscriptions: a close is sent to nobody and still recorded for the del
 test("the delayed wave is skipped when the notification was closed after it was scheduled, and goes out when it was closed before", async () => {
   setPresence({});
   const payload = { from: "x", text: "y", conversationId: "c1", tag: "chat-c1", at: NOW - 200_000 };
-  const job = { payload, endpoints: ["https://push/phone"], delayMs: 1, scheduledAt: NOW - 200_000 };
+  const job = { payload, endpoints: ["https://push/phone"], delayMs: 1, userId: ME, scheduledAt: NOW - 200_000 };
   const r = recorder();
   await closeNotifications({ conversationId: "c1", at: NOW - 100_000 }, { send: async () => ok, now: NOW - 100_000 });
   const skipped = await escalate(job, { now: () => NOW, sleep: async () => {}, send: r.send });
@@ -248,7 +255,7 @@ test("the delayed wave of a gate is not skipped because its conversation was ope
   const payload = { from: "x", text: "y", conversationId: "c1", tag: "gate-g1", url: "http://l/d/x/y" };
   await closeNotifications({ conversationId: "c1" }, { send: async () => ok, now: NOW - 10 });
   const r = recorder();
-  const out = await escalate({ payload, endpoints: ["https://push/phone"], delayMs: 1, scheduledAt: NOW - 100 }, { now: () => NOW, sleep: async () => {}, send: r.send });
+  const out = await escalate({ payload, endpoints: ["https://push/phone"], delayMs: 1, userId: ME, scheduledAt: NOW - 100 }, { now: () => NOW, sleep: async () => {}, send: r.send });
   assert.equal(out.sent, 1);
 });
 
@@ -285,7 +292,7 @@ test("each device is sent a close for exactly the tags it holds", async () => {
 
 test("a delayed wave to the phone adds it to the tag's devices instead of replacing the desktop", async () => {
   await pushed("chat-c1", "c1", NOW - 1000, ["https://push/mac"]);
-  const job = { payload: { from: "x", text: "y", conversationId: "c1", tag: "chat-c1", at: NOW - 2000 }, endpoints: ["https://push/phone"], delayMs: 1, scheduledAt: NOW - 2000 };
+  const job = { payload: { from: "x", text: "y", conversationId: "c1", tag: "chat-c1", at: NOW - 2000 }, endpoints: ["https://push/phone"], delayMs: 1, userId: ME, scheduledAt: NOW - 2000 };
   await escalate(job, { now: () => NOW, sleep: async () => {}, send: async () => ok });
   const r = recorder();
   await closeNotifications({ tags: ["chat-c1"] }, { send: r.send, now: NOW });
