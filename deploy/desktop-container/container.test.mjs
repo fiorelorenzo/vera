@@ -383,7 +383,8 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
     for (const keys of ["ctrl+shift+o", "ctrl+shift+o", "ctrl+h", "escape", "alt+w", "n"]) assert.equal(await press(keys), "true", keys);
     assert.match(await x11(desktop, TITLES), /^sheet\.ods : 2 /m);
     assert.equal(await press("ctrl+w"), "true", "one of its two windows closed");
-    await x11(desktop, KEY, "ctrl+w");
+    // The container may end before the exec that closes its last window has returned, which then fails: only how it ended is asked.
+    await x11(desktop, KEY, "ctrl+w").catch(() => {});
     assert.equal(await docker("wait", desktop), "1");
     assert.match((await run("docker", ["logs", "--tail", "20", desktop])).stderr, /desktop: the document was closed/);
     await docker("rm", desktop);
@@ -429,7 +430,8 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
   });
 
   await t.test("a part it needs dying ends the container and says which", async () => {
-    await evaluate(control, "for (const p of fs.readdirSync('/proc')) try { if (fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').startsWith('openbox')) process.kill(Number(p), 'SIGKILL') } catch {}");
+    // The container may end before this exec has returned, which then fails: only how it ended is asked.
+    await evaluate(control, "for (const p of fs.readdirSync('/proc')) try { if (fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').startsWith('openbox')) process.kill(Number(p), 'SIGKILL') } catch {}").catch(() => {});
     assert.equal(await docker("wait", control), "1");
     assert.match((await run("docker", ["logs", "--tail", "20", control])).stderr, /desktop: the window manager exited/);
   });
