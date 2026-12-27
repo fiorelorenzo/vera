@@ -82,6 +82,7 @@ jest.mock('~/models', () => {
     deleteUserKey: jest.fn().mockResolvedValue(undefined),
     deleteToolCalls: jest.fn().mockResolvedValue(undefined),
     deleteUserAgents: jest.fn().mockResolvedValue(undefined),
+    deleteUserPersonAgents: jest.fn().mockResolvedValue(undefined),
     deleteTokens: jest.fn().mockResolvedValue(undefined),
     deleteConvos: jest.fn().mockResolvedValue(undefined),
     deleteFiles: jest.fn().mockResolvedValue(undefined),

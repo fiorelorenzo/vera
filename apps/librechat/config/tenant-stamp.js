@@ -54,6 +54,7 @@ const SCOPED = [
   'memoryentries',
   'messages',
   'passkeys',
+  'personagents',
   'pluginauths',
   'presets',
   'promptgroups',

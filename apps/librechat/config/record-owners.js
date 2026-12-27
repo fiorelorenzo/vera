@@ -91,6 +91,7 @@ const PERSON = {
     holds: 'string',
     why: 'the state of the check for something new',
   },
+  personagents: { field: 'user', holds: 'objectId', why: 'the agents they made for themselves' },
   quickprompts: { field: 'user', holds: 'string', why: 'one document of suggestions per person' },
   hooksettings: { field: 'user', holds: 'string', why: 'one row per person' },
   machines: { field: 'user', holds: 'string', why: 'a machine they paired, with its key' },

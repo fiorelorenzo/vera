@@ -126,6 +126,7 @@ export {
   createMCPAuthorityDatabaseSourceRevision,
   digestMCPAuthorityValue,
   CHAT_SOURCE,
+  personAgentNameKey,
 } from './methods';
 export { FAVORITE_ITEM_TYPES } from './types/favorite';
 export {

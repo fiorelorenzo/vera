@@ -182,6 +182,12 @@ describe('eraseUserData', () => {
     const { skillId } = await seedUser(userId);
     const other = await seedUser(otherId);
     const { deps, checkpointDeletion, order } = createDeps();
+    for (const owner of [userId, otherId]) {
+      await mongoose.models.PersonAgent.create([
+        { user: owner, state: 'live', name: 'Scout', nameKey: 'scout', instructions: 'mine' },
+        { user: owner, state: 'draft' },
+      ]);
+    }
 
     await eraseUserData({ userId: user, tenantId: 'tenant-1', checkpointer: { ttl: 60 } }, deps);
 
@@ -210,6 +216,8 @@ describe('eraseUserData', () => {
     expect(deps.disconnectMCPServer).toHaveBeenCalledWith(`acl-${user}`);
     expect(deps.disconnectMCPServer).toHaveBeenCalledWith(`legacy-${user}`);
     expect(await count('SharedLink', { user })).toBe(0);
+    expect(await count('PersonAgent', { user: userId })).toBe(0);
+    expect(await count('PersonAgent', { user: otherId })).toBe(2);
     expect(await count('AclEntry', { principalId: userId })).toBe(0);
     await finishSkillCleanup(skillId);
     expect(await count('Transaction', { user: userId })).toBe(0);
