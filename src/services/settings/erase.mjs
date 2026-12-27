@@ -87,7 +87,7 @@ const LEFT_BEHIND = {
   pages: ({ svcState, tenantId }, { userId }) => says(join(svcState, "vera", tenantId, "pages", "pages.json"), [userId]),
   watch: ({ svcState, tenantId }, { userId }) => says(join(svcState, "vera", tenantId, "watch", "watch.json"), [userId]),
   // Which repositories are theirs is the database's to say, so any repository there counts.
-  projects: ({ svcState, tenantId }) => filesIn(join(svcState, "vera", tenantId, "projects", "repos")).length > 0,
+  projects: ({ svcState, tenantId }) => ["repos", "removed/repos"].some((dir) => filesIn(join(svcState, "vera", tenantId, "projects", dir)).length > 0),
   skills: ({ skillsDir, svcSkillsDir }, { userId }) => [skillsDir, svcSkillsDir].some((dir) => Boolean(dir) && existsSync(join(dir, "people", userId))),
   // What these two hold of a person is in memory: a service that is off holds nothing.
   "code-reader": () => false,

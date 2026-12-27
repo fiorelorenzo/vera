@@ -96,7 +96,7 @@ export function createHttp({ projects, authorize, fileBytes, log = () => {} }) {
       // The head says a project was deleted; what goes is decided by its database, never by the call.
       case "POST gone":
         if (caller.voice || caller.machine) return send(res, 403, { error: "only the head says a project was deleted" });
-        return send(res, 200, { removed: await projects.removeGone([id]) });
+        return send(res, 200, { removed: await projects.removeGone(id) });
       case "GET brief":
         return send(res, 200, await projects.brief(caller, id));
       case "GET page": {

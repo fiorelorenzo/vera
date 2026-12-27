@@ -10,7 +10,7 @@ import {
 } from '@librechat/client';
 import type { TChatProject } from 'librechat-data-provider';
 import type { ComponentProps } from 'react';
-import { useDeleteProjectMutation } from '~/data-provider';
+import { useDeleteProjectMutation, useGetStartupConfig } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
 
@@ -32,6 +32,8 @@ export default function ProjectDeleteDialog({
   const location = useLocation();
   const deleteProject = useDeleteProjectMutation();
   const { showToast } = useToastContext();
+  /** TENANT-ONLY: where the installation keeps a project's pages, they go with it. */
+  const { data: startupConfig } = useGetStartupConfig();
 
   const confirmDelete = () => {
     deleteProject.mutate(project._id, {
@@ -58,6 +60,9 @@ export default function ProjectDeleteDialog({
         </OGDialogHeader>
         <div className="text-text-secondary text-sm">
           {localize('com_ui_delete_project_confirm', { name: project.name })}
+          {startupConfig?.projectPagesEnabled === true
+            ? ` ${localize('com_ui_delete_project_pages')}`
+            : null}
         </div>
         <div className="flex justify-end gap-4 pt-4">
           <OGDialogClose asChild>

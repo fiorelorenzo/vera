@@ -21,7 +21,8 @@ import { createMemoryEraser } from "../services/memory-gate/erase.mjs";
 import { readState, writeState } from "../services/memory-gate/cleanup.mjs";
 import { createPages } from "../services/pages/pages.mjs";
 import { createPageStore } from "../services/pages/store.mjs";
-import { eraseProjectsPerson } from "../services/projects/erase.mjs";
+import { eraseProjectsPerson, projectsRemaining } from "../services/projects/erase.mjs";
+import { createRemoved } from "../services/projects/removed.mjs";
 import { createProposals } from "../services/projects/proposals.mjs";
 import { createStore as createProjectStore } from "../services/projects/store.mjs";
 import { openLedger } from "../services/secrets-broker/ledger.mjs";
@@ -390,6 +391,25 @@ test("a project others wrote in is kept and remembered as shared, though nothing
   assert.equal(result.projects.passedOn, 1);
   assert.deepEqual(store.ids(), [WRITTEN]);
   assert.match(gitLog(join(dir, "repos", WRITTEN)), /a colleague's/);
+});
+
+test("project pages set aside: one only they wrote in goes at once, another keeps the text and loses their name", async (t) => {
+  const dir = temp(t);
+  const [ALONE, WRITTEN] = ["6".repeat(24), "7".repeat(24)];
+  const store = createProjectStore({ root: join(dir, "repos") });
+  const proposals = createProposals({ root: join(dir, "proposals") });
+  const removed = createRemoved({ stateDir: dir, records: { gone: async (ids) => ids } });
+  const person = (email) => ({ kind: "person", email });
+  await store.write(ALONE, [{ path: "status.md", content: "hers\n" }], person(ada.email));
+  await store.write(WRITTEN, [{ path: "status.md", content: "hers\n" }], person(ada.email));
+  await store.write(WRITTEN, [{ path: "people.md", content: "a colleague's\n" }], person("nada@example.com"));
+  assert.equal((await removed.sweep([ALONE, WRITTEN])).moved, 2);
+
+  const deps = { records: { list: async () => [] }, store, proposals, removed, pass: null, chatsOf: async () => [] };
+  assert.equal((await eraseProjectsPerson(deps, ada)).projects.state, "done");
+  assert.deepEqual([removed.store.ids(), removed.ids()], [[WRITTEN], [WRITTEN]]);
+  assert.doesNotMatch(gitLog(join(dir, "removed", "repos", WRITTEN)), /<ada@example\.com>/);
+  assert.equal((await projectsRemaining(deps, ada)).projects, 0);
 });
 
 test("pages and watches: theirs go by account id, the other person's and the owner's unstamped ones stay", async (t) => {
