@@ -157,6 +157,7 @@ function wrapAsDocument(bodyHtml: string, extraHeadHtml = ''): string {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="img-src data: blob:; media-src data: blob:">
 <title>Preview</title>
 <style>
 :root {

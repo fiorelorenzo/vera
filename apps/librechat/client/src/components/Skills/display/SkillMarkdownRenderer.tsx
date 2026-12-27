@@ -12,7 +12,7 @@ import {
   toRehypePlugins,
   useRehypeModules,
 } from '~/components/Chat/Messages/Content/rehype';
-import { codeNoExecution } from '~/components/Chat/Messages/Content/MarkdownComponents';
+import { codeNoExecution, img } from '~/components/Chat/Messages/Content/MarkdownComponents';
 
 const REMARK_PLUGINS: PluggableList = [
   supersub,
@@ -20,7 +20,7 @@ const REMARK_PLUGINS: PluggableList = [
   [remarkMath, { singleDollarTextMath: false }],
 ];
 
-const MARKDOWN_COMPONENTS = { code: codeNoExecution };
+const MARKDOWN_COMPONENTS = { code: codeNoExecution, img };
 const URI_SCHEME_PATTERN = /^[a-zA-Z][a-zA-Z\d+.-]*:/;
 const TEL_PROTOCOL_PATTERN = /^tel:/i;
 
