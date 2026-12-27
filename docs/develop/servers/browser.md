@@ -506,7 +506,8 @@ holds as reads, it does not.
 Every other name, and every other argument (a page id, a file path, a script), is refused without the browser server hearing of it.
 
 - **Frames.** A frame's address is judged like any other and one that would be refused is not loaded, another site's included.
-  What a frame shows, this site's own or written into the page, is left out of every tree.
+  What a frame shows is left out of every tree as far as the tree tells it apart (a frame of the same site can write text that looks like the page's own), so a
+  webmail that shows its messages in a frame reads as empty.
 - **One tab, its own.** Opened in the background, never brought to the front, closed with the session; a helper process of its own
   closes it when the shim is killed. The person's tabs are never listed, selected or read. A popup of the round's tab is blocked,
   and one that opens anyway is closed; a dialog is dismissed.
