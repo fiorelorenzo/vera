@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'async_hooks';
-import type { InstallationReason, Pass } from '~/tenant/door';
+import type { InstallationReason, Opened, Pass } from '~/tenant/door';
 
 export interface TenantContext {
   tenantId?: string;
@@ -9,7 +9,7 @@ export interface TenantContext {
   requestPath?: string;
   /** TENANT-ONLY (`~/tenant/door`): the pass a read runs through, the records left open to the request, the installation's own work. */
   reading?: Pass;
-  opened?: Pass[];
+  opened?: Opened[];
   installation?: InstallationReason;
 }
 

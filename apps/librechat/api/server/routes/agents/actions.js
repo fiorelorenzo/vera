@@ -1,6 +1,6 @@
 const express = require('express');
 const { nanoid } = require('nanoid');
-const { logger } = require('@librechat/data-schemas');
+const { logger, openGranted } = require('@librechat/data-schemas');
 const {
   generateCheckAccess,
   getAgentActionWriteStatus,
@@ -68,6 +68,9 @@ router.get('/', async (req, res) => {
       limit: null,
     });
 
+    for (const agent of agentsResponse.data) {
+      openGranted(ResourceType.AGENT, agent, PermissionBits.EDIT);
+    }
     const editableAgentIds = agentsResponse.data.map((agent) => agent.id);
     const actions =
       editableAgentIds.length > 0 ? await db.getActions({ agentId: editableAgentIds }) : [];

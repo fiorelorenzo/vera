@@ -215,6 +215,15 @@ test("a backup of another tenant is refused, naming the id to install with", asy
   await assert.rejects(restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker: fakeEngine(), deps: deps() }), (err) => err instanceof RestoreError && /--id other/.test(err.message));
 });
 
+test("an installation whose memory is in an outside database is not restored over, forced or not: everything else would be replaced beside a memory that stays", async () => {
+  const fx = installation();
+  writeFileSync(join(fx.state, "hindsight.env"), "HINDSIGHT_API_DATABASE_URL=postgresql://app@db.example.test/memory\n");
+  const file = await archiveOf(fx.root, { entries: [{ meta: { kind: "tree", key: "push", paths: [], whole: true }, bytes: await tarOf([["a", "1"]]) }] });
+  const docker = fakeEngine();
+  await assert.rejects(restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps(), force: true }), (err) => err instanceof RestoreError && /db\.example\.test:5432\/memory/.test(err.message));
+  assert.deepEqual(docker.calls, [], "nothing was stopped or asked");
+});
+
 test("an archive whose manifest does not match what it carries is refused whole, before anything changes", async () => {
   const fx = installation();
   const entries = [

@@ -1,4 +1,9 @@
-import { logger, ResourceCapabilityMap } from '@librechat/data-schemas';
+import {
+  logger,
+  openGranted,
+  installationWork,
+  ResourceCapabilityMap,
+} from '@librechat/data-schemas';
 import {
   ResourceType,
   Permissions,
@@ -43,7 +48,8 @@ export function createResolveAgentFireAccess(deps: AgentFireAccessDeps) {
     agentId: string,
     user: ScheduleUserContext,
   ): Promise<AgentAccess> {
-    const agent = await deps.findAgentObjectId(agentId);
+    /* TENANT-ONLY: the record is looked up to ask for its grant. */
+    const agent = await installationWork('grant-check', () => deps.findAgentObjectId(agentId));
     if (agent == null) {
       return 'missing';
     }
@@ -54,10 +60,19 @@ export function createResolveAgentFireAccess(deps: AgentFireAccessDeps) {
     if (role?.permissions?.[PermissionTypes.AGENTS]?.[Permissions.USE] !== true) {
       return 'forbidden';
     }
+    const open = (): AgentAccess => {
+      openGranted(
+        ResourceType.AGENT,
+        { _id: agent._id, id: agentId },
+        PermissionBits.VIEW,
+        user.id,
+      );
+      return 'ok';
+    };
     const capability = ResourceCapabilityMap[ResourceType.AGENT];
     try {
       if (capability != null && (await deps.hasCapability(user, capability))) {
-        return 'ok';
+        return open();
       }
     } catch (err) {
       logger.warn(
@@ -71,6 +86,6 @@ export function createResolveAgentFireAccess(deps: AgentFireAccessDeps) {
       resourceId: agent._id,
       requiredPermission: PermissionBits.VIEW,
     });
-    return allowed ? 'ok' : 'forbidden';
+    return allowed ? open() : 'forbidden';
   };
 }

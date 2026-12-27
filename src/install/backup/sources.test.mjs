@@ -298,3 +298,16 @@ test("a backup carries neither the coding work's run records nor the sealed GitH
 test("a backup carries the domain passkeys were made on, so a restore onto another one is still refused", () => {
   assert.ok(adminStatePaths("/nowhere").includes(basename(passkeyDomainFile("/nowhere"))));
 });
+
+test("no backup is made while the memory is in an outside database, or half put back into one: a copy without it would look whole", async () => {
+  const state = mkdtempSync(join(tmpdir(), "sources-outside-"));
+  try {
+    mkdirSync(join(state, "update"), { recursive: true });
+    writeFileSync(join(state, "update", "hindsight-database.json"), JSON.stringify({ database: "db.example.test:5432/memory" }));
+    await assert.rejects(installPlan({ stateDir: state }, { docker: never }), /the memory of this installation is in the database db\.example\.test:5432\/memory, which this release does not back up/);
+    writeFileSync(join(state, "update", "data-copies.json"), JSON.stringify({ copies: [{ copy: "/x/dump", dump: true, phase: "restoring" }] }));
+    await assert.rejects(installPlan({ stateDir: state }, { docker: never }), /half put back from \/x\/dump/);
+  } finally {
+    rmSync(state, { recursive: true, force: true });
+  }
+});
