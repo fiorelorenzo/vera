@@ -19,7 +19,7 @@ type DelegatedServers = Record<string, { loadedWhenDelegated?: string[] } | unde
 export function loadForDelegation(
   registry: LCToolRegistry,
   definitions: LCTool[],
-  servers: DelegatedServers | undefined,
+  servers: DelegatedServers | null | undefined,
 ): LCTool[] {
   const loaded = new Set<string>();
   for (const [server, config] of Object.entries(servers ?? {})) {
