@@ -46,7 +46,7 @@ test.afterEach(async () => {
 });
 
 const ask = async (profile, over = {}) => {
-  const granted = await handoff.requestHandoff({ profile, reason: "log in", requestedBy: "vera", ...over });
+  const granted = await handoff.requestHandoff({ userId: "u-owner", profile, reason: "log in", requestedBy: "vera", ...over });
   assert.equal(granted.granted, true, granted.reason);
   granted.outcome.catch(() => {});
   return granted;
@@ -64,7 +64,7 @@ test("two profiles are handed over together, each with its own push, and a secon
   assert.deepEqual(open(), ["personal", "studio"]);
   assert.equal(handoff.handoffPathFor({ id: first.gateId }), "/c/new?browser=personal&control=1", "the second did not take the first one's push away");
   assert.equal(handoff.handoffPathFor({ id: second.gateId }), "/c/new?browser=studio&control=1");
-  assert.equal((await handoff.requestHandoff({ profile: "personal", reason: "again", requestedBy: "vera" })).granted, false);
+  assert.equal((await handoff.requestHandoff({ userId: "u-owner", profile: "personal", reason: "again", requestedBy: "vera" })).granted, false);
   assert.deepEqual([await mayClick("personal"), await mayClick("studio")], ["HUMAN_HAS_CONTROL", "HUMAN_HAS_CONTROL"]);
   assert.match((await row()).reason, /^2 open: /);
   assert.equal(handoff.openHandoffHolds(60_000).length, 2);

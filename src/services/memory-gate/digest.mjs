@@ -44,7 +44,7 @@ function writeDigestState(dir, state) {
  * The people to tell: every person the inbox names with a user id, the owner by `access.ownerUserId`, and those who subscribed a device (`devices`). `admin` is the
  * role the Memory page uses to show the group archive's questions.
  *
- * @returns {{ userId: string | null, isOwner: boolean, admin: boolean }[]}
+ * @returns {{ userId: string, isOwner: boolean, admin: boolean }[]}
  */
 export function peopleToTell(tenant, devices = []) {
   const owner = ownerEmail(tenant);
@@ -92,7 +92,7 @@ export function createDigest({ dir, conflicts, pauses = { isPaused: () => false 
       const message = messageFor(person);
       if (message === null || gone(person.userId)) continue;
       try {
-        await send(message, person.userId ? { userId: person.userId, tenant } : { tenant });
+        await send(message, { userId: person.userId, tenant });
         told += 1;
       } catch (err) {
         log({ level: "warn", msg: "memory digest: a push failed", error: err.message });

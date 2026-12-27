@@ -34,11 +34,11 @@ const tracker = fakeTracker({ file: join(dir, "tracker.json") });
 stepped(tracker, "write");
 const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
 const project = { id: "app", checks: [], proofs: {}, ci: true, rounds: 3, repos: [{ repo: "acme/app", branch: "main" }], delivery: { merge: "ask", method: "merge", preview: { trigger: "none" }, production: { trigger: "none" } } };
-const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github.github, questions, strings: chatStrings("en").code, now });
+const service = createCodeService({ userIdOf: (email) => (email === "ada@example.com" ? "u-owner" : null), stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github.github, questions, strings: chatStrings("en").code, now });
 stepped(service.store, "update");
 
 const { board } = service;
-board.enqueue({ installation: "lin", project: "app", delivery: "d1", card: { id: "card-1", identifier: "CARD-1", priority: 2, createdAt: "2026-01-01T00:00:00Z" } });
+board.enqueue({ person: "ada@example.com", installation: "lin", project: "app", delivery: "d1", card: { id: "card-1", identifier: "CARD-1", priority: 2, createdAt: "2026-01-01T00:00:00Z" } });
 const claim = await board.assign({ runner: `runner-${at}`, capacity: 1 });
 if (claim) {
   if (!github.sha(claim.branch)) github.push(claim.branch, { "a.txt": "mine" });

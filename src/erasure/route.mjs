@@ -58,17 +58,16 @@ export function erasurePerson(headers, { tenant, key, secret, now }) {
 
 /**
  * The person a request asks to be given their data, or why nobody is.
- * @returns {{ ok: true, person: { userId: string, email: string, addresses: string[], isOwner: boolean } } | { ok: false, status: number, reason: string }}
+ * @returns {{ ok: true, person: { userId: string, email: string, addresses: string[] } } | { ok: false, status: number, reason: string }}
  */
 export function exportPerson(headers, { tenant, key, now }) {
   const checked = verifyIdentity(headers?.[IDENTITY_HEADER], key, { aud: EXPORT_AUDIENCE, ...(now ? { now } : {}) });
   if (!checked.ok) return { ok: false, status: 401, reason: checked.reason };
   const { userId, email, addresses = [email] } = checked.identity;
   if (!ACCOUNT_ID.test(userId)) return { ok: false, status: 400, reason: "not an account id" };
-  // Without the tenant file nobody knows who the owner is, whose records carry no stamp.
+  // Without the tenant file the services cannot tell whose a record is.
   if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
-  const isOwner = userId === tenant.access?.ownerUserId || email === normalizeEmail(ownerEmail(tenant));
-  return { ok: true, person: { userId, email, addresses, isOwner } };
+  return { ok: true, person: { userId, email, addresses } };
 }
 
 /** Writes each store's part into `res`; one that throws is reported failed, and the head asks the service again. */

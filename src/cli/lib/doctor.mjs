@@ -66,6 +66,7 @@ import { chatRules } from "../../services/settings/connector-catalog/chat.mjs";
 import { checkOpenHandoffs } from "./doctor-handoffs.mjs";
 import { checkAccess } from "./doctor-access.mjs";
 import { checkPeopleAddresses } from "./doctor-people.mjs";
+import { checkRecordOwners } from "./doctor-owners.mjs";
 import { serverProbeHeaders } from "./probe-headers.mjs";
 import { checkSandboxRun } from "./doctor-sandbox.mjs";
 import { checkAppsHost, checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
@@ -657,8 +658,11 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const openidAccounts = offline ? skip("openid-accounts") : await checkLocalAccounts(tenant);
   const peopleAddresses = offline ? skip("people-addresses") : await checkPeopleAddresses(tenant, { clientsDir });
 
+  const installEnv = { ...process.env };
+  loadInstallEnv(installEnv);
   const code = offline ? [] : await checkCode(tenant);
   const unstamped = offline ? skip("unstamped-records") : await checkUnstampedRecords({ exec: execCapture, tenantId: tenant.id });
+  const recordOwners = offline ? skip("records-without-owner") : await checkRecordOwners(tenant, { exec: execCapture, svcHome: installEnv.VERA_SVC_HOME, pushDir: installEnv.VERA_PUSH_STATE });
   const fileStorage = offline ? skip("file-storage") : await checkFileStorage(tenant, { clientsDir });
   const search = tenant.features.meilisearch ? [offline ? skip("meilisearch") : checkMeilisearch(compose, undefined, tenant.id)] : [];
   // gated by the server list, not a feature flag (see `checkGws`). Its own key, not
@@ -668,8 +672,6 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     : [];
   const subscriptionProxy = tenant.features.subscriptionProxy ? [offline ? skip("subscription-proxy") : await checkSubscriptionProxy(tenant, { compose, clientsDir })] : [];
   const installServers = checkInstallServers(tenant);
-  const installEnv = { ...process.env };
-  loadInstallEnv(installEnv);
   const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id), installEnv.VERA_LOADED_SANDBOX_IMAGE);
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // After the servers' rows, and awaited on its own: a run takes seconds, and nothing else in the report waits on it.
@@ -679,7 +681,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
   const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, fileStorage].some((c) => c.status === "fail");
-  const report = { unstamped, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage };
+  const report = { unstamped, recordOwners, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -709,6 +711,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`bedrock-credential: ${bedrockCredential.status}${bedrockCredential.reason ? ` (${bedrockCredential.reason})` : ""}`);
     for (const m of bedrockModels) log(`${m.name}: ${m.status}${m.reason ? ` (${m.reason})` : ""}`);
     log(`${unstamped.name}: ${unstamped.status}${unstamped.reason ? ` (${unstamped.reason})` : ""}`);
+    log(`${recordOwners.name}: ${recordOwners.status}${recordOwners.reason ? ` (${recordOwners.reason})` : ""}`);
     log(`file-storage: ${fileStorage.status}${fileStorage.reason ? ` (${fileStorage.reason})` : ""}`);
     log(`residency: ${residency.status}${residency.reason ? ` (${residency.reason})` : ""}`);
   }

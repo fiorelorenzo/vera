@@ -34,7 +34,7 @@ test("a gate-creation failure leaves no screen address in the record, the mirror
 
   const child = `
     const { requestHandoff } = await import(${JSON.stringify(join(HERE, "handoff.mjs"))});
-    const r = await requestHandoff({ profile: "personal", reason: "Login su Buffer", requestedBy: "vera" });
+    const r = await requestHandoff({ userId: "u-owner", profile: "personal", reason: "Login su Buffer", requestedBy: "vera" });
     process.stdout.write(JSON.stringify(r));
   `;
   const out = await new Promise((resolve, reject) => {
@@ -76,7 +76,7 @@ test("a tenant with the browser panel off is refused before anything is opened: 
   });
   const child = `
     const { requestHandoff } = await import(${JSON.stringify(join(HERE, "handoff.mjs"))});
-    process.stdout.write(JSON.stringify(await requestHandoff({ profile: "personal", reason: "Login su Buffer", requestedBy: "vera" })));
+    process.stdout.write(JSON.stringify(await requestHandoff({ userId: "u-owner", profile: "personal", reason: "Login su Buffer", requestedBy: "vera" })));
   `;
   const out = await new Promise((resolve, reject) => {
     const p = spawn(process.execPath, ["--input-type=module", "-e", child], { env: { ...process.env, HOME: home, VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: join(home, "clients") }, stdio: ["ignore", "pipe", "pipe"] });

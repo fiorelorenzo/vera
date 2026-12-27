@@ -26,6 +26,7 @@ const keyDir = temp();
 const tenant = { access: { owner: "owner@example.com", ownerUserId: "uOwner" }, roles: [] };
 const access = serviceAccess({ aud: "artifacts", tenant, tenantId: "t" });
 /** A fresh signed identity header for the owner (it expires within a minute). */
+const ME = { userId: "uOwner", isOwner: true };
 const owner = () => ({ [IDENTITY_HEADER]: signIdentity({ uid: "uOwner", email: "owner@example.com", aud: "artifacts" }, IDENTITY_KEY) });
 
 /** POSTs `size` bytes of body in 64 KiB writes, the way a client that does not wait for the answer does. Resolves the status, or rejects on a reset. */
@@ -171,7 +172,7 @@ test("a request over the cap is answered 413 while the client is still sending, 
     // Over the cap once decoded, under the request cap: refused by the store with the artifact limit.
     const store = createArtifactStore({ dir: s.dir, maxBytes: 4096, access });
     const half = Buffer.alloc(2500).toString("base64");
-    await assert.rejects(() => store.publish({ ...BODY, slug: "demo-big", files: [{ path: "a.bin", contentBase64: half }, { path: "b.bin", contentBase64: half }] }), (e) => e instanceof ArtifactError && e.status === 413);
+    await assert.rejects(() => store.publish({ ...BODY, slug: "demo-big", files: [{ path: "a.bin", contentBase64: half }, { path: "b.bin", contentBase64: half }] }, ME), (e) => e instanceof ArtifactError && e.status === 413);
     assert.equal(existsSync(join(s.dir, "demo-big")), false);
     assert.deepEqual(readdirSync(s.dir).filter((n) => n.startsWith(".tmp-")), [], "a refused publish leaves no staging directory");
   } finally {
@@ -372,7 +373,7 @@ test("the thumbnail renders outside the store lock: a close and a seen are not h
   const renderStarted = new Promise((r) => { started = r; });
   const s = await start({ thumbnail: async () => { started(); await gate; return null; } });
   try {
-    await s.store.publish({ ...BODY, slug: "demo-two", thumbnail: false });
+    await s.store.publish({ ...BODY, slug: "demo-two", thumbnail: false }, ME);
     const slow = s.call("POST", "/artifacts", { body: BODY });
     await renderStarted;
     const closed = await Promise.race([s.call("POST", "/artifacts/demo-two/close").then((r) => r.status), new Promise((r) => setTimeout(() => r("held up"), 3000))]);
@@ -426,7 +427,7 @@ test("an existing artifact written by the old command is listed, opened and clos
   try {
     mkdirSync(join(s.dir, "old-style"));
     writeFileSync(join(s.dir, "old-style", "index.html"), HTML);
-    writeFileSync(join(s.dir, "old-style", "artifact.json"), JSON.stringify({ slug: "old-style", title: "Old", project: "p", question: "q", createdAt: "2026-10-19T09:11:57Z", by: "x" }));
+    writeFileSync(join(s.dir, "old-style", "artifact.json"), JSON.stringify({ slug: "old-style", title: "Old", project: "p", question: "q", createdAt: "2026-10-19T09:11:57Z", by: "x", userId: "uOwner" }));
     const [item] = (await (await s.call("GET", "/artifacts")).json()).items;
     assert.equal(item.slug, "old-style");
     assert.equal(item.seen, false);
@@ -462,7 +463,7 @@ test("a record an earlier release stamped with a run still lists, opens, is seen
   try {
     mkdirSync(join(s.dir, "stamped"));
     writeFileSync(join(s.dir, "stamped", "index.html"), HTML);
-    writeFileSync(join(s.dir, "stamped", "artifact.json"), JSON.stringify({ slug: "stamped", title: "Stamped", project: "p", question: "q", createdAt: "2026-10-19T09:11:57Z", by: "x", runId: "eng-731" }));
+    writeFileSync(join(s.dir, "stamped", "artifact.json"), JSON.stringify({ slug: "stamped", title: "Stamped", project: "p", question: "q", createdAt: "2026-10-19T09:11:57Z", by: "x", userId: "uOwner", runId: "eng-731" }));
     const listed = (await (await s.call("GET", "/artifacts")).json()).items.find((i) => i.slug === "stamped");
     assert.equal(listed.title, "Stamped");
     const one = await s.call("GET", "/artifacts/stamped");

@@ -22,11 +22,10 @@ const isZone = (zone) => {
  * @param {ReturnType<typeof import("./store.mjs").createStore>} deps.store
  * @param {ReturnType<typeof import("../notify/notifications.mjs").notificationsIn>} deps.words
  * @param {(notice: { from: string, text: string }, email: string) => void} deps.notify - the push, to that person's devices.
- * @param {string} [deps.owner]
  * @param {string} [deps.zone] - the zone of a person whose own is not known.
  */
-export function createFiled({ store, words, notify, owner, zone = "UTC", now = Date.now }) {
-  const emailOf = (person) => (person ?? owner ?? "").toLowerCase();
+export function createFiled({ store, words, notify, zone = "UTC", now = Date.now }) {
+  const emailOf = (person) => (person ?? "").toLowerCase();
   const pref = (state, email) => ((state.prefs ??= {})[email] ??= {});
   const mine = (email) => (store.state.filed ?? []).filter((card) => card.person === emailOf(email) && now() - card.at < FILED_KEPT_MS);
 
@@ -34,6 +33,7 @@ export function createFiled({ store, words, notify, owner, zone = "UTC", now = D
     /** A card was filed beside `source` without the person being asked. */
     add({ person, identifier, title, url }) {
       const email = emailOf(person);
+      if (!email) throw new Error("a filed card needs the person it was filed for");
       store.update((state) => {
         state.filed = [...(state.filed ?? []).filter((card) => now() - card.at < FILED_KEPT_MS), { person: email, id: identifier, title, url, at: now() }].slice(-FILED_MAX);
         const own = state.prefs?.[email];

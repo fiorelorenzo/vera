@@ -30,7 +30,7 @@ async function handoffBy(t, requestedBy) {
   const gates = join(home, "gates");
   const child = `
     const { requestHandoff } = await import(${JSON.stringify(join(HERE, "handoff.mjs"))});
-    const r = await requestHandoff({ profile: "personal", reason: "Login", requestedBy: ${JSON.stringify(requestedBy)} });
+    const r = await requestHandoff({ userId: "u-owner", profile: "personal", reason: "Login", requestedBy: ${JSON.stringify(requestedBy)} });
     process.stdout.write(JSON.stringify({ granted: r.granted, reason: r.reason }));
     process.exit(0);
   `;

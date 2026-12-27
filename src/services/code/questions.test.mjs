@@ -50,8 +50,8 @@ async function setup(t, { locale = "en", title = LONG_TITLE, told = {}, delivery
       },
     });
   const project = { id: "app", installation: "lin", checks: [], proofs: {}, ci: true, rounds, repos: [{ repo: "acme/app", branch: "main" }], delivery: { merge: "ask", method: "squash", preview: { trigger: "none", mode: "auto" }, production: { trigger: "none", mode: "ask" }, ...delivery } };
-  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings(locale).code, notify: () => {}, fetching: { transport: { "https:": request }, resolver: async () => [{ address: "93.184.215.14", family: 4 }] }, now: () => clock.at });
-  service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", card: { id: "c1", identifier: "APP-1", title, priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  const service = createCodeService({ userIdOf: (email) => (email === "ada@example.com" ? "u-owner" : null), stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings(locale).code, notify: () => {}, fetching: { transport: { "https:": request }, resolver: async () => [{ address: "93.184.215.14", family: 4 }] }, now: () => clock.at });
+  service.board.enqueue({ person: "ada@example.com", installation: "lin", project: "app", delivery: "d1", card: { id: "c1", identifier: "APP-1", title, priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "r", capacity: 1 });
   const ticks = async () => {
     for (let i = 0; i < 4; i += 1) await service.tick();
@@ -157,7 +157,7 @@ test("a merge asked with Yes and No before the upgrade is still answered by them
     await run.handOff();
     const [made] = await run.pending();
     await run.questions.resolve({ gateId: made.id, resolution: "gone" });
-    const { gateId } = await run.questions.create({ question: "Merge it?", options: ["Yes", "No"], form: { code: true } });
+    const { gateId } = await run.questions.create({ question: "Merge it?", options: ["Yes", "No"], form: { code: true }, userId: "u-owner" });
     run.service.store.update((state) => (state.cards["lin:c1"].delivery.question = gateId));
     await run.questions.resolve({ gateId, resolution });
     await run.ticks();
