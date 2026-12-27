@@ -9,8 +9,8 @@
  *
  *   - What it opens is marked (`store.rightPanelAuto`), and neither its opening nor its closing is written to the remembered
  *     choice: the person's own persisted open or closed stays what they last chose.
- *   - A person who closes the panel while a turn runs is obeyed until the next turn: nothing reopens it, and the header's
- *     browser button turns amber where the person is waited for.
+ *   - A person who closes the panel while a turn runs is obeyed until the next turn: nothing reopens it, a reload of the
+ *     page included, and the header's browser button turns amber where the person is waited for.
  *   - It never takes the slot from a subagent's thread: the header's button says the browser is in use.
  *   - On a phone nothing rises by itself: a strip above the composer says a browser is in use, and a tap opens the sheet.
  */
@@ -26,6 +26,9 @@ import { announceAutoPanelChange } from '~/store/rightPanel';
 import { BrowserLiveContext } from './BrowserLiveContext';
 import { baselineOf, browserWorkOver, waitingKeys, wantOf } from './autoModel';
 import type { TurnBaseline } from './autoModel';
+
+/** Where the turn the person closed the panel in is kept, for this tab: a reload resumes the turn and must not undo the close. */
+const closedKey = (conversationId: string) => `browserPanelClosedIn:${conversationId}`;
 
 export default function useBrowserPanelAuto(): void {
   const live = useContext(BrowserLiveContext);
@@ -50,8 +53,10 @@ export default function useBrowserPanelAuto(): void {
   /** The head's own close is on its way: the next open to closed change is not the person's. */
   const selfClose = useRef(false);
   const wasOpen = useRef(open);
-  const latest = useRef(state);
-  latest.current = state;
+  const latest = useRef({ state, conversationId });
+  latest.current = { state, conversationId };
+  /** Whether a turn was streaming at the last look: only its end forgets a close, not a page that is still resuming it. */
+  const streaming = useRef(false);
   /** The feed's word on this chat's own profiles when its last turn ended; read during the render the turn ends in. */
   const baseline = useRef<TurnBaseline | null>(null);
   const feed = live?.activity ?? null;
@@ -66,8 +71,12 @@ export default function useBrowserPanelAuto(): void {
     if (wasOpen.current && !open) {
       if (selfClose.current) {
         selfClose.current = false;
-      } else if (latest.current.submitting) {
-        held.current = latest.current.turn;
+      } else if (latest.current.state.submitting) {
+        const { turn, request } = latest.current.state;
+        held.current = turn;
+        if (request != null) {
+          sessionStorage.setItem(closedKey(latest.current.conversationId), request);
+        }
       }
     }
     wasOpen.current = open;
@@ -77,7 +86,11 @@ export default function useBrowserPanelAuto(): void {
   useEffect(() => {
     if (!state.submitting) {
       held.current = null;
+      if (streaming.current) {
+        sessionStorage.removeItem(closedKey(latest.current.conversationId));
+      }
     }
+    streaming.current = state.submitting;
   }, [state.submitting]);
 
   // Opening: the first browser call of a turn, a handoff for the person.
@@ -104,7 +117,11 @@ export default function useBrowserPanelAuto(): void {
       return;
     }
     // The person closed it during this turn, or is reading a subagent or answering: the browser button says so instead.
-    if (held.current === state.turn || ((reading || answering) && mode !== 'sheet')) {
+    const closed =
+      held.current === state.turn ||
+      (state.request != null &&
+        sessionStorage.getItem(closedKey(conversationId)) === state.request);
+    if (closed || ((reading || answering) && mode !== 'sheet')) {
       return;
     }
     if (mode === 'sheet') {

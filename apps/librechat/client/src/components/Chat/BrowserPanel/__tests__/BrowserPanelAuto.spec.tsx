@@ -8,6 +8,7 @@ import type { Agents, TMessage } from 'librechat-data-provider';
 import { AuthContext } from '~/hooks/AuthContext';
 import { ChatContext } from '~/Providers/ChatContext';
 import {
+  activeSubagentPanel,
   isSubmittingFamily,
   pendingApprovalActionFamily,
   reduceSubagentProgress,
@@ -117,11 +118,11 @@ const STATE = parseLiveState({
 });
 
 type Call = { id: string; name: string; server?: string; output?: string; args?: string };
-const assistant = (calls: Call[], text = ''): TMessage =>
+const assistant = (calls: Call[], text = '', request = 'm1'): TMessage =>
   ({
     messageId: 'm2',
     conversationId: CONVO,
-    parentMessageId: 'm1',
+    parentMessageId: request,
     isCreatedByUser: false,
     content: [
       ...calls.map((call) => ({
@@ -159,6 +160,8 @@ interface Controls {
   person: (panel: 'browser' | 'questions' | null) => void;
   /** The stream folds a helper's own updates for the subagent call at `index` of the response. */
   helper: (callId: string, index: number, calls: Array<{ id: string; name: string }>) => void;
+  /** The person opens a subagent's thread in the slot, or leaves it. */
+  reading: (on: boolean) => void;
 }
 let controls: Controls;
 const readout: {
@@ -197,6 +200,8 @@ function Wiring({ client, jotai }: { client: QueryClient; jotai: ReturnType<type
     messages: (list) => client.setQueryData([QueryKeys.messages, CONVO], list),
     pending: (action) => jotai.set(pendingApprovalActionFamily(CONVO), action),
     person: (panel) => setPanel(panel),
+    reading: (on) =>
+      jotai.set(activeSubagentPanel, on ? ({ host: 'conversation' } as never) : null),
     helper: (callId, index, calls) =>
       jotai.set(subagentProgressByToolCallId(subagentProgressKey('m2', callId, index)), (prev) =>
         reduceSubagentProgress(
@@ -270,6 +275,7 @@ const done = (call: Call): Call => ({ ...call, output: 'ok' });
 beforeEach(() => {
   jest.useFakeTimers();
   localStorage.clear();
+  sessionStorage.clear();
   mockPhone = false;
   mockAsks = [];
   intentSets = 0;
@@ -605,5 +611,101 @@ describe('the step under way is said in words, with no subject', () => {
     await step(() => view.refeed(feedOf({ name: 'browser', movedMs: 100 })));
     expect(strip.getAttribute('data-kind')).toBe('driving');
     expect(strip.textContent).toContain('Opening a page');
+  });
+});
+
+describe("a helper's browser call moves the head like the voice's own", () => {
+  const helper: Call = { id: 'sub-1', name: 'subagent' };
+  const on = (tool: string, id = 'h1') => [{ id, name: `${tool}_mcp_browser-work` }];
+  /** A turn in which the voice has handed the work to a helper that drives the work profile. */
+  const delegate = async (request = 'm1') => {
+    await step(() => controls.submitting(true));
+    await step(() => controls.messages([assistant([helper], '', request)]));
+    await step(() => controls.helper('sub-1', 0, on('click')));
+  };
+  const end = async () => {
+    await step(() => controls.messages([assistant([done(helper)], 'Done.')]));
+    await step(() => controls.submitting(false));
+  };
+
+  it("opens the panel on the helper's profile and closes it as the turn ends", async () => {
+    mount();
+    await delegate();
+    expect(readout.panel).toBe('browser');
+    expect(readout.auto).toBe(true);
+    expect(readout.lastIntent?.browser).toMatchObject({ profile: 'browser-work', control: false });
+    await end();
+    expect(readout.panel).toBeNull();
+  });
+
+  it('stays closed for the rest of the turn once the person closed it, and opens in the next', async () => {
+    mount();
+    await delegate();
+    expect(readout.panel).toBe('browser');
+    await step(() => controls.person(null));
+    await step(() => controls.helper('sub-1', 0, on('fill', 'h2')));
+    expect(readout.panel).toBeNull();
+    await end();
+    await delegate('m3');
+    expect(readout.panel).toBe('browser');
+  });
+
+  it('stays closed when the page is reloaded in the same turn', async () => {
+    const first = mount();
+    await delegate();
+    expect(readout.panel).toBe('browser');
+    await step(() => controls.person(null));
+    first.unmount();
+    mount();
+    await delegate();
+    expect(readout.panel).toBeNull();
+    // Another turn is not the one the person closed it in.
+    await end();
+    await delegate('m3');
+    expect(readout.panel).toBe('browser');
+  });
+
+  it('never closes a panel the person opened', async () => {
+    mount();
+    await step(() => controls.person('browser'));
+    await delegate();
+    expect(readout.lastIntent?.browser).toMatchObject({ profile: 'browser-work' });
+    expect(readout.auto).toBe(false);
+    await end();
+    expect(readout.panel).toBe('browser');
+  });
+
+  it("leaves the slot to a subagent's thread, and opens in a later turn once it is left", async () => {
+    mount();
+    await step(() => controls.reading(true));
+    await delegate();
+    expect(readout.panel).toBeNull();
+    expect(intentSets).toBe(0);
+    await end();
+    await step(() => controls.reading(false));
+    await delegate('m3');
+    expect(readout.panel).toBe('browser');
+  });
+
+  it('raises the strip on a phone, never the sheet, and takes it down at the end', async () => {
+    mockPhone = true;
+    mount();
+    await delegate();
+    expect(readout.panel).toBeNull();
+    expect(readout.strip).toEqual({ profile: 'browser-work' });
+    await end();
+    expect(screen.queryByTestId('browser-strip')).toBeNull();
+    expect(readout.strip).toBeNull();
+  });
+
+  it('opens nothing for a profile something else moves, and then only on the one its helper calls', async () => {
+    const view = mount();
+    await step(() => controls.submitting(true));
+    await step(() => controls.messages([assistant([helper])]));
+    await step(() => view.refeed(feedOf({ name: 'browser', movedMs: 100 })));
+    expect(readout.panel).toBeNull();
+    await step(() => controls.helper('sub-1', 0, on('click')));
+    expect(readout.lastIntent?.browser).toMatchObject({ profile: 'browser-work' });
+    expect(intentSets).toBe(1);
   });
 });

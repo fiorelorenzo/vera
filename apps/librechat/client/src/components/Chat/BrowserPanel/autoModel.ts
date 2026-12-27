@@ -4,7 +4,7 @@
  * What makes the head bring the browser panel forward by itself, as a pure function of the activity
  * state. The decision row of 2026-12-01 (`docs/develop/decisions.md`, "Browsers"):
  *
- *   - it opens on the first browser call of a turn, on that profile;
+ *   - it opens on the first browser call of a turn, the voice's own or a helper's, on that profile;
  *   - it comes forward for a handoff the person is asked to take, on that profile; a yes is asked in the chat, and no
  *     approval opens it (decided by the owner, 26 December 2026);
  *   - at the end of the turn it closes at once, unless something still drives a browser (someone other than this chat) or
@@ -34,7 +34,7 @@ export function baselineOf(
 /** What the activity asks of the panel: which profile, and why. */
 export interface AutoWant {
   profile: string;
-  /** `driving`: the chat made its first call of the turn on it. `attention`: the person is asked to take its screen. */
+  /** `driving`: this chat's turn is on it (`ActivityState.drives`). `attention`: the person is asked to take its screen. */
   kind: 'driving' | 'attention';
   /** A handoff opens the profile's screen for the person to take. */
   control: boolean;
@@ -62,11 +62,9 @@ export function wantOf(
       ? null
       : { profile, kind: 'attention', control: true, key: `handoff:${profile}` };
   }
-  const { activity } = state;
-  if (state.approvals.length === 0 && activity.kind === 'browser' && activity.by === 'chat') {
-    return { profile: activity.profile, kind: 'driving', control: false, key: null };
-  }
-  return null;
+  return state.drives == null
+    ? null
+    : { profile: state.drives, kind: 'driving', control: false, key: null };
 }
 
 /**

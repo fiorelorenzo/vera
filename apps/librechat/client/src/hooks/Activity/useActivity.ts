@@ -35,11 +35,15 @@ export function useActivity(conversationId: string | null | undefined): Activity
 function newestResponse(messages: readonly TMessage[] | undefined) {
   const last = messages?.[messages.length - 1];
   if (last == null || last.isCreatedByUser) {
-    return { parts: [] as NonNullable<TMessage['content']>, errored: false };
+    return {
+      parts: [] as NonNullable<TMessage['content']>,
+      errored: false,
+      request: last?.messageId ?? null,
+    };
   }
   const parts = last.content ?? [];
   const errored = last.error === true || parts.some((part) => part?.type === ContentTypes.ERROR);
-  return { parts, errored, messageId: last.messageId };
+  return { parts, errored, messageId: last.messageId, request: last.parentMessageId ?? null };
 }
 
 /**
@@ -122,6 +126,7 @@ export function useActivitySync(feed: ActivityFeed | null): void {
       feed,
       now: Date.now(),
       helpers,
+      request: response.request,
     });
     if (next !== state) {
       setState(next);

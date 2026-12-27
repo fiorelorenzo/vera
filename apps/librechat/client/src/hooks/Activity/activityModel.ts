@@ -76,6 +76,13 @@ export interface ActivityState {
    * has none.
    */
   working: Readonly<Record<string, BrowserVerb | null>>;
+  /**
+   * The profile this chat's turn is on now, by a call of the voice or of a helper of its, or `null` (the turn is over, the
+   * voice answers, or anything waits for the person). What the head brings the browser forward for.
+   */
+  drives: string | null;
+  /** The person's message the newest response answers: it names the turn across a reload, unlike {@link turn}. */
+  request: string | null;
   /** What the feed said of the chat's own profiles when its last turn ended, so their last moves are not read as someone else's. */
   baseline: TurnBaseline;
   /** The profiles a person is asked to take over (an assistant's or a worker's handoff), kept for the panel to come forward. */
@@ -93,6 +100,8 @@ export const IDLE_ACTIVITY: ActivityState = {
   driven: [],
   touched: [],
   working: {},
+  drives: null,
+  request: null,
   baseline: NO_BASELINE,
   handoffs: [],
   approvals: [],
@@ -137,6 +146,8 @@ export interface ActivityInputs {
   now: number;
   /** The live transcript of each subagent call of `parts`, by the call's index there. */
   helpers?: ReadonlyMap<number, ActivityInputs['parts']>;
+  /** The id of the person's message the newest response answers. */
+  request?: string | null;
 }
 
 interface RunningCall {
@@ -391,6 +402,7 @@ export function activityOf(inputs: ActivityInputs): {
   driven: string[];
   touched: string[];
   working: Record<string, BrowserVerb | null>;
+  drives: string | null;
   handoffs: string[];
   approvals: string[];
 } {
@@ -435,6 +447,8 @@ export function activityOf(inputs: ActivityInputs): {
       .map((profile) => profile.name),
   ]);
   const held = onTurn ? [...steps].filter(([, step]) => step.held).map(([name]) => name) : [];
+  const drives =
+    waiting == null ? (held.find((name) => steps.get(name)?.running) ?? held[0] ?? null) : null;
   const working: Record<string, BrowserVerb | null> = {};
   for (const name of [...driven, ...held]) {
     const step = steps.get(name);
@@ -449,6 +463,7 @@ export function activityOf(inputs: ActivityInputs): {
     driven,
     touched: [...steps.keys()],
     working,
+    drives,
     handoffs,
     approvals,
   };
@@ -464,7 +479,8 @@ const sameSteps = (a: ActivityState['working'], b: ActivityState['working']) => 
  * read off the inputs. The previous state is returned itself when nothing changed, so a store can skip the write.
  */
 export function reduceActivity(previous: ActivityState, inputs: ActivityInputs): ActivityState {
-  const { activity, driven, touched, working, handoffs, approvals } = activityOf(inputs);
+  const { activity, driven, touched, working, drives, handoffs, approvals } = activityOf(inputs);
+  const request = inputs.request ?? null;
   const turn = inputs.submitting && !previous.submitting ? previous.turn + 1 : previous.turn;
   let baseline = previous.baseline;
   if (inputs.submitting) {
@@ -488,6 +504,8 @@ export function reduceActivity(previous: ActivityState, inputs: ActivityInputs):
     sameList(driven, previous.driven) &&
     sameList(touched, previous.touched) &&
     sameSteps(working, previous.working) &&
+    drives === previous.drives &&
+    request === previous.request &&
     baseline === previous.baseline &&
     sameList(handoffs, previous.handoffs) &&
     sameList(approvals, previous.approvals)
@@ -501,6 +519,8 @@ export function reduceActivity(previous: ActivityState, inputs: ActivityInputs):
     driven,
     touched,
     working,
+    drives,
+    request,
     baseline,
     handoffs,
     approvals,
