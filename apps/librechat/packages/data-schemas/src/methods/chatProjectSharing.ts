@@ -10,6 +10,7 @@ import type { Model, Types } from 'mongoose';
 import type { IAclEntry, IChatProjectDocument, IConversation, IUser } from '~/types';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { installationWork } from '~/tenant/door';
+import { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from '~/tenant/rolesHeld';
 
 /** What someone who is not the owner may do with a project. */
 export type ChatProjectShare = 'editor' | 'viewer';
@@ -62,10 +63,13 @@ async function grantedChatProjects(
   const User = mongoose.models.User as Model<IUser>;
   const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
   const userId = new mongoose.Types.ObjectId(user);
-  const account = await User.findById(userId).select('role').lean<{ role?: string }>();
+  const account = await User.findById(userId).select(EXTRA_ROLE_FIELDS).lean<RoleAccount>();
   const principals = [
     { principalType: PrincipalType.USER, principalId: userId },
-    ...(account?.role ? [{ principalType: PrincipalType.ROLE, principalId: account.role }] : []),
+    ...rolesHeld(account?.role, account).map((name) => ({
+      principalType: PrincipalType.ROLE,
+      principalId: name,
+    })),
   ];
   const entries = await AclEntry.find({ resourceType: ResourceType.PROJECT, $or: principals })
     .select('resourceId permBits')

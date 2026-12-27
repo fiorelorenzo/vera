@@ -4,6 +4,7 @@
 // pg0 keeps how to connect (port, user, password, database) in `instances/hindsight/instance.json` of the volume, so the script reads it there: nothing is written down here, and the
 // password never leaves the container (no argument, no environment of the caller).
 import { HINDSIGHT_CONTAINER } from "./context.mjs";
+import { DIGEST_SQL, markSql } from "./outside-db.mjs";
 
 /** `argv[1]` is the tool (`pg_dump` or `pg_restore`), the rest its arguments; the connection is added. The image's own `python3` (its venv is first on the PATH) is what the container's healthcheck runs. */
 const RUN_TOOL = [
@@ -42,3 +43,46 @@ export const resetArgs = (container = HINDSIGHT_CONTAINER) => ["exec", container
  * Puts a dump into the database `resetArgs` emptied, in one transaction, so a dump that does not load leaves it empty and the restore fails (`--exit-on-error`). Reads the dump on stdin.
  */
 export const restoreArgs = (container = HINDSIGHT_CONTAINER) => ["exec", "-i", container, ...inContainer("pg_restore", ["--clean", "--if-exists", "--no-owner", "--exit-on-error", "--single-transaction"])];
+
+/**
+ * Starts the Postgres of the volume with nothing else of Hindsight, runs the steps (`[tool, ...args]`) one after another with the connection added, and stops it. Started by the image's
+ * own `pg0`, which alone knows where the libraries its server needs are.
+ */
+const RUN_STOPPED = [
+  "import glob, json, os, subprocess, sys",
+  "from pg0 import Pg0",
+  'home = "/home/hindsight/.pg0"',
+  'info = json.load(open(home + "/instances/hindsight/instance.json"))',
+  'bin = sorted(glob.glob(home + "/installation/*/bin"))[-1]',
+  'env = dict(os.environ, PGPASSWORD=info["password"])',
+  'conn = ["-h", "127.0.0.1", "-p", str(info["port"]), "-U", info["username"], "-d", info["database"]]',
+  'pg = Pg0(name="hindsight", username=info["username"], password=info["password"], database=info["database"], port=info["port"])',
+  "pg.start()",
+  "try:",
+  "    for step in json.loads(sys.argv[1]):",
+  '        subprocess.run([bin + "/" + step[0]] + conn + step[1:], check=True, env=env)',
+  "finally:",
+  "    pg.stop()",
+].join("\n");
+
+/**
+ * `docker run` arguments for work on the bundled database while no Hindsight runs, so that nothing writes to it: the image and volume of Hindsight's service, no network.
+ * @param {{ image: string, volume: string, steps: string[][], stdin?: boolean }} args
+ */
+export const stoppedDatabaseArgs = ({ image, volume, steps, stdin = false }) => [
+  "run", "--rm", ...(stdin ? ["-i"] : []), "--network", "none", "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--shm-size", "1g", "--memory", "3g",
+  "-v", `${volume}:/home/hindsight/.pg0`, "--entrypoint", "python3", image, "-c", RUN_STOPPED, JSON.stringify(steps),
+];
+
+const sql = (command) => ["psql", "--quiet", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", `--command=${command}`];
+export const STOPPED_DIGEST = [sql(DIGEST_SQL)];
+export const STOPPED_DUMP = [["pg_dump", "--format=custom", "--no-owner", "--exclude-table=public.vera_installation"]];
+/** Marks the bundled database (`markSql`). */
+export const stoppedMark = (mark) => [sql(markSql(mark))];
+/** Loads a dump from stdin over whatever the database holds, which is emptied first and marked `loading`. */
+export const stoppedLoad = ({ claim, tenant }) => [
+  sql(RESET_SQL),
+  ...stoppedMark({ claim, tenant, state: "loading" }),
+  ["pg_restore", "--no-owner", "--no-acl", "--exit-on-error", "--single-transaction"],
+  sql("VACUUM ANALYZE"),
+];

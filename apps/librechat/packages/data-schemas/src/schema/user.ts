@@ -2,6 +2,7 @@ import { Schema } from 'mongoose';
 import { SystemRoles, STATEFUL_CODE_ENVIRONMENTS } from 'librechat-data-provider';
 import { applySearchTokens } from '~/models/plugins/searchTokens';
 import { isReservedTenantId } from '~/config/tenantContext';
+import { guardExtraRoles } from '~/tenant/rolesHeld';
 import { USER_SEARCH_TOKEN_FIELDS } from '~/utils/search';
 import { IUser } from '~/types';
 
@@ -97,6 +98,9 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       type: String,
       default: SystemRoles.USER,
     },
+    /* TENANT-ONLY: the person's other head roles, and the `role` they were written beside (tenant/rolesHeld.ts). */
+    extraRoles: { type: [String], default: undefined },
+    extraRolesFor: { type: String },
     googleId: {
       type: String,
     },
@@ -336,6 +340,9 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
   },
   { timestamps: true },
 );
+
+/* TENANT-ONLY */
+guardExtraRoles(userSchema);
 
 userSchema.index({ email: 1, tenantId: 1 }, { unique: true });
 userSchema.index({ role: 1, tenantId: 1 });

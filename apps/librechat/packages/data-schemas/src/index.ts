@@ -14,6 +14,7 @@ export { createModels } from './models';
 export { APPROVAL_LEDGER_STATES } from './types/approvalDecision';
 /* TENANT-ONLY */
 export { ChatProjectParentError, MAX_CHAT_PROJECT_DEPTH } from './methods/chatProjectParent';
+export { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from './tenant/rolesHeld';
 export { projectMemoryTag, cleanMemoryTags } from './methods/chatProjectMemory';
 export {
   sharedChatProjects,
@@ -126,6 +127,7 @@ export {
   createMCPAuthorityDatabaseSourceRevision,
   digestMCPAuthorityValue,
   CHAT_SOURCE,
+  personAgentNameKey,
 } from './methods';
 export { FAVORITE_ITEM_TYPES } from './types/favorite';
 export {
@@ -193,11 +195,12 @@ export {
   leaveOpen,
   openGranted,
   openListed,
+  runAsPerson,
   bringToPass,
   isOpened,
   installationWork,
 } from './tenant/door';
-export type { Pass, SharedKind, InstallationReason } from './tenant/door';
+export type { Pass, Opened, SharedKind, InstallationReason } from './tenant/door';
 /* TENANT-ONLY: the one tenant a head serves where no signed-in account says, and the rule for native queries. */
 export {
   installationTenantId,

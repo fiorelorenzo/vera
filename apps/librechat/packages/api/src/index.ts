@@ -70,6 +70,8 @@ export * from './db/migration';
 export * from './html';
 /* Tenant texts in more than one language */
 export * from './tenant/texts';
+export * from './tenant/roleSum';
+export * from './tenant/extraRoles';
 /* OAuth */
 export * from './oauth';
 export * from './mcp/oauth/OAuthReconnectionManager';

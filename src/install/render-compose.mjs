@@ -5,6 +5,7 @@
 //                 compose profiles (one per enabled service, plus the ingress) that decide what starts
 //   caddy/Caddyfile   the proxy's configuration, for ingress kinds `acme`, `internal` and `private`
 //   hindsight.env Hindsight's own configuration (its API key and the tenant's memory model with that provider's key, 0600), for a tenant with memory
+//   memory-map.env the URL of an outside memory database for the map service (0600), only for a tenant that names one
 //
 // The pure parts (`composeProfileLines`, `profilesFor`) are tested on their own; `renderComposeProfile` is the one
 // function that writes.
@@ -21,11 +22,13 @@ import { renderCaddyfile } from "./caddy.mjs";
 import { identityStamp } from "./identity-stamp.mjs";
 import { HOSTED_CONTAINERS, INPUT_SERVICES, INPUT_DIGESTS, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
 import { DEFAULT_MONGO_URI, MONGO_USER } from "../shared/mongo-uri.mjs";
-import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, MEMORY_PAYER_DIR, MEMORY_PAYER_FILE, MEMORY_PAYER_SOURCE, hindsightEnv, loopbackPortsOf, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
+import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, MEMORY_MAP_ENV_FILE, MEMORY_PAYER_DIR, MEMORY_PAYER_FILE, MEMORY_PAYER_SOURCE, hindsightEnv, loopbackPortsOf, memoryMapEnv, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-servers.mjs";
 import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
 import { currentRecord } from "./update/state.mjs";
 import { ALLOW_MOVE, settleStamp } from "./update/reembed.mjs";
+import { UPDATER_RENDER, halfRestoredDump, halfRestoredWhy, memoryUnsettled, settleDatabase, unsettledWhy } from "./update/database-stamp.mjs";
+import { holdsMemoryLock, memoryBusy, removeMoveDump } from "./update/state.mjs";
 
 /**
  * The variables compose.env alone decides: a process that runs `docker compose` for the project drops them from its own environment, where they would outrank the file.
@@ -302,6 +305,18 @@ export function dropForeignEmpty(dir, uid = process.getuid()) {
   if (existsSync(dir) && statSync(dir).uid !== uid && readdirSync(dir).length === 0) rmdirSync(dir);
 }
 
+/** The value of a credential Hindsight is configured with, by its name in the tenant file, opened on the administrator's side. */
+export const hindsightCredentials = (tenant, clientsDir) => (ref) => {
+  const file = tenant.credentials[ref];
+  if (file === undefined) throw new Error(`render: the tenant declares no credential ${ref}, which Hindsight needs`);
+  const from = resolveCredentialPath(clientsDir, tenant, file);
+  try {
+    return readCredential(from, { aad: credentialAad(tenant.id, ref), tenant }).trim();
+  } catch (err) {
+    throw new Error(`render: the credential ${ref} for Hindsight cannot be read at ${from} (${err?.code ?? err?.message ?? err})`);
+  }
+};
+
 /**
  * Writes the profile's own rendered files and creates what compose would otherwise create as root: the head's bind
  * sources and the box's scratch directory. Never overwrites a credential.
@@ -311,6 +326,16 @@ export function dropForeignEmpty(dir, uid = process.getuid()) {
  * @returns {string[]} the files written.
  */
 export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirname(home), "home"), root = process.env.VERA_ROOT || dirname(home), data, pushState, clientsDir, services = [], preflight = false, env = process.env }) {
+  if (!preflight) {
+    removeMoveDump(outDir);
+    // A move or a restore of the memory renders what it needs itself; nobody else does until it has finished.
+    if (memoryBusy(outDir)) throw new Error("render: a move or a restore of the memory is running: try again when it has finished");
+    const unsettled = holdsMemoryLock(outDir) ? null : memoryUnsettled(outDir);
+    if (unsettled) throw new Error(`render: ${unsettledWhy(unsettled)}`);
+  }
+  // Not while an outside database is half put back: what `up` starts after this would read it. The updater, which is putting it back, renders meanwhile.
+  const half = !preflight && env[UPDATER_RENDER] !== "1" ? halfRestoredDump(outDir) : null;
+  if (half) throw new Error(`render: ${halfRestoredWhy(half)}`);
   const wrote = [];
   // The directories compose bind-mounts are the box's, made by a real render. A preflight (the Settings service asking whether a change renders) makes none of them.
   if (!preflight) {
@@ -381,24 +406,26 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
   }
   if (runsHindsight(tenant)) {
     // The two keys come from the vault on this side, the administrator's, and reach the container only as the file its `env_file` names: no service of the project mounts the state directory.
-    const read = (ref) => {
-      const file = tenant.credentials[ref];
-      if (file === undefined) throw new Error(`render: the tenant declares no credential ${ref}, which Hindsight needs`);
-      const from = resolveCredentialPath(clientsDir, tenant, file);
-      try {
-        return readCredential(from, { aad: credentialAad(tenant.id, ref), tenant }).trim();
-      } catch (err) {
-        throw new Error(`render: the credential ${ref} for Hindsight cannot be read at ${from} (${err?.code ?? err?.message ?? err})`);
-      }
-    };
+    const read = hindsightCredentials(tenant, clientsDir);
     const path = hindsightEnvPath(outDir);
     mkdirSync(outDir, { recursive: true });
     const next = hindsightEnv(tenant, { read, offlineModel: embeddingIsLocal(outDir) });
-    // Which model the vectors in the volume belong to is written down before the file can change it, and a render that would configure another one is refused (the update's own is not).
-    settleStamp({ state: outDir, previousEnv: existsSync(path) ? readFileSync(path, "utf8") : null, nextEnv: next, allowMove: process.env[ALLOW_MOVE] === "1" });
+    // Which database the memory is in, and which model its vectors belong to, are written down before the file can change them, and a render that would configure another is refused
+    // (of the model, the update's own render is not). The database first: it reads the other stamp as the sign of a Hindsight rendered before.
+    const previousEnv = existsSync(path) ? readFileSync(path, "utf8") : null;
+    settleDatabase({ state: outDir, previousEnv, nextEnv: next });
+    settleStamp({ state: outDir, previousEnv, nextEnv: next, allowMove: process.env[ALLOW_MOVE] === "1" });
     writeFileSync(path, next, { mode: 0o600 });
     chmodSync(path, 0o600);
     wrote.push(path);
+    const mapPath = join(outDir, MEMORY_MAP_ENV_FILE);
+    const mapEnv = memoryMapEnv(tenant, { read });
+    if (mapEnv === null) rmSync(mapPath, { force: true });
+    else {
+      writeFileSync(mapPath, mapEnv, { mode: 0o600 });
+      chmodSync(mapPath, 0o600);
+      wrote.push(mapPath);
+    }
     const payerDir = join(outDir, MEMORY_PAYER_DIR);
     mkdirSync(payerDir, { recursive: true });
     chmodSync(payerDir, 0o755);
@@ -408,6 +435,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
   } else {
     // Memory switched off (or never on): the file with the keys goes with it.
     rmSync(hindsightEnvPath(outDir), { force: true });
+    rmSync(join(outDir, MEMORY_MAP_ENV_FILE), { force: true });
     rmSync(join(outDir, MEMORY_PAYER_DIR), { recursive: true, force: true });
   }
   return wrote;

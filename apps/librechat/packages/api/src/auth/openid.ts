@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, installationWork } from '@librechat/data-schemas';
 import { ErrorTypes, SystemRoles } from 'librechat-data-provider';
 import type { IUser, AppConfig, UserMethods, UserRecord } from '@librechat/data-schemas';
 import type { FilterQuery } from 'mongoose';
@@ -149,7 +149,7 @@ async function findFirstOpenIdUser(
   conditions: FilterQuery<IUser>[],
 ): Promise<IUser | null> {
   for (const condition of conditions) {
-    const user = await findUser(condition);
+    const user = await installationWork('sign-in', () => findUser(condition));
     if (user) return user;
   }
 
@@ -268,7 +268,7 @@ export async function findOpenIDUser({
     if (primaryIssuerResolution) return finish(primaryIssuerResolution);
 
     if (!user && email) {
-      user = await findUser({ email });
+      user = await installationWork('sign-in', () => findUser({ email }));
       logger.warn(
         `[${strategyName}] user ${user ? 'found' : 'not found'} with email: ${email} for openidId: ${openidId}`,
       );

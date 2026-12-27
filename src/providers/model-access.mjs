@@ -9,7 +9,7 @@
 //                  is a grant of that model on that provider to that role). An administrator may use every model of every key.
 //   own key        a person's own key of such a provider (`own-keys.mjs`, `ownKeys`: the providers it is on): every model of it is theirs, and their
 //                  key is what a call of theirs there spends.
-import { roleOf, normalizeEmail, canUseVoice } from "../tenant/capabilities.mjs";
+import { rolesOf, normalizeEmail, canUseVoice } from "../tenant/capabilities.mjs";
 import { ALL_MODELS, normalizeGrants, roleNameOf, roleWho, whoKind } from "./model-grants.mjs";
 import { modelJobs } from "./model-jobs.mjs";
 import { libreChatProviderName, splitModelRef } from "./model-providers.mjs";
@@ -17,14 +17,14 @@ import { libreChatProviderName, splitModelRef } from "./model-providers.mjs";
 /** What a person may use of one account: `{ all, ids }`, or `null` when none of its grants is theirs. */
 const spec = (all, ids) => ({ all, ids });
 
-/** Whether the grant `who` is `email`'s: their own address, or the role they hold (a role's `who` is its name, `member` for everyone in no declared role). */
+/** Whether the grant `who` is `email`'s: their own address, or a role they hold (a role's `who` is its name, `member` for the built-in one). */
 export function grantApplies(tenant, email, who) {
   const address = normalizeEmail(email);
   switch (whoKind(who)) {
     case "person":
       return address !== "" && address === who;
     case "role":
-      return address !== "" && roleOf(tenant, address).name === roleNameOf(who);
+      return address !== "" && rolesOf(tenant, address).names.includes(roleNameOf(who));
     default:
       return false;
   }
@@ -81,7 +81,7 @@ export function providerGrants(tenant, provider) {
 
 /** What `email` may use of an API key: everything for an administrator or on their own key, else what its grants say. */
 export function keyModelsFor(tenant, email, provider, ownKeys) {
-  if (ownKeys?.has(provider.id) || roleOf(tenant, email).kind === "admin") return spec(true, new Set());
+  if (ownKeys?.has(provider.id) || rolesOf(tenant, email).kind === "admin") return spec(true, new Set());
   return modelsGranted(tenant, email, providerGrants(tenant, provider));
 }
 

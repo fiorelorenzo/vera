@@ -52,6 +52,8 @@ const SWEEP = {
     SubagentContent: ['user'],
     StoredResponse: ['userId', 'ownerId'],
   },
+  /** The agents they made for themselves: theirs alone, so swept rather than passed on. */
+  creations: { PersonAgent: ['user'] },
   grants: { AclEntry: ['principalId'], SystemGrant: ['principalId'] },
   usage: { Transaction: ['user'], Balance: ['user'] },
   machines: { Machine: ['user'], MachinePairing: ['user'], MachineCall: ['user'] },
@@ -354,7 +356,7 @@ function createHeadEraser(deps) {
       }
     };
     const made = async () => {
-      let count = 0;
+      let count = await countStore('creations');
       for (const [name, field] of Object.entries(CREATIONS)) {
         count += await modelOf(name).collection.countDocuments(either([field]));
       }
@@ -474,15 +476,20 @@ function createHeadEraser(deps) {
         (await deps.files.count(userId, { tenantId, kept })) +
         (await deps.search.count(userId)),
       /** What others co-own stays, without their name. */
-      creations: await modelOf('Agent').collection.countDocuments({
-        /** `either` answers an `$or` of its own, so the two conditions are joined, not merged. */
-        $and: [
-          either(['author']),
-          {
-            $or: [{ authorName: { $ne: opaque } }, { 'support_contact.email': { $in: addresses } }],
-          },
-        ],
-      }),
+      creations:
+        (await countStore('creations')) +
+        (await modelOf('Agent').collection.countDocuments({
+          /** `either` answers an `$or` of its own, so the two conditions are joined, not merged. */
+          $and: [
+            either(['author']),
+            {
+              $or: [
+                { authorName: { $ne: opaque } },
+                { 'support_contact.email': { $in: addresses } },
+              ],
+            },
+          ],
+        })),
       grants:
         (await countStore('grants')) +
         (await Group.countDocuments({ memberIds: userId })) +

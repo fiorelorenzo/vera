@@ -9,6 +9,7 @@ import type {
 } from '@librechat/data-schemas';
 import { isTwoFactorEnrollmentRequired } from '~/auth/twoFactor';
 import { responseTenantId, isResponseTenantId } from './scope';
+import { roleDocumentOf } from '~/tenant/roleSum';
 
 export interface BackgroundResponseAuthorityDependencies {
   enrollmentRequired?: typeof isTwoFactorEnrollmentRequired;
@@ -67,7 +68,7 @@ export function createBackgroundResponseAuthority(deps: BackgroundResponseAuthor
         return false;
       const [key, role, config, active, permissions] = await Promise.all([
         deps.getKey(sourceKeyId, owner.userId),
-        deps.getRole(user.role),
+        roleDocumentOf(user, deps.getRole), // TENANT-ONLY
         deps.getConfig(user),
         deps.isPrincipalActive(owner.userId),
         deps.getAgentPermissions(agentId, { id: owner.userId, role: user.role }),

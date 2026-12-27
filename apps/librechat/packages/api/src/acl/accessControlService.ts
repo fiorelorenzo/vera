@@ -254,7 +254,7 @@ export class AccessControlService {
         requiredPermissions,
         resourceIds,
       });
-      openListed(resourceType, userId, ids);
+      openListed(resourceType, userId, ids, requiredPermissions);
       return ids;
     } catch (error) {
       if (error instanceof Error) {

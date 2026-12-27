@@ -39,7 +39,7 @@
 // `ok`; only `confirmSignIn` moves it (or, for an administrator, shares it). The signer's own account signed in again just keeps working.
 //
 // Every mutation, refused or done, is an entry in the audit trail (never an address a person pasted: it carries a one-time code).
-import { ALL, modelsOf, canUseVoice, normalizeEmail, ownerEmail, roleOf } from "../../tenant/capabilities.mjs";
+import { ALL, modelsOf, canUseVoice, normalizeEmail, ownerEmail, rolesOf, rosteredEmails } from "../../tenant/capabilities.mjs";
 import { ALL_MODELS, MAX_ACCOUNT_NAME, normalizeGrants, normalizeModels, normalizeWho, roleNameOf, whoKind } from "../../providers/model-grants.mjs";
 import { allowsModel, modelChoicesFor, modelsGranted, modelsHeld, splitChoiceRef } from "../../providers/model-access.mjs";
 import { modelJobs, modelTier, resolveModel, talkingJob } from "../../providers/model-jobs.mjs";
@@ -95,11 +95,10 @@ export function reachesService(tenant, email, service, { admin }) {
   return (tenant.voices ?? []).some((voice) => on(voice.model) && canUseVoice(tenant, email, voice.id));
 }
 
-/** The people an administrator can give an account to without typing: the installation's owner and every role's members, lowercase. */
-function peopleOfTenant(tenant) {
-  const everyone = new Set([ownerEmail(tenant), ...(tenant.roles ?? []).flatMap((role) => role.members ?? []).map(normalizeEmail)]);
+/** The people an administrator can give an account to without typing: the installation's owner and everyone a roster lists, lowercase. */
+export function peopleOfTenant(tenant) {
+  const everyone = new Set([ownerEmail(tenant), ...rosteredEmails(tenant)]);
   everyone.delete(null);
-  everyone.delete("");
   return [...everyone].sort();
 }
 
@@ -349,7 +348,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const mine = jobChoicesOf(userId);
     const voices = userId === undefined ? {} : await voiceModels(tenant, email, holdings, mine);
     const chosen = Object.keys(voices).filter((voice) => mine[`voice:${voice}`] === voices[voice]);
-    return { person: email, role: roleOf(tenant, email).name, proxy: { state: holdings.proxy.state }, groups, voices, chosen };
+    return { person: email, role: rolesOf(tenant, email).names.join(", "), proxy: { state: holdings.proxy.state }, groups, voices, chosen };
   }
 
   // ---- the model of a job --------------------------------------------------------------------------------------------

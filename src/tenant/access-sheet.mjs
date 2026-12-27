@@ -6,24 +6,30 @@
 //
 // run before and after the change, and compared. The addresses given are answered besides the ones the file names.
 //
-// It holds, for the file: what the head is told (`accessForHead`), the head's role documents and system grants `sync-roles` plans, and which head roles see
-// each voice. For each address: `access-answers.mjs`, then the head role `sync-roles` puts them in, the models their role opens on each API key and the role
-// grants of a plan account they meet, the keys of `secrets:` they see and are lent, and whether the limits, the spend alerts and the memory digest take them
-// for an administrator.
+// It holds, for the file: what the head is told (`accessForHead`), the head's role documents and system grants `sync-roles` plans, which head roles see
+// each voice, and who Settings, the browser profiles and the doctor list as people. For each address: `access-answers.mjs`, then the head role `sync-roles`
+// puts them in, the models their role opens on each API key and the role grants of a plan account they meet, the keys of `secrets:` they see and are lent,
+// whether the limits, the spend alerts and the memory digest take them for an administrator, what a test of the sign-in says they are listed as, the roles
+// their export names, whose access they may end, and the roles they may put a new person in without handing out more than they hold.
 //
-// It does not hold what no file decides: records and their owners, the head's ACL entries and groups, guests, sessions, or whether a change of the file is
-// allowed to the person making it (`settings.mjs`, `tenantAccess.mayManagePerson`: rules over the grants and kinds above). Nor the head's own reading of the
+// It does not hold what no file decides: records and their owners, the head's ACL entries and groups, guests or sessions. Nor the head's own reading of the
 // rule, which the parity spec compares with `access-answers.mjs`.
 import { fileURLToPath } from "node:url";
+import { listedBy } from "../cli/lib/doctor-people.mjs";
 import { buildPlan } from "../render/sync-roles.mjs";
 import { grantApplies, keyModelsFor } from "../providers/model-access.mjs";
 import { adminRecipients } from "../providers/usage-windows.mjs";
 import { grantMode, machineSurface, typedSecrets, visible } from "../secrets/secret-schema.mjs";
 import { peopleToTell } from "../services/memory-gate/digest.mjs";
+import { peopleOfTenant } from "../services/settings/accounts.mjs";
+import { peopleOf } from "../services/settings/browsers.mjs";
+import { settingsExporters } from "../services/settings/export.mjs";
 import { isAdministrator } from "../services/settings/member-limits.mjs";
+import { endRefusal, grantedBeyond } from "../services/settings/roster-rules.mjs";
+import { listedAs } from "../services/settings/sign-in.mjs";
 import { answersOf, peopleOfFile } from "./access-answers.mjs";
 import { accessForHead } from "./access-export.mjs";
-import { normalizeEmail, roleOf } from "./capabilities.mjs";
+import { can, normalizeEmail, rolesOf } from "./capabilities.mjs";
 import { loadTenant } from "./tenant.mjs";
 import { voiceSharing } from "./voice-sharing.mjs";
 
@@ -95,8 +101,8 @@ function secretsOf(tenant, email) {
   const grants = entries.flatMap(([, entry]) => entry.grants);
   const surfaces = [...new Set(["sandbox", machineSurface("any"), ...grants.map((grant) => grant.surface).filter(Boolean)])].sort();
   const runs = [undefined, ...new Set(grants.map((grant) => grant.run).filter(Boolean))];
-  const role = roleOf(tenant, email);
-  const holder = { email: normalizeEmail(email), roles: [role.name], admin: role.kind === "admin" };
+  const { names, kind } = rolesOf(tenant, email);
+  const holder = { email: normalizeEmail(email), roles: names, admin: kind === "admin" };
   const lent = [];
   for (const [name, entry] of entries) {
     for (const surface of surfaces) {
@@ -107,6 +113,22 @@ function secretsOf(tenant, email) {
     }
   }
   return { seen: entries.filter(([, entry]) => visible(entry, holder)).map(([name]) => name), lent };
+}
+
+/** The role names the person's export lists for them. */
+async function exportedRoles(tenant, email) {
+  let roles = [];
+  const exporters = settingsExporters({ accounts: null, browsers: null, tenantNow: async () => tenant, dataDir: "" });
+  await exporters.roster({ addresses: [email] }, { json: async (_name, value) => (roles = value.roles) });
+  return roles;
+}
+
+/** The roles `actor` may put a new person in: the ones that hand that person nothing the actor does not hold. */
+function rolesToGive(tenant, actor) {
+  return (tenant.roles ?? []).flatMap((role, index) => {
+    const after = { ...tenant, roles: tenant.roles.map((each, at) => (at === index ? { ...each, members: [...each.members, "newcomer@example.invalid"] } : each)) };
+    return grantedBeyond(tenant, after, (capability) => can(tenant, actor, capability)).length === 0 ? [role.name] : [];
+  });
 }
 
 /** The sheet of a loaded tenant, for the addresses the file names and `extra`. */
@@ -123,8 +145,9 @@ export async function accessSheet(tenant, extra = []) {
     documents: head.documents,
     replanned: head.replanned,
     voices: Object.fromEntries((tenant.voices ?? []).map((voice) => [voice.id, voiceSharing(tenant, voice.id).updated.map((entry) => entry.id)])),
-    people: Object.fromEntries(
-      people.map((email) => [
+    lists: { accounts: peopleOfTenant(tenant), browsers: peopleOf(tenant), doctor: [...listedBy(tenant)].sort() },
+    people: Object.fromEntries(await Promise.all(
+      people.map(async (email) => [
         email,
         {
           ...answersOf(tenant, email),
@@ -137,16 +160,20 @@ export async function accessSheet(tenant, extra = []) {
             spend: spend.has(email),
             digest: digest.has(email),
           },
+          signIn: listedAs(tenant, email),
+          exportRoles: await exportedRoles(tenant, email),
+          mayEnd: people.filter((other) => other !== "" && endRefusal(tenant, email, other) === null),
+          mayGive: rolesToGive(tenant, email),
         },
       ]),
-    ),
+    )),
   };
 }
 
 /** One line for each role document, voice and person, so a difference reads as whose answer moved. */
 export function renderSheet(sheet) {
   const block = (entries) => (entries.length === 0 ? "{}" : `{\n${entries.map(([key, value]) => `    ${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(",\n")}\n  }`);
-  return `{\n  "exported": ${JSON.stringify(sheet.exported)},\n  "documents": ${block(Object.entries(sheet.documents))},\n  "replanned": ${JSON.stringify(sheet.replanned)},\n  "voices": ${block(Object.entries(sheet.voices))},\n  "people": ${block(Object.entries(sheet.people))}\n}\n`;
+  return `{\n  "exported": ${JSON.stringify(sheet.exported)},\n  "documents": ${block(Object.entries(sheet.documents))},\n  "replanned": ${JSON.stringify(sheet.replanned)},\n  "voices": ${block(Object.entries(sheet.voices))},\n  "lists": ${block(Object.entries(sheet.lists))},\n  "people": ${block(Object.entries(sheet.people))}\n}\n`;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

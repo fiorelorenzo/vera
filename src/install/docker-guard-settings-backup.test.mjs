@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { ContainerBrowserSchema } from "../browsers/config.mjs";
 import { decide, serve, settingsOptionsFromEnv, settingsPolicyFromTenant } from "./docker-guard.mjs";
 import { TARGET_COMMANDS, VOLUME_READ, targetArgs, volumeReadArgs } from "./backup/helper.mjs";
+import { DUMP_COMMAND, POSTGRES_CLIENT_IMAGE, dumpStreamArgs } from "./backup/outside-db.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = JSON.parse(readFileSync(join(HERE, "docker-guard.backup.fixture.json"), "utf8"));
@@ -306,3 +307,24 @@ test("at the daemon: a backup container is sent as the guard judged it, and a la
 });
 
 test.after(() => rmSync(tmp, { recursive: true, force: true }));
+
+/** The create of an outside database's dump: a recorded helper's body with what `dumpStreamArgs` sets instead. */
+const dumpCreate = (mutate) => created("read compose volume", (b, item) => {
+  item.url = item.url.replace(/name=[^&]+/, "name=vera-backup-0123456789abcdef");
+  Object.assign(b, { Image: POSTGRES_CLIENT_IMAGE, User: "1000:1000", Entrypoint: ["pg_dump"], Cmd: [...DUMP_COMMAND], Env: ["PGHOST=db.example.test", "PGPASSWORD=x"], NetworkingConfig: { EndpointsConfig: { "vera-memory": {} } } });
+  Object.assign(b.HostConfig, { NetworkMode: "vera-memory", CapAdd: null, Mounts: null });
+  mutate?.(b);
+});
+
+test("the dump of an outside memory database is the one helper with a network, and nothing about it is free but the connection", () => {
+  assert.ok(dumpStreamArgs().includes(POSTGRES_CLIENT_IMAGE));
+  assert.equal(dumpCreate().allow, true, JSON.stringify(dumpCreate()));
+  assert.match(refusal(dumpCreate((b) => { b.Image = IMAGE; })), /pinned Postgres client/);
+  assert.match(refusal(dumpCreate((b) => { b.Cmd = [...DUMP_COMMAND, "--file=/tmp/x"]; })), /one pg_dump command/);
+  assert.match(refusal(dumpCreate((b) => { b.HostConfig.NetworkMode = "host"; })), /attached to vera-memory and nothing else/);
+  assert.match(refusal(dumpCreate((b) => { b.NetworkingConfig.EndpointsConfig.other = {}; })), /attached to vera-memory and nothing else/);
+  assert.match(refusal(dumpCreate((b) => { b.HostConfig.Mounts = [{ Type: "volume", Source: "vera_librechat-data", Target: "/vol" }]; })), /mounts nothing/);
+  assert.match(refusal(dumpCreate((b) => { b.User = "0"; })), /runs as 1000:1000/);
+  assert.match(refusal(dumpCreate((b) => { b.Env.push("LD_PRELOAD=/x.so"); })), /LD_PRELOAD is not one/);
+  assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.NetworkMode = "vera-memory"; })), /has no network/, "no other helper gets one");
+});

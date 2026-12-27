@@ -182,6 +182,46 @@
         { "file": "docs/develop/servers/openwa.md", "pattern": "OpenWA\\]\\(https://github.com/rmyndharis/OpenWA\\) (?<version>[0-9.]+) \\(MIT\\)" }
       ]
     },
+    "memory-database-server": {
+      "scope": "deploy",
+      "source": {
+        "kind": "floating-tag"
+      },
+      "image": {
+        "ref": "pgvector/pgvector",
+        "tag": "0.8.5-pg18"
+      },
+      "changelog": "https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md",
+      "notes": "The server the nightly `memory-database` proof runs an outside memory database on (`deploy/install/memory-database-proof.mjs`). No installation runs it.",
+      "sites": [
+        {
+          "file": "deploy/install/memory-database-proof.mjs",
+          "pattern": "pgvector/pgvector:0\\.8\\.5-pg18@sha256:(?<digest>[0-9a-f]{64})"
+        }
+      ]
+    },
+    "postgres-client": {
+      "scope": "deploy",
+      "source": {
+        "kind": "floating-tag"
+      },
+      "image": {
+        "ref": "postgres",
+        "tag": "18-alpine"
+      },
+      "changelog": "https://www.postgresql.org/docs/release/",
+      "notes": "The `psql`, `pg_dump` and `pg_restore` an `up`, an update and a backup run against an outside memory database (`src/install/backup/outside-db.mjs`). The tag is the major, and its digest moves with patch releases. `pg_dump` reads servers up to its own major: a new major is a change of the tag and of `CLIENT_MAJOR` by hand.",
+      "sites": [
+        {
+          "file": "deploy/compose/compose.yml",
+          "pattern": "DOCKER_GUARD_IMAGES: [^\\n]*postgres:18-alpine@sha256:(?<digest>[0-9a-f]{64})"
+        },
+        {
+          "file": "src/install/backup/outside-db.mjs",
+          "pattern": "postgres:18-alpine@sha256:(?<digest>[0-9a-f]{64})"
+        }
+      ]
+    },
     "hindsight": {
       "scope": "memory",
       "source": { "kind": "github-release", "repo": "vectorize-io/hindsight", "tagPrefix": "v" },

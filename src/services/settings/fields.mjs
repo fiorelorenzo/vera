@@ -143,6 +143,9 @@ const RULES = [
   ["code.projects[].states.ready", CAPABILITY.users],
   ["roles", CAPABILITY.users],
   ["access", CAPABILITY.users],
+  // Teams are not built yet: nothing in Settings turns them on or names one, so no file it writes holds a key the release before refuses.
+  ["features.teams", null],
+  ["access.team", null],
 ];
 const RULE_TOKENS = RULES.map(([prefix, capability]) => ({ tokens: tokens(prefix), capability }));
 
