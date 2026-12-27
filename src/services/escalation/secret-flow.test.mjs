@@ -108,9 +108,12 @@ async function boot(t, { routing = false, pageUrl, env = {}, shimEnv } = {}) {
       for (const fn of out.shimLines) fn(m);
     }
   });
-  t.after(() => {
+  // Both write under `home` until they are gone: it is removed only then.
+  const ended = (child) => new Promise((done) => (child.exitCode !== null || child.signalCode !== null ? done() : child.once("exit", done)));
+  t.after(async () => {
     shim.kill();
     server.kill("SIGTERM");
+    await Promise.all([ended(shim), ended(server)]);
     rmSync(home, { recursive: true, force: true });
   });
   let seq = 0;
