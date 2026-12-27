@@ -1,7 +1,8 @@
 // What `veractl doctor` proves on the compose profile, where the services are containers and not units.
 //
 //   checkComposeServices  every service the tenant's features enable (and the ingress service its `deploy.ingress` asks
-//                         for) is a running container whose health, if the image defines one, is not `unhealthy`
+//                         for) is a running container whose health, if the image defines one, is not `unhealthy`, and
+//                         one Docker had to restart stays up (`settleRestarts`)
 //   checkIngress          the head answers where a person reaches it: through the proxy on this machine (TLS checked
 //                         against its own certificate for the tenant's name), or through the public name for the
 //                         kinds that have one
@@ -13,6 +14,7 @@ import { request } from "node:https";
 import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { hostedServices } from "../tenant/hosted-servers.mjs";
 import { isLazyComposeService } from "./lazy-services.mjs";
 import { profilesFor } from "./render-compose.mjs";
@@ -21,14 +23,58 @@ import { serviceValues } from "./service-spec.mjs";
 import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
 import { listenAddresses } from "../tenant/compose-profile.mjs";
 
-/** `docker compose ps --all` as a map of service name to `{ state, health }`, or `null` when compose could not be asked. */
+/** `docker compose ps --all` as a map of service name to `{ id, state, health }`, or `null` when compose could not be asked. */
 export function defaultPs({ compose, outDir }) {
   const result = spawnSync("docker", ["compose", "-f", compose, "--project-directory", outDir, "--env-file", join(outDir, "compose.env"), "ps", "--all", "--format", "json"], { encoding: "utf8" });
   if (result.status !== 0) return null;
   const text = (result.stdout || "").trim();
   if (!text) return new Map();
   const rows = text.startsWith("[") ? JSON.parse(text) : text.split("\n").map((line) => JSON.parse(line));
-  return new Map(rows.map((row) => [row.Service, { state: row.State, health: row.Health || null }]));
+  return new Map(rows.map((row) => [row.Service, { id: row.ID, state: row.State, health: row.Health || null }]));
+}
+
+/** How long a container Docker had to restart must stay up to count as running. */
+const SETTLE_MS = 60_000;
+const LOOK_EVERY_MS = 3000;
+
+/** What the engine says of each container id: `{ restarts, startedAt, state }`. An id that is gone has no entry. */
+function inspectRestarts(ids) {
+  const { stdout } = spawnSync("docker", ["inspect", "--format", "{{.Id}} {{.RestartCount}} {{.State.StartedAt}} {{.State.Status}}", ...ids], { encoding: "utf8" });
+  const looks = (stdout || "").trim().split("\n").filter(Boolean).map((line) => line.split(" "));
+  return new Map(looks.map(([full, restarts, startedAt, state]) => [ids.find((id) => full.startsWith(id)), { restarts: Number(restarts), startedAt: Date.parse(startedAt), state }]));
+}
+
+/**
+ * A service that dies seconds after it starts is `running` most times one looks. So a container Docker already restarted, and started again less than `SETTLE_MS` ago, is watched
+ * until it has stayed up that long, or is restarted once more: its row then gets `restarts`. One that stops meanwhile gets its new state, and one Docker says nothing of is not taken for
+ * running. With no such container nothing is waited for. A first life is not watched: a service that has not died yet passes.
+ *
+ * @param {Map<string, { id?: string, state: string, health: string | null, restarts?: number }> | null} seen - what `ps` saw; its rows are changed in place.
+ * @param {{ inspectFn?: typeof inspectRestarts, sleep?: (ms: number) => Promise<unknown>, now?: () => number }} [deps]
+ */
+export async function settleRestarts(seen, { inspectFn = inspectRestarts, sleep = delay, now = Date.now } = {}) {
+  const running = [...(seen?.values() ?? [])].filter((row) => row.id && row.state === "running");
+  if (running.length === 0) return seen;
+  const first = inspectFn(running.map((row) => row.id));
+  /** How long each container is still to be watched. The clock is read once: a step of it while waiting changes nothing. */
+  const left = new Map();
+  for (const row of running) {
+    const look = first.get(row.id);
+    if (!look) row.state = "gone, or Docker could not say how it is";
+    else if (look.restarts > 0) left.set(row, SETTLE_MS - Math.max(0, now() - look.startedAt));
+  }
+  let watched = [...left.keys()].filter((row) => left.get(row) > 0);
+  for (let waited = LOOK_EVERY_MS; watched.length > 0; waited += LOOK_EVERY_MS) {
+    await sleep(LOOK_EVERY_MS);
+    const looks = inspectFn(watched.map((row) => row.id));
+    watched = watched.filter((row) => {
+      const look = looks.get(row.id);
+      row.state = look?.state ?? "gone, or Docker could not say how it is";
+      if (look && (look.restarts > first.get(row.id).restarts || look.state === "restarting")) row.restarts = look.restarts;
+      return row.state === "running" && !row.restarts && waited < left.get(row);
+    });
+  }
+  return seen;
 }
 
 /**
@@ -71,11 +117,12 @@ export function expectedServices(tenant, { clientsDir }) {
  * @param {import("../tenant/tenant.mjs").Tenant} tenant
  * @param {{ compose: string, outDir?: string, home?: string, clientsDir: string, psFn?: typeof defaultPs, lazy?: Map<string, { phase: string, reason: string | null }> | null }} args
  *   `lazy` is what the activator says (`readActivatorStatus`): without it a stopped request-only service is a failure like any other.
- * @returns {{ name: string, status: "pass" | "fail" | "warn", reason?: string }[]}
+ * @param {Parameters<typeof settleRestarts>[1]} [watch]
+ * @returns {Promise<{ name: string, status: "pass" | "fail" | "warn", reason?: string }[]>}
  */
-export function checkComposeServices(tenant, { compose, outDir, home = homedir(), clientsDir, psFn = defaultPs, lazy }) {
+export async function checkComposeServices(tenant, { compose, outDir, home = homedir(), clientsDir, psFn = defaultPs, lazy }, watch) {
   const state = outDir ?? join(home, ".local", "state", "vera", tenant.id);
-  return judgeComposeServices(tenant, psFn({ compose, outDir: state }), { clientsDir, lazy });
+  return judgeComposeServices(tenant, await settleRestarts(psFn({ compose, outDir: state }), watch), { clientsDir, lazy });
 }
 
 /** What an unhealthy container of the project means for a person: these are the containers whose health is a path a host firewall used to cut. */
@@ -119,6 +166,7 @@ export function judgeComposeServices(tenant, seen, { clientsDir, lazy }) {
     const row = seen.get(name);
     const label = `vera-${name}`;
     if (!row) return { name: label, status: "fail", reason: "container not created" };
+    if (row.restarts) return { name: label, status: "fail", reason: `container keeps restarting (${row.restarts} restarts so far): docker logs ${label}` };
     if (row.state !== "running") return idleVerdict(name, row, lazy) ?? { name: label, status: "fail", reason: `container is ${row.state}` };
     if (row.health === "unhealthy") return { name: label, status: "fail", reason: `container health is unhealthy${UNHEALTHY_MEANS[name] ? `: ${UNHEALTHY_MEANS[name]}` : ""}` };
     return { name: label, status: "pass" };
