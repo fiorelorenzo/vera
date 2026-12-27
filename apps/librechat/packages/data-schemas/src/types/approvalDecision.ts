@@ -28,6 +28,9 @@ export type ApprovalSummary = {
   file?: { name: string; sizeBytes?: number };
 };
 
+/** A message the call sends, as a list says it: the channel and the recipient's name, never an address, an id or a word of it. */
+export type ApprovalSentTo = { channel?: string; count: number; to?: string; self?: boolean };
+
 /** A question of Vera Code the person answered: what was asked, about which card, and the answer chosen. Never typed words. */
 export type ApprovalQuestion = { title: string; card?: string; answer?: string };
 
@@ -57,6 +60,8 @@ export type ApprovalDecision = {
   /** The sentence the person said yes or no to, and the line a done call keeps: names and amounts, never a message or a document. */
   asked?: { ask: string; done: string };
   question?: ApprovalQuestion;
+  /** Present on a call that sends a message. */
+  message?: ApprovalSentTo;
   decidedAt: Date;
   outcome?: ApprovalOutcome;
   outcomeAt?: Date;

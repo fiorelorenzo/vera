@@ -17,7 +17,7 @@ import RowList from '../Chat/Initiative/RowList';
 import PlanApproval from '../Plans/PlanApproval';
 import { useLocalize } from '~/hooks';
 import { LEDGER_QUERY_KEY } from './useApprovalLedger';
-import { toolTitle } from './summary';
+import { messageWords, toolTitle } from './summary';
 
 export default function WaitingSection() {
   const localize = useLocalize();
@@ -80,6 +80,10 @@ export default function WaitingSection() {
       if (chat != null) {
         if (chat.tools.length === 0) {
           note = localize('com_ui_waiting_chat_question');
+        } else if (chat.message != null) {
+          note = localize('com_ui_waiting_chat_approval', {
+            0: messageWords(chat.message, localize),
+          });
         } else {
           note =
             chat.asks != null && chat.asks.length > 0
