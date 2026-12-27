@@ -48,29 +48,26 @@ const EARLIER_KEPT = 5;
 
 /**
  * Writes `liveAccessFile`: with the head's environment, which holds the same at its start, and by itself when people are added
- * to roles. Beside the current access it keeps, for a head that has not been recreated on it, who held each role under each
- * earlier definition (`earlier`): the definition as a digest and only people a role still lists, so nothing of somebody
- * removed or erased stays behind. The directory is what compose mounts, so the file is replaced by a rename.
+ * to roles. Beside the current access it keeps the last one written under each earlier definition (`earlier`), for a head
+ * that has not been recreated on the current one. The directory is what compose mounts, so the file is replaced by a rename.
  */
 function writeLiveAccess(tenant, outDir) {
   // As the head reads it from its environment, so the two compare value by value.
   const access = JSON.parse(JSON.stringify(accessForHead(tenant) ?? {}));
   const path = liveAccessFile(outDir);
-  const digest = (each) => createHash("sha256").update(JSON.stringify(withoutMembers(each))).digest("hex");
   let before = [];
   try {
     const held = JSON.parse(readFileSync(path, "utf8"));
-    // An earlier release kept whole accesses there.
-    before = [held.access, ...(held.earlier ?? [])].map((each) => (typeof each.definition === "string" ? each : { definition: digest(each), roles: each.roles }));
+    before = [held.access, ...(held.earlier ?? [])];
   } catch {
     // None yet.
   }
-  const current = digest(access);
-  const listed = new Set((access.roles ?? []).flatMap((role) => role.members));
+  const definition = (each) => JSON.stringify(withoutMembers(each));
+  const current = definition(access);
   const earlier = new Map();
-  for (const { definition, roles = [] } of before) {
-    if (definition === current || earlier.has(definition)) continue;
-    earlier.set(definition, { definition, roles: roles.map(({ name, members }) => ({ name, members: members.filter((each) => listed.has(each)) })) });
+  for (const each of before) {
+    const of = definition(each);
+    if (of !== current && !earlier.has(of)) earlier.set(of, each);
   }
   mkdirSync(join(outDir, "live"), { recursive: true });
   writeFileSync(`${path}.tmp`, `${JSON.stringify({ tenantId: tenant.id, revision: createHash("sha1").update(JSON.stringify(access)).digest("hex"), access, earlier: [...earlier.values()].slice(0, EARLIER_KEPT) })}\n`);

@@ -25,7 +25,6 @@
  * `TENANT_ACCESS` unset the head is plain upstream LibreChat and this file checks no one.
  */
 
-const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { isGuest } = require('./guestRole');
 const settings = require('./tenantSettings');
@@ -119,40 +118,25 @@ const definitionOf = ({ roles = [], ...rest }) => ({
   roles: roles.map(({ members: _members, ...role }) => role),
 });
 
-/** `base` with the members of the newest roles of `view` that were written for its definition, else `base` itself. */
-function takenFrom(base, view) {
-  const started = definitionOf(base);
-  let roles = view.access.roles;
-  if (!isDeepStrictEqual(definitionOf(view.access), started)) {
-    const digest = createHash('sha256').update(JSON.stringify(started)).digest('hex');
-    roles = view.earlier?.find((each) => each.definition === digest)?.roles;
-  }
-  if (!roles) {
-    return base;
-  }
-  const members = new Map(roles.map((role) => [role.name, role.members]));
-  return {
-    ...base,
-    roles: base.roles.map((role) => ({ ...role, members: members.get(role.name) ?? role.members })),
-  };
-}
-
 /** The start's access with the members of each role as they are now, made once per pair. */
 let merged = { base: null, view: null, access: null };
 
 /**
  * Members are taken only from an access that says everything else as this head was started with. With anything else different
  * (a change this head has not been recreated for yet) they would be judged by the old definitions: somebody moved to a new or
- * changed role would fall to the built-in member role. The render keeps who held each role under each earlier definition
- * beside the current access (`earlier`, the definition as its digest), so a head that cannot take the current one keeps the
- * members it last could, across a restart too.
+ * changed role would fall to the built-in member role. The render keeps the last access of each earlier definition beside the
+ * current one (`earlier`), so a head that cannot take the current one keeps the members it last could, across a restart too.
  */
 function withLiveMembers(base, view) {
   if (!view || !base) {
     return base;
   }
   if (merged.base !== base || merged.view !== view) {
-    merged = { base, view, access: takenFrom(base, view) };
+    const started = definitionOf(base);
+    const taken = [view.access, ...(view.earlier ?? [])].find((access) =>
+      isDeepStrictEqual(definitionOf(access), started),
+    );
+    merged = { base, view, access: taken ? { ...base, roles: taken.roles } : base };
   }
   return merged.access;
 }
