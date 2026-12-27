@@ -60,39 +60,24 @@ const waitingCalls = (pendingAction) => {
   return [payload?.tool_call_id ?? actionId];
 };
 
-/** Who a message is going to, on which channel: what its card shows first. */
-const messageOf = ({ message, arguments: held }) => {
-  let args = held;
-  if (typeof held === 'string') {
-    try {
-      args = JSON.parse(held);
-    } catch {
-      args = {};
-    }
+/** What an approval is of: its messages, else the sentence the person is asked with, else the tool by its name. */
+const approvalOf = (pendingAction, language) => {
+  const requests = pendingAction.payload.action_requests ?? [];
+  const [first] = requests;
+  if (first?.message) {
+    const { messagesSaid, messagesLine } = require('@librechat/api');
+    return messagesLine(messagesSaid(requests), language);
   }
-  const to = message.fields.to
-    .flatMap((field) => args?.[field] ?? [])
-    .filter((each) => typeof each === 'string' && each !== '')
-    .map((each) => message.names?.[each] ?? each);
-  return to.length > 0 ? `${message.label}: ${to.join(', ')}` : message.label;
-};
-
-/** What an approval is of: the sentence the person is asked with, a message's recipient, else the tool by its name. */
-const approvalOf = (pendingAction) => {
-  const [first] = pendingAction.payload.action_requests ?? [];
   const asked = pendingAction.questions?.[first?.tool_call_id]?.ask;
   if (asked) {
     return asked;
-  }
-  if (first?.message) {
-    return messageOf(first);
   }
   const [tool, server] = (first?.name ?? '').split('_mcp_');
   return `${tool.replaceAll('_', ' ')}${server ? ` (${server})` : ''}`;
 };
 
 /** What the push says of a pause: the chat's title and what is asked, or that the chat is temporary. */
-const wordsOf = async ({ user, conversationId, pendingAction, req }) => {
+const wordsOf = async ({ user, conversationId, pendingAction, req, language }) => {
   let convo;
   try {
     convo = await db.getConvo(user.id, conversationId);
@@ -107,7 +92,7 @@ const wordsOf = async ({ user, conversationId, pendingAction, req }) => {
   const title = convo?.title === UNNAMED ? null : convo?.title;
   const { payload } = pendingAction;
   if (payload?.type === 'tool_approval') {
-    return { title, what: approvalOf(pendingAction) };
+    return { title, what: approvalOf(pendingAction, language) };
   }
   const question = payload?.question?.question ?? payload?.questions?.[0]?.question;
   return { title, question: String(question ?? '').slice(0, MAX_QUESTION_CHARS) };

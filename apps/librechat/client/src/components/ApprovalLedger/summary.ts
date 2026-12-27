@@ -1,5 +1,6 @@
 import type { TranslationKeys } from '~/hooks';
-import type { LedgerFacts, LedgerRow } from './types';
+import type { LedgerFacts, LedgerMessage, LedgerRow } from './types';
+import type { LocalizeFunction } from '~/common';
 import { formatFileSize } from '~/utils/files';
 
 export type LedgerSummary = {
@@ -17,6 +18,31 @@ export function toolTitle(tool: string): string {
     .trim()
     .toLowerCase();
   return words === '' ? tool : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** "Message to Ada on WhatsApp", "3 messages on WhatsApp". */
+export function messageWords(message: LedgerMessage, localize: LocalizeFunction): string {
+  const { channel, count, self } = message;
+  const to = self ? localize('com_ledger_message_you') : message.to;
+  const values = { count, to: to ?? '', channel: channel ?? '' };
+  if (count > 1) {
+    if (channel == null) {
+      return localize('com_ledger_messages_mixed', values);
+    }
+    return localize(to == null ? 'com_ledger_messages' : 'com_ledger_messages_to', values);
+  }
+  return localize(to == null ? 'com_ledger_message' : 'com_ledger_message_to', values);
+}
+
+/** What came of a message, in the only three ways a person cares about. */
+function sentState(row: LedgerRow): TranslationKeys {
+  if (row.state === 'rejected' || row.state === 'answered') {
+    return 'com_ledger_not_sent';
+  }
+  if (row.withheld === 'replay' || row.outcome === 'done') {
+    return 'com_ledger_sent';
+  }
+  return row.outcome === 'failed' ? 'com_ledger_not_sent' : 'com_ledger_maybe_sent';
 }
 
 /** What the call did, one line per fact the ledger kept (`approvalSummary.ts` in the api package): never a message or document text. */
@@ -60,9 +86,12 @@ export function factLines(facts: LedgerFacts | null | undefined): FactLine[] {
  * conversation the row opens.
  */
 export function summarize(row: LedgerRow): LedgerSummary {
+  if (row.message != null && row.state !== 'rejected') {
+    return { main: sentState(row) };
+  }
   if (row.state === 'rejected') {
     return {
-      main: 'com_ledger_summary_rejected',
+      main: row.message != null ? 'com_ledger_not_sent' : 'com_ledger_summary_rejected',
       ...(row.reason && { note: { key: 'com_ledger_reason', values: { reason: row.reason } } }),
     };
   }

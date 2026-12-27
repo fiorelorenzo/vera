@@ -251,7 +251,8 @@ async function recordApprovalDecisions({
       }
     }
     /** Required here, like `GenerationJobManager` below: the write path loads with every MCP call. */
-    const { buildApprovalSummary } = require('@librechat/api');
+    const { buildApprovalSummary, messagesSaid } = require('@librechat/api');
+    const message = messagesSaid([request]);
     const summary = buildApprovalSummary(request);
     const question = pendingAction.questions?.[request.tool_call_id];
     rows.push({
@@ -265,6 +266,7 @@ async function recordApprovalDecisions({
       ...(pendingAction.responseMessageId && { messageId: pendingAction.responseMessageId }),
       decision,
       ...(summary && { summary }),
+      ...(message && { message }),
       ...(question && { asked: { ask: question.ask, done: question.done } }),
       ...(decision === 'reject' &&
         typeof resolution.reason === 'string' &&
@@ -345,6 +347,13 @@ async function recordNativeCallOutcome({ userId, conversationId, toolCallId, too
   });
 }
 
+/** What the list says of a pause's messages; nothing where it holds none. */
+const said = (requests = []) => {
+  const { messagesSaid } = require('@librechat/api');
+  const message = messagesSaid(requests);
+  return message ? { message } : {};
+};
+
 /** The two pauses that wait for a person: a tool approval, and a question the voice asked. */
 const WAITING_PAUSES = new Set(['tool_approval', 'ask_user_question']);
 
@@ -382,6 +391,7 @@ async function listWaitingChats({ viewerId, tenantId }) {
       tools: (pendingAction.payload.action_requests ?? []).map(
         (request) => splitToolName(request.name).tool,
       ),
+      ...said(pendingAction.payload.action_requests),
       asks: Object.values(pendingAction.questions ?? {}).map((question) => question.ask),
       since: new Date(pendingAction.createdAt).toISOString(),
     });
@@ -468,8 +478,9 @@ async function recordAnsweredQuestion({ userId, gateId, asked }) {
  * @param {string} [params.q]
  * @param {string} [params.cursor]
  * @param {number} [params.limit]
+ * @param {object} [params.servers] the installation's MCP servers, which say which tools are messages
  */
-async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limit }) {
+async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limit, servers }) {
   /** Required here, not at the top: the write paths above load with every MCP call, and a suite
    * that mocks `@librechat/data-schemas` must not have to build the models to import them. */
   const { User, Agent, Conversation } = require('~/db/models');
@@ -514,6 +525,17 @@ async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limi
   const voiceName = new Map(agents.map((agent) => [agent.id, agent.name || null]));
   const openable = new Set(conversations.map((conversation) => conversation.conversationId));
 
+  /** A row written before messages were kept says at least its channel, when its tool is still described as one. */
+  const { createMessageDescriber } = require('@librechat/api');
+  const describe = createMessageDescriber(servers);
+  const messageOfRow = (row) => {
+    if (row.message) {
+      return row.message;
+    }
+    const found = row.name ? describe(row.name) : undefined;
+    return found && { channel: found.label, count: 1 };
+  };
+
   const rows = page.rows.map((row) => {
     const own = String(row.user) === viewer;
     return {
@@ -528,6 +550,7 @@ async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limi
       reason: row.reason ?? null,
       ...(row.summary && { summary: row.summary }),
       ...(row.asked && { asked: row.asked }),
+      ...(messageOfRow(row) && { message: messageOfRow(row) }),
       ...(row.question && { question: row.question }),
       who: { name: userName.get(String(row.user)) ?? null, own },
       voice: (row.agentId && voiceName.get(row.agentId)) || null,

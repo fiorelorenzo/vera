@@ -11,6 +11,7 @@ export * from './directory';
 export * from './held';
 export * from './order';
 export * from './pause';
+export * from './said';
 export * from './send';
 export * from './unsent';
 

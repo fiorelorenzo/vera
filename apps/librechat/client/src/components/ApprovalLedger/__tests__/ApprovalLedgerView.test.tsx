@@ -135,7 +135,7 @@ describe('ApprovalLedgerView', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((th) => th.textContent),
-    ).toEqual(['When', 'Tool', 'Summary', 'Decision', 'Who', 'Conversation']);
+    ).toEqual(['When', 'What', 'Decision', 'Who', 'Conversation']);
     expect(screen.getAllByTestId('ledger-row')).toHaveLength(3);
     expect(screen.getAllByTestId('ledger-card')).toHaveLength(3);
   });
@@ -213,6 +213,21 @@ describe('ApprovalLedgerView', () => {
     expect(second.textContent).toContain('Refund charge');
   });
 
+  it('names a message by who it went to and what came of it, never by its tool', () => {
+    const sent = row({
+      tool: 'MessageSendText',
+      message: { channel: 'WhatsApp', count: 1, to: 'Ada Rossi' },
+      asked: { ask: 'Use "Message send text" of WhatsApp?', done: 'Done' },
+    });
+    mockUseApprovalLedger.mockReturnValue(query({ data: { pages: [page({ rows: [sent] })] } }));
+    renderView();
+
+    const [only] = screen.getAllByTestId('ledger-row');
+    expect(only.textContent).toContain('Message to Ada Rossi on WhatsApp');
+    expect(only.textContent).toContain('Sent');
+    expect(only.textContent).not.toMatch(/send text/i);
+  });
+
   it('names who decided, in which voice, and quotes a reject reason', () => {
     renderView();
 
@@ -249,7 +264,7 @@ describe('ApprovalLedgerView', () => {
       within(screen.getByTestId('ledger-table'))
         .getAllByRole('columnheader')
         .map((th) => th.textContent),
-    ).toEqual(['Quando', 'Strumento', 'Riepilogo', 'Decisione', 'Chi', 'Conversazione']);
+    ).toEqual(['Quando', 'Cosa', 'Decisione', 'Chi', 'Conversazione']);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Registro delle approvazioni',
     );
@@ -339,10 +354,10 @@ describe('ApprovalLedgerView', () => {
 
   it('says whose decisions the page lists', () => {
     renderView();
-    expect(screen.getByText(/Every write action the approval gate stopped/)).toBeTruthy();
+    expect(screen.getByText(/Everything Vera asked first/)).toBeTruthy();
 
     mockUseApprovalLedger.mockReturnValue(query({ data: { pages: [page({ scope: 'own' })] } }));
     renderView();
-    expect(screen.getByText(/Your decisions on the write actions/)).toBeTruthy();
+    expect(screen.getByText(/What you decided when Vera asked first/)).toBeTruthy();
   });
 });
