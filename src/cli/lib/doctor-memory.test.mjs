@@ -11,7 +11,13 @@ test("an outside memory database has a row that says what is wrong with it or wh
     const password = ["s3", "cret"].join("");
     let answer = { code: 0, stdout: "180004|0.8.5|t|serving\n", stderr: "" };
     const asked = [];
-    const row = () => checkMemoryDatabase({ stateDir, exec: (_command, args, { env }) => (asked.push({ args, env }), answer) });
+    // The look is a detached container: started, waited for, its log read.
+    const exec = (_command, args, { env } = {}) => {
+      if (args[0] === "run") return (asked.push({ args, env }), { code: 0, stdout: "", stderr: "" });
+      if (args[0] === "wait") return { code: 0, stdout: `${answer.code}\n`, stderr: "" };
+      return args[0] === "logs" ? { ...answer, code: 0 } : { code: 0, stdout: "", stderr: "" };
+    };
+    const row = () => checkMemoryDatabase({ stateDir, exec });
     writeFileSync(join(stateDir, "hindsight.env"), "HINDSIGHT_API_LLM_MODEL=m1\n");
     assert.equal(row(), null);
     assert.deepEqual(asked, []);

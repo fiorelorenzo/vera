@@ -22,10 +22,10 @@ import { retiredProblems } from "../../tenant/retired-fields.mjs";
 import { openArchive, readEntry } from "./format.mjs";
 import { s3Access, s3Bucket } from "./s3.mjs";
 import { ContextError, installContext, HINDSIGHT_CONTAINER, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
-import { resetArgs, restoreArgs } from "./hindsight-db.mjs";
+import { resetArgs, restoreArgs, stoppedDatabaseArgs, stoppedMark } from "./hindsight-db.mjs";
 import { countMemoriesArgs, emptyDatabaseArgs, loadStreamArgs, markDatabaseArgs, standingArgs } from "./outside-db.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
-import { BUNDLED, adoptDatabase, beginLoading, checkRecordedDatabase, claimOf, endLoading, halfRestoredDump, halfRestoredWhy, memoryUnsettled, outsideMemory, unsettledWhy } from "../update/database-stamp.mjs";
+import { BUNDLED, adoptDatabase, beginLoading, checkRecordedDatabase, claimOf, endLoading, halfRestoredDump, halfRestoredWhy, memoryUnsettled, outsideMemory, readDatabaseClaim, retireOutside, unsettledWhy } from "../update/database-stamp.mjs";
 import { holdMemoryLock, memoryBusy, removeMoveDump } from "../update/state.mjs";
 import { HF_HOME } from "../../services/memory-gate/hindsight-compose.mjs";
 import { firstMismatch, validateManifest } from "./manifest.mjs";
@@ -245,6 +245,10 @@ async function restoreLocked({ open, secret, stateDir, docker, deps, force, dryR
   }
 
   lock.release = holdMemoryLock(stateDir);
+  // Where the memory was, and how it was reached and claimed, before the restore says anything else: what it leaves behind is marked at the end.
+  const wasEnv = join(stateDir, "hindsight.env");
+  const wasUrl = existsSync(wasEnv) ? databaseUrlOf(readFileSync(wasEnv, "utf8")) : null;
+  const wasClaim = readDatabaseClaim(stateDir);
   // From here until the memory is whole again nothing serves it: said before anything of it is touched.
   const was = outsideMemory(stateDir) ?? BUNDLED;
   const goes = memory?.database ?? BUNDLED;
@@ -285,7 +289,10 @@ async function restoreLocked({ open, secret, stateDir, docker, deps, force, dryR
     else applied.push(id);
   }
   if (!state.rendered) await boundary(state, deps, log);
-  if (backedUp !== null) endLoading(stateDir, goes);
+  if (backedUp !== null) {
+    if (was !== goes) await abandon({ url: wasUrl, claim: wasClaim ?? claimOf(stateDir), ctx: state.ctx, docker, log });
+    endLoading(stateDir, goes);
+  }
 
   // 5. start -----------------------------------------------------------------------------------------------------------------
   if (skipUp) {
@@ -422,6 +429,20 @@ async function restoreMongo(entry, ctx, docker, { log, sleep }) {
   const script = 'exec mongorestore --quiet --archive --gzip --drop --host 127.0.0.1 --port 27017 --nsInclude "$MDB.*" ${MUSER:+--username "$MUSER" --password "$MPASS" --authenticationDatabase admin}';
   await docker.sink(["exec", "-i", ...MONGO_ENV_FLAGS, MONGO_CONTAINER, "sh", "-c", script], "loading the head's database", entry.stream, { env: mongoEnv(ctx, { MDB: entry.meta.db ?? ctx.mongo.db }) });
   await docker.stop([MONGO_CONTAINER]);
+}
+
+/** Marks the memory a restore left behind as `retired` (`retireOutside`); one that cannot be reached is said, and the restore goes on. */
+async function abandon({ url, claim, ctx, docker, log }) {
+  try {
+    if (url) await retireOutside({ url, claim, tenant: ctx.tenantId, project: ctx.project, exec: (args, options) => docker.run(args, options) });
+    else {
+      const steps = stoppedMark({ claim, tenant: ctx.tenantId, state: "retired" });
+      const marked = await docker.run(stoppedDatabaseArgs({ image: ctx.hindsightImage, volume: `${ctx.project}_hindsight-data`, steps }));
+      if (marked.code !== 0) throw new Error(marked.stderr.trim().slice(-300));
+    }
+  } catch (err) {
+    log(`warning: the memory left behind could not be marked so (${err.message}): do not point memory.database back at it`);
+  }
 }
 
 /**

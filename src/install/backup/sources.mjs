@@ -236,7 +236,9 @@ export async function installPlan(ctx, { docker, visible }) {
       // The Hindsight that made the schema is the one that runs, else the release's.
       if (url) {
         // The mark is asked of the database that is about to be dumped: another's, a retired one or a half-loaded one is not this installation's memory.
-        await checkRecordedDatabase({ state: ctx.stateDir, url, tenant: ctx.tenantId, project: ctx.project, readOnly: true, exec: (args, options) => docker.run(args, options) }).catch((err) => {
+        await checkRecordedDatabase({ state: ctx.stateDir, url, tenant: ctx.tenantId, project: ctx.project, readOnly: true,
+          // A claimed installation's database carries its mark: one without (made anew at the same address) is not its memory.
+          requireMark: readDatabaseClaim(ctx.stateDir) !== null, exec: (args, options) => docker.run(args, options) }).catch((err) => {
           throw new Error(`backup: ${err.message}`);
         });
       }

@@ -19,7 +19,7 @@ import { CLIENT_MAJOR, analyzeArgs, checkDatabase, countMemoriesArgs, digestArgs
 import { freshHindsightDatabase } from "./backup/restore.mjs";
 import { resolveRootAndTenant } from "./backup-cli.mjs";
 import { hindsightCredentials, withoutOwned } from "./render-compose.mjs";
-import { BUNDLED, adoptDatabase, beginLoading, checkRecordedDatabase, claimOf, endLoading, halfRestoredDump, halfRestoredWhy, memoryUnsettled, putRecordBack, readDatabaseClaim, readDatabaseMoved, readDatabaseStamp, unsettledWhy } from "./update/database-stamp.mjs";
+import { BUNDLED, adoptDatabase, beginLoading, checkRecordedDatabase, claimOf, endLoading, halfRestoredDump, halfRestoredWhy, memoryUnsettled, putRecordBack, readDatabaseClaim, readDatabaseMoved, readDatabaseStamp, retireOutside, unsettledWhy } from "./update/database-stamp.mjs";
 import { parseSpace, probeArgs } from "./update/reembed.mjs";
 import { holdBackupLock, holdMemoryLock, memoryBusy, moveDir, removeMoveDump, updateRunning } from "./update/state.mjs";
 
@@ -73,7 +73,7 @@ async function moveLocked({ stateDir, docker, deps, replace = false, dryRun = fa
 
   // What an unfinished move keeps: the files that named the source (the render may name the target by now) and the record as it was.
   const dir = moveDir(stateDir);
-  const saved = { env: join(dir, "source.env"), map: join(dir, "source-map.env"), record: join(dir, "record.json") };
+  const saved = { env: join(dir, "source.env"), map: join(dir, "source-map.env"), target: join(dir, "target.url") };
   if (unsettled && !existsSync(saved.env)) throw new MoveError(`${unsettledWhy(unsettled)}. What it kept of the source (${saved.env}) is gone: restore a backup`);
   const from = databaseUrlOf(readFileSync(unsettled ? saved.env : envFile, "utf8"));
   const ref = databaseRefOf(ctx.tenant);
@@ -100,7 +100,13 @@ async function moveLocked({ stateDir, docker, deps, replace = false, dryRun = fa
     // The source may have been retired: it serves again. A target that was emptied stays marked `loading`, ours to load over.
     if (from !== null) await markOutside(from, "serving");
     else await inStopped(stoppedMark(mark("serving")), "marking the bundled database serving");
-    putRecordBack(stateDir, JSON.parse(readFileSync(saved.record, "utf8")).before);
+    // What the move leaves holds a copy, whole or half: marked left behind, so that pointing back at it is refused.
+    if (existsSync(saved.target)) {
+      await retireOutside({ url: readFileSync(saved.target, "utf8"), claim: claimOf(stateDir), tenant: ctx.tenantId, project: ctx.project, exec }).catch((err) => {
+        log(`warning: the target could not be marked left behind (${err.message}): do not point memory.database at it without a move`);
+      });
+    } else await docker.run(stopped(stoppedMark(mark("retired"))));
+    putRecordBack(stateDir);
     rmSync(dir, { recursive: true, force: true });
     const back = await docker.run([...ctx.composeArgs, "up", "-d"]);
     if (back.code !== 0) throw new MoveError(`starting the installation again failed (${back.stderr.trim().slice(-300)}): run \`veractl up\``);
@@ -180,8 +186,11 @@ async function moveLocked({ stateDir, docker, deps, replace = false, dryRun = fa
     writeFileSync(saved.env, readFileSync(envFile), { mode: 0o600 });
     if (existsSync(mapFile)) writeFileSync(saved.map, readFileSync(mapFile), { mode: 0o600 });
     else rmSync(saved.map, { force: true });
+    // How the target is reached, which an undo needs when the tenant file no longer names it.
+    if (to !== null) writeFileSync(saved.target, to, { mode: 0o600 });
+    else rmSync(saved.target, { force: true });
     // From this write on, nothing serves or copies the memory until the move has finished or been undone.
-    writeFileSync(saved.record, JSON.stringify({ before: beginLoading(stateDir, { by: "move", from: place.from, to: place.to }) }), { mode: 0o600 });
+    beginLoading(stateDir, { by: "move", from: place.from, to: place.to });
   }
   let digest;
   try {
@@ -241,7 +250,10 @@ async function moveLocked({ stateDir, docker, deps, replace = false, dryRun = fa
   if (to !== null) await deps.render();
   rmSync(dir, { recursive: true, force: true });
   const up = await deps.up();
-  log(`the memory is in ${said(to)}. What was in ${said(from)} is left there, retired and unused: remove it when the way back is no longer wanted`);
+  const remove = from === null
+    ? "`docker exec vera-hindsight rm -rf /home/hindsight/.pg0/instances`"
+    : `\`DROP DATABASE ${parseDatabaseUrl(from, DATABASE_ENV).database}\` on that server, as an administrator`;
+  log(`the memory is in ${said(to)}. The copy in ${said(from)} is still there with everything in it, marked as left behind, and erasing a person does not reach it. When the way back is no longer wanted, remove it with ${remove}`);
   return { from: place.from, to: place.to, digest, exitCode: up.exitCode };
 }
 

@@ -44,6 +44,7 @@ import { clientsDir as installClientsDir, subscriptionProxyPort } from "../../te
 import { DEFAULT_SUBSCRIPTION_PROXY_PORT, ProxyError, createProxyClient, readManagementKey, subscriptionProxyUrl } from "../../providers/subscription-proxy.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { checkMemoryDatabase } from "./doctor-memory.mjs";
+import { composeVolumes } from "../../install/update/volume-labels.mjs";
 import { defaultOutDir } from "./render.mjs";
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
@@ -667,7 +668,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const recordOwners = offline ? skip("records-without-owner") : await checkRecordOwners(tenant, { exec: execCapture, svcHome: installEnv.VERA_SVC_HOME, pushDir: installEnv.VERA_PUSH_STATE });
   const fileStorage = offline ? skip("file-storage") : await checkFileStorage(tenant, { clientsDir });
   // A row for a memory on a database of the operator's (`memory.database.url`), and for one a move or a restore left unfinished.
-  const memoryDatabase = offline || !tenant.features.memory ? null : checkMemoryDatabase({ stateDir: defaultOutDir(tenant.id), exec: (command, args, { env } = {}) => execCapture(command, args, { env }) });
+  const memoryDatabase = offline || !tenant.features.memory ? null : checkMemoryDatabase({ stateDir: defaultOutDir(tenant.id), project: existsSync(compose) ? composeVolumes(readFileSync(compose, "utf8")).project ?? "vera" : "vera", exec: (command, args, { env } = {}) => execCapture(command, args, { env }) });
   const search = tenant.features.meilisearch ? [offline ? skip("meilisearch") : checkMeilisearch(compose, undefined, tenant.id)] : [];
   // gated by the server list, not a feature flag (see `checkGws`). Its own key, not
   // folded into `search`: a different service with a different reason to exist.

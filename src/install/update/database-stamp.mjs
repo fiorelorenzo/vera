@@ -5,9 +5,9 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { DATABASE_ENV, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
+import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
 import { HINDSIGHT_NETWORK } from "../../services/memory-gate/hindsight-compose.mjs";
-import { checkDatabase } from "../backup/outside-db.mjs";
+import { checkDatabase, markDatabaseArgs, standingArgs } from "../backup/outside-db.mjs";
 import { readStamp } from "./reembed.mjs";
 import { readJson, updatePaths, writeJson } from "./state.mjs";
 
@@ -70,31 +70,40 @@ export const unsettledWhy = ({ by, from, to }) =>
     ? "a restore did not finish loading the memory: run `veractl restore` again"
     : `a move of the memory from ${said(from)} to ${said(to)} did not finish: \`veractl memory move\` finishes it with memory.database set to the second, or undoes it with it set back to the first`;
 
-/**
- * Writes that the memory is being loaded, before anything of it is touched. `from` is where it is, `to` where it is going.
- * @returns {string | null} the record's text as it was, for `putRecordBack`
- */
+/** Writes that the memory is being loaded, before anything of it is touched. `from` is where it is, `to` where it is going. One write holds the record as it was (`before`). */
 export function beginLoading(state, { by, from, to }) {
   const file = updatePaths(state).databaseStamp;
-  const before = existsSync(file) ? readFileSync(file, "utf8") : null;
-  const stamp = readJson(file) ?? {};
-  // Whether the installation kept a record before this, which a load that is finished later still has to know.
-  const recorded = stamp.state === "loading" ? stamp.recorded : before !== null;
-  writeJson(file, { ...stamp, database: stamp.database ?? from, claim: stamp.claim ?? randomUUID(), state: "loading", by, from, to, recorded });
-  return before;
+  const stamp = readJson(file);
+  // A load finished later keeps what the first one found.
+  const before = stamp?.state === "loading" ? stamp.before : stamp;
+  writeJson(file, { ...stamp, database: stamp?.database ?? from, claim: stamp?.claim ?? randomUUID(), state: "loading", by, from, to, before });
 }
 
 /** The memory is in `database` and whole. An installation that had no record and whose memory is bundled again keeps none. */
 export function endLoading(state, database) {
   const file = updatePaths(state).databaseStamp;
-  if (readJson(file)?.recorded === false && database === BUNDLED) rmSync(file, { force: true });
+  if (readJson(file)?.before === null && database === BUNDLED) rmSync(file, { force: true });
   else writeJson(file, { database, claim: claimOf(state), state: "serving" });
 }
 
 /** The record as `beginLoading` found it, keeping the claim it made: a target that was marked with it is still this installation's. */
-export function putRecordBack(state, before) {
-  const { claim } = readJson(updatePaths(state).databaseStamp) ?? {};
-  writeJson(updatePaths(state).databaseStamp, { ...(before === null ? {} : JSON.parse(before)), ...(claim ? { claim } : {}) });
+export function putRecordBack(state) {
+  const { before, claim } = readJson(updatePaths(state).databaseStamp) ?? {};
+  writeJson(updatePaths(state).databaseStamp, { ...before, ...(claim ? { claim } : {}) });
+}
+
+/**
+ * What an undone move or a restore into another place leaves behind is marked `retired`, so that pointing back at it is refused rather than served as the memory it no longer is.
+ * Only a database that already carries this installation's mark: one that was never reached is left as it was.
+ */
+export async function retireOutside({ url, claim, tenant, project, exec }) {
+  await checkDatabase({ url, claim, tenant, project, states: ["serving", "loading", "retired"], readOnly: true, exec });
+  const env = databaseEnv(url);
+  const asked = await exec(standingArgs(), { env });
+  if (asked.code !== 0) throw new Error(`memory: the database did not say how it stands: ${asked.stderr.trim().slice(-300)}`);
+  if (!asked.stdout.trim()) return;
+  const marked = await exec(markDatabaseArgs({ claim, tenant, state: "retired" }), { env });
+  if (marked.code !== 0) throw new Error(`memory: the database could not be marked: ${marked.stderr.trim().slice(-300)}`);
 }
 
 /**
@@ -143,11 +152,11 @@ export function settleDatabase({ state, previousEnv, nextEnv }) {
  * `checkDatabase` as this installation's record asks for it: with its claim and, after its address changed, the mark already there; finding it settles the change. `readOnly` writes
  * nothing, neither there nor here.
  */
-export async function checkRecordedDatabase({ state, url, tenant, project, alone = false, states, readOnly = false, exec }) {
+export async function checkRecordedDatabase({ state, url, tenant, project, alone = false, states, readOnly = false, requireMark = false, exec }) {
   const file = updatePaths(state).databaseStamp;
   const claim = readOnly ? readDatabaseClaim(state) ?? randomUUID() : claimOf(state);
   const moved = readDatabaseMoved(state);
-  await checkDatabase({ url, claim, tenant, project, alone, requireMark: moved !== null, states, readOnly, exec });
+  await checkDatabase({ url, claim, tenant, project, alone, requireMark: requireMark || moved !== null, states, readOnly, exec });
   if (moved !== null && !readOnly) {
     const { moved: _, ...stamp } = readJson(file);
     writeJson(file, stamp);

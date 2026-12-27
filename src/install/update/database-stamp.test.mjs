@@ -105,8 +105,7 @@ test("a restore puts the memory where and as the backup had it, so the render th
 test("a memory being loaded stands unsettled until it is said to be served; a bundled installation keeps no record afterwards, and a record can be put back", () => {
   withState((state) => {
     assert.equal(memoryUnsettled(state), null);
-    const before = beginLoading(state, { by: "move", from: "bundled", to: "db.example.test:5432/memory" });
-    assert.equal(before, null);
+    beginLoading(state, { by: "move", from: "bundled", to: "db.example.test:5432/memory" });
     assert.deepEqual(memoryUnsettled(state), { by: "move", from: "bundled", to: "db.example.test:5432/memory" });
     assert.match(unsettledWhy(memoryUnsettled(state)), /from the bundled Postgres.*to the database db\.example\.test:5432\/memory.*veractl memory move/);
     // A second load over the first (a resume) still knows that there was no record.
@@ -119,8 +118,8 @@ test("a memory being loaded stands unsettled until it is said to be served; a bu
     assert.equal(memoryUnsettled(state), null);
     assert.equal(outsideMemory(state), "db.example.test:5432/memory");
     const claim = claimOf(state);
-    const kept = beginLoading(state, { by: "move", from: "db.example.test:5432/memory", to: "bundled" });
-    putRecordBack(state, kept);
+    beginLoading(state, { by: "move", from: "db.example.test:5432/memory", to: "bundled" });
+    putRecordBack(state);
     assert.equal(memoryUnsettled(state), null);
     assert.equal(claimOf(state), claim);
   });

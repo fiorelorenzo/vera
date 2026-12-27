@@ -73,8 +73,6 @@ export const analyzeArgs = () => sqlArgs("VACUUM ANALYZE");
 const STANDING = "case when to_regclass('public.vera_installation') is not null then (xpath('/row/s/text()', query_to_xml('select coalesce(to_jsonb(v)->>''state'', ''serving'') as s from public.vera_installation v limit 1', false, true, '')))[1]::text end";
 /** Prints how the database is marked, nothing when it has no mark. */
 export const standingArgs = () => sqlArgs(`select ${STANDING}`);
-/** Prints `<server_version_num>|<pgvector's version, empty without it>|<t when this session is encrypted>|<the mark's state, empty without a mark>` (`doctor-memory.mjs`). */
-export const describeDatabaseArgs = () => sqlArgs(`select current_setting('server_version_num'), coalesce((select extversion from pg_extension where extname = 'vector'), ''), coalesce((select ssl from pg_stat_ssl where pid = pg_backend_pid()), false), ${STANDING}`);
 
 /**
  * Empties the database with the application's own role, and marks it `loading` in the same transaction: everything it owns goes, `public` is made again where it owned that too, and an
@@ -115,7 +113,7 @@ export function databaseCheckSql({ claim, tenant, alone = false, requireMark = f
   END IF;`
     : "";
   const absent = requireMark
-    ? "RAISE EXCEPTION 'vera: its address changed and it carries no mark of this installation, so it is not the database the memory is in. To move the memory there, set memory.database back, run veractl up, change it again and run veractl memory move';"
+    ? "RAISE EXCEPTION 'vera: it carries no mark of this installation, so it is not the database the memory is in. If its address changed, to move the memory there set memory.database back, run veractl up, change it again and run veractl memory move';"
     : null;
   return `DO $vera$
 DECLARE found text; marked text; standing text; others int;
@@ -150,11 +148,18 @@ END $vera$;`;
 }
 
 /** The check as a detached container: the Settings service's guard admits no attach, so it is waited for and its log read. */
-export const checkDatabaseArgs = ({ name, project, sql }) => [
+export const checkDatabaseArgs = ({ name, project, sql, flags = [] }) => [
   "run", "-d", "--name", name, "--label", `com.docker.compose.project=${project}`, "--network", HINDSIGHT_NETWORK.name, "--user", STREAM_USER, "--cap-drop", "ALL",
   "--security-opt", "no-new-privileges:true", ...DATABASE_VARIABLES.flatMap((variable) => ["-e", variable]), "-e", "PGCONNECT_TIMEOUT=15",
-  "--entrypoint", "psql", POSTGRES_CLIENT_IMAGE, "--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", `--command=${sql}`,
+  "--entrypoint", "psql", POSTGRES_CLIENT_IMAGE, "--no-psqlrc", "--quiet", ...flags, "--set=ON_ERROR_STOP=1", `--command=${sql}`,
 ];
+
+/**
+ * The doctor's look at the database, run as the check is (named, detached) because the Settings service's doctor goes through its guard: prints
+ * `<server_version_num>|<pgvector's version, empty without it>|<t when this session is encrypted>|<the mark's state, empty without a mark>`.
+ */
+export const lookDatabaseArgs = ({ name, project }) => checkDatabaseArgs({ name, project, flags: ["--tuples-only", "--no-align"],
+  sql: `select current_setting('server_version_num'), coalesce((select extversion from pg_extension where extname = 'vector'), ''), coalesce((select ssl from pg_stat_ssl where pid = pg_backend_pid()), false), ${STANDING}` });
 
 /**
  * Runs `databaseCheckSql` against the database `url` names and throws what it refused. Needs Hindsight's bridge (`vera-memory`) to exist.

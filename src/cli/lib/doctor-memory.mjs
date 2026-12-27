@@ -2,7 +2,8 @@
 // connection is encrypted. No row for the bundled database, which Hindsight's own healthcheck covers, as it does this one's reach for the installation's own check.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CLIENT_MAJOR, describeDatabaseArgs } from "../../install/backup/outside-db.mjs";
+import { randomBytes } from "node:crypto";
+import { CLIENT_MAJOR, lookDatabaseArgs } from "../../install/backup/outside-db.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
 import { memoryUnsettled, unsettledWhy } from "../../install/update/database-stamp.mjs";
 
@@ -15,6 +16,20 @@ const older = (version, floor) => {
   return major < floor[0] || (major === floor[0] && minor < floor[1]);
 };
 
+/** Starts the look, waits for it and reads its log: the Settings guard admits no attached run. */
+function look(exec, project, env) {
+  const container = `vera-memory-check-${randomBytes(6).toString("hex")}`;
+  const started = exec("docker", lookDatabaseArgs({ name: container, project }), { env });
+  if (started.code !== 0) return started;
+  try {
+    const waited = exec("docker", ["wait", container]);
+    const logs = exec("docker", ["logs", container]);
+    return { code: waited.code === 0 && waited.stdout.trim() === "0" ? logs.code : 1, stdout: logs.stdout, stderr: logs.stderr };
+  } finally {
+    exec("docker", ["rm", "-f", container]);
+  }
+}
+
 /** What the connection proves, for the row: `verify-full` is the only mode that says who answered. */
 function encryption(sslmode, encrypted) {
   if (!encrypted) return `not encrypted (sslmode=${sslmode ?? "prefer"}): only for a private network`;
@@ -25,7 +40,7 @@ function encryption(sslmode, encrypted) {
  * @param {{ stateDir: string, exec: (command: string, args: string[], options?: { env?: Record<string, string> }) => { code: number, stdout: string, stderr: string } }} args
  * @returns {{ name: string, status: "pass" | "fail", reason: string } | null}
  */
-export function checkMemoryDatabase({ stateDir, exec }) {
+export function checkMemoryDatabase({ stateDir, project = "vera", exec }) {
   const file = join(stateDir, "hindsight.env");
   const url = databaseUrlOf(existsSync(file) ? readFileSync(file, "utf8") : null);
   const name = "memory-database";
@@ -36,7 +51,7 @@ export function checkMemoryDatabase({ stateDir, exec }) {
   const parsed = parseDatabaseUrl(url, DATABASE_ENV);
   const where = locationOf(parsed);
   const fail = (reason) => ({ name, status: "fail", reason: `${where}: ${reason}` });
-  const asked = exec("docker", describeDatabaseArgs(), { env: databaseEnv(url) });
+  const asked = look(exec, project, databaseEnv(url));
   const answer = /^(\d+)\|([\d.]*)\|(t|f|true|false)\|([a-z]*)$/m.exec(asked.stdout.trim());
   if (asked.code !== 0 || !answer) return fail(`does not answer: ${(asked.stderr || asked.stdout).trim().split("\n").slice(-2).join(" ")}`);
   const [, number, vector, ssl, standing] = answer;
