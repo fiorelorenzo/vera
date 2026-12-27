@@ -15,7 +15,7 @@
 // Everything that touches the machine goes through `docker` (`docker.mjs`) and the injected `deps`, so the sequence is tested with fakes and
 // proved against a real engine with the same code.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { retiredProblems } from "../../tenant/retired-fields.mjs";
@@ -23,7 +23,9 @@ import { openArchive, readEntry } from "./format.mjs";
 import { s3Access, s3Bucket } from "./s3.mjs";
 import { ContextError, installContext, HINDSIGHT_CONTAINER, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
 import { resetArgs, restoreArgs } from "./hindsight-db.mjs";
-import { outsideMemory } from "../update/database-stamp.mjs";
+import { countMemoriesArgs, emptyDatabaseArgs, loadStreamArgs } from "./outside-db.mjs";
+import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
+import { adoptDatabase, checkRecordedDatabase, halfRestoredDump, halfRestoredWhy } from "../update/database-stamp.mjs";
 import { HF_HOME } from "../../services/memory-gate/hindsight-compose.mjs";
 import { firstMismatch, validateManifest } from "./manifest.mjs";
 import { LEGACY_EMBEDDING, renderedEmbedding, writeStamp } from "../update/reembed.mjs";
@@ -188,9 +190,8 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
   if (ctx.tenantId !== manifest.tenantId) {
     throw new RestoreError(`this backup is of the tenant "${manifest.tenantId}" and this installation is "${ctx.tenantId}": install again with --id ${manifest.tenantId} (or restore onto an installation of that id)`);
   }
-  // Not even forced: this release neither backs up nor loads an outside database, so the memory would stay as it is beside everything else replaced.
-  const outside = outsideMemory(ctx.stateDir);
-  if (outside) throw new RestoreError(`the memory of this installation is in the database ${outside}, which this release does not restore into. Nothing was changed`);
+  const half = halfRestoredDump(ctx.stateDir);
+  if (half) throw new RestoreError(`${halfRestoredWhy(half)}. Nothing was changed`);
   if (!force) {
     const reasons = await freshnessOf(ctx, docker, { sleep, log });
     if (reasons.length) {
@@ -233,8 +234,11 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
   await docker.run([...ctx.composeArgs, "stop"]);
   const browsers = await docker.runningWithLabels({ [BROWSER_TENANT_LABEL]: ctx.tenantId });
   await docker.stop(browsers);
-  // The volume that is about to be put in is the one this model made: say so, before the render that checks it.
-  if (backedUp !== null) writeStamp(stateDir, backedUp);
+  // The memory that is about to be put in is the one this model made, and it is where the backup's was: say both, before the render that checks them.
+  if (backedUp !== null) {
+    writeStamp(stateDir, backedUp);
+    adoptDatabase(stateDir, memory.database ?? null, memory.claim);
+  }
 
   // 4. apply -----------------------------------------------------------------------------------------------------------------
   const applied = [];
@@ -251,7 +255,7 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
     const id = `${entry.meta.kind}:${entry.meta.key}`;
     if (!PHASE_A.has(id) && !state.rendered) await boundary(state, deps, log);
     log(`restoring ${id} ...`);
-    const note = await applyEntry(entry, state, { docker, log, sleep });
+    const note = await applyEntry(entry, state, { docker, log, sleep, force });
     if (note) skipped.push(`${id}: ${note}`);
     else applied.push(id);
   }
@@ -289,7 +293,7 @@ async function boundary(state, deps, log) {
   state.ctx = installContext({ stateDir: state.ctx.stateDir });
 }
 
-async function applyEntry(entry, state, { docker, log, sleep }) {
+async function applyEntry(entry, state, { docker, log, sleep, force }) {
   const { meta } = entry;
   const ctx = state.ctx;
   switch (meta.kind) {
@@ -322,6 +326,9 @@ async function applyEntry(entry, state, { docker, log, sleep }) {
       return null;
     }
     case "postgres": {
+      const envFile = join(ctx.stateDir, "hindsight.env");
+      const url = existsSync(envFile) ? databaseUrlOf(readFileSync(envFile, "utf8")) : null;
+      if (url) return restoreOutside(entry, url, ctx, docker, { log, force });
       await restorePostgres(entry, ctx, docker, { log, sleep });
       return null;
     }
@@ -389,6 +396,36 @@ async function restoreMongo(entry, ctx, docker, { log, sleep }) {
   const script = 'exec mongorestore --quiet --archive --gzip --drop --host 127.0.0.1 --port 27017 --nsInclude "$MDB.*" ${MUSER:+--username "$MUSER" --password "$MPASS" --authenticationDatabase admin}';
   await docker.sink(["exec", "-i", ...MONGO_ENV_FLAGS, MONGO_CONTAINER, "sh", "-c", script], "loading the head's database", entry.stream, { env: mongoEnv(ctx, { MDB: entry.meta.db ?? ctx.mongo.db }) });
   await docker.stop([MONGO_CONTAINER]);
+}
+
+/**
+ * The memory on an outside database: emptied by the application's role and loaded from the dump, with Hindsight stopped. The database is checked first as `up` checks it, so one that
+ * is another installation's, holds something else or has another session on it is refused, forced or not. One that already holds memories is left as it is unless the restore is
+ * forced: it outlives the machine, so what it holds is likely newer than the copy.
+ * @returns {Promise<string | null>} what was not restored and why, or null
+ */
+async function restoreOutside(entry, url, ctx, docker, { log, force }) {
+  const env = databaseEnv(url);
+  const where = locationOf(parseDatabaseUrl(url, DATABASE_ENV));
+  // Hindsight's container, made and not started, brings the bridge the client containers sit on.
+  await docker.must([...ctx.composeArgs, "create", "hindsight"], "making Hindsight's container");
+  await checkRecordedDatabase({ state: ctx.stateDir, url, tenant: ctx.tenantId, project: ctx.project, alone: true, exec: (args, options) => docker.run(args, options) }).catch((err) => {
+    throw new RestoreError(`${err.message}. Nothing in it was changed`);
+  });
+  const counted = await docker.must(countMemoriesArgs(), `asking the database ${where} what it holds`, { env });
+  const held = Number(counted.stdout.trim() || NaN);
+  if (!Number.isInteger(held)) throw new RestoreError(`the database ${where} did not say what it holds: ${counted.stdout.trim().slice(0, 200)}. Nothing in it was changed`);
+  if (held > 0) {
+    if (!force) {
+      await entry.drain();
+      return `the database ${where} holds ${held} memories, left as they are: it outlives an installation, so they may be newer than this copy (--force replaces them with it)`;
+    }
+    log(`the database ${where} holds ${held} memories: replaced (--force)`);
+  }
+  log(`loading the memory into ${where} ...`);
+  await docker.must(emptyDatabaseArgs(), `emptying the database ${where}`, { env });
+  await docker.sink(loadStreamArgs(env.PGDATABASE), `loading the database ${where}`, entry.stream, { env });
+  return null;
 }
 
 /**

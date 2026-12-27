@@ -5,35 +5,51 @@ import { randomBytes } from "node:crypto";
 import { basename, dirname } from "node:path";
 import { HINDSIGHT_NETWORK } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
+import { HELPER_LABEL, newHelperName } from "./helper.mjs";
 
 /** Pinned by digest; its `pg_dump` reads servers up to its own major. */
 export const POSTGRES_CLIENT_IMAGE = "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5";
 export const CLIENT_MAJOR = 18;
 
-const VARIABLES = ["PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGSSLMODE", "PGSSLROOTCERT"];
+/** The variables a client is given its connection in (`databaseEnv`). */
+export const DATABASE_VARIABLES = ["PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGSSLMODE", "PGSSLROOTCERT"];
+/** Who a client that mounts nothing runs as. */
+const STREAM_USER = "1000:1000";
+/** The dump a backup reads from the client's stdout; the settings guard allows this command and no other (`docker-guard.mjs`). */
+export const DUMP_COMMAND = ["--format=custom", "--no-owner", "--no-acl"];
 
-const client = (tool, user, volumes, args) => [
-  "run", "--rm", "--network", HINDSIGHT_NETWORK.name, "--user", user, "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-  ...volumes.flatMap((volume) => ["-v", volume]), ...VARIABLES.flatMap((name) => ["-e", name]), "--entrypoint", tool, POSTGRES_CLIENT_IMAGE, ...args,
+const client = (tool, user, args, { volumes = [], flags = [] } = {}) => [
+  "run", "--rm", ...flags, "--network", HINDSIGHT_NETWORK.name, "--user", user, "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+  ...volumes.flatMap((volume) => ["-v", volume]), ...DATABASE_VARIABLES.flatMap((name) => ["-e", name]), "--entrypoint", tool, POSTGRES_CLIENT_IMAGE, ...args,
 ];
 
 /** Prints `<size in bytes>|<server_version_num>`: that the database answers, how much a dump of it could be, and whether these tools can take one. */
-export const probeDatabaseArgs = (user) => client("psql", user, [], ["--no-psqlrc", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", "--command=select pg_database_size(current_database()), current_setting('server_version_num')"]);
+export const probeDatabaseArgs = (user) => client("psql", user, ["--no-psqlrc", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", "--command=select pg_database_size(current_database()), current_setting('server_version_num')"]);
+
+/** Prints how many memories the database holds, 0 for one Hindsight never made its tables in. */
+export const countMemoriesArgs = () => client("psql", STREAM_USER, ["--no-psqlrc", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1",
+  "--command=select (xpath('/row/c/text()', query_to_xml(case when to_regclass('public.memory_units') is null then 'select 0 as c' else 'select count(*) as c from public.memory_units' end, false, true, '')))[1]::text"]);
+
+/** The whole database on stdout, for a backup: nothing is mounted and nothing written but the stream. Named and labelled as a backup's helper, which is what the settings guard allows. */
+export const dumpStreamArgs = () => client("pg_dump", STREAM_USER, DUMP_COMMAND, { flags: ["--name", newHelperName(), "--label", `${HELPER_LABEL}=true`, "--read-only"] });
 
 /** The whole database into `file`, which the client writes through a mount of the file's directory. */
-export const dumpToFileArgs = (file, user) => client("pg_dump", user, [`${dirname(file)}:/dump`], ["--format=custom", "--no-owner", "--no-acl", `--file=/dump/${basename(file)}`]);
+export const dumpToFileArgs = (file, user) => client("pg_dump", user, [...DUMP_COMMAND, `--file=/dump/${basename(file)}`], { volumes: [`${dirname(file)}:/dump`] });
 
 /**
  * Empties the database with the application's own role: everything it owns, and `public` made again where it owned that too. An extension an administrator made (pgvector, which the
  * role cannot create) stays, which is why nothing here drops one by name.
  */
-export const emptyDatabaseArgs = (user) => client("psql", user, [], ["--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", "--command=DROP OWNED BY CURRENT_USER; CREATE SCHEMA IF NOT EXISTS public;"]);
+export const emptyDatabaseArgs = (user = STREAM_USER) => client("psql", user, ["--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", "--command=DROP OWNED BY CURRENT_USER; CREATE SCHEMA IF NOT EXISTS public;"]);
 
 /**
- * Loads the dump in `file` into an emptied database, in one transaction, so a dump that does not load leaves it empty. No `--clean` and no comments: both are refused to a role that
+ * How a dump is loaded into an emptied database, in one transaction, so a dump that does not load leaves it empty. No `--clean` and no comments: both are refused to a role that
  * does not own pgvector.
  */
-export const loadFileArgs = (file, database, user) => client("pg_restore", user, [`${dirname(file)}:/dump:ro`], ["--no-owner", "--no-acl", "--no-comments", "--exit-on-error", "--single-transaction", `--dbname=${database}`, `/dump/${basename(file)}`]);
+const loadCommand = (database) => ["--no-owner", "--no-acl", "--no-comments", "--exit-on-error", "--single-transaction", `--dbname=${database}`];
+export const loadFileArgs = (file, database, user) => client("pg_restore", user, [...loadCommand(database), `/dump/${basename(file)}`], { volumes: [`${dirname(file)}:/dump:ro`] });
+/** The same from stdin, for a restore. */
+export const loadStreamArgs = (database) => client("pg_restore", STREAM_USER, loadCommand(database), { flags: ["-i"] });
 
 /**
  * What a database has to be before Hindsight uses it, and before anything in it is rewritten, as one statement that raises `vera: ...`: the role owns it; it holds no schema but
@@ -91,8 +107,8 @@ END $vera$;`;
 
 /** The check as a detached container: the Settings service's guard admits no attach, so it is waited for and its log read. */
 export const checkDatabaseArgs = ({ name, project, sql }) => [
-  "run", "-d", "--name", name, "--label", `com.docker.compose.project=${project}`, "--network", HINDSIGHT_NETWORK.name, "--user", "1000:1000", "--cap-drop", "ALL",
-  "--security-opt", "no-new-privileges:true", ...VARIABLES.flatMap((variable) => ["-e", variable]), "-e", "PGCONNECT_TIMEOUT=15",
+  "run", "-d", "--name", name, "--label", `com.docker.compose.project=${project}`, "--network", HINDSIGHT_NETWORK.name, "--user", STREAM_USER, "--cap-drop", "ALL",
+  "--security-opt", "no-new-privileges:true", ...DATABASE_VARIABLES.flatMap((variable) => ["-e", variable]), "-e", "PGCONNECT_TIMEOUT=15",
   "--entrypoint", "psql", POSTGRES_CLIENT_IMAGE, "--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", `--command=${sql}`,
 ];
 

@@ -24,6 +24,7 @@ export function databaseOf(envText) {
 export const readDatabaseStamp = (state) => readJson(updatePaths(state).databaseStamp)?.database ?? null;
 /** The address the mark was last found at, when the database has been given another since. */
 export const readDatabaseMoved = (state) => readJson(updatePaths(state).databaseStamp)?.moved ?? null;
+export const readDatabaseClaim = (state) => readJson(updatePaths(state).databaseStamp)?.claim ?? null;
 
 /** The outside database this installation's memory is in, or null: what the stamp records, else what the last render wrote. */
 export function outsideMemory(state) {
@@ -54,6 +55,17 @@ export const UPDATER_RENDER = "VERA_UPDATER_RENDER";
 export const halfRestoredWhy = (copy) => `the memory's database is half put back from ${copy}: \`veractl update\` finishes that, and anything started or copied now would read or change what is left of it`;
 
 const said = (where) => (where === BUNDLED ? "the bundled Postgres (the data volume)" : `the database ${where}`);
+
+/**
+ * For a restore, before the render that checks it: the memory is about to be replaced by the backup's, so it is where the backup's was (`database`, a location, or null for the bundled
+ * one) and marked as it was (`claim`). Nothing is written for a bundled memory on an installation that has only ever had one.
+ */
+export function adoptDatabase(state, database, claim = null) {
+  const file = join(state, "hindsight.env");
+  const current = readDatabaseStamp(state) ?? databaseOf(existsSync(file) ? readFileSync(file, "utf8") : null) ?? BUNDLED;
+  if (database === null && current === BUNDLED) return;
+  writeJson(updatePaths(state).databaseStamp, { database: database ?? BUNDLED, ...(claim ? { claim } : {}) });
+}
 
 /**
  * Called by every render before it writes `hindsight.env`. Where the memory is: what the stamp records, else what the file the last render left says, else, for an installation whose

@@ -284,15 +284,32 @@ test("a backup carries the domain passkeys were made on, so a restore onto anoth
   assert.ok(adminStatePaths("/nowhere").includes(basename(passkeyDomainFile("/nowhere"))));
 });
 
-test("no backup is made while the memory is in an outside database, or half put back into one: a copy without it would look whole", async () => {
-  const state = mkdtempSync(join(tmpdir(), "sources-outside-"));
+test("a memory in an outside database is dumped from there, running Hindsight or not, with its place and mark; none is taken half put back, or without the file that names it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sources-outside-"));
+  const state = join(root, "state");
   try {
     mkdirSync(join(state, "update"), { recursive: true });
-    writeFileSync(join(state, "update", "hindsight-database.json"), JSON.stringify({ database: "db.example.test:5432/memory" }));
-    await assert.rejects(installPlan({ stateDir: state }, { docker: never }), /the memory of this installation is in the database db\.example\.test:5432\/memory, which this release does not back up/);
+    const claim = "11111111-1111-4111-8111-111111111111";
+    writeFileSync(join(state, "update", "hindsight-database.json"), JSON.stringify({ database: "db.example.test:5432/memory", claim }));
+    const ctx = {
+      tenantId: "vera", tenant: { credentials: {} }, helperImage: "none:test", hindsightImage: HINDSIGHT, tenantsRoot: join(root, "tenants"), configHome: join(root, "config"), credentialRoot: join(root, "cred"), clientsDir: join(root, "clients"),
+      skillsDir: null, svcSkillsDir: null, artifactsDir: null, pushDir: join(root, "push"), stateDir: state, svcState: join(root, "svc"), dataDir: join(root, "data"),
+      mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: ["hindsight-data"], project: "vera",
+    };
+    const reads = [];
+    const docker = { listVolumes: async () => [], volumeLabels: async () => ({}), pathsPresent: async () => [], tarVolumeOut: () => null, stateOf: async () => ({ status: "exited", image: HINDSIGHT }), source: (args, _what, opts) => reads.push({ args, env: opts.env }) };
+    await assert.rejects(installPlan(ctx, { docker }), /db\.example\.test:5432\/memory.*does not name it/, "a copy around it would look whole");
+    const password = ["s3", "cret"].join("");
+    writeFileSync(join(state, "hindsight.env"), `HINDSIGHT_API_DATABASE_URL=postgresql://app:${password}@db.example.test/memory\n`);
+    const memory = (await installPlan(ctx, { docker })).filter((s) => /hindsight/.test(s.meta.key));
+    assert.deepEqual(memory.map((s) => [s.meta.kind, s.meta.key, s.meta.database, s.meta.claim, s.meta.hindsightImage]), [["postgres", "hindsight", "db.example.test:5432/memory", claim, HINDSIGHT]]);
+    memory[0].open();
+    assert.ok(reads[0].args.includes("pg_dump") && !reads[0].args.some((a) => a.includes(password)));
+    assert.equal(reads[0].env.PGPASSWORD, password);
+
     writeFileSync(join(state, "update", "data-copies.json"), JSON.stringify({ copies: [{ copy: "/x/dump", dump: true, phase: "restoring" }] }));
-    await assert.rejects(installPlan({ stateDir: state }, { docker: never }), /half put back from \/x\/dump/);
+    await assert.rejects(installPlan(ctx, { docker }), /half put back from \/x\/dump/);
   } finally {
-    rmSync(state, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 });

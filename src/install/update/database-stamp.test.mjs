@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claimOf, halfRestoredDump, outsideMemory, readDatabaseMoved, readDatabaseStamp, settleDatabase } from "./database-stamp.mjs";
+import { adoptDatabase, claimOf, halfRestoredDump, outsideMemory, readDatabaseMoved, readDatabaseStamp, settleDatabase } from "./database-stamp.mjs";
 import { writeStamp } from "./reembed.mjs";
 import { updatePaths } from "./state.mjs";
 
@@ -84,5 +84,20 @@ test("another address for a marked database is a rename, to be confirmed by the 
     // Back where the mark was found: nothing left to confirm.
     settle(state, env("third.example.test"), env("db.example.test"))();
     assert.equal(readDatabaseMoved(state), null);
+  });
+});
+
+test("a restore puts the memory where and as the backup had it, so the render that follows accepts it; a bundled one on a bundled installation writes nothing", () => {
+  withState((state) => {
+    adoptDatabase(state, null);
+    assert.equal(existsSync(updatePaths(state).databaseStamp), false);
+    // A fresh installation, bundled, restored from a backup of an outside one.
+    writeFileSync(join(state, "hindsight.env"), BUNDLED_ENV);
+    adoptDatabase(state, "db.example.test:5432/memory", "11111111-1111-4111-8111-111111111111");
+    settle(state, BUNDLED_ENV, env("db.example.test"))();
+    assert.equal(claimOf(state), "11111111-1111-4111-8111-111111111111");
+    // And back: an outside installation restored from a bundled backup.
+    adoptDatabase(state, null);
+    settle(state, env("db.example.test"), BUNDLED_ENV)();
   });
 });
