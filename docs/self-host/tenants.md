@@ -50,7 +50,7 @@ credentials:
     path: personal/some-file.token                  # a path under the clients root itself
 ```
 
-A ref containing a `..` segment does not load. A value typed in the Settings area is stored in the same place but sealed: one line, `vera-vault:v2:<key id>:<...>`, AES-256-GCM bound to the tenant and the credential's name, under the vault key (`VERA_VAULT_KEY_FILE`, default `<config home>/vault.key`, 0600, never in the head's database or in a git history). Reading a credential accepts both a sealed value and a plain hand-made file. Back the key up beside `install.env`: without it those credentials are typed again ([servers/settings.md](../develop/servers/settings.md)).
+A ref containing a `..` segment does not load. A value typed in the Settings area is stored in the same place but sealed: one line, `vera-vault:v2:<key id>:<...>`, AES-256-GCM bound to the tenant and the credential's name, under the tenant's own key, which is kept wrapped beside the vault key (`vault-keys/` next to `VERA_VAULT_KEY_FILE`, default `<config home>/vault.key`, never in the head's database or in a git history). Reading a credential accepts both a sealed value and a plain hand-made file. A backup carries the keys: without them those credentials are typed again ([servers/settings.md](../develop/servers/settings.md)).
 
 ## The file, block by block
 

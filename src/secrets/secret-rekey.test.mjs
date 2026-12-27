@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonical, inspect, openSecretIndex } from "./secret-index.mjs";
 import { dropRetiredKeys, pendingRekey, rekey, vaultStatus } from "./secret-rekey.mjs";
-import { credentialAad, envelopeInfo, keyId, loadKeyRing, loadVaultKey, openSealed, seal, stageVaultKey, vaultRingDir, writeFileAtomic } from "./vault.mjs";
+import { credentialAad, envelopeInfo, keyId, loadKeyRing, loadVaultKey, openSealed, seal, vaultRingDir, writeFileAtomic } from "./vault.mjs";
+import { addTenantKey, readTenantRecord } from "./tenant-keys.mjs";
 
 const TENANT = "t1";
 // Invented per run: nothing here may be read by a secret scanner as a key.
@@ -42,7 +43,8 @@ function install({ names = ["a", "b", "c"] } = {}) {
   values.set("github-app", { value: appValue, aad: appAad });
   records.push({ id: "github/app", type: "github-app", class: "shared", owner: null, roles: [], origin: "github", note: null, store: { kind: "sealed-field", root: "github", path: "app.json", field: "secrets", aad: appAad } });
   const index = openSecretIndex({ file: join(dir, "state", "secret-index.sealed"), tenantId: TENANT, env });
-  index.write(records);
+  // Sealed with the installation's key, as everything in it: what a release before tenant keys wrote.
+  writeFileAtomic(index.file, `${seal(JSON.stringify(canonical(TENANT, records)), { key, aad: credentialAad(TENANT, "secret-index") })}\n`);
   return { dir, env, key, roots, values, records: canonical(TENANT, records).entries, index };
 }
 
@@ -61,117 +63,111 @@ const expectIntact = (fx) => {
   for (const [name, { value }] of fx.values) assert.equal(read.get(name), value, `${name} still opens to its value`);
 };
 
-test("a rekey moves every sealed value to the new key, leaves what the vault does not seal exactly as it was, and seals the index under the new key", () => {
+const current = (fx) => readTenantRecord(TENANT, { env: fx.env })?.current;
+const run = (fx, extra) => rekey({ tenantId: TENANT, records: fx.records, roots: fx.roots, env: fx.env, index: fx.index, ...extra });
+const status = (fx) => vaultStatus({ tenantId: TENANT, records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
+const drop = (fx) => dropRetiredKeys({ tenantId: TENANT, records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
+
+test("a rekey moves every sealed value to a key of the tenant, leaves what the vault does not seal exactly as it was, and seals the index under it", async () => {
   const fx = install();
   const oldKid = keyId(fx.key);
   const plainBefore = readFileSync(join(fx.roots.credentials, "plain.token"), "utf8");
   const containerBefore = readFileSync(join(fx.roots.data, "gws-accounts", "me.json"), "utf8");
-  const before = vaultStatus({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
+  const before = status(fx);
   assert.deepEqual([before.counts.vault, before.counts.plain, before.counts.alias, before.counts.container], [4, 1, 1, 1]);
-  assert.deepEqual(fx.index.sealing(), { kid: oldKid });
 
-  const report = rekey({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
-  const newKid = keyId(loadVaultKey({ env: fx.env }));
+  const report = await run(fx);
+  const newKid = current(fx);
   assert.notEqual(newKid, oldKid);
-  assert.deepEqual([report.from, report.to, report.rotated, report.resumed, report.rekeyed, report.failed, report.leftover], [oldKid, newKid, true, false, 4, [], []]);
+  assert.deepEqual([report.to, report.rotated, report.resumed, report.rekeyed, report.failed, report.leftover], [newKid, true, false, 4, [], []]);
   assert.equal(report.skipped, 3, "the bare value, the alias and the container's file are not the vault's");
   expectIntact(fx);
-  const after = vaultStatus({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
+  const after = status(fx);
   assert.deepEqual(after.byKey, { [newKid]: 4 });
   assert.deepEqual(fx.index.sealing(), { kid: newKid });
   assert.equal(readFileSync(join(fx.roots.credentials, "plain.token"), "utf8"), plainBefore);
   assert.equal(readFileSync(join(fx.roots.data, "gws-accounts", "me.json"), "utf8"), containerBefore);
   assert.equal(JSON.parse(readFileSync(join(fx.roots.github, "app.json"), "utf8")).clientId, "Iv1.fixture", "the rest of a record is kept");
-  assert.equal(pendingRekey(fx.env), null);
+  assert.equal(pendingRekey(TENANT, fx.env), null);
   assert.deepEqual(fx.index.read().entries.map((e) => e.id), fx.records.map((e) => e.id), "the index still lists every secret");
 });
 
-test("an envelope sealed under the old key still opens after a rekey, until the old key is dropped, and only then", () => {
+test("an envelope sealed under an earlier key still opens after a rekey, until that key is dropped, and only then", async () => {
   const fx = install();
+  await run(fx);
+  const first = current(fx);
   const [a] = fx.records;
   const oldText = readFileSync(join(fx.roots.credentials, a.store.path), "utf8").trim();
-  rekey({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
-  assert.equal(openSealed(oldText, { aad: a.store.aad, env: fx.env }), fx.values.get("a").value, "a copy taken before the rekey opens through the ring");
-  const sealedOld = seal("old-copy", { key: fx.key, aad: "x/y" });
-  assert.equal(envelopeInfo(sealedOld).kid, keyId(fx.key));
-  assert.equal(openSealed(sealedOld, { aad: "x/y", env: fx.env }), "old-copy", "an envelope names the old key id and the ring has it");
-  const { dropped, blocked } = dropRetiredKeys({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
-  assert.deepEqual([dropped, blocked], [[keyId(fx.key)], []]);
-  assert.throws(() => openSealed(sealedOld, { aad: "x/y", env: fx.env }), /does not hold/);
+  await run(fx);
+  assert.equal(openSealed(oldText, { aad: a.store.aad, env: fx.env }), fx.values.get("a").value, "a copy taken before the rekey opens through the earlier key");
+  assert.deepEqual(status(fx).retired.sort(), [first, keyId(fx.key)].sort());
+  const { dropped, blocked } = await drop(fx);
+  assert.deepEqual([dropped, blocked], [[first], []]);
+  assert.throws(() => openSealed(oldText, { aad: a.store.aad, env: fx.env }), /does not hold/);
   expectIntact(fx);
 });
 
-test("a rekey stopped half way loses no entry: every value opens, and running it again finishes the same rekey without a third key", () => {
+test("a rekey stopped half way loses no entry: every value opens, and running it again finishes the same rekey without a third key", async () => {
   const fx = install({ names: ["a", "b", "c", "d", "e"] });
-  const oldKid = keyId(fx.key);
   let handled = 0;
-  assert.throws(
-    () => rekey({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index, afterEntry: () => { if ((handled += 1) === 3) throw new Error("the machine went down"); } }),
-    /the machine went down/,
-  );
-  const stopped = pendingRekey(fx.env);
-  assert.equal(stopped.from, oldKid);
+  await assert.rejects(run(fx, { afterEntry: () => { if ((handled += 1) === 3) throw new Error("the machine went down"); } }), /the machine went down/);
+  const stopped = pendingRekey(TENANT, fx.env);
+  assert.equal(stopped.to, current(fx), "the new key already seals, so nothing new is sealed with an earlier one");
   expectIntact(fx);
-  const mid = vaultStatus({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
+  const mid = status(fx);
   assert.equal(mid.rekeyUnderWay.to, stopped.to);
   assert.ok(Object.keys(mid.byKey).length > 1, "some values moved and some not");
-  assert.deepEqual(mid.active, stopped.to, "the new key was already the active one, so nothing new is sealed with the old");
-  assert.equal(loadKeyRing({ env: fx.env }).size, 2);
+  assert.ok((await drop(fx)).blocked.includes("a rekey under way"), "no key is dropped while one is under way");
 
-  const finished = rekey({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
+  const finished = await run(fx);
   assert.deepEqual([finished.resumed, finished.rotated, finished.to, finished.failed, finished.leftover], [true, false, stopped.to, [], []]);
-  assert.equal(readdirSync(vaultRingDir(fx.env)).filter((n) => n.endsWith(".key")).length, 2, "no third key");
-  assert.deepEqual(vaultStatus({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index }).byKey, { [stopped.to]: 6 });
-  assert.equal(pendingRekey(fx.env), null);
+  assert.equal(Object.keys(readTenantRecord(TENANT, { env: fx.env }).keys).length, 1, "no third key");
+  assert.deepEqual(status(fx).byKey, { [stopped.to]: 6 });
+  assert.equal(pendingRekey(TENANT, fx.env), null);
   expectIntact(fx);
   // Once done, a rekey that is asked for is a new one.
-  const again = rekey({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
+  const again = await run(fx);
   assert.deepEqual([again.rotated, again.resumed, again.rekeyed], [true, false, 6]);
   expectIntact(fx);
 });
 
-test("a rekey stopped between the new key being written and it being made active finishes the same way", () => {
+test("a rekey stopped right after the new key was made finishes with that key", async () => {
   const fx = install();
-  // What the first steps of a rekey leave: both keys in the ring, the marker written, and vault.key still the old key.
-  const staged = stageVaultKey({ env: fx.env });
-  writeFileAtomic(join(vaultRingDir(fx.env), "rekey.json"), `${JSON.stringify(staged)}\n`);
+  const started = await addTenantKey(TENANT, { env: fx.env, from: keyId(fx.key) });
   expectIntact(fx);
-  assert.equal(keyId(loadVaultKey({ env: fx.env })), staged.from);
-  const report = rekey({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
-  assert.deepEqual([report.resumed, report.from, report.to, report.rekeyed, report.failed], [true, staged.from, staged.to, 4, []]);
-  assert.equal(keyId(loadVaultKey({ env: fx.env })), staged.to, "the new key became the active one");
-  assert.equal(loadKeyRing({ env: fx.env }).size, 2);
+  const report = await run(fx);
+  assert.deepEqual([report.resumed, report.from, report.to, report.rekeyed, report.failed], [true, started.from, started.to, 4, []]);
+  assert.equal(current(fx), started.to);
   expectIntact(fx);
 });
 
-test("a value that does not open stays where it is, is named, keeps the old key and blocks dropping it; the rest still moves", () => {
+test("a value that does not open stays where it is, is named, keeps the earlier keys and blocks dropping them; the rest still moves", async () => {
   const fx = install();
   const broken = fx.records.find((r) => r.id === "credential/b");
   writeFileAtomic(join(fx.roots.credentials, broken.store.path), `${seal("x", { key: Buffer.alloc(32, 9), aad: broken.store.aad })}\n`);
-  const report = rekey({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index, dropOld: true });
+  const report = await run(fx, { dropOld: true });
   assert.deepEqual(report.failed.map((f) => f.id), ["credential/b"]);
   assert.match(report.failed[0].error, /does not hold/);
   assert.equal(report.rekeyed, 3);
   assert.deepEqual(report.dropped, [], "nothing is dropped after a failure");
-  assert.ok(pendingRekey(fx.env), "the rekey is still under way");
-  assert.equal(loadKeyRing({ env: fx.env }).size, 2);
+  assert.ok(pendingRekey(TENANT, fx.env), "the rekey is still under way");
   const read = readAll({ ...fx, records: fx.records.filter((r) => r.id !== "credential/b") });
   assert.equal(read.get("a"), fx.values.get("a").value);
-  const blocked = dropRetiredKeys({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
+  const blocked = await drop(fx);
   assert.ok(blocked.blocked.includes("credential/b") && blocked.blocked.includes("a rekey under way"));
 });
 
-test("an installation that seals nothing has no key to change, and a rekey does not make one", () => {
+test("an installation that seals nothing has no key to change, and a rekey does not make one", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rekey-none-"));
   const env = { VERA_VAULT_KEY_FILE: join(dir, "vault.key") };
   const roots = { credentials: dir };
   writeFileSync(join(dir, "plain.token"), "bare\n");
   const records = [{ id: "credential/plain", type: "token", class: "shared", owner: null, roles: [], origin: "credential", note: null, store: { kind: "sealed-file", root: "credentials", path: "plain.token", aad: "t/plain" } }];
-  const report = rekey({ records, roots, env });
+  const report = await rekey({ tenantId: "t", records, roots, env });
   assert.equal(report.to, null);
   assert.equal(existsSync(join(dir, "vault.key")), false);
   assert.equal(inspect(records[0], roots).scheme, "plain");
-  assert.equal(vaultStatus({ records, roots, env }).active, null);
+  assert.equal(vaultStatus({ tenantId: "t", records, roots, env }).active, null);
 });
 
 test("an index record cannot name a file outside its root, and a record is listed once per place it stores a value", () => {

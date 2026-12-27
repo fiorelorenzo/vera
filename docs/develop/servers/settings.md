@@ -207,8 +207,7 @@ allowlist, each a refusal with the reason:
 A value typed in the head is encrypted with AES-256-GCM, a fresh 96-bit IV each time and the additional authenticated data
 `<tenant id>/<ref>`, so the ciphertext of one credential cannot be copied under another name or tenant and still open. It is
 written (mode 0600, by temp file and rename) to the file the renderer already reads credentials from, as one line, an envelope,
-`vera-vault:v2:<key id>:<base64url>` (it names the key it was sealed with, "The vault, the index and rekey" below). The key is 32 random bytes in `VERA_VAULT_KEY_FILE` (default `<config home>/vault.key`,
-mode 0600, a group- or world-readable key is refused), created the first time a value is sealed, whole, by a temp file linked into place (a racing process gets the same key; an empty or partial file an older version left is replaced once, under a lock), in neither the head's database
+`vera-vault:v2:<key id>:<base64url>` (it names the key it was sealed with, "The vault, the index and rekey" below). The key is the tenant's own, in neither the head's database
 nor any git history.
 
 - `readCredential(path, { aad })` (`src/secrets/vault.mjs`) reads both a hand-made file (the bare value, as every deployment
@@ -222,8 +221,8 @@ nor any git history.
 
 What this does not do, said once: `secrets.env` and the head container's environment hold a value in the clear, exactly as
 before (the head needs it); the vault protects the stored copy against a backup, a copied directory or a read of the database,
-not against a process that already runs as the box's user with the key file in reach. **Lose the key and the vault's credentials
-are typed again** (nothing else breaks); back it up beside `install.env`.
+not against a process that already runs as the box's user with the key files in reach ([../secrets-in-clear.md](../secrets-in-clear.md)). **Lose the keys and the
+vault's credentials are typed again** (nothing else breaks); a backup carries them.
 
 ### The vault, the index and rekey
 
@@ -237,18 +236,37 @@ client file, the key files its container is started with, and its sign-in or ses
 
 The index holds **no value and no envelope**, so nothing is stored twice: a value is in the store its record names, once. It holds nothing a write changes either (the version of an envelope, the key it
 names): those are read from the store when asked (`veractl vault status`), so it is never stale because someone set a credential. It is itself one sealed file (a v2 envelope bound to
-`<tenant>/secret-index`), in the Settings state that a backup already carries. **The migration is the index**: the service writes it at every start and after a key is made from Settings (and
-`veractl vault` before it uses it), and an index that already says what the installation holds is left alone. It changes no value, no envelope and no key.
+`<tenant>/secret-index`), in the Settings state that a backup already carries. The service writes it at every start and after a key is made from Settings (and
+`veractl vault rekey` when it moves values), and an index that already says what the installation holds is left alone.
 
-**The envelope and the ring.** An envelope names its key by a hash of it (`keyId`), so more than one key can be held and each value opens with its own: `openSealed` takes the active key (`vault.key`)
-when that is the one named, else the retired key of that id from the ring, `vault-keys/<key id>.key` beside it (0600 in a 0700 directory). New values are sealed with the active key. Text that starts with `vera-vault:` but is not a v2 envelope is refused (shown as damaged by `vault status`), never read as a bare value.
+**A key for each tenant.** Everything the vault seals for a tenant is sealed with that tenant's own key, 32 random bytes made at the first sealed value
+(`src/secrets/tenant-keys.mjs`). The key is kept only **wrapped** by a key wrapper (`src/secrets/key-wrapper.mjs`), in `vault-keys/tenants/<tenant>.json` beside the
+vault key file (`VERA_VAULT_KEY_FILE`, default `<config home>/vault.key`, 0600, a group- or world-readable key is refused). At home the wrapper is a file: a wrapping
+key of the installation, `vault-keys/wrapping/<id>.key`. A hosted Vera wraps with the cloud's key service, one key per tenant, behind the same interface
+(`key-wrapper.test.mjs` is what a maker has to pass; `key-service.fixture.mjs` is the double). A wrapper that answers later is asked before a read
+(`unlockTenantKeys`); when it does not answer, or the wrapping key file is gone, nothing is read and the error says which tenant and what did not answer. Text that
+starts with `vera-vault:` but is not a v2 envelope is refused (shown as damaged by `vault status`), never read as a bare value.
 
-**Rekey.** `veractl vault rekey --tenant <id>` makes a new key and moves every sealed value, and the index, to it;
-`veractl vault status --tenant <id>` lists every secret and how it is sealed; `veractl vault drop-old-keys --tenant <id>` removes the retired keys once no value and not the index names one (it
-refuses, naming what does), and `rekey --drop-old` does the same at the end of a rekey that moved everything. The order is what makes it safe to stop (`src/secrets/secret-rekey.mjs`): the new key and the
-old are written to the ring, a marker says a rekey is under way, the new key becomes the active one (so what is left to move only shrinks), and each value is opened with its own key, sealed again, opened again and replaced
-atomically (a file a service wrote meanwhile is left for the next run). Stopped at any point, every value still opens, and running it again **finishes the same rekey** instead of starting another. A bare value, an alias
-and what a container keeps are not the vault's and are not touched. The retired key is kept by default: a backup made before the rekey needs it.
+**Sealed before tenants had keys.** An envelope names its key by a hash of it (`keyId`), so more than one key can be held and each value opens with its own:
+`openSealed` takes the tenant's key of that id, else the installation's (`vault.key`, or a retired one of `vault-keys/<key id>.key`). The service moves every such
+value, the index and the GitHub sign-ins to the tenant's key at its start. **A release from before tenant keys still reads them**: at home each tenant key is also
+written as a key of the ring, `vault-keys/<key id>.key`, which is where such a release looks for the key an envelope names, so a rollback reads everything sealed
+since. This release never reads those copies for a tenant that has a key record. A later release, which no rollback goes back before, stops writing them.
+
+**Rekey.** `veractl vault rekey --tenant <id>` gives the tenant a new key and moves every sealed value, the index and the sign-ins to it;
+`veractl vault status --tenant <id>` lists every secret, how it is sealed and the keys; `veractl vault drop-old-keys --tenant <id>` removes the earlier keys once no value
+and not the index names one (it refuses, naming what does), and `rekey --drop-old` does the same at the end of a rekey that moved everything. The order is what makes
+it safe to stop (`src/secrets/secret-rekey.mjs`): the new key is added to the record, made the one that seals and marked as under way in one atomic write (so what is
+left to move only shrinks), and each value is opened with its own key, sealed again, opened again and replaced atomically (a file a service wrote meanwhile is left
+for the next run). Stopped at any point, every value still opens, and running it again **finishes the same rekey** instead of starting another. A bare value, an alias
+and what a container keeps are not the vault's and are not touched. The earlier keys are kept by default: a backup made before the rekey needs them.
+`veractl vault rekey --wrapping` makes a new wrapping key and wraps every tenant's key again, one record at a time, changing no value; a run stopped half way is
+finished by the next, and the earlier wrapping key stays until `drop-old-keys`. Neither needs a service stopped.
+
+**Destroying a tenant's key** (`destroyTenantKey`) erases what it sealed: the record says so before anything else, so nothing of the tenant is read or sealed again,
+and the ring's copies go. What it reaches in a backup depends on the wrapper. With the file at home a backup holds the wrapped tenant key, the wrapping key and the
+ring's copy, so **a backup made before still opens what the key sealed**: delete the old backups too. With a key service the backup holds only the wrapped key,
+and destroying the tenant's key in the service leaves every copy unreadable.
 
 ## Machine keys: `secrets:`
 

@@ -118,12 +118,12 @@ export const STORES = [
   { id: "their-machines", by: "none", how: "keep", holds: "copies of skills, memory and connectors on machines they paired", why: "the machine is theirs; its key is revoked and nothing more reaches it" },
   {
     id: "plumbing", by: "none", how: "keep",
-    holds: "the installation's own configuration and working files: who set up a team channel or a sync is an account id there; what remembers erased accounts holds opaque ids and fingerprints",
+    holds: "the installation's own configuration and working files: who set up a team channel or a sync is an account id there; what remembers erased accounts holds opaque ids and fingerprints; the tenant's wrapped key and the wrapping keys (`vault-keys/`), which are destroyed with the tenant and hold nothing of one person",
     why: "it is the installation's, and an account id or a fingerprint names nobody once the account is gone",
     models: ["Role", "AccessRole", "AgentCategory", "Banner", "AgentChannel", "ChannelScope", "ResponseScope", "MCPName", "ResourceLock", "OpenIDRefreshFlight", "SkillSyncCredential", "SkillSyncStatus", "SlackInstallGeneration", "SlackRoute", "SlackWorkspace", "TenantErasure", "TenantOutsideKeys"],
     collections: ["tenanterasedaccounts", "tenanterasurelocks", "keyv", "librechatCredentialMetadata", "__transaction_test__"],
     services: ["docker-guard-sandbox", "docker-guard-settings", "docker-guard-monitor", "self-monitor"],
-    state: ["state.json", "artifacts-operator.token", "erased-accounts.json", "erased-entries.json", "held-addresses.json", "erasure-kept.json", "research-relay-spend.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "code-check.key", "keyring.json", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "outside-digests.json", "preflight-", "rekey.json", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
+    state: ["state.json", "artifacts-operator.token", "erased-accounts.json", "erased-entries.json", "held-addresses.json", "erasure-kept.json", "research-relay-spend.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "code-check.key", "keyring.json", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "outside-digests.json", "preflight-", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
   },
 ];
 

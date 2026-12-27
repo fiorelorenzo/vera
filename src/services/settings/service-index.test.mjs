@@ -1,4 +1,5 @@
-// The migration is the Settings service's start. It writes the index of every secret and changes no value; a second start finds it right and writes nothing.
+// What the Settings service's start does to the vault: it writes the index of every secret and moves what is sealed to the tenant's key, changing no value; a second start
+// finds both right and writes nothing.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -7,7 +8,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, stringify } from "yaml";
-import { credentialAad, loadVaultKey, readCredential, seal } from "../../secrets/vault.mjs";
+import { credentialAad, envelopeInfo, loadVaultKey, readCredential, seal } from "../../secrets/vault.mjs";
+import { readTenantRecord } from "../../secrets/tenant-keys.mjs";
 import { makeTenantDir } from "./test-support.mjs";
 import { indexFileFor } from "./secret-census.mjs";
 
@@ -33,7 +35,7 @@ function start(env) {
   });
 }
 
-test("the service's start writes the index and changes no value; the next start finds it right and writes nothing", async (t) => {
+test("the service's start writes the index and moves what is sealed to the tenant's key, changing no value; the next start writes nothing", async (t) => {
   const fx = makeTenantDir();
   t.after(() => fx.cleanup());
   const tenantFile = join(fx.dir, "tenant.yaml");
@@ -50,18 +52,21 @@ test("the service's start writes the index and changes no value; the next start 
   writeFileSync(sealedFile, `${seal(value, { key, aad: credentialAad("homebase", "LINEAR_HOMEBASE_API_KEY") })}\n`, { mode: 0o600 });
   writeFileSync(join(fx.clients, "homebase", "hindsight.token"), "a-bare-value\n", { mode: 0o600 });
   const digest = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
-  const before = [sealedFile, join(fx.clients, "homebase", "hindsight.token"), join(fx.scratch, "config", "vault.key")].map(digest);
+  const untouched = [join(fx.clients, "homebase", "hindsight.token"), join(fx.scratch, "config", "vault.key")];
+  const before = untouched.map(digest);
 
   const first = await start(env);
   assert.equal(first.msg, "secret index");
   assert.equal(first.wrote, true);
   assert.ok(first.total >= 10, `${first.total} secrets indexed`);
   const indexFile = indexFileFor(join(fx.scratch, "state", "settings"));
-  const written = digest(indexFile);
+  const current = readTenantRecord("homebase", { env }).current;
+  assert.equal(envelopeInfo(readFileSync(sealedFile, "utf8")).kid, current, "the value is under the tenant's key");
+  const written = [indexFile, sealedFile].map(digest);
 
   const second = await start(env);
   assert.equal(second.wrote, false, "an index that says what the installation holds is not rewritten");
-  assert.equal(digest(indexFile), written);
-  assert.deepEqual([sealedFile, join(fx.clients, "homebase", "hindsight.token"), join(fx.scratch, "config", "vault.key")].map(digest), before, "no value, envelope or key was touched by either start");
-  assert.equal(readCredential(sealedFile, { aad: credentialAad("homebase", "LINEAR_HOMEBASE_API_KEY"), env }), value, "the old envelope still opens");
+  assert.deepEqual([indexFile, sealedFile].map(digest), written);
+  assert.deepEqual(untouched.map(digest), before, "neither a bare value nor the installation's key was touched");
+  assert.equal(readCredential(sealedFile, { aad: credentialAad("homebase", "LINEAR_HOMEBASE_API_KEY"), env }), value, "the value is what it was");
 });

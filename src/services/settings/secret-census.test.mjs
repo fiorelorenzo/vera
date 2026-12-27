@@ -8,16 +8,17 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { stringify } from "yaml";
 import { loadTenant } from "../../tenant/tenant.mjs";
-import { MAX_CREDENTIAL_BYTES, readCredential, credentialAad, keyId, loadVaultKey, openSealed, loadKeyRing, seal } from "../../secrets/vault.mjs";
-import { canonical, openSecretIndex } from "../../secrets/secret-index.mjs";
+import { MAX_CREDENTIAL_BYTES, readCredential, credentialAad, envelopeInfo, keyId, loadVaultKey, open, openSealed, loadKeyRing, seal } from "../../secrets/vault.mjs";
+import { canonical, openSecretIndex, readStore } from "../../secrets/secret-index.mjs";
 import { rekey, vaultStatus } from "../../secrets/secret-rekey.mjs";
+import { readTenantRecord } from "../../secrets/tenant-keys.mjs";
 import { buildTenant, tenantFiles } from "../../install/scaffold.mjs";
 import { createDocker } from "../../install/backup/docker.mjs";
 import { writeBackup } from "../../install/backup/run.mjs";
 import { installPlan } from "../../install/backup/sources.mjs";
 import { installContext } from "../../install/backup/context.mjs";
 import { restoreBackup } from "../../install/backup/restore.mjs";
-import { censusOf, indexFileFor, reconcileIndex, secretRoots } from "./secret-census.mjs";
+import { adoptTenantKey, censusOf, indexFileFor, reconcileIndex, secretRoots } from "./secret-census.mjs";
 
 const PASS = { passphrase: "a long enough passphrase" };
 const OWNER = "owner@example.test";
@@ -149,7 +150,7 @@ test("the census finds every secret of the installation, typed, classed and plac
   assert.equal(new Set(records.map((r) => r.id)).size, records.length);
 });
 
-test("the migration at the service's start writes the index and changes no value, is idempotent, and leaves every old envelope readable", () => {
+test("the index written at the service's start changes no value, is idempotent, and leaves every old envelope readable", () => {
   const fx = realInstall();
   const before = digest(fx.root);
   const first = reconcileIndex({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
@@ -157,7 +158,7 @@ test("the migration at the service's start writes the index and changes no value
   assert.ok(first.total >= 19);
   const afterFirst = digest(fx.root);
   const changed = [...afterFirst].filter(([path, hash]) => before.get(path) !== hash).map(([path]) => path);
-  assert.deepEqual(changed, [relative(fx.root, indexFileFor(fx.settingsDir))], "the index is the only file that is new or different: no value, envelope or key moved");
+  assert.deepEqual(changed.filter((path) => !path.startsWith("admin/.config/vera/vault-keys/")), [relative(fx.root, indexFileFor(fx.settingsDir))], "no value or envelope moved: the index is the one file written, beside the tenant key it is sealed with");
   assert.ok(![...before].some(([path, hash]) => afterFirst.get(path) !== hash), "no file of the installation was changed");
   const second = reconcileIndex({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
   assert.equal(second.wrote, false, "an index that says what the installation holds is left as it is");
@@ -177,11 +178,11 @@ test("the migration at the service's start writes the index and changes no value
     for (const part of value.split(/[=\n]/)) if (part.startsWith("fx-")) assert.ok(!plain.includes(part), "no part of a value in the index");
   }
   assert.ok(!plain.includes("vera-vault:"), "no envelope in the index");
-  assert.deepEqual(index.sealing(), { kid: keyId(loadVaultKey({ env: fx.env })) });
+  assert.deepEqual(index.sealing(), { kid: readTenantRecord(ID, { env: fx.env }).current });
   assert.equal(statSync(indexFileFor(fx.settingsDir)).mode & 0o777, 0o600);
 });
 
-test("the start of the service writes an index larger than a credential may be, on an installation that has none, and everything that reads it still does", () => {
+test("the start of the service writes an index larger than a credential may be, on an installation that has none, and everything that reads it still does", async () => {
   const fx = realInstall();
   for (let i = 0; i < 200; i += 1) {
     const name = `retired-${String(i).padStart(3, "0")}`;
@@ -202,14 +203,14 @@ test("the start of the service writes an index larger than a credential may be, 
   const roots = secretRoots({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
   const records = canonical(ID, censusOf({ tenant: fx.tenant, roots })).entries;
   assertAllReadable(fx, records);
-  const report = rekey({ records, roots, env: fx.env, index });
+  const report = await rekey({ tenantId: ID, records, roots, env: fx.env, index });
   assert.deepEqual([report.failed, report.leftover], [[], []]);
   assert.equal(report.rekeyed, fx.values.size);
-  assert.deepEqual(index.sealing(), { kid: keyId(loadVaultKey({ env: fx.env })) });
+  assert.deepEqual(index.sealing(), { kid: readTenantRecord(ID, { env: fx.env }).current });
   assert.equal(index.read().entries.length, first.total);
 });
 
-test("a rekey on a copy of the installation leaves every secret readable, moves every sealed value to one new key, and leaves the original alone", () => {
+test("a rekey on a copy of the installation leaves every secret readable, moves every sealed value to one new key, and leaves the original alone", async () => {
   const fx = realInstall();
   reconcileIndex({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
   const original = digest(fx.root);
@@ -222,17 +223,17 @@ test("a rekey on a copy of the installation leaves every secret readable, moves 
   const roots = secretRoots({ tenant: fx.tenant, env, settingsDir: copy.settingsDir });
   const records = canonical(ID, censusOf({ tenant: fx.tenant, roots })).entries;
   const index = openSecretIndex({ file: indexFileFor(copy.settingsDir), tenantId: ID, env });
-  const oldKid = keyId(loadVaultKey({ env }));
+  const oldKid = readTenantRecord(ID, { env }).current;
   const unsealed = [...records].filter((r) => r.store.kind.startsWith("sealed")).length;
 
-  const report = rekey({ records, roots, env, index });
-  const newKid = keyId(loadVaultKey({ env }));
+  const report = await rekey({ tenantId: ID, records, roots, env, index });
+  const newKid = readTenantRecord(ID, { env }).current;
   assert.notEqual(newKid, oldKid);
   assert.deepEqual([report.failed, report.leftover], [[], []]);
-  assert.equal(report.rekeyed + report.current, vaultStatus({ records, roots, env }).counts.vault);
+  assert.equal(report.rekeyed + report.current, vaultStatus({ tenantId: ID, records, roots, env }).counts.vault);
   assert.equal(report.rekeyed, fx.values.size, "every sealed value of the installation was moved");
   assertAllReadable(copy, records);
-  const status = vaultStatus({ records, roots, env, index });
+  const status = vaultStatus({ tenantId: ID, records, roots, env, index });
   assert.deepEqual(status.byKey, { [newKid]: status.counts.vault }, "every sealed value names the one new key");
   assert.equal(status.counts.plain, 1 + 5, "the bare values stay bare: a service that reads its own file expects one");
   assert.equal(status.counts.container, 3);
@@ -243,12 +244,12 @@ test("a rekey on a copy of the installation leaves every secret readable, moves 
   assertAllReadable(fx, records);
 });
 
-test("nothing is stored twice: after a rekey every envelope is in one file once, and no plain value is anywhere but where it was put", () => {
+test("nothing is stored twice: after a rekey every envelope is in one file once, and no plain value is anywhere but where it was put", async () => {
   const fx = realInstall();
   reconcileIndex({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
   const roots = secretRoots({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
   const records = canonical(ID, censusOf({ tenant: fx.tenant, roots })).entries;
-  rekey({ records, roots, env: fx.env, index: openSecretIndex({ file: indexFileFor(fx.settingsDir), tenantId: ID, env: fx.env }) });
+  await rekey({ tenantId: ID, records, roots, env: fx.env, index: openSecretIndex({ file: indexFileFor(fx.settingsDir), tenantId: ID, env: fx.env }) });
   const texts = new Map();
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -266,6 +267,28 @@ test("nothing is stored twice: after a rekey every envelope is in one file once,
   }
   const bare = readFileSync(join(fx.creds, "plain.token"), "utf8").trim();
   assert.equal([...texts.values()].filter((text) => text.includes(bare)).length, 1, "a bare value stays in the one file it was put in");
+});
+
+test("the start of the service moves every value sealed before tenants had keys to the tenant's own, in envelopes a release from before still opens, and then moves nothing", () => {
+  const fx = realInstall();
+  const roots = secretRoots({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
+  const records = canonical(ID, censusOf({ tenant: fx.tenant, roots })).entries;
+  reconcileIndex({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
+
+  const moved = adoptTenantKey({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
+  assert.deepEqual(moved, { moved: fx.values.size, failed: [] });
+  const current = readTenantRecord(ID, { env: fx.env }).current;
+  assert.deepEqual(vaultStatus({ tenantId: ID, records, roots, env: fx.env }).byKey, { [current]: fx.values.size });
+  assertAllReadable(fx, records);
+  // What a release from before tenant keys does with an envelope: the key it names, from the installation's file or its ring.
+  const ring = loadKeyRing({ env: fx.env });
+  for (const record of records) {
+    const found = readStore(record, roots);
+    if (found?.text && envelopeInfo(found.text)) assert.equal(open(found.text, { key: ring.get(envelopeInfo(found.text).kid), aad: record.store.aad }), fx.values.get(record.id).value, record.id);
+  }
+  const after = digest(fx.root);
+  assert.deepEqual(adoptTenantKey({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir }), { moved: 0, failed: [] });
+  assert.deepEqual(digest(fx.root), after, "a second start writes nothing");
 });
 
 /** The engine of `restore.test.mjs`: the real tar and git children, the container engine scripted. */
@@ -305,14 +328,15 @@ test("a backup and a restore keep every entry: the index, the keys of the ring a
     reconcileIndex({ tenant: source.tenant, env: source.env, settingsDir: source.settingsDir });
     const sourceRoots = secretRoots({ tenant: source.tenant, env: source.env, settingsDir: source.settingsDir });
     const sourceRecords = canonical(ID, censusOf({ tenant: source.tenant, roots: sourceRoots })).entries;
-    if (rekeyed) rekey({ records: sourceRecords, roots: sourceRoots, env: source.env, index: openSecretIndex({ file: indexFileFor(source.settingsDir), tenantId: ID, env: source.env }) });
+    if (rekeyed) await rekey({ tenantId: ID, records: sourceRecords, roots: sourceRoots, env: source.env, index: openSecretIndex({ file: indexFileFor(source.settingsDir), tenantId: ID, env: source.env }) });
     const kidAtBackup = keyId(loadVaultKey({ env: source.env }));
+    const tenantKeyAtBackup = readTenantRecord(ID, { env: source.env }).current;
     const ringAtBackup = [...loadKeyRing({ env: source.env }).keys()].sort();
 
     const docker = engine();
     const steps = await installPlan(installContext({ stateDir: source.state }), { docker });
     const config = steps.find((s) => s.meta.key === "config");
-    assert.ok(rekeyed ? config.meta.paths.includes("vault-keys") : !config.meta.paths.includes("vault-keys"), "the ring of retired keys is in the copy once there is one");
+    assert.ok(config.meta.paths.includes("vault-keys"), "the tenant's wrapped key, its wrapping key and the ring are in the copy");
     const file = join(source.root, "backup.asbk");
     await writeBackup({ about: { tenantId: ID, source: { kind: "install" } }, steps, sink: createWriteStream(file), secret: PASS });
 
@@ -326,13 +350,14 @@ test("a backup and a restore keep every entry: the index, the keys of the ring a
 
     // The restored installation holds every entry: the key, the ring, the index, and each value opens to what it was.
     assert.equal(keyId(loadVaultKey({ env: target.env })), kidAtBackup);
+    assert.equal(readTenantRecord(ID, { env: target.env }).current, tenantKeyAtBackup);
     assert.deepEqual([...loadKeyRing({ env: target.env }).keys()].sort(), ringAtBackup);
     const restoredRoots = secretRoots({ tenant: target.tenant, env: target.env, settingsDir: target.settingsDir });
     const restoredRecords = canonical(ID, censusOf({ tenant: target.tenant, roots: restoredRoots })).entries;
     assert.deepEqual(restoredRecords.map((r) => r.id), sourceRecords.map((r) => r.id), "the census of the restored installation lists the same secrets");
     const restoredIndex = openSecretIndex({ file: indexFileFor(target.settingsDir), tenantId: ID, env: target.env });
     assert.deepEqual(restoredIndex.read().entries, sourceRecords, "the restored index lists every entry the source's did");
-    assert.deepEqual(vaultStatus({ records: restoredRecords, roots: restoredRoots, env: target.env }).counts, vaultStatus({ records: sourceRecords, roots: sourceRoots, env: source.env }).counts);
+    assert.deepEqual(vaultStatus({ tenantId: ID, records: restoredRecords, roots: restoredRoots, env: target.env }).counts, vaultStatus({ tenantId: ID, records: sourceRecords, roots: sourceRoots, env: source.env }).counts);
     assertAllReadable({ ...target, values: new Map([...source.values].map(([id, v]) => [id, v])) }, restoredRecords);
     for (const dir of [join(target.config, "vault-keys")]) assert.equal(existsSync(dir) ? statSync(dir).mode & 0o777 : 0o700, 0o700);
   }

@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { credentialAad, keyId, loadKeyRing, loadVaultKey, openSealed, seal, vaultRingDir } from "../secrets/vault.mjs";
+import { credentialAad, envelopeInfo, keyId, loadKeyRing, loadVaultKey, openSealed, seal, vaultRingDir } from "../secrets/vault.mjs";
+import { readTenantRecord } from "../secrets/tenant-keys.mjs";
 import { makeTenantDir } from "../services/settings/test-support.mjs";
 import { runVaultCommand } from "./lib/vault.mjs";
 import { CliError } from "./lib/errors.mjs";
@@ -29,7 +30,7 @@ function setup(t) {
   return { fx, env, run, value, aad, file: join(fx.clients, "homebase", "linear-homebase.pat") };
 }
 
-test("status lists what the installation holds without changing it, then rekey moves the sealed value to a new key and keeps the old one until it is dropped", async (t) => {
+test("status lists what the installation holds without changing it, then rekey moves the sealed value to a key of the tenant and keeps the earlier one until it is dropped", async (t) => {
   const { fx, env, run, value, aad, file } = setup(t);
   const before = readFileSync(file, "utf8");
   const status = await run("status", "--tenant", "homebase");
@@ -40,38 +41,39 @@ test("status lists what the installation holds without changing it, then rekey m
   assert.equal(readFileSync(file, "utf8"), before, "status changes nothing");
   assert.equal(existsSync(join(fx.scratch, "state", "settings", "secret-index.sealed")), false);
 
-  const oldKid = keyId(loadVaultKey({ env }));
+  const installationKid = keyId(loadVaultKey({ env }));
   const rekeyed = await run("rekey", "--tenant", "homebase");
   assert.equal(rekeyed.code, 0, rekeyed.lines.join("\n"));
-  const newKid = keyId(loadVaultKey({ env }));
-  assert.notEqual(newKid, oldKid);
-  assert.match(rekeyed.lines.join("\n"), new RegExp(`new key made: ${oldKid} -> ${newKid}`));
+  const first = readTenantRecord("homebase", { env }).current;
+  assert.match(rekeyed.lines.join("\n"), new RegExp(`new key made: ${installationKid} -> ${first}`));
   assert.match(rekeyed.lines.join("\n"), /1 moved/);
+  assert.equal(envelopeInfo(readFileSync(file, "utf8")).kid, first);
   assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, env }), value);
-  assert.deepEqual([...loadKeyRing({ env }).keys()].sort(), [oldKid, newKid].sort());
 
   const again = await run("status", "--tenant", "homebase", "--json");
   const parsed = JSON.parse(again.lines.join("\n"));
-  assert.equal(parsed.active, newKid);
-  assert.deepEqual(parsed.retired, [oldKid]);
+  assert.equal(parsed.active, first);
+  assert.deepEqual(parsed.retired, [installationKid]);
   assert.equal(parsed.counts.vault, 1);
-  assert.equal(parsed.index.kid, newKid);
+  assert.equal(parsed.index.kid, first);
 
+  const second = await run("rekey", "--tenant", "homebase", "--drop-old");
+  assert.equal(second.code, 0, second.lines.join("\n"));
+  const current = readTenantRecord("homebase", { env }).current;
+  assert.match(second.lines.join("\n"), new RegExp(`earlier key ${first} removed`));
+  assert.deepEqual(Object.keys(readTenantRecord("homebase", { env }).keys), [current]);
+  assert.deepEqual([...loadKeyRing({ env }).keys()].sort(), [current, installationKid].sort(), "the installation's key stays, and the copy of the key that seals");
+  assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, env }), value);
+
+  const wrappedBefore = readTenantRecord("homebase", { env }).keys[current].wrappedBy;
+  const rewrapped = await run("rekey", "--tenant", "homebase", "--wrapping");
+  assert.equal(rewrapped.code, 0, rewrapped.lines.join("\n"));
+  assert.match(rewrapped.lines.join("\n"), /new wrapping key: 1 tenant key wrapped again/);
+  assert.notEqual(readTenantRecord("homebase", { env }).keys[current].wrappedBy, wrappedBefore);
+  assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, env }), value);
   const dropped = await run("drop-old-keys", "--tenant", "homebase");
   assert.equal(dropped.code, 0);
-  assert.match(dropped.lines.join("\n"), new RegExp(oldKid));
-  assert.deepEqual(readdirSync(vaultRingDir(env)).filter((n) => n.endsWith(".key")).sort(), [`${newKid}.key`]);
-  assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, env }), value, "the value still opens with the new key alone");
-});
-
-test("rekey --drop-old removes the old key when everything moved", async (t) => {
-  const { env, run, value, aad, file } = setup(t);
-  const oldKid = keyId(loadVaultKey({ env }));
-  const dropping = await run("rekey", "--tenant", "homebase", "--drop-old");
-  assert.equal(dropping.code, 0);
-  assert.match(dropping.lines.join("\n"), new RegExp(`retired key ${oldKid} removed from the ring`));
-  assert.equal(loadKeyRing({ env }).size, 1);
-  assert.notEqual(keyId(loadVaultKey({ env })), oldKid);
+  assert.match(dropped.lines.join("\n"), new RegExp(`earlier wrapping keys removed: ${wrappedBefore}`));
   assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, env }), value);
 });
 

@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { can as realCan } from "../../tenant/capabilities.mjs";
-import { credentialAad, open, loadVaultKey, isEnvelope } from "../../secrets/vault.mjs";
+import { credentialAad, openSealed, isEnvelope } from "../../secrets/vault.mjs";
 import { GWS_ACCOUNT_PORTS } from "../../tenant/hosted-servers.mjs";
 import { createGoogleAccounts, readClientFile, linkIn } from "./google-accounts.mjs";
 import { catalog } from "./connector-catalog/index.mjs";
@@ -126,13 +126,13 @@ test("a client file is sealed by the vault and neither its text nor its secret i
   const stored = readFileSync(path, "utf8");
   assert.ok(isEnvelope(stored), "the file on disk is the vault's envelope");
   assert.ok(!stored.includes(CLIENT_SECRET) && !stored.includes(CLIENT_ID));
-  const opened = JSON.parse(open(stored, { key: loadVaultKey({ env: r.env }), aad: credentialAad("homebase", "google-client-gws-new.secret") }));
+  const opened = JSON.parse(openSealed(stored, { aad: credentialAad("homebase", "google-client-gws-new.secret"), env: r.env }));
   assert.deepEqual(opened, { installed: { client_id: CLIENT_ID, client_secret: CLIENT_SECRET } }, "only what the container reads is kept");
   assert.ok(!JSON.stringify(answer).includes(CLIENT_SECRET));
   assert.ok(!r.everything().includes(CLIENT_SECRET) && !r.everything().includes(CLIENT_ID));
   assert.equal(r.audited.at(-1).action, "google-account.client");
   // Sealed to one name: copied under another, it does not open.
-  assert.throws(() => open(stored, { key: loadVaultKey({ env: r.env }), aad: credentialAad("homebase", "google-client-other.secret") }));
+  assert.throws(() => openSealed(stored, { aad: credentialAad("homebase", "google-client-other.secret"), env: r.env }));
 });
 
 test("a file that is not a Desktop app's client is refused with its reason, and nothing is written", async (t) => {

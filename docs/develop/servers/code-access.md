@@ -89,7 +89,7 @@ A project chat's block names the linked repositories with branch and folder, and
 | `veragithubflows` (head's database) | a sign-in or an App's creation in progress, at most an hour | the person who started it |
 | tenant file and vault | the App's id, client id, private key and client secret | the installation's |
 
-The database collections are in the backup with the rest of the database, and the token needs the vault's key to open. Ending
+The database collections are in the backup with the rest of the database, and the token needs the tenant's key to open. Ending
 a person's access signs them out of GitHub and pauses their links. Erasing a person is
 `repositories.forgetPerson(userId, { erase: true })`: it revokes and deletes their sign-in, drops their flows, pauses their links
 and takes their GitHub id and login off them.

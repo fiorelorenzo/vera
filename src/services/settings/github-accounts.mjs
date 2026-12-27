@@ -1,12 +1,13 @@
 // People's sign-ins to the installation's GitHub App, and the making of that App from a manifest (docs/develop/servers/code-access.md).
 //
-// A person's user token is sealed with the vault's key and kept in the head's database (`veragithubaccounts`, one document per
+// A person's user token is sealed with the tenant's key (`src/secrets/vault.mjs`) and kept in the head's database (`veragithubaccounts`, one document per
 // person), so it is in the backup and more than one process can use it. A sign-in or a manifest in progress is a document of
 // `veragithubflows`, consumed once and tied to the browser that started it by a value only that browser holds. No timer: what expired
 // is removed when the next flow starts.
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { authorizeUrl, createGitHubUser, GITHUB_WEB } from "../code/github-user.mjs";
-import { loadVaultKey, openSealed, seal } from "../../secrets/vault.mjs";
+import { envelopeInfo, keyId, openSealed, sealFor } from "../../secrets/vault.mjs";
+import { sealingKey } from "../../secrets/tenant-keys.mjs";
 import { ChangeError } from "./changes.mjs";
 import { CAPABILITY } from "./fields.mjs";
 import { refusedMessage } from "./own-accounts.mjs";
@@ -37,6 +38,30 @@ export function appOf(tenant) {
 /** The head's public address, which GitHub redirects back to. */
 export const publicBase = (tenant) => `https://${tenant.domain}`;
 
+const signInAad = (tenantId, userId) => `${tenantId}/github-user/${userId}`;
+
+/**
+ * Seals every stored sign-in still under an earlier key with the key that seals for the tenant now: what an update and a rekey owe the database, as they owe the
+ * files. A document somebody changed meanwhile is left for the next run. `{ moved, failed: [{ id, error }] }`.
+ */
+export async function resealSignIns({ db, tenantId, env = process.env }) {
+  const accounts = db.collection(ACCOUNTS);
+  const report = { moved: 0, failed: [] };
+  let current = null;
+  for await (const doc of accounts.find({ sealed: { $type: "string" } })) {
+    current ??= keyId(sealingKey(tenantId, { env }));
+    if (envelopeInfo(doc.sealed)?.kid === current) continue;
+    const aad = signInAad(tenantId, doc._id);
+    try {
+      const { matchedCount } = await accounts.updateOne({ _id: doc._id, sealed: doc.sealed }, { $set: { sealed: sealFor(openSealed(doc.sealed, { aad, env }), { aad, env }) } });
+      report.moved += matchedCount;
+    } catch (error) {
+      report.failed.push({ id: `github-sign-in/${doc._id}`, error: error.message });
+    }
+  }
+  return report;
+}
+
 /**
  * @param {object} deps
  * @param {() => Promise<object | null>} deps.tenantNow - the tenant file as it is.
@@ -56,8 +81,8 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
   const renewing = new Map();
 
   const collection = async (name) => (await mongo.db()).collection(name);
-  const aad = (tenant, userId) => `${tenant.id}/github-user/${userId}`;
-  const sealed = (tenant, userId, tokens) => seal(JSON.stringify(tokens), { key: loadVaultKey({ env, create: true }), aad: aad(tenant, userId) });
+  const aad = (tenant, userId) => signInAad(tenant.id, userId);
+  const sealed = (tenant, userId, tokens) => sealFor(JSON.stringify(tokens), { aad: aad(tenant, userId), env });
 
   async function signInApp() {
     const tenant = await tenantNow();
@@ -167,6 +192,12 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
     tokenFor,
     /** A token GitHub refused is no sign-in any more. */
     refused: forgetAccount,
+
+    /** `resealSignIns` over this installation's database, asked only where people can sign in at all. */
+    async reseal() {
+      const tenant = await tenantNow();
+      return appOf(tenant)?.signIn ? resealSignIns({ db: await mongo.db(), tenantId: tenant.id, env }) : { moved: 0, failed: [] };
+    },
 
     async status(caller) {
       const found = await member(caller);
