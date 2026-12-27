@@ -82,7 +82,7 @@ const ROLE_READS = {
   'api/server/services/Schedules/consent.js': [['principals'], 2, 0],
   'api/server/services/ToolService.js': [['principals'], 3, 0],
   'api/server/services/Tools/mcp.js': [['principals'], 1, 0],
-  'api/server/services/guestRole.js': [['guest'], 1, 0],
+  'api/server/services/guestRole.js': [['guest'], 2, 0],
   'api/server/services/initializeMCPs.js': [['principals'], 2, 0],
   'api/server/services/initiative/asked.js': [['not-head'], 1, 0],
   'api/server/services/lostQuestion.js': [['principals'], 1, 0],

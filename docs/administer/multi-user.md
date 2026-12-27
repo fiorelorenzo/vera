@@ -64,6 +64,12 @@ The head's account has one role, `role`: the administrators' one, else the first
 
 Settings gives a person one role. A release before this rule cannot load a file with two, so Settings writes neither a second role nor `access.member.members` until the release after the one that reads them; a file edited by hand that has either cannot be rolled back past this release. A feature of the head (prompts, agents, sharing and the rest) is on for a person where any of their roles turns it on. `veractl apply` and an update write their `extraRoles` with the role sync. The admin panel lists who holds a role beside their own and removing them takes only that role (the next sync gives it back while the file still lists them). Each role given or taken this way is in the audit log with who did it, and nobody changes their own: the sync leaves the extra roles of the account it signs in with, and says so.
 
+## Person accounts
+
+A person account is somebody's own account that is in no role of the installation: its head role is `PERSON`, whose every permission is off. The installation gives it nothing: no voice, connector, model, memory, section or capability, no signed identity towards any service, and the tenant file does not name it. One list of routes answers it (`api/server/middleware/guestSession.js`): its sign-in and second factor, its own record, terms, export and erasure, and its first minutes. Every other request is refused. An address the file lists that has a person account is given no role: the role sync says so and leaves the account as it is.
+
+`PERSON`, like `GUEST`, is a reserved name: a role of the tenant file cannot take it, whatever the case.
+
 ## Capabilities
 
 | Name | Holds |

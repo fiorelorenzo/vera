@@ -66,7 +66,7 @@ const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles
 const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
 const { liveTenantFace, liveIcons } = require('~/server/services/tenantFace');
 const { withPersonalLook } = require('~/server/services/tenantVera');
-const { isGuest } = require('~/server/services/guestRole');
+const { isOutsider } = require('~/server/services/guestRole');
 const { mailResetOn } = require('~/server/middleware/tenantMailReset');
 
 const router = express.Router();
@@ -574,7 +574,7 @@ router.get('/', async function (req, res) {
     };
 
     /** TENANT-ONLY: which voice each of this person's agents is, so a project can be bound to one. A guest binds none. */
-    if (payload.projectPagesEnabled && !isGuest(req.user)) {
+    if (payload.projectPagesEnabled && !isOutsider(req.user)) {
       payload.projectVoices = projectVoices(payload.modelSpecs?.list);
     }
 

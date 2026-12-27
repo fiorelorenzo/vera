@@ -21,7 +21,7 @@ const { ViolationTypes } = require('librechat-data-provider');
 const { getUserById, recordAuditEntry } = require('~/models');
 const getLogStores = require('~/cache/getLogStores');
 const { isAccessEnded } = require('~/server/services/accessEnded');
-const { isGuest } = require('~/server/services/guestRole');
+const { isOutsider } = require('~/server/services/guestRole');
 const tenantAccess = require('~/server/services/tenantAccess');
 const { outsideConfig } = require('./config');
 const { choiceModel, lowerChoices } = require('./apps');
@@ -77,7 +77,7 @@ function accessModel() {
 function mayConnect(user) {
   return (
     user != null &&
-    !isGuest(user) &&
+    !isOutsider(user) &&
     !isAccessEnded(user) &&
     tenantAccess.can(user, 'outside.connect')
   );

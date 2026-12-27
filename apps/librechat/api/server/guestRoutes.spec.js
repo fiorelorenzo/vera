@@ -62,7 +62,7 @@ jest.mock('@librechat/api/telemetry', () => ({
   telemetryErrorMiddleware: jest.fn((err, _req, _res, next) => next(err)),
 }));
 
-const { isGuestAllowed } = require('~/server/middleware/guestSession');
+const { isGuestAllowed, isPersonAllowed } = require('~/server/middleware/guestSession');
 
 const BOOT_TIMEOUT_MS = 120_000;
 /**
@@ -171,6 +171,45 @@ const OUTSIDE_AHEAD = [
   'delete /mcp',
 ];
 
+const EXPECTED_THROUGH_PERSON = [
+  'DELETE /api/auth/passkey/x',
+  'DELETE /api/tenant/first-minutes',
+  'DELETE /api/user/delete',
+  'GET /api/auth/passkey',
+  'GET /api/config',
+  'GET /api/roles/PERSON',
+  'GET /api/tenant/first-minutes',
+  'GET /api/user',
+  'GET /api/user/delete',
+  'GET /api/user/export',
+  'GET /api/user/export/file',
+  'GET /api/user/terms',
+  'PATCH /api/auth/passkey/x',
+  'POST /api/auth/2fa/backup/regenerate',
+  'POST /api/auth/2fa/confirm',
+  'POST /api/auth/2fa/disable',
+  'POST /api/auth/2fa/enable',
+  'POST /api/auth/2fa/setup',
+  'POST /api/auth/2fa/setup/acknowledge',
+  'POST /api/auth/2fa/setup/cancel',
+  'POST /api/auth/2fa/setup/confirm',
+  'POST /api/auth/2fa/setup/finalize',
+  'POST /api/auth/2fa/verify',
+  'POST /api/auth/2fa/verify-temp',
+  'POST /api/auth/login',
+  'POST /api/auth/logout',
+  'POST /api/auth/passkey/login/options',
+  'POST /api/auth/passkey/login/verify',
+  'POST /api/auth/passkey/register/options',
+  'POST /api/auth/passkey/register/verify',
+  'POST /api/auth/refresh',
+  'POST /api/auth/requestPasswordReset',
+  'POST /api/auth/resetPassword',
+  'POST /api/user/export',
+  'POST /api/user/export/ticket',
+  'POST /api/user/terms/accept',
+  'PUT /api/tenant/first-minutes',
+];
 const EXPECTED_THROUGH = [
   'DELETE /api/auth/passkey/x',
   'DELETE /api/user/delete',
@@ -346,6 +385,7 @@ describe('a guest session across every route of the head', () => {
   let handlersAhead;
   let guestToken;
   let memberToken;
+  let personToken;
 
   beforeAll(async () => {
     fs.readFileSync = function (filepath, options) {
@@ -406,6 +446,7 @@ describe('a guest session across every route of the head', () => {
     };
     guestToken = await make('guest-one', 'GUEST');
     memberToken = await make('member-one', 'USER');
+    personToken = await make('person-one', 'PERSON');
   }, BOOT_TIMEOUT_MS);
 
   afterAll(async () => {
@@ -487,6 +528,44 @@ describe('a guest session across every route of the head', () => {
             body: {},
           }));
           if (res.status !== 403 || res.body?.code !== 'GUEST_FORBIDDEN') {
+            bad.push(`${method.toUpperCase()} ${routePath} answered ${res.status}`);
+          }
+        }),
+      );
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('lets a person account through to its own account and first minutes, and to nothing else of the head', () => {
+    const through = uniqueSorted(
+      routes
+        .filter((r) => r.gated)
+        .flatMap((r) =>
+          [r.path, r.path.replace(/^\/api\/roles\/x$/, '/api/roles/PERSON')].map((path) => [
+            r.method.toUpperCase(),
+            path,
+          ]),
+        )
+        .filter(([method, path]) => isPersonAllowed(method, path))
+        .map(([method, path]) => `${method} ${path}`),
+    );
+    expect(through).toEqual(EXPECTED_THROUGH_PERSON);
+  });
+
+  it('answers a person account 403 on every route outside its allowlist', async () => {
+    const outside = routes.filter(
+      (r) => r.gated && !isPersonAllowed(r.method.toUpperCase(), r.path),
+    );
+    const bad = [];
+    for (let i = 0; i < outside.length; i += 20) {
+      await Promise.all(
+        outside.slice(i, i + 20).map(async ({ method, path: routePath }) => {
+          const res = await request(app)
+            [method](routePath)
+            .set('Authorization', `Bearer ${personToken}`)
+            .timeout(8000)
+            .catch((error) => ({ status: error.message, body: {} }));
+          if (res.status !== 403 || res.body?.code !== 'PERSON_FORBIDDEN') {
             bad.push(`${method.toUpperCase()} ${routePath} answered ${res.status}`);
           }
         }),

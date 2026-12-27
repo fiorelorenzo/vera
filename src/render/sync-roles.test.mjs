@@ -292,6 +292,23 @@ test("a member with no account is a warning; a member moving roles is only assig
   }
 });
 
+test("a listed address that has a person account is given no role: the account is its person's own", async () => {
+  const { server, base } = await stubLibreChat({
+    roles: { ops: { permissions: {} }, PERSON: { permissions: {} } },
+    grants: {},
+    members: { PERSON: [B] },
+    users: new Map([[B, "bruno@acme.example.com"]]),
+  });
+  try {
+    const tenant = tenantWith([{ name: "ops", capabilities: {}, system: [], members: ["bruno@acme.example.com"] }]);
+    const { steps, warnings } = await buildPlan(tenant, base, "token");
+    assert.ok(!steps.some((step) => step.action.endsWith("-member")));
+    assert.match(warnings.join("\n"), /bruno@acme.example.com has a person account/);
+  } finally {
+    server.close();
+  }
+});
+
 test("the owner is never taken out of a role by a roster that does not list them: under company sign-in they are on none", async () => {
   const tenant = { ...tenantWith([{ name: "sales", capabilities: {}, system: [], members: [] }]), access: { owner: "Carla@acme.example.com", agents: "central", member: {} } };
   const { server, base } = await stubLibreChat({

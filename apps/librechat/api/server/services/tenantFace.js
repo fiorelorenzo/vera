@@ -20,7 +20,7 @@ const { logger } = require('@librechat/data-schemas');
 const { fetchFace, settingsConfigured } = require('~/server/services/tenantChoices');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { canUseVoice } = require('~/server/services/tenantAccess');
-const { isGuest } = require('~/server/services/guestRole');
+const { isOutsider } = require('~/server/services/guestRole');
 
 /** The expressions the tenant may write words for (`FACE_EXPRESSIONS` in `src/render/brand/face.mjs`). */
 const EXPRESSIONS = [
@@ -151,7 +151,7 @@ function looksOf(user, looks, modelSpecs) {
   const list = modelSpecs?.list ?? [];
   const main =
     list.find((spec) => spec.softDefault === true) ?? (list.length === 1 ? list[0] : null);
-  const guest = isGuest(user);
+  const guest = isOutsider(user);
   return Object.fromEntries(
     Object.entries(looks).filter(([id]) => (guest ? id === main?.name : canUseVoice(user, id))),
   );

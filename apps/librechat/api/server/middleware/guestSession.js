@@ -25,17 +25,21 @@
  *
  * Paths are matched as they arrive, case sensitive, with at most one trailing slash. Express routes without regard to case and to
  * doubled slashes, so a path spelled in an unusual way is refused here even where a router would have served it: the list errs to refusing.
+ *
+ * A person account (role `PERSON`, docs/administer/multi-user.md, "Person accounts") passes the same gate with a list of its own:
+ * its sign-in and second factor, its own record, terms, export and erasure, the reading of its own role and the screens of its
+ * first minutes. Nothing shared by the installation is on it.
  */
 const passport = require('passport');
-const { isGuest } = require('~/server/services/guestRole');
+const { isGuest, isPerson } = require('~/server/services/guestRole');
 
 /** One segment of a path: anything but a slash (`req.path` is not decoded, so an encoded slash stays inside it). */
 const SEG = '[^/]+';
 
-/** `[method, path]` pairs a guest may call. A method is `GET` (which also lets `HEAD` through) or `*` for every method. */
-const ALLOWED = [
+/** What both lists hold: the configuration and the account's own password, passkey, record and terms. */
+const OWN_ACCOUNT = [
   ['GET', new RegExp('^/api/config$')],
-  /* the guest's own sign-in: password, reset and an optional passkey; never register, two-factor, the cloud and OBO token routes */
+  /* the account's own sign-in: password, reset and an optional passkey; never register, the cloud and OBO token routes */
   ['POST', new RegExp('^/api/auth/(login|logout|refresh|requestPasswordReset|resetPassword)$')],
   ['POST', new RegExp('^/api/auth/passkey/(login|register)/(options|verify)$')],
   ['GET', new RegExp('^/api/auth/passkey$')],
@@ -45,6 +49,11 @@ const ALLOWED = [
   ['GET', new RegExp('^/api/user/terms$')],
   ['POST', new RegExp('^/api/user/terms/accept$')],
   ['DELETE', new RegExp('^/api/user/delete$')],
+];
+
+/** `[method, path]` pairs a guest may call. A method is `GET` (which also lets `HEAD` through) or `*` for every method. */
+const ALLOWED = [
+  ...OWN_ACCOUNT,
   ['GET', new RegExp('^/api/roles/GUEST$')],
   ['GET', new RegExp(`^/api/share/${SEG}$`)],
   ['GET', new RegExp(`^/api/share/${SEG}/config$`)],
@@ -56,18 +65,41 @@ const ALLOWED = [
   ['GET', new RegExp(`^/api/artifacts/public/${SEG}/${SEG}(/.*)?$`)],
 ];
 
+/** `[method, path]` pairs a person account may call. */
+const PERSON_ALLOWED = [
+  ...OWN_ACCOUNT,
+  /* a second factor, which the installation may require of every password account */
+  [
+    'POST',
+    new RegExp(
+      '^/api/auth/2fa/(enable|verify|confirm|disable|verify-temp|backup/regenerate|setup|setup/(confirm|acknowledge|finalize|cancel))$',
+    ),
+  ],
+  ['GET', new RegExp('^/api/user/delete$')],
+  ['GET', new RegExp('^/api/user/export$')],
+  ['POST', new RegExp('^/api/user/export(/ticket)?$')],
+  ['GET', new RegExp('^/api/user/export/file$')],
+  ['GET', new RegExp('^/api/roles/PERSON$')],
+  ['*', new RegExp('^/api/tenant/first-minutes$')],
+];
+
+function allows(list, method, path) {
+  const verb = method === 'HEAD' ? 'GET' : method;
+  const bare = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+  return list.some(
+    ([allowed, pattern]) => (allowed === '*' || allowed === verb) && pattern.test(bare),
+  );
+}
+
 /**
  * Whether a guest may make this request.
  * @param {string} method the request's method
  * @param {string} path the request's path, without its query
  */
-function isGuestAllowed(method, path) {
-  const verb = method === 'HEAD' ? 'GET' : method;
-  const bare = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
-  return ALLOWED.some(
-    ([allowed, pattern]) => (allowed === '*' || allowed === verb) && pattern.test(bare),
-  );
-}
+const isGuestAllowed = (method, path) => allows(ALLOWED, method, path);
+
+/** Whether a person account may make this request. */
+const isPersonAllowed = (method, path) => allows(PERSON_ALLOWED, method, path);
 
 const hasBearer = (req) => /^Bearer\s+\S/i.test(String(req.headers.authorization ?? ''));
 
@@ -95,14 +127,27 @@ function createGuestGate({ authenticate = sessionUser } = {}) {
     } catch (error) {
       return next(error);
     }
-    if (!isGuest(user) || isGuestAllowed(req.method, req.path)) {
-      return next();
+    if (isGuest(user) && !isGuestAllowed(req.method, req.path)) {
+      return res.status(403).json({
+        code: 'GUEST_FORBIDDEN',
+        message: 'This account can only read what was shared with it',
+      });
     }
-    return res.status(403).json({
-      code: 'GUEST_FORBIDDEN',
-      message: 'This account can only read what was shared with it',
-    });
+    if (isPerson(user) && !isPersonAllowed(req.method, req.path)) {
+      return res.status(403).json({
+        code: 'PERSON_FORBIDDEN',
+        message: 'This account is in no role of this installation',
+      });
+    }
+    return next();
   };
 }
 
-module.exports = { ALLOWED, isGuestAllowed, createGuestGate, guestGate: createGuestGate() };
+module.exports = {
+  ALLOWED,
+  PERSON_ALLOWED,
+  isGuestAllowed,
+  isPersonAllowed,
+  createGuestGate,
+  guestGate: createGuestGate(),
+};
