@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, installationWork } from '@librechat/data-schemas';
 import { ErrorTypes, SystemRoles } from 'librechat-data-provider';
 import type { AppConfig, UserRecord } from '@librechat/data-schemas';
 import type {
@@ -20,7 +20,7 @@ export async function findLdapUser({
   findUser: FindUserByFields;
   ldapId: string;
 }): Promise<LoginUserResolution> {
-  const user = await findUser({ ldapId });
+  const user = await installationWork('sign-in', () => findUser({ ldapId }));
   if (user && user.provider !== 'ldap') {
     logger.info(`[ldapStrategy] User ${user._id} already exists with provider ${user.provider}`);
     return { user: null, error: ErrorTypes.AUTH_FAILED };
@@ -67,7 +67,8 @@ export async function provisionLdapUser({
   let account = user;
   let accountConfig = appConfig;
   if (!account) {
-    const role = (await countUsers()) === 0 ? SystemRoles.ADMIN : SystemRoles.USER;
+    const count = await installationWork('sign-in', countUsers);
+    const role = count === 0 ? SystemRoles.ADMIN : SystemRoles.USER;
     const result = await createUserOnce({
       newUser: { provider: 'ldap', ldapId, username, email, emailVerified: true, name, role },
       email,

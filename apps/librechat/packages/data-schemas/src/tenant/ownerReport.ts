@@ -201,7 +201,10 @@ function judge(
     }
     /* A record its grant opened to this request (`~/tenant/door`). */
     const own = person ? { field: owner.field, value: person } : undefined;
-    if (filter !== undefined && isOpened(collection, filter, own)) {
+    const made = operation.startsWith('bulkWrite ')
+      ? operation.slice('bulkWrite '.length)
+      : operation;
+    if (filter !== undefined && isOpened(collection, made, filter, own)) {
       return;
     }
     say(collection, operation, why, person ? 'person' : 'nobody', site ?? capture());

@@ -7,6 +7,7 @@ import {
   logger,
   runAsSystem,
   tenantStorage,
+  installationWork,
 } from '@librechat/data-schemas';
 import type { IAgent, IAssistant, AssistantQuery, SystemCapability } from '@librechat/data-schemas';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
@@ -370,9 +371,12 @@ async function canViewAssistantAvatar(
   configs: AssistantConfig[],
   deps: ImageAuthorizationDeps,
 ): Promise<boolean> {
-  const assistant = await deps.getAssistant(
-    { avatarFilepath: getStoredPathCandidates(imagePath) },
-    { _id: 1, assistant_id: 1, endpoint: 1, user: 1 },
+  /* TENANT-ONLY: the record is looked up to decide who may see its picture. */
+  const assistant = await installationWork('grant-check', () =>
+    deps.getAssistant(
+      { avatarFilepath: getStoredPathCandidates(imagePath) },
+      { _id: 1, assistant_id: 1, endpoint: 1, user: 1 },
+    ),
   );
   if (!assistant) {
     return false;

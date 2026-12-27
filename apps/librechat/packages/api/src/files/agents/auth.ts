@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, openGranted, installationWork } from '@librechat/data-schemas';
 import {
   SystemRoles,
   ResourceType,
@@ -61,17 +61,23 @@ export async function checkAgentUploadAuth(
   const requiredPermission = isMessageAttachment ? PermissionBits.VIEW : PermissionBits.EDIT;
 
   /* Privilege can waive an ACL check, but it cannot make a missing agent valid. */
-  const agent = await getAgent({ id: agentId });
+  /* TENANT-ONLY: the record is looked up to ask for its grant. */
+  const agent = await installationWork('grant-check', () => getAgent({ id: agentId }));
   if (!agent) {
     return { allowed: false, status: 404, error: 'Not Found', message: 'Agent not found' };
   }
 
+  const allowed = () => {
+    openGranted(ResourceType.AGENT, { _id: agent._id, id: agentId }, requiredPermission, userId);
+    return { allowed: true as const };
+  };
+
   if (userRole === SystemRoles.ADMIN) {
-    return { allowed: true };
+    return allowed();
   }
 
   if (agent.author?.toString() === userId) {
-    return { allowed: true };
+    return allowed();
   }
 
   const hasPermission = await checkPermission({
@@ -83,7 +89,7 @@ export async function checkAgentUploadAuth(
   });
 
   if (hasPermission) {
-    return { allowed: true };
+    return allowed();
   }
 
   logger.warn(

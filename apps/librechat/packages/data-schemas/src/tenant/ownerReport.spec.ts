@@ -6,7 +6,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { filterOwners, ownerGap, ownerOf } from './owner';
 import { resetOwnerReport } from './ownerReport';
 import type { OwnerReport } from './ownerReport';
-import { installationWork, leaveOpen, passOf } from './door';
+import { installationWork, leaveOpen, passOf, runAsPerson } from './door';
 import { applyTenantIsolation } from '~/models/plugins/tenantIsolation';
 import { runAsSystem, tenantStorage } from '~/config/tenantContext';
 import { tenantCollection } from '~/config/installationTenant';
@@ -152,10 +152,18 @@ describe('the report', () => {
       leaveOpen(passOf('chat', { _id: link, conversationId: 'shared', user: 'ada' }));
       await Message.find({ conversationId: 'shared' });
       await Message.find({ conversationId: 'another of ada' });
+      /* It was opened to be read. */
+      await Message.deleteMany({ conversationId: 'shared' });
+      /* What the installation does for one person is judged as theirs. */
+      await installationWork('export', () =>
+        runAsPerson('ada', () => Message.findOne({ user: 'somebody else' })),
+      );
     });
 
-    expect(reports().map(({ operation, why, who }) => [operation, why, who])).toEqual([
-      ['find', 'unnamed', 'person'],
+    expect(reports().map(({ operation, why }) => [operation, why])).toEqual([
+      ['find', 'unnamed'],
+      ['deleteMany', 'unnamed'],
+      ['findOne', 'another'],
     ]);
   });
 
