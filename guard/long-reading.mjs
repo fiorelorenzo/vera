@@ -17,8 +17,7 @@ const OUTLINE = 10_000;
 const PART = 30_000;
 const SMALL = 1500;
 const SPARE = 8000;
-// The most part lines a reading has, and the characters one costs it, roughly.
-const PARTS = 60;
+// The characters a part's line costs a reading, roughly.
 const PART_LINE = 180;
 // A line longer than this is cut where a reading is not the whole page.
 const LONGEST_LINE = 8_000;
@@ -100,7 +99,7 @@ function plan(tree, from, to, { upTo = from, forced = false } = {}) {
   let made;
   for (const outline of OUTLINES) {
     made = drawn(tree, from, to, outline, { upTo, forced });
-    if (made.parts.length <= PARTS && made.written + made.parts.length * PART_LINE <= LONG_READING - 5_000) break;
+    if (made.written + made.parts.length * PART_LINE <= LONG_READING - 5_000) break;
   }
   return made;
 }
@@ -137,6 +136,8 @@ function drawn(tree, from, to, outline, { upTo, forced }) {
   // The parts: siblings left out one after another, cut where they would be too much to hand over at once, and only where
   // what is cut off has a uid of its own to be named by.
   const runs = [];
+  // Set where some of it can only be written: no uid in it is its own.
+  let undivided = false;
   const nameIn = (a, b) => {
     for (let i = a; i < b; i++) if (once(i)) return items[i].uid;
     return null;
@@ -158,8 +159,10 @@ function drawn(tree, from, to, outline, { upTo, forced }) {
     if (name === null && last && last.to === i && parent[last.from] === parent[i]) {
       last.to = stop;
       last.size += run.size;
-    } else if (name === null) shown.fill(1, i, stop);
-    else runs.push(run);
+    } else if (name === null) {
+      shown.fill(1, i, stop);
+      undivided = true;
+    } else runs.push(run);
     i = stop;
   }
   // The smallest first: as many lines of parts as can be are spared.
@@ -181,7 +184,7 @@ function drawn(tree, from, to, outline, { upTo, forced }) {
   };
   for (let i = from + 1; i < to; i++) if (FOCUSED.test(items[i].tail ?? "") && items[i].role !== "RootWebArea") also(i);
   for (let i = from; i < to; i++) if (DIALOGS.has(items[i].role)) for (let j = i; j < end[i] && also(j); j++);
-  return { shown, parts: runs.filter((run) => !run.written), extra, written: used + SPARE - spare + more };
+  return { shown, parts: runs.filter((run) => !run.written), extra, written: used + SPARE - spare + more, undivided };
 }
 
 // The heading a part is found under: its own first line's, else the last one before it.
@@ -209,17 +212,17 @@ function partLine(tree, part) {
 export const cut = (line) => (line.length <= LONGEST_LINE ? line : `${line.slice(0, LONGEST_LINE)}… [cut: ${count(line.length - LONGEST_LINE)} more characters on this line; full: true gives them]`);
 
 // The forest `[from, to)` as it is written under a plan, its indent starting at `base`.
-function write(tree, from, to, { shown, parts, extra }) {
+function write(tree, from, to, { shown, parts, extra }, line = cut) {
   const out = [];
   let next = 0;
   for (let i = from; i < to; ) {
     if (parts[next]?.from === i) {
       out.push(partLine(tree, parts[next]));
-      for (; i < parts[next].to; i++) if (extra?.[i]) out.push(cut(tree.lines[i]));
+      for (; i < parts[next].to; i++) if (extra?.[i]) out.push(line(tree.lines[i]));
       next++;
       continue;
     }
-    if (shown[i]) out.push(cut(tree.lines[i]));
+    if (shown[i]) out.push(line(tree.lines[i]));
     i++;
   }
   return out;
@@ -230,6 +233,13 @@ const notWhole = (tree, from, to, plan) => {
   return `NOT THE WHOLE PAGE: ${count(left)} of its ${count(sizeOf(tree, from, to))} characters are left out, in the ${plan.parts.length} parts marked [left out …] below. `
     + "take_snapshot with within (a part's uid) reads one, find (words) looks through all of it, full: true gives everything.";
 };
+
+// The start of a reading that could not be cut into parts and is too long all the same: the lines of its parts, and of the
+// elements as many as fit.
+function start(lines) {
+  let chars = 0;
+  return lines.filter((line) => line.trimStart().startsWith("[left out") || (chars += line.length + 1) <= SHOWN);
+}
 
 // What a uid stands for: the part it names, however deep in other parts; else the element with all under it; else, for an
 // element with nothing under it, that element and those after it. `{ from, to, forced, upTo }`, or null where no element has it.
@@ -270,7 +280,8 @@ function around(line, words) {
 }
 
 // The elements that hold every word, and the runs of neighbouring elements that hold the words as one phrase while none of
-// them does alone, as a sentence broken by a word in bold is: each `[first, after the last]`.
+// them does alone, as a sentence broken by a word in bold is: each `[first, after the last]`. The tree does not tell that from
+// words in two boxes side by side, whose own wrappers the short form leaves out, so a run is never given as a phrase of the page.
 function matches(tree, from, to, words) {
   const { items, parent, end } = tree;
   const wanted = words.toLowerCase().split(/\s+/).filter(Boolean);
@@ -312,7 +323,7 @@ function matches(tree, from, to, words) {
         while (k + 1 < starts.length && starts[k + 1] <= first) k++;
         let until = k;
         while (until + 1 < starts.length && starts[until + 1] <= last) until++;
-        if (until > k && !single.subarray(i + k, i + until + 1).includes(1)) hits.push([i + k, i + until + 1]);
+        if (until > k && !single.subarray(i + k, i + until + 1).includes(1)) hits.push([i + k, i + until + 1, true]);
       }
     }
     i = stop > i ? stop : i + 1;
@@ -331,7 +342,7 @@ function found(tree, from, to, words) {
   const marks = new Map();
   let chars = 0;
   let given = 0;
-  for (const [first, after] of hits) {
+  for (const [first, after, across] of hits) {
     if (given === FOUND || chars > FOUND_CHARS) break;
     given++;
     // With what it stands in, and two lines before and after it.
@@ -344,9 +355,11 @@ function found(tree, from, to, words) {
     }
     const part = parts.find((other) => first >= other.from && first < other.to);
     const heading = headingOf(tree, first);
-    marks.set(first, `[match ${given}${heading ? ` under heading ${quoted(heading)}` : ""}${part ? `, in the part within: "${part.name}"` : ""}]`);
+    marks.set(first, `[match ${given}${across ? ", across neighbouring elements" : ""}${heading ? ` under heading ${quoted(heading)}` : ""}${part ? `, in the part within: "${part.name}"` : ""}]`);
   }
-  const out = [`${count(hits.length)} matches for ${quoted(words)}${given < hits.length ? `; the first ${given} are below, ${count(hits.length - given)} more are not shown: add words to narrow them` : ""}.`];
+  const runs = hits.filter((hit) => hit[2]).length;
+  const said = runs ? ` (${runs === hits.length ? "no single element holds them: " : ""}${count(runs)} across neighbouring elements, which may be separate things on the page)` : "";
+  const out = [`${count(hits.length)} matches for ${quoted(words)}${said}${given < hits.length ? `; the first ${given} are below, ${count(hits.length - given)} more are not shown: add words to narrow them` : ""}.`];
   for (const i of [...lines].sort((a, b) => a - b)) {
     if (marks.has(i)) out.push(marks.get(i));
     out.push(around(tree.lines[i], wanted));
@@ -399,9 +412,15 @@ export function reading(text, request = {}, { limitMs, limit = LONG_READING } = 
       } else head.push(`That part is gone from the page: no element ${within} is on it now. This is the page as it is.`);
     }
     if (find) return assemble(short, [...(forest.forced ? [] : head), ...short.note, ...found(tree, forest.from, forest.to, find)]);
-    const planned = full ? { shown: new Uint8Array(tree.items.length).fill(1), parts: [] } : plan(tree, forest.from, forest.to, forest);
-    if (planned.parts.length) head.push(notWhole(tree, forest.from, forest.to, planned));
-    return assemble(short, [...head, ...short.note, ...write(tree, forest.from, forest.to, planned)]);
+    if (full) return assemble(short, [...head, ...short.note, ...write(tree, forest.from, forest.to, { shown: new Uint8Array(tree.items.length).fill(1), parts: [] }, (line) => line)]);
+    const planned = plan(tree, forest.from, forest.to, forest);
+    let lines = write(tree, forest.from, forest.to, planned);
+    // The first reading alone is held to the limit: a part asked for by name is given, so that all of it can be had.
+    if (!forest.forced && planned.undivided && lines.reduce((sum, line) => sum + line.length + 1, 0) > LONG_READING) {
+      lines = start(lines);
+      head.push("NOT THE WHOLE PAGE: it cannot be divided into parts that can be asked for, so only its start is here. find looks through all of it; full: true gives it.");
+    } else if (planned.parts.length) head.push(notWhole(tree, forest.from, forest.to, planned));
+    return assemble(short, [...head, ...short.note, ...lines]);
   } catch (error) {
     console.error(`[browser-guard] the long reading was not made: ${error.message}`);
     return untaken(text, request, limit);

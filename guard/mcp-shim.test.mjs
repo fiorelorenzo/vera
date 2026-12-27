@@ -371,6 +371,19 @@ test("find and within cut a new reading, and the browser server never sees the t
   });
 });
 
+test("after a handoff only a reading of the page is a look at it, not the lines find or within cut of one", async (t) => {
+  await withShim(t, {}, async ({ call, seen }) => {
+    const looked = async (id, args) => {
+      await call(id, "take_snapshot", { ...args, page: listPage("Alpha") });
+      await call(id + 1, "click", { uid: "3_1" });
+      return seen.findLast((s) => s.url.endsWith("/control") && s.body.tool === "click").body.lastSnapshotAt;
+    };
+    assert.equal(await looked(1, { find: "zzz" }), null);
+    assert.equal(await looked(3, { within: "3_1" }), null);
+    assert.equal(typeof (await looked(5, { full: true })), "number");
+  });
+});
+
 test("a long page is cut down after an action too, and find on it is a call like any other", async (t) => {
   const long = [listPage("Alpha"), ...Array.from({ length: 900 }, (_, i) => `  uid=3_${i + 10} StaticText "row ${i} ${"x".repeat(60)}"`)].join("\n");
   await withShim(t, {}, async ({ call }) => {

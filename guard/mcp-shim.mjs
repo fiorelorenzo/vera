@@ -1641,8 +1641,8 @@ const onChildLine = (line) => {
   inflight.delete(msg.id);
   pending.releaseFront?.();
   const succeeded = !msg.error && msg.result?.isError !== true;
-  // Only a tree the model is given counts as the page read again after a handoff.
-  if (succeeded && pending.tool === "take_snapshot") lastSnapshotAt = pending.asked;
+  // Only a tree the model is given counts as the page read again after a handoff: not the few lines `find` or `within` cut of one.
+  if (succeeded && pending.tool === "take_snapshot" && !pending.request?.find && !pending.request?.within) lastSnapshotAt = pending.asked;
   // A new_page that failed is not vouched for, and may still have opened its tab (a navigation that timed out leaves it): a request on that
   // tab is refused with the way on (open the page again), and the next new_page may go. It is still this turn's tab to close.
   const reportsTab = Boolean(pending.conversation) && OPENS_TABS.has(pending.tool) && (succeeded || pending.tool === "new_page");

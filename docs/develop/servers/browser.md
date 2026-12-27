@@ -352,17 +352,20 @@ measured on public sites were 90,000 to 125,000 shortened. It applies to `take_s
 - **What is written**: a first line that says it is not the whole page and how much is left out; an open dialog; the focused element;
   the outline (headings with their level, landmarks, dialogs, tables, lists, forms); the start of the main content; and, for each
   run of elements left out, one line with its controls, texts and characters, the heading it is under and the uid to ask for it.
-  Short runs are written instead of named, and where there would be more than 60 of those lines the outline names less. Every element
+  Short runs are written instead of named, and where the lines of the parts would take too much the outline names less. Every element
   is written or inside exactly one named part. The uid of a part is one the tree has once: Chrome gives every copy of a generated text
   (a bullet, a mark) one uid, so such a text names nothing.
 - **`within: "<uid>"`** gives that part, or that element with all under it, or, for an element with nothing under it, that element and
   what follows it; a part still over the limit comes cut the same way. Where the uid is no longer on the page, the answer says that
   part is gone and gives the page as it is.
-- **`find: "<words>"`** gives the elements whose name, text or value holds every word, and the runs of neighbouring elements that hold
-  the words as one phrase (a sentence broken by a word in bold), with what is around each and the part it is in: 20 at most, then how
-  many more there are. A long line is cut around the word. An address is not searched.
+- **`find: "<words>"`** gives the elements whose name, text or value holds every word, with what is around each and the part it is in:
+  20 at most, then how many more there are. A run of neighbouring elements that has the words one after another is given too, and said
+  to be across neighbouring elements: it may be a sentence broken by a word in bold or two boxes side by side, which the tree does not
+  tell apart. A long line is cut around the word. An address is not searched.
 - **`full: true`** gives the whole short tree, as before. `verbose: true` without `within` or `find` is still the server's own.
-- A line over 8,000 characters is cut, with a mark, in anything but a whole reading.
+- A line over 8,000 characters is cut, with a mark, in anything but a whole reading or `full: true`.
+- A page no part of which could be named (no uid of its own anywhere in a stretch) gives its start, says it cannot be divided, and
+  `find` and `full` still work.
 - A tree the guard cannot take apart (over 1,000,000 characters, more than half a second, or not in the server's form) is not handed
   over whole either unless `full` asks: its start is given, `find` looks through it line by line and `within` says it cannot.
 
@@ -371,7 +374,8 @@ never sends them to the browser server. The guard's lines are those that do not 
 words are always on a line that does, and where a guard line quotes a page's heading it is in quotation marks.
 
 **Each asking is a new reading.** `within`, `find` and `full` take a `take_snapshot` like any other, with its labels, its bot wall
-check, its password filter and the handoff and held-browser rules, and cut what comes back. An element that is still there keeps its
+check, its password filter and the handoff and held-browser rules, and cut what comes back. A `find` or a `within` is not, after a
+handoff, the new look a click then waits for: only a reading of the page is. An element that is still there keeps its
 uid, so a part named by one reading can be asked of the next. Nothing is held between calls. A first version kept each tab's last tree
 and answered from it: it said a page did not hold words that had appeared on it since, and another mount's click left it naming a
 button that had changed. Half a second of a new look costs less than knowing when an old one is still the page.

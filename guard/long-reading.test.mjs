@@ -177,7 +177,6 @@ test("hundreds of small lists do not make the first reading long", () => {
   for (let i = 0; i < 600; i++) lines.push(`  uid=1_${i * 4 + 1} list "l${i}"`, ...[2, 3, 4].map((k) => `    uid=1_${i * 4 + k} StaticText "item ${i} ${"y".repeat(40)}"`));
   const first = reading(page(lines), {});
   assert.ok(first.length < LONG_READING, String(first.length));
-  assert.ok(partsIn(first).length <= 60);
 });
 
 // The texts a browser generates have one uid for all their copies: none of them can name a part.
@@ -222,6 +221,28 @@ test("a click that moves the focus moves no part", () => {
   assert.match(after, /uid=1_101 button "Order" focusable focused/);
 });
 
+test("words in two boxes are said to be in neighbouring elements, never a phrase of the page", () => {
+  const whole = page(["  uid=1_1 paragraph", '    uid=1_2 StaticText "Balance: 1"', "  uid=1_3 paragraph", '    uid=1_4 StaticText "00 EUR"']);
+  const found = reading(whole, { find: "100 EUR" });
+  assert.match(found, /1 matches for "100 EUR" \(no single element holds them: 1 across neighbouring elements, which may be separate things on the page\)/);
+  assert.match(found, /\[match 1, across neighbouring elements\]/);
+});
+
+test("within with full cuts nothing", () => {
+  const long = "w".repeat(50_000);
+  const whole = page(["  uid=1_1 group", `    uid=1_2 StaticText "${long}"`]);
+  assert.match(reading(whole, { within: "1_1" }), /\[cut: /);
+  const full = reading(whole, { within: "1_1", full: true });
+  assert.ok(full.includes(long) && !full.includes("[cut: "));
+});
+
+test("a page whose uids are all written twice still gives a first reading of bounded length", () => {
+  const once = Array.from({ length: 1500 }, (_, i) => `  uid=1_${i + 1} StaticText "row ${i} ${"r".repeat(90)}"`);
+  const first = reading(page([...once, ...once]), {});
+  assert.ok(first.length < LONG_READING, String(first.length));
+  assert.match(first, /NOT THE WHOLE PAGE: it cannot be divided into parts/);
+});
+
 test("an element with nothing under it, asked for by within, comes with what follows it", () => {
   const whole = page(['  uid=1_1 heading "Fittings" level="2"', '  uid=1_2 StaticText "elbows"', '  uid=1_3 StaticText "tees"']);
   const part = reading(whole, { within: "1_1" });
@@ -231,7 +252,7 @@ test("an element with nothing under it, asked for by within, comes with what fol
 
 test("a match is given once: not again as a run, not across two boxes, and no line twice", () => {
   const run = reading(page(['  uid=1_1 StaticText "key spare "', '  uid=1_2 StaticText "key"']), { find: "spare key" });
-  assert.match(run, /^1 matches/m);
+  assert.match(run, /^1 matches for "spare key"[.;]/m, "one element holds both: no run as well");
   const boxes = page(["  uid=1_1 paragraph", '    uid=1_2 StaticText "ladder "', '    uid=1_3 StaticText "and"', '  uid=1_4 StaticText " pot"']);
   assert.match(reading(boxes, { find: "and pot" }), /Nothing found/);
   // Neighbouring matches share what surrounds them, which is counted once.
