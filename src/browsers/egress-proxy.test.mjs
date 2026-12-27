@@ -38,7 +38,8 @@ function rawConnect(target, { send = "" } = {}) {
       }
     });
     s.on("close", () => resolve(buf));
-    s.on("error", reject);
+    // Cut with bytes of ours unread, a connection is reset: as empty as one that was closed.
+    s.on("error", (err) => (err.code === "ECONNRESET" ? resolve(buf) : reject(err)));
     setTimeout(() => s.end(), 400);
   });
 }
@@ -279,6 +280,22 @@ test("the proxy answers only the browser it serves: a peer that is not that brow
     const refused = await rawConnect(`allowed.example:${originPort}`);
     assert.equal(refused, "", "no status line: the connection was cut");
     assert.ok(asked.length >= 1 && asked.every((r) => r.replace(/^::ffff:/, "") === "127.0.0.1"));
+  } finally {
+    await stopProxy();
+  }
+  // Who the peer is takes a lookup, and the peer does not wait for it: its request is there before the answer.
+  let asks = 0;
+  const slowly = (answer) => ({ allowPeer: () => new Promise((resolve) => setTimeout(resolve, 100, answer)), resolve: async () => (asks++, ["127.0.0.1"]) });
+  await startProxy([`allowed.example:${originPort}`], slowly(false));
+  try {
+    assert.equal(await rawConnect(`allowed.example:${originPort}`), "");
+    assert.equal(asks, 0, "nothing was done for it");
+  } finally {
+    await stopProxy();
+  }
+  await startProxy([`allowed.example:${originPort}`], slowly(true));
+  try {
+    assert.match(await rawConnect(`allowed.example:${originPort}`), /^HTTP\/1\.1 200/, "the browser's request, sent while it was being asked about, is served");
   } finally {
     await stopProxy();
   }

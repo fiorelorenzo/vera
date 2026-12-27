@@ -237,18 +237,25 @@ export function createEgressProxy({ rules = [], mode = "allowlist", resolve = as
     upstream.on("close", () => socket.destroy());
   }, (req, socket) => socket.destroy()));
 
-  // Who may use the proxy: when `allowPeer` is given, a connection from any other address is cut before a byte of it is read. The proxy listens on the bridge too, where
-  // another container could otherwise spend this voice's allowlist.
-  if (allowPeer) {
-    server.on("connection", (socket) => {
-      socket.pause();
-      Promise.resolve(allowPeer(socket.remoteAddress ?? "")).then(
-        (ok) => (ok === true ? socket.resume() : socket.destroy()),
-        () => socket.destroy(),
-      );
-    });
-  }
-  return { server, admit };
+  if (!allowPeer) return { server, admit };
+  // Who may use the proxy. It listens on the bridge too, where another container could otherwise spend this voice's allowlist, so a server of plain connections stands in front and hands over
+  // those of an allowed peer. Pausing the socket under the HTTP server is not enough: that server reads past the pause, and answered a request sent before the peer was known.
+  // `allowHalfOpen` and `noDelay` are what the HTTP server asks of its own sockets.
+  const door = createNetServer({ pauseOnConnect: true, allowHalfOpen: true, noDelay: true }, (socket) => {
+    socket.on("error", () => socket.destroy());
+    Promise.resolve(allowPeer(socket.remoteAddress ?? "")).then(
+      (ok) => {
+        if (ok !== true) return socket.destroy();
+        server.emit("connection", socket);
+        socket.resume();
+      },
+      () => socket.destroy(),
+    );
+  });
+  // The HTTP server times out a request that never ends only from when it listens.
+  door.on("listening", () => server.emit("listening"));
+  door.on("close", () => server.close());
+  return { server: door, admit };
 }
 
 /** The inbound pipe: every connection to this server is piped to `host:port`. */
@@ -289,14 +296,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // The proxy listens on every interface of this container, including the one on the bridge with a route out, so it answers only the browser container it serves:
   // the address FRONT_UPSTREAM's host resolves to on the internal network. Another container on the bridge could otherwise spend this voice's allowlist, or, with
   // `egress: public`, use a public path out that is the voice's.
-  const browserAddresses = { at: 0, list: [] };
+  const browser = { at: 0, addresses: Promise.resolve([]) };
   const allowPeer = async (remote) => {
-    if (Date.now() - browserAddresses.at > 5000) {
-      browserAddresses.list = (await lookup(upHost, { all: true }).catch(() => [])).map((a) => a.address);
-      browserAddresses.at = Date.now();
+    if (Date.now() - browser.at > 5000) {
+      browser.at = Date.now();
+      browser.addresses = lookup(upHost, { all: true }).then((all) => all.map((a) => a.address), () => ((browser.at = 0), []));
     }
-    const ok = browserAddresses.list.includes(String(remote).replace(/^::ffff:/, ""));
-    if (!ok) log(`peer ${remote} refused: not the browser (${browserAddresses.list.join(",") || "its address did not resolve"})`);
+    const addresses = await browser.addresses;
+    const ok = addresses.includes(String(remote).replace(/^::ffff:/, ""));
+    if (!ok) log(`peer ${remote} refused: not the browser (${addresses.join(",") || "its address did not resolve"})`);
     return ok;
   };
   createEgressProxy({ rules, mode, log, allowPeer }).server.listen(proxyPort, "0.0.0.0", () => log(`proxy :${proxyPort} ${mode === "public" ? "allow=any public address" : `allow=${rules.map((r) => `${r.wildcard ? "*." : ""}${r.host}${r.port ? `:${r.port}` : ""}`).join(",") || "(nothing)"}`}`));
