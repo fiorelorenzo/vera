@@ -117,6 +117,7 @@ export default function ChatShare({
       onOpenChange={toggle}
       testId="chat-share"
       compact
+      onRetryRead={chat.retryRead}
       footer={
         <AudienceFooter
           testId="chat-share"
@@ -129,16 +130,8 @@ export default function ChatShare({
         />
       }
     >
-      {chat.grantsFailed ? (
-        <div className="flex flex-col items-start gap-3">
-          <p role="alert" data-testid="chat-share-load-error" className="text-status-error text-sm">
-            {localize('com_audience_failed', { name: title })}
-          </p>
-          <Button type="button" variant="outline" className="min-h-11" onClick={chat.retryGrants}>
-            {localize('com_ui_retry')}
-          </Button>
-          {stopButton}
-        </div>
+      {chat.grantsUnknown ? (
+        <div>{stopButton}</div>
       ) : (
         <>
           <ul

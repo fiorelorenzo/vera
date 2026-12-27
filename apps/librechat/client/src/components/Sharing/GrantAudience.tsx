@@ -58,7 +58,7 @@ export default function GrantAudience({
   const { hasPeoplePickerAccess, peoplePickerTypeFilter } = usePeoplePickerPermissions();
   const canManagePrincipals = hasPeoplePickerAccess || canEditInsights;
 
-  const draft = useGrantDraft(resourceType, resourceDbId, open, {
+  const draft = useGrantDraft(resourceType, resourceDbId, {
     insights: canEditInsights,
     live: true,
   });
@@ -72,14 +72,15 @@ export default function GrantAudience({
     (share) => !(share.type === PrincipalType.USER && share.id === user?.id),
   );
   let audience = audienceOf({ people: others, everyone: draft.currentIsPublic });
-  if (draft.permissionsError) {
-    audience = { kind: 'failed', retry: () => void draft.refetchPermissions() };
-  } else if (!draft.permissionsData) {
-    audience = UNKNOWN_AUDIENCE;
-  }
-  const levels = levelsOf(config);
-  const busy = draft.updatePermissionsMutation.isLoading;
   const loading = !draft.permissionsData;
+  const retry = () => void draft.refetchPermissions();
+  if (loading) {
+    audience = draft.permissionsError ? { kind: 'failed', retry } : UNKNOWN_AUDIENCE;
+  }
+  /* What is on screen stays when it cannot be read again; only saving against it waits. */
+  const readFailed = !loading && draft.permissionsError != null;
+  const levels = levelsOf(config);
+  const busy = draft.saving;
 
   const toggle = (next: boolean) => {
     if (next) {
@@ -117,12 +118,13 @@ export default function GrantAudience({
       onOpenChange={toggle}
       testId={testId}
       buttonClassName={buttonClassName}
+      onRetryRead={readFailed ? retry : undefined}
       footer={
         <AudienceFooter
           testId={testId}
           copyUrl={copyUrl}
           shared={isShared(audience)}
-          disabled={loading || draft.isFetchingPermissions || !draft.canSave}
+          disabled={loading || readFailed || draft.isFetchingPermissions || !draft.canSave}
           busy={busy}
           error={error}
           onSubmit={submit}

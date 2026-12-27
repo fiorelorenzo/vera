@@ -24,18 +24,22 @@ import {
   publishWithTailRetry,
 } from '~/components/Conversations/ConvoOptions/SharedLinkButton';
 import { useGetLatestMessage, useLatestMessageId } from '~/hooks/Messages/useLatestMessage';
-import { computeShareChanges, dedupeNewShares, principalKey } from './shareChanges';
+import { NO_PEOPLE_CHANGES, addPeople, applyPeopleChanges, removePerson } from './audienceDraft';
+import { computeShareChanges, principalKey } from './shareChanges';
 import { LIVE_AUDIENCE_QUERY, UNKNOWN_AUDIENCE, audienceOf, isExpired } from './audience';
 import { useLocalize, useResourcePermissionState } from '~/hooks';
 import { previewChatShare } from './chatSharePreview';
 import { NotificationSeverity } from '~/common';
 import { buildShareLinkUrl } from '~/utils';
+import type { PeopleChanges } from './audienceDraft';
 import type { Audience } from './audience';
 import type { Guest } from './useGuests';
 import store from '~/store';
 
-/** What was changed and not saved; an absent field is what the server holds. */
-type Draft = { people?: TPrincipal[]; anyone?: boolean; files?: boolean };
+/** What was changed and not saved; an absent choice is what the server holds. */
+type Draft = { people: PeopleChanges<TPrincipal>; anyone?: boolean; files?: boolean };
+
+const UNTOUCHED: Draft = { people: NO_PEOPLE_CHANGES };
 
 /** The people and roles the owner has added, without the owner's own row. */
 const viewersOf = (principals: TPrincipal[] | undefined): TPrincipal[] =>
@@ -73,7 +77,7 @@ export default function useChatShare(conversationId: string, open: boolean) {
     isFetchingPermissions,
     permissionsError,
     refetchPermissions,
-  } = useResourcePermissionState(ResourceType.SHARED_LINK, linkId, open, LIVE_AUDIENCE_QUERY);
+  } = useResourcePermissionState(ResourceType.SHARED_LINK, linkId, LIVE_AUDIENCE_QUERY);
 
   /* What the panel saves is judged against what the server holds now, not what it held when the header was drawn. */
   useEffect(() => {
@@ -91,8 +95,8 @@ export default function useChatShare(conversationId: string, open: boolean) {
   const heldPublic = permissionsData?.public === true;
   const heldFiles = share?.success === true && share.snapshotFiles === true;
 
-  const [draft, setDraft] = useState<Draft>({});
-  const chosen = draft.people ?? held;
+  const [draft, setDraft] = useState<Draft>(UNTOUCHED);
+  const chosen = applyPeopleChanges(held, draft.people, principalKey);
   /* A person who lost the right saves the link back to private. */
   const anyone = draft.anyone ?? (heldPublic && mayBePublic);
   const files = draft.files ?? heldFiles;
@@ -100,7 +104,7 @@ export default function useChatShare(conversationId: string, open: boolean) {
   const [error, setError] = useState<string | null>(null);
 
   const reset = () => {
-    setDraft({});
+    setDraft(UNTOUCHED);
     setError(null);
   };
 
@@ -174,6 +178,7 @@ export default function useChatShare(conversationId: string, open: boolean) {
   /** Makes the link when there is none, then writes who may open it. One press. */
   const save = () =>
     run(async () => {
+      const sent = draft;
       /* A link anyone can open has an end: one whose end was removed gets a new one before it is opened to all. */
       if (anyone && linkId != null && share?.expiredAt == null) {
         await expiry.mutateAsync({ shareId, expires: true });
@@ -191,7 +196,7 @@ export default function useChatShare(conversationId: string, open: boolean) {
       const resourceId = id;
       const { updated, removed } = computeShareChanges(linkId == null ? [] : held, chosen);
       const grants = updated.map((p) => ({ ...p, accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER }));
-      const write = (data: { updated: TPrincipal[]; removed: TPrincipal[]; public: boolean }) =>
+      const write = (data: { updated: TPrincipal[]; removed: TPrincipal[]; public?: boolean }) =>
         updatePermissionsMutation.mutateAsync({
           resourceType: ResourceType.SHARED_LINK,
           resourceId,
@@ -200,19 +205,24 @@ export default function useChatShare(conversationId: string, open: boolean) {
             ...(data.public ? { publicAccessRoleId: AccessRoleIds.SHARED_LINK_VIEWER } : {}),
           },
         });
-      const closing = removed.length > 0 || (heldPublic && !anyone);
-      const opening = grants.length > 0 || (anyone && !heldPublic);
+      const closesLink = heldPublic && !anyone;
+      const opensLink = anyone && !heldPublic;
+      const closing = removed.length > 0 || closesLink;
+      const opening = grants.length > 0 || opensLink;
+      /* A link just made says whether anyone has it; on one that exists only a change is sent, so that a link closed
+         elsewhere is never opened again by an answer read before. */
+      const everyone = linkId == null || closesLink || opensLink ? { public: anyone } : {};
       if (linkId != null && filesChanged) {
         /* Closing first, the copy next, opening last: a failure part way never leaves it more open than chosen. */
         if (closing) {
-          await write({ updated: [], removed, public: heldPublic && anyone });
+          await write({ updated: [], removed, ...(closesLink ? { public: false } : {}) });
         }
         await updateCopy(files);
         if (opening) {
-          await write({ updated: grants, removed: [], public: anyone });
+          await write({ updated: grants, removed: [], ...(opensLink ? { public: true } : {}) });
         }
       } else if (closing || opening) {
-        await write({ updated: grants, removed, public: anyone });
+        await write({ updated: grants, removed, ...everyone });
       }
       await queryClient.invalidateQueries([QueryKeys.sharedLinks]);
       /* The server's own answer is read before the choices are dropped, so the list never empties in between. A read
@@ -222,7 +232,7 @@ export default function useChatShare(conversationId: string, open: boolean) {
       await queryClient.prefetchQuery(grantsKey, () =>
         dataService.getResourcePermissions(ResourceType.SHARED_LINK, resourceId),
       );
-      setDraft({});
+      setDraft((now) => (now === sent ? UNTOUCHED : now));
     });
 
   /** Replaces the copy with the chat as it is now; who may open it and whether its files are in do not change. */
@@ -238,18 +248,19 @@ export default function useChatShare(conversationId: string, open: boolean) {
   const stop = () =>
     run(async () => {
       await remove.mutateAsync({ shareId });
-      setDraft({});
+      setDraft(UNTOUCHED);
     });
 
   const add = (picked: TPrincipal[]) =>
-    setDraft((now) => {
-      const people = now.people ?? held;
-      const added = dedupeNewShares(people, picked).map((p) => ({
-        ...p,
-        accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER,
-      }));
-      return added.length === 0 ? now : { ...now, people: [...people, ...added] };
-    });
+    setDraft((now) => ({
+      ...now,
+      people: addPeople(
+        now.people,
+        held,
+        picked.map((p) => ({ ...p, accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER })),
+        principalKey,
+      ),
+    }));
 
   /** A guest named in the panel is shared with like any other person: read only, and saved with the rest. */
   const addGuest = (guest: Guest) =>
@@ -270,15 +281,23 @@ export default function useChatShare(conversationId: string, open: boolean) {
     people: linked && !expired ? held : [],
     link: linked && !expired && heldPublic,
   });
-  /* The link is known and who has it is not: the panel still opens, to copy the link or to stop sharing. */
-  const grantsFailed = !linkFailed && linkId != null && permissionsError != null;
-  if (linkFailed) {
+  /* The link is known and who has it was never read: the panel still opens, to copy the link or to stop sharing. */
+  const grantsUnknown = linkId != null && permissionsData == null && permissionsError != null;
+  if (share == null && linkFailed) {
     audience = { kind: 'failed', retry: () => void refetchLink() };
-  } else if (grantsFailed) {
+  } else if (grantsUnknown) {
     audience = { kind: 'failed' };
   } else if (share == null || loadingLink || (linkId != null && isLoadingPermissions)) {
     audience = UNKNOWN_AUDIENCE;
   }
+  /* What is on screen stays when it cannot be read again; only saving against it waits. */
+  const readFailed = share != null && (linkFailed || (linkId != null && permissionsError != null));
+  const retryRead = () => {
+    void refetchLink();
+    if (linkId != null) {
+      void refetchPermissions();
+    }
+  };
 
   return {
     audience,
@@ -295,22 +314,19 @@ export default function useChatShare(conversationId: string, open: boolean) {
     previewLoading: messages.isLoading,
     busy,
     error,
-    grantsFailed,
-    retryGrants: () => void refetchPermissions(),
+    grantsUnknown,
+    retryRead: readFailed ? retryRead : undefined,
     /* A link nobody else has and the list left empty are two things: taking the last person off is a change to save. */
     canSave:
       audience.kind !== 'unknown' &&
-      audience.kind !== 'failed' &&
+      !readFailed &&
       !fetchingLink &&
       !isFetchingPermissions &&
       (linked ? peopleChanged || filesChanged || publicChanged : chosen.length > 0 || anyone),
     add,
     addGuest,
     removePerson: (key: string) =>
-      setDraft((now) => ({
-        ...now,
-        people: (now.people ?? held).filter((p) => principalKey(p) !== key),
-      })),
+      setDraft((now) => ({ ...now, people: removePerson(now.people, held, key, principalKey) })),
     setAnyone: (value: boolean) => setDraft((now) => ({ ...now, anyone: value })),
     setFiles: (value: boolean) => setDraft((now) => ({ ...now, files: value })),
     reset,

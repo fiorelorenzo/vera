@@ -30,6 +30,7 @@ export default function AudiencePanel({
   testId,
   buttonClassName,
   compact,
+  onRetryRead,
   children,
   footer,
 }: {
@@ -42,6 +43,8 @@ export default function AudiencePanel({
   buttonClassName?: string;
   /** The button stands in a header, where a phone has room for its icon alone. */
   compact?: boolean;
+  /** Set when who sees it could not be read again: the panel says so and offers to retry, over what it last read. */
+  onRetryRead?: () => void;
   children: ReactNode;
   footer: ReactNode;
 }) {
@@ -52,7 +55,7 @@ export default function AudiencePanel({
   const title = localize('com_audience_title', { name });
   const retry = audience.kind === 'failed' ? audience.retry : undefined;
 
-  /* A panel that cannot be shown is closed, so that it does not open by itself once reading works again. */
+  /* A panel with nothing to show is closed, so that it does not open by itself once reading works again. */
   useEffect(() => {
     if (retry != null && open) {
       onOpenChange(false);
@@ -98,7 +101,23 @@ export default function AudiencePanel({
         {header}
         {close}
       </div>
-      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pt-1 pb-3">{children}</div>
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pt-1 pb-3">
+        {onRetryRead ? (
+          <div className="flex flex-col items-start gap-2">
+            <p
+              role="alert"
+              data-testid={`${testId}-load-error`}
+              className="text-status-error text-sm"
+            >
+              {localize('com_audience_failed', { name })}
+            </p>
+            <Button type="button" variant="outline" className="min-h-11" onClick={onRetryRead}>
+              {localize('com_ui_retry')}
+            </Button>
+          </div>
+        ) : null}
+        {children}
+      </div>
       <div className="border-border-light shrink-0 border-t px-4 py-3">{footer}</div>
     </>
   );

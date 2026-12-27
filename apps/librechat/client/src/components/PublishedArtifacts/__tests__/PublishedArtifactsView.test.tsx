@@ -144,10 +144,9 @@ const ticket = (over: Partial<PublishedArtifactTicket> = {}): PublishedArtifactT
 
 function renderAt(url: string, lang = 'en-US') {
   (globalThis as { __lang?: string }).__lang = lang.startsWith('it') ? 'it' : 'en';
-  return render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const tree = () => (
+    <QueryClientProvider client={client}>
       <RecoilRoot initializeState={({ set }) => set(store.lang, lang)}>
         <MemoryRouter initialEntries={[url]}>
           <Routes>
@@ -156,8 +155,11 @@ function renderAt(url: string, lang = 'en-US') {
           </Routes>
         </MemoryRouter>
       </RecoilRoot>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(tree());
+  /** What the queries answer changed: the same page, drawn over it. */
+  return { ...view, again: () => view.rerender(tree()) };
 }
 
 describe('the artifacts list', () => {
@@ -918,18 +920,20 @@ describe('sharing an artifact from its page', () => {
       error: null,
       refetch: jest.fn(),
     });
+    const data = { publicPath: null, ...given };
     mockShare.mockReturnValue({
-      data: { publicPath: null, ...given },
+      data,
       isError: false,
-      refetch: jest.fn(),
+      refetch: jest.fn().mockResolvedValue({ data }),
     });
     mockSave.mockReturnValue({ mutateAsync: save });
     mockPublish.mockReturnValue({ mutateAsync: publish });
     mockPeople.mockReturnValue({ data: found, isSuccess: true });
-    renderAt('/artifacts/vera-browser-panel');
+    const view = renderAt('/artifacts/vera-browser-panel');
     if (panel) {
       fireEvent.click(screen.getByTestId('audience-button'));
     }
+    return view;
   };
 
   const search = (text: string) =>
@@ -1034,6 +1038,71 @@ describe('sharing an artifact from its page', () => {
     await press();
     expect(save).toHaveBeenCalledWith({ everyone: false, users: ['uBea', 'uCal'] });
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('keeps an edit over a share read again, and neither gives back nor takes away what changed elsewhere', async () => {
+    const DAN = { id: 'uDan', name: 'Dan', email: 'dan@example.com' };
+    const view = open({ everyone: false, people: [BEA] }, [CAL]);
+    search('ca');
+    fireEvent.click(screen.getByTestId('artifact-share-add-uCal'));
+
+    const data = { everyone: false, people: [DAN], publicPath: null };
+    mockShare.mockReturnValue({
+      data,
+      isError: false,
+      refetch: jest.fn().mockResolvedValue({ data }),
+    });
+    view.again();
+    const people = screen.getByTestId('artifact-share-people').textContent;
+    expect(people).toContain('Cal');
+    expect(people).toContain('Dan');
+    expect(people).not.toContain('Bea');
+
+    await press();
+    expect(save).toHaveBeenCalledWith({ everyone: false, users: ['uDan', 'uCal'] });
+  });
+
+  it('writes its changes over what the server holds when Save is pressed, not over what the panel read', async () => {
+    const DAN = { id: 'uDan', name: 'Dan', email: 'dan@example.com' };
+    open({ everyone: false, people: [BEA] }, [CAL]);
+    search('ca');
+    fireEvent.click(screen.getByTestId('artifact-share-add-uCal'));
+    const data = { everyone: false, people: [DAN], publicPath: null };
+    mockShare.mockReturnValue({
+      data: { everyone: false, people: [BEA], publicPath: null },
+      isError: false,
+      refetch: jest.fn().mockResolvedValue({ data }),
+    });
+    fireEvent.click(screen.getByTestId('artifact-share-access-everyone'));
+
+    await press();
+    expect(save).toHaveBeenCalledWith({ everyone: true, users: ['uDan', 'uCal'] });
+  });
+
+  it('keeps the panel and the choices when the share cannot be read again, and waits to save', () => {
+    const view = open({ everyone: false, people: [BEA] }, [CAL]);
+    search('ca');
+    fireEvent.click(screen.getByTestId('artifact-share-add-uCal'));
+
+    mockShare.mockReturnValue({
+      data: { everyone: false, people: [BEA], publicPath: null },
+      isError: true,
+      refetch: jest.fn(),
+    });
+    view.again();
+    expect(screen.queryByTestId('artifact-share-load-error')).not.toBeNull();
+    expect(screen.getByTestId('artifact-share-people').textContent).toContain('Cal');
+    expect(screen.getByTestId('artifact-share-save').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('says the limit is reached at fifty people', () => {
+    const many = Array.from({ length: 50 }, (_, index) => ({
+      id: `u${index}`,
+      name: `Person ${index}`,
+      email: `p${index}@example.com`,
+    }));
+    open({ everyone: false, people: many });
+    expect(screen.getByTestId('artifact-share-limit').textContent).toContain('50');
   });
 
   it('opens the link last, after the share it narrows', async () => {

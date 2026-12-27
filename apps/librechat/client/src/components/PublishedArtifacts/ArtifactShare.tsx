@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ArtifactSharePerson, PublishedArtifactTicket } from './types';
 import { OwnerRow, PersonRow, RemoveButton } from '~/components/Sharing/AudiencePeople';
-import useArtifactAudience, { personPrincipal } from './useArtifactAudience';
+import useArtifactAudience, { MAX_PEOPLE, personPrincipal } from './useArtifactAudience';
 import PeoplePickerSearchItem from '~/components/Sharing/PeoplePicker/PeoplePickerSearchItem';
 import { SearchPicker } from '~/components/Sharing/PeoplePicker/SearchPicker';
 import AudienceFooter from '~/components/Sharing/AudienceFooter';
@@ -70,12 +70,13 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
       onOpenChange={toggle}
       testId="artifact-share"
       compact
+      onRetryRead={share.retryRead}
       footer={
         <AudienceFooter
           testId="artifact-share"
           copyUrl={share.copyUrl}
           shared={isShared(share.audience)}
-          disabled={share.fetching || !share.changed}
+          disabled={share.fetching || share.retryRead != null || !share.changed}
           busy={busy}
           error={share.failed ? localize('com_artifacts_share_error') : null}
           onSubmit={share.save}
@@ -130,6 +131,11 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
         labelClassName="sr-only"
         placeholder={localize('com_artifacts_share_search')}
       />
+      {share.full ? (
+        <p role="status" data-testid="artifact-share-limit" className="text-status-warning text-xs">
+          {localize('com_audience_limit', { max: MAX_PEOPLE })}
+        </p>
+      ) : null}
 
       <AccessChoice
         label={localize('com_artifacts_share_access')}

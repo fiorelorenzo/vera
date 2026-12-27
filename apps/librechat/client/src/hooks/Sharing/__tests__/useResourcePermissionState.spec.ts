@@ -47,7 +47,7 @@ describe('useResourcePermissionState', () => {
 
   it('preserves Insights access in the persisted-share snapshot', () => {
     const { result } = renderHook(() =>
-      useResourcePermissionState(ResourceType.AGENT, 'agent-db-id', true),
+      useResourcePermissionState(ResourceType.AGENT, 'agent-db-id'),
     );
 
     expect(result.current.currentShares).toEqual([

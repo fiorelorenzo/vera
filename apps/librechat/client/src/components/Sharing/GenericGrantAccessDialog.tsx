@@ -94,7 +94,7 @@ export default function GenericGrantAccessDialog({
     choosePublicRole,
     save,
     reset,
-  } = useGrantDraft(resourceType, resourceDbId, isModalOpen, { insights: canEditAgentInsights });
+  } = useGrantDraft(resourceType, resourceDbId, { insights: canEditAgentInsights });
 
   const resourceUrl = config?.getResourceUrl ? config?.getResourceUrl(resourceId || '') : '';
   const copyResourceUrl = useCopyToClipboard({ text: resourceUrl });

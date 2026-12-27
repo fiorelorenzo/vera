@@ -25,6 +25,8 @@ const mockRefetchLink = jest.fn();
 const mockRefetchPermissions = jest.fn();
 let mockFetching = false;
 let mockPermissionsError: Error | null = null;
+/** The grants were never read, as opposed to not read again. */
+let mockUnread = false;
 const mockPermissionOptions = jest.fn();
 let mockPermissionsData: { principals: TPrincipal[]; public: boolean } | undefined;
 let mockMessages: unknown[];
@@ -70,12 +72,7 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, options?: Record<string, unknown>) =>
     options == null ? key : `${key} ${JSON.stringify(options)}`,
   useAuthContext: () => ({ user: { id: 'owner-id' } }),
-  useResourcePermissionState: (
-    _type: string,
-    _id: string,
-    _open: boolean,
-    options: Record<string, unknown>,
-  ) => {
+  useResourcePermissionState: (_type: string, _id: string, options: Record<string, unknown>) => {
     mockPermissionOptions('permissions', options);
     /* The same object until what the server holds changes, as the query keeps it. */
     if (
@@ -85,7 +82,7 @@ jest.mock('~/hooks', () => ({
       mockPermissionsData = { principals: mockPrincipals, public: mockPublic };
     }
     return {
-      permissionsData: mockPermissionsError == null ? mockPermissionsData : undefined,
+      permissionsData: mockUnread ? undefined : mockPermissionsData,
       updatePermissionsMutation: { mutateAsync: mockPermissions },
       isLoadingPermissions: false,
       isFetchingPermissions: mockFetching,
@@ -137,13 +134,16 @@ jest.mock('../PeoplePicker', () => ({
 
 const renderDialog = (open = true) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <RecoilRoot initializeState={({ set }) => set(chatShareOpenState, open ? 'convo-1' : null)}>
         <ChatShare conversationId="convo-1" title="Q3 plan" />
       </RecoilRoot>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(tree());
+  /** The link and its grants were read again: the same panel, drawn over the new answer. */
+  return () => view.rerender(tree());
 };
 
 /** The header's button, which the open panel hides from the accessibility tree. */
@@ -172,6 +172,7 @@ beforeEach(() => {
   jest.spyOn(request, 'get').mockResolvedValue({});
   mockFetching = false;
   mockPermissionsError = null;
+  mockUnread = false;
   mockExpiryAsync.mockResolvedValue({});
   mockShare = { success: false, shareId: null };
   mockPrincipals = [];
@@ -362,9 +363,48 @@ describe('ChatShare', () => {
     expect(mockPermissions.mock.calls[0][0].data).toEqual({
       updated: [],
       removed: [expect.objectContaining({ id: 'bob-id' })],
-      public: false,
     });
     expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it('keeps an edit over grants read again, and neither gives back nor takes away what changed elsewhere', async () => {
+    const viewer = (id: string, name: string): TPrincipal => ({
+      type: PrincipalType.USER,
+      id,
+      idOnTheSource: id,
+      name,
+      accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER,
+    });
+    shareWithBob();
+    mockPrincipals = [...mockPrincipals, viewer('zed-id', 'Zed')];
+    const readAgain = renderDialog();
+    fireEvent.click(screen.getByLabelText('pick-support'));
+
+    mockPrincipals = [...mockPrincipals.slice(0, 2), viewer('dan-id', 'Dan')];
+    readAgain();
+    const people = screen.getByTestId('chat-share-people');
+    expect(people).toHaveTextContent('support');
+    expect(people).toHaveTextContent('Dan');
+    expect(people).not.toHaveTextContent('Zed');
+
+    fireEvent.click(screen.getByTestId('chat-share-save'));
+    await waitFor(() => expect(mockPermissions).toHaveBeenCalledTimes(1));
+    expect(mockPermissions.mock.calls[0][0].data).toEqual({
+      updated: [expect.objectContaining({ id: 'support' })],
+      removed: [],
+    });
+  });
+
+  it('keeps the panel and the choices when the grants cannot be read again, and waits to save', () => {
+    shareWithBob();
+    const readAgain = renderDialog();
+    fireEvent.click(screen.getByLabelText('pick-support'));
+
+    mockPermissionsError = new Error('down');
+    readAgain();
+    expect(screen.getByTestId('chat-share-load-error')).toBeInTheDocument();
+    expect(screen.getByTestId('chat-share-people')).toHaveTextContent('support');
+    expect(screen.getByTestId('chat-share-save')).toBeDisabled();
   });
 
   it('reads the link and who has it again when opened, and saves nothing until they answer', () => {
@@ -444,6 +484,7 @@ describe('ChatShare', () => {
   it('keeps copying and stopping within reach when who has the link cannot be read', async () => {
     shareWithBob();
     mockPermissionsError = new Error('down');
+    mockUnread = true;
     renderDialog();
     expect(screen.getByTestId('chat-share-load-error')).toHaveTextContent('Q3 plan');
     expect(screen.getByTestId('chat-share-copy')).toBeEnabled();

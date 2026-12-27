@@ -2,9 +2,16 @@ import { useState } from 'react';
 import { useToastContext } from '@librechat/client';
 import { apiBaseUrl, PrincipalType } from 'librechat-data-provider';
 import type { TPrincipal } from 'librechat-data-provider';
-import type { ArtifactSharePerson } from './types';
+import type { ArtifactSharePerson, ArtifactShareState } from './types';
 import { useArtifactShare, usePublicLink, useShareArtifact } from './usePublishedArtifacts';
+import {
+  NO_PEOPLE_CHANGES,
+  addPeople,
+  applyPeopleChanges,
+  removePerson,
+} from '~/components/Sharing/audienceDraft';
 import { UNKNOWN_AUDIENCE, audienceOf, isExpired } from '~/components/Sharing/audience';
+import type { PeopleChanges } from '~/components/Sharing/audienceDraft';
 import type { Audience } from '~/components/Sharing/audience';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
@@ -13,10 +20,14 @@ import { useLocalize } from '~/hooks';
 export type ArtifactAccess = 'people' | 'everyone' | 'link';
 
 /** The most people one artifact is shared with by name, as the artifacts service caps it. */
-const MAX_PEOPLE = 50;
+export const MAX_PEOPLE = 50;
 
-/** What was chosen and not saved; an absent field is what the server holds. */
-type Draft = { access?: ArtifactAccess; people?: ArtifactSharePerson[] };
+/** What was changed and not saved; an absent choice is what the server holds. */
+type Draft = { people: PeopleChanges<ArtifactSharePerson>; access?: ArtifactAccess };
+
+const UNTOUCHED: Draft = { people: NO_PEOPLE_CHANGES };
+
+const idOf = (person: ArtifactSharePerson) => person.id;
 
 export const personPrincipal = (person: ArtifactSharePerson): TPrincipal => ({
   type: PrincipalType.USER,
@@ -25,10 +36,32 @@ export const personPrincipal = (person: ArtifactSharePerson): TPrincipal => ({
   email: person.email,
 });
 
+/** The changes applied to one reading of the share. */
+function chosenFrom(state: ArtifactShareState | undefined, draft: Draft) {
+  const heldPeople = state?.people ?? [];
+  let heldAccess: ArtifactAccess = 'people';
+  if (state?.publicPath != null) {
+    heldAccess = 'link';
+  } else if (state?.everyone === true) {
+    heldAccess = 'everyone';
+  }
+  const people = applyPeopleChanges(heldPeople, draft.people, idOf);
+  const users = people.map(idOf);
+  return {
+    heldPeople,
+    heldAccess,
+    access: draft.access ?? heldAccess,
+    people,
+    users,
+    peopleChanged:
+      users.length !== heldPeople.length || heldPeople.some((person) => !users.includes(person.id)),
+  };
+}
+
 /**
- * Who one artifact is shared with, as its owner is choosing it. Nothing is written until `save`, which closes the public link
- * first, then replaces the share, then opens the link: a failure part way never leaves it more open than what was chosen. The
- * server decides who may share at all.
+ * Who one artifact is shared with, as its owner is choosing it. Nothing is written until `save`, which reads the share again,
+ * closes the public link first, then replaces the share, then opens the link: a failure part way never leaves it more open
+ * than what was chosen. The server decides who may share at all.
  */
 export default function useArtifactAudience(slug: string) {
   const localize = useLocalize();
@@ -36,24 +69,13 @@ export default function useArtifactAudience(slug: string) {
   const held = useArtifactShare(slug, true);
   const share = useShareArtifact(slug);
   const publish = usePublicLink(slug);
-  const [draft, setDraft] = useState<Draft>({});
+  const [draft, setDraft] = useState<Draft>(UNTOUCHED);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
   const state = held.data;
   const publicPath = state?.publicPath ?? null;
-  let heldAccess: ArtifactAccess = 'people';
-  if (publicPath != null) {
-    heldAccess = 'link';
-  } else if (state?.everyone === true) {
-    heldAccess = 'everyone';
-  }
-  const heldPeople = state?.people ?? [];
-  const access = draft.access ?? heldAccess;
-  const people = draft.people ?? heldPeople;
-  const users = people.map((person) => person.id);
-  const peopleChanged =
-    users.length !== heldPeople.length || heldPeople.some((person) => !users.includes(person.id));
+  const { heldPeople, heldAccess, access, people, peopleChanged } = chosenFrom(state, draft);
   const changed = access !== heldAccess || peopleChanged;
 
   let audience: Audience = audienceOf({
@@ -61,11 +83,13 @@ export default function useArtifactAudience(slug: string) {
     everyone: state?.everyone === true,
     link: publicPath != null && !isExpired(state?.publicExpiresAt),
   });
-  if (held.isError) {
-    audience = { kind: 'failed', retry: () => void held.refetch() };
-  } else if (state == null) {
-    audience = UNKNOWN_AUDIENCE;
+  if (state == null) {
+    audience = held.isError
+      ? { kind: 'failed', retry: () => void held.refetch() }
+      : UNKNOWN_AUDIENCE;
   }
+  /* What is on screen stays when it cannot be read again; only saving against it waits. */
+  const readFailed = state != null && held.isError;
 
   const attempt = async (write: () => Promise<unknown>) => {
     setBusy(true);
@@ -87,21 +111,25 @@ export default function useArtifactAudience(slug: string) {
 
   const save = () =>
     attempt(async () => {
-      if (state == null) {
-        return;
+      const sent = draft;
+      /* The share is replaced whole, so what is sent is the changes over what the server holds at this moment. */
+      const latest = (await held.refetch({ throwOnError: true })).data;
+      if (latest == null) {
+        throw new Error('the share could not be read');
       }
+      const next = chosenFrom(latest, sent);
       /* "Anyone with the link" says nothing about everyone inside, which stays as it was. */
-      const everyone = access === 'link' ? state.everyone : access === 'everyone';
-      if (heldAccess === 'link' && access !== 'link') {
+      const everyone = next.access === 'link' ? latest.everyone : next.access === 'everyone';
+      if (next.heldAccess === 'link' && next.access !== 'link') {
         await publish.mutateAsync({ enabled: false });
       }
-      if (everyone !== state.everyone || peopleChanged) {
-        await share.mutateAsync({ everyone, users });
+      if (everyone !== latest.everyone || next.peopleChanged) {
+        await share.mutateAsync({ everyone, users: next.users });
       }
-      if (heldAccess !== 'link' && access === 'link') {
+      if (next.heldAccess !== 'link' && next.access === 'link') {
         await publish.mutateAsync({ enabled: true });
       }
-      setDraft({});
+      setDraft((now) => (now === sent ? UNTOUCHED : now));
     });
 
   return {
@@ -110,12 +138,15 @@ export default function useArtifactAudience(slug: string) {
     access,
     people,
     changed,
+    /** At the cap: nobody else can be added until somebody is taken off. */
+    full: people.length >= MAX_PEOPLE,
     busy: busy || state == null,
     /** A write is under way. */
     saving: busy,
     /** What is held is being read again: nothing is saved against an old answer. */
     fetching: held.isFetching,
     refetch: () => void held.refetch(),
+    retryRead: readFailed ? () => void held.refetch() : undefined,
     /** The public link is on and past its end. */
     expired: publicPath != null && isExpired(state?.publicExpiresAt),
     failed,
@@ -128,24 +159,20 @@ export default function useArtifactAudience(slug: string) {
             window.location.origin,
           ).href,
     add: (person: ArtifactSharePerson) =>
-      setDraft((now) => {
-        const current = now.people ?? heldPeople;
-        return current.length >= MAX_PEOPLE || current.some((p) => p.id === person.id)
+      setDraft((now) =>
+        applyPeopleChanges(heldPeople, now.people, idOf).length >= MAX_PEOPLE
           ? now
-          : { ...now, people: [...current, person] };
-      }),
+          : { ...now, people: addPeople(now.people, heldPeople, [person], idOf) },
+      ),
     remove: (id: string) =>
-      setDraft((now) => ({
-        ...now,
-        people: (now.people ?? heldPeople).filter((person) => person.id !== id),
-      })),
+      setDraft((now) => ({ ...now, people: removePerson(now.people, heldPeople, id, idOf) })),
     setAccess: (next: ArtifactAccess) => setDraft((now) => ({ ...now, access: next })),
     /** Renews the public link or removes its end, at once: it changes when it stops, not who it is for. */
     setExpiry: (expires: boolean) =>
       void attempt(() => publish.mutateAsync({ enabled: true, expires })),
     save,
     reset: () => {
-      setDraft({});
+      setDraft(UNTOUCHED);
       setFailed(false);
     },
   };

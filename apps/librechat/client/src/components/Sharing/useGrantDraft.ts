@@ -1,8 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { AccessRoleIds, ResourceType, TPrincipal } from 'librechat-data-provider';
-import { computeShareChanges, dedupeNewShares, principalKey } from './shareChanges';
+import {
+  NO_PEOPLE_CHANGES,
+  addPeople,
+  applyPeopleChanges,
+  changePerson,
+  removePerson,
+} from './audienceDraft';
+import { computeShareChanges, principalKey } from './shareChanges';
 import { useResourcePermissionState } from '~/hooks';
 import { LIVE_AUDIENCE_QUERY } from './audience';
+import type { PeopleChanges } from './audienceDraft';
+
+/** What was changed and not saved; an absent choice is what the server holds. */
+type Draft = {
+  people: PeopleChanges<TPrincipal>;
+  isPublic?: boolean;
+  publicRole?: AccessRoleIds;
+};
+
+const UNTOUCHED: Draft = { people: NO_PEOPLE_CHANGES };
 
 /**
  * The grants of one resource as they are being edited: the people, roles and groups, and whether everyone has it. Nothing is
@@ -11,7 +28,6 @@ import { LIVE_AUDIENCE_QUERY } from './audience';
 export default function useGrantDraft(
   resourceType: ResourceType,
   resourceDbId: string | null | undefined,
-  open: boolean,
   {
     insights,
     live = false,
@@ -24,120 +40,103 @@ export default function useGrantDraft(
   const permissions = useResourcePermissionState(
     resourceType,
     resourceDbId,
-    open,
     live ? LIVE_AUDIENCE_QUERY : undefined,
   );
   const {
     config,
-    permissionsData,
+    refetchPermissions,
     updatePermissionsMutation,
     currentShares,
     currentIsPublic,
     currentPublicRole,
-    isPublic,
-    setIsPublic,
-    publicRole,
-    setPublicRole,
   } = permissions;
 
-  /** The unified list of the existing and the newly added. */
-  const [allShares, setAllShares] = useState<TPrincipal[]>([]);
-  const [hasChanges, setHasChanges] = useState(false);
+  const [draft, setDraft] = useState<Draft>(UNTOUCHED);
+  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (permissionsData && open) {
-      const shares = permissionsData.principals || [];
-      setAllShares(shares.map((share) => ({ ...share, isExisting: true })));
-      setHasChanges(false);
-    }
-  }, [permissionsData, open]);
+  const allShares = applyPeopleChanges(currentShares, draft.people, principalKey);
+  const isPublic = draft.isPublic ?? currentIsPublic;
+  const publicRole = draft.publicRole ?? currentPublicRole;
 
-  const change = (next: (shares: TPrincipal[]) => TPrincipal[]) => {
-    setAllShares(next);
-    setHasChanges(true);
-  };
-  const patch = (key: string, values: Partial<TPrincipal>) =>
-    change((shares) =>
-      shares.map((share) => (principalKey(share) === key ? { ...share, ...values } : share)),
+  const editPeople = (next: (people: Draft['people']) => Draft['people']) =>
+    setDraft((now) => ({ ...now, people: next(now.people) }));
+  const add = (picked: TPrincipal[]) =>
+    editPeople((people) =>
+      addPeople(
+        people,
+        currentShares,
+        picked.map((share) => ({
+          ...share,
+          accessRoleId: config?.defaultViewerRoleId,
+          ...(insights ? { viewInsights: false } : {}),
+        })),
+        principalKey,
+      ),
     );
-
-  const add = (picked: TPrincipal[]) => {
-    const added = dedupeNewShares(allShares, picked);
-    if (!added.length) {
-      return;
-    }
-    change((shares) => [
-      ...shares,
-      ...added.map((share) => ({
-        ...share,
-        accessRoleId: config?.defaultViewerRoleId,
-        ...(insights ? { viewInsights: false } : {}),
-        isExisting: false,
-      })),
-    ]);
-  };
   const remove = (key: string) =>
-    change((shares) => shares.filter((share) => principalKey(share) !== key));
-  const setRole = (key: string, accessRoleId: AccessRoleIds) => patch(key, { accessRoleId });
-  const setInsights = (key: string, viewInsights: boolean) => patch(key, { viewInsights });
+    editPeople((people) => removePerson(people, currentShares, key, principalKey));
+  const setRole = (key: string, accessRoleId: AccessRoleIds) =>
+    editPeople((people) => changePerson(people, key, { accessRoleId }));
+  const setInsights = (key: string, viewInsights: boolean) =>
+    editPeople((people) => changePerson(people, key, { viewInsights }));
+  const togglePublic = (value: boolean) =>
+    setDraft((now) => ({
+      ...now,
+      isPublic: value,
+      publicRole: value ? now.publicRole : undefined,
+    }));
+  const choosePublicRole = (role: AccessRoleIds) =>
+    setDraft((now) => ({ ...now, publicRole: role }));
 
-  const togglePublic = (value: boolean) => {
-    setIsPublic(value);
-    setHasChanges(true);
-    if (!value) {
-      setPublicRole(config?.defaultViewerRoleId);
-    }
-  };
-  const choosePublicRole = (role: AccessRoleIds) => {
-    setPublicRole(role);
-    setHasChanges(true);
-  };
-
+  /* Keyed by stable `id`, so the same principal is never granted and revoked at once: see computeShareChanges. */
+  const { updated, removed } = computeShareChanges(currentShares, allShares);
+  const publicChanged =
+    isPublic !== currentIsPublic || (isPublic && publicRole !== currentPublicRole);
+  const hasChanges = updated.length > 0 || removed.length > 0 || publicChanged;
   /** At least one owner, a user, group or everyone with the owner role; a resource whose owner is not a grant needs none. */
   const hasAtLeastOneOwner =
     config?.defaultOwnerRoleId == null ||
     allShares.some((share) => share.accessRoleId === config?.defaultOwnerRoleId) ||
     (isPublic && publicRole === config?.defaultOwnerRoleId);
-  const hasPublicChanges = isPublic !== currentIsPublic || publicRole !== currentPublicRole;
-  const canSave = (hasChanges || hasPublicChanges) && !(hasChanges && !hasAtLeastOneOwner);
+  const canSave = hasChanges && hasAtLeastOneOwner;
 
   /** Writes what changed; answers false when there was nothing at all to write. Throws what the request threw. */
   const save = async (): Promise<boolean> => {
-    if (!resourceDbId || (!allShares.length && !isPublic && !hasChanges)) {
+    if (!resourceDbId || !hasChanges) {
       return false;
     }
-    /* Keyed by stable `id`, so the same principal is never granted and revoked at once: see computeShareChanges. */
-    const { updated, removed } = computeShareChanges(currentShares, allShares);
-    const sendPublicUpdate =
-      isPublic !== currentIsPublic || (isPublic && publicRole !== currentPublicRole);
-    await updatePermissionsMutation.mutateAsync({
-      resourceType,
-      resourceId: resourceDbId,
-      data: {
-        updated,
-        removed,
-        ...(sendPublicUpdate ? { public: isPublic } : {}),
-        ...(sendPublicUpdate && isPublic ? { publicAccessRoleId: publicRole } : {}),
-      },
-    });
-    setHasChanges(false);
+    const sent = draft;
+    setSaving(true);
+    try {
+      await updatePermissionsMutation.mutateAsync({
+        resourceType,
+        resourceId: resourceDbId,
+        data: {
+          updated,
+          removed,
+          ...(publicChanged ? { public: isPublic } : {}),
+          ...(publicChanged && isPublic ? { publicAccessRoleId: publicRole } : {}),
+        },
+      });
+      /* The server's own answer is read before the changes are dropped, so the list never goes back in between. An edit
+         made meanwhile keeps them all. */
+      await refetchPermissions();
+      setDraft((now) => (now === sent ? UNTOUCHED : now));
+    } finally {
+      setSaving(false);
+    }
     return true;
-  };
-
-  const reset = () => {
-    const shares = permissionsData?.principals || [];
-    setAllShares(shares.map((share) => ({ ...share, isExisting: true })));
-    setIsPublic(currentIsPublic);
-    setPublicRole(currentPublicRole || config?.defaultViewerRoleId);
-    setHasChanges(false);
   };
 
   return {
     ...permissions,
     allShares,
+    isPublic,
+    publicRole,
     hasChanges,
     hasAtLeastOneOwner,
     canSave,
+    saving,
     add,
     remove,
     setRole,
@@ -145,6 +144,6 @@ export default function useGrantDraft(
     togglePublic,
     choosePublicRole,
     save,
-    reset,
+    reset: () => setDraft(UNTOUCHED),
   };
 }

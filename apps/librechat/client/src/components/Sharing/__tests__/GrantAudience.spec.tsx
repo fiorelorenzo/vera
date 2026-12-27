@@ -8,6 +8,7 @@ import '@testing-library/jest-dom';
 const mockSend = jest.fn();
 const mockRights = { people: true, everyone: false };
 let mockData: { principals: TPrincipal[]; public: boolean } | undefined;
+let mockReadError: Error | null = null;
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, options?: Record<string, unknown>) =>
@@ -19,24 +20,17 @@ jest.mock('~/hooks', () => ({
     peoplePickerTypeFilter: null,
   }),
   useResourcePermissionState: (resourceType: ResourceType) => {
-    const { useState } = jest.requireActual('react');
     const { getResourceConfig } = jest.requireActual('~/utils/resources');
-    const [isPublic, setIsPublic] = useState(false);
-    const [publicRole, setPublicRole] = useState(undefined);
     return {
       config: getResourceConfig(resourceType),
       permissionsData: mockData,
       updatePermissionsMutation: { isLoading: false, mutateAsync: mockSend },
-      permissionsError: null,
+      permissionsError: mockReadError,
       isFetchingPermissions: false,
       refetchPermissions: jest.fn(),
       currentShares: mockData?.principals ?? [],
       currentIsPublic: mockData?.public ?? false,
       currentPublicRole: undefined,
-      isPublic,
-      setIsPublic,
-      publicRole,
-      setPublicRole,
     };
   },
 }));
@@ -64,18 +58,29 @@ const me: TPrincipal = {
   accessRoleId: AccessRoleIds.AGENT_OWNER,
 };
 
-const draw = () =>
-  render(
-    <GrantAudience
-      resourceType={ResourceType.PROJECT}
-      resourceDbId="p1"
-      name="Atlas"
-      testId="project-share"
-      copyUrl="http://localhost/projects/p1"
-      sees="what they see"
-      ownerRow
-    />,
-  );
+const panel = () => (
+  <GrantAudience
+    resourceType={ResourceType.PROJECT}
+    resourceDbId="p1"
+    name="Atlas"
+    testId="project-share"
+    copyUrl="http://localhost/projects/p1"
+    sees="what they see"
+    ownerRow
+  />
+);
+const draw = () => {
+  const view = render(panel());
+  /** The grants were read again: the same panel, drawn over the new answer. */
+  return () => view.rerender(panel());
+};
+
+const viewer = (id: string, name: string): TPrincipal => ({
+  type: PrincipalType.USER,
+  id,
+  name,
+  accessRoleId: AccessRoleIds.PROJECT_VIEWER,
+});
 
 const openPanel = () => fireEvent.click(screen.getByTestId('audience-button'));
 
@@ -84,6 +89,7 @@ beforeEach(() => {
   mockRights.people = true;
   mockRights.everyone = false;
   mockData = { principals: [], public: false };
+  mockReadError = null;
 });
 
 describe('GrantAudience', () => {
@@ -130,6 +136,39 @@ describe('GrantAudience', () => {
     expect(screen.queryByTestId('project-share-error')).toBeNull();
   });
 
+  it('keeps an edit over grants read again, and neither gives back nor takes away what changed elsewhere', async () => {
+    mockData = { principals: [viewer('zed', 'Zed')], public: false };
+    const readAgain = draw();
+    openPanel();
+    fireEvent.click(screen.getByLabelText('pick-marta'));
+
+    mockData = { principals: [viewer('dan', 'Dan')], public: false };
+    readAgain();
+    const people = screen.getByTestId('project-share-people');
+    expect(people).toHaveTextContent('Marta');
+    expect(people).toHaveTextContent('Dan');
+    expect(people).not.toHaveTextContent('Zed');
+
+    fireEvent.click(screen.getByTestId('project-share-save'));
+    await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
+    expect(mockSend.mock.calls[0][0].data).toEqual({
+      updated: [expect.objectContaining({ id: 'marta' })],
+      removed: [],
+    });
+  });
+
+  it('keeps the panel and the choices when the grants cannot be read again, and waits to save', () => {
+    const readAgain = draw();
+    openPanel();
+    fireEvent.click(screen.getByLabelText('pick-marta'));
+
+    mockReadError = new Error('down');
+    readAgain();
+    expect(screen.getByTestId('project-share-load-error')).toBeInTheDocument();
+    expect(screen.getByTestId('project-share-people')).toHaveTextContent('Marta');
+    expect(screen.getByTestId('project-share-save')).toBeDisabled();
+  });
+
   it('does not count the person looking among those who see it', () => {
     mockData = { principals: [me], public: false };
     draw();
@@ -141,7 +180,7 @@ describe('useGrantDraft', () => {
   it('refuses to save an agent left without an owner', async () => {
     mockData = { principals: [me], public: false };
     const { result } = renderHook(() =>
-      useGrantDraft(ResourceType.AGENT, 'a1', true, { insights: false }),
+      useGrantDraft(ResourceType.AGENT, 'a1', { insights: false }),
     );
     act(() => result.current.setRole('user-me', AccessRoleIds.AGENT_VIEWER));
     expect(result.current.hasAtLeastOneOwner).toBe(false);

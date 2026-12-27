@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import ChatAudience from '../ChatAudience';
 import '@testing-library/jest-dom';
 
@@ -58,6 +58,27 @@ describe('ChatAudience', () => {
     mockOpen = 'c1';
     draw();
     expect(screen.getByTestId('chat-audience').parentElement).toHaveClass('sr-only');
+  });
+
+  it('gives the focus back to the chat’s menu when a temporary chat’s panel closes', () => {
+    jest.useFakeTimers();
+    mockConversation = { conversationId: 'c1', isTemporary: true };
+    mockOpen = 'c1';
+    const page = () => (
+      <>
+        <button type="button" id="export-menu-button" aria-label="menu" />
+        <ChatAudience isSharedButtonEnabled />
+      </>
+    );
+    const { rerender } = render(page());
+    mockOpen = null;
+    rerender(page());
+    act(() => {
+      jest.runAllTimers();
+    });
+    expect(screen.getByRole('button', { name: 'menu' })).toHaveFocus();
+    expect(screen.queryByTestId('chat-audience')).toBeNull();
+    jest.useRealTimers();
   });
 
   it.each<[string, () => void]>([
