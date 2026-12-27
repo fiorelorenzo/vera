@@ -390,6 +390,10 @@ test("volume, network and connect bodies take a strict key list: a twin or a str
   assert.equal(ok("POST", "/v1.47/networks/create", net).allow, true);
   assert.equal(ok("POST", "/v1.47/networks/create", { ...net, internal: false }).allow, false, "the twin of Internal");
   assert.equal(ok("POST", "/v1.47/networks/create", { ...net, Options: { "com.docker.network.bridge.name": "docker0" } }).allow, false);
+  const mode = (value, extra = {}) => ({ ...net, Options: { "com.docker.network.bridge.gateway_mode_ipv4": value, "com.docker.network.bridge.gateway_mode_ipv6": value, ...extra } });
+  assert.equal(ok("POST", "/v1.47/networks/create", mode("isolated")).allow, true, "the host has no address on it");
+  assert.equal(ok("POST", "/v1.47/networks/create", mode("routed")).allow, false);
+  assert.equal(ok("POST", "/v1.47/networks/create", mode("isolated", { "com.docker.network.bridge.name": "docker0" })).allow, false);
   assert.equal(ok("POST", "/v1.47/networks/create", { ...net, Attachable: true }).allow, false);
   assert.equal(ok("POST", "/v1.47/networks/create", { ...net, IPAM: { Config: [{ Subnet: "10.0.0.0/8" }] } }).allow, false);
   assert.equal(ok("POST", "/v1.47/networks/create", { ...net, IPAM: { Driver: "default" } }).allow, true, "what the CLI sends when it was given no address options");

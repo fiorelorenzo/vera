@@ -15,7 +15,7 @@ const config = ContainerBrowserSchema.parse({
 
 /** An in-memory stand-in for the docker CLI wrapper: the same method surface, a real state machine. */
 function fakeDocker({ imageId = "sha256:aaa" } = {}) {
-  const state = { containers: new Map(), volumes: new Map(), networks: new Map(), runs: [], removed: [], started: [], stopped: [], createdVolumes: [], removedVolumes: [], createdNetworks: [], removedNetworks: [], connected: [], imageId, exitedOnStart: false };
+  const state = { containers: new Map(), volumes: new Map(), networks: new Map(), isolatedNetworks: new Set(), engineIsolates: true, runs: [], removed: [], started: [], stopped: [], createdVolumes: [], removedVolumes: [], createdNetworks: [], removedNetworks: [], connected: [], imageId, exitedOnStart: false };
   return {
     state,
     async imageId() {
@@ -38,12 +38,17 @@ function fakeDocker({ imageId = "sha256:aaa" } = {}) {
       state.removedVolumes.push(name);
       state.volumes.delete(name);
     },
-    async networkLabels(name) {
-      return state.networks.get(name) ?? null;
+    async inspectNetwork(name) {
+      const labels = state.networks.get(name);
+      return labels ? { labels, holdsHost: !state.isolatedNetworks.has(name) } : null;
     },
-    async createInternalNetwork(name, labels) {
+    async canIsolate() {
+      return state.engineIsolates;
+    },
+    async createInternalNetwork(name, labels, { isolated }) {
       state.createdNetworks.push(name);
       state.networks.set(name, labels);
+      if (isolated) state.isolatedNetworks.add(name);
     },
     async connectNetwork(network, container) {
       state.connected.push([network, container]);
@@ -51,6 +56,7 @@ function fakeDocker({ imageId = "sha256:aaa" } = {}) {
     async removeNetwork(name) {
       state.removedNetworks.push(name);
       state.networks.delete(name);
+      state.isolatedNetworks.delete(name);
     },
     async run(args, { token } = {}) {
       const name = args[args.indexOf("--name") + 1];
@@ -165,6 +171,24 @@ test("egress: public reaches the sidecar as a mode and no list, for a voice and 
   assert.ok(!env("alpha").some((e) => e.startsWith("EGRESS_ALLOW")), "a public sidecar is given no list to read");
   assert.ok(env("beta").includes("EGRESS_ALLOW=example.com") && !env("beta").some((e) => e.startsWith("EGRESS_MODE")));
   assert.ok(!runOf(docker, "t-acme--alpha")[0].args.join(" ").includes("EGRESS_MODE"), "the browser container never sees the mode");
+});
+
+test("a network the host is still on is replaced on the next start, its containers with it and never a disk, once the engine can keep the host off", async () => {
+  const docker = fakeDocker();
+  docker.state.engineIsolates = false;
+  const browser = createBrowserProfiles(opts(docker));
+  await browser.up({ name: "alpha" });
+  await browser.up({ name: "alpha" });
+  assert.deepEqual([docker.state.createdNetworks.length, docker.state.removed.length], [1, 0], "an older engine keeps the network it has");
+
+  docker.state.engineIsolates = true;
+  await browser.up({ name: "alpha" });
+  assert.ok(docker.state.isolatedNetworks.has("t-acme--alpha--net"));
+  assert.deepEqual(docker.state.removed.sort(), ["t-acme--alpha", "t-acme--alpha--egress"]);
+  assert.deepEqual(docker.state.connected.at(-1), ["t-acme--alpha--net", "t-acme--alpha--egress"], "the new sidecar joins the new network");
+  assert.deepEqual(docker.state.removedVolumes, []);
+  await browser.up({ name: "alpha" });
+  assert.equal(docker.state.createdNetworks.length, 2, "and it is done once");
 });
 
 test("two voices of one tenant get different bearers, containers, sidecars and networks", async () => {

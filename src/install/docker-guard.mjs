@@ -1076,13 +1076,14 @@ export function decideBrowser(policy, { method, path, query = new URLSearchParam
     return owned(policy, name) ? { allow: true, ...(method === "DELETE" ? { owns: { kind: "network", name } } : {}) } : no(`network ${name} is not one of this harness's`);
   }
   if (method === "POST" && p === "/networks/create") {
-    const shape = checkShape(body, { allowed: ["Name", "Driver", "Scope", "EnableIPv6", "IPAM", "Internal", "Attachable", "Ingress", "ConfigOnly", "ConfigFrom", "Options", "Labels", "CheckDuplicate"], nonzero: ["Name", "Driver", "Internal", "Labels", "CheckDuplicate", "IPAM"] });
+    const shape = checkShape(body, { allowed: ["Name", "Driver", "Scope", "EnableIPv6", "IPAM", "Internal", "Attachable", "Ingress", "ConfigOnly", "ConfigFrom", "Options", "Labels", "CheckDuplicate"], nonzero: ["Name", "Driver", "Internal", "Options", "Labels", "CheckDuplicate", "IPAM"] });
     if (shape) return no(`network create: ${shape}`);
     // The CLI sends `IPAM: {Driver: "default"}` when it was given no address options; anything that picks a subnet, a gateway or a driver is refused.
     const ipam = body.IPAM;
     if (ipam !== undefined && ipam !== null && (!objectOrNull(ipam) || unknownKey(ipam, new Set(["Driver", "Options", "Config"])) || !["", "default"].includes(ipam.Driver ?? "") || !zero(ipam.Options ?? {}) || !zero(ipam.Config ?? []))) return no("network create: IPAM may be the default driver and nothing else");
     if (!owned(policy, body?.Name) || !body.Name.endsWith("--net")) return no(`network name ${JSON.stringify(body?.Name)} is not one of this harness's`);
     if (body.Internal !== true) return no("the browser's network must be internal: no route out");
+    if (Object.entries(body.Options ?? {}).some(([key, value]) => !/^com\.docker\.network\.bridge\.gateway_mode_ipv[46]$/.test(key) || value !== "isolated")) return no("the browser's network takes no option but the one that keeps the host off it");
     if (body.Labels?.[OWNER_LABEL] !== "true") return no(`the network is not labelled ${OWNER_LABEL}=true`);
     if (body.Driver && body.Driver !== "bridge") return no("only the bridge network driver");
     return { allow: true };
