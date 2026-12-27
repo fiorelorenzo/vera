@@ -73,8 +73,8 @@ export const STORES = [
     holds: "their own memory archive (Hindsight bank), the cleanup's themes, conflicts, map and state of it, and their memory pause",
     services: ["memory-gate", "memory-map", "hindsight", "hindsight-relay", "hindsight-loopback"], backup: ["hindsight", "compose:hindsight-data"], volumes: ["hindsight-data"], state: ["memory-cleanup", "memory-pause", "themes", "conflicts", "map", "marks", "state.json", "digest.json"],
   },
-  // `desktops` is the directory of their open desktops' documents, which no backup holds (`coding-data.mjs`, `BACKUP_LEFT_OUT`).
-  { id: "files", by: "workspace", how: "erase", holds: "their workspace files and their trash, the home of their sandbox runs, the documents of their open desktops; runs in progress are stopped and desktops closed", services: ["workspace"], backup: ["workspace"], state: ["meta.json", "desktops"] },
+  // `desktops` is the directory of their open desktops' documents and `drafts` (`draft.json`) of what was saved in one and not copied back; no backup holds either (`coding-data.mjs`, `BACKUP_LEFT_OUT`).
+  { id: "files", by: "workspace", how: "erase", holds: "their workspace files and their trash, the home of their sandbox runs, the documents of their open desktops and the drafts of what was saved in one; runs in progress are stopped and desktops closed", services: ["workspace"], backup: ["workspace"], state: ["meta.json", "desktops", "drafts", "draft.json"] },
   { id: "sandbox-logs", by: "workspace", how: "erase", holds: "which addresses their sandbox runs reached (the egress proxy's logs and socket)", services: ["sandbox-egress"], state: ["sandbox-egress"] },
   { id: "artifacts", by: "artifacts", how: "pass-on", holds: "artifacts they published (those shared with others stay, the owner's), their name in others' readers, their opening times", services: ["artifacts", "planning"], backup: ["artifacts"], state: ["artifact.json", "artifacts-pushed.json", "manifest.json"] },
   { id: "pages", by: "pages", how: "erase", holds: "saved drafts and documents", services: ["pages"], backup: ["svc-state"], state: ["pages.json"] },
