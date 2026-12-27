@@ -1898,9 +1898,10 @@ describe('what a connector’s tool says of itself (LOR-1989)', () => {
   });
 
   /*
-   * The whole way, with nothing of it stood in for: an invented MCP server answers `tools/list` to the head's own connection, the
-   * host's Settings service judges each tool and keeps what was accepted (`outside-drift.fixture.mjs`), and an administrator looks
-   * at the change and accepts it through the head's own Settings route.
+   * The whole way: an invented MCP server answers `tools/list` to the head's own connection class, the host's Settings service
+   * judges each tool and keeps what was accepted (`outside-drift.fixture.mjs`), and an administrator looks at the change and
+   * accepts it through the head's own Settings route. The head's reconnect step (`reinitMCPServer`) is stood in for: it asks
+   * that connection.
    */
   it('lists a connector’s tool, drops it when it says something else, and gives it back once an administrator has looked', async () => {
     const { MCPConnection } = require('@librechat/api');
