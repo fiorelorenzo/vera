@@ -8,7 +8,7 @@ import {
   seedMessages,
 } from '../db';
 import { expect, test } from '../fixtures';
-import { messagesView } from '../helpers';
+import { messagesView, runHeldPreview } from '../helpers';
 
 const ROOT_PARENT = '00000000-0000-0000-0000-000000000000';
 /** The static client serves each preview from a random `<id>-` subdomain of its default host. */
@@ -110,6 +110,7 @@ test.describe('empty Sandpack bundler URLs', () => {
           { timeout: 15000 },
         );
         await trigger.click();
+        await runHeldPreview(page);
 
         const request = await bundlerRequest;
         expect(request.frame()).not.toBe(page.mainFrame());

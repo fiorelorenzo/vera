@@ -26,8 +26,13 @@ const mockEditArtifact = jest.fn(
     }),
 );
 
+jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key }));
+
+const mockLoaderInit = jest.fn(() => new Promise<void>(() => undefined));
+
 jest.mock('@monaco-editor/react', () => ({
   __esModule: true,
+  loader: { init: () => mockLoaderInit() },
   default: (props: MonacoEditorProps) => {
     Object.assign(editorProps, props);
     return null;

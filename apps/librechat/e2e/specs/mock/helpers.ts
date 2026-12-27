@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { ContentTypes } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
-import type { Page, Response } from '@playwright/test';
+import type { Locator, Page, Response } from '@playwright/test';
 
 /** Substring of the reply emitted by the mock LLM server. */
 export const MOCK_REPLY_TEXT = 'E2E mock reply';
@@ -640,3 +640,8 @@ export const conversationRow = (page: Page, conversationUrl: string = page.url()
     .and(page.locator(`[data-conversation-id="${id}"]`))
     .first();
 };
+
+/** A model's page does not run by itself: its preview waits for this press, whatever the button says. */
+export async function runHeldPreview(scope: Page | Locator) {
+  await scope.getByTestId('held-page').getByRole('button').click();
+}
