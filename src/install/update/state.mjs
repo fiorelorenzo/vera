@@ -9,6 +9,8 @@
 //   data-copies.json the volumes an update copied aside while it runs (OpenWA's data, Hindsight's database), removed when it ends
 //   hindsight-embedding-local.json  there when the embedding model was loaded from local files (`services/memory-gate/embedding-model.mjs`)
 //   hindsight-embedding.json  the embedding model the vectors in Hindsight's volume belong to (`{ model }`, `reembed.mjs`): written when Hindsight is first rendered and when an update has re-embedded them, never by a render that changes the model
+//   hindsight-database.json  the outside database the memory is in (`{ database: "host:port/name" }`, `database-stamp.mjs`): there only when it is not the bundled one
+//   hindsight-dump/  the dump an update takes of an outside database before it moves Hindsight's image or embedding model, removed when it ends
 //   volume-labels.json the volumes an update made again to give them the compose project's labels, and how far each got (`volume-labels.mjs`), removed when an update that made them stays
 //
 // Every file is written whole (a temporary file and a rename), so a reader never sees half of one. This module reads and writes them and knows no Docker.
@@ -40,6 +42,8 @@ export function updatePaths(stateDir) {
     volumeLabels: join(dir, "volume-labels.json"),
     /** The embedding model the vectors in Hindsight's volume belong to (`reembed.mjs`). */
     embeddingStamp: join(dir, "hindsight-embedding.json"),
+    /** The outside database the memory is in (`database-stamp.mjs`); none for the bundled one. */
+    databaseStamp: join(dir, "hindsight-database.json"),
     /** There when the embedding model was loaded from local files: every render then keeps Hindsight off the network for it (`embedding-model.mjs`). */
     embeddingLocal: join(dir, "hindsight-embedding-local.json"),
   };

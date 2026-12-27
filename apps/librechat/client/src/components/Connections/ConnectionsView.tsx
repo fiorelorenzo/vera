@@ -23,8 +23,6 @@ import {
   serverTitle,
   voiceLabel,
 } from '~/components/TenantSettings/labels';
-import { ConnectWizard } from '~/components/TenantSettings/connectors/ConnectWizard';
-import { CustomWizard } from '~/components/TenantSettings/connectors/CustomWizard';
 import { ConnectorRow } from '~/components/TenantSettings/connectors/ConnectorRow';
 import { ChangedTools } from '~/components/TenantSettings/connectors/ChangedTools';
 import { PageVisits, ToolUse } from '~/components/TenantSettings/connectors/ToolUse';
@@ -34,10 +32,6 @@ import { useLinkedAccounts } from '~/components/TenantSettings/useLinkedAccounts
 import { KIND_TITLE } from '~/components/TenantSettings/linked/ops';
 import type { Account } from '~/components/TenantSettings/linked/ops';
 import { RemoveConnectorDialog } from '~/components/TenantSettings/connectors/RemoveConnectorDialog';
-import {
-  WIZARD_KEYS,
-  rememberedWizard,
-} from '~/components/TenantSettings/connectors/wizard/common';
 import { useCatalog } from '~/components/TenantSettings/connectors/wizard/api';
 import { keyStatus } from '~/components/TenantSettings/connectors/ops';
 import { ProfileWizard } from '~/components/TenantSettings/browsers/ProfileWizard';
@@ -55,8 +49,8 @@ import { MachinesTab } from './machines/MachinesTab';
 import { AccessTab } from './access/AccessTab';
 import { useAccess } from './access/api';
 import type { Flag } from './machines/model';
-
-type Door = 'supported' | 'custom';
+import { DoorWizard, doorOf, reopenDoor, useResumeWizard, wizardAddress } from './door';
+import type { Door } from './door';
 
 /** The servers of a list of names, with the place each has in the configuration (the page's list is index aligned with the installation's). */
 function entriesOf(servers: Array<Record<string, any>>, names: string[]) {
@@ -179,44 +173,14 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
       { replace: true },
     );
 
-  // A wizard opens on a connector the person already has (a sign-in, an unfinished one) without holding the right to add.
-  const reachable = new Set([...state.mine, ...state.signIns]);
   const asked = params.get('add');
-  const onServer = reachable.has(params.get('server') ?? '');
-  let door: Door | null = null;
-  if (asked === 'supported' && (may.supported || onServer)) door = 'supported';
-  else if (asked === 'custom' && (may.custom || onServer)) door = 'custom';
+  const door = doorOf(params, state);
 
   /** The wizard to open, and where it starts. */
   const open = (which: Door, extra: Record<string, string> = {}) =>
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        for (const name of WIZARD_KEYS) next.delete(name);
-        next.set('add', which);
-        next.set('step', which === 'supported' ? 'choose' : 'address');
-        for (const [name, value] of Object.entries(extra)) next.set(name, value);
-        return next;
-      },
-      { replace: true },
-    );
+    setParams((current) => wizardAddress(current, which, extra), { replace: true });
 
-  // Coming back with a wizard left open (the person went to another page, or reloaded) resumes it.
-  useEffect(() => {
-    if (params.has('add')) return;
-    const saved = rememberedWizard(true);
-    if (!saved) return;
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        new URLSearchParams(saved).forEach((value, name) => next.append(name, value));
-        return next;
-      },
-      { replace: true },
-    );
-    // Once, when the page opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useResumeWizard();
 
   // A Google account and a PostgreSQL database are checked by the head as the person, with the catalog's one read call.
   const hosted = own.some(({ server }) => isHostedAccount(server) || isDatabaseConnector(server));
@@ -228,15 +192,7 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
     const entry = entries?.find((each) => each.auth.kind === kind);
     return entry ? { tool: entry.check.tool, arguments: entry.check.arguments } : {};
   };
-  /** Reopens the wizard on a connector: a Google account at its sign-in, any other at its check (the Check step is where a sign-in is). */
-  const reopen = (name: string) => {
-    const server = servers.find((each) => String(each.name) === name);
-    if (server && isHostedAccount(server)) {
-      open('supported', { catalog: 'google-workspace', server: name, step: 'signin' });
-    } else {
-      open(may.custom && !may.supported ? 'custom' : 'supported', { step: 'check', server: name });
-    }
-  };
+  const reopen = (name: string) => open(...reopenDoor(state, name));
 
   const addButton = (centered: boolean) => (
     <div
@@ -268,16 +224,13 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
     return (
       <div>
         {intro(undefined, true)}
-        {door === 'supported' ? (
-          <ConnectWizard
-            state={state}
-            lang={lang}
-            onByAddress={may.custom ? () => open('custom') : undefined}
-            onJob={onJob}
-          />
-        ) : (
-          <CustomWizard state={state} lang={lang} onJob={onJob} />
-        )}
+        <DoorWizard
+          door={door}
+          state={state}
+          lang={lang}
+          onByAddress={() => open('custom')}
+          onJob={onJob}
+        />
       </div>
     );
   }

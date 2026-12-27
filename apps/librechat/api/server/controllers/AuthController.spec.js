@@ -18,6 +18,7 @@ const mockTenantStorageRun = jest.fn(async (context, fn) => {
   }
 });
 jest.mock('@librechat/data-schemas', () => ({
+  installationWork: (_reason, work) => work(),
   logger: { error: jest.fn(), debug: jest.fn(), warn: jest.fn(), info: jest.fn() },
   runAsSystem: (fn) => mockRunAsSystem(fn),
   tenantStorage: { run: (context, fn) => mockTenantStorageRun(context, fn) },

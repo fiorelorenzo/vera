@@ -1,5 +1,5 @@
 const cookies = require('cookie');
-const { logger, runAsSystem, tenantStorage } = require('@librechat/data-schemas');
+const { logger, runAsSystem, tenantStorage, installationWork } = require('@librechat/data-schemas');
 const {
   math,
   isEnabled,
@@ -75,7 +75,7 @@ const registrationController = async (req, res) => {
      * whose account was just created that registration failed, which is not. */
     if (response.userCreated === true && req.invite?.token != null) {
       try {
-        await deleteTokens({ token: req.invite.token });
+        await installationWork('sign-in', () => deleteTokens({ token: req.invite.token }));
       } catch (error) {
         logger.error(
           '[registrationController] Failed to consume invite after registration',

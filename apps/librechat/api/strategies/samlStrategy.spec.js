@@ -20,6 +20,7 @@ jest.mock('path', () => {
 jest.mock('node-fetch');
 jest.mock('@node-saml/passport-saml');
 jest.mock('@librechat/data-schemas', () => ({
+  installationWork: (_reason, work) => work(),
   logger: {
     info: jest.fn(),
     debug: jest.fn(),

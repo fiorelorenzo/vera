@@ -3,6 +3,8 @@ import { checkAgentUploadAuth, verifyAgentUploadPermission } from './auth';
 
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn() },
+  openGranted: jest.fn(),
+  installationWork: (_reason: string, work: () => unknown) => work(),
 }));
 
 describe('checkAgentUploadAuth', () => {

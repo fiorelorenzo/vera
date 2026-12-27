@@ -1,5 +1,5 @@
 import { Types } from 'mongoose';
-import { logger, hashToken, getRandomValues } from '@librechat/data-schemas';
+import { logger, hashToken, getRandomValues, installationWork } from '@librechat/data-schemas';
 
 export interface InviteDeps {
   createToken: (data: {
@@ -54,7 +54,7 @@ export async function getInvite(
 
     const token = decodeURIComponent(encodedToken);
     const hash = await hashToken(token);
-    const invite = await deps.findToken({ token: hash, email });
+    const invite = await installationWork('sign-in', () => deps.findToken({ token: hash, email }));
 
     if (!invite) {
       throw new Error('Invite not found or email does not match');
