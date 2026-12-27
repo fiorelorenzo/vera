@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { composeTenant } from "../../install/fixture.mjs";
+import { upForAtMost } from "../../install/doctor-compose.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { markSeen } from "../../shared/tool-watch.mjs";
 import { emptyState, messagesFor, owed, readState, runSelfMonitor, settle, step, watchRows } from "./self-monitor.mjs";
@@ -109,15 +110,15 @@ function harness(over = {}) {
   const activator = { status: undefined };
   const state = { push: async (payload) => ({ sent: 1, failed: [] }), ...over };
   let minute = 0;
-  const pass = async () => {
+  const pass = async (given = {}) => {
     // Five minutes apart, so a check that fails twice has also lasted long enough to be told.
     minute += 5;
-    const seen = new Map([...[...up].map((name) => [name, { state: "running", health: null }]), ...[...stopped].map((name) => [name, { state: "exited", health: null }])]);
+    const seen = given.seen ?? new Map([...[...up].map((name) => [name, { state: "running", health: null }]), ...[...stopped].map((name) => [name, { state: "exited", health: null }])]);
     await runSelfMonitor({
       repoRoot: "/opt/vera",
       tenant: tenant.id,
       env: { VERA_CLIENTS_DIR: "/nonexistent" },
-      deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, maintenanceDir: join(dir, "maintenance"), now: new Date(Date.UTC(2026, 10, 1, 10, minute)), ps: async () => seen, lazy: async () => activator.status, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (payload, opts) => { pushed.push({ payload, opts }); return state.push(payload); }, close: async (tags) => { closed.push(tags); } },
+      deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, maintenanceDir: join(dir, "maintenance"), now: given.now ?? new Date(Date.UTC(2026, 10, 1, 10, minute)), ps: async () => seen, lazy: async () => activator.status, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (payload, opts) => { pushed.push({ payload, opts }); return state.push(payload); }, close: async (tags) => { closed.push(tags); } },
     }, () => {});
   };
   return { dir, tenant, pushed, closed, up, stopped, activator, pass, state, done: () => rmSync(dir, { recursive: true, force: true }) };
@@ -333,4 +334,54 @@ test("a connector that renames its tools is marked until somebody looks, and pus
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a service that keeps restarting is told once, whatever its pace, and a change, an idle service or a single restart tells nothing", async () => {
+  /** One pass a minute for `minutes`; `status(second)` gives what the daemon says of `pages` at that second. */
+  const watch = async (minutes, status, name = "pages", during = () => {}) => {
+    const h = harness();
+    const told = [];
+    try {
+      await allServices(h);
+      for (let minute = 0; minute < minutes; minute += 1) {
+        during(minute, h.dir);
+        const seen = new Map([...h.up].map((each) => [each, { id: each, state: "running", health: null, upFor: null }]));
+        const said = status(minute * 60);
+        seen.set(name, { id: said.id ?? name, state: said.state ?? "running", health: null, upFor: upForAtMost(said.status) });
+        await h.pass({ now: new Date(Date.UTC(2026, 10, 1, 10, minute)), seen });
+        if (h.pushed.length > told.length) told.push(minute);
+      }
+      return { told, closed: h.closed.length, check: readState(h.dir).checks[`vera-${name}`] };
+    } finally {
+      h.done();
+    }
+  };
+  /** The daemon's words for a container that has run this many seconds. */
+  const up = (seconds) => ({ status: seconds < 1 ? "Up Less than a second" : seconds < 60 ? `Up ${seconds} seconds` : seconds < 120 ? "Up About a minute" : `Up ${Math.floor(seconds / 60)} minutes` });
+
+  const fast = await watch(30, (at) => up((at + 7) % 20));
+  assert.equal(fast.told.length, 1, "running at every look, and told once");
+  assert.match(fast.check.reason, /keeps restarting/);
+  assert.equal((await watch(30, (at) => up(at % 170))).told.length, 1, "one that lives almost three minutes each time");
+  assert.equal((await watch(30, () => ({ state: "restarting", status: "Restarting (1) 5 seconds ago" }))).told.length, 1);
+
+  const healed = await watch(40, (at) => (at < 900 ? up((at + 7) % 20) : up(at - 900)));
+  assert.deepEqual([healed.told.length, healed.closed, healed.check.status], [1, 1, "ok"], "told, and taken down once it stays up");
+
+  const calm = {
+    "two restarts, each seen in seconds and then as about a minute": (at) => up(at < 300 ? at + 600 : at < 480 ? at - 280 : at - 460),
+    "made anew each time": (at) => ({ ...up(7), id: `made-${at}` }),
+  };
+  for (const [what, status] of Object.entries(calm)) assert.equal((await watch(12, status)).check.reason, null, what);
+  const idle = await watch(30, (at) => (at % 180 ? up((at % 180) - 53) : { state: "exited", status: "Exited (0) 9 seconds ago" }));
+  assert.doesNotMatch(idle.check.reason ?? "", /restarting/, "stopped while idle and started by a request");
+
+  // Four changes in a row, each restarting the service and still working when it is looked at.
+  const hold = (minute, dir) => {
+    mkdirSync(join(dir, "maintenance"), { recursive: true });
+    const at = new Date(Date.UTC(2026, 10, 1, 10, minute)).toISOString();
+    writeFileSync(join(dir, "maintenance", "up-1.json"), JSON.stringify({ startedAt: at, heartbeat: at, ...(minute >= 4 ? { endedAt: new Date(Date.UTC(2026, 10, 1, 10, 4)).toISOString() } : {}) }));
+  };
+  const changing = await watch(30, (at) => up(at < 240 ? 7 : at - 233), "pages", hold);
+  assert.deepEqual([changing.told.length, changing.check.reason], [0, null]);
 });

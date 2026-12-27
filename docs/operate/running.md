@@ -174,6 +174,7 @@ What the owner is told, and when:
 - **Several at once** are one notification that names them. A part that breaks later replaces it and keeps the ones still down.
 - **A change to the installation** is no break: an update, a rollback, `veractl up` or `apply`, a restore and a Settings job each say they are working (a file with a heartbeat under `<state>/maintenance/`), nothing is told meanwhile, and a failure counts from when the change ended. One that died stops beating after two minutes, and one that has run for three hours counts as stuck, so neither keeps the check quiet.
 - **A recovery** pushes nothing: the notification is taken down once every part it named has passed twice.
+- **A service that keeps restarting** is a break although it runs most times one looks: a container that started again by itself three times in ten minutes. One made anew, one that was stopped and one that started during a change are not counted.
 - **A flap** never reaches the phone: one failed pass is nothing and recovery needs two.
 - **A push that reached no device** is not marked as told and is tried again on the next pass. A tenant with no `access.ownerUserId` is told nothing.
 
