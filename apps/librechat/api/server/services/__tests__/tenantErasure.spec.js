@@ -592,6 +592,7 @@ describe('the head’s own records', () => {
       exports: { erase: async () => 0, count: async () => 0 },
       decrypt: (value) => value,
       ownerAccountId: async () => OWNER,
+      forgetSharedLinkViewer: (userId) => createMethods(mongoose).forgetSharedLinkViewer(userId),
       /** Stands for upstream's cascade, which its own specs cover: the account and the chat projects still under its name. */
       eraseAccount: async (userId) => {
         await mongoose.models.ChatProject.collection.deleteMany({ user: userId });
@@ -756,6 +757,19 @@ describe('the head’s own records', () => {
     const link = await links.findOne({ shareId: 'theirs' });
     expect(link.seenBy.map((entry) => entry.user)).toEqual(['c'.repeat(24)]);
     expect(results.grants.state).toBe('done');
+  });
+
+  it('does not say the grants are done while an opening of theirs is still on a link', async () => {
+    await seed(ADA, 'ada@example.com');
+    await mongoose.models.SharedLink.collection.insertOne({
+      user: 'b'.repeat(24),
+      shareId: 'theirs',
+      seenBy: [{ user: ADA, at: new Date() }],
+    });
+
+    const results = await eraser({ forgetSharedLinkViewer: async () => 0 })(person());
+
+    expect(results.grants).toMatchObject({ state: 'failed', detail: 'remaining' });
   });
 
   it('passes a project that was ever shared to the owner, though nobody can read it now', async () => {

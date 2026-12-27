@@ -387,7 +387,7 @@ test.describe('shared chats', () => {
         .getByTestId('shared-with-me')
         .locator(`a[href$="/share/${shareId}"]`);
       await colleaguePage.goto(NEW_CHAT_PATH, { timeout: 10000 });
-      await expect(row).toContainText('Test User');
+      await expect(row).toHaveAccessibleName(/shared by Test User/);
       await expect(row.getByTestId('shared-chat-unread-dot')).toBeVisible();
 
       await row.click();

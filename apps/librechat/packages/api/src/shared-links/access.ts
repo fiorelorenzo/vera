@@ -2,7 +2,9 @@ import { ResourceType, PermissionBits, PrincipalType } from 'librechat-data-prov
 import { getTenantId, runAsSystem, tenantStorage, createMethods } from '@librechat/data-schemas';
 import type { IUser, ShareMethods } from '@librechat/data-schemas';
 import type { Request, Response, NextFunction } from 'express';
+import type { ShareContentPreflight } from './protection';
 import { AccessControlService } from '~/acl/accessControlService';
+import { isContentFilterError } from '~/middleware/contentFilter';
 import { autoMigrateLegacyLink } from './service';
 import { isEnabled } from '~/utils';
 
@@ -71,10 +73,32 @@ const shownName = (owner: SharedLinkOwner | undefined): string =>
   [owner?.name, owner?.username].find((value) => value?.trim() && !value.includes('@'))?.trim() ??
   '';
 
+/** The rows whose title the view's content policy would serve. */
+async function servableTitles(
+  chats: SharedWithMeChat[],
+  preflight: ShareContentPreflight,
+): Promise<SharedWithMeChat[]> {
+  const allowed = await Promise.all(
+    chats.map(async ({ title, shareId }) => {
+      try {
+        await preflight({ title, messages: [], shareId });
+        return true;
+      } catch (error) {
+        if (isContentFilterError(error)) {
+          return false;
+        }
+        throw error;
+      }
+    }),
+  );
+  return chats.filter((_, index) => allowed[index]);
+}
+
 /**
  * Product patch: the view's rule for every link at once, for the list of what was shared with a person. Only grants to them, by name,
- * role or group, never a public one; the link open, somebody else's and its owner still served. A constant number of reads however
- * many links there are, all under the tenant of the caller's context.
+ * role or group, never a public one; the link open, somebody else's and its owner still served; a title the content policy refuses
+ * (`preflight`, the view's own) leaves its row out. A constant number of reads however many links there are, all under the tenant of
+ * the caller's context.
  */
 export function createSharedWithMeLister<TOwner extends SharedLinkOwner>(
   deps: SharedWithMeDeps<TOwner>,
@@ -83,7 +107,10 @@ export function createSharedWithMeLister<TOwner extends SharedLinkOwner>(
   const aclService = deps.aclService ?? new AccessControlService(mg);
   const methods = createMethods(mg);
 
-  return async function listSharedWithMe(viewer: IUser): Promise<SharedWithMeChat[]> {
+  return async function listSharedWithMe(
+    viewer: IUser,
+    preflight?: ShareContentPreflight,
+  ): Promise<SharedWithMeChat[]> {
     const userId = viewer.id ?? viewer._id?.toString();
     if (!userId) {
       return [];
@@ -135,7 +162,7 @@ export function createSharedWithMeLister<TOwner extends SharedLinkOwner>(
     ])) as { _id: unknown; grantedAt?: Date }[];
     const grantedAt = new Map(grants.map((grant) => [String(grant._id), grant.grantedAt]));
 
-    return links
+    const chats = links
       .map((link) => {
         const owner = owners.get(link.user as string);
         const updated = link.updatedAt?.getTime() ?? 0;
@@ -152,6 +179,7 @@ export function createSharedWithMeLister<TOwner extends SharedLinkOwner>(
       })
       .sort((a, b) => b.sharedAt.getTime() - a.sharedAt.getTime())
       .slice(0, SHARED_WITH_ME_LIMIT);
+    return preflight ? servableTitles(chats, preflight) : chats;
   };
 }
 

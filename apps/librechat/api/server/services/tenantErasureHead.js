@@ -135,6 +135,7 @@ function names(value, wanted) {
  *   files: { erase: Function, count: Function },
  *   exports: { erase: (userId: string) => Promise<number>, count: (userId: string) => Promise<number> },
  *   decrypt: (value: string) => string,
+ *   forgetSharedLinkViewer: (userId: string) => Promise<number>,
  * }} deps `eraseAccount` runs the upstream cascade and answers whether there was an account; `revokeConnectorTokens` answers how many
  *   providers would not take a revocation and how many grants were left because another person uses them
  */
@@ -437,12 +438,8 @@ function createHeadEraser(deps) {
       $unset: { grantedBy: '' },
     });
     /** When they opened what a colleague shared with them, kept on the colleague's link, which stays. */
+    await removed('openings', await deps.forgetSharedLinkViewer(userId));
     const Links = modelOf('SharedLink').collection;
-    const openings = await Links.updateMany(
-      { 'seenBy.user': userId },
-      { $pull: { seenBy: { user: userId } } },
-    );
-    await removed('openings', openings.modifiedCount ?? 0);
     const Guests = raw('tenantguests');
     await removed('guests', await gone(Guests, { userId }));
     const theirGuests = await Guests.updateMany(

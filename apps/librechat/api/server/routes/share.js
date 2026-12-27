@@ -409,17 +409,34 @@ if (allowSharedLinks) {
   const { forkIpLimiter, forkUserLimiter } = createForkLimiters();
   const { shareIpLimiter, shareUserLimiter } = createShareLimiters();
 
-  /** TENANT-ONLY: the chats shared with the signed-in person. Two segments, so it is never a shared link and no guest route. */
-  router.get('/with-me/chats', requireJwtAuth, async (req, res) => {
-    try {
-      const chats = await listSharedWithMe(req.user);
-      res.set('Cache-Control', 'private, no-store');
-      res.status(200).json({ chats });
-    } catch (error) {
-      logger.error('Error listing the chats shared with a person:', error);
-      res.status(500).json({ message: 'Error listing the chats shared with you' });
-    }
-  });
+  /**
+   * TENANT-ONLY: the chats shared with the signed-in person. Two segments, so it is never a shared link and no guest route. A grant
+   * reaches them in their own tenant, so its policy is the one a view of any listed link would apply.
+   */
+  router.get(
+    '/with-me/chats',
+    requireJwtAuth,
+    (req, _res, next) => {
+      req.shareTenantId = req.user.tenantId;
+      next();
+    },
+    sharedLinkConfigMiddleware,
+    async (req, res) => {
+      try {
+        const titlePreflight = createShareContentPreflight(req.config?.filters, {
+          onTraversalFailure: reportLocatorTraversalFailure,
+          sharedFileMetadata: true,
+          legacyPii: req.config?.messageFilter?.pii,
+        });
+        const chats = await listSharedWithMe(req.user, titlePreflight);
+        res.set('Cache-Control', 'private, no-store');
+        res.status(200).json({ chats });
+      } catch (error) {
+        logger.error('Error listing the chats shared with a person:', error);
+        res.status(500).json({ message: 'Error listing the chats shared with you' });
+      }
+    },
+  );
 
   router.get(
     '/:shareId/config',
@@ -473,7 +490,8 @@ if (allowSharedLinks) {
           langfuseSessionPromise,
         ]);
         if (share) {
-          await recordOpening(req);
+          /* Not awaited: a slow write must not hold the copy back. It catches its own failures. */
+          recordOpening(req);
           res.set('Cache-Control', 'private, no-store');
           res
             .status(200)

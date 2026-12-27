@@ -16,22 +16,39 @@ const {
 } = require('librechat-data-provider');
 
 const mockUsers = new Map();
-const mockSignedIn = (req, res, next) => {
+const mockSignIn = (req, next) => {
   const user = mockUsers.get(req.headers['x-user']);
   if (!user) {
-    return res.status(401).end();
+    return null;
   }
   req.user = user;
-  return require('@librechat/data-schemas').tenantStorage.run({ tenantId: user.tenantId }, next);
+  require('@librechat/data-schemas').tenantStorage.run({ tenantId: user.tenantId }, next);
+  return user;
 };
 
-jest.mock('~/server/middleware/requireJwtAuth', () => mockSignedIn);
-jest.mock('~/server/middleware/optionalJwtAuth', () => mockSignedIn);
+jest.mock('~/server/middleware/requireJwtAuth', () => (req, res, next) => {
+  if (!mockSignIn(req, next)) {
+    res.status(401).end();
+  }
+});
+jest.mock('~/server/middleware/optionalJwtAuth', () => (req, _res, next) => {
+  if (!mockSignIn(req, next)) {
+    next();
+  }
+});
 jest.mock('~/server/middleware/config/app', () => (req, _res, next) => {
   req.config = {};
   next();
 });
 jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn(async () => ({})) }));
+/** The real write of an opening, watched: the view does not wait for it, so a test does. */
+jest.mock('~/models', () => {
+  const actual = jest.requireActual('~/models');
+  return {
+    ...actual,
+    markSharedLinkSeen: jest.fn((...args) => actual.markSharedLinkSeen(...args)),
+  };
+});
 jest.mock('~/server/middleware/limiters', () => {
   const pass = (_req, _res, next) => next();
   return {
@@ -123,8 +140,14 @@ const listFor = async (user) =>
   (await request(app).get('/api/share/with-me/chats').set('x-user', user.id).expect(200)).body
     .chats;
 const titles = async (user) => (await listFor(user)).map((chat) => chat.title);
-const open = (user, link) =>
+const view = (user, link) =>
   request(app).get(`/api/share/${link.shareId}`).set('x-user', user.id).expect(200);
+/** Opens the copy and lets the opening be written down. */
+const open = async (user, link) => {
+  await view(user, link);
+  const { markSharedLinkSeen } = require('~/models');
+  await Promise.all(markSharedLinkSeen.mock.results.map((result) => result.value));
+};
 
 beforeAll(async () => {
   saved = process.env.TENANT_ACCESS;
@@ -203,6 +226,57 @@ describe('the chats shared with a person', () => {
     await tenant('alpha', () => grant(link, PrincipalType.ROLE, 'sales'));
 
     expect(await titles(ada)).toEqual([]);
+  });
+
+  it('lists one granted to a group they are in', async () => {
+    const { ada, bea, cal } = people;
+    const link = await share(ada, 'For the group');
+    const group = await tenant('alpha', () =>
+      models.Group.create({ name: 'Readers', source: 'local', memberIds: [bea.id] }),
+    );
+    await tenant('alpha', () => grant(link, PrincipalType.GROUP, group._id));
+
+    expect(await titles(bea)).toEqual(['For the group']);
+    expect(await titles(cal)).toEqual([]);
+  });
+
+  it('answers nobody who is not signed in', async () => {
+    const answer = await request(app).get('/api/share/with-me/chats');
+
+    expect(answer.status).toBe(401);
+  });
+
+  it('leaves out a title the content policy would refuse to serve', async () => {
+    const { ada, bea } = people;
+    const refused = await share(ada, 'PRIVATE-ORCHID budget');
+    const served = await share(ada, 'Public budget');
+    await tenant('alpha', () => grant(refused, PrincipalType.USER, bea.id));
+    await tenant('alpha', () => grant(served, PrincipalType.USER, bea.id));
+    const { getAppConfig } = require('~/server/services/Config/app');
+    getAppConfig.mockResolvedValueOnce({
+      filters: {
+        conversationTitles: {
+          pii: {
+            starterPatterns: [],
+            customPatterns: [{ id: 'code', label: 'code name', regex: 'PRIVATE-[A-Z]+' }],
+          },
+        },
+      },
+    });
+
+    expect(await titles(bea)).toEqual(['Public budget']);
+  });
+
+  it('leaves out a link whose retention has run out', async () => {
+    const { ada, bea } = people;
+    const link = await share(ada, 'Past retention');
+    await tenant('alpha', () => grant(link, PrincipalType.USER, bea.id));
+    await models.SharedLink.collection.updateOne(
+      { shareId: link.shareId },
+      { $set: { expiredAt: new Date(Date.now() - 1000) } },
+    );
+
+    expect(await titles(bea)).toEqual([]);
   });
 
   it('leaves out a link that has closed', async () => {
@@ -312,6 +386,62 @@ describe('the chats shared with a person', () => {
 
     const [stored] = await models.SharedLink.collection.find({ shareId: link.shareId }).toArray();
     expect(stored.seenBy).toBeUndefined();
+  });
+
+  it('records nothing of a reader from another tenant', async () => {
+    const { ada } = people;
+    const eve = await account('Eve', 'USER', 'beta');
+    const link = await share(ada, 'Across the wall');
+    await tenant('alpha', () => grant(link, PrincipalType.USER, eve.id));
+
+    await view(eve, link);
+
+    expect(require('~/models').markSharedLinkSeen).not.toHaveBeenCalled();
+  });
+
+  it('serves the copy without waiting for the opening to be written, or when writing it fails', async () => {
+    const { ada, bea } = people;
+    const link = await share(ada, 'Slow database');
+    await tenant('alpha', () => grant(link, PrincipalType.USER, bea.id));
+    const { markSharedLinkSeen } = require('~/models');
+
+    markSharedLinkSeen.mockReturnValueOnce(new Promise(() => {}));
+    expect((await view(bea, link)).body.title).toBe('Slow database');
+
+    markSharedLinkSeen.mockRejectedValueOnce(new Error('the database is down'));
+    expect((await view(bea, link)).body.title).toBe('Slow database');
+    expect(markSharedLinkSeen).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the latest 500 openings of a link, the oldest going first', async () => {
+    const { ada, bea } = people;
+    const link = await share(ada, 'Read by many');
+    await models.SharedLink.collection.updateOne(
+      { shareId: link.shareId },
+      { $set: { seenBy: Array.from({ length: 500 }, (_, n) => ({ user: `reader-${n}` })) } },
+    );
+
+    await tenant('alpha', () => methods.markSharedLinkSeen(link._id, bea.id));
+
+    const [{ seenBy }] = await models.SharedLink.collection
+      .find({ shareId: link.shareId })
+      .toArray();
+    expect(seenBy).toHaveLength(500);
+    expect(seenBy[0].user).toBe('reader-1');
+    expect(seenBy.at(-1).user).toBe(bea.id);
+  });
+
+  it('forgets a reader without the copy counting as updated for the others', async () => {
+    const { ada, bea, cal } = people;
+    const link = await share(ada, 'Forgetting');
+    await tenant('alpha', () => grant(link, PrincipalType.ROLE, 'support'));
+    await open(bea, link);
+    await open(cal, link);
+
+    expect(await methods.forgetSharedLinkViewer(bea.id)).toBe(1);
+
+    expect((await listFor(bea))[0].seen).toBe(false);
+    expect((await listFor(cal))[0].seen).toBe(true);
   });
 
   it('puts the most recently shared first, an older copy granted today included', async () => {

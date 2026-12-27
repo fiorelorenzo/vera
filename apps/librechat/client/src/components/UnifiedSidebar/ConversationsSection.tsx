@@ -25,7 +25,9 @@ import {
   useScrollFade,
 } from '~/hooks';
 import { chatFacetParamsAtom, useFreshLocalDay } from '~/components/Conversations/facets';
-import SharedWithMeSection from '~/components/Conversations/SharedWithMeSection';
+import SharedWithMeSection, {
+  useSharedWithMe,
+} from '~/components/Conversations/SharedWithMeSection';
 import ProjectsSection from '~/components/Conversations/ProjectsSection';
 import ChatFilterMenu from '~/components/Conversations/ChatFilterMenu';
 import PinnedSection from '~/components/Conversations/PinnedSection';
@@ -152,7 +154,9 @@ const ConversationsSection = memo(() => {
    * the next as it arrived. Held unseen until all have answered once, which matters where the screen is drawn from the device's copy
    * before they have. */
   const { isFetched: jobsIn } = useActiveJobs(isAuthenticated);
-  const listsIn = (projectsLoaded || projectsFailed) && !isPinnedFetching && !isLoading && jobsIn;
+  const shared = useSharedWithMe(isAuthenticated);
+  const listsIn =
+    (projectsLoaded || projectsFailed) && !isPinnedFetching && !isLoading && jobsIn && shared.isIn;
   const [listsShown, setListsShown] = useState(listsIn);
   if (listsIn && !listsShown) {
     setListsShown(true);
@@ -274,9 +278,7 @@ const ConversationsSection = memo(() => {
                   membershipUpdatedAt={pinnedUpdatedAt}
                 />
               )}
-              {!search.query && (
-                <SharedWithMeSection toggleNav={toggleNav} isAuthenticated={isAuthenticated} />
-              )}
+              {!search.query && <SharedWithMeSection chats={shared.chats} toggleNav={toggleNav} />}
               <Conversations
                 conversations={conversations}
                 moveToTop={moveToTop}

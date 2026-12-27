@@ -37,14 +37,17 @@ const SharedRow = memo(({ chat, onOpen }: SharedRowProps) => {
         data-testid="shared-chat-row"
         className="text-text-primary hover:bg-surface-nav-hover focus-visible:ring-text-primary flex h-12 w-full min-w-0 items-center gap-2 rounded-lg ps-1 pe-2 no-underline outline-hidden focus-visible:ring-2 focus-visible:ring-inset md:h-9"
       >
-        <span aria-hidden="true" className="flex shrink-0">
+        {/* The desktop column is narrow: the picture names the sharer there, and the title has the width. */}
+        <span aria-hidden="true" title={name || undefined} className="flex shrink-0">
           <Avatar user={sharer} size={20} />
         </span>
         <span className={cn('min-w-0 flex-1 truncate', !chat.seen && 'font-semibold')}>
           {title}
         </span>
         {name !== '' && (
-          <span className="text-text-secondary max-w-[40%] shrink-0 truncate text-xs">{name}</span>
+          <span className="text-text-secondary max-w-[40%] shrink-0 truncate text-xs md:hidden">
+            {name}
+          </span>
         )}
         {!chat.seen && (
           <span
@@ -60,22 +63,34 @@ const SharedRow = memo(({ chat, onOpen }: SharedRowProps) => {
 
 SharedRow.displayName = 'SharedRow';
 
-interface SharedWithMeSectionProps {
-  toggleNav: (afterSlide?: () => void) => void;
-  isAuthenticated: boolean;
+const NONE: SharedWithMeChat[] = [];
+
+/**
+ * TENANT-ONLY: the chats colleagues shared with this person, and whether the list has its answer: the column is held until it does,
+ * so the section does not push the chats down under a pointer already on them. Off where sharing is, which is an answer too.
+ */
+export function useSharedWithMe(isAuthenticated: boolean): {
+  chats: SharedWithMeChat[];
+  isIn: boolean;
+} {
+  const { data: startupConfig } = useGetStartupConfig();
+  const enabled = startupConfig?.sharedLinksEnabled === true;
+  const { data, isFetched } = useSharedWithMeChatsQuery({ enabled: isAuthenticated && enabled });
+  return { chats: data?.chats ?? NONE, isIn: startupConfig != null && (!enabled || isFetched) };
 }
 
-/** TENANT-ONLY: the chats colleagues shared with this person. Drawn only when there is one. */
-const SharedWithMeSection = ({ toggleNav, isAuthenticated }: SharedWithMeSectionProps) => {
+interface SharedWithMeSectionProps {
+  chats: SharedWithMeChat[];
+  toggleNav: (afterSlide?: () => void) => void;
+}
+
+/** Drawn only when something is shared with the person. */
+const SharedWithMeSection = ({ chats, toggleNav }: SharedWithMeSectionProps) => {
   const localize = useLocalize();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isExpanded, setIsExpanded] = useLocalStorage('sharedWithMeExpanded', true);
   const [showAll, setShowAll] = useState(false);
-  const { data: startupConfig } = useGetStartupConfig();
-  const { data } = useSharedWithMeChatsQuery({
-    enabled: isAuthenticated && startupConfig?.sharedLinksEnabled === true,
-  });
 
   const openChat = useCallback(
     (event: MouseEvent, shareId: string) => {
@@ -99,7 +114,6 @@ const SharedWithMeSection = ({ toggleNav, isAuthenticated }: SharedWithMeSection
     [navigate, queryClient, toggleNav],
   );
 
-  const chats = data?.chats ?? [];
   if (chats.length === 0) {
     return null;
   }

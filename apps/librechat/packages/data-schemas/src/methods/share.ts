@@ -18,6 +18,7 @@ import {
 } from '~/utils/stripUIResourceMarkers';
 import { activeExpirationFilter, openSharedLinkFilter } from '~/utils/retention';
 import { isValidObjectIdString } from '~/utils/objectId';
+import { runAsSystem } from '~/config/tenantContext';
 import { MEILI_SEARCH_LIMIT } from '~/common/search';
 import { CLIENT_MESSAGE_SELECT } from './message';
 import logger from '~/config/winston';
@@ -945,8 +946,6 @@ export interface ListedSharedLink {
   seenAt?: Date;
 }
 
-/** How many of the newest links one listing reads. */
-const LISTED_SCAN_MAX = 1000;
 /** How many openings a link remembers; the oldest goes first, and only brings that person's dot back. */
 const SEEN_BY_MAX = 500;
 
@@ -978,6 +977,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     viewerId: string,
   ) => Promise<ListedSharedLink[]>;
   markSharedLinkSeen: (resourceId: string, userId: string) => Promise<void>;
+  forgetSharedLinkViewer: (userId: string) => Promise<number>;
   findOwnedSharedLink: (user: string, shareId: string) => Promise<SharedLinkAccessRecord | null>;
   clearSharedLinkLegacyVisibility: (resourceId: string) => Promise<void>;
   deleteSharedLinkById: (resourceId: string) => Promise<void>;
@@ -1091,7 +1091,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     );
   }
 
-  /** Which of these links are served now and are somebody else's than the viewer's, newest first. Read by `_id`. */
+  /** Which of these links are served now and are somebody else's than the viewer's. Read by `_id`, so their grants bound the read. */
   async function findOpenSharedLinksAmong(
     resourceIds: Types.ObjectId[],
     viewerId: string,
@@ -1110,8 +1110,6 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         isPublic: 1,
         seenBy: { $elemMatch: { user: viewerId } },
       })
-      .sort({ updatedAt: -1, _id: -1 })
-      .limit(LISTED_SCAN_MAX)
       .lean<(t.ISharedLink & { _id: Types.ObjectId; isPublic?: boolean })[]>();
     return links.map(({ _id, shareId, title, user, updatedAt, seenBy, isPublic }) => ({
       _id: _id.toString(),
@@ -1141,6 +1139,22 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       { $push: { seenBy: { $each: [{ user: userId, at }], $slice: -SEEN_BY_MAX } } },
       { timestamps: false },
     );
+  }
+
+  /**
+   * Takes a person's openings off every link, which stays its owner's and unchanged for its readers. In no tenant's scope: an id is
+   * one account's. Answers how many links held one.
+   */
+  async function forgetSharedLinkViewer(userId: string): Promise<number> {
+    const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    return runAsSystem(async () => {
+      const result = await SharedLink.updateMany(
+        { 'seenBy.user': userId },
+        { $pull: { seenBy: { user: userId } } },
+        { timestamps: false },
+      );
+      return result.modifiedCount;
+    });
   }
 
   async function clearSharedLinkLegacyVisibility(resourceId: string): Promise<void> {
@@ -1919,6 +1933,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     findSharedLinkById,
     findOpenSharedLinksAmong,
     markSharedLinkSeen,
+    forgetSharedLinkViewer,
     findOwnedSharedLink,
     clearSharedLinkLegacyVisibility,
     deleteSharedLinkById,

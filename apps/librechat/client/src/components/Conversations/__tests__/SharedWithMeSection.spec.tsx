@@ -1,18 +1,20 @@
 import React from 'react';
 import '@testing-library/jest-dom';
 import { dataService } from 'librechat-data-provider';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SharedWithMeChat } from 'librechat-data-provider';
-import SharedWithMeSection from '../SharedWithMeSection';
+import SharedWithMeSection, { useSharedWithMe } from '../SharedWithMeSection';
+
+const mockStartup = { sharedLinksEnabled: true };
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
   return { ...actual, dataService: { ...actual.dataService, getSharedWithMeChats: jest.fn() } };
 });
 jest.mock('~/data-provider', () => ({
-  useGetStartupConfig: () => ({ data: { sharedLinksEnabled: true } }),
+  useGetStartupConfig: () => ({ data: mockStartup }),
   useSharedWithMeChatsQuery:
     jest.requireActual('~/data-provider/queries').useSharedWithMeChatsQuery,
 }));
@@ -37,10 +39,16 @@ function draw(chats: SharedWithMeChat[]) {
   list.mockResolvedValue({ chats });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const toggleNav = jest.fn((afterSlide?: () => void) => afterSlide?.());
+  const answers: boolean[] = [];
+  function Column() {
+    const shared = useSharedWithMe(true);
+    answers.push(shared.isIn);
+    return <SharedWithMeSection chats={shared.chats} toggleNav={toggleNav} />;
+  }
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/c/new']}>
-        <SharedWithMeSection toggleNav={toggleNav} isAuthenticated />
+        <Column />
         <Routes>
           <Route path="/share/:shareId" element={<p data-testid="shared-copy" />} />
           <Route path="*" element={null} />
@@ -48,20 +56,34 @@ function draw(chats: SharedWithMeChat[]) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { ...view, toggleNav };
+  return { ...view, toggleNav, answers };
 }
 
-afterEach(() => list.mockReset());
+afterEach(() => {
+  list.mockReset();
+  mockStartup.sharedLinksEnabled = true;
+});
 
 describe('SharedWithMeSection', () => {
   it('draws nothing when nothing is shared with the person', async () => {
-    const { container } = draw([]);
+    const { container, answers } = draw([]);
+    expect(answers[0]).toBe(false);
 
-    await waitFor(() => expect(list).toHaveBeenCalled());
+    await waitFor(() => expect(answers.at(-1)).toBe(true));
     await act(async () => {
       await list.mock.results[0].value;
     });
 
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('asks for nothing where sharing is off, and holds nothing up', async () => {
+    mockStartup.sharedLinksEnabled = false;
+    const { container, answers } = draw([chat(1)]);
+    await act(async () => {});
+
+    expect(list).not.toHaveBeenCalled();
+    expect(answers.at(-1)).toBe(true);
     expect(container).toBeEmptyDOMElement();
   });
 
