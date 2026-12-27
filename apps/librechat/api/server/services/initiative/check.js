@@ -20,6 +20,7 @@
 const { logger } = require('@librechat/data-schemas');
 const { LIMITS, MAX_MS } = require('./reader');
 const { MORNING_HOUR, localTime } = require('./timezone');
+const { isMessaging } = require('./messaging');
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -224,6 +225,8 @@ function createInitiativeCheck({
     /** The new items of each voice's sources, and the boxes: what several voices read through one account. */
     const arrived = new Map();
     const boxes = new Map();
+    /** The chats that wait now, by voice and messaging kind; null where one of the sources could not be read. */
+    const stillWaiting = new Map();
     for (const voice of voices) {
       const fresh = [];
       arrived.set(voice.id, fresh);
@@ -231,9 +234,18 @@ function createInitiativeCheck({
         const key = JSON.stringify([voice.id, source.server ?? '', source.kind]);
         const seen = held.get(key);
         let items;
+        const chatsOf = isMessaging(source.kind) ? `${voice.id}|${source.kind}` : null;
         try {
           items = await read(voice.id, source);
+          if (chatsOf && stillWaiting.get(chatsOf) !== null) {
+            const ids = stillWaiting.get(chatsOf) ?? new Set();
+            items.forEach(({ id }) => ids.add(id));
+            stillWaiting.set(chatsOf, ids);
+          }
         } catch (error) {
+          if (chatsOf) {
+            stillWaiting.set(chatsOf, null);
+          }
           log.info(
             `[initiative] ${person.id}: ${source.kind} of ${voice.id} was skipped (${error?.message ?? error}${error?.why ? `: ${error.why}` : ''})`,
           );
@@ -298,8 +310,29 @@ function createInitiativeCheck({
       return found;
     };
 
+    /** A message answered since it was noticed, from a phone say, is no longer anybody's to look at. */
+    const answered = (voice, { kind, id }) => {
+      const ids = stillWaiting.get(`${voice}|${kind}`);
+      return ids != null && !ids.has(id);
+    };
+    const unanswered = (voice, round) => {
+      const dropped = (round?.items ?? []).filter((item) => answered(voice, item));
+      if (dropped.length === 0) {
+        return round;
+      }
+      const news = withNews(
+        round.news,
+        dropped.map(({ kind }) => ({ kind, count: -1 })),
+      ).filter(({ count }) => count > 0);
+      const items = round.items.filter((item) => !answered(voice, item));
+      return news.length > 0 || items.length > 0 ? { ...round, news, items } : undefined;
+    };
+
     for (const voice of voices) {
-      const waiting = (state.pending ?? []).find((round) => round.voice === voice.id);
+      const waiting = unanswered(
+        voice.id,
+        (state.pending ?? []).find((round) => round.voice === voice.id),
+      );
       const counts = new Map();
       for (const { kind } of own.get(voice.id)) {
         counts.set(kind, (counts.get(kind) ?? 0) + 1);
@@ -333,7 +366,9 @@ function createInitiativeCheck({
             .map((item) => ({ ...item, quiet: !(boxes.get(item.box)?.voices.size > 1) })),
         ),
         shared: sharedWith(voice.id),
-        others: merged(waiting?.others, others.get(voice.id)).slice(-MAX_OTHERS),
+        others: merged(waiting?.others, others.get(voice.id))
+          .filter((item) => !answered(voice.id, item))
+          .slice(-MAX_OTHERS),
       });
     }
     /** Those that waited go first, so a voice late in the list is not left behind for good. */

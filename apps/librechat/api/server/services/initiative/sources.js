@@ -10,6 +10,7 @@ const mongoose = require('mongoose');
 const { withoutAsked } = require('~/server/services/outside/askedChats');
 const { logger, tenantCollection } = require('@librechat/data-schemas');
 const { SourceError, createSession, textOf } = require('./session');
+const { isMessaging, waitingChats } = require('./messaging');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ITEMS = 200;
@@ -208,13 +209,19 @@ function createReader({ person, contextOf, agents, now }) {
 
   /** What `source` of `voice` holds now; throws when it cannot be read. */
   async function read(voice, source) {
-    const items = await (source.kind === 'chats' ? chatItems(voice) : connectorItems(source)).catch(
-      (error) => {
-        throw error instanceof SourceError
-          ? error
-          : new SourceError('call_failed', [error?.name, error?.code].filter(Boolean).join(' '));
-      },
-    );
+    const look = () => {
+      if (source.kind === 'chats') {
+        return chatItems(voice);
+      }
+      return isMessaging(source.kind)
+        ? waitingChats({ source, call, tools: session.tools, now })
+        : connectorItems(source);
+    };
+    const items = await look().catch((error) => {
+      throw error instanceof SourceError
+        ? error
+        : new SourceError('call_failed', [error?.name, error?.code].filter(Boolean).join(' '));
+    });
     return items.slice(0, MAX_ITEMS);
   }
 

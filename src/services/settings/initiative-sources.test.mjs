@@ -135,3 +135,10 @@ test("a tool that answers a link to a file anyone holding it can open is no roun
   const listed = [{ name: "get_gmail_message_content" }, { name: "get_gmail_attachment_content" }, { name: "get_drive_file_download_url" }, { name: "search_drive_files" }];
   assert.deepEqual(initiativeReads(doc, { email: "owner@example.com" }, { voice: "chat", tools: { post: listed } }).reads.post, ["get_gmail_message_content"]);
 });
+
+test("a messaging account is a source only where every read it takes is the voice's", () => {
+  const chat = { name: "wa", hosted: { kind: "openwa" }, transport: { kind: "streamable-http", url: "http://127.0.0.1:2785/mcp" }, auth: { kind: "header", ref: "K" }, readTools: ["SessionFindAll", "SessionGetChats", "MessageHistory"] };
+  const [probe] = ask(tenant([{ id: "chat", servers: ["wa"] }], [chat])).voices[0].sources;
+  assert.deepEqual([probe.kind, probe.server, probe.needs], ["whatsapp", "wa", undefined]);
+  assert.deepEqual(ask(tenant([{ id: "chat", servers: ["wa"], deny: { wa: ["MessageHistory"] } }], [chat])).voices[0].sources, []);
+});

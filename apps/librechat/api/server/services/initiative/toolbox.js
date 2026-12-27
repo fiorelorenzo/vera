@@ -15,6 +15,7 @@ const { withoutAsked } = require('~/server/services/outside/askedChats');
 const { createHash } = require('node:crypto');
 const { logger, tenantCollection } = require('@librechat/data-schemas');
 const { matcherOf } = require('./asked');
+const { isMessaging } = require('./messaging');
 const { SourceError, createSession, textOf } = require('./session');
 const { records } = require('./sources');
 
@@ -50,6 +51,10 @@ const ITEM_READS = {
     /^(?:list|search)_?\w*(?:issues|notifications)/i,
     /^(?:(?:get|read)_?\w*issue|searchentities)$/i,
   ],
+  /** A chat that waits is named to the round by its id: what it needs is to read it. */
+  whatsapp: [/^SessionFindAll$/, /^MessageHistory$/],
+  telegram: [/^get_history$/],
+  slack: [/^slack_read_channel$/, /^slack_read_thread$/],
 };
 
 /** An address that says how to get there: any scheme, or `//host`. */
@@ -112,8 +117,9 @@ const MIN_CONTENT_CHARS = 200;
 
 /** Every string in a call's arguments, lower case. */
 function stringsOf(value, found = []) {
-  if (typeof value === 'string') {
-    found.push(value.toLowerCase());
+  /** Telegram names a chat by a number. */
+  if (typeof value === 'string' || typeof value === 'number') {
+    found.push(String(value).toLowerCase());
   } else if (value !== null && typeof value === 'object') {
     Object.values(value).forEach((child) => stringsOf(child, found));
   }
@@ -473,7 +479,7 @@ async function createToolbox({
     const of = allowed.filter(({ server }) => server === source.server);
     (ITEM_READS[source.kind] ?? []).forEach((pattern, at) => {
       const chosen =
-        (at === 0 && of.find(({ tool }) => own.includes(tool.name))) ||
+        (at === 0 && !isMessaging(source.kind) && of.find(({ tool }) => own.includes(tool.name))) ||
         of.find(({ tool }) => pattern.test(tool.name));
       if (chosen) {
         direct.add(chosen.full);

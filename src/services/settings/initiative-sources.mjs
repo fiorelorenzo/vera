@@ -42,6 +42,11 @@ const PROBES = {
   // The inbox, not the list of cards: it holds what others did that concerns the person, never their own changes (or Vera's as them).
   // Its answer is TOON, not JSON: an entry is a "-" line, then its id and its time.
   linear: [{ kind: "tracker", tools: [{ tool: "ListInboxNotifications", args: { limit: 50 } }], pattern: "^ *-\\n +id: (\\S+)\\n +createdAt: (\\S+)" }],
+  // The three messaging accounts are read chat by chat in the head (`initiative/messaging.js`): `tools` is the listing, `needs`
+  // the other reads it takes. None of them moves a read mark or says the person is typing.
+  whatsapp: [{ kind: "whatsapp", needs: ["SessionFindAll", "MessageHistory"], tools: [{ tool: "SessionGetChats" }] }],
+  telegram: [{ kind: "telegram", needs: ["get_me", "get_history"], tools: [{ tool: "list_chats" }] }],
+  slack: [{ kind: "slack", needs: ["slack_read_channel", "slack_read_thread"], tools: [{ tool: "slack_search_public_and_private" }] }],
   // The v2 server: its resources name `cloudId` beside each product's `id` ("jira"), and its search takes `view` and `fields`.
   atlassian: [
     {
@@ -74,8 +79,8 @@ function probesOf(tenant, voice, server) {
   const may = (tool) => held(voice, server, tool) && isRead(server, tool, tenant);
   return (PROBES[entry.id] ?? []).flatMap((probe) => {
     const tools = probe.tools.filter(({ tool }) => may(tool));
-    if (tools.length === 0 || (probe.prepare && !may(probe.prepare.tool))) return [];
-    const { head, ...rest } = probe;
+    if (tools.length === 0 || (probe.prepare && !may(probe.prepare.tool)) || !(probe.needs ?? []).every(may)) return [];
+    const { head, needs: _needs, ...rest } = probe;
     return [{ server: server.name, account: accountOf(server), ...rest, ...(head && may(head.tool) ? { head } : {}), tools }];
   });
 }
