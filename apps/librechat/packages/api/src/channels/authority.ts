@@ -20,6 +20,7 @@ import type { AgentChannelRecord } from '@librechat/data-schemas';
 import type { ChannelIdentityDependencies } from './identity';
 import { isTwoFactorEnrollmentRequired } from '~/auth/twoFactor';
 import { createChannelIdentityService } from './identity';
+import { roleDocumentOf } from '~/tenant/roleSum';
 
 export interface ChannelAuthorityDependencies {
   channels: Pick<AgentChannelMethods, 'getAgentChannelMetadata'>;
@@ -90,7 +91,7 @@ export function createChannelAuthority(deps: ChannelAuthorityDependencies): Chan
         return false;
       if (!user.role) return false;
       const [role, config, active, permissions] = await Promise.all([
-        deps.getRole(user.role),
+        roleDocumentOf(user, deps.getRole), // TENANT-ONLY
         deps.getConfig(user),
         deps.isPrincipalActive(userId),
         deps.getAgentPermissions(channel.agentId, { id: userId, role: user.role }),

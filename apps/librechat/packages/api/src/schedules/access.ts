@@ -7,6 +7,7 @@ import {
 } from 'librechat-data-provider';
 import type { SystemCapability } from '@librechat/data-schemas';
 import type { ScheduleUserContext } from './types';
+import { roleDocumentOf } from '~/tenant/roleSum';
 
 type AgentAccess = 'ok' | 'missing' | 'forbidden';
 
@@ -50,7 +51,7 @@ export function createResolveAgentFireAccess(deps: AgentFireAccessDeps) {
     // Mirror the chat route's checkAccess, which reads the role's AGENTS:USE directly
     // and does NOT special-case admins: an admin whose role has AGENTS:USE disabled is
     // rejected there, so the precheck must reject too — otherwise every fire 403s.
-    const role = await deps.getRoleByName(user.role);
+    const role = await roleDocumentOf(user, deps.getRoleByName); // TENANT-ONLY
     if (role?.permissions?.[PermissionTypes.AGENTS]?.[Permissions.USE] !== true) {
       return 'forbidden';
     }

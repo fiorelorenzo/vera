@@ -51,8 +51,11 @@
 //     never touched at all - the startup seed gives it everything (`seedSystemGrants`,
 //     `packages/data-schemas/src/methods/systemGrant.ts:516-546`).
 //   - members: LibreChat's `user.role` is a single string, so an account takes exactly one
-//     role: of a person listed in several, the administrators' first, else the first of the
-//     file (`rostersOf`). Adding to a role moves them out of the previous one upstream (POST
+//     role there: of a person listed in several, the administrators' first, else the first of the
+//     file (`rostersOf`). Their other roles, `USER` among them where `access.member.members` names
+//     them, are kept in `user.extraRoles` through `/api/admin/extra-roles` (the fork's
+//     `tenant/extraRoles.ts`), and taken from whoever holds one the file no longer gives. Adding
+//     to a role moves them out of the previous one upstream (POST
 //     /members sets `role: name`, `packages/api/src/admin/roles.ts:553`). An email dropped from
 //     EVERY role's roster is demoted to USER - the offboarding direction this file exists to
 //     make expressible - while an email that moved between two declared roles is simply
@@ -73,7 +76,7 @@ import { fileURLToPath } from "node:url";
 import { loadTenant, PERMISSION_CAPABILITIES, SYSTEM_CAPABILITIES } from "../tenant/tenant.mjs";
 import { librechatLoginFile, tenantDir } from "../tenant/tenant-dir.mjs";
 import { headSession, headSessionFile } from "../tenant/head-session.mjs";
-import { agentMode, ownerEmail, rostersOf } from "../tenant/capabilities.mjs";
+import { agentMode, normalizeEmail, ownerEmail, rosteredEmails, rostersOf } from "../tenant/capabilities.mjs";
 import { sectionPermissions, adminPermissions } from "../tenant/sections.mjs";
 
 const BASE = process.env.LIBRECHAT_URL ?? "http://127.0.0.1:3080";
@@ -225,6 +228,61 @@ export async function findUserByEmail(base, token, email) {
   return hits[0];
 }
 
+/**
+ * The head roles `email` holds beside the one their account takes: every other declared role that lists them, and `USER` where
+ * `access.member.members` names them too. None for a person in no declared role, whose one role is `USER`.
+ */
+export function extraHeadRoles(tenant, email) {
+  const listed = rostersOf(tenant, email);
+  if (listed.length === 0) return [];
+  const names = listed.slice(1).map((role) => (role.admin ? "ADMIN" : role.name));
+  if ((tenant.access?.member?.members ?? []).some((each) => normalizeEmail(each) === email)) names.push("USER");
+  return names;
+}
+
+/** The accounts holding an extra role, `[{ userId, email, extraRoles }]`, or null on a head that keeps none (it answers 404). */
+async function readExtraRoles(base, token) {
+  try {
+    return (await api(base, token, "/api/admin/extra-roles"))?.users ?? [];
+  } catch (err) {
+    if (!String(err.message).includes("-> 404")) throw err;
+    return null;
+  }
+}
+
+/**
+ * The steps that give each account the extra roles the file gives it, after the steps that move members: the head drops an
+ * account's extra roles when its one role changes, so a moved account is given them again.
+ */
+async function planExtraRoles(tenant, base, token, moves, warnings) {
+  const wanted = new Map();
+  for (const email of new Set(rosteredEmails(tenant))) {
+    const names = extraHeadRoles(tenant, email);
+    if (names.length > 0) wanted.set(email, names);
+  }
+  const holders = await readExtraRoles(base, token);
+  if (holders === null) {
+    if (wanted.size > 0) throw new Error(`this head keeps one role for each account, and the file gives ${[...wanted.keys()].join(", ")} more than one: update the head first`);
+    return [];
+  }
+  const moved = new Set(moves.filter((step) => step.action.endsWith("-member")).map((step) => step.email));
+  const held = new Map(holders.map((holder) => [normalizeEmail(holder.email), holder]));
+  const steps = [];
+  for (const email of new Set([...wanted.keys(), ...held.keys()])) {
+    const names = wanted.get(email) ?? [];
+    const holder = held.get(email);
+    const now = holder?.extraRoles ?? [];
+    if (!moved.has(email) && now.length === names.length && names.every((name) => now.includes(name))) continue;
+    const userId = holder?.userId ?? (await findUserByEmail(base, token, email))?.id;
+    if (userId === undefined) {
+      warnings.push(`${email} has no account yet; their other roles are given once they sign in`);
+      continue;
+    }
+    steps.push({ action: "set-extra-roles", email, userId, roles: names });
+  }
+  return steps;
+}
+
 // --- plan --------------------------------------------------------------------------------
 
 /**
@@ -285,6 +343,7 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
   }
   steps.push(...planMember(tenant, await readRole(base, token, "USER")));
   steps.push(...planAdmin(await readRole(base, token, "ADMIN"), tenant));
+  steps.push(...(await planExtraRoles(tenant, base, token, steps, warnings)));
   return { steps, warnings };
 }
 
@@ -296,6 +355,7 @@ export function describeStep(step) {
     case "revoke": return `revoke ${step.capability} from role ${step.role}`;
     case "assign-member": return `assign ${step.email} to ${step.role}`;
     case "remove-member": return `remove ${step.email} from ${step.role} (back to USER)`;
+    case "set-extra-roles": return step.roles.length > 0 ? `give ${step.email} ${step.roles.join(", ")} beside their role` : `take ${step.email}'s other roles`;
     default: return step.action;
   }
 }
@@ -319,6 +379,9 @@ async function applyStep(base, token, step) {
       return;
     case "remove-member":
       await api(base, token, `/api/admin/roles/${encodeURIComponent(step.role)}/members/${step.userId}`, "DELETE");
+      return;
+    case "set-extra-roles":
+      await api(base, token, `/api/admin/extra-roles/${step.userId}`, "PUT", { roles: step.roles });
       return;
     default:
       throw new Error(`unknown step ${step.action}`);

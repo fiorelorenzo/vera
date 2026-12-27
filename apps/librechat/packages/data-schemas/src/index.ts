@@ -15,6 +15,7 @@ export { APPROVAL_LEDGER_STATES } from './types/approvalDecision';
 /* TENANT-ONLY */
 export { ChatProjectParentError, MAX_CHAT_PROJECT_DEPTH } from './methods/chatProjectParent';
 export { projectMemoryTag, cleanMemoryTags } from './methods/chatProjectMemory';
+export { rolesHeld, type RoleAccount } from './tenant/rolesHeld';
 export {
   sharedChatProjects,
   isSharedChatProject,

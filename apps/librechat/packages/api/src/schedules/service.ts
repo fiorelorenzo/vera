@@ -62,6 +62,7 @@ import { startScheduleEngine } from './engine';
 import { withCapacitySlot } from './capacity';
 import { isEnabled } from '../utils/common';
 import { ownKeyHoldings } from '../utils/ownKey'; // TENANT-ONLY
+import { roleDocumentOf } from '~/tenant/roleSum'; // TENANT-ONLY
 
 /** Recordable terminal/paused run outcome, as accepted by `recordRunOutcome`. */
 type ScheduleRunOutcomeStatus = Parameters<ScheduleMethods['recordRunOutcome']>[0]['status'];
@@ -711,7 +712,7 @@ export function createSchedulesService(
       };
     },
     hasScheduleAccess: async (user) => {
-      const role = await methods.getRoleByName(user.role);
+      const role = await roleDocumentOf(user, methods.getRoleByName); // TENANT-ONLY
       return role?.permissions?.[PermissionTypes.SCHEDULES]?.[Permissions.USE] === true;
     },
     isOutOfBalance: async (user) => {

@@ -769,10 +769,10 @@ function unwrapAggregateBatch<Projection>(
   return batch.rows;
 }
 
-function configSlots(userId: string, role: string, groups: readonly GroupProjection[]) {
+function configSlots(userId: string, roles: string[], groups: readonly GroupProjection[]) {
   return [
     { principalType: PrincipalType.ROLE, principalId: BASE_CONFIG_PRINCIPAL_ID },
-    { principalType: PrincipalType.ROLE, principalId: role },
+    ...roles.map((role) => ({ principalType: PrincipalType.ROLE, principalId: role })),
     ...groups.map((group) => ({
       principalType: PrincipalType.GROUP,
       principalId: group._id.toHexString(),
@@ -1168,7 +1168,7 @@ export function createMCPAuthorityMethods(
     const sortedGroups = groups.sort((left, right) =>
       left._id.toHexString().localeCompare(right._id.toHexString()),
     );
-    const slots = configSlots(userId, roleName, sortedGroups);
+    const slots = configSlots(userId, roleNames, sortedGroups);
     const lookupNames = [
       ...new Set(targets.flatMap((target) => [target.serverName, target.normalizedServerName])),
     ];

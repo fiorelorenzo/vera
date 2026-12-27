@@ -119,6 +119,10 @@ A narrow read runs through the pass (`readThrough`): a query of a model for anyt
 
 The installation's own work over people's records names why, from the closed list `INSTALLATION_REASONS`: `installationWork` within the tenant (erasure, export, an administrator's usage, the lists of guests and invitations), `runAsSystem` across tenants. Every file that uses `runAsSystem` or the database driver past the models is listed with its reason in `apps/librechat/config/system-calls.js`, and a spec fails on a new use.
 
+## Several roles on the head
+
+A person's account has one head role in `role` and their others in `extraRoles` ([Several roles](../administer/multi-user.md#several-roles)). An ACL entry, a capability or a configuration override reaches them through `getUserPrincipals`, which reads `extraRoles` from the account and adds a principal for each. A permission of a role is asked through `packages/api/src/tenant/roleSum.ts`, which adds up the documents of every role they hold. `extraRoles` counts only beside the `role` the account holds now, is written by `/api/admin/extra-roles` alone (the role sync), and is dropped by any other write that changes `role`. Every other read of `role`, and every read of a role document, is listed with why one role is enough there in `apps/librechat/config/role-reads.js`, and a spec fails on a new one.
+
 ## Queries that name no owner
 
 Before anything is refused, the head can say what would be. It is off unless `VERA_OWNER_REPORT` is set: `true` logs one warning a place (`[owner] would refuse ...`), an absolute path appends one JSON line a place to that file. A report holds the collection, the operation, the calling file and the one it was called from, why (no person named, or another one) and who asked (a signed-in person or nobody). It never holds a filter or a record, and the query runs exactly as before.

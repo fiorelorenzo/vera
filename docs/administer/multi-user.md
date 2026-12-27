@@ -62,7 +62,7 @@ An address may be in the `members` of more than one role. The host services then
 
 The head's account has one role, `role`: the administrators' one, else the first of the file that lists the person. Its others are in `extraRoles`, which the head reads from the account and never from a request, and counts only beside the role it was written for; a release before reads `role` alone and so gives less, never more. A chat, a project or anything else shared with any of their roles reaches the person.
 
-Settings gives a person one role. A release before this rule cannot load a file with two, so Settings writes neither a second role nor `access.member.members` until the release after the one that reads them; a file edited by hand that has either cannot be rolled back past this release. A role's feature permissions on the head (prompts, agents, sharing and the rest) are still those of `role` alone: until they add up too, give a second role to nobody.
+Settings gives a person one role. A release before this rule cannot load a file with two, so Settings writes neither a second role nor `access.member.members` until the release after the one that reads them; a file edited by hand that has either cannot be rolled back past this release. A feature of the head (prompts, agents, sharing and the rest) is on for a person where any of their roles turns it on. `veractl apply` and an update write their `extraRoles` with the role sync.
 
 ## Capabilities
 
