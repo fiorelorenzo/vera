@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HEAD_PORT, NEXT_PORT, readActive, renderSwitchCaddyfile, switchPaths, writeSwitch } from "./head-switch.mjs";
-import { MIGRATIONS, stampTenantRecords, appliedIds, pendingMigrations, runMigrations } from "./migrations.mjs";
+import { MIGRATIONS, checkUnstampedRecords, stampTenantRecords, appliedIds, pendingMigrations, runMigrations } from "./migrations.mjs";
 import { currentRecord, restoreSnapshot, snapshot, updatePaths, updateRunning, writeJson, backupLockFile, backupRunning, holdBackupLock } from "./state.mjs";
 import { REGISTRY_LOGIN, readRegistryLogin, withDockerLogin } from "./login.mjs";
 
@@ -191,4 +191,11 @@ test("a backup says it works with a lock kept fresh until it lets go, and a lock
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("doctor warns about records without a tenant, and says nothing it could not ask", async () => {
+  const answering = (stdout, code = 0) => checkUnstampedRecords({ tenantId: "alpha", exec: async () => ({ code, stdout, stderr: "" }) });
+  assert.deepEqual(await answering('{"matters":2}\n'), { name: "unstamped-records", status: "warn", reason: "records without a tenant, hidden from their owner: matters 2" });
+  assert.equal((await answering("{}\n")).status, "pass");
+  assert.equal((await answering("", 1)).status, "skipped");
 });

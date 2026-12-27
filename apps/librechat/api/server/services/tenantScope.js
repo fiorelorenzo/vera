@@ -30,15 +30,18 @@ async function stampInstallationRecords() {
   if (!tenantId) {
     return;
   }
-  const { stamped, refused } = await stampTenant(mongoose.connection.db, tenantId);
+  const { stamped, refused, removed } = await stampTenant(mongoose.connection.db, tenantId);
   const count = Object.values(stamped).reduce((sum, each) => sum + each, 0);
   if (count > 0) {
     logger.info(`[tenant] gave ${count} records of before their tenant`, stamped);
   }
+  if (Object.keys(removed).length > 0) {
+    logger.info('[tenant] removed records written twice that Vera makes again', removed);
+  }
   if (Object.keys(refused).length > 0) {
+    const said = Object.entries(refused).map(([name, count]) => `${name} ${count}`);
     logger.warn(
-      '[tenant] some records stay without a tenant: a unique index holds them both ways',
-      refused,
+      `[tenant] records stay without a tenant, hidden from their owner, since a unique index holds each both ways: ${said.join(', ')}`,
     );
   }
 }

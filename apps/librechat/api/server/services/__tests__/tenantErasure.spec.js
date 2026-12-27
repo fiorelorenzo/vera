@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
-const { createModels, createMethods } = require('@librechat/data-schemas');
+const { createModels, createMethods, tenantStorage } = require('@librechat/data-schemas');
 const { createErasures, erasingAddresses, isErasingAddress } = require('../tenantErasure');
 const records = require('../tenantErasureRecords');
 const { createFileEraser } = require('../tenantErasureFiles');
@@ -690,6 +690,17 @@ describe('the head’s own records', () => {
     }
     return out;
   }
+
+  it('takes what is under their address in their tenant or written with none, and no other tenant’s', async () => {
+    await seed(ADA, 'ada@example.com');
+    const invited = mongoose.connection.collection('tenantinviteds');
+    await invited.insertMany([
+      { email: 'ada@example.com', tenantId: 'alpha' },
+      { email: 'ada@example.com', tenantId: 'beta' },
+    ]);
+    await tenantStorage.run({ tenantId: 'alpha' }, async () => eraser()(person()));
+    expect((await invited.find().toArray()).map((row) => row.tenantId)).toEqual(['beta']);
+  });
 
   it('erases one person’s records and files, passes their shared project to the owner, and leaves the other person’s', async () => {
     const GRACE = 'b'.repeat(24);
