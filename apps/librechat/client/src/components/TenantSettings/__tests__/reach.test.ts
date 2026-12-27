@@ -236,6 +236,8 @@ describe('a change of voices and connectors alone', () => {
   it('says the assistant restarts only where it cannot take it, and anything beside it says what it did', () => {
     const voice = stage(EMPTY_STAGED, config, ['voices', 0, 'label'], 'V');
     expect(reach(voice).onlyIfNeeded).toBe(true);
+    const more = stage(EMPTY_STAGED, config, ['voices'], [...config.voices, { id: 'new' }]);
+    expect(reach(more).onlyIfNeeded).toBe(false);
     expect(reach(stageFile(voice, '', 'prompts/voice/main.md', 'x')).onlyIfNeeded).toBe(true);
     expect(reach(stage(voice, config, ['features', 'watch'], true)).onlyIfNeeded).toBe(false);
     expect(reach(stageFile(voice, '', 'legal/privacy.md', 'x')).onlyIfNeeded).toBe(false);

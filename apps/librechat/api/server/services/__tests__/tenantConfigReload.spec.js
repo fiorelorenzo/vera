@@ -90,6 +90,9 @@ describe('taking it', () => {
       setYamlServerOptions: () => calls.push('options'),
       addServer: async (name) => calls.push(`add ${name}`),
       addServerStub: async (name) => calls.push(`stub ${name}`),
+      getAllServerConfigs: async () => ({ notes: { toolFunctions: { write: {} } } }),
+      inspectServerUpdate: async () => ({ toolFunctions: { write: {} } }),
+      commitServerUpdate: async (name) => calls.push(`update ${name}`),
     };
     return {
       calls,
@@ -107,6 +110,7 @@ describe('taking it', () => {
         connectAppServers: async () => calls.push('connect'),
       }),
       mergeAppTools: async () => calls.push('tools'),
+      noteLateServers: (names) => calls.push(`late ${names}`),
     };
   };
 
@@ -114,7 +118,15 @@ describe('taking it', () => {
     put(added());
     const deps = parts();
     await expect(reload(deps)).resolves.toEqual({ applied: true, added: ['notes'] });
-    expect(deps.calls).toEqual(['publish', 'tools', 'options', 'add notes', 'tools', 'connect']);
+    expect(deps.calls).toEqual([
+      'late notes',
+      'publish',
+      'tools',
+      'options',
+      'add notes',
+      'tools',
+      'connect',
+    ]);
     await expect(reload(deps)).resolves.toEqual({ applied: true, added: [] });
   });
 
@@ -124,7 +136,7 @@ describe('taking it', () => {
     put(added());
     const refused = parts({ ok: false });
     await expect(reload(refused)).resolves.toMatchObject({ applied: false, invalid: true });
-    expect(refused.calls).toEqual(['publish']);
+    expect(refused.calls).toEqual(['late notes', 'publish']);
     /* Still compared with what it runs on, so a good file is taken afterwards. */
     await expect(reload(parts())).resolves.toEqual({ applied: true, added: ['notes'] });
   });
@@ -140,6 +152,31 @@ describe('taking it', () => {
     expect(stale).toMatchObject({ applied: false });
     expect(stale.invalid).toBeUndefined();
     await expect(take('another', parts())).resolves.toMatchObject({ applied: false });
+  });
+
+  it('does not call taken a file that changed while it was being taken', async () => {
+    put(added());
+    const deps = parts();
+    const publish = deps.reloadConfigCaches;
+    deps.reloadConfigCaches = async () => {
+      put(BASE);
+      return publish();
+    };
+    await expect(reload(deps)).resolves.toMatchObject({ applied: false });
+    expect(deps.calls).not.toContain('add notes');
+  });
+
+  it('asks a local connector again after a restart of its service, and keeps what changed', async () => {
+    put(added());
+    await reload(parts());
+    const deps = parts();
+    await reload(deps);
+    expect(deps.calls).toEqual(['tools']);
+    deps.registry.inspectServerUpdate = async () => ({
+      toolFunctions: { write: {}, erase: {} },
+    });
+    await reload(deps);
+    expect(deps.calls).toContain('update notes');
   });
 
   it('does not touch anything for a change it refuses', async () => {

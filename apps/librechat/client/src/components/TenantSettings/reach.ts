@@ -132,6 +132,13 @@ export type Reach = {
 };
 
 /** Whether all that is staged is about voices and connectors, their prompts and pictures. */
+/** Whether the voices are still the same ones: adding or removing one is read at start, so it restarts. */
+function sameVoices(config: Record<string, any> | undefined, staged: Staged): boolean {
+  const ids = (voices: unknown) =>
+    ((voices ?? []) as Array<{ id?: string } | undefined>).map((voice) => voice?.id).join();
+  return ids(config?.voices) === ids(currentValue(config, staged, ['voices']));
+}
+
 function voicesAndConnectors(staged: Staged): boolean {
   const others = staged.secrets || staged.signIn !== undefined;
   return (
@@ -218,6 +225,9 @@ export function reachOf(
     everyone: everyone || (roles.size === 0 && voices.size === 0),
     roles: [...roles],
     voices: [...voices],
-    onlyIfNeeded: (restart === 'sync' || restart === 'render') && voicesAndConnectors(staged),
+    onlyIfNeeded:
+      (restart === 'sync' || restart === 'render') &&
+      voicesAndConnectors(staged) &&
+      sameVoices(config, staged),
   };
 }

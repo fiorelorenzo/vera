@@ -13,6 +13,7 @@ import type { TextWriter } from '../writer';
 import { isHITLEnabled, mapToolApprovalPolicy } from './policy';
 import type { ToolHolder } from './unknownTool';
 import { createRunToolCatalog, createUnknownToolHook } from './unknownTool';
+import { lateServerAsk } from './lateServers';
 import { buildToolApprovalHooks } from './hooks';
 import { createAskCallsHook, createReadCallsHook } from './readCalls';
 import { WRITER_HOOK_TIMEOUT_MS } from '../writer/writer';
@@ -193,6 +194,8 @@ export function buildHITLRunWiring(
       ],
     });
   }
+  /* TENANT-ONLY: a connector added since this run read its rules has none in them. */
+  const addedSince = lateServerAsk(context.appConfig?.mcpConfig);
   // Static config-driven policy (mode/allow/deny/ask) — the baseline.
   onPreToolUse(
     withNormalizedEdits(async (input, signal) => {
@@ -200,10 +203,11 @@ export function buildHITLRunWiring(
       const listed = isChatFree(activePolicy, input.toolName, input.toolInput)
         ? { ...activePolicy, allow: [...(activePolicy?.allow ?? []), input.toolName] }
         : activePolicy;
-      return createToolPolicyHook(mapToolApprovalPolicy(listed, input.toolName) ?? {})(
-        input,
-        signal,
-      );
+      const answer = await createToolPolicyHook(
+        mapToolApprovalPolicy(listed, input.toolName) ?? {},
+      )(input, signal);
+      const late = addedSince(input.toolName);
+      return late && answer.decision !== 'deny' ? late : answer;
     }),
   );
 

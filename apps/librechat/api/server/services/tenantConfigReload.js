@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
- * Takes a new `librechat.yaml` into the running head, so a voice or a connector added in Settings works with no restart
+ * Takes a new `librechat.yaml` into the running head, so a connector added or a voice reworded in Settings works with no restart
  * (docs/develop/tenant-settings.md). Only a change that can be proven safe while turns run is taken: connectors added, voices
  * added or worded differently, and approval rules that only grow. Anything else is refused with the reason and the host
  * restarts the head, as before. A file that does not load never replaces the configuration the head has.
@@ -106,6 +106,14 @@ const head = () => ({
   ...require('~/config'),
 });
 
+/** An app connector on this machine: a service of the product, which applying a change may have restarted. */
+const isLocal = (config) =>
+  /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])([:/]|$)/.test(config?.url ?? '');
+
+/** What a connector says it offers, as it would be stored. */
+const offered = (config) =>
+  JSON.stringify([config?.toolFunctions, config?.serverInstructions, config?.capabilities]);
+
 /** Lists every app connector's tools in the tool cache, which a load of the configuration empties. */
 async function listTools({ getAppConfig, getMCPManager, mergeAppTools }) {
   const appConfig = await getAppConfig({ baseOnly: true });
@@ -113,6 +121,36 @@ async function listTools({ getAppConfig, getMCPManager, mergeAppTools }) {
     (await getMCPManager().getAppToolFunctions()) || {},
     appConfig.availableTools || {},
   );
+}
+
+/**
+ * Asks the local connectors `names` again for what they offer, since a restarted service may offer something else, and keeps
+ * what changed. One that does not answer keeps what it had.
+ */
+async function relist(names, parts) {
+  const { getAppConfig, getMCPServersRegistry } = parts;
+  const appConfig = await getAppConfig({ baseOnly: true });
+  const local = names.filter((name) => isLocal(appConfig.mcpConfig?.[name]));
+  if (local.length === 0) {
+    return;
+  }
+  const registry = getMCPServersRegistry();
+  const held = await registry.getAllServerConfigs();
+  await Promise.all(
+    local.map(async (name) => {
+      try {
+        const now = await registry.inspectServerUpdate(name, appConfig.mcpConfig[name], 'CACHE');
+        if (offered(now) !== offered(held[name])) {
+          await registry.commitServerUpdate(name, now, 'CACHE');
+        }
+      } catch (error) {
+        require('@librechat/data-schemas').logger.warn(
+          `[tenantConfigReload] "${name}" was not listed again: ${error.message}`,
+        );
+      }
+    }),
+  );
+  await listTools(parts);
 }
 
 /**
@@ -164,10 +202,11 @@ async function apply(digest, parts) {
   if (running === null) {
     return { applied: false, reason: 'the head does not know what it started with' };
   }
+  const deps = parts ?? head();
   if (isDeepStrictEqual(running, next)) {
+    await relist(Object.keys(next.mcpServers ?? {}), deps);
     return { applied: true, added: [] };
   }
-  const deps = parts ?? head();
   /* Judged as valid before anything else: a refusal restarts the head, which must not be onto a file that does not load. */
   try {
     await deps.loadCustomConfig(false, { mode: 'reload' });
@@ -178,6 +217,11 @@ async function apply(digest, parts) {
   if (reason !== null) {
     return { applied: false, reason };
   }
+  const added = Object.keys(next.mcpServers ?? {}).filter(
+    (name) => !Object.hasOwn(running.mcpServers ?? {}, name),
+  );
+  /* Before they are published: a turn that read its rules earlier asks before using one. */
+  deps.noteLateServers(added);
   const report = await deps.reloadConfigCaches();
   if (report.loaded?.ok !== true) {
     return { applied: false, invalid: true, reason: 'the configuration does not load' };
@@ -186,10 +230,12 @@ async function apply(digest, parts) {
   if (!report.cleared) {
     return { applied: false, reason: 'the head could not drop the configuration it had cached' };
   }
-  const added = Object.keys(next.mcpServers ?? {}).filter(
-    (name) => !Object.hasOwn(running.mcpServers ?? {}, name),
-  );
+  /* The load read the file again: what was judged must be what it read. */
+  if (digestOf(fs.readFileSync(configPath(), 'utf8')) !== digest) {
+    return { applied: false, reason: 'the configuration changed while it was being taken' };
+  }
   await connect(added, deps);
+  await relist(Object.keys(running.mcpServers ?? {}), deps);
   running = next;
   return { applied: true, added };
 }
