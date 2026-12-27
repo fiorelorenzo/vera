@@ -25,6 +25,17 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SUBSCRIPTION_PROXY_PORT } from "../providers/subscription-proxy.mjs";
 
+/**
+ * Where the settings of the tenant this installation serves are kept and changed: the tenant folder with its git history
+ * (`file`, the default), or the database (`database`, `VERA_SETTINGS_SOURCE`; the folder then follows it).
+ * @returns {"file" | "database"}
+ */
+export function settingsSource(env = process.env) {
+  const value = env.VERA_SETTINGS_SOURCE || "file";
+  if (value !== "file" && value !== "database") throw new Error(`VERA_SETTINGS_SOURCE "${value}" is neither file nor database`);
+  return value;
+}
+
 /** `$VERA_CONFIG_HOME`, else `$XDG_CONFIG_HOME/vera`, else `~/.config/vera`. */
 export function configHome(env = process.env, home = homedir()) {
   if (env.VERA_CONFIG_HOME) return env.VERA_CONFIG_HOME;

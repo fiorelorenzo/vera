@@ -1114,7 +1114,7 @@ changed (`src/cli/lib/avatars.mjs`).
 
 ## The operator's side: `veractl config`
 
-`tenant.yaml` is import and export as well as the store: `veractl config export|import|history|undo --tenant <id>`
+`tenant.yaml` is import and export as well as the store (or, with `VERA_SETTINGS_SOURCE=database`, a copy that follows the database's: [tenant settings](../tenant-settings.md)): `veractl config export|import|history|undo --tenant <id>`
 (`docs/operate/cli.md`) run the same code with no service needed. An import is validated by the schema, applied like any change and
 credited to `--as`; a shell is the operator, so an import is bound by the schema but not by what the head may write.
 
@@ -1222,6 +1222,5 @@ chat on another voice are the head's, read from the file by the verified email (
 ## Adding a person with a link
 
 The service has no part in the link itself and holds no secret of it: putting a person in a role is the ordinary `users.manage` change to `roles[].members`, and the invite
-or reset link is the head's own (`/api/tenant/invites`, `docs/administer/multi-user.md`, "Adding a person with a link"). Two things follow from that change. **A change to who is in a role is a
-`render` job** (`roles[].members` is in `TENANT_ACCESS`, which the head reads from the environment it starts with, so the head is recreated), and the job ends with `sync-roles --write` as every change under `roles`, which gives an existing account its
+or reset link is the head's own (`/api/tenant/invites`, `docs/administer/multi-user.md`, "Adding a person with a link"). Two things follow from that change. **Adding somebody who was in no role restarts nothing** (the job is `apply:access`: the head reads who holds a role as it is now, [tenant settings](../tenant-settings.md)); taking somebody out of a role, or moving them, is a `render` job (the head is recreated). Both end with `sync-roles --write`, which gives an existing account its
 head role. A person with no account yet has none to converge: the invite creates the account with the head role the file gives its address, and `sync-roles` finds it already in place.

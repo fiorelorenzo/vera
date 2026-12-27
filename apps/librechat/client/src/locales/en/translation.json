@@ -6104,6 +6104,7 @@
   "com_tenant_settings_activity": "Activity",
   "com_tenant_settings_chain_ok": "The activity log is intact.",
   "com_tenant_settings_chain_broken": "The activity log is broken at entry {{count}}.",
+  "com_tenant_settings_job_access_failed": "The people you added are saved, but cannot use their role yet. Try again.",
   "com_tenant_settings_job_applying": "Applying... one moment.",
   "com_tenant_settings_job_restarting": "Restarting the assistant... about a minute. It may be unavailable meanwhile.",
   "com_tenant_settings_job_done": "Done.",

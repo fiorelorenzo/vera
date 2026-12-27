@@ -8,7 +8,7 @@
 //
 // A request with no identity is a 401, a record belongs to the user it was stamped with, and a record with no stamp belongs to
 // `access.owner` (`scope.mjs`). The user comes only from the signed header: never from a body, a query string or a tool argument.
-import { loadTenant } from "./tenant.mjs";
+import { fileSettings } from "./settings-reader.mjs";
 import { tenantDir, tenantId as servedTenantId } from "./tenant-dir.mjs";
 import { createAuthorizer } from "../secrets/identity-service.mjs";
 import { normalizeEmail, ownerEmail } from "./capabilities.mjs";
@@ -18,26 +18,18 @@ import { ownerUserIdOf, ownsRecord, stampOf } from "./scope.mjs";
  * @param {object} opts
  * @param {string} opts.aud the audience the head signs for this service (`identityServers` in `access-export.mjs`)
  * @param {object | (() => object | null) | null} [opts.tenant] the tenant, or a function that returns it afresh. Default: the
- *   tenant the process serves (`VERA_TENANT_DIR` or `VERA_TENANT`), re-read on each use so an access change shows
- *   without a restart, with the last good copy kept when the file cannot be read; none configured refuses every request
+ *   tenant the process serves (`VERA_TENANT_DIR` or `VERA_TENANT`) through `fileSettings` (`settings-reader.mjs`), so an access
+ *   change shows without a restart; none configured refuses every request
  * @param {string} [opts.tenantId] names the identity key file; default the served tenant's id
  * @param {() => number} [opts.now]
  */
 export function serviceAccess({ aud, tenant, tenantId, now }) {
-  let last = null;
   const read =
     tenant !== undefined
       ? typeof tenant === "function"
         ? tenant
         : () => tenant
-      : () => {
-          try {
-            last = loadTenant(tenantDir());
-          } catch {
-            /* no tenant configured, or the file is mid-edit: keep the last one that loaded */
-          }
-          return last;
-        };
+      : fileSettings(tenantDir).current;
   const idOf = () => {
     try {
       return tenantId ?? servedTenantId();

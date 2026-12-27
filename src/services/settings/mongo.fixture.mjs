@@ -1,5 +1,6 @@
 // The part of the head's database the repositories and the GitHub sign-ins use, in memory, with MongoDB's own meaning of the operators
-// they write: equality, `$ne`, `$exists` and `$elemMatch` on arrays, the positional `$` and `$[name]` of an update, and upsert.
+// they write: equality, `$ne`, `$exists` and `$elemMatch` on arrays, the positional `$` and `$[name]` of an update, upsert, a `find`'s sort
+// and a unique index (a second document of one is refused with the database's code 11000).
 import { ObjectId } from "mongodb";
 
 const same = (a, b) => {
@@ -11,6 +12,7 @@ const same = (a, b) => {
 const clone = (value) => {
   if (value instanceof ObjectId) return new ObjectId(value.toHexString());
   if (value instanceof Date) return new Date(value.getTime());
+  if (Buffer.isBuffer(value)) return Buffer.from(value);
   if (Array.isArray(value)) return value.map(clone);
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, clone(each)]));
   return value;
@@ -75,21 +77,35 @@ function apply(doc, filter, update, { arrayFilters = [] } = {}) {
 /** `{ data, db }`: `data` is each collection's documents, which a test reads and changes as they would be on disk. */
 export function memoryMongo(data = {}) {
   const docs = (name) => (data[name] ??= []);
+  const unique = new Map();
+  const add = (name, doc) => {
+    const clash = (unique.get(name) ?? []).some((keys) => docs(name).some((each) => keys.every((key) => same(each[key], doc[key]))));
+    if (clash) throw Object.assign(new Error(`E11000 duplicate key in ${name}`), { code: 11000 });
+    docs(name).push(clone(doc));
+  };
   const collection = (name) => ({
+    createIndex: async (keys, options) => {
+      if (options?.unique) unique.set(name, [...(unique.get(name) ?? []), Object.keys(keys)]);
+    },
     countDocuments: async (filter) => docs(name).filter((doc) => matches(doc, filter)).length,
     findOne: async (filter) => clone(docs(name).find((doc) => matches(doc, filter)) ?? null),
-    find: (filter) => {
-      const cursor = { sort: () => cursor, limit: () => cursor, toArray: async () => clone(docs(name).filter((doc) => matches(doc, filter))) };
+    find: (filter, { sort } = {}) => {
+      const sorted = () => {
+        const found = docs(name).filter((doc) => matches(doc, filter));
+        for (const [key, way] of Object.entries(sort ?? {}).reverse()) found.sort((a, b) => (a[key] > b[key] ? way : a[key] < b[key] ? -way : 0));
+        return found;
+      };
+      const cursor = { sort: () => cursor, limit: () => cursor, toArray: async () => clone(sorted()) };
       return cursor;
     },
-    insertOne: async (doc) => void docs(name).push(clone(doc)),
+    insertOne: async (doc) => add(name, doc),
     updateOne: async (filter, update, options = {}) => {
       const doc = docs(name).find((each) => matches(each, filter));
       if (doc) apply(doc, filter, update, options);
       else if (options.upsert) {
         const made = clone(filter);
         apply(made, filter, update, options);
-        docs(name).push(made);
+        add(name, made);
       }
       return { matchedCount: doc ? 1 : 0 };
     },

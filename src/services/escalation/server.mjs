@@ -28,7 +28,7 @@ import { join, dirname } from "node:path";
 import { served } from "./served.mjs";
 import { brokerHolds } from "../../browsers/broker.mjs";
 import { tenantId, tenantDir } from "../../tenant/tenant-dir.mjs";
-import { loadTenant } from "../../tenant/tenant.mjs";
+import { fileSettings } from "../../tenant/settings-reader.mjs";
 import { createAuthorizer, readDerivationKey } from "../../secrets/identity-service.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 // The push transport.
@@ -84,15 +84,7 @@ const decisionLog = createDecisionLog();
 const timesLog = createTimesLog({ log: (line) => log(line) });
 // The tenant the identity checks read: loaded afresh (an access change shows without a restart), the last good one when the
 // file cannot be read (a half-written render must not leave the service without its access rules), null with none.
-let lastTenant = null;
-function currentTenant() {
-  try {
-    lastTenant = loadTenant(tenantDir());
-  } catch {
-    /* keep the last tenant that loaded */
-  }
-  return lastTenant;
-}
+const currentTenant = fileSettings(tenantDir).current;
 // What a browser must not be stopped under (an open question, a password asked for or held) is told to the browser broker, which owns the idle stop.
 const brokerPins = brokerHolds({
   headers: () => {

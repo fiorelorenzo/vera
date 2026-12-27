@@ -3,7 +3,9 @@
 // (render-librechat.mjs/render-env.mjs) and in src/install (the compose project): this only resolves
 // the tenant, decides where the result lands, and writes it. It never shells out to docker.
 import { clientsDir as installClientsDir, installEnvFile, subscriptionProxyPort } from "../../tenant/install.mjs";
-import { chmodSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync, existsSync, readFileSync, renameSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { accessForHead, withoutMembers } from "../../tenant/access-export.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { renderLibrechat } from "../../render/render-librechat.mjs";
@@ -36,7 +38,42 @@ export function rememberedAgentIds(outDir, env = process.env) {
   }
 }
 
-export const RENDER_TARGETS = ["librechat", "env", "compose", "avatars", "all"];
+export const RENDER_TARGETS = ["librechat", "env", "compose", "avatars", "access", "all"];
+
+/** Where a running head reads who holds which role (`services/tenantSettings.js`). */
+export const liveAccessFile = (outDir) => join(outDir, "live", "access.json");
+
+/** How many earlier definitions the file keeps: each change of one recreates the head, so more than a few means renders that keep failing. */
+const EARLIER_KEPT = 5;
+
+/**
+ * Writes `liveAccessFile`: with the head's environment, which holds the same at its start, and by itself when people are added
+ * to roles. Beside the current access it keeps the last one written under each earlier definition (`earlier`), for a head
+ * that has not been recreated on the current one. The directory is what compose mounts, so the file is replaced by a rename.
+ */
+function writeLiveAccess(tenant, outDir) {
+  // As the head reads it from its environment, so the two compare value by value.
+  const access = JSON.parse(JSON.stringify(accessForHead(tenant) ?? {}));
+  const path = liveAccessFile(outDir);
+  let before = [];
+  try {
+    const held = JSON.parse(readFileSync(path, "utf8"));
+    before = [held.access, ...(held.earlier ?? [])];
+  } catch {
+    // None yet.
+  }
+  const definition = (each) => JSON.stringify(withoutMembers(each));
+  const current = definition(access);
+  const earlier = new Map();
+  for (const each of before) {
+    const of = definition(each);
+    if (of !== current && !earlier.has(of)) earlier.set(of, each);
+  }
+  mkdirSync(join(outDir, "live"), { recursive: true });
+  writeFileSync(`${path}.tmp`, `${JSON.stringify({ tenantId: tenant.id, revision: createHash("sha1").update(JSON.stringify(access)).digest("hex"), access, earlier: [...earlier.values()].slice(0, EARLIER_KEPT) })}\n`);
+  renameSync(`${path}.tmp`, path);
+  return path;
+}
 
 // Which `features` flags gate a `deploy/compose/compose.yml` service behind a Compose profile
 // (`meilisearch`; `subscriptionProxy`, a container with no unit). Keyed by feature name,
@@ -168,6 +205,8 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
       log(`oauth redirect URL to register for ${server.name}: ${effective}`);
     }
   }
+
+  if (target === "access" || target === "env" || target === "all") wrote.push(writeLiveAccess(tenant, outDir));
 
   if (target === "env" || target === "all") {
     const envPath = join(outDir, "librechat.env");

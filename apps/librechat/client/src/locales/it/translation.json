@@ -4998,6 +4998,7 @@
   "com_tenant_settings_activity": "Attività",
   "com_tenant_settings_chain_ok": "Il registro delle attività è integro.",
   "com_tenant_settings_chain_broken": "Il registro delle attività è interrotto alla voce {{count}}.",
+  "com_tenant_settings_job_access_failed": "Le persone aggiunte sono salvate, ma non possono ancora usare il loro ruolo. Riprova.",
   "com_tenant_settings_job_applying": "Applico... un momento.",
   "com_tenant_settings_job_restarting": "Riavvio l'assistente... circa un minuto. Nel frattempo potrebbe non rispondere.",
   "com_tenant_settings_job_done": "Fatto.",

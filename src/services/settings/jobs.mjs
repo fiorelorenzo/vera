@@ -2,7 +2,8 @@
 // one step at a time through an executor, in order, one job at a time (two applies never run over each other). The job is a
 // file the head polls: which steps ran, how each ended, what the last of its output said (credential-shaped text removed).
 //
-//   live      nothing to do: it is read the next time it is used
+//   live      nothing to do: it is read the next time it is used. People added to roles (`access`) are written where the head
+//             reads them and given their head role (`veractl apply --class access`), with nothing restarted
 //   sync      `veractl apply --class sync`  (agents, then the head restarts), and the roles when roles changed
 //   service   restart the named services
 //   render    `veractl apply --class render --skip-sync` (= `veractl up` up to the head running what was rendered), the services a feature switch added or took away, the named
@@ -39,7 +40,8 @@ export function planFor(request) {
   return plan;
 }
 
-function basePlan({ restart, services = [], roles = false, pictures = false, rebuild = "queue", enable = [], disable = [], doctor = true }) {
+function basePlan({ restart, services = [], roles = false, access = false, pictures = false, rebuild = "queue", enable = [], disable = [], doctor = true }) {
+  if (access && restart === "live") return [{ kind: "apply", class: "access" }];
   // Restarting the Settings service from a job it is running would end the job: the operator does that one.
   const gone = new Set([...disable, OWN_SERVICE]);
   const restarts = services.filter((service) => !gone.has(service)).map((service) => ({ kind: "restartService", service }));
@@ -208,13 +210,13 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
 
   /**
    * Queues a job for a restart class. Returns the job (status `queued`, or already `done` when there is nothing to run).
-   * @param {{ restart: string, services?: string[], roles?: boolean, pictures?: boolean, enable?: string[], disable?: string[], commit?: string|null, actor?: object, summary?: string, doctor?: boolean,
+   * @param {{ restart: string, services?: string[], roles?: boolean, access?: boolean, pictures?: boolean, enable?: string[], disable?: string[], commit?: string|null, actor?: object, summary?: string, doctor?: boolean,
    *   after?: (result: { applied: boolean }) => Promise<null | { code: string, reason: string, reverted: boolean }>, batch?: boolean }} request `batch`: a member's own change,
    *   applied together with the others of the kind that wait (never one with a check, which puts its own change back)
    */
-  function enqueue({ restart, services = [], roles = false, pictures = false, enable = [], disable = [], commit = null, actor = null, summary = "", doctor = true, after, batch = false }) {
+  function enqueue({ restart, services = [], roles = false, access = false, pictures = false, enable = [], disable = [], commit = null, actor = null, summary = "", doctor = true, after, batch = false }) {
     const id = `${now().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}`;
-    const steps = stepsFor({ restart, services, roles, pictures, enable, disable, doctor });
+    const steps = stepsFor({ restart, services, roles, access, pictures, enable, disable, doctor });
     const job = {
       id,
       createdAt: now().toISOString(),
@@ -224,6 +226,7 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
       restart,
       services,
       roles,
+      access,
       pictures,
       enable,
       disable,
