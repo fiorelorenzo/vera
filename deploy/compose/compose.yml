@@ -305,16 +305,12 @@ services:
     networks:
       search-internal:
         ipv4_address: 172.30.4.10
-    # The same file `api` reads: `MEILI_MASTER_KEY` is one more `tenant.credentials`
-    # entry, generated the same way as `CREDS_KEY`/`JWT_SECRET` (`openssl rand -hex 32`) and
-    # never hand-typed into this file. This container also sees every other instance secret in
-    # that file, the same blast radius `api` already carries on this single-tenant box, rather
-    # than inventing a second, narrower secret-delivery path for one more service.
+    # `MEILI_MASTER_KEY` is one more `tenant.credentials` entry, generated the same way as `CREDS_KEY`/`JWT_SECRET`
+    # (`openssl rand -hex 32`) and never hand-typed into this file. A third party's container: the render gives it that
+    # one value in a file of its own, never the head's `secrets.env` (`THIRD_PARTY_ENV`, src/render/render-env.mjs).
     env_file:
-      - ${VERA_STATE:?set by compose.env in the state dir}/secrets.env
+      - ${VERA_STATE:?set by compose.env in the state dir}/meilisearch.env
     environment:
-      # The file above also carries the head's old identity secret, which this container has no use for.
-      - VERA_IDENTITY_KEY=
       - MEILI_NO_ANALYTICS=true
     volumes:
       - ${VERA_DATA:?set by veractl render}/meilisearch:/meili_data
@@ -365,19 +361,15 @@ services:
     # networking there is nothing to publish, and a stray `ports:` entry would only widen the
     # bind.
     network_mode: host
-    # The same secrets.env `api` reads (the same pattern). `GOOGLE_MCP_CLIENT_ID`/`_SECRET` are
-    # `tenant.credentials` refs named so they cannot collide with the head's own Google
-    # social-login pair (the fork reads bare `GOOGLE_CLIENT_ID`, api/server/socialLogins.js:91 at
-    # `product`); render-env.mjs's CREDENTIAL_ENV_ALIASES writes them here under
-    # `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET`, the names this image reads. This container therefore
-    # also sees every other instance secret in that file, the same blast radius `api` already
-    # carries on a single-tenant box - stated plainly rather than invented a second, narrower
-    # delivery path for one more service, exactly as the meilisearch note does.
+    # `GOOGLE_MCP_CLIENT_ID`/`_SECRET` are `tenant.credentials` refs named so they cannot collide
+    # with the head's own Google social-login pair (the fork reads bare `GOOGLE_CLIENT_ID`,
+    # api/server/socialLogins.js:91 at `product`); render-env.mjs's CREDENTIAL_ENV_ALIASES names
+    # them `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET`, the names this image reads. A third party's
+    # container: the render gives it those two in a file of its own, never the head's
+    # `secrets.env` (`THIRD_PARTY_ENV`, src/render/render-env.mjs).
     env_file:
-      - ${VERA_STATE:?set by compose.env in the state dir}/secrets.env
+      - ${VERA_STATE:?set by compose.env in the state dir}/gws.env
     environment:
-      # The file above also carries the head's old identity secret, which this container has no use for.
-      - VERA_IDENTITY_KEY=
       - MCP_ENABLE_OAUTH21=true
       - WORKSPACE_MCP_HOST=127.0.0.1
       # 8780, not the image's 8000: 8000 is the conventional dev-port on this box (any stray

@@ -34,7 +34,7 @@ import {
 } from '~/mcp/errors';
 import { getScheduledMCPConfigurationRevision } from './authorization/configuration';
 import { readScheduleFireContext, isScheduleFireRequest } from './trigger';
-import { getScheduleMCPExecution } from './authorization/execution';
+import { callerTenant, getScheduleMCPExecution } from './authorization/execution';
 import { ScheduleMCPConsentError } from './authorization/service';
 import { usesDirectOpenIDBearerRecovery } from '~/mcp/openid';
 import { holdMCPRequestFailure } from '~/mcp/signal';
@@ -181,7 +181,7 @@ export function createScheduledMCPBearerHost(deps: {
           if (!usesDirectOpenIDBearerRecovery(effective)) return config;
           if (!('headers' in effective)) return deny('unsupported_mode', serverName);
           try {
-            if (user?.id !== captured.ownerId || (user.tenantId ?? null) !== captured.tenantId)
+            if (user?.id !== captured.ownerId || callerTenant(user) !== captured.tenantId)
               deny('binding_mismatch', serverName);
             if (rejected.has(serverName)) deny(rejected.get(serverName)!, serverName);
             const targets = await awaitOboOperation(

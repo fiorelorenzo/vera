@@ -548,7 +548,7 @@ export function resolveCredentialPath(clientsDir, tenant, value) {
  * `google-workspace-mcp` reads `GOOGLE_OAUTH_CLIENT_ID`, verified against the v1.28.0 image).
  * The tenant refs are deliberately NOT those names: the fork's Google social-login strategy reads
  * bare `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (`api/server/socialLogins.js:91`), every ref
- * lands in the one `secrets.env` both containers read, and a shared name would silently hand one
+ * lands in the head's `secrets.env`, and a shared name would silently hand one
  * service the other's OAuth client. The `GOOGLE_MCP_` prefix keeps the two clients distinct, and
  * the aliased lines are inert to `api`: the fork never reads `GOOGLE_OAUTH_CLIENT_*` (grepped
  * across `product` 2026-09-22).
@@ -644,7 +644,7 @@ export function renderSubscriptionProxy(tenant, { clientsDir = installClientsDir
  *
  * `TENANT_INBOX_TOKENS` carries every sender's token in the clear, one line, because that is
  * the fork route's env fallback (`api/server/routes/tenant.js`'s `loadTokenMap`) and
- * `secrets.env` is already the one file this repo ever puts a raw credential value in; there is
+ * `secrets.env` (and the few lines of it each of `THIRD_PARTY_ENV` is given) is where this render puts a raw credential value in an env file; there is
  * no mounted-file wiring here on purpose, since `deploy/compose/compose.yml`'s volumes are
  * owned by another change and env_file (already loaded by `api`) needs no
  * new mount at all. A deployment that would rather bind-mount the map instead can render
@@ -670,8 +670,8 @@ function codeServiceRefs(tenant) {
 }
 
 /** A credential's value, read through the vault, which must be one line: a line break would add an environment variable. */
-function readSingleLine(path, tenantId, ref, label = ref) {
-  const value = readCredential(path, { aad: credentialAad(tenantId, ref) });
+function readSingleLine(path, tenant, ref, label = ref) {
+  const value = readCredential(path, { aad: credentialAad(tenant.id, ref), tenant });
   if (/[\r\n\0]/.test(value)) throw new Error(`render-env: credential "${label}" holds a line break or a NUL character; a credential is one line`);
   return value;
 }
@@ -708,7 +708,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]);
     let value;
     try {
-      value = readSingleLine(path, tenant.id, ref);
+      value = readSingleLine(path, tenant, ref);
     } catch (err) {
       throw new Error(`render-env: credential "${ref}" has no file at ${path} (${err.code ?? err.message})`);
     }
@@ -728,7 +728,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
       const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]);
       let value;
       try {
-        value = readSingleLine(path, tenant.id, ref);
+        value = readSingleLine(path, tenant, ref);
       } catch (err) {
         throw new Error(`render-env: credential "${ref}" has no file at ${path} (${err.code ?? err.message})`);
       }
@@ -741,7 +741,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[azureRef]);
     let value;
     try {
-      value = readSingleLine(path, tenant.id, azureRef);
+      value = readSingleLine(path, tenant, azureRef);
     } catch (err) {
       throw new Error(`render-env: credential "${azureRef}" has no file at ${path} (${err.code ?? err.message})`);
     }
@@ -753,7 +753,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[MAIL_PASSWORD_REF]);
     let value;
     try {
-      value = readSingleLine(path, tenant.id, MAIL_PASSWORD_REF);
+      value = readSingleLine(path, tenant, MAIL_PASSWORD_REF);
     } catch (err) {
       throw new Error(`render-env: credential "${MAIL_PASSWORD_REF}" has no file at ${path} (${err.code ?? err.message})`);
     }
@@ -766,7 +766,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
       const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[sender.tokenRef]);
       let value;
       try {
-        value = readSingleLine(path, tenant.id, sender.tokenRef, sender.name);
+        value = readSingleLine(path, tenant, sender.tokenRef, sender.name);
       } catch (err) {
         throw new Error(`render-env: inbox sender "${sender.name}" token "${sender.tokenRef}" has no file at ${path} (${err.code ?? err.message})`);
       }
@@ -792,7 +792,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
 
   // The memory page's own name for the key the memory server already uses, so the fork
   // reads one fixed variable whatever this tenant called the credential. The same value, the same
-  // file, a second name in the one file both containers read; the page's route sends it only in a
+  // file, a second name in the same secrets.env; the page's route sends it only in a
   // `GET` to the bank URL `TENANT_MEMORY_URL` names.
   // A tenant whose loader accepted the memory server has its ref in `credentials`; a hand-built
   // one that does not simply gets no key, and the head's page then reports itself unconfigured.
@@ -803,7 +803,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     const path = resolveCredentialPath(clientsDir, tenant, bankCredential);
     let value;
     try {
-      value = readSingleLine(path, tenant.id, bank.ref);
+      value = readSingleLine(path, tenant, bank.ref);
     } catch (err) {
       throw new Error(`render-env: credential "${bank.ref}" has no file at ${path} (${err.code ?? err.message})`);
     }
@@ -812,7 +812,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   }
 
   // A built-in provider whose `credential` is not the variable LibreChat itself reads (`OPENAI_API_KEY`, `GOOGLE_KEY`,
-  // `ANTHROPIC_API_KEY`, ...) gets that variable too: the same file under the second name, in the one file both containers
+  // `ANTHROPIC_API_KEY`, ...) gets that variable too: the same file under the second name, in the same secrets.env, which both heads
   // read. A custom endpoint needs none, its `apiKey` names the credential's own variable.
   const written = new Set(refs);
   for (const provider of tenant.models.providers) {
@@ -822,7 +822,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]);
     let value;
     try {
-      value = readSingleLine(path, tenant.id, ref);
+      value = readSingleLine(path, tenant, ref);
     } catch (err) {
       throw new Error(`render-env: credential "${ref}" has no file at ${path} (${err.code ?? err.message})`);
     }
@@ -859,10 +859,25 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   if (subscriptionProviders(tenant).length > 0) lines.push(`${API_KEY_ENV}=${ensureProxyKeys(credentialRootFor(tenant, clientsDir)).apiKey}`);
 
   mkdirSync(outDir, { recursive: true });
-  writeFileSync(outPath, `${lines.join("\n")}\n`, { mode: 0o600 });
-  // `mode` on `writeFileSync` only applies at file creation (POSIX `open()` semantics): if
-  // `secrets.env` already existed with looser permissions from a previous run, re-asserting
-  // the mode here is what actually narrows it back down.
-  chmodSync(outPath, 0o600);
+  writeEnvFile(outPath, lines);
+  writeThirdPartyEnv(outDir, lines);
   return { path: outPath, refs };
+}
+
+/** What each third party's container of the compose file reads of the head's `secrets.env`. It is given that in a file of its own (`<state>/<file>`), and nothing else. */
+export const THIRD_PARTY_ENV = {
+  "meilisearch.env": ["MEILI_MASTER_KEY"],
+  "gws.env": ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"],
+};
+
+/** Writes each of `THIRD_PARTY_ENV` from the lines of `secrets.env`: every one of them, empty where the tenant has nothing for it, since compose refuses a project whose env file is missing. */
+export function writeThirdPartyEnv(outDir, lines) {
+  for (const [file, names] of Object.entries(THIRD_PARTY_ENV)) writeEnvFile(join(outDir, file), lines.filter((line) => names.includes(line.slice(0, line.indexOf("=")))));
+}
+
+function writeEnvFile(path, lines) {
+  writeFileSync(path, `${lines.join("\n")}\n`, { mode: 0o600 });
+  // `mode` on `writeFileSync` only applies at file creation (POSIX `open()` semantics): if the file already existed with looser permissions from a previous run,
+  // re-asserting the mode here is what actually narrows it back down.
+  chmodSync(path, 0o600);
 }

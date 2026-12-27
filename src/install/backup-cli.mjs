@@ -20,7 +20,7 @@ import { filesInBucket, isS3Url, s3Access, s3Archive, s3CopyUrl, S3Error } from 
 import { BackupError, writeBackup } from "./backup/run.mjs";
 import { ContextError, installContext, readTenantFile, tenantsUnder } from "./backup/context.mjs";
 import { installPlan } from "./backup/sources.mjs";
-import { holdBackupLock, updateRunning } from "./update/state.mjs";
+import { holdBackupLock, rekeyRunning, updateRunning } from "./update/state.mjs";
 import { layoutFor, startVoiceBrowsers } from "./install.mjs";
 import { BROWSER_MASTER_FILE, credentialPlan } from "./scaffold.mjs";
 import { ensureCredentials } from "./secrets.mjs";
@@ -209,6 +209,7 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
     // The lock first, then the look at the updater: an update that starts at the same moment sees the lock, and each refuses the other.
     if (!opts.dryRun) releaseLock = holdBackupLock(ctx.stateDir);
     if (!opts.dryRun && updateRunning(ctx.stateDir)) throw new UsageError("an update is running (its progress is in `veractl version` and the Settings area): a backup would read the volumes it is changing. Try again when it has finished");
+    if (!opts.dryRun && rekeyRunning(ctx.stateDir)) throw new UsageError("the vault's keys are being changed (`veractl vault`): a backup taken now could hold values its keys cannot open. Try again when it has finished");
     const steps = await installPlan(ctx, { docker });
     if (opts.dryRun) {
       log(`[dry-run] a backup of tenant ${ctx.tenantId} would hold:`);

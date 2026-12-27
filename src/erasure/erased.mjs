@@ -3,7 +3,7 @@
 // restart. An account id is never used again, so an entry is only removed when an erasure is cancelled.
 import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname } from "node:path";
-import { writeFileAtomic } from "../secrets/vault.mjs";
+import { writeFileAtomic } from "../secrets/envelope.mjs";
 import { opaqueIdOf } from "./forget.mjs";
 
 /**

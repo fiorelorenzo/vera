@@ -107,7 +107,7 @@ export function ProfileRow({
       </Cell>
       <Cell
         actions
-        layout="row"
+        layout={owner === undefined ? 'row' : 'stack'}
         note={
           profile.canManage ? null : (
             <p id={reasonId} className="text-text-secondary text-xs md:text-right">

@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { credentialAad, envelopeInfo, forgetRetiredKeys, isEnvelope, keyId, loadKeyRing, loadVaultKey, open, openSealed, readCredential, rotateVaultKey, seal, vaultKeyFile, vaultRingDir, writeVaultCredential } from "./vault.mjs";
+import { credentialAad, envelopeInfo, forgetRetiredKeys, isEnvelope, keyId, loadKeyRing, loadVaultKey, open, openSealed, readCredential, seal, vaultKeyFile, vaultRingDir, writeFileAtomic, writeVaultCredential } from "./vault.mjs";
 
 const scratch = () => mkdtempSync(join(tmpdir(), "vault-test-"));
 
@@ -45,12 +45,12 @@ test("readCredential reads a hand-made file as it always was, and a vault file b
   writeFileSync(join(dir, "plain.token"), "  plain-token\n");
   assert.equal(readCredential(join(dir, "plain.token")), "plain-token");
   const file = join(dir, "sealed.token");
-  writeVaultCredential(file, "sealed-token", { aad: credentialAad("t", "REF"), env });
+  writeVaultCredential(file, "sealed-token", { aad: credentialAad("t", "REF"), tenant: { id: "t" }, env });
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.match(readFileSync(file, "utf8"), /^vera-vault:v2:[0-9a-f]{16}:/, "a new value names the key it was sealed with");
-  assert.equal(readCredential(file, { aad: credentialAad("t", "REF"), env }), "sealed-token");
+  assert.equal(readCredential(file, { aad: credentialAad("t", "REF"), tenant: { id: "t" }, env }), "sealed-token");
   assert.throws(() => readCredential(file, { env }), /by name/);
-  assert.throws(() => readCredential(file, { aad: credentialAad("t", "REF"), env: { VERA_VAULT_KEY_FILE: join(dir, "missing.key") } }), /no key file/);
+  assert.throws(() => readCredential(file, { aad: credentialAad("t", "REF"), env: { VERA_VAULT_KEY_FILE: join(scratch(), "missing.key") } }), /no key file/);
 });
 
 test("an empty or oversized credential is not sealed", () => {
@@ -107,25 +107,31 @@ test("an envelope names the key that sealed it and refuses another, and text tha
   assert.throws(() => readCredential(other, { aad, env }), /not a vault envelope/);
 });
 
-test("rotating the key keeps the old one in the ring: a value sealed under either opens, and the new key seals from then on", () => {
+test("a value sealed with the installation's key, before tenants had their own, still opens, from the file or from the ring, until a retired key is forgotten", () => {
   const dir = scratch();
   const env = { VERA_VAULT_KEY_FILE: join(dir, "vault.key") };
   const oldKey = loadVaultKey({ env, create: true });
   const aad = credentialAad("t", "REF");
   const sealedOld = seal("under-old", { key: oldKey, aad });
-  const { from, to } = rotateVaultKey({ env });
-  assert.equal(from, keyId(oldKey));
-  const newKey = loadVaultKey({ env });
-  assert.equal(to, keyId(newKey));
-  assert.notEqual(from, to);
-  assert.deepEqual([...loadKeyRing({ env }).keys()].sort(), [from, to].sort());
-  for (const file of [vaultKeyFile(env), ...[from, to].map((kid) => join(vaultRingDir(env), `${kid}.key`))]) assert.equal(statSync(file).mode & 0o777, 0o600, file);
-  assert.equal(statSync(vaultRingDir(env)).mode & 0o777, 0o700);
+  assert.equal(openSealed(sealedOld, { aad, env }), "under-old");
+  // What a rekey of an earlier release leaves: the old key in the ring, a new one in the file.
+  writeFileAtomic(join(vaultRingDir(env), `${keyId(oldKey)}.key`), `${oldKey.toString("base64")}\n`);
+  writeFileAtomic(vaultKeyFile(env), `${Buffer.alloc(32, 5).toString("base64")}\n`);
+  assert.deepEqual([...loadKeyRing({ env }).keys()].sort(), [keyId(oldKey), keyId(Buffer.alloc(32, 5))].sort());
   assert.equal(openSealed(sealedOld, { aad, env }), "under-old", "an envelope finds its key by id");
-  writeVaultCredential(join(dir, "new.token"), "under-new", { aad, env });
-  assert.equal(envelopeInfo(readFileSync(join(dir, "new.token"), "utf8")).kid, to);
-  // Forgetting the retired key is the owner's act, and only then does what it sealed stop opening.
-  assert.deepEqual(forgetRetiredKeys({ env }), [from]);
-  assert.throws(() => openSealed(sealedOld, { aad, env }), new RegExp(`sealed with key ${from}, which this installation does not hold`));
-  assert.equal(openSealed(seal("x", { key: newKey, aad }), { aad, env }), "x");
+  assert.deepEqual(forgetRetiredKeys({ env }), [keyId(oldKey)]);
+  assert.throws(() => openSealed(sealedOld, { aad, env }), new RegExp(`sealed with key ${keyId(oldKey)}, which this installation does not hold`));
+});
+
+// A full disk, made with a file size limit: a write stops part way. The old value has to stay, whole, and nothing half written beside it.
+test("a file that cannot be written whole throws and leaves what was there, with no temp file", () => {
+  const dir = scratch();
+  const file = join(dir, "sealed.token");
+  writeFileAtomic(file, "the value that was there\n");
+  const code = `import("${new URL("./vault.mjs", import.meta.url).href}").then((m) => m.writeFileAtomic(${JSON.stringify(file)}, "x".repeat(8000)));`;
+  const run = spawnSync("bash", ["-c", 'ulimit -f 1; exec "$0" -e "$1"', process.execPath, code], { encoding: "utf8" });
+  assert.notEqual(run.status, 0, run.stderr);
+  assert.match(run.stderr, /EFBIG/);
+  assert.equal(readFileSync(file, "utf8"), "the value that was there\n");
+  assert.deepEqual(readdirSync(dir), ["sealed.token"]);
 });

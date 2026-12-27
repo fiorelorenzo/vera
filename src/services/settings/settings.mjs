@@ -59,6 +59,7 @@ import { TESTABLE_KINDS, createBedrockTest, createModelLister, createModelTest, 
 import { createCatalog } from "./catalog.mjs";
 import { credentialOf } from "../../providers/model-providers.mjs";
 import { bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
+import { renameAddress } from "../../secrets/holder-keys.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { credentialRootFor } from "../../render/render-env.mjs";
 import { loginFileOf, readLogin } from "../../install/oidc-accounts.mjs";
@@ -820,7 +821,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   const logos = createLogos({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
   const browsers = createBrowsers({ ownChanges, file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, challengeCounts, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
   // What a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
-  const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), toolDigestsUnreadable: () => digestsUnreadable(stateDir), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
+  const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), toolDigestsUnreadable: () => digestsUnreadable(stateDir), toolUse: (tenant, names) => (tenant.features.initiative === true ? toolUse(tenant, (tenant.servers ?? []).filter((server) => names.includes(server.name)), readWatch(stateDir)) : {}), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
   // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
   const machineConnectors = createMachineConnectors({ current, stateDir });
   const storage = createStorage({ current, need, credentials, audit, ...(storageFetch ? { fetch: storageFetch } : {}) });
@@ -1248,13 +1249,20 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     const subject = addressChangedSubject(languageOf(cur.tenant), from, to);
     let committed = false;
     let result;
+    // Their key goes by the new address before the change is checked: the check reads their credentials as the new owner's.
+    const keys = renameAddress(cur.tenant.id, from, to, { env });
     try {
       result = await change(caller, {}, { internal: { action, plan, guard, kind: "access", subject, onCommitted: () => { committed = true; } } });
     } catch (err) {
       // Given back only when our commit did not happen: a failure after it leaves the file on the new address, and the records must stay with it.
-      if (!committed) records?.undo();
+      if (committed) keys.finish();
+      else {
+        records?.undo();
+        keys.undo();
+      }
       throw err;
     }
+    keys.finish();
     return { ...result, userIds };
   }
 

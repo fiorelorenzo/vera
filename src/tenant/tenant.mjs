@@ -568,9 +568,8 @@ const ServerAuthSchema = z.discriminatedUnion("kind", [
       // names must not collide with the head's, either: the fork reads bare
       // `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` for its own Google social-login strategy
       // (`api/server/socialLogins.js:91`, `product` read 2026-09-22), every credential ref
-      // lands in the one `secrets.env` the api container also reads, and the gws container
-      // reads the same file - a shared name would hand one service the other's client with
-      // neither side failing. Hence the `GOOGLE_MCP_*` prefix; `render-env.mjs`'s
+      // lands in the head's `secrets.env` - a shared name would hand one service the other's
+      // client with neither side failing. Hence the `GOOGLE_MCP_*` prefix; `render-env.mjs`'s
       // `CREDENTIAL_ENV_ALIASES` bridges to the names the server reads
       // (`GOOGLE_OAUTH_CLIENT_ID`/`_SECRET`). An undefined ref fails the load at the
       // servers/credentials cross-check below, naming the server.

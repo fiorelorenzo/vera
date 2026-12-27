@@ -12,7 +12,7 @@ A reader with only this repo should be able to answer all five without opening a
 2. **Where does a credential live?** Never in this repo. `tenant.yaml`'s `credentials:` map
    holds a NAME; the value is a file under `<clients dir>/<tenant>/<name>` on the machine that
    runs it (`VERA_CLIENTS_DIR`, default `~/.config/vera/credentials`): a bare value, or, when it was
-   typed in the head's Settings area, encrypted (`src/secrets/vault.mjs`, key in `<config home>/vault.key`; an envelope names its key, `veractl vault rekey` moves every secret to a new one, and `<state>/settings/secret-index.sealed` lists everything the installation holds). A key
+   typed in the head's Settings area, encrypted with its owner's key, a person's or the installation's (`src/secrets/vault.mjs`; keys are kept wrapped under `<config home>/vault-keys/`, `src/secrets/holder-keys.mjs`, and `owners.mjs` says whose a value is; an envelope names its key, `veractl vault rekey` moves every secret to a new one, and `<state>/settings/secret-index.sealed` lists everything the installation holds). A key
    a paired machine reads is named in `secrets:` (a typed entry, personal or shared by role: a credential or a sealed file of its own, with its grants, `src/secrets/secret-schema.mjs`) and
    comes back only as a short-lived lease from the secrets broker (`src/services/secrets-broker`, `docs/develop/servers/secrets-broker.md`), audited, through the head's `secrets` routes for a machine and the sandbox's lease relay for a job.
 3. **How does a voice get a tool?** `tenant.yaml`'s `voices[].servers` names which of the
@@ -73,7 +73,7 @@ src/
                   (`service-spec.mjs`), the Docker allow-list policies (`docker-guard.mjs`: settings, jobs, monitor) and the doctor's compose rows
   providers/      the providers as a host service calls them (`provider-gateway.mjs`, `provider-client.mjs`), the model and the account of a job a service does for one person (`person-jobs.mjs`), the subscription proxy (`subscription-proxy.mjs`, docs/operate/subscription-proxy.md),
                   model access and grants, the spend ledger and usage windows
-  secrets/        the vault (`vault.mjs`, `secret-rekey.mjs`), the typed secret schema and index, the signed identity (`identity*.mjs`), the broker's client and the browser gate's key
+  secrets/        the vault (`vault.mjs`, `secret-rekey.mjs`), each holder's key, whose each value is and what wraps them (`holder-keys.mjs`, `owners.mjs`, `key-wrapper.mjs`), the typed secret schema and index, the signed identity (`identity*.mjs`), the broker's client and the browser gate's key
   browsers/       a client voice's Chrome: profiles, the broker's docker calls, `for-tenant.mjs` (every call answers `NotEnabled` when `features.browser` is off),
                   cookie injection, page close, the session reader; image under `deploy/browser-container/` (docs/develop/servers/browser-container.md)
   shared/         what several parts use and none owns: tool costing, durations, push helpers, socket forwarding, the egress proxy, CA and leases,
@@ -169,7 +169,7 @@ and every call that names `docker` lives in `src/browsers`, `src/install` or `sr
 ## How the deployment runs
 
 `veractl render all --tenant <id>` writes `~/.local/state/vera/<id>/{librechat.yaml,
-librechat.env, secrets.env (0600), compose.env, agents.json, caddy/, svc/}` plus
+librechat.env, secrets.env (0600), meilisearch.env, gws.env, compose.env, agents.json, caddy/, svc/}` plus
 `<tenantDir>/build/avatars`, always outside a git checkout. `deploy/compose/compose.yml` is
 parametric (`name: vera`, `VERA_STATE`, `VERA_DATA`, `VERA_REPO`,
 `VERA_PUSH_STATE`, `LIBRECHAT_IMAGE`, `TENANT_DOMAIN`) and runs with `--project-directory <state>

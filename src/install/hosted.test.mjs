@@ -320,7 +320,7 @@ test("a client file made from Settings is sealed under its own name and opened f
     const secret = `client-secret-${Array.from({ length: 12 }, (_, i) => (i * 7 % 16).toString(16)).join("")}`;
     const content = JSON.stringify({ installed: { client_id: "id-w", client_secret: secret } });
     writeFileSync(join(root, "google-oauth-personal.pat"), JSON.stringify({ installed: { client_id: "id-a", client_secret: "secret-a" } }));
-    writeVaultCredential(join(root, file), content, { aad: credentialAad(tenant.id, file) });
+    writeVaultCredential(join(root, file), content, { aad: credentialAad(tenant.id, file), tenant });
     assert.ok(!readFileSync(join(root, file), "utf8").includes(secret), "what is stored is the vault's envelope");
     for (const [name, value] of [["openwa-api-key.secret", "ow-key"], ["telegram-mcp-token.secret", GATE_BEARER], ["telegram-api-id.secret", "12345"], ["telegram-api-hash.secret", API_HASH]]) writeFileSync(join(root, name), `${value}\n`);
     const where = { outDir: join(dir, "state"), data: join(dir, "data"), clientsDir: clients };
@@ -334,7 +334,7 @@ test("a client file made from Settings is sealed under its own name and opened f
     assert.match(first, /^[0-9a-f]{16}$/);
     assert.equal(digest(), first, "the same accounts and files, the same digest");
     assert.ok(!first.includes(secret) && !readFileSync(copy, "utf8").includes(first));
-    writeVaultCredential(join(root, file), JSON.stringify({ installed: { client_id: "id-w", client_secret: `${secret}-new` } }), { aad: credentialAad(tenant.id, file) });
+    writeVaultCredential(join(root, file), JSON.stringify({ installed: { client_id: "id-w", client_secret: `${secret}-new` } }), { aad: credentialAad(tenant.id, file), tenant });
     const replaced = digest();
     assert.notEqual(replaced, first, "a client file replaced: the container is started again on it");
     tenant.servers.push(account("gws-third", 8773, "google-client-gws-third.secret"));

@@ -202,7 +202,7 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
     if (handMade(path)) throw fail("A credential file of that name is already there and was not made from here. Choose another name for this account.", "exists", 409);
     if (existsSync(path) && !sentBy(tenant, caller, server)) throw fail("A server with that name already exists. Choose another name for this account.", "exists", 409);
     // Only what the container reads (`sidecars/gws/accounts.py`): the rest of Google's file (its project, its addresses) is not kept.
-    writeVaultCredential(path, JSON.stringify({ installed: { client_id: read.id, client_secret: read.secret } }), { aad: credentialAad(tenant.id, clientFile), env });
+    writeVaultCredential(path, JSON.stringify({ installed: { client_id: read.id, client_secret: read.secret } }), { aad: credentialAad(tenant.id, clientFile), tenant, env });
     uploads.record(server, caller.email);
     audit.record({ actor: caller, action, target: server, outcome: "ok", detail: {} });
     return { saved: true, clientFile };

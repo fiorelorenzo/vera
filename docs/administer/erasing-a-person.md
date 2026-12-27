@@ -14,6 +14,10 @@ You need the permission to manage users. The record shows what was done; what fa
 
 Open **Settings**, **Data and privacy**, and press **Delete account**, where the installation allows it.
 
+## Their encryption key
+
+The passwords and keys a person saved here are locked with a key of their own. Erasing destroys it, last: the report lists it as **Their encryption key**. A backup made before can still open them, so it matters that old backups expire or are deleted.
+
 ## What passes to others
 
 - Projects ever shared with colleagues pass to the owner, with everything written in them.

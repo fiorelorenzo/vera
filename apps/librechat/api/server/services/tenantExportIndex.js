@@ -52,6 +52,7 @@ const TEXTS = {
     },
     WITHHELD: {
       devices: 'The push addresses of your devices: they are keys that reach them.',
+      'sealing-keys': 'The key your own secrets are sealed with: a key, not anything you wrote.',
       'head-audit': 'The audit record of changes to access: it names other people.',
       'data-export': 'This export itself: it is removed when it expires.',
       'code-reports':
@@ -117,6 +118,8 @@ const TEXTS = {
     },
     WITHHELD: {
       devices: 'Gli indirizzi push dei tuoi dispositivi: sono chiavi per raggiungerli.',
+      'sealing-keys':
+        'La chiave con cui sono sigillati i tuoi segreti: è una chiave, non qualcosa che hai scritto.',
       'head-audit': 'Il registro delle modifiche agli accessi: nomina altre persone.',
       'data-export': 'Questa stessa esportazione: viene rimossa quando scade.',
       'code-reports':

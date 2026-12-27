@@ -50,7 +50,7 @@ A change of a voice's prompt, tools or model alone is written to the head's data
 | Addresses of the services (`TENANT_*_URL`, `TENANT_MEMORY_URL`) | env | nothing per tenant once one service serves all of them: they become the deployment's, and the tenant travels in the signed identity and in the memory bank |
 | Sign-in (`OPENID_*`, `ALLOW_*`, `REFRESH_TOKEN_EXPIRY`, `DOMAIN_*`) | env, passport strategies registered at boot | a tenant chosen from the address or the sign-in, strategies made per tenant, and one address per tenant |
 | `librechat.yaml` apart from what is taken live: interface, endpoints and model providers, balance, registration, memory, file storage, apps sandbox, and a connector changed or removed | loaded once (`getAppConfig`) | a config per tenant, built from the view and cached by revision; MCP connections keyed by tenant and dropped when their server changes |
-| `secrets.env` | env | per-tenant secrets sealed with the tenant's key, read when used |
+| `secrets.env` | env | per-tenant secrets sealed with their owners' keys, read when used |
 | Skill directories (`DEPLOYMENT_SKILLS_*`), artifacts and push directories | mounts, scanned at start and hot-reloaded | storage per tenant, asked for by tenant |
 
 ### The services

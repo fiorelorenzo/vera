@@ -1,100 +1,135 @@
-// `veractl vault rekey`, and `status`. Moving every secret the installation holds to a new vault key without losing one.
+// `veractl vault rekey`, `status` and `drop-old-keys`: moving every secret the installation holds to new keys, each its owner's, without losing one.
 //
 // The order is what makes it safe to stop at any point:
-//   1. the new key and the old one are written to the ring (`stageVaultKey`), and a marker `vault-keys/rekey.json` says which rekey is under way;
-//   2. the new key is made the active one (`activateVaultKey`): from here every value written is sealed with it, so what is left to move only shrinks;
-//   3. each value that is sealed under another key is opened with its own key and sealed again under the new one, one file at a time (each
-//      replaced atomically, the new envelope opened again first, a file somebody else wrote meanwhile left alone);
-//   4. the index file is sealed again, every value is read back and must name the new key, the marker goes, and, only when the owner asked (`dropOld`) and every value was
-//      moved, the retired keys are deleted.
-// A crash or an error at any point leaves a ring that opens every value (the old key stays in it), and running it again finishes the same rekey: it never makes a third
-// key for a rekey that is under way.
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+//   1. every holder gets a new key, made the one that seals, whoever owns a sealed value and has no key yet gets one, and the record says which rotations are under
+//      way (one atomic write, `addHolderKeys`): from here every value written is sealed with them, so what is left to move only shrinks;
+//   2. each value under another key is opened with it and sealed again under its owner's key, one file at a time (each replaced atomically, the new envelope opened
+//      again first, a file somebody else wrote meanwhile left alone), then whatever `others` moves (the sign-ins kept in the database);
+//   3. the index file is sealed again, every value is read back and must name a key that seals, the record stops saying a rotation is under way, and, only when the
+//      owner asked (`dropOld`) and every value was moved, the earlier keys are dropped.
+// A crash or an error at any point leaves every value readable (the earlier keys stay), and running it again finishes the same rotation: a holder whose rotation is
+// under way never gets another key. The same move, without new keys, is how an update seals what earlier releases sealed (`secret-census.mjs`).
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { withLockAsync } from "./envelope.mjs";
+import { INSTALLATION, addHolderKeys, dropOldKeys, endRekeys, holderKeyIds, holderOfKey, liveHolders, nameOf, pendingRekeys, readHolders, retireWrappingKeys, unlockKeys } from "./holder-keys.mjs";
+import { ownerOfAad } from "./owners.mjs";
 import { inspect, reseal } from "./secret-index.mjs";
-import { activateVaultKey, forgetRetiredKeys, keyId, loadKeyRing, loadVaultKey, stageVaultKey, vaultKeyFile, vaultRingDir, withLock, writeFileAtomic } from "./vault.mjs";
+import { forgetRetiredKeys, keyId, loadKeyRing, loadVaultKey, vaultKeyFile, vaultRingDir } from "./vault.mjs";
 
-const markerFile = (env) => join(vaultRingDir(env), "rekey.json");
+/** The rotations under way, `[{ holder, from, to }]`, or null. */
+export function pendingRekey(tenantId, env = process.env) {
+  const under = pendingRekeys(readHolders(tenantId, { env }));
+  return under.length ? under : null;
+}
 
-/** The rekey under way, `{ from, to }`, or null. */
-export function pendingRekey(env = process.env) {
-  try {
-    const marker = JSON.parse(readFileSync(markerFile(env), "utf8"));
-    return typeof marker?.from === "string" && typeof marker?.to === "string" ? { from: marker.from, to: marker.to } : null;
-  } catch {
-    return null;
+const installationKid = (env) => (existsSync(vaultKeyFile(env)) ? keyId(loadVaultKey({ env })) : null);
+
+/** The keys that seal now: each holder's current one, or the installation's key file where nobody has a key yet. */
+function currentKeys(record, env) {
+  const holders = liveHolders(record);
+  return new Set(holders.length ? holders.map(([, holder]) => holder.current) : [installationKid(env)]);
+}
+
+/** Who each sealed value and the index should be sealed for, as far as their records say: one that cannot be told is named when it is moved. */
+function ownersOf(sealed, { tenant, roots, env, index }) {
+  const record = readHolders(tenant.id, { env });
+  const owners = index?.sealing() ? [{ owner: null }] : [];
+  for (const entry of sealed) {
+    // A sealed file nothing names stays with whoever's key it is under.
+    if (entry.origin === "orphan" && holderOfKey(record, inspect(entry, roots).kid)) continue;
+    try {
+      owners.push({ owner: ownerOfAad(entry.store.aad, tenant), also: entry.origin === "own-key" ? { email: entry.owner } : undefined });
+    } catch {
+      // Named as a failure when it is moved.
+    }
   }
+  return owners;
 }
 
 /**
- * What the installation holds and how it is sealed: `{ active, retired, rekeyUnderWay, counts, byKey, rows }`. Reads every store; changes nothing, creates no key.
- * @param {{ records: object[], roots: object, env?: NodeJS.ProcessEnv, index?: { sealing: () => object|null } }} args
+ * What the installation holds and how it is sealed: `{ active, holders, retired, rekeyUnderWay, counts, byKey, rows }`. `active` is the key that seals what is
+ * nobody's own now; `holders` are the keys, the installation's and each person's (`who`, `current`, `earlier`, the `wrappedBy` of the current one). Reads every
+ * store; changes nothing, creates no key and unwraps none.
+ * @param {{ tenantId: string, records: object[], roots: object, env?: NodeJS.ProcessEnv, index?: { sealing: () => object|null } }} args
  */
-export function vaultStatus({ records, roots, env = process.env, index }) {
+export function vaultStatus({ tenantId, records, roots, env = process.env, index }) {
+  const record = readHolders(tenantId, { env });
+  const holders = liveHolders(record).map(([id, holder]) => ({ holder: id, who: nameOf(id, holder), current: holder.current, earlier: Object.keys(holder.keys).filter((kid) => kid !== holder.current), wrappedBy: holder.keys[holder.current].wrappedBy }));
   const ring = existsSync(vaultKeyFile(env)) || existsSync(vaultRingDir(env)) ? loadKeyRing({ env }) : new Map();
-  const active = existsSync(vaultKeyFile(env)) ? keyId(loadVaultKey({ env })) : null;
+  const copies = holderKeyIds({ env });
+  const known = new Set([...holders.flatMap((each) => [each.current, ...each.earlier]), ...[...ring.keys()].filter((kid) => !copies.has(kid))]);
+  const active = holders.find((each) => each.holder === INSTALLATION)?.current ?? installationKid(env);
   const counts = { total: records.length, vault: 0, plain: 0, none: 0, alias: 0, container: 0, damaged: 0, unknownKey: 0 };
   const byKey = {};
-  const rows = records.map((record) => {
-    const seen = inspect(record, roots);
+  const rows = records.map((entry) => {
+    const seen = inspect(entry, roots);
     if (seen.scheme === "vault") {
       counts.vault += 1;
       byKey[seen.kid] = (byKey[seen.kid] ?? 0) + 1;
-      if (!ring.has(seen.kid)) counts.unknownKey += 1;
+      if (!known.has(seen.kid)) counts.unknownKey += 1;
     } else if (seen.scheme in counts) {
       counts[seen.scheme] += 1;
     }
-    return { id: record.id, type: record.type, class: record.class, origin: record.origin, scheme: seen.scheme, kid: seen.kid };
+    const sealedBy = seen.kid ? holderOfKey(record, seen.kid)?.id ?? null : null;
+    return { id: entry.id, type: entry.type, class: entry.class, origin: entry.origin, scheme: seen.scheme, kid: seen.kid, holder: sealedBy };
   });
-  return { active, retired: [...ring.keys()].filter((kid) => kid !== active), rekeyUnderWay: pendingRekey(env), index: index?.sealing() ?? null, counts, byKey, rows };
+  const under = pendingRekeys(record);
+  return {
+    active,
+    holders,
+    destroyed: Object.values(record?.holders ?? {}).filter((holder) => holder.destroyed).length,
+    retired: [...known].filter((kid) => kid !== active && !holders.some((each) => each.current === kid)),
+    rekeyUnderWay: under.length ? under : null,
+    index: index?.sealing() ?? null,
+    counts,
+    byKey,
+    rows,
+  };
 }
 
 /**
- * Removes the retired keys from the ring, but only when nothing needs them: every sealed value names the active key, and the index file is sealed under it.
- * `{ dropped, blocked }`: the ids of the keys removed, or the ids of what still needs a retired key (nothing is removed then).
+ * Removes what nothing needs any more, when every sealed value and the index are under keys that seal now: the holders' earlier keys, the installation's retired ones,
+ * and the wrapping keys no record names. `{ dropped, wrapping, blocked }`: the ids removed, or what still needs an earlier key (nothing is removed then). `others`
+ * moves what is sealed outside the files first and reports what it could not.
+ * @param {{ tenantId: string, records: object[], roots: object, env?: NodeJS.ProcessEnv, index?: object, others?: () => Promise<{ failed: { id: string }[] }> }} args
  */
-export function dropRetiredKeys({ records, roots, env = process.env, index }) {
-  const active = keyId(loadVaultKey({ env }));
-  const blocked = records.filter((record) => {
-    const seen = inspect(record, roots);
-    return seen.scheme === "vault" && seen.kid !== active;
-  }).map((record) => record.id);
+export async function dropRetiredKeys({ tenantId, records, roots, env = process.env, index, others }) {
+  const record = readHolders(tenantId, { env });
+  const current = currentKeys(record, env);
+  const blocked = records.filter((entry) => {
+    const seen = inspect(entry, roots);
+    return seen.scheme === "vault" && !current.has(seen.kid);
+  }).map((entry) => entry.id);
   const sealing = index?.sealing();
-  if (sealing && sealing.kid !== active) blocked.push("the secret index");
-  if (pendingRekey(env) !== null) blocked.push("a rekey under way");
-  return blocked.length > 0 ? { dropped: [], blocked } : { dropped: forgetRetiredKeys({ env }), blocked };
+  if (sealing && !current.has(sealing.kid)) blocked.push("the secret index");
+  if (pendingRekeys(record).length) blocked.push("a rekey under way");
+  if (blocked.length === 0 && others) blocked.push(...(await others()).failed.map((failure) => failure.id));
+  if (blocked.length > 0) return { dropped: [], wrapping: [], blocked };
+  const dropped = [...(record ? dropOldKeys(tenantId, { env }) : []), ...forgetRetiredKeys({ env })];
+  return { dropped, wrapping: await retireWrappingKeys({ env }), blocked };
 }
 
 /**
- * Moves every sealed value to a new key (a rekey under way is finished instead).
+ * Gives every holder a new key and moves every sealed value to its owner's (a rotation under way is finished instead).
  * `afterEntry(record, outcome)` is called after each value is handled; whatever it throws stops the run there, as a crash would.
- * `index`, when given, has its file sealed again under the new key (`rewrite(records)`).
- * @returns {{ from: string|null, to: string|null, rotated: boolean, resumed: boolean, total: number, rekeyed: number, current: number, skipped: number, failed: {id: string, error: string}[], leftover: string[], dropped: string[] }}
+ * `index`, when given, has its file sealed again (`rewrite(records)`). `others` moves what is sealed outside the files.
+ * @returns {Promise<{ rotated: boolean, resumed: boolean, keys: {holder: string, from: string, to: string}[], total: number, rekeyed: number, current: number, skipped: number, failed: {id: string, error: string}[], leftover: string[], dropped: string[] }>}
  */
-export function rekey({ records, roots, env = process.env, dropOld = false, index, afterEntry = () => {} }) {
-  const report = { from: null, to: null, rotated: false, resumed: false, total: records.length, rekeyed: 0, current: 0, skipped: 0, failed: [], leftover: [], dropped: [] };
+export async function rekey({ tenant, records, roots, env = process.env, dropOld = false, index, others, afterEntry = () => {} }) {
+  const tenantId = tenant.id;
+  const report = { rotated: false, resumed: false, keys: [], total: records.length, rekeyed: 0, current: 0, skipped: 0, failed: [], leftover: [], dropped: [] };
   const sealed = records.filter((record) => inspect(record, roots).scheme === "vault");
-  if (sealed.length === 0 && pendingRekey(env) === null && !index?.sealing()) return report;
-  const lockTarget = `${vaultKeyFile(env)}.rekey`;
-  return withLock(lockTarget, () => {
-    const under = pendingRekey(env);
-    let target;
-    if (under !== null) {
-      // The same rekey again: its new key is in the ring, whether or not it was made active before the stop.
-      activateVaultKey(under.to, { env });
-      Object.assign(report, { from: under.from, to: under.to, resumed: true });
-      target = loadVaultKey({ env });
-    } else {
-      const staged = stageVaultKey({ env });
-      writeFileAtomic(markerFile(env), `${JSON.stringify({ from: staged.from, to: staged.to })}\n`);
-      activateVaultKey(staged.to, { env });
-      Object.assign(report, { from: staged.from, to: staged.to, rotated: true });
-      target = loadVaultKey({ env });
-    }
+  if (sealed.length === 0 && readHolders(tenantId, { env }) === null && !index?.sealing()) return report;
+  mkdirSync(dirname(vaultKeyFile(env)), { recursive: true, mode: 0o700 });
+  return withLockAsync(`${vaultKeyFile(env)}.rekey`, async () => {
+    const { resumed, keys } = await addHolderKeys(tenantId, { env, owners: ownersOf(sealed, { tenant, roots, env, index }), from: installationKid(env) });
+    Object.assign(report, { resumed, rotated: !resumed && keys.length > 0, keys });
+    await unlockKeys(tenantId, { env });
     for (const record of sealed) {
       let outcome;
       try {
-        outcome = reseal(record, roots, { key: target, env });
+        outcome = reseal(record, roots, { tenant, env });
       } catch (error) {
         report.failed.push({ id: record.id, error: error.message });
         outcome = "failed";
@@ -105,15 +140,16 @@ export function rekey({ records, roots, env = process.env, dropOld = false, inde
       afterEntry(record, outcome);
     }
     report.skipped += records.length - sealed.length;
+    if (others) report.failed.push(...(await others()).failed);
     if (index && report.failed.length === 0) index.rewrite(records);
+    const current = currentKeys(readHolders(tenantId, { env }), env);
     for (const record of sealed) {
       const seen = inspect(record, roots);
-      if (seen.scheme === "vault" && seen.kid !== keyId(target)) report.leftover.push(record.id);
+      if (seen.scheme === "vault" && !current.has(seen.kid)) report.leftover.push(record.id);
     }
-    const complete = report.failed.length === 0 && report.leftover.length === 0;
-    if (complete) {
-      rmSync(markerFile(env), { force: true });
-      if (dropOld) report.dropped = dropRetiredKeys({ records, roots, env, index }).dropped;
+    if (report.failed.length === 0 && report.leftover.length === 0) {
+      endRekeys(tenantId, { env });
+      if (dropOld) report.dropped = (await dropRetiredKeys({ tenantId, records, roots, env, index })).dropped;
     }
     return report;
   });
