@@ -68,6 +68,9 @@ describe('routes the installation turns off', () => {
   it('does not register the stock agent marketplace', () => {
     const paths = flattenPaths((router as unknown as { routes: RouteNode[] }).routes);
 
-    expect(paths.filter((path) => path === 'agents' || path.startsWith('agents/'))).toEqual([]);
+    /** The person's own agents, the one page under this address. */
+    expect(paths.filter((path) => path === 'agents' || path.startsWith('agents/'))).toEqual([
+      'agents/:voiceId?',
+    ]);
   });
 });
