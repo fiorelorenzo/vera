@@ -8,6 +8,8 @@ import {
   inlineFlowchartConfig,
   sanitizeMermaidSvg,
 } from '~/utils/mermaid';
+import { PressedDiagramContext } from '~/components/RemoteImage/store';
+import { LOCKED_DIAGRAM_KEYS } from '~/utils/remoteImage';
 import { importWithRecovery } from '~/lib/assets/lazy';
 
 // Constants
@@ -27,6 +29,14 @@ const loadMermaid = () => {
   }
 
   return mermaidPromise;
+};
+
+/** `initialize` sets mermaid's one configuration, so a drawing takes it and renders before the next one may. */
+let drawing: Promise<unknown> = Promise.resolve();
+const inTurn = <T>(draw: () => Promise<T>): Promise<T> => {
+  const next = drawing.then(draw, draw);
+  drawing = next.catch(() => undefined);
+  return next;
 };
 
 interface UseMermaidOptions {
@@ -65,6 +75,7 @@ export const useMermaid = ({
    *  keep whatever this hook computed on its last render. */
   const { resolvedMode, highContrast } = useContext(ThemeContext);
   const isDarkMode = resolvedMode === 'dark';
+  const pressed = useContext(PressedDiagramContext);
 
   // Store last valid SVG for fallback on errors
   const [validContent, setValidContent] = useState<string>('');
@@ -112,10 +123,12 @@ export const useMermaid = ({
       ...(themeVariables ? { theme: 'base' as const, themeVariables } : {}),
       // Security hardening: MUST come after ...config spread to prevent override
       securityLevel: 'strict',
+      /** Without a press, no directive or frontmatter sets what could make drawing request a file. */
+      ...(pressed ? {} : { secure: [...LOCKED_DIAGRAM_KEYS] }),
       maxTextSize: config?.maxTextSize ?? 50000,
       maxEdges: config?.maxEdges ?? 500,
     };
-  }, [customTheme, isDarkMode, highContrast, config]);
+  }, [customTheme, isDarkMode, highContrast, config, pressed]);
 
   // Fetch/render function
   const fetchSvg = async (): Promise<string> => {
@@ -147,11 +160,11 @@ export const useMermaid = ({
         throw new Error(errorMessage);
       }
 
-      // Initialize with config
-      mermaidInstance.initialize(mermaidConfig);
-
-      // Render to SVG
-      const { svg } = await mermaidInstance.render(diagramId, content);
+      // Initialize with config and render to SVG
+      const { svg } = await inTurn(() => {
+        mermaidInstance.initialize(mermaidConfig);
+        return mermaidInstance.render(diagramId, content);
+      });
 
       const sanitizedSvg = sanitizeMermaidSvg(svg);
 

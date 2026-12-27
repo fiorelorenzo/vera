@@ -12,7 +12,7 @@ import {
   toRehypePlugins,
   useRehypeModules,
 } from '~/components/Chat/Messages/Content/rehype';
-import { codeNoExecution } from '~/components/Chat/Messages/Content/MarkdownComponents';
+import { codeNoExecution, img } from '~/components/Chat/Messages/Content/MarkdownComponents';
 import { cn, wrapVariable, defaultTextProps, extractVariableInfo } from '~/utils';
 import { useAuthContext, useLocalize, useSubmitMessage } from '~/hooks';
 import { useRecordPromptUsage } from '~/data-provider';
@@ -158,7 +158,7 @@ export default function VariableForm({
             /** @ts-ignore */
             rehypePlugins={toRehypePlugins(rehypeModules, PROMPT_HIGHLIGHT)}
             /** @ts-ignore */
-            components={{ code: codeNoExecution, p: PromptVariableGfm }}
+            components={{ code: codeNoExecution, p: PromptVariableGfm, img }}
             className="markdown prose light my-1 max-h-[50vh] max-w-full break-words"
           >
             {previewText}

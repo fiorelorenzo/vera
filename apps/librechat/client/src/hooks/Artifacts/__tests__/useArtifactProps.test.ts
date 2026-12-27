@@ -3,6 +3,10 @@ import type { Artifact } from '~/common';
 import { TOOL_ARTIFACT_TYPES, wrapAsFencedCodeBlock } from '~/utils/artifacts';
 import useArtifactProps from '../useArtifactProps';
 
+/** The drawing the preview shell shows, read back out of its `<img>` data address. */
+const drawn = (html = '') =>
+  decodeURIComponent(html.match(/<img[^>]*src="[^,"]*,([^"]*)"/)?.[1] ?? '');
+
 describe('useArtifactProps', () => {
   const createArtifact = (partial: Partial<Artifact>): Artifact => ({
     id: 'test-id',
@@ -200,14 +204,14 @@ describe('useArtifactProps', () => {
       const { result } = renderHook(() => useArtifactProps({ artifact }));
       expect(result.current.files['index.svg']).toBe(svg);
       expect(result.current.files['index.html']).toMatch(/<!DOCTYPE html>/i);
-      expect(result.current.files['index.html']).toContain(svg);
+      expect(drawn(result.current.files['index.html'])).toBe(svg);
     });
 
     it('accepts the image/svg alias', () => {
       const artifact = createArtifact({ type: 'image/svg', content: '<svg></svg>' });
       const { result } = renderHook(() => useArtifactProps({ artifact }));
       expect(result.current.fileKey).toBe('index.svg');
-      expect(result.current.files['index.html']).toContain('<svg></svg>');
+      expect(drawn(result.current.files['index.html'])).toContain('></svg>');
     });
 
     it('exposes deriveFiles so edited source can rebuild the derived preview entry', () => {
@@ -218,8 +222,7 @@ describe('useArtifactProps', () => {
       const rebuilt = result.current.deriveFiles?.(edited) ?? {};
 
       expect(rebuilt['index.svg']).toBe(edited);
-      expect(rebuilt['index.html']).toContain(edited);
-      expect(rebuilt['index.html']).not.toContain('<rect');
+      expect(drawn(rebuilt['index.html'])).toBe(edited);
     });
 
     it('leaves deriveFiles unset when the edited file is the preview entry', () => {

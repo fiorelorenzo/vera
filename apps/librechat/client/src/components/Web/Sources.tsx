@@ -16,6 +16,7 @@ import {
 } from '@librechat/client';
 import type { ValidSource, ImageResult } from 'librechat-data-provider';
 import { FaviconImage, getCleanDomain } from '~/components/Web/SourceHovercard';
+import SafeImage from '~/components/RemoteImage/SafeImage';
 import SourcesErrorBoundary from './SourcesErrorBoundary';
 import { useFileDownload } from '~/data-provider';
 import { useSearchContext } from '~/Providers';
@@ -123,13 +124,13 @@ function SourceItem({ source, expanded = false }: SourceItemProps) {
                 )}
               </div>
               {'imageUrl' in source && source.imageUrl && (
-                <div className="size-24 shrink-0 overflow-hidden rounded-md">
-                  <img
-                    src={source.imageUrl}
-                    alt={source.title || localize('com_sources_image_alt')}
-                    className="size-full object-cover"
-                  />
-                </div>
+                <SafeImage
+                  src={source.imageUrl}
+                  alt={source.title || localize('com_sources_image_alt')}
+                  className="size-full object-cover"
+                  boxClassName="size-24 shrink-0 overflow-hidden rounded-md"
+                  heldClassName="w-24 shrink-0 text-xs"
+                />
               )}
             </div>
           </Ariakit.Hovercard>
@@ -150,10 +151,11 @@ function ImageItem({ image }: { image: ImageResult }) {
     >
       {image.imageUrl && (
         <div className="relative aspect-square w-full overflow-hidden">
-          <img
+          <SafeImage
             src={image.imageUrl}
             alt={image.title || localize('com_sources_image_alt')}
             className="size-full object-cover"
+            heldClassName="h-full w-full overflow-auto p-2 text-xs"
           />
           {image.title && (
             <div className="bg-surface-media-overlay/80 text-text-on-media absolute right-0 bottom-0 left-0 w-full border-none p-1 text-xs font-medium backdrop-blur-xs">
@@ -461,11 +463,13 @@ const SourcesGroup = React.memo(function SourcesGroup({
                     </span>
                   </div>
                   {'imageUrl' in source && source.imageUrl && (
-                    <div className="hidden h-12 w-12 shrink-0 overflow-hidden rounded-md sm:block">
-                      <img
+                    <div className="hidden shrink-0 sm:block">
+                      <SafeImage
                         src={source.imageUrl}
                         alt={source.title || localize('com_sources_image_alt')}
                         className="h-full w-full object-cover"
+                        boxClassName="h-12 w-12 overflow-hidden rounded-md"
+                        heldClassName="w-28 text-xs"
                       />
                     </div>
                   )}
