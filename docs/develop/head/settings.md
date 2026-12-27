@@ -207,6 +207,12 @@ panel offered add/edit/remove to the ADMIN role only (it is no longer drawn at a
 
 ## A person's own API key
 
+**Who is asked about.** The head notes on the person's record (`ownKeyProviders`, never selected unless asked) which providers they added a key for: `routes/tenantAccounts.js` writes the note before it forwards an addition, takes it back on a refusal or a removal, and adds what the list answers. Somebody with no note is never asked about, so their chats neither wait for the Settings service nor depend on it.
+
+**Within one request** the providers whose key answered are kept on the request's user (`ownKeyRecordOf`, shared by every copy `createSafeUser` makes). A later client build of the same request that finds the key gone throws `own_key_off` instead of taking the installation's key.
+
+**Billing.** The same record marks the ledger rows (`ledgerTags`: `ownKey: true`). A marked row is written with its price and never taken from the person's allowance; the admission check, a scheduled run's balance gate and the Vera Code relay let an own-key call through an exhausted allowance. Usage views report it apart (`ownKeyCostUsd`), and budgets and alerts leave it out. The identity the head signs to read a key has its own audience, `own-key`.
+
 `packages/api/src/utils/ownKey.ts` (TENANT-ONLY). The initializers of the Anthropic, OpenAI, Google and custom endpoints, and the cross-endpoint summaries of `createRun`, call `ownKeyFor({ user, endpoint, model })`: for a model of a key provider in `TENANT_MODEL_PROVIDERS` it asks the Settings service (`GET /v1/accounts/own-key`, the signed identity of the session) every time a client is built, waits for a service that is restarting and refuses one that cannot say. A key of their own is the client's key; a stored one that is off throws `own_key_off`. The client carries a callback that marks a 401, 402, 403 or a spent quota as `own_key_refused` or `own_key_no_credit` and drops the provider's words, which `terminal.ts` turns into the sentence in the person's language. Vertex and Azure take no personal key. The head's routes forward `POST /api/tenant/accounts/keys` and `DELETE /api/tenant/accounts/keys/:provider`, and never `own-key`.
 
 ## The subscription prefix

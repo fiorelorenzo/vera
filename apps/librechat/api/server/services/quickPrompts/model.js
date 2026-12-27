@@ -256,7 +256,12 @@ async function spend(person, target, usage, appConfig, context, ledger = {}) {
       balance: getBalanceConfig(appConfig),
       transactions: getTransactionsConfig(appConfig),
       ...ledgerTags(
-        { endpoint: target.endpoint, agentId: ledger.agentId, projectId: ledger.projectId },
+        {
+          endpoint: target.endpoint,
+          agentId: ledger.agentId,
+          projectId: ledger.projectId,
+          ownKeyProviders: person.ownKeyAnswered, // TENANT-ONLY
+        },
         target.modelId,
       ),
     },

@@ -1,18 +1,23 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
- * A person's own API key of a model provider (docs/develop/head/settings.md, "A person's own API key"). When a model client is built for a
- * provider they may bring a key to, the head asks the Settings service, with the signed identity of the session, what this person's call spends
- * there. With a key of their own, that is the client's key and nothing else is: a refusal or an empty balance is said in plain words and no
- * other key is tried. A key that is stored but switched off (the permission taken away, the provider moved) refuses the call, and so does a
- * service that cannot say, after waiting for it: the installation's key is never spent in a person's place without their removing theirs.
+ * A person's own API key of a model provider (docs/develop/head/settings.md, "A person's own API key"). The head notes on the person's record
+ * which providers they added a key for; only for those people does it ask the Settings service, with a signed identity of its own audience,
+ * what a call on a provider spends, when the model client is built. With a key of their own, that is the client's key and nothing else is: a
+ * refusal or an empty balance is said in plain words and no other key is tried. A key that is stored but switched off (the permission taken
+ * away, the provider moved) refuses the call, and so does a service that cannot say, after waiting for it. A key that has answered once in a
+ * request is never replaced by another payer later in the same request, removed or not.
  *
  * The key is held only in the options of the client being built. It is never logged, and the provider's own words about it (which may repeat
  * part of it) are replaced before anything reads the error.
  */
+import mongoose from 'mongoose';
 import { SystemRoles } from 'librechat-data-provider';
 import type { IUser } from '@librechat/data-schemas';
-import { AWAY_MS, pause, settingsIdentity } from './subscriptionPrefix';
+import type { Model } from 'mongoose';
+import { resolveTenantPlaceholders } from './tenantPlaceholders';
+import { AWAY_MS, pause } from './subscriptionPrefix';
+import { ownKeyRecordOf } from './env';
 
 export const OWN_KEY_OFF_CODE = 'own_key_off';
 export const OWN_KEY_REFUSED_CODE = 'own_key_refused';
@@ -22,7 +27,7 @@ export const OWN_KEY_AWAY_CODE = 'own_key_service_away';
 /** Every refusal of a person's own key, by its code, with the English text for a client that cannot word the code. */
 export const OWN_KEY_REFUSALS: Readonly<Record<string, string>> = {
   [OWN_KEY_OFF_CODE]:
-    'Your own API key for this provider is switched off here, so nothing was sent. Remove it in Settings to use the models your role gives you.',
+    'Your own API key for this provider was switched off or removed, so nothing more was sent. Send the message again, or remove the key in Settings if it is still there.',
   [OWN_KEY_REFUSED_CODE]:
     'The provider refused your own API key, so nothing else was tried. Add it again in Settings, or remove it to use the models your role gives you.',
   [OWN_KEY_NO_CREDIT_CODE]:
@@ -40,6 +45,53 @@ const KEY_KINDS: Readonly<Record<string, true>> = {
 };
 const ASK_TIMEOUT_MS = 5000;
 const UID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The head's record of people, where this process keeps one. */
+const people = (): Model<IUser> | undefined => mongoose.models.User as Model<IUser> | undefined;
+
+/** The providers `uid` added a key of their own for, as the head noted them; null where this process keeps no record of people. */
+export async function ownKeyHoldings(uid: string): Promise<string[] | null> {
+  const User = people();
+  if (User == null) {
+    return null;
+  }
+  if (!mongoose.isValidObjectId(uid)) {
+    return [];
+  }
+  const found = await User.findById(uid)
+    .select('+ownKeyProviders')
+    .lean<Pick<IUser, 'ownKeyProviders'>>();
+  return found?.ownKeyProviders ?? [];
+}
+
+/** Notes that `uid` has a key of their own for `providers`, and answers what was noted before. Throws where it cannot be written. */
+export async function noteOwnKeyHolder(uid: string, providers: string[]): Promise<string[]> {
+  const User = people();
+  if (User == null) {
+    throw new Error('the head keeps no record of people');
+  }
+  const before = await User.findByIdAndUpdate(uid, {
+    $addToSet: { ownKeyProviders: { $each: providers } },
+  })
+    .select('+ownKeyProviders')
+    .lean<Pick<IUser, 'ownKeyProviders'>>();
+  return before?.ownKeyProviders ?? [];
+}
+
+/** Takes back the note that `uid` has a key for `provider`. */
+export async function forgetOwnKeyHolder(uid: string, provider: string): Promise<void> {
+  await people()?.updateOne({ _id: uid }, { $pull: { ownKeyProviders: provider } });
+}
+
+/** A signed identity only the question about a key accepts: what the head signs for the rest of the Settings service reads no key. */
+function keyIdentity(uid: string, email: string, tenantId?: string): string {
+  const signed = resolveTenantPlaceholders('{{VERA_IDENTITY:own-key}}', {
+    id: uid,
+    email,
+    tenantId,
+  });
+  return signed.includes('{{') ? '' : signed;
+}
 
 /** The provider id of `model` on `endpoint` that takes a person's own key, from `TENANT_MODEL_PROVIDERS`; an unlisted model is the endpoint's one provider's. */
 function keyProviderOf(endpoint: string, model: string | undefined): string | undefined {
@@ -104,10 +156,12 @@ export async function ownKeyFor({
   user,
   endpoint,
   model,
+  signal,
 }: {
   user?: Partial<IUser> | null;
   endpoint: string;
   model?: string;
+  signal?: AbortSignal;
 }): Promise<string | undefined> {
   const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
   const bearer = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
@@ -115,11 +169,18 @@ export async function ownKeyFor({
   const uid = String(user?.id ?? user?._id ?? '');
   const email = String(user?.email ?? '').trim();
   /* With no person at all (a model list) there is nobody's key to spend. */
-  if (provider == null || user?.role === SystemRoles.GUEST || uid === '') {
+  if (provider == null || user == null || user.role === SystemRoles.GUEST || uid === '') {
     return undefined;
   }
-  const identity =
-    UID.test(uid) && email !== '' ? settingsIdentity(uid, email, user?.tenantId) : '';
+  const answered = ownKeyRecordOf(user);
+  /* Somebody who added no key is nobody the service is asked about: their chats neither wait for it nor depend on it. */
+  if ((await ownKeyHoldings(uid))?.length === 0) {
+    if (answered.includes(provider)) {
+      throw refusalError(OWN_KEY_OFF_CODE);
+    }
+    return undefined;
+  }
+  const identity = UID.test(uid) && email !== '' ? keyIdentity(uid, email, user.tenantId) : '';
   if (identity === '') {
     throw refusalError(OWN_KEY_AWAY_CODE);
   }
@@ -135,12 +196,18 @@ export async function ownKeyFor({
       if (Date.now() >= deadline) {
         throw refusalError(OWN_KEY_AWAY_CODE);
       }
-      await pause(undefined);
+      await pause(signal);
     }
   }
   const { own, off, key } = (answer ?? {}) as { own?: unknown; off?: unknown; key?: unknown };
   if (own === false) {
+    if (answered.includes(provider)) {
+      throw refusalError(OWN_KEY_OFF_CODE);
+    }
     return undefined;
+  }
+  if (own === true && !answered.includes(provider)) {
+    answered.push(provider);
   }
   if (own === true && off === true) {
     throw refusalError(OWN_KEY_OFF_CODE);

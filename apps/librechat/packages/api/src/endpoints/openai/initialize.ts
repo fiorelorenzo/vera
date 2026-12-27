@@ -49,7 +49,7 @@ export function getBuiltInBaseURL(endpoint?: string | null): string | undefined 
 export async function initializeOpenAI(
   params: ProviderInitializeParams,
 ): Promise<InitializeResultBase> {
-  const { endpoint, model_parameters, db } = params;
+  const { endpoint, model_parameters, db, signal } = params;
   const { appConfig, user, requestBody } = resolveEndpointRuntime(params);
   const openAIConfig = appConfig?.endpoints?.[EModelEndpoint.openAI];
   const allConfig = appConfig?.endpoints?.all;
@@ -88,7 +88,9 @@ export async function initializeOpenAI(
   }
 
   /** TENANT-ONLY: the person's own key, which stands in for the installation's. */
-  const ownKey = isAzureOpenAI ? undefined : await ownKeyFor({ user, endpoint, model: modelName });
+  const ownKey = isAzureOpenAI
+    ? undefined
+    : await ownKeyFor({ user, endpoint, model: modelName, signal });
   let apiKey =
     ownKey ??
     (userProvidesKey ? userValues?.apiKey : credentials[endpoint as keyof typeof credentials]);

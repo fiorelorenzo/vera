@@ -30,7 +30,7 @@ import { getGoogleConfig } from './llm';
 export async function initializeGoogle(
   params: ProviderInitializeParams,
 ): Promise<InitializeResultBase> {
-  const { endpoint, model_parameters, db } = params;
+  const { endpoint, model_parameters, db, signal } = params;
   const { appConfig, user, requestBody } = resolveEndpointRuntime(params);
   const { GOOGLE_KEY, GOOGLE_REVERSE_PROXY, GOOGLE_AUTH_HEADER, PROXY } = process.env;
   const isUserProvided = GOOGLE_KEY === 'user_provided';
@@ -41,7 +41,7 @@ export async function initializeGoogle(
   /** TENANT-ONLY: the person's own key, which stands in for the installation's. */
   const ownKey = isVertexEndpoint
     ? undefined
-    : await ownKeyFor({ user, endpoint, model: model_parameters?.model as string });
+    : await ownKeyFor({ user, endpoint, model: model_parameters?.model as string, signal });
 
   let userKey = null;
   if (expiresAt && useUserProvidedGoogleKey) {

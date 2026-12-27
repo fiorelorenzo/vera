@@ -157,6 +157,15 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       type: Date,
       default: null,
     },
+    /**
+     * TENANT-ONLY. The providers this person added a key of their own for, noted by the head as it forwards the addition and the removal
+     * (`packages/api/src/utils/ownKey.ts`). Only a person listed here is asked about at the Settings service. Never selected unless asked.
+     */
+    ownKeyProviders: {
+      type: [String],
+      default: undefined,
+      select: false,
+    },
     twoFactorAcknowledgementNonceHash: {
       type: String,
       select: false,

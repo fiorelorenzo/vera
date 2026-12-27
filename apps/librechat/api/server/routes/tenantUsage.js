@@ -121,7 +121,11 @@ function jobRow(body) {
     (projectId === undefined || OBJECT_ID.test(projectId)) &&
     (accountId === undefined || isText(accountId)) &&
     counts.every(isCount);
-  return ok ? { job, userId, projectId, providerId, providerKind, model, accountId, usage } : null;
+  /** The person's own API key paid: the row is theirs, and nothing is taken from their allowance. */
+  const own = body?.ownKey === true ? { ownKey: true } : {};
+  return ok
+    ? { job, userId, projectId, providerId, providerKind, model, accountId, usage, ...own }
+    : null;
 }
 
 /** A date or datetime, or null when it is neither. A bare date is the start of that UTC day. */
@@ -179,7 +183,10 @@ function shape(sums) {
     tokens: tokensOf(sums),
     costUsd: sums.costUsd,
     subscriptionCostUsd,
-    billableCostUsd: Math.round((sums.costUsd - subscriptionCostUsd) * 1e6) / 1e6,
+    /** What people paid with API keys of their own: in `costUsd`, and no part of what the installation was billed. */
+    ownKeyCostUsd: sums.ownKeyCostUsd,
+    billableCostUsd:
+      Math.round((sums.costUsd - subscriptionCostUsd - sums.ownKeyCostUsd) * 1e6) / 1e6,
     /** The part of `costUsd` coding agents spent, and the part of that which a plan covered. */
     agentCostUsd: sums.agentCostUsd,
     agentSubscriptionCostUsd: sums.agentSubscriptionCostUsd,

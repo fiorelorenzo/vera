@@ -64,6 +64,8 @@ interface InitializeParamsBase {
    * OpenRouter model. Omitted, no check is made and the stored effort is sent as saved.
    */
   reasoningCapabilityDeps?: ReasoningCapabilityDeps;
+  /** TENANT-ONLY: the run's cancellation, for a wait while a client is built (`utils/ownKey.ts`). */
+  signal?: AbortSignal;
 }
 
 /** Request-backed compatibility contract retained for existing endpoint callers. */

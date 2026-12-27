@@ -12,7 +12,7 @@ A pasted key is saved sealed and never shown again. Press **Test the provider** 
 
 ## People with their own key
 
-A person whose role holds **A model API key of their own** can add their key of one of your providers under **Settings**, **Account**. Their own chats then spend it instead of yours, and you see only that they have one.
+A person whose role holds **A model API key of their own** can add their key of one of your providers under **Settings**, **Account**. Their own chats then spend it instead of yours, and you see only that they have one. What their key pays counts toward no allowance, budget or alert of yours; **Spend** shows it apart.
 
 ## The rest of the page
 

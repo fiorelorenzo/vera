@@ -1,20 +1,34 @@
 /**
- * TENANT-ONLY. A person's own API key in the model client: theirs alone, nothing else spent in its place, and its refusal said without the
- * provider's words.
+ * TENANT-ONLY. A person's own API key in the model client: theirs alone, nothing else spent in its place, asked about only for the people who
+ * added one, its rows marked as theirs, and its refusal said without the provider's words.
  */
-import { initializeAnthropic } from '../endpoints/anthropic/initialize';
-import { initializeOpenAI } from '../endpoints/openai/initialize';
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { createModels } from '@librechat/data-schemas';
+import type { IUser } from '@librechat/data-schemas';
+import type { ProviderInitializeParams } from '~/types';
+import {
+  forgetOwnKeyHolder,
+  noteOwnKeyHolder,
+  ownKeyCallback,
+  ownKeyFor,
+  ownKeyRefusalCode,
+} from './ownKey';
 import {
   createTerminalRunErrorObserver,
   getUserFacingGenerationError,
 } from '../agents/failures/terminal';
-import { ownKeyCallback, ownKeyFor, ownKeyRefusalCode } from './ownKey';
+import { initializeAnthropic } from '../endpoints/anthropic/initialize';
+import { initializeOpenAI } from '../endpoints/openai/initialize';
 import { setTenantPlaceholderResolver } from './tenantPlaceholders';
-import type { ProviderInitializeParams } from '~/types';
+import { ledgerTags } from '../agents/ledger';
+import { createSafeUser } from './env';
 
 const INSTALLATION = 'sk-installation';
-const ANN = { id: 'u-ann', email: 'ann@example.com' };
-const BOB = { id: 'u-bob', email: 'bob@example.com' };
+const IDS = { ann: '6'.repeat(24), bob: '7'.repeat(24) };
+/** A person as one request loads them: a fresh object each time. */
+const ann = () => ({ id: IDS.ann, email: 'ann@example.com' });
+const bob = () => ({ id: IDS.bob, email: 'bob@example.com' });
 
 const MAP = {
   anthropic: { 'claude-sonnet-5': { providerId: 'claude', providerKind: 'anthropic' } },
@@ -33,17 +47,35 @@ const saved = ENV.map((name) => [name, process.env[name]] as const);
 /** What the Settings service says of each person's key: by email, per provider. */
 let keys: Record<string, object>;
 let asked: string[];
+let mongo: MongoMemoryServer;
 
-beforeEach(() => {
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri());
+  createModels(mongoose);
+}, 60_000);
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongo.stop();
+});
+
+beforeEach(async () => {
   process.env.TENANT_MODEL_PROVIDERS = JSON.stringify(MAP);
   process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:1';
   process.env.TENANT_SETTINGS_API_KEY = 'service-bearer';
   process.env.ANTHROPIC_API_KEY = INSTALLATION;
   process.env.OPENAI_API_KEY = INSTALLATION;
   setTenantPlaceholderResolver((value, user) =>
-    value.replace('{{VERA_IDENTITY:settings}}', `${user?.email}`),
+    value.replace('{{VERA_IDENTITY:own-key}}', `${user?.email}`),
   );
-  keys = { [ANN.email]: { own: true, key: 'sk-ann-own' } };
+  const User = mongoose.models.User as mongoose.Model<IUser>;
+  await User.deleteMany({});
+  await User.collection.insertMany(
+    [ann(), bob()].map(({ id, email }) => ({ _id: new mongoose.Types.ObjectId(id), email })),
+  );
+  await noteOwnKeyHolder(IDS.ann, ['claude', 'openai']);
+  keys = { 'ann@example.com': { own: true, key: 'sk-ann-own' } };
   asked = [];
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const email = (init?.headers as Record<string, string>)['x-vera-identity'];
@@ -75,33 +107,54 @@ const anthropic = (user: object) =>
   initializeAnthropic(params(user, 'anthropic', 'claude-sonnet-5'));
 
 describe('a person’s own API key', () => {
-  it('pays their calls and nobody else’s', async () => {
-    const [hers, his] = await Promise.all([anthropic(ANN), anthropic(BOB)]);
+  it('pays their calls, and the service is never asked about somebody who added none', async () => {
+    const [hers, his] = await Promise.all([anthropic(ann()), anthropic(bob())]);
     expect(hers.llmConfig).toMatchObject({ apiKey: 'sk-ann-own' });
     expect(his.llmConfig).toMatchObject({ apiKey: INSTALLATION });
-    expect(asked.sort()).toEqual([
-      'ann@example.com provider=claude',
-      'bob@example.com provider=claude',
-    ]);
-    const openai = await initializeOpenAI(params(ANN, 'openAI', 'gpt-5'));
+    expect(asked).toEqual(['ann@example.com provider=claude']);
+    const openai = await initializeOpenAI(params(ann(), 'openAI', 'gpt-5'));
     expect(openai.llmConfig).toMatchObject({ apiKey: 'sk-ann-own' });
   });
 
+  it('marks the rows of the provider it answered for, and of no other', async () => {
+    const user = ann();
+    await anthropic(user);
+    const context = { endpoint: 'anthropic', ownKeyProviders: createSafeUser(user).ownKeyAnswered };
+    expect(ledgerTags(context, 'claude-sonnet-5').ownKey).toBe(true);
+    /* A summary on another endpoint than the voice's is read by its model. */
+    expect(ledgerTags(context, 'gpt-5').ownKey).toBeUndefined();
+    expect(ledgerTags({ ...context, endpoint: 'openAI' }, 'claude-sonnet-5').ownKey).toBe(true);
+  });
+
+  it('never becomes the installation’s key later in the request that used it', async () => {
+    const user = ann();
+    await anthropic(user);
+    const copy = createSafeUser(user);
+    await forgetOwnKeyHolder(IDS.ann, 'claude');
+    await forgetOwnKeyHolder(IDS.ann, 'openai');
+    keys = {};
+    await expect(anthropic(user)).rejects.toThrow('own_key_off');
+    await expect(ownKeyFor({ user: copy, endpoint: 'anthropic' })).rejects.toThrow('own_key_off');
+    /* The next request: the key is gone, and so is the question about it. */
+    const next = await anthropic(ann());
+    expect(next.llmConfig).toMatchObject({ apiKey: INSTALLATION });
+  });
+
   it('is not spent once switched off mid-chat, and nothing is spent in its place', async () => {
-    await expect(anthropic(ANN)).resolves.toBeDefined();
-    keys[ANN.email] = { own: true, off: true, reason: 'permission' };
-    const refused = await anthropic(ANN).catch((error: Error) => error);
+    await expect(anthropic(ann())).resolves.toBeDefined();
+    keys['ann@example.com'] = { own: true, off: true, reason: 'permission' };
+    const refused = await anthropic(ann()).catch((error: Error) => error);
     expect(refused).toBeInstanceOf(Error);
     expect(getUserFacingGenerationError(refused, undefined, 'failed')).toContain('own_key_off');
   });
 
   it('is not asked about for a guest, an unlisted provider kind or without a Settings service', async () => {
     await expect(
-      ownKeyFor({ user: { ...ANN, role: 'GUEST' }, endpoint: 'anthropic' }),
+      ownKeyFor({ user: { ...ann(), role: 'GUEST' }, endpoint: 'anthropic' }),
     ).resolves.toBeUndefined();
-    await expect(ownKeyFor({ user: ANN, endpoint: 'bedrock' })).resolves.toBeUndefined();
+    await expect(ownKeyFor({ user: ann(), endpoint: 'bedrock' })).resolves.toBeUndefined();
     delete process.env.TENANT_SETTINGS_URL;
-    await expect(ownKeyFor({ user: ANN, endpoint: 'anthropic' })).resolves.toBeUndefined();
+    await expect(ownKeyFor({ user: ann(), endpoint: 'anthropic' })).resolves.toBeUndefined();
     expect(asked).toEqual([]);
   });
 
@@ -112,9 +165,9 @@ describe('a person’s own API key', () => {
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ own: true, key: 'sk-ann-own' }), { status: 200 }),
       );
-    await expect(ownKeyFor({ user: ANN, endpoint: 'anthropic' })).resolves.toBe('sk-ann-own');
+    await expect(ownKeyFor({ user: ann(), endpoint: 'anthropic' })).resolves.toBe('sk-ann-own');
     jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('', { status: 401 }));
-    await expect(ownKeyFor({ user: ANN, endpoint: 'anthropic' })).rejects.toThrow(
+    await expect(ownKeyFor({ user: ann(), endpoint: 'anthropic' })).rejects.toThrow(
       'own_key_service_away',
     );
   }, 15_000);

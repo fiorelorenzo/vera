@@ -219,7 +219,7 @@ export function createPersonJobs({
         throw error;
       }
       const accountId = accounts.find((entry) => entry.prefix === out.accountPrefix)?.id;
-      const costUsd = await ledger.record({ job: request.bookAs ?? request.job, userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
+      const costUsd = await ledger.record({ job: request.bookAs ?? request.job, userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, ...(key === null ? {} : { ownKey: true }), usage: out.usage });
       return { ...out, costUsd: costUsd ?? null };
     }
     return { userId, modelId, provider, call };

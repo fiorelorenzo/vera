@@ -209,7 +209,7 @@ async function answerFromPlan(res, { proxyUrl, service, clientKey, list, path, h
  * @param {ReturnType<typeof import("./payer.mjs").createMemoryPayer>} [deps.payer] - who pays for a person's archive.
  * @param {(provider: object) => string} [deps.readKey] - a provider's API key.
  * @param {(provider: object, modelId: string) => Function} [deps.bedrockFor] - `bedrock` for a model on a person's Bedrock provider.
- * @param {(call: { model: string, accountId?: string, usage: object, userId?: string, provider?: object }) => Promise<void>} [deps.record] - counts one answered call in the ledger;
+ * @param {(call: { model: string, accountId?: string, usage: object, userId?: string, provider?: object, ownKey?: true }) => Promise<void>} [deps.record] - counts one answered call in the ledger;
  *   `userId` and `provider` are a person's call, absent on the installation's.
  * @param {() => number} [deps.now]
  */
@@ -267,7 +267,8 @@ export function createRelayHandler({ plan = null, key, apiKey, accounts, proxyUr
       answer.resume();
       return sendError(res, answer.statusCode, `memory model relay: the provider refused the call on the person's own API key`, "api_error");
     }
-    return passOn(res, answer, record, row);
+    // What their own key paid is theirs in the ledger, not the installation's.
+    return passOn(res, answer, record, personKey === null ? row : { ...row, ownKey: true });
   }
 
   return async function handle(req, res) {

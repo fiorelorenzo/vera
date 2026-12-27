@@ -46,6 +46,19 @@ async function start(t, { tenant = tenantWith(), tryKey } = {}) {
   return { r, ownKeys, dir, env, state, audited, add: (person, key = SECRET) => ownKeys.add(person, { provider: "compat", key }) };
 }
 
+test("a provider renamed under a person's key refuses their calls on it, and nothing else pays until they remove the key", async (t) => {
+  const { r, add, ownKeys, state } = await start(t);
+  await add(ANN);
+  const [compat] = state.tenant.models.providers;
+  const renamed = { ...state.tenant, models: { ...state.tenant.models, providers: [{ ...compat, id: "compat-2" }] } };
+  state.tenant = renamed;
+  assert.deepEqual(await ownKeys.read(ANN, "compat-2"), { provider: "compat-2", own: true, off: true, reason: "changed" });
+  assert.deepEqual(await ownKeys.read(BOB, "compat-2"), { provider: "compat-2", own: false });
+  assert.deepEqual((await r.accounts.list(ANN)).keys.mine.map((key) => [key.provider, key.state]), [["compat", "off"]]);
+  await ownKeys.remove(ANN, "compat");
+  assert.deepEqual(await ownKeys.read(ANN, "compat-2"), { provider: "compat-2", own: false });
+});
+
 test("only the person who added a key spends it; everyone else, the administrator included, is told at most that they have one", async (t) => {
   const { r, add, ownKeys, dir, audited, state } = await start(t);
   assert.deepEqual((await r.accounts.list(ANN)).keys, { offered: [{ provider: "compat", label: "Compat", kind: "openai-compatible" }], mine: [] });
@@ -160,24 +173,28 @@ test("the try is one small call to the provider's own address, and a redirect is
   assert.equal(await tryKey({ provider: at, model: "small", key: "away" }), "unreachable");
 });
 
-test("over HTTP: the person adds and removes, and the head and a host service read the key; another service's bearer does not", async (t) => {
+test("over HTTP: only the head's model client and the host services that spend it read a key; every other asker is refused", async (t) => {
   const { r } = await start(t);
   const HEAD = "h".repeat(40);
   const SEARCH = "w".repeat(40);
+  const CODE = "c".repeat(40);
   const people = { ann: ANN, bob: BOB };
+  // An identity is written `<person>:<audience>`; the default audience is the one the real check gives a route that names none.
   const server = createServer({
     settings: {},
     accounts: r.accounts,
     bearer: () => HEAD,
-    serviceKey: (name) => (name === "WEBSEARCH_API_KEY" ? SEARCH : ""),
-    identify: (headers, audiences) => {
-      const who = people[headers["x-vera-identity"]] ?? (audiences ? { ...ANN, via: "head" } : null);
-      return who ? { ok: true, caller: who } : { ok: false, status: 401, reason: "the request names nobody" };
+    serviceKey: (name) => ({ WEBSEARCH_API_KEY: SEARCH, CODE_READER_API_KEY: CODE })[name] ?? "",
+    identify: (headers, audiences = "settings") => {
+      const [name, audience] = String(headers["x-vera-identity"]).split(":");
+      if (!people[name]) return { ok: false, status: 401, reason: "the request names nobody" };
+      if (![audiences].flat().includes(audience)) return { ok: false, status: 401, reason: "identity for another service" };
+      return { ok: true, caller: people[name] };
     },
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
-  const call = async (path, { method = "GET", body, as = "ann", bearer = HEAD } = {}) => {
+  const call = async (path, { method = "GET", body, as = "ann:settings", bearer = HEAD } = {}) => {
     const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
       method,
       headers: { authorization: `Bearer ${bearer}`, "x-vera-identity": as, ...(body === undefined ? {} : { "content-type": "application/json" }) },
@@ -186,9 +203,15 @@ test("over HTTP: the person adds and removes, and the head and a host service re
     return { status: res.status, json: await res.json() };
   };
   assert.deepEqual((await call("/v1/accounts/keys", { method: "POST", body: { provider: "compat", key: SECRET } })).json, { provider: "compat" });
-  assert.equal((await call("/v1/accounts/own-key?provider=compat")).json.key, SECRET);
-  assert.equal((await call("/v1/accounts/own-key?provider=compat", { as: "forwarded", bearer: SEARCH })).json.key, SECRET);
-  assert.equal((await call("/v1/accounts/own-key?provider=compat", { bearer: "z".repeat(40) })).status, 401);
-  assert.equal((await call("/v1/accounts/keys/compat", { method: "DELETE", as: "bob" })).status, 404);
+  const read = (as, bearer) => call("/v1/accounts/own-key?provider=compat", { as, bearer });
+  assert.equal((await read("ann:own-key")).json.key, SECRET);
+  assert.equal((await read("ann:code-read", SEARCH)).json.key, SECRET);
+  // The identity the head signs for a browser's calls, or for another service, reads nothing even under the head's bearer; nor does a
+  // service that spends nobody's key, or one that does with an identity signed for somebody else.
+  for (const [as, bearer] of [["ann:settings"], ["ann:artifacts"], ["ann:websearch"], ["ann:code-read", CODE], ["ann:own-key", CODE], ["ann:settings", SEARCH], ["ann:own-key", "z".repeat(40)]]) {
+    const refused = await read(as, bearer);
+    assert.deepEqual([refused.status, JSON.stringify(refused.json).includes(SECRET)], [401, false], `${as} with ${bearer ?? "the head's bearer"}`);
+  }
+  assert.equal((await call("/v1/accounts/keys/compat", { method: "DELETE", as: "bob:settings" })).status, 404);
   assert.deepEqual((await call("/v1/accounts/keys/compat", { method: "DELETE" })).json, { removed: true, provider: "compat" });
 });

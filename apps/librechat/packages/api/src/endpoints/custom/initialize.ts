@@ -208,7 +208,7 @@ function buildAnthropicCustomConfig({
 export async function initializeCustom(
   params: ProviderInitializeParams,
 ): Promise<InitializeResultBase> {
-  const { endpoint, model_parameters, inferenceParameters, db } = params;
+  const { endpoint, model_parameters, inferenceParameters, db, signal } = params;
   const { appConfig, user, requestBody } = resolveEndpointRuntime(params);
   const { key: expiresAt } = requestBody;
 
@@ -255,7 +255,7 @@ export async function initializeCustom(
   const ownKey =
     userProvidesKey || userProvidesURL
       ? undefined
-      : await ownKeyFor({ user, endpoint, model: model_parameters?.model as string });
+      : await ownKeyFor({ user, endpoint, model: model_parameters?.model as string, signal });
   const apiKey =
     userProvidesKey || userProvidesURL ? userValues?.apiKey : (ownKey ?? CUSTOM_API_KEY);
   const baseURL = userProvidesURL ? userValues?.baseURL : CUSTOM_BASE_URL;

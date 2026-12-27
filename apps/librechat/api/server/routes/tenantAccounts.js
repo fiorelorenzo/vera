@@ -18,9 +18,13 @@
  * `ownKey.ts`'s: neither is a route here, so no browser can ask for a prefix or a key. The person's own `Authorization` and cookies are never forwarded. A session that
  * cannot be signed is a 401 and nothing is forwarded. The service's status and JSON body pass through; other response
  * headers are dropped and the answer is `no-store`.
+ *
+ * The head notes on the person's record which providers they keep a key of their own for, and asks about a key only of those people. The note
+ * is written before the service is asked to keep a key, taken back when it refuses one or when the key is removed, and added to from the list.
  */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
+const { noteOwnKeyHolder, forgetOwnKeyHolder } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 
@@ -256,6 +260,25 @@ function plan(req, route) {
   }
 }
 
+/** Keeps the head's note of the person's keys in step with what the service just said. A note that cannot be written only costs a question. */
+async function note(req, route, target, response, answer, noted) {
+  try {
+    /* A refusal keeps nothing; after a 5xx or no answer the key may be kept, so the note stays. */
+    if (route.kind === 'addKey' && !response.ok && response.status < 500 && noted === false) {
+      await forgetOwnKeyHolder(req.user.id, target.body.provider);
+    } else if (route.kind === 'removeKey' && (response.ok || response.status === 404)) {
+      await forgetOwnKeyHolder(req.user.id, route.id);
+    } else if (route.kind === 'list' && response.ok && answer?.keys?.mine?.length > 0) {
+      await noteOwnKeyHolder(
+        req.user.id,
+        answer.keys.mine.map((key) => key.provider),
+      );
+    }
+  } catch (error) {
+    logger.warn(`[tenant/accounts] the note of a key could not be updated: ${error.message}`);
+  }
+}
+
 router.use(async (req, res) => {
   const route = routeOf(req.method, req.path);
   if (route == null) {
@@ -275,6 +298,17 @@ router.use(async (req, res) => {
     );
   }
   const base = upstream();
+  /** Set while a key is being added: whether its provider was noted before this request. */
+  let noted = null;
+  if (route.kind === 'addKey') {
+    try {
+      const before = await noteOwnKeyHolder(req.user.id, [target.body.provider]);
+      noted = before.includes(target.body.provider);
+    } catch (error) {
+      logger.error(`[tenant/accounts] the key could not be noted: ${error.message}`);
+      return refuse(res, 500, 'unavailable', 'the key could not be saved; try again');
+    }
+  }
   try {
     const response = await fetch(`${base.base}${target.path}`, {
       method: req.method,
@@ -298,6 +332,7 @@ router.use(async (req, res) => {
       );
       return refuse(res, 502, 'bad_gateway', 'the Settings service answered something unreadable');
     }
+    await note(req, route, target, response, answer, noted);
     return res.status(response.status).json(answer);
   } catch (error) {
     logger.error(`[tenant/accounts] the Settings service is unreachable: ${error.message}`);

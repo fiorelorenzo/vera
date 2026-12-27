@@ -74,6 +74,36 @@ async function shot(page: Page, view: string, name: string) {
   }
 }
 
+/** The person's own usage: part billed to the installation, part paid with their key. */
+async function standInUsage(page: Page) {
+  const sums = {
+    tokens: { input: 1200, output: 300, cacheRead: 0, cacheWrite: 0 },
+    costUsd: 0.9,
+    subscriptionCostUsd: 0,
+    ownKeyCostUsd: 0.55,
+    billableCostUsd: 0.35,
+    agentCostUsd: 0,
+    agentSubscriptionCostUsd: 0,
+    subscription: false,
+    rows: 8,
+  };
+  await page.route(
+    (url) => url.pathname === '/api/tenant/usage',
+    (route) =>
+      route.fulfill({
+        json: {
+          from: '2026-12-01T00:00:00.000Z',
+          to: '2027-01-01T00:00:00.000Z',
+          groupBy: new URL(route.request().url()).searchParams.get('groupBy') ?? 'model',
+          scope: 'own',
+          currency: 'USD',
+          groups: [{ key: 'claude-sonnet-5', ...sums }],
+          totals: sums,
+        },
+      }),
+  );
+}
+
 async function openAccounts(page: Page) {
   await page.goto('/settings', { timeout: 15000 });
   const account = await chooseSettingsSection(page, 'Account');
@@ -144,6 +174,7 @@ for (const view of VIEWS) {
       refuse: false,
       posted: [],
     });
+    await standInUsage(page);
     await page.goto(NEW_CHAT_PATH, { timeout: 15000 });
     const accounts = await openAccounts(page);
     await expect(accounts.getByTestId('own-key-row')).toContainText('Switched off');
@@ -152,6 +183,10 @@ for (const view of VIEWS) {
     );
     await accounts.getByTestId('key-holders').scrollIntoViewIfNeeded();
     await shot(page, view.name, '4-off-admin');
+    const totals = page.getByTestId('usage-totals');
+    await expect(totals).toContainText('on own API keys');
+    await totals.scrollIntoViewIfNeeded();
+    await shot(page, view.name, '5-usage');
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 }

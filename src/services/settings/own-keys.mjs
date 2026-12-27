@@ -234,8 +234,14 @@ export function createOwnKeys({ audit, tenantNow, credentialRoot, env = process.
     if (!USER_ID.test(caller?.userId ?? "")) return none;
     const root = credentialRoot(tenant);
     const entry = entryOf(indexFor(tenant, caller), { userId: caller.userId, email });
-    if (entry === undefined || !Object.hasOwn(entry.keys, providerId)) return none;
+    if (entry === undefined) return none;
     const provider = providersOf(tenant).find((each) => each.id === providerId);
+    if (!Object.hasOwn(entry.keys, providerId)) {
+      // A key kept under an id the installation no longer lists, of the same kind at the same address: the provider was renamed, and the
+      // key is theirs still, so nothing else pays in its place until they remove it.
+      const renamed = provider !== undefined && Object.entries(entry.keys).some(([id, kept]) => kept.kind === provider.kind && kept.address === addressOf(provider) && !providersOf(tenant).some((each) => each.id === id));
+      return renamed ? { provider: providerId, own: true, off: true, reason: "changed" } : none;
+    }
     const reason = offReason(tenant, email, provider, entry.keys[providerId]);
     if (reason !== null) return { provider: providerId, own: true, off: true, reason };
     let key = "";

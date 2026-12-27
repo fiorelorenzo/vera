@@ -2799,7 +2799,7 @@ export async function createRun({
     if (!isNonEmptyString(target) || summary?.enabled === false || ownKeys.has(target)) {
       continue;
     }
-    const key = await ownKeyFor({ user, endpoint: target, model: summary?.model });
+    const key = await ownKeyFor({ user, endpoint: target, model: summary?.model, signal });
     if (key != null) {
       ownKeys.set(target, key);
     }

@@ -107,6 +107,8 @@ test("a person's own key pays their job and nobody else's; switched off or remov
     await hers.call({ messages: ASK });
     await (await double.jobs.open({ job: "skills", person: GRACE })).call({ messages: ASK });
     assert.deepEqual(model.calls.map((call) => call.headers["x-api-key"]), ["ada-own-key", "key-of-ANTHROPIC_API_KEY"]);
+    // The ledger row says which of the two the person's own key paid.
+    assert.deepEqual(double.rows.map((row) => row.ownKey), [true, undefined]);
     for (const ownKey of [{ own: true, off: true, reason: "permission" }, { own: false }]) {
       people[ADA.email].ownKey = ownKey;
       await assert.rejects(hers.call({ messages: ASK }), { name: "JobWaitingError", reason: "own_key_off" });

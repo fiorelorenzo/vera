@@ -21,7 +21,7 @@ import { getLLMConfig } from './llm';
 export async function initializeAnthropic(
   params: ProviderInitializeParams,
 ): Promise<InitializeResultBase> {
-  const { endpoint, model_parameters, db } = params;
+  const { endpoint, model_parameters, db, signal } = params;
   const { appConfig, user, requestBody } = resolveEndpointRuntime(params);
   const { ANTHROPIC_API_KEY, ANTHROPIC_REVERSE_PROXY, PROXY } = process.env;
   const { key: expiresAt } = requestBody;
@@ -53,7 +53,12 @@ export async function initializeAnthropic(
     }
   } else {
     const isUserProvided = ANTHROPIC_API_KEY === 'user_provided';
-    ownKey = await ownKeyFor({ user, endpoint, model: model_parameters?.model as string });
+    ownKey = await ownKeyFor({
+      user,
+      endpoint,
+      model: model_parameters?.model as string,
+      signal,
+    });
 
     const anthropicApiKey =
       ownKey ??

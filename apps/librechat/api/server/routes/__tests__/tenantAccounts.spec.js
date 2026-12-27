@@ -16,6 +16,18 @@ jest.mock('~/server/middleware', () => ({
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
+/** The head's note of who has a key of their own: a set per person, as the record keeps it. */
+let mockNoted = new Set();
+jest.mock('@librechat/api', () => ({
+  noteOwnKeyHolder: jest.fn(async (_uid, providers) => {
+    const before = [...mockNoted];
+    providers.forEach((provider) => mockNoted.add(provider));
+    return before;
+  }),
+  forgetOwnKeyHolder: jest.fn(async (_uid, provider) => {
+    mockNoted.delete(provider);
+  }),
+}));
 
 const router = require('../tenantAccounts');
 const { IDENTITY_ENV } = require('../../../test/identity');
@@ -60,6 +72,7 @@ describe('/api/tenant/accounts', () => {
   beforeEach(async () => {
     mockSignedIn = true;
     mockUser = { id: 'user-1', email: 'ada@example.com', role: 'USER' };
+    mockNoted = new Set();
     upstream = await startUpstream();
     process.env.TENANT_SETTINGS_URL = `${upstream.url}/`;
     process.env.TENANT_SETTINGS_API_KEY = KEY;
@@ -338,6 +351,33 @@ describe('/api/tenant/accounts', () => {
       'POST /v1/accounts/keys {"provider":"claude","key":"sk-own"}',
       'DELETE /v1/accounts/keys/claude ',
     ]);
+  });
+
+  it('notes who keeps a key of their own, and only them', async () => {
+    const add = (provider) =>
+      request(app).post('/api/tenant/accounts/keys').send({ provider, key: 'sk-own' });
+
+    upstream.behaviour.status = 422;
+    await add('claude').expect(422);
+    expect([...mockNoted]).toEqual([]);
+
+    /* After a 5xx the service may have kept the key, so the head goes on asking about it. */
+    upstream.behaviour.status = 500;
+    await add('claude').expect(500);
+    expect([...mockNoted]).toEqual(['claude']);
+
+    /* A refused replacement leaves the key they had. */
+    upstream.behaviour.status = 422;
+    await add('claude').expect(422);
+    expect([...mockNoted]).toEqual(['claude']);
+
+    upstream.behaviour.status = 200;
+    await request(app).delete('/api/tenant/accounts/keys/claude').expect(200);
+    expect([...mockNoted]).toEqual([]);
+
+    upstream.behaviour.body = { keys: { mine: [{ provider: 'gpt' }] } };
+    await request(app).get('/api/tenant/accounts').expect(200);
+    expect([...mockNoted]).toEqual(['gpt']);
   });
 
   it("passes the service's refusal through with its status", async () => {
