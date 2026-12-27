@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Two tenants in one database, with isolation strict: neither reads, counts, searches or erases the other's, a
- * query with no tenant is refused, every collection is judged (`config/tenant-stamp.js`), and stamping the records of before
- * twice changes nothing the second time.
+ * query with no tenant is refused, every collection is judged (`config/tenant-stamp.js`) and has one kind of owner
+ * (`config/record-owners.js`), and stamping the records of before twice changes nothing the second time.
  */
 process.env.TENANT_ISOLATION_STRICT = 'true';
 process.env.VERA_TENANT_ID = 'alpha';
@@ -17,6 +17,8 @@ const {
   runAsSystem,
   tenantCollection,
   installationTenantId,
+  createSlackDispatchStorage,
+  createSlackWorkspaceStorage,
 } = require('@librechat/data-schemas');
 const {
   SCOPED,
@@ -26,6 +28,7 @@ const {
   stampTenant,
   unstampedCounts,
 } = require('../../../../config/tenant-stamp');
+const { PERSON, SHARED, TEAM, INSTALLATION } = require('../../../../config/record-owners');
 
 const FORK = resolve(__dirname, '../../../..');
 const MARK = Symbol.for('librechat:tenantIsolation');
@@ -117,6 +120,80 @@ describe('every collection is judged', () => {
     /* The installation's signing keys alone (`outside/store.js`). */
     expect(bare).toEqual(['api/server/services/outside/store.js']);
   });
+});
+
+describe('every collection has one kind of owner', () => {
+  /** The owner fields no schema can prove, of collections with no model or inside a `Mixed` value: read in the code that writes them. */
+  const UNPROVED = {
+    agent_checkpoint_deletions: 'userId',
+    agent_checkpoint_stores: 'owner',
+    agent_checkpoint_writes: 'lc_owner',
+    agent_checkpoints: 'lc_owner',
+    agent_paused_jobs: 'userId',
+    channelruns: 'principal.userId',
+    mcp_authorization_fence_retries: 'userId',
+    mcp_last_tool_lists: 'userId',
+    quickprompts: 'user',
+    tenantaddresses: 'userId',
+    veragithubaccounts: '_id',
+    veragithubflows: 'userId',
+    veraplans: 'by',
+  };
+
+  /** The head registers these models on first use: each is used once, by the cheapest call there is. */
+  async function registerLazyModels() {
+    const outside = (name) => require(`~/server/services/outside/${name}`);
+    outside('apps').choiceModel();
+    outside('asks').askModel();
+    outside('calls').callModel();
+    outside('programKeys').keyModel();
+    outside('programKeys').runModel();
+    require('~/server/services/tenantAccountMail').deviceModel();
+    require('~/server/services/tenantChangeAddress').pendingStore();
+    require('~/server/services/tenantMail').sendModel();
+    createSlackWorkspaceStorage(mongoose);
+    createSlackDispatchStorage(mongoose);
+    process.env.SESSION_STORE = 'mongo';
+    const sessions = require('@librechat/api').sessionCache('owners');
+    delete process.env.SESSION_STORE;
+    await inTenant('alpha', async () => {
+      await outside('access').recordsOf('nobody', new Date());
+      await outside('store').forgetIssued({ accountId: 'nobody' });
+      await require('~/server/services/endedAddresses').isEndedAddress('nobody@example.com');
+      await require('~/server/services/tenantErasure').isErasingAddress('nobody@example.com');
+      await require('~/server/services/tenantInvites')
+        .createInvites({ Token: mongoose.models.Token })
+        .forget('nobody@example.com');
+    });
+    await new Promise((done, fail) => sessions.get('none', (e) => (e ? fail(e) : done())));
+  }
+
+  it('puts each judged collection in exactly one kind, and no other', () => {
+    const listed = [PERSON, SHARED, TEAM, INSTALLATION].flatMap(Object.keys);
+    expect(listed.sort()).toEqual([...SCOPED, ...Object.keys(OUTSIDE)].sort());
+  });
+
+  it('names as owner a field the model has', async () => {
+    await registerLazyModels();
+    const schemas = new Map(
+      Object.values(mongoose.models).map((model) => [
+        model.collection.collectionName,
+        model.schema,
+      ]),
+    );
+    const unproved = {};
+    const absent = [];
+    for (const [collection, { field }] of Object.entries({ ...PERSON, ...SHARED })) {
+      const schema = schemas.get(collection);
+      if (!schema || schema.path(field.split('.')[0])?.instance === 'Mixed') {
+        unproved[collection] = field;
+      } else if (!schema.path(field)) {
+        absent.push(`${collection}.${field}`);
+      }
+    }
+    expect(absent).toEqual([]);
+    expect(unproved).toEqual(UNPROVED);
+  }, 120_000);
 });
 
 describe('two tenants in one database', () => {
