@@ -91,6 +91,17 @@ While an installation is rolled back, two things are less than they were. A reco
 
 On a database with 100,000 messages the first pass took 7 s and a later one, with nothing to do, 0.5 s. The filter costs nothing where an index already holds the tenant or the query picks its records by a person's or a chat's id (the plans and the documents examined are the same). Counting one person's messages now reads the documents instead of the index alone (28 ms against 7 ms for 10,000 messages); no request path counts them.
 
+## Whose a record is
+
+Beside the tenant lists, `apps/librechat/config/record-owners.js` puts every one of those collections in one of four kinds by who owns its records, each with its reason:
+
+- **person**: one person's, with the field that names them and what it holds (an account id, an address, a hash of the account);
+- **shared**: one person's, read by others through a grant (an access list entry, a shared link), with the field and the grant;
+- **team**: what a group of the installation's people owns (roles, groups, their settings), with no owner field yet;
+- **installation**: the installation's own, nobody's.
+
+A spec fails when a collection is in no kind or in two, or names a field its model does not have. Nothing filters by these kinds yet: they change no query and no record.
+
 ## Updating from the shared secret
 
 Releases before this one signed and checked with one shared secret (`v1.<claims>.<HMAC-SHA256>`), so any service could sign for anyone. `veractl update` needs no stop:
