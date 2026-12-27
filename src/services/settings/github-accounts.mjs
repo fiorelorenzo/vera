@@ -48,7 +48,7 @@ export async function resealSignIns({ db, tenantId, env = process.env }) {
   const accounts = db.collection(ACCOUNTS);
   const report = { moved: 0, failed: [] };
   let current = null;
-  for await (const doc of accounts.find({ sealed: { $type: "string" } })) {
+  for (const doc of await accounts.find({ sealed: { $exists: true } }).toArray()) {
     current ??= keyId(sealingKey(tenantId, { env }));
     if (envelopeInfo(doc.sealed)?.kid === current) continue;
     const aad = signInAad(tenantId, doc._id);

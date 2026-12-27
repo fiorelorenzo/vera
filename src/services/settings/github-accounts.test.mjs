@@ -3,12 +3,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { credentialAad, readCredential } from "../../secrets/vault.mjs";
+import { readTenantRecord } from "../../secrets/tenant-keys.mjs";
+import { credentialAad, envelopeInfo, loadVaultKey, openSealed, readCredential, seal } from "../../secrets/vault.mjs";
 import { fakeGitHub } from "../code/github.fixture.mjs";
-import { createGitHubAccounts } from "./github-accounts.mjs";
+import { ACCOUNTS, createGitHubAccounts, resealSignIns } from "./github-accounts.mjs";
 import { memoryMongo } from "./mongo.fixture.mjs";
 import { ADMIN, EDITOR, can, makeSettings } from "./test-support.mjs";
 
@@ -68,4 +70,25 @@ test("an App set up by hand takes its sign-in values with Vera Code off, and kee
   await own.settings.codeSetup.githubApp(ADMIN, { appId: "8", privateKey: PEM });
   assert.deepEqual(tenant().code.githubApp, { appId: 8, privateKey: "VERA_CODE_GITHUB_APP_KEY", slug: "vera" }, "another App keeps nothing of the first");
   assert.equal(tenant().credentials.VERA_CODE_GITHUB_CLIENT_SECRET, undefined);
+});
+
+test("stored sign-ins move to the tenant's key, one that does not open is named and left, and a second run moves nothing", async () => {
+  const env = { VERA_VAULT_KEY_FILE: join(mkdtempSync(join(tmpdir(), "sign-ins-")), "vault.key") };
+  const key = loadVaultKey({ env, create: true });
+  const aad = "homebase/github-user/u1";
+  const mongo = memoryMongo({
+    [ACCOUNTS]: [
+      { _id: "u1", sealed: seal('{"access":"a"}', { key, aad }) },
+      { _id: "u2", sealed: seal("x", { key: Buffer.alloc(32, 3), aad: "homebase/github-user/u2" }) },
+      { _id: "u3", unrevoked: true },
+    ],
+  });
+  const db = await mongo.db();
+  const first = await resealSignIns({ db, tenantId: "homebase", env });
+  assert.deepEqual([first.moved, first.failed.map((each) => each.id)], [1, ["github-sign-in/u2"]]);
+  const [moved, broken] = mongo.data[ACCOUNTS];
+  assert.equal(envelopeInfo(moved.sealed).kid, readTenantRecord("homebase", { env }).current);
+  assert.equal(openSealed(moved.sealed, { aad, env }), '{"access":"a"}');
+  assert.match(broken.sealed, /^vera-vault:v2:/);
+  assert.equal((await resealSignIns({ db, tenantId: "homebase", env })).moved, 0);
 });
