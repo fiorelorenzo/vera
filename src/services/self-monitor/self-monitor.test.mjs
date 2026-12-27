@@ -362,7 +362,7 @@ test("a service that keeps restarting is told once, whatever its pace, and a cha
   const fast = await watch(30, (at) => up((at + 7) % 20));
   assert.equal(fast.told.length, 1, "running at every look, and told once");
   assert.match(fast.check.reason, /keeps restarting/);
-  assert.equal((await watch(30, (at) => up(at % 170))).told.length, 1, "one that lives almost three minutes each time");
+  for (const lives of [61, 100, 170, 240, 285]) assert.equal((await watch(60, (at) => up((at + 5) % lives))).told.length, 1, `one that lives ${lives} seconds each time`);
   assert.equal((await watch(30, () => ({ state: "restarting", status: "Restarting (1) 5 seconds ago" }))).told.length, 1);
 
   const healed = await watch(40, (at) => (at < 900 ? up((at + 7) % 20) : up(at - 900)));
@@ -370,9 +370,13 @@ test("a service that keeps restarting is told once, whatever its pace, and a cha
 
   const calm = {
     "two restarts, each seen in seconds and then as about a minute": (at) => up(at < 300 ? at + 600 : at < 480 ? at - 280 : at - 460),
+    "three quick restarts, then up": (at) => up(at < 180 ? (at + 7) % 20 : at - 175),
     "made anew each time": (at) => ({ ...up(7), id: `made-${at}` }),
   };
-  for (const [what, status] of Object.entries(calm)) assert.equal((await watch(12, status)).check.reason, null, what);
+  for (const [what, status] of Object.entries(calm)) {
+    const { told, check } = await watch(30, status);
+    assert.deepEqual([told.length, check.reason], [0, null], what);
+  }
   const idle = await watch(30, (at) => (at % 180 ? up((at % 180) - 53) : { state: "exited", status: "Exited (0) 9 seconds ago" }));
   assert.doesNotMatch(idle.check.reason ?? "", /restarting/, "stopped while idle and started by a request");
 
@@ -384,4 +388,14 @@ test("a service that keeps restarting is told once, whatever its pace, and a cha
   };
   const changing = await watch(30, (at) => up(at < 240 ? 7 : at - 233), "pages", hold);
   assert.deepEqual([changing.told.length, changing.check.reason], [0, null]);
+
+  // Down for the ten minutes of a change and for four after it: nothing is told, by the whole pass and not only by `owed`.
+  const update = (minute, dir) => {
+    mkdirSync(join(dir, "maintenance"), { recursive: true });
+    const beat = new Date(Date.UTC(2026, 10, 1, 10, Math.min(minute, 10))).toISOString();
+    writeFileSync(join(dir, "maintenance", "update-1.json"), JSON.stringify({ startedAt: beat, heartbeat: beat, ...(minute >= 10 ? { endedAt: beat } : {}) }));
+  };
+  const down = () => ({ state: "exited", status: "Exited (1) 9 seconds ago" });
+  assert.deepEqual((await watch(14, down, "pages", update)).told, []);
+  assert.equal((await watch(18, down, "pages", update)).told.length, 1, "still down five minutes after it ended");
 });

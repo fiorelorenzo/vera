@@ -57,7 +57,7 @@ const STATE_FILE = "state.json";
 
 /**
  * @typedef {{ group: string, status: "ok" | "broken", last: "pass" | "fail", reason: string | null, fails: number, passes: number, since: string, told: boolean, owes: "down" | "up" | null, tag?: string }} Entry
- * @typedef {Record<string, { id: string, state: string, starts: string[] }>} Containers what the last pass saw of each container, and when it started again by itself
+ * @typedef {Record<string, { id: string, state: string, upFor: number | null, starts: string[], looping: boolean }>} Containers what the last pass saw of each container, and when it started again by itself
  * @typedef {{ version: 1, at: string | null, serversAt: string | null, checks: Record<string, Entry>, containers?: Containers }} State
  */
 
@@ -119,8 +119,8 @@ export function step(state, results, { now, ran, failAfter = FAIL_AFTER, recover
 
 /**
  * A service that dies seconds after each start is `running` most times one looks, so each pass compares what it sees with the pass before: the same container, that nobody had stopped, started since. A
- * container made anew, one that was stopped (an idle request-only service, a person) and one that started while the installation was being changed are not counted. A row with `RESTARTS` starts within
- * `RESTARTS_WITHIN_MS` gets `restarts`, which `judgeComposeServices` fails.
+ * container made anew, one that was stopped (an idle request-only service, a person) and one that started while the installation was being changed are not counted. A container that started `RESTARTS`
+ * times within `RESTARTS_WITHIN_MS` keeps restarting until it has stayed up for `TELL_AFTER_MS`, so a burst that settles is never told; its row gets `restarts`, which `judgeComposeServices` fails.
  *
  * @param {Containers} before
  * @param {Map<string, { id?: string, state: string, upFor?: number | null, restarts?: number }>} seen - its rows are changed in place.
@@ -132,11 +132,16 @@ export function countRestarts(before, seen, { now, last, quietUntil }) {
   for (const [name, row] of seen) {
     if (!row.id) continue;
     const was = before[name]?.id === row.id ? before[name] : null;
+    const upFor = row.state === "restarting" ? 0 : (row.upFor ?? null);
     const starts = (was?.starts ?? []).filter((at) => now - Date.parse(at) < RESTARTS_WITHIN_MS);
-    const startedAt = row.state === "restarting" ? now : row.upFor == null ? null : now - row.upFor * 1000;
-    if (was && startedAt !== null && startedAt > last && startedAt > quietUntil && was.state !== "exited" && was.state !== "created") starts.push(new Date(startedAt).toISOString());
-    if (starts.length >= RESTARTS) row.restarts = starts.length;
-    after[name] = { id: row.id, state: row.state, starts };
+    if (was && upFor !== null && was.state !== "exited" && was.state !== "created") {
+      const startedAt = now - upFor * 1000;
+      // Up for less than the last time, or started after it: the words for a time over a minute are too coarse for the second alone.
+      if ((upFor < (was.upFor ?? Infinity) || startedAt > last) && startedAt > quietUntil) starts.push(new Date(startedAt).toISOString());
+    }
+    const looping = starts.length > 0 && now - Date.parse(starts.at(-1)) < TELL_AFTER_MS && (starts.length >= RESTARTS || was?.looping === true);
+    if (looping) row.restarts = starts.length;
+    after[name] = { id: row.id, state: row.state, upFor, starts, looping };
   }
   return after;
 }
@@ -348,7 +353,7 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
   state = step(state, results, { now, ran });
   if (serversRan) state = { ...state, serversAt: now };
 
-  const events = owed(state, { now: at.getTime(), quietUntil: 0 });
+  const events = owed(state, { now: at.getTime(), quietUntil: quiet });
   if (events.length > 0) {
     const owner = ownerUserIdOf(tenant);
     if (owner === null) {
