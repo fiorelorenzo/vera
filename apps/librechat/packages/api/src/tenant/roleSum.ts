@@ -22,8 +22,13 @@ const requestReads = new WeakMap<object, Map<string, Promise<string[]>>>();
 
 async function readRoles(role: string, id: string): Promise<string[]> {
   const User = mongoose.models.User as mongoose.Model<IUser> | undefined;
-  /* Without a database (a caller that stands in for one) there is only the role it names. */
-  if (!User || User.db.readyState !== 1 || !/^[a-f\d]{24}$/i.test(id)) {
+  /* Without the tenant layer, or without a database (a caller that stands in for one), there is only the role it names. */
+  if (
+    !process.env.TENANT_ACCESS ||
+    !User ||
+    User.db.readyState !== 1 ||
+    !/^[a-f\d]{24}$/i.test(id)
+  ) {
     return [role];
   }
   const account = await User.findById(id).select('role extraRoles').lean<IUser>();

@@ -10,6 +10,7 @@ let server: MongoMemoryServer;
 let methods: AllMethods;
 
 beforeAll(async () => {
+  process.env.TENANT_ACCESS = '{}';
   server = await MongoMemoryServer.create();
   await mongoose.connect(server.getUri());
   createModels(mongoose);
@@ -17,6 +18,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  delete process.env.TENANT_ACCESS;
   await mongoose.disconnect();
   await server.stop();
 });

@@ -21,12 +21,17 @@ export interface ExtraRolesDeps {
 
 const NEVER_EXTRA = new Set<string>([SystemRoles.ADMIN, SystemRoles.GUEST]);
 
+export interface ExtraRolesHandlers {
+  list: (req: ServerRequest, res: Response) => Promise<Response>;
+  set: (req: ServerRequest, res: Response) => Promise<Response>;
+}
+
 export function createExtraRolesHandlers({
   findUser,
   getRoleByName,
   findExtraRoleHolders,
   setExtraRoles,
-}: ExtraRolesDeps) {
+}: ExtraRolesDeps): ExtraRolesHandlers {
   async function list(_req: ServerRequest, res: Response) {
     try {
       const holders = await findExtraRoleHolders();
