@@ -498,7 +498,7 @@ holds as reads, it does not.
 | tool | what it does |
 | --- | --- |
 | `open_page` | loads an address of the start's site in the round's own tab; with no `url`, the start |
-| `take_snapshot` (`verbose`) | the open page's tree, shortened as for a chat unless `verbose` |
+| `take_snapshot` (`verbose`) | the open page's tree, shortened as for a chat unless `verbose`; at most 40,000 characters, with how many lines are left out |
 | `wait_for` (`text`, `timeout` at most 10 s) | waits for a text, then the tree |
 | `scroll_page` (`down`, `up`) | one fixed script of the guard's, in a world the page's scripts do not reach |
 | `close_page` | closes the round's tab |
@@ -520,6 +520,8 @@ Every other name, and every other argument (a page id, a file path, a script), i
   `#part`): it is read from where the tab is, then judged.
 - **A page it opens** is put under a CSP `sandbox` of the guard's (`allow-same-origin allow-scripts`), so the browser refuses its
   popups, dialogs, form submissions and downloads. A service worker is bypassed and the cache is off.
+- **An app that is still empty.** After the load the page is left until its text holds still and nothing of its own is being
+  fetched, at most 12 seconds, before `open_page` answers.
 - **Signed out.** A redirect or a move to a sign-in page, a `401`, or a password field drawn on the page is answered `signed_out`,
   the tab is closed and nothing more is done in that session.
 - **A person first.** Before and after every call, again right before the tab is made and before an address is loaded, and every

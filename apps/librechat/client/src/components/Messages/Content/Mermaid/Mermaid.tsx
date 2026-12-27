@@ -8,6 +8,9 @@ import ArtifactRow from '~/components/Chat/Messages/Content/Parts/ArtifactRow';
 import { MERMAID_ARTIFACT_TYPE, type Artifact } from '~/common/artifacts';
 import { artifactRowKind } from '~/utils/artifacts';
 import useSvgProcessing from './useSvgProcessing';
+import HeldDiagram from '~/components/RemoteImage/HeldDiagram';
+import { PressedDiagramContext, usePressed } from '~/components/RemoteImage/store';
+import { diagramReach } from '~/utils/remoteImage';
 import { useMessageContext } from '~/Providers';
 import useMermaidZoom from './useMermaidZoom';
 import MermaidDialog from './MermaidDialog';
@@ -196,7 +199,21 @@ const Mermaid: React.FC<MermaidProps> = memo((props) => {
   );
 });
 
-export const MermaidRenderer = memo(function MermaidRenderer({
+/** A source that would request a file while mermaid draws it waits for a press (`~/utils/remoteImage`). */
+export const MermaidRenderer = memo(function MermaidRenderer(props: MermaidRendererProps) {
+  const addresses = useMemo(() => diagramReach(props.children), [props.children]);
+  const [pressed, press] = usePressed(addresses == null ? '' : props.children);
+  if (addresses != null && !pressed) {
+    return <HeldDiagram source={props.children} addresses={addresses} onDraw={press} />;
+  }
+  return (
+    <PressedDiagramContext.Provider value={pressed}>
+      <DrawnDiagram {...props} />
+    </PressedDiagramContext.Provider>
+  );
+});
+
+function DrawnDiagram({
   children,
   id,
   theme,
@@ -564,7 +581,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
       </div>
     </>
   );
-});
+}
 
 Mermaid.displayName = 'Mermaid';
 MermaidRenderer.displayName = 'MermaidRenderer';

@@ -4,7 +4,7 @@ import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, tr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { MAX_DOCUMENT_BYTES, documentName, readDocument, storeDocument } from "./document.mjs";
+import { MAX_DOCUMENT_BYTES, documentName, listDocuments, readDocument, storeDocument } from "./document.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "desktop-document-"));
 const documents = join(root, "documents");
@@ -32,4 +32,13 @@ test("a link, a second name, a pipe, a folder, a path or a file over the limit i
   writeFileSync(join(documents, "big.ods"), "");
   truncateSync(join(documents, "big.ods"), MAX_DOCUMENT_BYTES + 1);
   for (const name of ["link.ods", "hard.ods", "pipe.ods", "folder", "big.ods", "../outside.ods", "missing.ods"]) assert.equal(readDocument(documents, name), null, name);
+});
+
+test("what is listed is the plain files of one name, whatever they are called, so that a save under another name is found", () => {
+  const dir = join(root, "listed");
+  mkdirSync(join(dir, "folder"), { recursive: true });
+  for (const name of ["a.ods", "b.docx", ".~lock.a.ods#"]) writeFileSync(join(dir, name), name);
+  symlinkSync(join(root, "outside.ods"), join(dir, "link.ods"));
+  linkSync(join(root, "outside.ods"), join(dir, "hard.ods"));
+  assert.deepEqual(listDocuments(dir).map(({ name, size }) => [name, size]).sort(), [["a.ods", 5], ["b.docx", 6]]);
 });

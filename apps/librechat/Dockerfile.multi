@@ -62,6 +62,8 @@ RUN npm run build
 FROM base AS data-schemas-build
 WORKDIR /app/packages/data-schemas
 COPY packages/data-schemas ./
+# TENANT-ONLY: the package reads whose each collection is from the head's configuration.
+COPY config/record-owners.js config/record-owners.d.ts /app/config/
 COPY --from=data-provider-build /app/packages/data-provider/dist /app/packages/data-provider/dist
 RUN npm run build
 

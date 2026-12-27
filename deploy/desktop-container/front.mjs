@@ -9,7 +9,7 @@
 // and the JSON body go through. The caller's bearer is replaced by the controller's token, which never leaves the container.
 //
 // The document: `PUT /document?name=<name>` with its bytes, or `PUT /document?app=<kind>` for an empty one, is taken once and starts the desktop;
-// `GET /document?name=<name>` gives a file of the document directory back.
+// `GET /document?name=<name>` gives a file of the document directory back, and `GET /documents` says which are there (name, size, time) and whether the document was closed.
 //
 // One path takes no bearer: GET /health answers `{"ok":true}`, or 503 with `{"ok":false}` and, while no document has arrived, `"waiting":true`.
 import { createServer } from "node:http";
@@ -116,7 +116,7 @@ export function dial(server, path, { waiting = 2, retryMs = 100 } = {}) {
 /**
  * @param {{
  *   token: string, controller: ReturnType<typeof controllerAt>,
- *   desktop: { state: () => "waiting" | "starting" | "ready", open: (document: { name: string, bytes: Buffer } | { app: string }) => void, read: (name: string) => Buffer | null },
+ *   desktop: { state: () => "waiting" | "starting" | "ready" | "ended", open: (document: { name: string, bytes: Buffer } | { app: string }) => void, read: (name: string) => Buffer | null, list: () => object[] },
  * }} deps `open` is called once, with the document that arrived or the kind of an empty one
  */
 export function createFront({ token, controller, desktop }) {
@@ -142,6 +142,10 @@ export function createFront({ token, controller, desktop }) {
         return reply(ready ? 200 : 503, { ok: ready, ...(state === "waiting" ? { waiting: true } : {}) });
       }
       if (!bearerMatches(req.headers.authorization, token)) return reply(401, { error: "unauthorized" });
+      if (url.pathname === "/documents") {
+        if (req.method !== "GET") return reply(405, { error: "GET /documents" }, { allow: "GET" });
+        return reply(200, { files: desktop.list(), ended: desktop.state() === "ended" });
+      }
       if (url.pathname === "/document") {
         const name = url.searchParams.get("name");
         if (req.method === "GET") {

@@ -9,6 +9,8 @@ Fai leggere o lavorare gli altri su qualcosa di tuo. Cosa puoi condividere dipen
 
 La copia è di sola lettura. Smette di funzionare alla data indicata.
 
+Una chat condivisa con te per nome o con il tuo ruolo si trova anche nell'elenco delle chat, sotto **Condivise con te**, con chi l'ha condivisa. Un punto segna ciò che non hai aperto, o ciò che è stato aggiornato da quando l'hai fatto. Esce dall'elenco quando la condivisione finisce.
+
 Dove l'installazione lo permette, **Chiunque abbia il link** fa leggere la chat a chi ha il link, risultati degli strumenti compresi, senza accedere. Anche un artefatto può avere un link pubblico.
 
 ## Un progetto

@@ -54,6 +54,7 @@ type ErasureMethods = Pick<
   | 'deleteMattersByUser'
   | 'deleteInitiativeCheckByUser'
   | 'deleteMCPLastToolLists'
+  | 'forgetSharedLinkViewer'
 >;
 
 export interface UserErasureDeps extends ErasureMethods {
@@ -390,6 +391,8 @@ export async function eraseUserData(
     deps.deleteMCPLastToolLists(userId),
   ]);
   await deps.deleteSharedLinks(userId);
+  /** TENANT-ONLY: and when they opened what others shared, kept on the others' links. */
+  await deps.forgetSharedLinkViewer(userId);
   await deps.deleteUserAgents(userId);
   await deps.deleteAllAgentApiKeys(userObjectId);
   await deps.deleteAssistants({ user: userId });

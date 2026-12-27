@@ -27,6 +27,7 @@ export interface InitiativeCheckMethods {
     found: {
       cursors?: IInitiativeCursor[];
       pending?: IInitiativePending[];
+      visits?: IInitiativeCheck['visits'];
       day?: string;
       brief?: IInitiativeBrief;
       pushed?: IInitiativeCheck['pushed'];

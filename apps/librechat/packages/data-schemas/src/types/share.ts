@@ -45,6 +45,8 @@ export interface ISharedLink {
   expiredAt?: Date;
   /** TENANT-ONLY: when the link stops being served, the record kept. */
   closesAt?: Date;
+  /** TENANT-ONLY: when each person last opened this copy. Not selected unless asked for. */
+  seenBy?: { user: string; at: Date }[];
   createdAt?: Date;
   updatedAt?: Date;
   /** Owning tenant for multi-tenant deployments (read by the shared-link access middleware). */

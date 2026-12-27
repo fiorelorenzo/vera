@@ -16,6 +16,7 @@ import { artifactsExporters } from "../services/artifacts/export.mjs";
 import { projectsExporters } from "../services/projects/export.mjs";
 import { createStore as createProjectStore } from "../services/projects/store.mjs";
 import { workspaceExporters } from "../services/workspace/export.mjs";
+import { createDrafts } from "../services/workspace/desktop-drafts.mjs";
 import { ownsRecord } from "../tenant/scope.mjs";
 import { createErasureRoute } from "./route.mjs";
 
@@ -37,7 +38,7 @@ async function door(t, exporters) {
     rmSync(dir, { recursive: true, force: true });
   });
   const ask = (claims, headers = {}) => fetch(`http://127.0.0.1:${server.address().port}/export`, { method: "POST", headers: { ...(claims ? { [IDENTITY_HEADER]: signIdentity(claims, keys.head) } : {}), ...headers } });
-  return { dir, ask };
+  return { dir, ask, drop: () => server.closeAllConnections() };
 }
 
 const staged = async (dir, response, limit = 1024 * 1024) => {
@@ -114,6 +115,8 @@ async function run(t, exporters, person) {
   const part = {
     file: (name, content) => staging.file(name, content),
     json: (name, value) => staging.json(name, value),
+    append: (name, content) => staging.append(name, [Buffer.from(content)]),
+    checkpoint: async () => {},
     copy: (name, source) => staging.file(name, readFileSync(source)),
     async tree(prefix, from) {
       for (const entry of readdirSync(from, { withFileTypes: true })) {
@@ -196,8 +199,32 @@ test("the workspace gives a person's files and trash, never the home of their ru
   put("trash/vera/slot/item", "deleted");
   put("trash/vera/slot/meta.json", JSON.stringify({ path: "old/draft.txt" }));
   put("home/.netrc", "a key a run used");
-  const files = await run(t, workspaceExporters({ dir }), { userId: ADA });
-  assert.deepEqual(files, { "files/vera/note.txt": "kept", "files/deleted/vera/slot/old/draft.txt": "deleted" });
+  const drafts = createDrafts({ dir, tenantId: "acme" });
+  await drafts.write({ userId: ADA, voice: "vera" }, { name: "report.odt", bytes: Buffer.from("saved, not copied"), source: null, replace: false, out: { made: [], last: null, lost: false } });
+  const files = await run(t, workspaceExporters({ dir, drafts }), { userId: ADA });
+  assert.deepEqual(files, { "files/vera/note.txt": "kept", "files/deleted/vera/slot/old/draft.txt": "deleted", "files/not copied back/vera/report.odt": "saved, not copied" });
+});
+
+test("an export while a desktop draft is written or replaced takes the whole of it and removes nothing", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "export-drafts-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const drafts = createDrafts({ dir, tenantId: "acme" });
+  const owner = { userId: ADA, voice: "vera" };
+  const write = (text) => drafts.write(owner, { name: "report.odt", bytes: Buffer.from(text), source: null, replace: false, out: { made: [], last: null, lost: false } });
+  const exported = async () => {
+    const files = [];
+    const out = { tree: async () => {}, copy: async () => {}, file: async (path, bytes) => files.push(bytes.toString()) };
+    await workspaceExporters({ dir, drafts }).files({ userId: ADA }, out);
+    return files;
+  };
+  for (let i = 0; i < 30; i++) {
+    await drafts.remove(owner);
+    for (const text of ["first", "second"]) {
+      const [, files] = await Promise.all([write(text), exported()]);
+      assert.deepEqual(files, [text]);
+      assert.equal((await drafts.read(owner))?.name, "report.odt");
+    }
+  }
 });
 
 // A run can leave a link anywhere it writes; the export reads with the service's eyes, which see everybody.
@@ -213,7 +240,7 @@ test("a link a run left, thrown away or not, never gives somebody else's files",
   symlinkSync(theirs, join(person, "trash", "vera", "slot", "item"));
   symlinkSync(theirs, join(person, "files", "vera", "folder"));
   symlinkSync(join(theirs, "secret.txt"), join(person, "files", "vera", "file"));
-  const route = await door(t, workspaceExporters({ dir }));
+  const route = await door(t, workspaceExporters({ dir, drafts: createDrafts({ dir, tenantId: "acme" }) }));
   const { files } = await staged(route.dir, await route.ask({ uid: ADA, email: "ada@example.com", aud: "export" }));
   assert.deepEqual(files, {});
 });
@@ -229,9 +256,83 @@ test("of the shared memory only what carries the person's account id is theirs",
   });
   await new Promise((done) => hindsight.listen(0, "127.0.0.1", done));
   t.after(() => hindsight.close());
-  const memory = { id: "t", access: {}, servers: [{ name: "memory", memory: "user", identity: "me-t" }, { name: "team", memory: "group", identity: "team-t" }] };
+  const memory = { id: "t", access: {}, servers: [{ name: "memory", memory: "personal", identity: "me-t" }, { name: "team", memory: "group", identity: "team-t" }] };
   const exporters = memoryExporters({ tenant: () => memory, hindsightUrl: `http://127.0.0.1:${hindsight.address().port}`, hindsightKey: "k" });
   const files = await run(t, exporters, { userId: ADA });
   assert.match(files["memory/added to the shared memory.md"], /from ada/);
   assert.doesNotMatch(Object.values(files).join("\n"), /from grace/);
+});
+
+// The size an installation really has: held whole it took the gate past its heap and killed it, at every attempt.
+test("100,000 memories come page by page, and after a cut in the middle the answer goes on from where it stood", async (t) => {
+  const TOTAL = 100_000;
+  const asked = [];
+  let cutAt = 60_000;
+  const hindsight = createServer((req, res) => {
+    const url = new URL(req.url, "http://hindsight");
+    const answer = (body) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (url.pathname.endsWith("/banks")) return answer({ banks: [{ bank_id: "me-t", name: "me" }] });
+    if (url.pathname.endsWith("/mental-models")) return answer({ items: [] });
+    const [type, offset, limit] = [url.searchParams.get("type"), Number(url.searchParams.get("offset")), Number(url.searchParams.get("limit"))];
+    const held = type === "world" ? TOTAL : 0;
+    asked.push({ type, offset });
+    if (type === "world" && offset === cutAt) {
+      cutAt = -1;
+      return void door_.cut();
+    }
+    setTimeout(() => answer({ items: Array.from({ length: Math.max(0, Math.min(limit, held - offset)) }, (_, i) => ({ id: offset + i, text: `memory ${offset + i} ${"x".repeat(400)}` })) }), 1);
+  });
+  await new Promise((done) => hindsight.listen(0, "127.0.0.1", done));
+  t.after(() => hindsight.close());
+  const memory = { id: "t", access: tenant.access, servers: [{ name: "memory", memory: "personal", identity: "me-t" }] };
+  const door_ = await door(t, memoryExporters({ tenant: () => memory, hindsightUrl: `http://127.0.0.1:${hindsight.address().port}`, hindsightKey: "k" }));
+  const work = join(door_.dir, "work");
+  mkdirSync(work);
+
+  door_.cut = door_.drop;
+  const attempt = async (kept, at) => {
+    const staging = createStaging(work, { limit: 1024 ** 3, from: kept });
+    await staging.trim();
+    const state = { at, kept };
+    const response = await door_.ask({ uid: OWNER, email: "owner@example.com", aud: "export" }, at ? { "x-vera-export-resume": Buffer.from(JSON.stringify(at)).toString("base64url") } : {});
+    try {
+      state.results = await readBundle(response.body, staging, {
+        checkpoint: (value) => {
+          state.at = value;
+          state.kept = structuredClone(staging.snapshot());
+        },
+      });
+    } catch (error) {
+      state.error = error;
+    }
+    state.staging = staging;
+    return state;
+  };
+  const first = await attempt(null, null);
+  assert.ok(first.error, `the cut answer is not taken for whole ${JSON.stringify(first.results)}`);
+  const stood = first.at.from.offset;
+  assert.ok(stood >= 55_000 && stood <= 60_000, `it stood at ${stood}`);
+  asked.length = 0;
+  const second = await attempt(first.kept, first.at);
+  assert.equal(second.error, undefined);
+  assert.equal(asked[0].offset, stood, "what the head had is not asked for again");
+  const files = Object.fromEntries(second.staging.files.map((file) => [file.name, file.source]));
+  const ids = JSON.parse(readFileSync(files["memory/memories.json"], "utf8")).map((each) => each.id);
+  assert.equal(ids.length, TOTAL);
+  assert.equal(new Set(ids).size, TOTAL);
+  assert.equal(readFileSync(files["memory/memories.md"], "utf8").split("\n").length - 1, TOTAL);
+});
+
+test("a file made in memory past what a service may hold is refused with a reason, and the other parts still come", async (t) => {
+  const { dir, ask } = await door(t, {
+    async huge(_person, out) {
+      await out.file("huge.txt", Buffer.alloc(33 * 1024 * 1024));
+    },
+    async small(_person, out) {
+      await out.file("small.txt", "kept");
+    },
+  });
+  const { results, files } = await staged(dir, await ask({ uid: ADA, email: "ada@example.com", aud: "export" }));
+  assert.match(results.huge.detail, /too large to hold/);
+  assert.deepEqual(files, { "small.txt": "kept" });
 });

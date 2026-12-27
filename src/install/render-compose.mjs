@@ -215,6 +215,12 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
     if (!/^\d{1,5}$/.test(env.VERA_LAZY_IDLE_MINUTES)) throw new Error(`VERA_LAZY_IDLE_MINUTES is ${JSON.stringify(env.VERA_LAZY_IDLE_MINUTES)}: a whole number of minutes, 0 or more (0 never stops a service)`);
     lines.push(`VERA_LAZY_IDLE_MINUTES=${env.VERA_LAZY_IDLE_MINUTES}`);
   }
+  // The head's report of queries that name no owner (`install.env`; off unless `true`; docs/operate/running.md). It is kept with the logs, over a new container.
+  // Read from install.env too: an apply from Settings renders with an environment of its own.
+  const report = { ...env };
+  loadInstallEnv(report);
+  if (report.VERA_OWNER_REPORT === "true") lines.push("VERA_HEAD_OWNER_REPORT=/app/api/logs/owner-report.jsonl");
+  else if (report.VERA_OWNER_REPORT && report.VERA_OWNER_REPORT !== "false") throw new Error(`VERA_OWNER_REPORT is ${JSON.stringify(report.VERA_OWNER_REPORT)} in install.env: true or false`);
   const sandboxImage = tenant.features.workspace ? sandboxImageOf(tenant, { env, outDir }) : "";
   if (sandboxImage) lines.push(`VERA_SANDBOX_IMAGE=${sandboxImage}`);
   // No release publishes the desktop image yet: an installation that turns desktops on names one it built or loaded (`install.env`).

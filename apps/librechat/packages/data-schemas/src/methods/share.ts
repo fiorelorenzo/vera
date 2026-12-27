@@ -18,6 +18,7 @@ import {
 } from '~/utils/stripUIResourceMarkers';
 import { activeExpirationFilter, openSharedLinkFilter } from '~/utils/retention';
 import { isValidObjectIdString } from '~/utils/objectId';
+import { runAsSystem } from '~/config/tenantContext';
 import { MEILI_SEARCH_LIMIT } from '~/common/search';
 import { CLIENT_MESSAGE_SELECT } from './message';
 import logger from '~/config/winston';
@@ -932,6 +933,22 @@ function getMessagesUpToTarget(messages: t.IMessage[], targetMessageId: string):
   return Array.from(results);
 }
 
+/** A link as its reader's "Shared with you" list reads it: never the messages, the files or anybody else's opening. */
+export interface ListedSharedLink {
+  _id: string;
+  shareId?: string;
+  title?: string;
+  user?: string;
+  updatedAt?: Date;
+  /** Present on a link made before grants, which opening it moves to them. */
+  isPublic?: boolean;
+  /** When the asking person last opened it. */
+  seenAt?: Date;
+}
+
+/** How many openings a link remembers; the oldest goes first, and only brings that person's dot back. */
+const SEEN_BY_MAX = 500;
+
 export interface SharedLinkAccessRecord {
   _id: string;
   conversationId: string;
@@ -955,6 +972,12 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
   ) => Promise<{ isTemporary?: boolean; expiredAt?: Date } | null>;
   findActiveSharedLink: (shareId: string) => Promise<SharedLinkAccessRecord | null>;
   findSharedLinkById: (resourceId: string) => Promise<SharedLinkAccessRecord | null>;
+  findOpenSharedLinksAmong: (
+    resourceIds: Types.ObjectId[],
+    viewerId: string,
+  ) => Promise<ListedSharedLink[]>;
+  markSharedLinkSeen: (resourceId: string, userId: string) => Promise<void>;
+  forgetSharedLinkViewer: (userId: string) => Promise<number>;
   findOwnedSharedLink: (user: string, shareId: string) => Promise<SharedLinkAccessRecord | null>;
   clearSharedLinkLegacyVisibility: (resourceId: string) => Promise<void>;
   deleteSharedLinkById: (resourceId: string) => Promise<void>;
@@ -1066,6 +1089,72 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         .select('_id conversationId user tenantId expiredAt closesAt')
         .lean(),
     );
+  }
+
+  /** Which of these links are served now and are somebody else's than the viewer's. Read by `_id`, so their grants bound the read. */
+  async function findOpenSharedLinksAmong(
+    resourceIds: Types.ObjectId[],
+    viewerId: string,
+  ): Promise<ListedSharedLink[]> {
+    const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    const links = await SharedLink.find({
+      _id: { $in: resourceIds },
+      user: { $ne: viewerId },
+      ...openSharedLinkFilter<t.ISharedLink>(),
+    })
+      .select({
+        shareId: 1,
+        title: 1,
+        user: 1,
+        updatedAt: 1,
+        isPublic: 1,
+        seenBy: { $elemMatch: { user: viewerId } },
+      })
+      .lean<(t.ISharedLink & { _id: Types.ObjectId; isPublic?: boolean })[]>();
+    return links.map(({ _id, shareId, title, user, updatedAt, seenBy, isPublic }) => ({
+      _id: _id.toString(),
+      shareId,
+      title,
+      user,
+      updatedAt,
+      ...(isPublic === undefined ? {} : { isPublic }),
+      seenAt: seenBy?.[0]?.at,
+    }));
+  }
+
+  /** Records that this person opened the copy now. Not an update of the copy: `updatedAt` stays. */
+  async function markSharedLinkSeen(resourceId: string, userId: string): Promise<void> {
+    const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    const at = new Date();
+    const again = await SharedLink.updateOne(
+      { _id: resourceId, 'seenBy.user': userId },
+      { $set: { 'seenBy.$.at': at } },
+      { timestamps: false },
+    );
+    if (again.matchedCount > 0) {
+      return;
+    }
+    await SharedLink.updateOne(
+      { _id: resourceId, 'seenBy.user': { $ne: userId } },
+      { $push: { seenBy: { $each: [{ user: userId, at }], $slice: -SEEN_BY_MAX } } },
+      { timestamps: false },
+    );
+  }
+
+  /**
+   * Takes a person's openings off every link, which stays its owner's and unchanged for its readers. In no tenant's scope: an id is
+   * one account's. Answers how many links held one.
+   */
+  async function forgetSharedLinkViewer(userId: string): Promise<number> {
+    const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    return runAsSystem(async () => {
+      const result = await SharedLink.updateMany(
+        { 'seenBy.user': userId },
+        { $pull: { seenBy: { user: userId } } },
+        { timestamps: false },
+      );
+      return result.modifiedCount;
+    });
   }
 
   async function clearSharedLinkLegacyVisibility(resourceId: string): Promise<void> {
@@ -1720,6 +1809,8 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       closesAt == null
         ? { $unset: { closesAt: 1, expiredAt: 1 } }
         : { $set: { closesAt }, $unset: { expiredAt: 1 } },
+      /* `updatedAt` is when the copy changed, which is what its readers are told about. */
+      { timestamps: false },
     );
     return result.matchedCount > 0;
   }
@@ -1840,6 +1931,9 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     findShareConversationRetention,
     findActiveSharedLink,
     findSharedLinkById,
+    findOpenSharedLinksAmong,
+    markSharedLinkSeen,
+    forgetSharedLinkViewer,
     findOwnedSharedLink,
     clearSharedLinkLegacyVisibility,
     deleteSharedLinkById,

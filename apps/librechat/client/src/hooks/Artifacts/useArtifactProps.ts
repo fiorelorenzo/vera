@@ -27,9 +27,12 @@ export default function useArtifactProps({ artifact }: { artifact: Artifact }) {
   const zoomInLabel = localize('com_ui_zoom_in');
   const resetViewLabel = localize('com_ui_reset_view');
   const copyCodeLabel = localize('com_ui_copy_code');
+  const pictureLabel = localize('com_ui_remote_image', { 0: '{0}' });
+  const loadLabel = localize('com_ui_remote_image_load');
 
   const [fileKey, files] = useMemo(() => {
     const type = normalizeArtifactType(artifact.type ?? '');
+    const held = { picture: pictureLabel, load: loadLabel };
     const key = getKey(type, artifact.language);
 
     if (key.includes('mermaid')) {
@@ -56,11 +59,14 @@ export default function useArtifactProps({ artifact }: { artifact: Artifact }) {
     if (type === TOOL_ARTIFACT_TYPES.CODE) {
       const lang = artifact.language ?? languageForFilename(artifact.title);
       const wrapped = wrapAsFencedCodeBlock(artifact.content ?? '', lang);
-      return ['content.md', getMarkdownFiles(wrapped, isDarkMode, highContrast)];
+      return ['content.md', getMarkdownFiles(wrapped, isDarkMode, highContrast, held)];
     }
 
     if (type === TOOL_ARTIFACT_TYPES.MARKDOWN || type === TOOL_ARTIFACT_TYPES.PLAIN_TEXT) {
-      return ['content.md', getMarkdownFiles(artifact.content ?? '', isDarkMode, highContrast)];
+      return [
+        'content.md',
+        getMarkdownFiles(artifact.content ?? '', isDarkMode, highContrast, held),
+      ];
     }
 
     /* Office preview buckets (DOCX/SPREADSHEET/PRESENTATION): the backend
@@ -104,6 +110,8 @@ export default function useArtifactProps({ artifact }: { artifact: Artifact }) {
     zoomInLabel,
     resetViewLabel,
     copyCodeLabel,
+    pictureLabel,
+    loadLabel,
   ]);
 
   const template = useMemo(

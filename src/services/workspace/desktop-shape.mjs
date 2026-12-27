@@ -19,6 +19,8 @@ export const DESKTOP_VOICE_LABEL = "com.vera.desktop.voice";
 export const DESKTOP_ID_LABEL = "com.vera.desktop.id";
 /** The directory of the workspace directory that holds every desktop's own: outside `people/`, so no file tool, Files page or run reaches it, and left out of a backup. */
 export const DESKTOP_DIR = "desktops";
+/** The directory of the workspace directory that holds what was saved in a desktop and not copied back (`desktop-drafts.mjs`): outside `people/` too, and left out of a backup. */
+export const DRAFT_DIR = "drafts";
 export const DESKTOP_ID = "[0-9a-f]{32}";
 export const DESKTOP_PREFIX = (tenantId) => `vera-desktop-${tenantId}--`;
 export const desktopName = ({ tenant, person, voice, id }) => `${DESKTOP_PREFIX(tenant)}${person}--${voice}--${id}`;
