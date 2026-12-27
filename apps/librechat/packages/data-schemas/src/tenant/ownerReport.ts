@@ -192,8 +192,7 @@ function judge(
     const system = context?.tenantId === SYSTEM_TENANT_ID;
     const person = system ? undefined : context?.userId;
     const why = ownerGap(owner, named(owner.field), person);
-    const excepted =
-      why && OWNER_EXCEPTIONS.some((one) => one.of === collection && !one.from);
+    const excepted = why && OWNER_EXCEPTIONS.some((one) => one.of === collection && !one.from);
     if (!why || excepted) {
       return;
     }
