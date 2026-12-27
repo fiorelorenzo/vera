@@ -237,10 +237,11 @@ test("an up checks and marks an outside memory database before anything is start
     writeFileSync(compose, "name: vera\nservices:\n  hindsight:\n    image: h:1\n");
     const calls = [];
     let exit = "0";
+    let said = "psql: ERROR:  vera: the database is another installation's memory\n";
     const spawn = (_cmd, args, { env }) => {
       calls.push({ args, env });
       if (args[0] === "wait") return { status: 0, stdout: `${exit}\n`, stderr: "" };
-      if (args[0] === "logs") return { status: 0, stdout: "", stderr: "psql: ERROR:  vera: the database is another installation's memory\n" };
+      if (args[0] === "logs") return { status: 0, stdout: "", stderr: said };
       return { status: args[0] === "network" ? 1 : 0, stdout: "", stderr: "" };
     };
     const claim = () => claimMemoryDatabase({ tenantId: "vera", compose, outDir }, () => {}, { spawn });
@@ -260,7 +261,16 @@ test("an up checks and marks an outside memory database before anything is start
     exit = "3";
     await assert.rejects(claim(), /database db\.example\.test:5432\/memory is refused: the database is another installation's memory\. Nothing was started/);
     assert.match(calls.at(-1).args.join(" "), /^rm -f vera-memory-check-/);
+    said = "psql: error: connection to server at \"db.example.test\" failed: Connection refused\n";
+    assert.match(await claim(), /database db\.example\.test:5432\/memory could not be checked: .*Connection refused/s, "an unreachable database is said, not thrown: the rest of the installation is brought up");
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
+});
+
+test("with Hindsight left alone, the rest is brought up and Hindsight and the map are named to no compose call", async () => {
+  const calls = [];
+  const spawn = () => ({ status: 0, stdout: "", stderr: "" });
+  await upServices({ repoRoot: "/repo", tenantId: "vera", compose: "/c.yml", outDir: "/s", except: ["hindsight", "memory-map"] }, () => {}, { spawn, up: (args) => (calls.push(args.except), { status: 0 }) });
+  assert.deepEqual(calls, [["hindsight", "memory-map"]]);
 });

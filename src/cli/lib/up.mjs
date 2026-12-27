@@ -25,11 +25,8 @@ import { parseEnvFile } from "../../install/install.mjs";
 import { realExec } from "../../install/cli.mjs";
 import { HEAD_CONTAINER, leftoverLocalAccounts, leftoverMessage } from "../../install/oidc-accounts.mjs";
 import { bindOwner } from "../../install/owner-binding.mjs";
-import { checkDatabase } from "../../install/backup/outside-db.mjs";
-import { claimOf } from "../../install/update/database-stamp.mjs";
+import { claimOutsideDatabase } from "../../install/update/database-stamp.mjs";
 import { composeVolumes } from "../../install/update/volume-labels.mjs";
-import { HINDSIGHT_NETWORK } from "../../services/memory-gate/hindsight-compose.mjs";
-import { databaseUrlOf } from "../../services/memory-gate/hindsight-database.mjs";
 import { credentialRootFor, settingsKeyPath } from "../../render/render-env.mjs";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { DOOR_SERVICE } from "../../install/update/plan.mjs";
@@ -174,26 +171,18 @@ export function composeUp({ compose, outDir, log = console.log, spawn = spawnSyn
   return result;
 }
 
-/**
- * An outside memory database (`memory.database.url`) is checked, and marked as this installation's, before Hindsight starts on it (`checkDatabase`): a second installation, a role
- * that does not own it or a database that holds something else stops `up` with the reason. Nothing to do for the bundled one.
- */
+/** The services that are Hindsight or start it (`compose.yml`): left as they are while an outside memory database cannot be asked. */
+const HINDSIGHT_SERVICES = ["hindsight", "memory-map"];
+
+/** `claimOutsideDatabase` for `up`, with its `docker` run here. @returns {Promise<string | null>} why the database could not be asked, or null */
 export async function claimMemoryDatabase({ tenantId, compose, outDir }, log = console.log, { spawn = spawnSync } = {}) {
-  const envFile = join(outDir, "hindsight.env");
-  const url = databaseUrlOf(existsSync(envFile) ? readFileSync(envFile, "utf8") : null);
-  if (!url) return;
   const exec = async (args, { env } = {}) => {
     const result = spawn("docker", args, { encoding: "utf8", env: { ...process.env, ...env } });
     return { code: result.status ?? 1, stdout: String(result.stdout ?? ""), stderr: String(result.stderr ?? result.error?.message ?? "") };
   };
-  // Hindsight's bridge is there once a container on it has been made, which the check's needs before the first `up`.
-  if ((await exec(["network", "inspect", HINDSIGHT_NETWORK.name])).code !== 0) {
-    const made = await exec([...composeProjectArgs(compose, outDir), "create", "hindsight"]);
-    if (made.code !== 0) throw new CliError(`docker compose create hindsight failed (exit ${made.code}): ${made.stderr.trim().slice(-300)}`, { exitCode: 1 });
-  }
-  log("checking the memory's database ...");
+  const project = existsSync(compose) ? composeVolumes(readFileSync(compose, "utf8")).project ?? "vera" : "vera";
   try {
-    await checkDatabase({ url, claim: claimOf(outDir), tenant: tenantId, project: composeVolumes(readFileSync(compose, "utf8")).project ?? "vera", exec });
+    return await claimOutsideDatabase({ state: outDir, tenantId, composeArgs: composeProjectArgs(compose, outDir), project, exec, log });
   } catch (err) {
     throw new CliError(`${err.message}. Nothing was started`, { exitCode: 1 });
   }
@@ -222,16 +211,16 @@ function headWouldBeRecreated(base, spawn, log) {
  * @param {{ repoRoot: string, tenantId: string, compose: string, outDir: string }} args
  * @returns {Promise<{ status: number | null, recreated: boolean }>} `recreated`: the head is a new container, which has read the files as they are now and answers
  */
-export async function upServices({ repoRoot, tenantId, compose, outDir }, log = console.log, deps = {}) {
+export async function upServices({ repoRoot, tenantId, compose, outDir, except = [] }, log = console.log, deps = {}) {
   const { spawn = spawnSync, up = composeUp, restart = restartHead, waitServices = waitForServices } = deps;
   const base = composeProjectArgs(compose, outDir);
-  if (!headWouldBeRecreated(base, spawn, log)) return { status: up({ compose, outDir, log }).status, recreated: false };
+  if (!headWouldBeRecreated(base, spawn, log)) return { status: up({ compose, outDir, log, except }).status, recreated: false };
   log("the head's environment changed: the other services first, then the head is replaced");
-  const first = up({ compose, outDir, log, except: [HEAD_SERVICE] });
+  const first = up({ compose, outDir, log, except: [HEAD_SERVICE, ...except] });
   if (first.status !== 0) return { status: first.status, recreated: false };
   await waitServices({ list: () => listProjectServices(base), log });
   await restart({ repoRoot, tenantId, compose, recreate: true }, log);
-  return { status: up({ compose, outDir, log }).status, recreated: true };
+  return { status: up({ compose, outDir, log, except }).status, recreated: true };
 }
 
 /** The text of the host's `/proc/net/tcp` and `/proc/net/tcp6` (the Settings service and the updater share the host's network namespace). */
@@ -298,12 +287,14 @@ async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir
   const drawn = avatarDigests(tenantDir);
   await (deps.render ?? runRender)({ repoRoot, tenant: tenantId, target: "all", out: outDir }, log);
 
-  await (deps.database ?? claimMemoryDatabase)({ tenantId, compose, outDir }, log);
+  const unasked = await (deps.database ?? claimMemoryDatabase)({ tenantId, compose, outDir }, log);
+  const except = unasked ? HINDSIGHT_SERVICES : [];
+  if (unasked) log(`warning: ${unasked}. Hindsight and the memory map are left as they are, on what they were configured with; run \`veractl up\` again once the database answers`);
 
   // The directories of Unix sockets exist, owned by the administrator's uid (the services', 1000), before compose bind-mounts them: a source the daemon finds missing is made as root.
   const root = parseEnvFile(readFileSync(join(outDir, "compose.env"), "utf8")).VERA_ROOT;
   if (root) ensureSocketDirs(root);
-  const composeResult = await (deps.up ?? upServices)({ repoRoot, tenantId, compose, outDir }, log);
+  const composeResult = await (deps.up ?? upServices)({ repoRoot, tenantId, compose, outDir, except }, log);
   if (composeResult.status !== 0) throw new CliError(`docker compose up failed (exit ${composeResult.status})`, { exitCode: 1 });
 
   // What `up -d` started has to be ready before the head connects to it and the sync asks for its tools, and the head has to run the config just rendered (the head,
@@ -326,7 +317,8 @@ async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir
   if (syncResult.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${syncResult.exitCode}`, { exitCode: 1 });
 
   // A head made again for the new agents has read what the sync wrote: it is not restarted a second time.
-  if (!(await (deps.recreate ?? recreateForNewAgents)({ repoRoot, tenantId, compose, outDir, before: agentsBefore }, log))) await reread();
+  const recreated = await (deps.recreate ?? recreateForNewAgents)({ repoRoot, tenantId, compose, outDir, before: agentsBefore }, log, { up: (args, say) => upServices({ ...args, except }, say) });
+  if (!recreated) await reread();
 
   // The head's roles follow the tenant file on every update, not only when a role is changed in Settings: a release that adds a permission bit reaches the roles here.
   (deps.syncRoles ?? runSyncRoles)({ tenantDir }, log);

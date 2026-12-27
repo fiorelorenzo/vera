@@ -38,9 +38,11 @@ export const loadFileArgs = (file, database, user) => client("pg_restore", user,
 /**
  * What a database has to be before Hindsight uses it, and before anything in it is rewritten, as one statement that raises `vera: ...`: the role owns it; it holds no schema but
  * `public` and, in it, nothing but what this role made after the installation marked it; the mark (`vera_installation`, made here on an empty database) is this installation's, so a
- * second one is refused. `alone`: no other session of the role either, for the moments Hindsight is stopped. `claim` is a UUID and `tenant` an id (`database-stamp.mjs`).
+ * second one is refused; an emptied `vera_installation` is claimed again, which is how an installation that lost its claim takes its database back. `alone`: no other session of the
+ * role either, for the moments Hindsight is stopped. `requireMark`: the claim has to be there already, after the database's address changed, so that an empty database is not taken
+ * for the one the memory is in. `claim` is a UUID and `tenant` an id (`database-stamp.mjs`).
  */
-export function databaseCheckSql({ claim, tenant, alone = false }) {
+export function databaseCheckSql({ claim, tenant, alone = false, requireMark = false }) {
   if (!/^[0-9a-f-]{36}$/.test(claim) || !/^[A-Za-z0-9_.-]+$/.test(tenant)) throw new Error("memory: the database claim or the tenant id is not one");
   // What an extension made is its own (pgvector, made by an administrator).
   const notExtension = (catalog, oid) => `NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = '${catalog}'::regclass AND d.objid = ${oid} AND d.deptype = 'e')`;
@@ -56,6 +58,9 @@ export function databaseCheckSql({ claim, tenant, alone = false }) {
     RAISE EXCEPTION 'vera: % other session(s) of the role % are on the database with Hindsight stopped: another installation using it, or a client left open', others, current_user;
   END IF;`
     : "";
+  const absent = requireMark
+    ? "RAISE EXCEPTION 'vera: its address changed and it carries no mark of this installation, so it is not the database the memory is in';"
+    : null;
   return `DO $vera$
 DECLARE found text; marked text; others int;
 BEGIN
@@ -73,13 +78,13 @@ BEGIN
     RAISE EXCEPTION 'vera: the database holds tables that are not this installation''s memory (%): give the memory a database of its own', left(found, 200);
   END IF;
   IF to_regclass('public.vera_installation') IS NULL THEN
-    CREATE TABLE public.vera_installation (claim text PRIMARY KEY, tenant text NOT NULL, claimed_at timestamptz NOT NULL DEFAULT now());
-    INSERT INTO public.vera_installation (claim, tenant) VALUES ('${claim}', '${tenant}');
-  ELSE
-    SELECT claim INTO marked FROM public.vera_installation LIMIT 1;
-    IF marked IS DISTINCT FROM '${claim}' THEN
-      RAISE EXCEPTION 'vera: the database is another installation''s memory. One database and one role per installation; if that installation is gone for good, drop the table vera_installation';
-    END IF;
+    ${absent ?? "CREATE TABLE public.vera_installation (claim text PRIMARY KEY, tenant text NOT NULL, claimed_at timestamptz NOT NULL DEFAULT now());"}
+  END IF;
+  SELECT claim INTO marked FROM public.vera_installation LIMIT 1;
+  IF marked IS NULL THEN
+    ${absent ?? `INSERT INTO public.vera_installation (claim, tenant) VALUES ('${claim}', '${tenant}');`}
+  ELSIF marked <> '${claim}' THEN
+    RAISE EXCEPTION 'vera: the database is another installation''s memory. One database and one role per installation; if that installation is gone for good, or this one is it reinstalled, run DELETE FROM vera_installation on it';
   END IF;
 END $vera$;`;
 }
@@ -93,18 +98,21 @@ export const checkDatabaseArgs = ({ name, project, sql }) => [
 
 /**
  * Runs `databaseCheckSql` against the database `url` names and throws what it refused. Needs Hindsight's bridge (`vera-memory`) to exist.
- * @param {{ url: string, claim: string, tenant: string, project: string, alone?: boolean, exec: (args: string[], options?: { env: Record<string, string> }) => Promise<{ code: number, stdout: string, stderr: string }> }} args - `exec` runs `docker`
+ * @param {{ url: string, claim: string, tenant: string, project: string, alone?: boolean, requireMark?: boolean, exec: (args: string[], options?: { env: Record<string, string> }) => Promise<{ code: number, stdout: string, stderr: string }> }} args - `exec` runs `docker`
  */
-export async function checkDatabase({ url, claim, tenant, project, alone = false, exec }) {
+export async function checkDatabase({ url, claim, tenant, project, alone = false, requireMark = false, exec }) {
   const where = locationOf(parseDatabaseUrl(url, DATABASE_ENV));
   const name = `vera-memory-check-${randomBytes(6).toString("hex")}`;
   const said = (result) => `${result.stdout}\n${result.stderr}`.trim();
   const fail = (result) => {
     const text = said(result);
     const refusal = /vera: .*/.exec(text)?.[0];
-    throw new Error(refusal ? `memory: the database ${where} is refused: ${refusal.slice(6)}` : `memory: the database ${where} could not be checked: ${text.slice(-400)}`);
+    const error = new Error(refusal ? `memory: the database ${where} is refused: ${refusal.slice(6)}` : `memory: the database ${where} could not be checked: ${text.slice(-400)}`);
+    // The database answered and said no, against one that could not be asked.
+    error.refused = Boolean(refusal);
+    throw error;
   };
-  const started = await exec(checkDatabaseArgs({ name, project, sql: databaseCheckSql({ claim, tenant, alone }) }), { env: databaseEnv(url) });
+  const started = await exec(checkDatabaseArgs({ name, project, sql: databaseCheckSql({ claim, tenant, alone, requireMark }) }), { env: databaseEnv(url) });
   if (started.code !== 0) fail(started);
   try {
     const waited = await exec(["wait", name]);
