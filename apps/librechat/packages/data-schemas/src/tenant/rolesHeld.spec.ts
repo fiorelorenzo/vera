@@ -17,6 +17,7 @@ let users: UserMethods;
 let roles: RoleMethods;
 
 beforeAll(async () => {
+  process.env.TENANT_ACCESS = '{}';
   server = await MongoMemoryServer.create();
   await mongoose.connect(server.getUri());
   createModels(mongoose);
@@ -28,6 +29,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  delete process.env.TENANT_ACCESS;
   await mongoose.disconnect();
   await server.stop();
 });
@@ -59,6 +61,12 @@ describe('principals of a person in several roles', () => {
     const id = await person('support', ['sales', 'USER']);
     expect(await rolePrincipals(id, 'support')).toEqual(['support', 'sales', 'USER']);
     expect(await rolePrincipals(id)).toEqual(['support', 'sales', 'USER']);
+  });
+
+  it('has them for a caller that already loaded the role and the source id', async () => {
+    const userId = await person('support', ['sales']);
+    const principals = await principalsOf({ userId, role: 'support', idOnTheSource: null });
+    expect(principals.map((principal) => String(principal.principalId))).toContain('sales');
   });
 
   it('counts the extra roles only beside the role the account holds now', async () => {
