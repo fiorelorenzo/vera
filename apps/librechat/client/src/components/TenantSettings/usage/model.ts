@@ -42,6 +42,8 @@ export interface UsageSums {
   tokens: UsageTokens;
   costUsd: number;
   subscriptionCostUsd: number;
+  /** The part of `costUsd` people paid with API keys of their own: not billed to the installation. */
+  ownKeyCostUsd?: number;
   billableCostUsd: number;
   /** The part of `costUsd` coding agents spent, and the part of that a plan covered: the rest is the head's own turns. */
   agentCostUsd: number;

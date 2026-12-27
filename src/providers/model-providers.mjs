@@ -7,6 +7,9 @@
 
 export const PROVIDER_KINDS = ["anthropic", "openai", "google", "bedrock", "vertex", "openai-compatible", "subscription"];
 
+/** The provider kinds a person may bring their own API key for (`services/settings/own-keys.mjs`): those a key is pasted for and that one call can try. */
+export const OWN_KEY_KINDS = Object.freeze(["anthropic", "openai", "google", "openai-compatible"]);
+
 /** The subscriptions a `subscription` provider can spend (`service`): a Claude plan (a custom endpoint that speaks Anthropic Messages) or a ChatGPT plan (an OpenAI-compatible custom endpoint). */
 export const SUBSCRIPTION_SERVICES = ["claude", "codex"];
 

@@ -15,6 +15,7 @@ export const ACCOUNT_KINDS = [
   'machine',
   'plan',
   'github',
+  'key',
 ] as const;
 export type AccountKind = (typeof ACCOUNT_KINDS)[number];
 
@@ -28,6 +29,7 @@ export const ACCOUNT_GRANTS: Record<AccountKind, readonly Capability[]> = {
   machine: ['accounts.machine'],
   plan: ['accounts.plan'],
   github: ['accounts.github'],
+  key: ['accounts.key'],
 };
 /** The kinds the permission to add supported connectors connects too. */
 const CONNECTORS: readonly AccountKind[] = ['google', 'services', 'whatsapp', 'telegram'];

@@ -768,10 +768,11 @@ describe('initializeCustom – subscription prefix fetch', () => {
     setTenantPlaceholderResolver(() => 'signed');
     process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:8340';
     process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
-    /** The Settings service's answer to "which accounts may this person's turn use" is stood in for. */
+    /** The Settings service's answer to "which accounts may this person's turn use" is stood in for, and it has no key of anyone's own. */
     globalThis.fetch = (async () =>
       new Response(
         JSON.stringify({
+          own: false,
           accounts: [{ id: 'codex-ada.json', prefix: 'uddc35e7efcbf02b66ad6e2d7' }],
         }),
       )) as unknown as typeof fetch;
@@ -878,12 +879,17 @@ describe('initializeCustom – subscription prefix fetch', () => {
   });
 
   it('sends every other endpoint its model as it is', async () => {
-    const send = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('ok'));
+    /* The same answer serves the question about a key of one's own, asked while the client is built, and the model call. */
+    const send = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(JSON.stringify({ own: false })));
     const body = JSON.stringify({ model: 'm' });
     const sentBy = async (endpoint?: string) => {
       mockGetOpenAIConfig.mockReturnValueOnce({ llmConfig: { model: 'm' }, configOptions: {} });
       const params = createParams({});
       params.endpoint = endpoint ?? params.endpoint;
+      /* A signed-in person has an address: without one nothing can say whose key a call spends. */
+      Object.assign(params.req.user ?? {}, { email: 'ada@example.com' });
       const fetch = (await initializeCustom(params)).configOptions?.fetch;
       await (fetch as typeof globalThis.fetch)('http://llm.test', { method: 'POST', body });
       return send.mock.lastCall?.[1]?.body;

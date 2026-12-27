@@ -15,6 +15,7 @@ import {
   resolveHeaders,
 } from '~/utils';
 import { resolveEndpointRuntime } from '~/types';
+import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
 import { getGoogleTokenConfig } from './pricing';
 import { getGoogleConfig } from './llm';
 
@@ -29,13 +30,18 @@ import { getGoogleConfig } from './llm';
 export async function initializeGoogle(
   params: ProviderInitializeParams,
 ): Promise<InitializeResultBase> {
-  const { endpoint, model_parameters, db } = params;
+  const { endpoint, model_parameters, db, signal } = params;
   const { appConfig, user, requestBody } = resolveEndpointRuntime(params);
   const { GOOGLE_KEY, GOOGLE_REVERSE_PROXY, GOOGLE_AUTH_HEADER, PROXY } = process.env;
   const isUserProvided = GOOGLE_KEY === 'user_provided';
   const isVertexEndpoint = endpoint === Providers.VERTEXAI;
   const useUserProvidedGoogleKey = !isVertexEndpoint && isUserProvided;
   const { key: expiresAt } = requestBody;
+
+  /** TENANT-ONLY: the person's own key, which stands in for the installation's. */
+  const ownKey = isVertexEndpoint
+    ? undefined
+    : await ownKeyFor({ user, endpoint, model: model_parameters?.model as string, signal });
 
   let userKey = null;
   if (expiresAt && useUserProvidedGoogleKey) {
@@ -50,7 +56,9 @@ export async function initializeGoogle(
   /** Check if GOOGLE_KEY is provided at all (including 'user_provided') */
   const isGoogleKeyProvided =
     !isVertexEndpoint &&
-    ((GOOGLE_KEY && GOOGLE_KEY.trim() !== '') || (useUserProvidedGoogleKey && userKey != null));
+    (ownKey != null ||
+      (GOOGLE_KEY && GOOGLE_KEY.trim() !== '') ||
+      (useUserProvidedGoogleKey && userKey != null));
 
   if ((isVertexEndpoint || !isGoogleKeyProvided) && loadServiceKey) {
     /** Only attempt to load service key if GOOGLE_KEY is not provided */
@@ -67,12 +75,13 @@ export async function initializeGoogle(
     }
   }
 
-  const credentials: GoogleCredentials = useUserProvidedGoogleKey
-    ? (userKey as GoogleCredentials)
-    : {
-        [AuthKeys.GOOGLE_SERVICE_KEY]: serviceKey,
-        ...(!isVertexEndpoint && { [AuthKeys.GOOGLE_API_KEY]: GOOGLE_KEY }),
-      };
+  const credentials: GoogleCredentials =
+    useUserProvidedGoogleKey && ownKey == null
+      ? (userKey as GoogleCredentials)
+      : {
+          [AuthKeys.GOOGLE_SERVICE_KEY]: serviceKey,
+          ...(!isVertexEndpoint && { [AuthKeys.GOOGLE_API_KEY]: ownKey ?? GOOGLE_KEY }),
+        };
 
   let clientOptions: GoogleConfigOptions = {};
 
@@ -129,6 +138,9 @@ export async function initializeGoogle(
   };
 
   const result = getGoogleConfig(credentials, clientOptions);
+  if (ownKey != null) {
+    markOwnKey(result.llmConfig);
+  }
 
   if (clientOptions.streamRate != null) {
     result.llmConfig._lc_stream_delay = clientOptions.streamRate;

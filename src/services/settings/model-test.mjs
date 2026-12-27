@@ -84,7 +84,7 @@ function failure(status) {
 }
 
 /** The tokens a test asks for: a model of a compatible service may think before its first word. */
-const TEST_TOKENS = { anthropic: 1, openai: 16, google: 16, "openai-compatible": 512 };
+export const TEST_TOKENS = { anthropic: 1, openai: 16, google: 16, "openai-compatible": 512 };
 
 const NOT_TESTABLE = {
   bedrock: "Amazon Bedrock has no key to type here: save the provider, then test it",

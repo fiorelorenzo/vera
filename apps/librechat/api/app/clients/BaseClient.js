@@ -1006,7 +1006,9 @@ class BaseClient {
     try {
       if (
         balanceConfig?.enabled &&
-        supportsBalanceCheck[this.options.endpointType ?? this.options.endpoint]
+        supportsBalanceCheck[this.options.endpointType ?? this.options.endpoint] &&
+        /** TENANT-ONLY: the installation's allowance does not cover what the person's own key pays. */
+        !this.paidByOwnKey?.()
       ) {
         const balanceAdmission = checkBalance(
           {

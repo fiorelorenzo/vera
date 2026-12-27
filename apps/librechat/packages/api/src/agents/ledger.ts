@@ -8,6 +8,8 @@ export interface LedgerTags {
   providerKind: string | null;
   /** Set only on a coding-agent run's rows; a chat turn has none. */
   runId: string | null;
+  /** TENANT-ONLY: set where the person's own API key paid the row. */
+  ownKey?: true;
 }
 
 /** What a caller knows about a turn; the provider is derived from the row's own model. */
@@ -20,6 +22,8 @@ export interface LedgerContext {
   endpoint?: string | null;
   /** TENANT-ONLY: agent id -> the endpoint name that agent is served on, so a subagent row (whose own `provider` is the SDK's wire protocol) resolves its provider by endpoint. */
   endpointByAgentId?: Map<string, string>;
+  /** TENANT-ONLY: the request's record of the providers the person's own key answered for (`ownKeyRecordOf`). */
+  ownKeyProviders?: readonly string[];
 }
 
 export interface ModelProvider {
@@ -143,11 +147,20 @@ export function ledgerTags(
     endpoint ?? context?.endpoint,
     raw ?? process.env.TENANT_MODEL_PROVIDERS,
   );
-  return {
+  const tags: LedgerTags = {
     agentId: context?.agentId || null,
     projectId: context?.projectId || null,
     providerId: provider.providerId,
     providerKind: provider.providerKind,
     runId: context?.runId || null,
   };
+  /** TENANT-ONLY: a summary or a title may run on another endpoint than the voice's: its provider is then read by the model alone. */
+  const own = context?.ownKeyProviders;
+  if (own != null && own.length > 0) {
+    const paidBy = provider.providerId ?? resolveModelProvider(model, null, raw).providerId;
+    if (paidBy != null && own.includes(paidBy)) {
+      tags.ownKey = true;
+    }
+  }
+  return tags;
 }

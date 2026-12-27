@@ -128,6 +128,7 @@ describe('capabilities', () => {
       'accounts.machine',
       'accounts.plan',
       'accounts.github',
+      'accounts.key',
     ]);
     expect(CAPABILITIES.map((c) => capKey(c))).toEqual([
       'com_tenant_settings_cap_settings_read',
@@ -151,6 +152,7 @@ describe('capabilities', () => {
       'com_tenant_settings_cap_accounts_machine',
       'com_tenant_settings_cap_accounts_plan',
       'com_tenant_settings_cap_accounts_github',
+      'com_tenant_settings_cap_accounts_key',
     ]);
     expect(capKey('users.manage', '_help')).toBe('com_tenant_settings_cap_users_manage_help');
   });

@@ -123,6 +123,23 @@ export function useRemoveAccount() {
   );
 }
 
+/** The key is sent with `useSecretCall`, which holds no request: it is in no query or mutation cache. */
+export function useAddKey() {
+  const changed = useRefreshAccounts();
+  return useSecretCall<{ provider: string; key: string }, { provider: string }>(
+    (body) => request.post(url('/keys'), body),
+    { onSuccess: changed },
+  );
+}
+
+export function useRemoveKey() {
+  const changed = useRefreshAccounts();
+  return useMutation<unknown, unknown, string>(
+    (provider) => request.delete(url(`/keys/${encodeURIComponent(provider)}`)),
+    { onSuccess: changed },
+  );
+}
+
 /** The caller's own switch preferences; under `ACCOUNTS_KEY`, so whatever refreshes the accounts refreshes them. */
 export function useSwitchPreferences(enabled = true) {
   return useQuery<SwitchPreferences>(

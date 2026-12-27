@@ -150,10 +150,14 @@ describe('initializeAnthropic – subscription prefix', () => {
         new Response(JSON.stringify(message), { headers: { 'content-type': 'application/json' } }),
     );
     /** The Settings service's answer to "which accounts may this person's turn use" is stood in for; everything else is the wire. */
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
-      String(input).startsWith('http://127.0.0.1:8340/v1/accounts/route')
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith('http://127.0.0.1:8340/v1/accounts/own-key')) {
+        return new Response(JSON.stringify({ own: false }));
+      }
+      return String(input).startsWith('http://127.0.0.1:8340/v1/accounts/route')
         ? new Response(JSON.stringify({ accounts: [{ id: 'claude-ada.json', prefix: PREFIX }] }))
-        : wire(input, init)) as typeof fetch;
+        : wire(input, init);
+    }) as typeof fetch;
   });
 
   afterEach(() => {

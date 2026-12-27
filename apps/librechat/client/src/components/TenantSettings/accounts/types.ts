@@ -46,6 +46,16 @@ export type Account = {
 
 export type ProxyState = 'up' | 'down' | 'off';
 
+/** A provider the person may bring their own API key for (`own-keys.mjs`, `view`). */
+export type KeyProvider = { provider: string; label: string; kind: string };
+
+/** A key of the person's own. `off`: stored and not spent, for the `reason`. The key itself is never sent back. */
+export type OwnKey = KeyProvider & {
+  state: 'ok' | 'off';
+  reason?: 'permission' | 'changed';
+  addedAt: string;
+};
+
 export type AccountsAnswer = {
   proxy: { state: ProxyState };
   /** The plans the caller has a working account for. */
@@ -59,6 +69,8 @@ export type AccountsAnswer = {
   roles?: string[];
   /** Whose own memory waits for want of an account or key of theirs that can do it (emails). Only an administrator's answer has it, with memory on. */
   memoryWaiting?: string[];
+  /** The person's own API keys and what they may add. `holders`, who else has one (emails), is in an administrator's answer only. */
+  keys?: { offered: KeyProvider[]; mine: OwnKey[]; holders?: string[] };
 };
 
 export type SignInStart = { state: string; url: string; expiresIn: number };

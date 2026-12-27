@@ -184,6 +184,7 @@ import type { LazyMongoSaver } from '~/agents/checkpointer';
 import { getPluginHookSource } from '~/agents/hooks/source';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
 import { subscriptionFetch } from '~/utils/subscriptionPrefix';
+import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
 import { createStepBudgetHook } from '~/agents/stepBudget';
 import { keepToolMediaByPreview } from '~/agents/toolMedia'; // TENANT-ONLY
 import { pinSubagentDefinitions } from '~/agents/subagentPins'; // TENANT-ONLY
@@ -1361,6 +1362,8 @@ function resolveSummarizationProvider(
     tenantId?: string;
     requestBody?: t.RequestBody;
     agent?: Partial<Agent>;
+    /** TENANT-ONLY: the person's own keys for the summaries' providers, by endpoint name. */
+    ownKeys?: ReadonlyMap<string, string>;
   },
   target: {
     model?: string;
@@ -1379,16 +1382,21 @@ function resolveSummarizationProvider(
       provider: rawProvider,
       appConfig,
     });
+    /** TENANT-ONLY: summaries on another provider than the agent's are paid with the person's own key of it, where they have one. */
+    const ownKey = headerContext.ownKeys?.get(rawProvider);
     if (!customEndpointConfig) {
-      return {
-        provider: overrideProvider,
-        clientOverrides: resolveBuiltInClientOverrides(
-          overrideProvider,
-          target,
-          appConfig,
-          headerContext.user,
-        ),
-      };
+      const overrides = resolveBuiltInClientOverrides(
+        overrideProvider,
+        target,
+        appConfig,
+        headerContext.user,
+      );
+      if (ownKey == null || overrideProvider === target.agentProvider) {
+        return { provider: overrideProvider, clientOverrides: overrides };
+      }
+      const paid: SummarizationClientOverrides = { ...overrides, apiKey: ownKey };
+      markOwnKey(paid);
+      return { provider: overrideProvider, clientOverrides: paid };
     }
     const rawApiKey = customEndpointConfig.apiKey ?? '';
     const rawBaseURL = customEndpointConfig.baseURL ?? '';
@@ -1403,7 +1411,7 @@ function resolveSummarizationProvider(
     if (isUserProvided(rawApiKey) || isUserProvided(rawBaseURL)) {
       return { provider: rawProvider };
     }
-    const apiKey = extractEnvVariable(rawApiKey);
+    const apiKey = ownKey ?? extractEnvVariable(rawApiKey);
     const baseURL = extractEnvVariable(rawBaseURL);
     /**
      * `extractEnvVariable` leaves any unresolved `${VAR}` placeholder in place
@@ -1476,6 +1484,9 @@ function resolveSummarizationProvider(
       /** Strip the default model so the user-supplied `summarization.model` wins. */
       delete clientOverrides.model;
       delete clientOverrides.modelName;
+      if (ownKey != null) {
+        markOwnKey(clientOverrides);
+      }
       return { provider: Providers.ANTHROPIC, clientOverrides };
     }
 
@@ -1558,6 +1569,9 @@ function resolveSummarizationProvider(
       clientOverrides.modelKwargs ??= {};
       clientOverrides.reasoning ??= undefined;
     }
+    if (ownKey != null) {
+      markOwnKey(clientOverrides);
+    }
     return { provider, clientOverrides };
   } catch (error) {
     logger.warn(
@@ -1580,6 +1594,7 @@ function shapeSummarizationConfig(
     tenantId?: string;
     requestBody?: t.RequestBody;
     agent?: Partial<Agent>;
+    ownKeys?: ReadonlyMap<string, string>;
   },
   agent?: RunAgent,
 ) {
@@ -2770,6 +2785,26 @@ export async function createRun({
     prepareQueuedCodeFileContext(agent, codeFileAgents.values(), user?.id);
   }
 
+  /**
+   * TENANT-ONLY: summaries on a provider of their own build their own client, so the person's own key of it is read here
+   * (`utils/ownKey.ts`). The run's setting is read first: a subagent loaded later summarizes with it too.
+   */
+  const ownKeys = new Map<string, string>();
+  const summaries = [
+    summarizationConfig,
+    ...Array.from(codeFileAgents.values(), (agent) => agent.summarization),
+  ];
+  for (const summary of summaries) {
+    const target = summary?.provider;
+    if (!isNonEmptyString(target) || summary?.enabled === false || ownKeys.has(target)) {
+      continue;
+    }
+    const key = await ownKeyFor({ user, endpoint: target, model: summary?.model, signal });
+    if (key != null) {
+      ownKeys.set(target, key);
+    }
+  }
+
   const preparedCodeFileAgents = new WeakSet(codeFileAgents.values());
   /** TENANT-ONLY: each agent's cap for a tool result, which its tools' pictures are sized to (`toolMedia.ts`). */
   const toolResultLimits = new Map<string, number>();
@@ -2851,7 +2886,7 @@ export async function createRun({
       selfModel,
       appConfig,
       agent.endpoint ?? undefined,
-      { user, tenantId, requestBody, agent: safePrimaryAgent },
+      { user, tenantId, requestBody, agent: safePrimaryAgent, ownKeys },
       agent,
     );
     const summarization = agentCallbacks?.length

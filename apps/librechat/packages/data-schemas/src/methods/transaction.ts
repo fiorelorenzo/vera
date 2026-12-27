@@ -82,6 +82,8 @@ export interface TxData {
   providerId?: string | null;
   providerKind?: string | null;
   runId?: string | null;
+  /** TENANT-ONLY: the person's own API key paid: the row is written and nothing is taken from their allowance. */
+  ownKey?: boolean;
   balance?: Partial<TCustomConfig['balance']>;
   transactions?: { enabled?: boolean };
 }
@@ -695,7 +697,8 @@ export function createTransactionMethods(
     calculateTokenValue(transaction);
 
     await transaction.save();
-    if (!balance?.enabled) {
+    /** TENANT-ONLY: what the person's own key paid is written above and never debited. */
+    if (!balance?.enabled || txData.ownKey) {
       return;
     }
 
@@ -736,7 +739,8 @@ export function createTransactionMethods(
 
     await transaction.save();
 
-    if (!balance?.enabled) {
+    /** TENANT-ONLY: what the person's own key paid is written above and never debited. */
+    if (!balance?.enabled || txData.ownKey) {
       return;
     }
 

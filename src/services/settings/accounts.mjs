@@ -118,12 +118,13 @@ function peopleOfTenant(tenant) {
  *   now?: () => number,
  *   pollMs?: number, ttlMs?: number, windowsTtlMs?: number, windowsRetryMs?: number,
  *   log?: (line: object) => void,
+ *   ownKeys?: ReturnType<typeof import("./own-keys.mjs").createOwnKeys> | null,
  * }} options `docNow` is the tenant file as written, without the loader's defaults; `credentialRoot` is where the proxy's management key file
  *   lives (the tenant's credential root); `identityKey` is read at the
  *   moment it is needed. Timings are the test seams: the proxy's sign-in lasts five minutes (`ttlMs`) and is asked every two seconds
  *   (`pollMs`); an account's windows are asked of the provider at most once per `windowsTtlMs` (the usage endpoints rate limit hard).
  */
-export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, identityKey, preferencesFile, port, proxyAuthDir, fetch: fetchImpl = fetch, now = () => Date.now(), pollMs = 2000, ttlMs = 300_000, windowsTtlMs = 5 * 60_000, windowsRetryMs = 60_000, log = () => {} }) {
+export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, identityKey, preferencesFile, port, proxyAuthDir, fetch: fetchImpl = fetch, now = () => Date.now(), pollMs = 2000, ttlMs = 300_000, windowsTtlMs = 5 * 60_000, windowsRetryMs = 60_000, log = () => {}, ownKeys = null }) {
   const startLock = new Mutex();
   /** `state` -> the open or recently ended sign-in. Process memory only: a restart ends every open sign-in (the proxy's sessions are process-local too). */
   const sessions = new Map();
@@ -254,9 +255,12 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
 
   // ---- reading -------------------------------------------------------------------------------------------------------
 
+  /** The providers the person's own key is on. */
+  const ownKeysOf = (tenant, person) => ownKeys?.active(tenant, person) ?? new Set();
+
   /**
-   * `{ proxy: { state }, services, accounts }`: the caller's own accounts, or everyone's for an administrator. `services` are the services
-   * the caller has an account of that works.
+   * `{ proxy: { state }, services, accounts, keys }`: the caller's own accounts, or everyone's for an administrator. `services` are the services
+   * the caller has an account of that works. `keys` are the caller's own API keys (`own-keys.mjs`, `view`), and for an administrator who else has one.
    */
   async function list(caller) {
     const tenant = await tenantOrThrow(caller, "account.list");
@@ -264,8 +268,8 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const admin = isAdmin(tenant, caller);
     // An administrator is told whose memory waits, also where there is no proxy (every plan is then keys'); a proxy that does not answer says nothing either way.
     const waiting = admin && proxy.state !== "down" ? await memoryWaiting(tenant, proxy.state === "up" ? proxy.accounts : []) : null;
-    const memory = waiting === null ? {} : { memoryWaiting: waiting };
-    if (proxy.state !== "up") return { proxy: { state: proxy.state }, services: [], accounts: [], ...memory };
+    const extra = { ...(waiting === null ? {} : { memoryWaiting: waiting }), ...(ownKeys === null ? {} : { keys: ownKeys.view(tenant, caller, { admin }) }) };
+    if (proxy.state !== "up") return { proxy: { state: proxy.state }, services: [], accounts: [], ...extra };
     const visible = proxy.accounts.filter((account) => admin || isMine(account, caller) || holds(tenant, account, caller));
     const accounts = await Promise.all(
       visible.map(async (account) => {
@@ -288,7 +292,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     );
     accounts.sort((a, b) => a.service.localeCompare(b.service) || String(a.addedAt).localeCompare(String(b.addedAt)) || a.id.localeCompare(b.id));
     const services = PROXY_SERVICES.filter((service) => visible.some((account) => account.service === service && account.state === "ok" && holds(tenant, account, caller)));
-    return { proxy: { state: "up" }, services, accounts, ...(admin ? { people: peopleOfTenant(tenant), roles: rolesOfTenant(tenant), serviceHolders: ACCOUNT_SERVICE_IDS.map((id) => serviceHolder(id)) } : {}), ...memory };
+    return { proxy: { state: "up" }, services, accounts, ...(admin ? { people: peopleOfTenant(tenant), roles: rolesOfTenant(tenant), serviceHolders: ACCOUNT_SERVICE_IDS.map((id) => serviceHolder(id)) } : {}), ...extra };
   }
 
   /**
@@ -299,7 +303,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     if (!tenant.features.memory) return null;
     const usable = proxyAccounts.filter((account) => account.state === "ok").map((account) => ({ ...choiceAccount(account), state: account.state }));
     const doc = await docNow();
-    return peopleOfTenant(tenant).filter((email) => resolveModel(doc, "memory", { held: modelsHeld(tenant, email, { accounts: usable, job: "memory" }) })?.ref === null);
+    return peopleOfTenant(tenant).filter((email) => resolveModel(doc, "memory", { held: modelsHeld(tenant, email, { accounts: usable, job: "memory", ownKeys: ownKeysOf(tenant, { email }) }) })?.ref === null);
   }
 
   // ---- the picker ----------------------------------------------------------------------------------------------------
@@ -341,7 +345,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const holdings = await holdingsOf(tenant, email, userId);
     const stored = userId === undefined ? null : readPreferences();
     const autoSwitch = Object.fromEntries(PROXY_SERVICES.map((service) => [service, stored === null ? true : preferenceOf(stored, userId, service).autoSwitch]));
-    const groups = modelChoicesFor(tenant, email, { accounts: holdings.working, autoSwitch });
+    const groups = modelChoicesFor(tenant, email, { accounts: holdings.working, autoSwitch, ownKeys: holdings.ownKeys });
     const mine = jobChoicesOf(userId);
     const voices = userId === undefined ? {} : await voiceModels(tenant, email, holdings, mine);
     const chosen = Object.keys(voices).filter((voice) => mine[`voice:${voice}`] === voices[voice]);
@@ -356,6 +360,8 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
    * one, that account alone, as `route` will.
    */
   async function holdingsOf(tenant, email, userId, account) {
+    // An administrator reading somebody else's picker (no `userId`) is not told which keys of their own they have.
+    const own = userId === undefined ? new Set() : ownKeysOf(tenant, { userId, email });
     const proxy = await proxyOf(tenant);
     const accounts = proxy.state === "up" ? proxy.accounts.map((entry) => ({ ...choiceAccount(entry), state: entry.state })) : [];
     const working = accounts.filter((entry) => entry.state === "ok");
@@ -368,19 +374,19 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
         (preference.autoSwitch ? null : preference.account);
       if (only !== null) paying = paying.filter((entry) => entry.service !== service || entry.id === only);
     }
-    return { proxy, accounts, working, paying };
+    return { proxy, accounts, working, paying, ownKeys: own };
   }
 
   /**
    * The model the person chose for the chat a job belongs to, when they may use it, so that the job follows their chat to that provider:
    * the voice named by the model the conversation's voice runs on (`own`), else the one a new chat opens on.
    */
-  function spokenChoice(tenant, doc, email, choices, own, paying) {
+  function spokenChoice(tenant, doc, email, choices, own, paying, held) {
     const talks = talkingJob(doc);
     const voices = tenant.voices ?? [];
     const voice = own === undefined || voices.find((entry) => `voice:${entry.id}` === talks)?.model === own ? talks : `voice:${voices.find((entry) => entry.model === own)?.id}`;
     const ref = choices[voice];
-    return ref !== undefined && modelsHeld(tenant, email, { accounts: paying, job: voice }).has(ref) ? ref : undefined;
+    return ref !== undefined && modelsHeld(tenant, email, { accounts: paying, job: voice, ownKeys: held }).has(ref) ? ref : undefined;
   }
 
   /**
@@ -390,10 +396,10 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
    * file or Vera's own pick puts on a plan's model is picked no other, so the turn waits for the proxy. A plan model the person chose cannot
    * be checked then and is left aside, so a voice the file puts on a key answers them on that key.
    */
-  function resolveFor(tenant, doc, email, job, { proxy, accounts, paying }, { own, chat, choices, talking = false, ...options }) {
-    const held = (usable) => modelsHeld(tenant, email, { accounts: usable, job, own });
+  function resolveFor(tenant, doc, email, job, { proxy, accounts, paying, ownKeys: mine }, { own, chat, choices, talking = false, ...options }) {
+    const held = (usable) => modelsHeld(tenant, email, { accounts: usable, job, own, ownKeys: mine });
     const granted = talking ? held(accounts) : undefined;
-    const near = chat ?? spokenChoice(tenant, doc, email, choices, own, paying) ?? own;
+    const near = chat ?? spokenChoice(tenant, doc, email, choices, own, paying, mine) ?? own;
     const answerFor = (usable) => resolveModel(doc, job, { ...options, choice: choices[job], chat: near, held: held(usable), granted, talking });
     const answer = answerFor(paying);
     if (answer === null || answer.source === "follows") return answer;
@@ -959,6 +965,8 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
   async function erasePerson(person) {
     const { userId, addresses } = person;
     const done = { removed: 0, passedOn: 0, ungranted: 0 };
+    // Their own API keys go first: nothing below them needs the proxy.
+    done.removed += (await ownKeys?.erase(userId)) ?? 0;
     const preferences = readPreferences();
     if (Object.hasOwn(preferences, userId)) {
       delete preferences[userId];
@@ -1009,7 +1017,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const proxy = await proxyOf(tenant);
     if (proxy.state === "down") throw new Error("the subscription proxy does not answer");
     const listed = proxy.state === "off" ? storedNotes(tenant) : proxy.accounts.map((account) => account.note);
-    return listed.filter((note) => Object.values(notes(note, person)).some(Boolean)).length + (Object.hasOwn(readPreferences(), person.userId) ? 1 : 0);
+    return listed.filter((note) => Object.values(notes(note, person)).some(Boolean)).length + (Object.hasOwn(readPreferences(), person.userId) ? 1 : 0) + ((await ownKeys?.count(person.userId)) ?? 0);
   }
 
   // ---- removing ------------------------------------------------------------------------------------------------------
@@ -1259,5 +1267,5 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     closed = true;
   }
 
-  return { list, choices, model, turnModels, jobs, setJobModel, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, erasePerson, countPerson, give, route, next, preferences, setPreferences, close };
+  return { list, choices, model, turnModels, jobs, setJobModel, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, erasePerson, countPerson, give, route, next, preferences, setPreferences, close, keys: ownKeys };
 }

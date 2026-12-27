@@ -20,6 +20,7 @@ const {
   titleFromReply,
   payloadParser,
   createSafeUser,
+  ownKeyRecordOf,
   createSafeAgent,
   initializeAgent,
   resolveConfigHeaders,
@@ -4190,7 +4191,15 @@ class AgentClient extends BaseClient {
       endpoint: this.options?.agent?.endpoint ?? this.options?.agent?.provider ?? null,
       /** TENANT-ONLY: every agent's endpoint, so a subagent row resolves its provider by the endpoint it ran on. */
       endpointByAgentId: this.options?.endpointByAgentId,
+      /** TENANT-ONLY: the keys of the person's own that answered in this request, whose rows the installation does not pay. */
+      ownKeyProviders: this.options?.req?.user && ownKeyRecordOf(this.options.req.user),
     };
+  }
+
+  /** TENANT-ONLY: whether the turn's model is paid by the person's own key. */
+  paidByOwnKey() {
+    const model = this.options?.agent?.model_parameters?.model ?? this.options?.agent?.model;
+    return ledgerTags(this.ledgerContext(), model).ownKey === true;
   }
 
   /**
@@ -6984,6 +6993,8 @@ class AgentClient extends BaseClient {
        *  attempt fails. A model that answered is not asked again (a structured title written as prose fails to parse), so one title
        *  spends the person's account once. A first ask that got no answer is repeated, and counted here like the first. */
       clientOptions.callbacks = [
+        /* The model's own callbacks stay: a person's own key is scrubbed from its errors by one of them. */
+        ...(clientOptions.callbacks ?? []),
         {
           /* Run before the call returns, not in the background: the rows below are written from what it collects. */
           awaitHandlers: true,

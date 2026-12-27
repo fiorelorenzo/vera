@@ -61,6 +61,10 @@ export interface IUser extends Document {
   accessEndedBy?: string | null;
   /** TENANT-ONLY. When a guest from outside the installation stops working; every sign-in and bearer is refused from then on. */
   guestExpiresAt?: Date | null;
+  /** TENANT-ONLY. The providers the person has a key of their own for; not selected unless asked (`schema/user.ts`). */
+  ownKeyProviders?: string[];
+  /** TENANT-ONLY. Not stored: the providers whose own key answered in the request this object was loaded for (`ownKeyRecordOf`). */
+  ownKeyAnswered?: string[];
   /** SHA-256 hash of the one-time nonce that authorizes the backup-code acknowledgement step. */
   twoFactorAcknowledgementNonceHash?: string | null;
   /** SHA-256 hash of the one-time nonce that authorizes required-enrollment finalization. */

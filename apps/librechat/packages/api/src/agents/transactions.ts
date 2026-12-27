@@ -390,7 +390,8 @@ export async function bulkWriteTransactions(
   let totalTokenValue = 0;
   let balanceConfig: Partial<TCustomConfig['balance']> | undefined;
   const plainDocs = docs.map(({ doc, tokenValue, balance }) => {
-    if (balance?.enabled) {
+    /** TENANT-ONLY: what the person's own key paid is written and never debited. */
+    if (balance?.enabled && !doc.ownKey) {
       balanceConfig ??= balance;
       totalTokenValue += tokenValue;
     }

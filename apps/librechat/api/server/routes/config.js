@@ -71,6 +71,29 @@ const { mailResetOn } = require('~/server/middleware/tenantMailReset');
 const router = express.Router();
 
 /**
+ * Product patch: whether a person may bring their own API key of a model provider here: the Settings service runs and a provider of a kind a
+ * key is pasted for is listed (`TENANT_MODEL_PROVIDERS`).
+ */
+function ownKeysEnabled() {
+  if (
+    (process.env.TENANT_SETTINGS_URL ?? '') === '' ||
+    (process.env.TENANT_SETTINGS_API_KEY ?? '') === ''
+  ) {
+    return false;
+  }
+  try {
+    const providers = Object.values(JSON.parse(process.env.TENANT_MODEL_PROVIDERS ?? '{}'));
+    return providers.some((models) =>
+      Object.values(models).some((model) =>
+        ['anthropic', 'openai', 'google', 'openai-compatible'].includes(model?.providerKind),
+      ),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Product patch: the voice each of `specs`'s agents is (`TENANT_VOICE_AGENTS`), or nothing when it cannot be read. `specs` is the
  * person's own filtered list, so nobody is told of a voice they may not use.
  */
@@ -247,6 +270,8 @@ function buildPostLoginPayload(appConfig) {
     /** Product patch: the subscription proxy is behind this deployment (`TENANT_SUBSCRIPTION_PROXY_URL`), so the Settings
      * area has an Accounts area where an administrator connects a plan before any provider spends it. */
     subscriptionProxyEnabled: (process.env.TENANT_SUBSCRIPTION_PROXY_URL ?? '') !== '',
+    /** Product patch: a person may bring their own API key of a model provider here (the Settings service keeps it). */
+    ownKeysEnabled: ownKeysEnabled(),
     /** Product patch: the projects service keeps each project's pages (`TENANT_PROJECTS_URL`): the project page shows them
      * and projects can nest. */
     projectPagesEnabled:

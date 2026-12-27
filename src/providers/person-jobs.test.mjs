@@ -96,6 +96,39 @@ test("a job that cannot be paid for waits with the reason, and nothing is sent",
   assert.equal(model.calls.length, 0);
 });
 
+test("a person's own key pays their job and nobody else's; switched off or removed mid-run, the job waits", async () => {
+  const tenant = serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5" });
+  const model = fakeModels();
+  const ref = "anthropic/claude-sonnet-5";
+  const people = { [ADA.email]: { ref, ownKey: { own: true, key: "ada-own-key" } }, [GRACE.email]: { ref } };
+  const double = personJobsDouble({ tenant, aud: "skills", model, people });
+  try {
+    const hers = await double.jobs.open({ job: "skills", person: ADA });
+    await hers.call({ messages: ASK });
+    await (await double.jobs.open({ job: "skills", person: GRACE })).call({ messages: ASK });
+    assert.deepEqual(model.calls.map((call) => call.headers["x-api-key"]), ["ada-own-key", "key-of-ANTHROPIC_API_KEY"]);
+    // The ledger row says which of the two the person's own key paid.
+    assert.deepEqual(double.rows.map((row) => row.ownKey), [true, undefined]);
+    for (const ownKey of [{ own: true, off: true, reason: "permission" }, { own: false }]) {
+      people[ADA.email].ownKey = ownKey;
+      await assert.rejects(hers.call({ messages: ASK }), { name: "JobWaitingError", reason: "own_key_off" });
+    }
+    assert.equal(model.calls.length, 2, "nothing was sent on the installation's key instead");
+  } finally {
+    double.done();
+  }
+});
+
+test("a refusal of a person's own key is said as theirs, without the provider's words", async () => {
+  const tenant = serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5" });
+  const double = personJobsDouble({ tenant, aud: "skills", model: fakeModels(401), people: { [ADA.email]: { ref: "anthropic/claude-sonnet-5", ownKey: { own: true, key: "ada-own-key" } } } });
+  try {
+    await assert.rejects((await double.jobs.open({ job: "skills", person: ADA })).call({ messages: ASK }), (error) => error.reason === "own_key_auth" && !/limit|ada-own-key/.test(error.message));
+  } finally {
+    double.done();
+  }
+});
+
 test("with no Settings service the job runs on a key the tenant file grants the person, and on no plan", async () => {
   const tenant = serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5" });
   tenant.features.settings = false;
@@ -117,7 +150,7 @@ test("the voice of the conversation, named by the job or by the signed identity,
     await double.jobs.open({ job: "research", identity: identityHeaders(ADA, "websearch", { voice })["x-vera-identity"] });
     await double.jobs.open({ job: "research", identity: identityHeaders(ADA, "websearch")["x-vera-identity"] });
     // The voice's model alone: the Settings service puts the person's own model for that voice before it.
-    assert.deepEqual(double.asked.map((ask) => [ask.query.own, ask.query.chat]), [["anthropic/claude-sonnet-5", undefined], [undefined, undefined]]);
+    assert.deepEqual(double.asked.filter((ask) => ask.path === "/v1/accounts/model").map((ask) => [ask.query.own, ask.query.chat]), [["anthropic/claude-sonnet-5", undefined], [undefined, undefined]]);
   } finally {
     double.done();
   }

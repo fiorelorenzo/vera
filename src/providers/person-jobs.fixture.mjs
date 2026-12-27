@@ -26,7 +26,7 @@ const json = (status, body) => ({ ok: status < 400, status, json: async () => bo
  * @param {object} options
  * @param {object} options.tenant - a loaded tenant; `features.settings` is turned on.
  * @param {string} options.aud
- * @param {Record<string, object>} options.people - by email, what Settings answers for them: `{ ref, accounts?: [{ id, prefix }], reason?, resetsAt?, waiting?, unavailable? }`.
+ * @param {Record<string, object>} options.people - by email, what Settings answers for them: `{ ref, accounts?: [{ id, prefix }], reason?, resetsAt?, waiting?, unavailable?, ownKey? }` (`ownKey` is the answer about their own key; none without it).
  * @param {typeof fetch} options.model - what answers every other request (the providers and the proxy).
  * @param {(name: string) => string} [options.readCredential]
  * @returns {{ jobs: object, asked: Array<{ path: string, email: string, query: object }>, rows: object[], done: () => void }}
@@ -49,6 +49,7 @@ export function personJobsDouble({ tenant, aud, people, model, readCredential = 
     const { email } = checked.identity;
     asked.push({ path: pathname, email, query: Object.fromEntries(searchParams) });
     const person = people[email] ?? { reason: "no_model" };
+    if (pathname === "/v1/accounts/own-key") return json(200, person.ownKey ?? { provider: searchParams.get("provider"), own: false });
     if (pathname === "/v1/accounts/model") return json(200, person.ref ? { job: searchParams.get("job"), ref: person.ref, source: "automatic" } : { job: searchParams.get("job"), ref: null, reason: person.reason, resetsAt: person.resetsAt });
     return json(200, { accounts: person.accounts ?? [], waiting: person.waiting, unavailable: person.unavailable });
   };

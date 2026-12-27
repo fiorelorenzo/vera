@@ -87,6 +87,8 @@ export interface UsageSums {
    */
   agentCostUsd: number;
   agentSubscriptionCostUsd: number;
+  /** TENANT-ONLY: the part of `costUsd` people paid with API keys of their own: not the installation's spend. */
+  ownKeyCostUsd: number;
 }
 
 export interface UsageGroup extends UsageSums {
@@ -111,6 +113,7 @@ const emptySums = (): UsageSums => ({
   subscriptionRows: 0,
   agentCostUsd: 0,
   agentSubscriptionCostUsd: 0,
+  ownKeyCostUsd: 0,
 });
 
 /** Money to the micro-dollar: summing thousands of tiny floats leaves noise past the sixth decimal. */
@@ -123,6 +126,7 @@ function roundSums<T extends UsageSums>(sums: T): T {
     subscriptionCostUsd: micro(sums.subscriptionCostUsd),
     agentCostUsd: micro(sums.agentCostUsd),
     agentSubscriptionCostUsd: micro(sums.agentSubscriptionCostUsd),
+    ownKeyCostUsd: micro(sums.ownKeyCostUsd),
   };
 }
 
@@ -231,6 +235,7 @@ const SUM_FIELDS = [
   'subscriptionRows',
   'agentCostUsd',
   'agentSubscriptionCostUsd',
+  'ownKeyCostUsd',
 ] as const;
 
 /** One row's amounts to the group's sums: `$project`ed rows in, one document per `_id` out. */
@@ -247,6 +252,7 @@ const rowSums = () => ({
   agentSubscriptionCostUsd: {
     $sum: { $cond: [{ $and: ['$agent', '$subscription'] }, '$costUsd', 0] },
   },
+  ownKeyCostUsd: { $sum: { $cond: ['$ownKey', '$costUsd', 0] } },
 });
 
 /** Sums of already-folded groups: refolds them under a new `_id`. */
@@ -346,6 +352,7 @@ function usagePipeline(query: UsageQuery, userId?: unknown): PipelineStage[] {
         },
         /** A coding agent's row carries its run; a chat turn's does not. */
         agent: { $ne: [{ $ifNull: ['$runId', null] }, null] },
+        ownKey: { $eq: ['$ownKey', true] },
       },
     },
     voice
@@ -398,6 +405,7 @@ export function createLedgerMethods(mongoose: typeof import('mongoose')): {
         subscriptionRows: sums.subscriptionRows,
         agentCostUsd: sums.agentCostUsd,
         agentSubscriptionCostUsd: sums.agentSubscriptionCostUsd,
+        ownKeyCostUsd: sums.ownKeyCostUsd,
       });
     });
     if (query.groupBy === 'day') {

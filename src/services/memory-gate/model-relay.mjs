@@ -209,7 +209,7 @@ async function answerFromPlan(res, { proxyUrl, service, clientKey, list, path, h
  * @param {ReturnType<typeof import("./payer.mjs").createMemoryPayer>} [deps.payer] - who pays for a person's archive.
  * @param {(provider: object) => string} [deps.readKey] - a provider's API key.
  * @param {(provider: object, modelId: string) => Function} [deps.bedrockFor] - `bedrock` for a model on a person's Bedrock provider.
- * @param {(call: { model: string, accountId?: string, usage: object, userId?: string, provider?: object }) => Promise<void>} [deps.record] - counts one answered call in the ledger;
+ * @param {(call: { model: string, accountId?: string, usage: object, userId?: string, provider?: object, ownKey?: true }) => Promise<void>} [deps.record] - counts one answered call in the ledger;
  *   `userId` and `provider` are a person's call, absent on the installation's.
  * @param {() => number} [deps.now]
  */
@@ -248,14 +248,27 @@ export function createRelayHandler({ plan = null, key, apiKey, accounts, proxyUr
       return answerFromPlan(res, { proxyUrl: settled.subscription.url, service: provider.service, clientKey: settled.subscription.apiKey(), list: settled.accounts, path, headers: req.headers, json: call, record, row });
     }
     if (provider.kind === "bedrock") return answerFromBedrock(res, { bedrock: bedrockFor(provider, modelId), json: call, headers: req.headers, record, row });
-    const { url, auth } = keyEndpoint(provider, readKey(provider));
+    let personKey;
+    try {
+      personKey = settled.ownKey ? await settled.ownKey() : null;
+    } catch (err) {
+      if (err instanceof JobWaitingError) return sendError(res, 503, `memory model relay: ${err.message}`, "overloaded_error");
+      throw err;
+    }
+    const { url, auth } = keyEndpoint(provider, personKey ?? readKey(provider));
     let answer;
     try {
       answer = await post({ url, auth, headers: req.headers, json: call });
     } catch {
       return sendError(res, 502, `memory model relay: the provider "${provider.id}" did not answer`, "api_error");
     }
-    return passOn(res, answer, record, row);
+    // A refusal of the person's own key may repeat part of it: its words stop here.
+    if (personKey !== null && answer.statusCode >= 400) {
+      answer.resume();
+      return sendError(res, answer.statusCode, `memory model relay: the provider refused the call on the person's own API key`, "api_error");
+    }
+    // What their own key paid is theirs in the ledger, not the installation's.
+    return passOn(res, answer, record, personKey === null ? row : { ...row, ownKey: true });
   }
 
   return async function handle(req, res) {

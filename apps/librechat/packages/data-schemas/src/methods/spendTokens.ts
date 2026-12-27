@@ -16,6 +16,8 @@ export interface SpendTxData {
   providerKind?: string | null;
   runId?: string | null;
   accountId?: string | null;
+  /** TENANT-ONLY: the person's own API key paid. */
+  ownKey?: boolean;
   endpointTokenConfig?: Record<string, Record<string, number>> | null;
   balance?: TxData['balance'];
   transactions?: { enabled?: boolean };

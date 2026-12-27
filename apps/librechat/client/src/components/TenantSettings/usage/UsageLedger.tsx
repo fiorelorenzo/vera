@@ -52,6 +52,13 @@ export function UsageTotals({ totals, lang }: { totals: UsageSums; lang?: string
       <Stat
         label={localize('com_ui_usage_total_spent')}
         value={formatUsd(totals.billableCostUsd, lang)}
+        note={
+          totals.ownKeyCostUsd
+            ? localize('com_ui_usage_plus_own_key', {
+                amount: formatUsd(totals.ownKeyCostUsd, lang),
+              })
+            : undefined
+        }
       />
       <Stat
         label={localize('com_ui_usage_total_would')}
@@ -119,6 +126,13 @@ function CostCell({ group, lang }: { group: UsageSums; lang?: string }) {
         <span className="text-text-secondary block text-xs font-normal">
           {localize('com_ui_usage_plus_would', {
             amount: formatUsd(group.subscriptionCostUsd, lang),
+          })}
+        </span>
+      ) : null}
+      {group.ownKeyCostUsd ? (
+        <span className="text-text-secondary block text-xs font-normal">
+          {localize('com_ui_usage_plus_own_key', {
+            amount: formatUsd(group.ownKeyCostUsd, lang),
           })}
         </span>
       ) : null}

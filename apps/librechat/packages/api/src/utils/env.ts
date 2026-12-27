@@ -106,6 +106,15 @@ export function encodeHeaderValue(value: string): string {
 }
 
 /**
+ * TENANT-ONLY: the providers the person's own key has answered for in the request `user` was loaded for (`utils/ownKey.ts`). One list, shared by
+ * every copy made of that user, so a key that answered is never replaced by another payer later in the same request.
+ */
+export function ownKeyRecordOf(user: { ownKeyAnswered?: string[] }): string[] {
+  user.ownKeyAnswered ??= [];
+  return user.ownKeyAnswered;
+}
+
+/**
  * Creates a safe user object containing only allowed fields.
  * Preserves federatedTokens for OpenID token template variable resolution.
  *
@@ -114,15 +123,22 @@ export function encodeHeaderValue(value: string): string {
  */
 export function createSafeUser(
   user:
-    | (Partial<SafeUser> & Pick<IUser, 'tenantId'> & { federatedTokens?: IUser['federatedTokens'] })
+    | (Partial<SafeUser> &
+        Pick<IUser, 'tenantId'> & {
+          federatedTokens?: IUser['federatedTokens'];
+          ownKeyAnswered?: string[];
+        })
     | null
     | undefined,
-): Partial<SafeUser> & { federatedTokens?: IUser['federatedTokens'] } {
+): Partial<SafeUser> & { federatedTokens?: IUser['federatedTokens']; ownKeyAnswered?: string[] } {
   if (!user) {
     return {};
   }
 
-  const safeUser: Partial<SafeUser> & { federatedTokens?: IUser['federatedTokens'] } = {};
+  const safeUser: Partial<SafeUser> & {
+    federatedTokens?: IUser['federatedTokens'];
+    ownKeyAnswered?: string[];
+  } = {};
   for (const field of ALLOWED_USER_FIELDS) {
     if (field in user) {
       /**
@@ -145,6 +161,11 @@ export function createSafeUser(
 
   if ('federatedTokens' in user) {
     safeUser.federatedTokens = user.federatedTokens;
+  }
+
+  /** TENANT-ONLY: every copy made for one request writes to the same record of the keys that answered in it. */
+  if (process.env.TENANT_SETTINGS_URL) {
+    safeUser.ownKeyAnswered = ownKeyRecordOf(user);
   }
 
   return safeUser;

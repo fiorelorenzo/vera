@@ -24,6 +24,8 @@ export interface ITransaction extends Document {
   runId?: string | null;
   /** TENANT-ONLY: the plan account that paid, on a host service's row. */
   accountId?: string | null;
+  /** TENANT-ONLY: the person's own API key paid, so the row is not the installation's spend. */
+  ownKey?: boolean;
   createdAt?: Date;
   updatedAt?: Date;
   tenantId?: string;
@@ -69,6 +71,7 @@ const transactionSchema: Schema<ITransaction> = new Schema(
     providerKind: { type: String, default: null },
     runId: { type: String, default: null },
     accountId: { type: String, default: null },
+    ownKey: { type: Boolean },
     tenantId: {
       type: String,
       index: true,

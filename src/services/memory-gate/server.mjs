@@ -86,8 +86,8 @@ const payer = createMemoryPayer({
   jobs: createPersonJobs({ tenant: tenantNow, aud: "memory", bearer: () => headKey, ledger }),
   people: createHeadPeople({ token: () => headKey }),
 });
-const recordRelayed = ({ model, usage, accountId, userId, provider = providerOfRef(tenant, tenant.models.routing.memoryAgent) }) =>
-  ledger.record({ job: "memory", userId, providerId: provider.id, providerKind: provider.kind, model, accountId, usage });
+const recordRelayed = ({ model, usage, accountId, userId, ownKey, provider = providerOfRef(tenant, tenant.models.routing.memoryAgent) }) =>
+  ledger.record({ job: "memory", userId, providerId: provider.id, providerKind: provider.kind, model, accountId, ownKey, usage });
 // What the map service looks at: the banks written to or cleaned.
 const marks = createMarks(join(cleanupDir, "marks"));
 // The archives of erased people, which nothing opens, cleans or writes about again (`../../erasure/erased.mjs`).

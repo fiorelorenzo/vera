@@ -1606,6 +1606,7 @@ export async function initializeAgent(
     model_parameters: finalModelOptions,
     inferenceParameters: inference.customParameters,
     db,
+    signal: params.signal, // TENANT-ONLY
   });
 
   const llmConfig = options.llmConfig as Record<string, unknown>;

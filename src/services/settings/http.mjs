@@ -115,6 +115,9 @@
 //   GET    /v1/accounts/route?service=&model=&account=&only=1&background=1  { service, autoSwitch, accounts: [{ id, prefix }], waiting? }: the accounts a turn may spend FOR THAT MODEL, in order (the one named first; one only when the person turned the switch off; with `only=1`, the named one or none); with `background=1` none above the window limit, and `waiting: { resetsAt }` when that leaves none; the head's own read, per turn
 //   GET    /v1/accounts/preferences      { preferences: { claude, codex } } each { autoSwitch, account }: the caller's own, switching to another account when one reaches its limit
 //   PUT    /v1/accounts/preferences      { service, autoSwitch?, account? } sets the caller's own; an account the caller does not hold is refused (404)
+//   POST   /v1/accounts/keys             { provider, key } the caller's own API key of a provider, tried with one small call and kept sealed: { provider }; 422 `own_key_<why>` when the provider refuses it
+//   DELETE /v1/accounts/keys/:provider   removes the caller's own key of that provider
+//   GET    /v1/accounts/own-key?provider=  { provider, own: false } | { provider, own: true, key } | { provider, own: true, off: true, reason }: what a call of the caller's on that provider spends. The raw key, so a closed list of askers: the head's model client (an identity signed for `own-key` alone, never the `settings` one it signs for a browser's calls) and the host services of `SERVICE_CALLERS`, each with its own bearer and identity
 //
 // A request body is JSON of at most 4 MB and is never logged (the log line holds the method, the path and the status); a response is never cached.
 import { createServer as createHttpServer } from "node:http";
@@ -133,6 +136,8 @@ export const REPOSITORY_CALLERS = Object.freeze([
   { aud: "code-read", lists: ["code-read", "planning"], credential: "CODE_READER_API_KEY", token: true },
   { aud: "projects", lists: ["projects"], credential: "PROJECTS_API_KEY", token: false },
 ]);
+/** The audience of the identity the head signs to read a person's own key for its model client (`ownKey.ts`). */
+const OWN_KEY_AUDIENCE = "own-key";
 const LINK = /^[A-Za-z0-9_-]{8,40}$/;
 const OBJECT_ID = /^[0-9a-f]{24}$/;
 
@@ -252,6 +257,8 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
     const { project } = await readJson(req);
     return { who: forwarded.caller.email, body: await repositories.token(forwarded.caller, id, String(project ?? "")) };
   }
+  /** What a call of the caller's on `provider` spends (`own-keys.mjs`, `read`). */
+  const ownKeyOf = async (caller, provider) => (accounts?.keys ? accounts.keys.read(caller, provider ?? "") : { provider: provider ?? "", own: false });
   return createHttpServer(async (req, res) => {
     const started = Date.now();
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -287,7 +294,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         }
         // A host service's own bearer opens two reads, the model of its job and the accounts that pay for it, and only for an identity the head
         // signed for that service or for a call it forwards, or one signed with that job's own key: any other is refused here.
-        const jobRoute = req.method === "GET" && accounts !== undefined && (url.pathname === "/v1/accounts/model" || url.pathname === "/v1/accounts/route");
+        const jobRoute = req.method === "GET" && accounts !== undefined && (url.pathname === "/v1/accounts/model" || url.pathname === "/v1/accounts/route" || url.pathname === "/v1/accounts/own-key");
         const service = jobRoute && given ? SERVICE_CALLERS.find((entry) => { const own = serviceKey(entry.credential); return own !== "" && sameSecret(given, own); }) : undefined;
         if (service) {
           const forwarded = identify(req.headers, service.accepts, service.signer ? ["head", service.signer] : ["head"]);
@@ -296,6 +303,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
           signedBy = forwarded.caller.via ?? null;
           const query = url.searchParams;
           const background = query.get("background") === "1";
+          if (url.pathname === "/v1/accounts/own-key") return send(200, await ownKeyOf(forwarded.caller, query.get("provider")));
           if (url.pathname === "/v1/accounts/route") return send(200, await accounts.route(forwarded.caller, query.get("service"), { model: query.get("model") ?? undefined, background }));
           return send(200, await accounts.model(forwarded.caller, service.job, { own: query.get("own") ?? undefined, chat: query.get("chat") ?? undefined, background }));
         }
@@ -305,6 +313,13 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       // GitHub's redirects, as the head received them: the bearer alone, since the binding is what ties each to the browser that started it.
       if (github !== undefined && req.method === "POST" && url.pathname === "/v1/github/callback") return send(200, await github.finishSignIn(await readJson(req)));
       if (github !== undefined && req.method === "POST" && url.pathname === "/v1/github/app/callback") return send(200, await github.finishApp(await readJson(req)));
+      // The head's model client alone reads a key under the head's bearer: the identity it signs for that question opens it, and no other.
+      if (accounts !== undefined && req.method === "GET" && url.pathname === "/v1/accounts/own-key") {
+        const spender = identify(req.headers, OWN_KEY_AUDIENCE);
+        if (!spender.ok) throw new HttpError(spender.status, spender.reason, spender.status === 401 ? "unauthorized" : "forbidden");
+        who = spender.caller.email ?? null;
+        return send(200, await ownKeyOf(spender.caller, url.searchParams.get("provider")));
+      }
       const identity = identify(req.headers);
       if (!identity.ok) throw new HttpError(identity.status, identity.reason, identity.status === 401 ? "unauthorized" : "forbidden");
       const fileCounts = readFileCounts(req.headers["x-vera-files"]);
@@ -530,6 +545,10 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       }
       if (accounts !== undefined && seg[0] === "accounts") {
         if (seg.length === 1 && req.method === "GET") return send(200, await accounts.list(caller));
+        if (accounts.keys && seg[1] === "keys") {
+          if (seg.length === 2 && req.method === "POST") return send(200, await accounts.keys.add(caller, await readJson(req)));
+          if (seg.length === 3 && req.method === "DELETE") return send(200, await accounts.keys.remove(caller, seg[2]));
+        }
         if (seg.length === 2 && req.method === "GET" && seg[1] === "route") return send(200, await accounts.route(caller, url.searchParams.get("service"), { model: url.searchParams.get("model") ?? undefined, account: url.searchParams.get("account") ?? undefined, only: url.searchParams.get("only") === "1", background: url.searchParams.get("background") === "1" }));
         if (seg.length === 2 && req.method === "GET" && seg[1] === "choices") return send(200, await accounts.choices(caller, { person: url.searchParams.get("person") ?? undefined }));
         if (seg.length === 2 && req.method === "GET" && seg[1] === "model") {

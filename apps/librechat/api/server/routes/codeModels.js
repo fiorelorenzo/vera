@@ -18,6 +18,8 @@ const {
   getBalanceConfig,
   getTransactionsConfig,
   ledgerTags,
+  ownKeyFor,
+  ownKeyRecordOf,
 } = require('@librechat/api');
 const { Machine, User } = require('~/db/models');
 const { isAccessEnded } = require('~/server/services/accessEnded');
@@ -318,7 +320,10 @@ async function meter(user, target, appConfig, { input, write, read, output }) {
       context: 'code',
       balance: getBalanceConfig(appConfig),
       transactions: getTransactionsConfig(appConfig),
-      ...ledgerTags({ endpoint: target.endpoint }, target.modelId),
+      ...ledgerTags(
+        { endpoint: target.endpoint, ownKeyProviders: ownKeyRecordOf(user) },
+        target.modelId,
+      ),
     },
     { promptTokens: { input, write, read }, completionTokens: output },
   );
@@ -412,7 +417,12 @@ const relay = (protocol) => async (req, res) => {
   });
   try {
     appConfig = await getAppConfig({ baseOnly: true });
-    if (await allowanceSpent(user, appConfig)) {
+    /** The allowance is the installation's: a call the person's own key pays is not stopped by it. */
+    if (
+      (await allowanceSpent(user, appConfig)) &&
+      (target.providerKind === 'subscription' ||
+        !(await ownKeyFor({ user, endpoint: target.endpoint, model: target.modelId })))
+    ) {
       return send(res, 402, 'ALLOWANCE_SPENT');
     }
     const counted = await askCode('/run-token', { token, model: target.modelId });
@@ -446,6 +456,11 @@ const relay = (protocol) => async (req, res) => {
     spentOn = upstream.spent.account;
     if (response.status === 429) {
       return limited(req, res, response, target.modelId);
+    }
+    /** A refusal of the person's own key may repeat part of it: the provider's words stop here. */
+    if (!response.ok && ownKeyRecordOf(user).includes(target.providerId)) {
+      await response.body?.cancel();
+      return send(res, response.status, 'OWN_KEY_REFUSED');
     }
     res.status(response.status);
     for (const name of ANSWERED_HEADERS) {
