@@ -423,7 +423,7 @@ jobs:
           docker build -t vera-code-runner:nightly -f deploy/runner/Dockerfile .
           docker run --rm --network none vera-code-runner:nightly
 
-  # No release publishes the desktop image and nothing starts it yet, so this is the one place it is built: a moved download, a wrong checksum or a setting LibreOffice stopped honouring is found here.
+  # No release publishes the desktop image and nothing in Vera opens one yet, so this is the one place it is built: a moved download, a wrong checksum or a setting LibreOffice stopped honouring is found here.
   desktop:
     name: desktop image
     needs: lanes
@@ -433,11 +433,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # `package.json` names pnpm, which setup-node would then look for to cache; the test imports nothing that is installed.
+      - uses: pnpm/action-setup@v6
+
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          package-manager-cache: false
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
 
       - name: The desktop image builds
         run: docker build -t vera-desktop:nightly deploy/desktop-container
@@ -446,6 +449,14 @@ jobs:
         env:
           VERA_TEST_DESKTOP_IMAGE: vera-desktop:nightly
         run: node --import ./deploy/test-sandbox/setup.mjs --test deploy/desktop-container/container.test.mjs
+
+      # One after the other: each holds up to two desktops of 1.5 GB.
+      - name: The service's desktops, in real containers behind the guard
+        env:
+          VERA_TEST_DESKTOP_IMAGE: vera-desktop:nightly
+        run: |
+          node --import ./deploy/test-sandbox/setup.mjs --test src/services/workspace/desktop-docker.test.mjs
+          node --import ./deploy/test-sandbox/setup.mjs --test --test-name-pattern="desktop adapter" src/shared/runtime/conformance.test.mjs
 
   # What the night found, in one place: the failing tests are read from the lanes' result files, and a night that failed opens an issue (or adds to the open one) and fails this job.
   # A lane that is off is skipped, which counts as nothing.

@@ -1,6 +1,6 @@
-// The one listener of a desktop container that leaves loopback.
+// The one way into a desktop container, which has no network: a Unix socket in the directory its caller bound.
 //
-//   caller -> :8932 (bearer) -> a closed list of routes -> the desktop controller on the container's own loopback (HTTPS, its own token)
+//   caller -> front.sock (bearer) -> a closed list of routes -> the desktop controller on the container's own loopback (HTTPS, its own token)
 //
 // The controller (NVIDIA NOCA's computer controller) has routes nothing outside needs: debug, diagnostics, artifacts, the older clipboard and
 // input surface. So this is not a general proxy: a path that is not in ROUTES is 404, and of a request only the method, the path, the query

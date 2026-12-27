@@ -1,6 +1,7 @@
 // The first process of a desktop container (under `docker run --init`). It starts an X display, a session bus with the accessibility bus, a
 // window manager, NOCA's desktop controller on loopback and LibreOffice on one document, waits until the controller is ready and LibreOffice shows
-// the document (watch.py), and only then opens the front (front.mjs), the one listener that leaves loopback.
+// the document (watch.py), and only then opens the front (front.mjs) on a Unix socket in the directory the caller bound at /run/desktop: the container
+// has no network, so that socket is the one way in.
 //
 // Every one of those is needed: when one exits, the container ends and says which. LibreOffice being closed is one of them, and so is the
 // document being closed, since a desktop is one document's. Nothing is written outside /tmp and the document directory, so the root filesystem is read-only.
@@ -9,7 +10,7 @@
 // could read this process's secrets; all of them open this desktop only (docs/develop/servers/desktop-container.md).
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { documentArgument } from "./document.mjs";
 import { controllerAt, createFront } from "./front.mjs";
 
@@ -18,7 +19,7 @@ const RUN = "/tmp/desktop";
 const PROFILE = "/tmp/profile";
 const DISPLAY = ":1";
 const GEOMETRY = "1280x800";
-const FRONT_PORT = 8932;
+const SOCKET = "/run/desktop/front.sock";
 const CONTROLLER_PORT = 8000;
 const START_MS = 60_000;
 
@@ -136,4 +137,10 @@ const watcher = run("the document watcher", "python3", ["/opt/desktop/watch.py"]
 watcher.stdout.once("data", () => (shown = true));
 await until("LibreOffice showed no document (a corrupt file does this, and so does one that opens a question first, such as a CSV or a password)", () => shown);
 
-createFront({ token: TOKEN, controller }).listen(FRONT_PORT, "0.0.0.0", () => log(`desktop ready after ${Date.now() - started} ms, front listening on :${FRONT_PORT}`));
+// A socket a container that was stopped left behind would refuse the bind.
+rmSync(SOCKET, { force: true });
+createFront({ token: TOKEN, controller }).listen(SOCKET, () => {
+  // The caller may be another user than this one; the directory, which only it and this container reach, is the wall, and the bearer the second.
+  chmodSync(SOCKET, 0o666);
+  log(`desktop ready after ${Date.now() - started} ms, front listening on ${SOCKET}`);
+});

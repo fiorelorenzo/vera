@@ -1,6 +1,10 @@
 // The front of a desktop container against a fake controller, over plain http (the real one is TLS, which container.test.mjs exercises).
+// The front listens on a Unix socket, as it does in the container.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, test } from "node:test";
 import { controllerAt, createFront, ROUTES } from "./front.mjs";
 
@@ -20,14 +24,29 @@ const controller = createServer(async (req, res) => {
   res.writeHead(status, { "content-type": "application/json", "x-internal": "detail" });
   res.end(JSON.stringify({ path: req.url, secret: "of the controller's health" }));
 });
+const sockets = mkdtempSync(join(tmpdir(), "front-"));
+const at = (name) => join(sockets, name);
+const listening = (server, path) => new Promise((resolve) => server.listen(path, () => resolve(path)));
 const front = createFront({ token: TOKEN, controller: controllerAt({ port: await listen(controller), token: CONTROLLER_TOKEN, request }) });
-const base = `http://127.0.0.1:${await listen(front)}`;
+const socketPath = await listening(front, at("front.sock"));
 after(() => {
   front.close();
   controller.close();
+  rmSync(sockets, { recursive: true, force: true });
 });
 
-const call = (path, { token = TOKEN, ...options } = {}) => fetch(`${base}${path}`, { ...options, headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), ...options.headers } });
+/** One request over the front's socket: what `fetch` answers, as far as these tests read it. */
+const over = (socket, path, { method = "GET", headers = {}, body } = {}) =>
+  new Promise((resolve, reject) => {
+    const req = request({ socketPath: socket, method, path, headers: { ...headers, ...(body === undefined ? {} : { "content-length": Buffer.byteLength(body) }) }, agent: false }, async (res) => {
+      let text = "";
+      for await (const chunk of res) text += chunk;
+      resolve({ status: res.statusCode, headers: { get: (name) => res.headers[name] ?? null }, json: async () => JSON.parse(text) });
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+const call = (path, { token = TOKEN, ...options } = {}) => over(socketPath, path, { ...options, headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), ...options.headers } });
 
 test("health takes no bearer and says ready or not, and nothing else", async () => {
   const up = await call("/health", { token: null });
@@ -61,16 +80,10 @@ test("a route outside the list is 404 and a listed one keeps its method", async 
 });
 
 test("a target that is no URL is not found, and is told nothing before the bearer", async () => {
-  const get = (authorization) =>
-    new Promise((resolve, reject) => {
-      const req = request(base, { path: "//", headers: authorization ? { authorization } : {} }, async (res) => {
-        let body = "";
-        for await (const chunk of res) body += chunk;
-        resolve([res.statusCode, JSON.parse(body)]);
-      });
-      req.on("error", reject);
-      req.end();
-    });
+  const get = async (authorization) => {
+    const res = await over(socketPath, "//", { headers: authorization ? { authorization } : {} });
+    return [res.status, await res.json()];
+  };
   assert.deepEqual(await get(), [401, { error: "unauthorized" }]);
   assert.deepEqual(await get(`Bearer ${TOKEN}`), [404, { error: "not found" }]);
 });
@@ -105,10 +118,10 @@ test("a controller that does not answer is a 502 and an unready health, not a ha
   const port = await listen(gone);
   await new Promise((resolve) => gone.close(resolve));
   const orphan = createFront({ token: TOKEN, controller: controllerAt({ port, token: CONTROLLER_TOKEN, request }) });
-  const url = `http://127.0.0.1:${await listen(orphan)}`;
+  const socket = await listening(orphan, at("orphan.sock"));
   try {
-    assert.equal((await fetch(`${url}/accessibility/windows`, { headers: { authorization: `Bearer ${TOKEN}` } })).status, 502);
-    assert.equal((await fetch(`${url}/health`)).status, 503);
+    assert.equal((await over(socket, "/accessibility/windows", { headers: { authorization: `Bearer ${TOKEN}` } })).status, 502);
+    assert.equal((await over(socket, "/health")).status, 503);
   } finally {
     orphan.close();
   }
