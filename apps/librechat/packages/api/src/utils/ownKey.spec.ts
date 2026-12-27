@@ -9,7 +9,9 @@ import type { IUser } from '@librechat/data-schemas';
 import type { ProviderInitializeParams } from '~/types';
 import {
   forgetOwnKeyHolder,
+  syncOwnKeyHolders,
   noteOwnKeyHolder,
+  ownKeyHoldings,
   ownKeyCallback,
   ownKeyFor,
   ownKeyRefusalCode,
@@ -107,6 +109,35 @@ const anthropic = (user: object) =>
   initializeAnthropic(params(user, 'anthropic', 'claude-sonnet-5'));
 
 describe('a person’s own API key', () => {
+  it('learns at start who keeps a key, asking until the service answers, and only adds notes', async () => {
+    const fetch = jest
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            holders: [
+              { userId: IDS.bob, providers: ['claude'] },
+              { userId: IDS.ann, providers: ['gemini'] },
+              { userId: '8'.repeat(24), providers: ['claude'] },
+            ],
+          }),
+        ),
+      );
+    await syncOwnKeyHolders({ firstRetryMs: 1 });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(String(fetch.mock.calls[2][0])).toBe('http://127.0.0.1:1/v1/accounts/own-key-holders');
+    expect(fetch.mock.calls[2][1]?.headers).toEqual({
+      accept: 'application/json',
+      authorization: 'Bearer service-bearer',
+    });
+    expect(await ownKeyHoldings(IDS.bob)).toEqual(['claude']);
+    expect(await ownKeyHoldings(IDS.ann)).toEqual(['claude', 'openai', 'gemini']);
+    /* Somebody the head does not know gets no record made for them. */
+    expect(await mongoose.models.User.countDocuments({})).toBe(2);
+  });
+
   it('pays their calls, and the service is never asked about somebody who added none', async () => {
     const [hers, his] = await Promise.all([anthropic(ann()), anthropic(bob())]);
     expect(hers.llmConfig).toMatchObject({ apiKey: 'sk-ann-own' });

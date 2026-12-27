@@ -269,5 +269,11 @@ export function createOwnKeys({ audit, tenantNow, credentialRoot, env = process.
     return Object.keys(readOwnKeyIndex(credentialRoot(tenant))[userId]?.keys ?? {}).length;
   }
 
-  return { active, view, add, remove, read, erase, count };
+  /** Who keeps a key, of which providers: ids alone, for the head's own notes (`ownKey.ts`). No key, address or date. */
+  async function holders() {
+    const tenant = await tenantOrThrow();
+    return Object.entries(readOwnKeyIndex(credentialRoot(tenant))).map(([userId, entry]) => ({ userId, providers: Object.keys(entry.keys) }));
+  }
+
+  return { active, view, add, remove, read, erase, count, holders };
 }

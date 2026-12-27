@@ -346,6 +346,7 @@ describe('/api/tenant/accounts', () => {
     await request(app).post('/api/tenant/accounts/keys').send({ provider: 'claude' }).expect(400);
     await request(app).delete('/api/tenant/accounts/keys/..%2Fx').expect(404);
     await request(app).get('/api/tenant/accounts/own-key?provider=claude').expect(404);
+    await request(app).get('/api/tenant/accounts/own-key-holders').expect(404);
     await request(app).get('/api/tenant/accounts/keys').expect(404);
     expect(upstream.seen.map((c) => `${c.method} ${c.url} ${c.body}`)).toEqual([
       'POST /v1/accounts/keys {"provider":"claude","key":"sk-own"}',
