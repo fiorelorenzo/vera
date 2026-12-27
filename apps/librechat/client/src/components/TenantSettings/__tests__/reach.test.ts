@@ -231,3 +231,14 @@ describe('what is counted', () => {
     expect(stagedCount(staged)).toBe(0);
   });
 });
+
+describe('a change of voices and connectors alone', () => {
+  it('says the assistant restarts only where it cannot take it, and anything beside it says what it did', () => {
+    const voice = stage(EMPTY_STAGED, config, ['voices', 0, 'label'], 'V');
+    expect(reach(voice).onlyIfNeeded).toBe(true);
+    expect(reach(stageFile(voice, '', 'prompts/voice/main.md', 'x')).onlyIfNeeded).toBe(true);
+    expect(reach(stage(voice, config, ['features', 'watch'], true)).onlyIfNeeded).toBe(false);
+    expect(reach(stageFile(voice, '', 'legal/privacy.md', 'x')).onlyIfNeeded).toBe(false);
+    expect(reach(stage(EMPTY_STAGED, config, ['features', 'cleanup'], 1)).onlyIfNeeded).toBe(false);
+  });
+});

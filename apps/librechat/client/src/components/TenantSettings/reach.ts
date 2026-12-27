@@ -124,7 +124,25 @@ export type Reach = {
   roles: string[];
   /** The voices, by name, when all the changes are about voices (and roles). */
   voices: string[];
+  /**
+   * The class restarts, but all that is staged is voices and connectors, which the running assistant takes where it can
+   * (`services/tenantConfigReload.js` in the head): the bar says it restarts only where it cannot.
+   */
+  onlyIfNeeded: boolean;
 };
+
+/** Whether all that is staged is about voices and connectors, their prompts and pictures. */
+function voicesAndConnectors(staged: Staged): boolean {
+  const others = staged.secrets || staged.signIn !== undefined;
+  return (
+    !others &&
+    Object.keys(staged.backup ?? {}).length === 0 &&
+    Object.values(staged.edits).every(
+      ({ path }) => path[0] === 'voices' || path[0] === 'servers',
+    ) &&
+    Object.keys(staged.files).every((path) => !path.startsWith('legal/'))
+  );
+}
 
 /**
  * What saving what is staged will do. How far the restart goes is the schema's own `restart` class of each field (the service applies the same
@@ -200,5 +218,6 @@ export function reachOf(
     everyone: everyone || (roles.size === 0 && voices.size === 0),
     roles: [...roles],
     voices: [...voices],
+    onlyIfNeeded: (restart === 'sync' || restart === 'render') && voicesAndConnectors(staged),
   };
 }

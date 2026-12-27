@@ -25,7 +25,7 @@ import { parseEnvFile } from "../../install/install.mjs";
 import { realExec } from "../../install/cli.mjs";
 import { HEAD_CONTAINER, leftoverLocalAccounts, leftoverMessage } from "../../install/oidc-accounts.mjs";
 import { bindOwner } from "../../install/owner-binding.mjs";
-import { credentialRootFor } from "../../render/render-env.mjs";
+import { credentialRootFor, settingsKeyPath } from "../../render/render-env.mjs";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { DOOR_SERVICE } from "../../install/update/plan.mjs";
 import { SWITCH_CONTAINER } from "../../install/update/head-switch.mjs";
@@ -43,6 +43,53 @@ export function runSyncRoles({ tenantDir }, log = console.log, spawn = spawnSync
 // `/health` answers 200 on this LibreChat; `/api/health` is a 404 (measured at the first real `up`).
 const HEALTH_URL = "http://127.0.0.1:3080/health";
 const HEALTH_TIMEOUT_MS = 60000;
+
+/** A new connector is inspected while the head takes a configuration: as long as the slowest one may take. */
+const RELOAD_TIMEOUT_MS = 120_000;
+
+/**
+ * Asks the running head to take the configuration just rendered (`services/tenantConfigReload.js`). The head judges whether it
+ * can; anything that is not its yes or its "this is invalid" (no key to ask with, a head of an earlier release, no answer) is a
+ * reason to restart it, as before.
+ * @returns {Promise<{ applied: boolean, invalid?: boolean, reason?: string }>}
+ */
+export async function askHeadToReload({ tenantId }, { fetchFn = fetch, keyPath, outDir = defaultOutDir(tenantId) } = {}) {
+  let key;
+  try {
+    key = readFileSync(keyPath ?? settingsKeyPath(resolveTenant(tenantId).tenant, installClientsDir()), "utf8").trim();
+  } catch {
+    return { applied: false, reason: "there is no key to ask the head with" };
+  }
+  // What was rendered, so that a head that does not see this file says so instead of answering for another.
+  const rendered = readOrNull(join(outDir, "librechat.yaml"));
+  if (rendered === null) return { applied: false, reason: "there is no rendered configuration to take" };
+  try {
+    const res = await fetchFn(HEALTH_URL.replace(/\/health$/, "/api/tenant/config/reload"), { method: "POST", headers: { authorization: `Bearer ${key}`, "x-vera-config-sha256": createHash("sha256").update(rendered).digest("hex") }, signal: AbortSignal.timeout(RELOAD_TIMEOUT_MS) });
+    const answer = res.ok ? await res.json().catch(() => null) : null;
+    return typeof answer?.applied === "boolean" ? answer : { applied: false, reason: "the head cannot take a configuration while it runs" };
+  } catch (error) {
+    return { applied: false, reason: `the head did not answer (${error.message})` };
+  }
+}
+
+/**
+ * Brings the running head to the configuration as it is now: taken with no restart where the head says it can, restarted where
+ * it cannot. One the head finds invalid stops here, and the head keeps the one it has.
+ * @param {{ repoRoot: string, tenantId: string, compose?: string }} args
+ * @param {{ ask?: Function, restart?: object, startedAt?: Function }} [deps] `restart` is `restartHead`'s own seams
+ */
+export async function refreshHead({ repoRoot, tenantId, compose }, log = console.log, { ask = askHeadToReload, restart, startedAt = headStartedAt } = {}) {
+  const answer = await ask({ tenantId });
+  if (answer.applied) {
+    log("the head took the configuration with no restart");
+    const outDir = defaultOutDir(tenantId);
+    writeHeadConfig(outDir, { startedAt: startedAt(composeFileFor({ repoRoot, compose }), outDir), config: readOrNull(join(outDir, "librechat.yaml")) });
+    return;
+  }
+  if (answer.invalid) throw new CliError(`the head keeps the configuration it has, the new one is invalid: ${answer.reason}`, { exitCode: 1 });
+  log(`restarting the head: ${answer.reason}`);
+  await restartHead({ repoRoot, tenantId, compose }, log, restart);
+}
 
 // `--env-file` here feeds compose's interpolation (VERA_STATE, LIBRECHAT_IMAGE, ...), not
 // the container: the container reads librechat.env and secrets.env through the service's own
@@ -175,11 +222,12 @@ async function waitForHealth(url, timeoutMs) {
 }
 
 /**
- * @param {{ repoRoot: string, tenant: string, compose?: string, dryRun?: boolean, doctor?: boolean, sync?: boolean }} args - `sync: false` stops once the head runs the rendered config: the
+ * @param {{ repoRoot: string, tenant: string, compose?: string, dryRun?: boolean, doctor?: boolean, sync?: boolean, live?: boolean }} args - `live`: the head is asked to take a
+ *   new configuration as it runs before it is restarted (`refreshHead`), which a change made in Settings asks for. `sync: false` stops once the head runs the rendered config: the
  *   caller syncs later, after it restarted the services a sync reads tools from (the Settings service's render plan restarts them between the two)
  * @param {(line: string) => void} [log]
  */
-export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, dryRun = false, doctor = true, sync = true }, log = console.log, deps = {}) {
+export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, dryRun = false, doctor = true, sync = true, live = false }, log = console.log, deps = {}) {
   const { tenant, tenantDir } = resolveTenant(tenantId);
   const compose = composeFileFor({ repoRoot, compose: composeArg });
   const outDir = defaultOutDir(tenantId);
@@ -202,7 +250,7 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
 
   const done = holdMaintenance(outDir, "up");
   try {
-    return await converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir, doctor, sync }, log, deps);
+    return await converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir, doctor, sync, live }, log, deps);
   } finally {
     done();
   }
@@ -212,7 +260,10 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
  * What `runUp` does once it is known to change the installation, which the installation's own check is told for as long as it takes.
  * `deps` are test seams for the steps that need a running install.
  */
-async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir, doctor, sync }, log, deps) {
+async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir, doctor, sync, live }, log, deps) {
+  /* A change made in Settings (`live`) is offered to the running head first; an operator's `up`, which may follow a new release
+     or a pull of the code the head mounts, restarts it as ever. */
+  const reread = () => (live ? refreshHead({ repoRoot, tenantId, compose }, log, deps.head) : restartHead({ repoRoot, tenantId, compose }, log));
   const startedBefore = (deps.startedAt ?? headStartedAt)(compose, outDir);
   const drawn = avatarDigests(tenantDir);
   await (deps.render ?? runRender)({ repoRoot, tenant: tenantId, target: "all", out: outDir }, log);
@@ -225,7 +276,7 @@ async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir
 
   // What `up -d` started has to be ready before the head connects to it and the sync asks for its tools, and the head has to run the config just rendered (the head,
   // not the file as it was before this run: the installer renders before it calls this, and an earlier run that stopped after its render left the file ahead of the head).
-  await (deps.settle ?? settleAfterUp)({ compose, outDir, startedBefore, restart: () => restartHead({ repoRoot, tenantId, compose }, log), log });
+  await (deps.settle ?? settleAfterUp)({ compose, outDir, startedBefore, restart: reread, log });
 
   const changed = avatarsChanged(drawn, avatarDigests(tenantDir));
   if (!sync) {
@@ -242,7 +293,7 @@ async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir
   if (syncResult.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${syncResult.exitCode}`, { exitCode: 1 });
 
   // A head made again for the new agents has read what the sync wrote: it is not restarted a second time.
-  if (!(await (deps.recreate ?? recreateForNewAgents)({ repoRoot, tenantId, compose, outDir, before: agentsBefore }, log))) await restartHead({ repoRoot, tenantId, compose }, log);
+  if (!(await (deps.recreate ?? recreateForNewAgents)({ repoRoot, tenantId, compose, outDir, before: agentsBefore }, log))) await reread();
 
   // The head's roles follow the tenant file on every update, not only when a role is changed in Settings: a release that adds a permission bit reaches the roles here.
   (deps.syncRoles ?? runSyncRoles)({ tenantDir }, log);

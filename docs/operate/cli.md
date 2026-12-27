@@ -120,7 +120,7 @@ What the Settings service asks the host to do after it committed a change, as on
 
 | Class | Does |
 | --- | --- |
-| `sync` | `sync --write`, restart the head's `api` container behind the door without a gap (`head-roll.mjs`), wait for it |
+| `sync` | `sync --write`, then the head takes the new `librechat.yaml` as it runs where it can (`POST /api/tenant/config/reload`); where it cannot, its `api` container is restarted behind the door without a gap (`head-roll.mjs`) |
 | `render` | exactly `up`: render, recreate, sync, restart, doctor |
 | `access` | people were added to roles and nothing else: writes `live/access.json`, which the running head reads, and converges the roles, with nothing restarted; when the roles cannot be set the file is put back and the command fails. A head made by an earlier release is brought up as for `render` |
 | `doctor` | only the health check |
