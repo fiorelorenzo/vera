@@ -51,13 +51,13 @@ const bob = USERS.bob.uid;
 test("the person's take-control attaches to the handoff their agent opened; nobody else's, and nobody but the person, can", async (t) => {
   const script = `
     const { requestHandoff } = await import(${JSON.stringify(join(HERE, "handoff.mjs"))});
-    const ask = (over) => requestHandoff({ profile: "personal", reason: "Sign in to Buffer", ...over });
+    const ask = (over) => requestHandoff({ userId: "u-owner", profile: "personal", reason: "Sign in to Buffer", ...over });
     const strip = ({ outcome, ...rest }) => rest;
     const agent = await ask({ requestedBy: "machine:ada-laptop", userId: ${JSON.stringify(alice)} });
     const taken = await ask({ requestedBy: "person", userId: ${JSON.stringify(alice)} });
     const takenAgain = await ask({ requestedBy: "person", userId: ${JSON.stringify(alice)} });
     const byBob = await ask({ requestedBy: "person", userId: ${JSON.stringify(bob)} });
-    const elsewhere = await requestHandoff({ profile: "studio", reason: "Mine", requestedBy: "person", userId: ${JSON.stringify(alice)} });
+    const elsewhere = await requestHandoff({ userId: "u-owner", profile: "studio", reason: "Mine", requestedBy: "person", userId: ${JSON.stringify(alice)} });
     const byAssistant = await ask({ requestedBy: "vera", userId: ${JSON.stringify(alice)} });
     process.stdout.write(JSON.stringify({ agent: strip(agent), taken, takenAgain, byBob, elsewhere, byAssistant }));
     process.exit(0);
@@ -93,8 +93,8 @@ test("answering the handoff the person attached to ends the agent's wait", async
   const script = `
     const { requestHandoff } = await import(${JSON.stringify(join(HERE, "handoff.mjs"))});
     const { served } = await import(${JSON.stringify(join(HERE, "served.mjs"))});
-    const agent = await requestHandoff({ profile: "personal", reason: "Sign in to Buffer", requestedBy: "machine:ada-laptop", userId: ${JSON.stringify(alice)} });
-    const taken = await requestHandoff({ profile: "personal", reason: "panel", requestedBy: "person", userId: ${JSON.stringify(alice)} });
+    const agent = await requestHandoff({ userId: "u-owner", profile: "personal", reason: "Sign in to Buffer", requestedBy: "machine:ada-laptop", userId: ${JSON.stringify(alice)} });
+    const taken = await requestHandoff({ userId: "u-owner", profile: "personal", reason: "panel", requestedBy: "person", userId: ${JSON.stringify(alice)} });
     // What the screen's "I'm done" does for a handoff somebody else asked for: it answers the handoff's own gate.
     await served().gateBroker.resolve({ gateId: taken.gateId, resolution: "I'm done" });
     const outcome = await agent.outcome;
@@ -111,7 +111,7 @@ test("answering the handoff the person attached to ends the agent's wait", async
 test("a handoff with no stamp (an install that has no user ids) is the owner's: the owner attaches to it and nobody else does", async (t) => {
   const script = `
     const { requestHandoff } = await import(${JSON.stringify(join(HERE, "handoff.mjs"))});
-    const ask = (over) => requestHandoff({ profile: "personal", reason: "Sign in to Buffer", ...over });
+    const ask = (over) => requestHandoff({ userId: "u-owner", profile: "personal", reason: "Sign in to Buffer", ...over });
     const agent = await ask({ requestedBy: "vera" });
     const byOwner = await ask({ requestedBy: "person", userId: ${JSON.stringify(USERS.owner.uid)} });
     const byAlice = await ask({ requestedBy: "person", userId: ${JSON.stringify(alice)} });

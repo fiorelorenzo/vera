@@ -107,6 +107,7 @@ export function mountsOf(tenant) {
     // a profile with no name of its own reads the same in Settings and in the panel.
     const fallback = server.name.replace(/^browser-?/, "") || "main";
     const label = { it: profileLabel(server.title?.it, fallback), en: profileLabel(server.title?.en, fallback) };
+    // A mount with no owner is the installation's: the tenant file's owner manages it.
     mounts.set(port, { server: server.name, label, owner: normalizeEmail(server.owner) || normalizeEmail(tenant?.access?.owner) || null });
   }
   return mounts;
@@ -401,6 +402,7 @@ export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audi
       }
 
       // The record first: a profile made and not recorded would be nobody's. A failed creation takes it back.
+      if (!owner) throw new Error("a browser profile needs the person it belongs to");
       const records = readRecords();
       records[name] = { owner, createdBy: normalizeEmail(caller.email), createdAt: now().toISOString(), imports: [], ...(purpose ? { purpose } : {}) };
       writeRecords(records);

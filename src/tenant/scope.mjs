@@ -3,8 +3,8 @@
 //
 // The caller comes from the signed identity header (`identity.mjs`), never from a body, a query or a tool
 // argument. A request with no identity is refused, a record belongs to the user it was stamped with, and a record
-// with no stamp (one written before records carried their user) belongs to the owner. The identity names the tenant
-// it is for, and only one for the tenant this service serves passes, so every record a service reads for a caller is
+// with no stamp belongs to nobody (one written before records carried their user is given to the installation's owner
+// as its service starts, `../erasure/unowned.mjs`). The identity names the tenant it is for, and only one for the tenant this service serves passes, so every record a service reads for a caller is
 // that tenant's.
 //
 // A refusal is a value, not a throw, so a service answers it with the status it carries and a reason that does
@@ -22,8 +22,8 @@ export function callerOf(tenant, identity) {
 }
 
 /**
- * The owner's user id: `access.ownerUserId`, else null. A record with no stamp is the owner's, and this is whose
- * devices a push for it goes to.
+ * The installation owner's user id: `access.ownerUserId`, else null. For what is the installation's (its health pushes, its usage) and what an
+ * earlier release left unstamped; never who a record with no stamp belongs to.
  */
 export function ownerUserIdOf(tenant) {
   return tenant?.access?.ownerUserId ?? null;
@@ -42,8 +42,20 @@ export function userIdOfEmail(tenant, email) {
   return wanted === ownerEmail(tenant) ? tenant?.access?.ownerUserId ?? null : null;
 }
 
-/** The user a record is for: the one it is stamped with, or the owner for an unstamped one (null when that is unknown). */
-export const recipientOf = (tenant, userId) => (userId === undefined || userId === null || userId === "" ? ownerUserIdOf(tenant) : userId);
+/**
+ * Who owns a record, from the `userId` it is stamped with: `{ kind: "person", id }`, or null for one that names nobody. The one place the stored
+ * field is read as an owner: a team becomes `kind: "team"` here.
+ */
+export const ownerOf = (userId) => (typeof userId === "string" && userId !== "" ? { kind: "person", id: userId } : null);
+
+/** The person a push about a record stamped `userId` is for, or null when it names none: it then reaches nobody. */
+export const recipientOf = (userId) => ownerOf(userId)?.id ?? null;
+
+/** The stamp of a new record. A record with no owner is never written. */
+export function ownedBy(userId) {
+  if (!ownerOf(userId)) throw new Error("a record needs the person it belongs to");
+  return { userId };
+}
 
 /**
  * The caller of an HTTP request, from its headers.
@@ -75,13 +87,13 @@ export function authorize(headers, ctx, capability) {
   return checked;
 }
 
-/** What a record is stamped with when `caller` creates it: `{ userId }`, or nothing for a caller with no id. */
-export const stampOf = (caller) => (caller?.userId ? { userId: caller.userId } : {});
+/** What a record is stamped with when `caller` creates it: `{ userId }`; a caller with no id creates none. */
+export const stampOf = (caller) => ownedBy(caller?.userId);
 
-/** Whether `caller` owns a record stamped `userId`. A record with no stamp is the owner's. */
-export function ownsRecord(tenant, caller, userId) {
-  if (userId === undefined || userId === null || userId === "") return caller?.isOwner === true;
-  return caller?.userId === userId;
+/** Whether `caller` owns a record stamped `userId`. A record with no stamp is nobody's. */
+export function ownsRecord(caller, userId) {
+  const owner = ownerOf(userId);
+  return owner !== null && caller?.userId === owner.id;
 }
 
 /** The email of the user a server belongs to (`servers[].owner`), lowercase, or null when it is shared. */

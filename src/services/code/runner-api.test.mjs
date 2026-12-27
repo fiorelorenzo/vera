@@ -18,23 +18,23 @@ async function setup(t, { pollMs = 60, projects } = {}) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const tracker = fakeTracker();
   const questions = createGateBroker({ dir: () => join(dir, "gates") });
-  const service = createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), owner: "ada@example.com", projects, questions, strings: chatStrings("en").code });
+  const service = createCodeService({ userIdOf: (email) => (email === "ada@example.com" ? "u-owner" : null), stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), owner: "ada@example.com", projects, questions, strings: chatStrings("en").code });
   const runners = createRunnerApi({ board: service.board, tools: service.tools, owner: "ada@example.com", pollMs, stepMs: 20 });
-  const delegate = (id, person, project) => service.board.enqueue({ installation: "lin", delivery: id, person, project, card: { id, priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  const delegate = (id, person = "ada@example.com", project) => service.board.enqueue({ installation: "lin", delivery: id, person, project, card: { id, priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const ask = async (op, body, who = { runner: "u1/laptop", person: "ada@example.com" }) => (await runners.handle(op, { ...body, ...who }))[1];
   const report = { capacity: 2, canRun: true, freeMemoryMb: 4000, platform: "linux" };
   return { service, runners, delegate, ask, report, tracker };
 }
 
-test("a runner is given its own person's cards, a card with no person being the owner's", async (t) => {
+test("a runner is given its own person's cards", async (t) => {
   const { delegate, ask, report } = await setup(t);
   delegate("adas", "Ada@example.com");
   delegate("bobs", "bob@example.com");
-  delegate("nobodys");
+  delegate("more");
   const bob = { runner: "u2/laptop", person: "bob@example.com" };
   assert.equal((await ask("poll", { report }, bob)).claim.id, "bobs");
   assert.equal((await ask("poll", { report }, bob)).claim, null);
-  assert.deepEqual([(await ask("poll", { report })).claim.id, (await ask("poll", { report })).claim.id].sort(), ["adas", "nobodys"]);
+  assert.deepEqual([(await ask("poll", { report })).claim.id, (await ask("poll", { report })).claim.id].sort(), ["adas", "more"]);
 });
 
 test("a runner that cannot run is seen with what it says and given nothing", async (t) => {
@@ -120,7 +120,7 @@ test("a state an earlier version wrote, with no runners and no reports, is serve
   const dir = mkdtempSync(join(tmpdir(), "code-old-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "board.json"), JSON.stringify({ version: 1, cards: {}, outbox: [], sent: {}, failures: [], trackers: {} }));
-  const service = createCodeService({ stateDir: dir, installations: [], trackers: new Map(), questions: createGateBroker({ dir: () => join(dir, "gates") }), strings: chatStrings("en").code });
+  const service = createCodeService({ userIdOf: (email) => (email === "ada@example.com" ? "u-owner" : null), stateDir: dir, installations: [], trackers: new Map(), questions: createGateBroker({ dir: () => join(dir, "gates") }), strings: chatStrings("en").code });
   const runners = createRunnerApi({ board: service.board, tools: service.tools, pollMs: 0 });
   const who = { runner: "u1/laptop", person: "ada@example.com" };
   assert.deepEqual(await runners.handle("poll", { report: { capacity: 1, canRun: true }, ...who }), [200, { claim: null }]);

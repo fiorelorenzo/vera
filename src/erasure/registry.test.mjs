@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { parse } from "yaml";
 import { BACKUP_KEYS, COMPOSE_VOLUMES, DATA_PATHS } from "../install/backup/sources.mjs";
 import { HOSTED_CONTAINERS, SERVICES } from "../install/service-spec.mjs";
+import { INSTALLATION, PERSON, SHARED, TEAM } from "./owners.mjs";
 import { ERASURE_SERVICES, STORES, covered, erasureTargets, storesOf } from "./registry.mjs";
 
 const json = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -118,6 +119,16 @@ test("every part of a backup is in the registry", () => {
     "browser:*",
   ];
   assert.deepEqual(missing(parts, covered("backup")), []);
+});
+
+// The head's collections are classified beside its database (`apps/librechat/config/record-owners.js`); here, everything else a store keeps.
+test("every store outside the head's database says whose its records are, each state file with it", () => {
+  const entries = [...[PERSON, SHARED, TEAM].flatMap((kind) => Object.values(kind)), ...Object.entries(INSTALLATION).map(([of, entry]) => ({ of, ...entry }))];
+  const outside = STORES.filter((store) => store.by !== "head" || store.id === "devices");
+  assert.deepEqual(missing(outside.map((store) => store.id), entries.map((entry) => entry.of)), [], "say whose it is in owners.mjs");
+  assert.deepEqual(missing(entries.map((entry) => entry.of), STORES.map((store) => store.id)), [], "an entry of owners.mjs names no store");
+  for (const store of outside) assert.deepEqual(missing(store.state ?? [], entries.filter((entry) => entry.of === store.id).flatMap((entry) => entry.files ?? [])), [], `${store.id}: say whose these are in owners.mjs`);
+  for (const entry of entries) assert.ok(entry.why, entry.of);
 });
 
 test("every store is answered for, and says why when something of it stays", () => {

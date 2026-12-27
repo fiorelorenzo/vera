@@ -30,9 +30,9 @@ import { brokerHolds } from "../../browsers/broker.mjs";
 import { tenantId, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { fileSettings } from "../../tenant/settings-reader.mjs";
 import { createAuthorizer, readDerivationKey } from "../../secrets/identity-service.mjs";
-import { ownerUserIdOf } from "../../tenant/scope.mjs";
+import { adoptUnowned, artifactPushesUnowned, gatesUnowned, handoffsUnowned, noticesUnowned, subscriptionsUnowned } from "../../erasure/unowned.mjs";
 // The push transport.
-import { pushToEveryDevice, pushToSubscribers, closeNotifications, notificationStanding, drainClosures, subscriberIds, isLooking } from "../notify/librechat-say.mjs";
+import { pushToEveryDevice, pushToSubscribers, closeNotifications, notificationStanding, drainClosures, subscriberIds, subscriptionFile, isLooking } from "../notify/librechat-say.mjs";
 import { createStuckGates } from "./stuck-gates.mjs";
 // The classifier and the gate itself live next door, so the `/browser-gate` route
 // below is only a transport for them.
@@ -51,7 +51,7 @@ import { artifactsLedger, createArtifactsWatch } from "./artifacts-watch.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
 import { eraseEscalationPerson, escalationRemaining } from "./erase.mjs";
-import { listRecords as listHandoffRecords, profileFile as handoffFile } from "./handoff-lock.mjs";
+import { STATE_DIR as HANDOFF_STATE_DIR, listRecords as listHandoffRecords, profileFile as handoffFile } from "./handoff-lock.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, hasOpenHandoffIn, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, handoffNoticeOf, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
 import { decideGate } from "./approval-decisions.mjs";
@@ -202,6 +202,19 @@ const state = loadState(); // postedGates: gateId -> {runId, decisionId, postedA
 // pending gate is one call and an answer is one exclusive create (`harness-local/gate-broker.mjs`).
 
 const { gateBroker, browserProfiles } = served();
+
+// Before the first pass reads them: what an earlier release left naming nobody is the owner's from here (`../../erasure/unowned.mjs`).
+adoptUnowned({
+  tenant: currentTenant(),
+  log,
+  passes: [
+    ...(typeof gateBroker.dir === "function" ? [["questions", (owner) => gatesUnowned(gateBroker.dir(), owner)], ["notices", (owner) => noticesUnowned(gateBroker.dir(), owner)]] : []),
+    ["handoffs", (owner) => handoffsUnowned(HANDOFF_STATE_DIR, owner)],
+    ["artifact pushes", (owner) => artifactPushesUnowned(join(STATE_DIR, "artifacts-pushed.json"), owner)],
+    ["push subscriptions", (owner) => subscriptionsUnowned(subscriptionFile(), owner)],
+  ],
+});
+
 
 // A gate somebody else already answered throws: the caller's claim (`approval-decisions.mjs`) maps that to "already answered".
 async function gateResolve(gateId, resolution, answer) {
@@ -412,7 +425,7 @@ async function pollGatesOnce() {
   stuckGates.prune(seen);
   await closeHandledGates(seen);
   // A notice left before notices carried a title is pushed under the product's name.
-  if (typeof gateBroker.dir === "function") await deliverNotices(gateBroker.dir(), ({ id, userId, title, text }) => pushToEveryDevice({ from: title ?? tenantPushTitle(), text, path: "/c/new", tag: `notice:${id}` }, userId ? { userId } : undefined)).catch((error) => log("notices not sent:", error.message));
+  if (typeof gateBroker.dir === "function") await deliverNotices(gateBroker.dir(), ({ id, userId, title, text }) => pushToEveryDevice({ from: title ?? tenantPushTitle(), text, path: "/c/new", tag: `notice:${id}` }, { userId })).catch((error) => log("notices not sent:", error.message));
 }
 
 // The store's own housekeeping (a gate nobody answered in two days is answered `expired`, one
@@ -924,13 +937,12 @@ if (tenantFeature("artifacts")) {
     statePath: ARTIFACTS_LEDGER,
     gone: (userId) => erased.has(userId),
     // The chat's own routing, as for a browser question: a phone is held behind an active desktop.
-    // To the person the artifact is for (its manifest names them, none is the owner's).
+    // To the person the artifact is for (its manifest names them).
     push: (payload, { userId }) => pushToSubscribers(payload, { userId }),
     close: (tags, { userId }) => closeNotifications({ tags, userId }),
     standing: notificationStanding,
     // An artifact shared with everyone goes to every person that has a device, read from the file `pushToSubscribers` reads.
     subscribers: subscriberIds,
-    ownerUserId: () => ownerUserIdOf(currentTenant()),
     words: () => notificationsIn(tenantLocale()),
     log,
   });

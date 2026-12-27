@@ -92,7 +92,7 @@ export function createRunTools({ place, languages, appUrl, installations = [], o
       } finally {
         asking.delete(claim.key);
       }
-      const to = (whom.userId ? card.person : owner)?.toLowerCase();
+      const to = (whom.forOwner ? owner : card.person)?.toLowerCase();
       if (!board.asked(claim, gateId, question, { options, ...(both ? { cardOptions } : {}), sessionId: card.sessionId, to, at: now() })) {
         // The claim went while the question was made: nobody would read its answer, so it leaves the phone.
         await questions.resolve({ gateId, resolution: strings.unanswered, closed: "withdrawn" });

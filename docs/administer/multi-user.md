@@ -152,12 +152,16 @@ Two more kinds of skill sit beside them. The team's skills are written by an adm
 
 ## Who owns a record
 
-`src/tenant/scope.mjs`. A caller comes from the header (`callerFromHeaders`; `authorize` adds the capability check). A request with no identity is a 401. A record belongs to the user it was stamped with, and a record with no stamp belongs to the owner, which is the whole migration of an installation that grows users: nothing is rewritten. An administrator does not read another person's records, and not even the owner reaches a server that has another person as its `owner`. A record that is not yours is "not found", never "forbidden".
+`src/tenant/scope.mjs`. A caller comes from the header (`callerFromHeaders`; `authorize` adds the capability check). A request with no identity is a 401. A record belongs to the user it was stamped with (`ownerOf` reads the stamp as `{ kind: "person", id }`), and a record with no stamp belongs to nobody: every check answers no, the owner included, lists leave it out and a push for it reaches nobody and is logged by id. A record is never created without a person: a job or a tool of the operator's names the one it works for. An administrator does not read another person's records, and not even the owner reaches a server that has another person as its `owner`. A record that is not yours is "not found", never "forbidden".
+
+`src/erasure/owners.mjs` says, for every store outside the head's database, whose its records are and by which field, and a test fails for a store it does not name. Some name a person by address (browser profiles, Vera Code's cards, what a person added in Settings): the account id is looked up where it is needed, and an address nobody holds any more is nobody, never the owner.
+
+Records an earlier release wrote with no stamp are given to the owner (`access.ownerUserId`, or the owner's address for a store that names people by address) by each service as it starts (`src/erasure/unowned.mjs`). The pass only adds the stamp, one file at a time and atomically, so the release before reads everything after a rollback, what it writes while rolled back is taken in at the next start, and a pass that stops half way finishes at the next one. While `access.ownerUserId` is not set the pass by id writes nothing and says so in the log. `veractl doctor`'s row `records-without-owner` counts what is left, per store, and warns above zero.
 
 | Surface | How it is scoped | Where |
 | --- | --- | --- |
 | Gates and handoffs | the gate carries `userId` (a run's gate takes the run's); the head's gate routes check the key, the identity (audience `escalation`, `settings.write` while runs still finish) and that the run is the caller's | `src/services/escalation/gate-store.mjs`, `src/services/escalation/head-ask-route.mjs` |
-| Pushes | subscriptions and presence are filtered by recipient; an entry with no `userId` is the owner's; a post goes through the recipient's own inbox sender, else their notice token, and never borrows another's | `src/services/notify/librechat-say.mjs` |
+| Pushes | subscriptions and presence are filtered by recipient; an entry with no `userId` is nobody's, and so is a push with none; a post goes through the recipient's own inbox sender, else their notice token, and never borrows another's | `src/services/notify/librechat-say.mjs` |
 | Browser questions | keyed to the signed identity; a decision is accepted only from the user asked | `src/services/escalation/browser-gate-route.mjs` |
 | Bot challenge, password request | go to the profile's owner (`servers[].owner`, then `inbox.senders[].email` or `access.ownerUserId` to a user id); no owner or no id means refused | `src/services/escalation/profile-recipient.mjs` |
 | Browser panel | each viewer is streamed only the profiles they can reach; another person's is never read | `src/services/browser-live/` |
@@ -177,7 +181,7 @@ Both are services of the installation that keep a person's documents, so both re
 | The chat voice, through the `pages` or `artifacts` mount | the person whose conversation it is | the head signs that person into every call of the mount |
 | The Artifacts page of the head | the signed-in person | the head signs the person into its call to the service |
 | An operator tool on the machine (a command-line client, an omp or Claude Code session with the mount in its own config) | the owner | it presents the artifacts service's operator key, which acts as `access.owner` and nobody else |
-| A record from before there were several users | the owner | a record with no stamp is the owner's |
+| A record an earlier release wrote with no stamp | the owner, once the service has started | the start-up pass stamps it |
 
 **The operator key** (artifacts only). A static MCP header cannot carry an identity that lives a minute, so the machine's own tools use a second bearer. The service creates `artifacts-operator.token` on first start (0600, beside the first key's file; `ARTIFACTS_OPERATOR_TOKEN_FILE` overrides it), and a call that presents it acts as `access.owner`, ignoring any identity header. It reads and writes the owner's artifacts and nobody else's. The pages service has no operator key: a page is made in a conversation. [servers/artifacts.md](../develop/servers/artifacts.md) has the exact omp and Claude Code lines.
 

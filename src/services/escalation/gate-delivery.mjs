@@ -1,4 +1,4 @@
-// How a pending gate reaches the owner's phone. The question goes out as a Web Push to
+// How a pending gate reaches its person's phone. The question goes out as a Web Push to
 // every subscribed device and a tap opens the installed app on the question, inside the head, where it is
 // answered by the signed-in session (`head-ask-route.mjs`). Nothing here mints a link,
 // a token or an address of another origin: the push carries a path of the app (`push-path.mjs`), so there is
@@ -37,9 +37,8 @@ export const HANDOFF_LINK_GRACE_MS = 30_000;
  * @param {() => number} [deps.now]
  */
 export function createGateDelivery({ push, persona = () => "Vera", locale = () => "en", askOf = () => null, handoffOf = async () => null, handoffPath = () => null, browserPanel = () => true, expire = async () => {}, now = Date.now }) {
-  // A push goes to the person the gate is for and to nobody else. Without one (an unstamped gate) the call
-  // has no recipient argument and the transport picks the owner.
-  const pushFor = (userId, payload) => (userId ? push(payload, { userId }) : push(payload));
+  // A push goes to the person the gate is for and to nobody else: one that names none reaches nobody.
+  const pushFor = (userId, payload) => push(payload, { userId });
 
   /** The two lines of a gate's push. */
   async function wordsOf(gate) {

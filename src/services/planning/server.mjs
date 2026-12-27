@@ -70,7 +70,7 @@ const plans = createPlans({
   store,
   records: createRecords({ mongo }),
   gates,
-  artifacts: tenant.features.artifacts ? artifactsIn(artifactsDirFor(tenant), { owner: ownerUserIdOf(tenant) }) : undefined,
+  artifacts: tenant.features.artifacts ? artifactsIn(artifactsDirFor(tenant)) : undefined,
   turn: headTurns({ url: headUrl, key: () => token }),
   filer,
   readBoard,
@@ -80,6 +80,15 @@ const plans = createPlans({
   strings,
   log,
 });
+
+// The plans that name nobody are the owner's from the first start (`../../erasure/unowned.mjs`); with the database away, from the next.
+const owner = ownerUserIdOf(tenant);
+if (owner) {
+  store.adoptUnowned(owner).then(
+    (count) => count && log({ level: "info", msg: "plans that named nobody are the installation owner's now", count }),
+    (error) => log({ level: "warn", msg: "the plans that name nobody could not be given to the owner, the next start goes on", error: error.message }),
+  );
+} else log({ level: "warn", msg: "the installation owner's account id is not recorded (access.ownerUserId): plans that name nobody are left as they are and move for nobody" });
 
 let ticking = false;
 let failing = null;

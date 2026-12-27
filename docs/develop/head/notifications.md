@@ -194,8 +194,8 @@ Describes the host side (the head's half is the next section). With several user
 state stays the same three flat files (`subscriptions.json`, `presence.json`, `close-requests/`), and every reader here
 narrows them to one recipient: `pushToSubscribers`, `pushToEveryDevice`, the delayed second wave (`escalate`) and
 `closeNotifications` in `src/services/notify/librechat-say.mjs` take a `userId` and keep only the subscription entries
-and presence entries stamped with it. An entry with no `userId` is the owner's (`access.ownerUserId`, else the one user
-the inbox senders name), and so is a push with no `userId`. A push is never a broadcast: a push for one user reaches no
+and presence entries stamped with it. An entry with no `userId` is nobody's (those an earlier release left are given to
+the owner as the escalation service starts), and a push that names nobody reaches nobody: it is logged by its tag. A push is never a broadcast: a push for one user reaches no
 other user's device, however the presence of the other user looks, and the delayed wave, the sent-tags ledger and a
 close stay inside the recipient too. `say` posts through the recipient's own `inbox.senders` entry (its token file
 resolved like the render does) and refuses, naming the user, when the recipient has none; it never falls back to another

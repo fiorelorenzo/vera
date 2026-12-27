@@ -18,7 +18,7 @@ import { readJson, updatePaths, writeJson } from "./state.mjs";
 const TENANT_STAMP = fileURLToPath(new URL("../../../apps/librechat/config/tenant-stamp.js", import.meta.url));
 
 /** What runs after that module's text, inside the head: its database and its drivers, and one line saying what changed. */
-const inHead = (expression) => `
+export const inHead = (expression) => `
 const mongoose = require("mongoose");
 (async () => {
   await mongoose.connect(process.env.MONGO_URI);

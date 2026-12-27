@@ -22,7 +22,7 @@ function setup({ maxAsks = 50, loopback = false } = {}) {
     },
   };
   const store = createSecretStore({ audit, now: () => t, requestTtlMs: 600_000, valueTtlMs: 300_000, maxAsks, allowLoopback: loopback });
-  const base = { origin: ORIGIN, nonce: NONCE, fieldType: "password", label: "Portal login", reason: "log in", title: "Sign in", profile: "acme", cdpPort: 9392, uid: "3_14", initiator: "person", runId: null, claimKey: KEY };
+  const base = { origin: ORIGIN, nonce: NONCE, fieldType: "password", label: "Portal login", reason: "log in", title: "Sign in", profile: "acme", cdpPort: 9392, uid: "3_14", initiator: "person", runId: null, claimKey: KEY, userId: "u-owner" };
   const tick = (ms) => (t += ms);
   const open = (over = {}) => {
     const c = store.create({ ...base, ...over });
@@ -328,7 +328,7 @@ test("the broker is told a password is asked for or held, with no value, and tol
   const audit = { append: () => "row" };
   const holds = { hold: (a) => events.push(["hold", a]), release: (a) => events.push(["release", a]) };
   const store = createSecretStore({ audit, now: () => t, requestTtlMs: 600_000, valueTtlMs: 300_000, holds });
-  const base = { origin: ORIGIN, nonce: NONCE, fieldType: "password", label: "Portal login", reason: "log in", title: "Sign in", profile: "acme", cdpPort: 9392, uid: "3_14", initiator: "person", runId: null, claimKey: KEY };
+  const base = { origin: ORIGIN, nonce: NONCE, fieldType: "password", label: "Portal login", reason: "log in", title: "Sign in", profile: "acme", cdpPort: 9392, uid: "3_14", initiator: "person", runId: null, claimKey: KEY, userId: "u-owner" };
   const o = store.create(base);
   assert.deepEqual(events, [["hold", { profile: "acme", key: o.id, kind: "secret", ttlMs: 600_000 }]]);
   assert.equal(store.submit(o.id, CANARY).ok, true);
@@ -345,7 +345,7 @@ test("the broker is told a password is asked for or held, with no value, and tol
 test("a password asked for or held is listed to be told to the broker again, with its time left and no value, until it ends", () => {
   let t = 1_700_000_000_000;
   const store = createSecretStore({ audit: { append: () => "row" }, now: () => t, requestTtlMs: 600_000, valueTtlMs: 300_000 });
-  const base = { origin: ORIGIN, nonce: NONCE, fieldType: "password", label: "Portal login", reason: "log in", title: "Sign in", profile: "acme", cdpPort: 9392, uid: "3_14", initiator: "person", runId: null, claimKey: KEY };
+  const base = { origin: ORIGIN, nonce: NONCE, fieldType: "password", label: "Portal login", reason: "log in", title: "Sign in", profile: "acme", cdpPort: 9392, uid: "3_14", initiator: "person", runId: null, claimKey: KEY, userId: "u-owner" };
   assert.deepEqual(store.openHolds(), []);
   const o = store.create(base);
   t += 100_000;
