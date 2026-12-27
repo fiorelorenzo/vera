@@ -14,6 +14,10 @@ Serve il permesso di gestire le persone. La registrazione mostra cosa è stato f
 
 Apri **Impostazioni**, **Dati e privacy**, e premi **Elimina account**, dove l'installazione lo permette.
 
+## La sua chiave di cifratura
+
+Le password e le chiavi che una persona ha salvato qui sono chiuse con una chiave sua. La cancellazione la distrugge per ultima: il resoconto la elenca come **La sua chiave di cifratura**. Un backup fatto prima può ancora aprirle, quindi conta che i backup vecchi scadano o vengano eliminati.
+
 ## Cosa passa ad altri
 
 - I progetti condivisi almeno una volta con i colleghi passano al titolare, con tutto ciò che vi è scritto.

@@ -26,7 +26,8 @@ roles:
 const linear = { name: "linear", transport: { kind: "streamable-http", url: "https://mcp.linear.example/mcp" }, auth: { kind: "oauth" }, chatMenu: false, timeout: 30000, identity: "homebase", approval: { ask: [], deny: [] }, writeTools: [], gateUnclassified: true, readTools: ["list_*"] };
 
 async function start(t) {
-  const s = await makeSettings({ can: (tenant, email, capability) => tenant !== null && realCan(tenant, email, capability), tenantText: (text) => `${text}\n${ROLES}` });
+  const withRounds = (text) => text.replace(/^features:\n/m, "features:\n  initiative: true\n");
+  const s = await makeSettings({ can: (tenant, email, capability) => tenant !== null && realCan(tenant, email, capability), tenantText: (text) => `${withRounds(text)}\n${ROLES}` });
   const server = createServer({
     settings: s.settings,
     bearer: () => KEY,
@@ -56,7 +57,7 @@ test("a person without settings.read reaches the Connections routes and no other
 
   const view = await call("/v1/connections");
   assert.equal(view.status, 200);
-  assert.deepEqual(Object.keys(view.json).sort(), ["browsers", "cannotConnect", "capabilities", "config", "connectorChecks", "credentials", "jobs", "may", "mine", "mounts", "ownKeys", "ownServices", "permissionFrom", "revision", "signIns", "toolWatch", "voices"]);
+  assert.deepEqual(Object.keys(view.json).sort(), ["browsers", "cannotConnect", "capabilities", "config", "connectorChecks", "credentials", "jobs", "may", "mine", "mounts", "ownKeys", "ownServices", "permissionFrom", "revision", "signIns", "toolUse", "toolWatch", "voices"]);
   assert.deepEqual(view.json.may, { supported: true, custom: true, browser: false });
 
   const added = await call("/v1/connections/changes", { method: "POST", body: { ops: [{ op: "append", path: ["servers"], value: linear }], expectedRevision: view.json.revision } });
@@ -68,6 +69,8 @@ test("a person without settings.read reaches the Connections routes and no other
 
   assert.deepEqual((await call("/v1/connections")).json.mine, ["linear"]);
   assert.deepEqual((await call("/v1/connections", { as: "ben" })).json.mine, []);
+  assert.deepEqual(Object.keys((await call("/v1/connections")).json.toolUse), ["linear"], "her own connectors, and no shared one");
+  assert.deepEqual((await call("/v1/connections", { as: "ben" })).json.toolUse, {}, "nothing of another person's");
   assert.equal((await call("/v1/connections/checks/linear", { method: "POST", body: { ok: true, tools: 3 } })).json.check.tools, 3);
   assert.equal((await call("/v1/connections/checks/linear", { method: "POST", body: { ok: true }, as: "sam" })).status, 403, "not even the owner of the installation records a check of another person's connector");
   assert.equal((await call("/v1/connectors/linear/check", { method: "POST", body: { ok: true }, as: "ben" })).status, 404);

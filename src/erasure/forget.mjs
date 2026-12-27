@@ -11,7 +11,7 @@ import { execFile, spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { chmodSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { writeFileAtomic } from "../secrets/vault.mjs";
+import { writeFileAtomic } from "../secrets/envelope.mjs";
 
 export const opaqueIdOf = (userId, key) => `erased-${createHmac("sha256", key).update(`erasure\0${userId}`).digest("hex").slice(0, 12)}`;
 

@@ -1,6 +1,7 @@
 // Shared by the tests of this package: a tenant directory made from the `homebase` fixture in a scratch folder, a stand-in
 // for the capability check, an executor that records what it was asked, and the service core wired to all of them over a real
 // git repository. Not a test file itself.
+import { parse as parseYaml } from "yaml";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -69,7 +70,9 @@ export function makeTenantDir() {
   writeFileSync(join(dir, "prompts", "voice", "chat.md"), "You are Aria.\n");
   const clients = join(scratch, "credentials");
   mkdirSync(join(clients, "homebase"), { recursive: true });
-  return { scratch, root, dir, clients, cleanup: () => rmSync(scratch, { recursive: true, force: true }) };
+  // The tenant file as it stands, which is what says whose a sealed value is.
+  const tenant = () => parseYaml(readFileSync(join(dir, "tenant.yaml"), "utf8"));
+  return { scratch, root, dir, clients, tenant, cleanup: () => rmSync(scratch, { recursive: true, force: true }) };
 }
 
 /**

@@ -31,10 +31,10 @@ test("meilisearch publishes no host port: no `ports:` entry at all", () => {
   assert.equal(compose.services.meilisearch.ports, undefined);
 });
 
-test("meilisearch reads MEILI_MASTER_KEY from secrets.env, never a literal value in the file", () => {
+test("meilisearch reads MEILI_MASTER_KEY from a file of its own, never the head's secrets.env nor a literal value in the file", () => {
   const compose = loadCompose();
   const envFiles = compose.services.meilisearch.env_file;
-  assert.ok(envFiles.some((f) => f.endsWith("/secrets.env")), "env_file should include secrets.env");
+  assert.deepEqual(envFiles.map((f) => f.split("/").pop()), ["meilisearch.env"]);
   assert.ok(!JSON.stringify(compose.services.meilisearch).includes("MEILI_MASTER_KEY="), "no literal MEILI_MASTER_KEY= assignment in the compose file");
 });
 
@@ -127,9 +127,9 @@ test("gws keeps session and credential state on disk under the tenant's data vol
   assert.ok(service.volumes.some((v) => /^\$\{VERA_DATA[^}]*\}\/gws:\/app\/store_creds$/.test(v)));
 });
 
-test("gws reads its Google client from secrets.env and the file carries no literal credential", () => {
+test("gws reads its Google client from a file of its own, never the head's secrets.env, and the file carries no literal credential", () => {
   const service = gwsService();
-  assert.ok(service.env_file.some((f) => f.endsWith("/secrets.env")), "env_file should include secrets.env");
+  assert.deepEqual(service.env_file.map((f) => f.split("/").pop()), ["gws.env"]);
   // GOOGLE_OAUTH_CLIENT_ID/SECRET are the names the image reads; render-env.mjs's
   // CREDENTIAL_ENV_ALIASES writes them from the tenant's GOOGLE_MCP_* refs. A literal value in
   // this file would mean the repo carries the secret.

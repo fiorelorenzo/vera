@@ -45,7 +45,7 @@ The keys are not in backups. A restore makes new ones at its render, and the onl
 | the runner and the `connect` kit, on a person's machine | nothing | nothing | the machine's own key, never an identity |
 | the outside doors (LOR-1843, being built) | they run in the head's process: signed as the head, naming the machine `outside-app` | nothing | what the head has |
 
-No other container has the old secret: `meilisearch` and `gws` load the head's `secrets.env` with `VERA_IDENTITY_KEY` blanked.
+No other container has the old secret: `meilisearch` and `gws`, third parties' containers, are each given a file with only the variables they read.
 
 `src/secrets/identity-doors.test.mjs` holds every door in this table to the same list of refusals, and tries everything the code reader and the browsers' broker are given as a signing key.
 

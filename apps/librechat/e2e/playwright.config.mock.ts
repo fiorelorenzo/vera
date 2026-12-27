@@ -162,6 +162,9 @@ const passkeyOrigin = (() => {
 const vanillaOverrides = {
   /* TENANT-ONLY: strict, as an installation runs the head; a spec that writes the database itself stamps what it wrote (`db.ts`). */
   TENANT_ISOLATION_STRICT: 'true',
+  /* TENANT-ONLY: the specs make accounts of their own and expect the chat: they are made without the first minutes, and
+     `first-minutes.spec.ts` puts its own account in them (`docs/develop/head/new-chat.md`, "The first minutes"). */
+  TENANT_FIRST_MINUTES: 'false',
   VERA_TENANT_ID: E2E_TENANT_ID,
   TRUST_TENANT_HEADER: 'true',
   ALLOW_PASSKEY_LOGIN: 'true',

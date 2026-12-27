@@ -350,7 +350,7 @@ test("a credential an admin typed in the head (a vault envelope) is opened on th
     const clients = join(dir, "creds");
     mkdirSync(join(clients, tenant.id), { recursive: true });
     const env = { VERA_VAULT_KEY_FILE: join(dir, "vault.key"), VERA_CONFIG_HOME: dir };
-    writeVaultCredential(join(clients, tenant.id, "pages.token"), "typed-in-the-head", { aad: credentialAad(tenant.id, "PAGES_API_KEY"), env });
+    writeVaultCredential(join(clients, tenant.id, "pages.token"), "typed-in-the-head", { aad: credentialAad(tenant.id, "PAGES_API_KEY"), tenant, env });
     const saved = process.env.VERA_VAULT_KEY_FILE;
     process.env.VERA_VAULT_KEY_FILE = env.VERA_VAULT_KEY_FILE;
     try {

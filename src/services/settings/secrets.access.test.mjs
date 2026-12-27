@@ -38,7 +38,7 @@ const run = (person, over = {}) => ({ kind: "machine", machine: "ci-1", person, 
 async function setup(t) {
   const s = await makeSettings({ tenantText: withSecrets });
   t.after(() => s.cleanup());
-  for (const name of ["admin-own", "keeper-own", "team-deploy"]) writeVaultCredential(join(s.clients, "homebase", "secrets", `${name}.secret`), `${VALUE}-${name}`, { aad: `homebase/secrets/${name}`, env: s.env });
+  for (const name of ["admin-own", "keeper-own", "team-deploy"]) writeVaultCredential(join(s.clients, "homebase", "secrets", `${name}.secret`), `${VALUE}-${name}`, { aad: `homebase/secrets/${name}`, tenant: s.tenant(), env: s.env });
   const lend = async (person, secret, scope) => {
     if (secret !== "admin-own") await s.broker.approve({ person, caller: run(person), secret, kind: "once", scope });
     const { lease } = await s.broker.issue(run(person), { secret, scope });

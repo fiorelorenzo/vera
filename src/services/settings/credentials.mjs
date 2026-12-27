@@ -73,7 +73,7 @@ export function createCredentials({ env = process.env } = {}) {
     const file = fileOf(tenant, ref) ?? sharedFileOf(tenant, ref);
     if (file === null) return null;
     try {
-      const value = readCredential(file, { aad: credentialAad(tenant.id, ref), env });
+      const value = readCredential(file, { aad: credentialAad(tenant.id, ref), tenant, env });
       return value === "" ? null : value;
     } catch {
       return null;
@@ -88,7 +88,7 @@ export function createCredentials({ env = process.env } = {}) {
     const file = fileOf(tenant, ref) ?? sharedFileOf(tenant, ref);
     if (file === null) return null;
     try {
-      const value = readCredential(file, { aad: credentialAad(tenant.id, ref), env });
+      const value = readCredential(file, { aad: credentialAad(tenant.id, ref), tenant, env });
       return value === "" ? null : value;
     } catch (err) {
       if (err?.code === "ENOENT") return null;
@@ -198,7 +198,7 @@ export function createCredentials({ env = process.env } = {}) {
       // `installation`: the bearer of a browser mount this service generated, which belongs to the installation (`settings.mjs`, `commitChange`); only its value is checked.
       const why = (installation ? null : check(tenant, ref)) ?? checkValue(value, { pem: isPem(tenant, ref) });
       if (why) throw new Error(why);
-      writeVaultCredential(fileOf(tenant, ref), value.replace(/\r?\n$/, ""), { aad: credentialAad(tenant.id, ref), env });
+      writeVaultCredential(fileOf(tenant, ref), value.replace(/\r?\n$/, ""), { aad: credentialAad(tenant.id, ref), tenant, env });
     },
     /** Deletes the credential's file. */
     remove(tenant, ref, { installation = false } = {}) {

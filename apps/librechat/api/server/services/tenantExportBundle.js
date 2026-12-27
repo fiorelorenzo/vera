@@ -19,14 +19,18 @@ const IDLE_MS = 10 * 60_000;
 const STORED =
   /\.(zip|gz|tgz|bz2|xz|7z|rar|jpe?g|png|gif|webp|heic|mp3|m4a|ogg|mp4|mov|webm|docx|xlsx|pptx|odt)$/i;
 
-/** One segment of a name, as every file system takes it. */
-const segment = (text) =>
-  text
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f<>:"|?*]+/g, ' ')
-    .slice(0, 120)
+const MOST_CHARACTERS = 120;
+
+/** One segment of a name, as every file system takes it: one too long is cut before its extension, which says what opens it. */
+const segment = (text) => {
+  // eslint-disable-next-line no-control-regex
+  const safe = text.replace(/[\u0000-\u001f\u007f<>:"|?*]+/g, ' ');
+  const extension =
+    safe.length > MOST_CHARACTERS ? (/\.[a-z0-9]{1,10}$/i.exec(safe)?.[0] ?? '') : '';
+  return (safe.slice(0, MOST_CHARACTERS - extension.length) + extension)
     .replace(/[. ]+$/, '')
     .trim();
+};
 
 /** How many files an export holds, and how many left out are named: a workspace can hold a whole dependency tree. */
 const MOST_FILES = 50_000;

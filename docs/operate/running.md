@@ -6,7 +6,7 @@ What to do once Vera is installed ([install.md](../self-host/install.md)): back 
 
 One command writes everything an installation holds as one encrypted file, and one command puts it back on a fresh installation:
 
-A backup is refused while an update runs and an update while a backup does, and a restore refuses a backup whose Hindsight memory was embedded with another model than the release configures: restore a backup taken before a release changed the model under the release it was taken under, then update (`docs/develop/servers/hindsight.md`, "Embeddings and ranking").
+A backup is refused while an update runs and an update while a backup does, as is one while `veractl vault` changes keys, and a restore refuses a backup whose Hindsight memory was embedded with another model than the release configures: restore a backup taken before a release changed the model under the release it was taken under, then update (`docs/develop/servers/hindsight.md`, "Embeddings and ranking").
 
 ```sh
 # on the machine, as a user who may use Docker (the same wrapper as the installer)
@@ -29,7 +29,7 @@ VERA_BACKUP_PASSPHRASE=... ./deploy/install/install.sh backup --out /mnt/offsite
 | the head's database | every conversation, message, account (with its password hash), agent, stored connector token and preference, by `mongodump` run inside the database's container while the head runs |
 | the head's files | uploads and images (not those kept in a bucket, `storage.files`: the bucket is the operator's to protect), Google Workspace tokens, the hosted accounts' sign-ins, the subscription proxy's accounts |
 | Hindsight | its memory, by `pg_dump` run inside Hindsight's container against its own Postgres while it runs (the embedding model it downloaded is not in the copy: a restored Hindsight downloads it again). Only when its container has stopped or was never started is its volume copied as files instead, which is consistent because nothing writes to it (the state is checked again just before the read, and a Hindsight that started meanwhile stops the copy); a container that is restarting or paused stops the copy with a message to try again |
-| keys and credentials | the vault key and retired keys, the identity and audit keys, the push key pair, every credential file of the tenant (and the ones it takes from another directory by `path:`) |
+| keys and credentials | the vault key and retired keys, each person's and the installation's wrapped keys and their wrapping key (`vault-keys/`, which is why a copy made before a person is erased still opens what their key sealed), the identity and audit keys, the push key pair, every credential file of the tenant (and the ones it takes from another directory by `path:`) |
 | the tenant | its directory and its git history (the Settings area's history and undo), and the Settings state: the audit trail, the jobs, the record of browser profiles |
 | browser profiles | every profile volume of the tenant's browsers, made ones included, cookies and logins with them, copied as they are |
 | the workspace | every person's files, trash included (only with `features.workspace`) |
@@ -127,7 +127,7 @@ The first update of an installation made before the door existed puts the door u
 
 ### Migrations only add
 
-The release that runs now keeps working on whatever an update leaves, so a migration only **adds** (a column, a collection, an index, a file beside the old one) and is written to be run twice (`src/install/update/migrations.mjs`). The step that removes what an earlier release added is a later migration, in a release whose manifest says `from` that earlier release: `update` refuses to reach it from before. A rollback never migrates.
+The release that runs now keeps working on whatever an update leaves, so a migration only **adds** (a column, a collection, an index, a file beside the old one) and is written to be run twice (`src/install/update/migrations.mjs`). The step that removes what an earlier release added is a later migration, in a release whose manifest says `from` that earlier release: `update` refuses to reach it from before. A rollback never migrates. The one value an update rewrites is a sealed one, which the Settings service moves to the tenant's own key as it starts ([servers/settings.md](../develop/servers/settings.md)): the release before reads it where it looks for any key, so a rollback needs no step for it.
 
 ### Rolling back
 

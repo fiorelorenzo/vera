@@ -35,3 +35,7 @@ Your chats on that provider's models then spend your key, and nobody else sees i
 ## Take it away
 
 Remove there a connector you added, or a Claude or ChatGPT account or API key of yours: what was saved is deleted. Your sign-in to a connector of the installation has no button to remove it there.
+
+## What her own checks use
+
+Where Vera's own rounds are on, your **Connections** page says under **Connectors**, for each connector of yours, how many of its tools she uses when she looks on her own, and why she skips the rest. Those are only tools that read; there is nothing to set.
