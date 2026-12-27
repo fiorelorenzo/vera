@@ -538,3 +538,46 @@ test("a voice that opens or searches a page an app wrote into is told so; the ap
   assert.equal(match.fromApp, true);
   assert.equal(JSON.parse((await tool(app, "read_project_page", { project: PROJECT, path: "decisions.md" })).text).note, undefined);
 });
+
+test("a voice writes the first brief without a proposal only in its owner's project chat, on the untouched frame, once, and it can be undone", async (t) => {
+  const frame = () => ({ "brief.md": "# Brief\n\n## What this is\n" });
+  const records = [record(PROJECT, "uAda", { access: "owner" }), record(PROJECT, "uGrace", { access: "editor" }), record("b".repeat(24), "uAda", { access: "owner" })];
+  const { tool, rest, identity, ADA } = await service(t, records, { frame });
+  const chat = { voice: "chat", project: PROJECT };
+  const owner = identity("uAda", "ada@example.com", chat);
+  const write = (who, content, args = {}) => tool(who, "write_project_page", { path: "brief.md", content, ...args });
+  const brief = async () => (await rest(ADA, "GET", `/v1/projects/${PROJECT}/brief`)).body.brief;
+  const block = async () => (await rest(owner, "GET", `/v1/projects/${PROJECT}/context?tools=1`)).body.block;
+
+  await rest(ADA, "GET", `/v1/projects/${PROJECT}/pages`);
+  assert.match(await block(), /empty starting frame/);
+  // An editor, a chat outside the project, an app and a paired machine are all refused.
+  for (const who of [identity("uGrace", "grace@example.com", chat), identity("uAda", "ada@example.com", { voice: "chat" }), identity("uAda", "ada@example.com", { machine: "homebase-2", project: PROJECT })]) {
+    assert.equal((await write(who, "theirs", { project: PROJECT })).isError, true);
+  }
+  assert.equal(await brief(), "# Brief\n\n## What this is\n");
+
+  const both = await Promise.all([write(owner, "# Brief\nOne.\n"), write(owner, "# Brief\nTwo.\n")]);
+  assert.deepEqual(both.map((answer) => answer.isError).sort(), [false, true]);
+  const written = await brief();
+  assert.match(written, /One|Two/);
+  assert.doesNotMatch(await block(), /empty starting frame/);
+
+  const [change] = (await rest(ADA, "GET", `/v1/projects/${PROJECT}/history?path=brief.md`)).body.changes;
+  assert.equal(change.actor, "voice");
+  assert.equal((await rest(ADA, "POST", `/v1/projects/${PROJECT}/undo`, { commit: change.commit })).status, 200);
+  assert.equal(await brief(), "# Brief\n\n## What this is\n");
+  // Back to the same words, and still a brief that was written once: the next change is proposed.
+  assert.match((await write(owner, "again")).text, /propose_brief_change/);
+});
+
+test("a brief the person has touched is never written directly, and an argument cannot say otherwise", async (t) => {
+  const frame = () => ({ "brief.md": "# Brief\n" });
+  const { tool, rest, identity, ADA } = await service(t, [record(PROJECT, "uAda", { access: "owner" })], { frame });
+  const owner = identity("uAda", "ada@example.com", { voice: "chat", project: PROJECT });
+  const page = (await rest(ADA, "GET", `/v1/projects/${PROJECT}/pages`)).body.pages[0];
+  const mine = await rest(ADA, "PUT", `/v1/projects/${PROJECT}/page`, { path: "brief.md", content: "# Mine\n", base: page.version });
+  const refused = await tool(owner, "write_project_page", { path: "brief.md", content: "over", base: mine.body.files[0].version });
+  assert.match(refused.text, /propose_brief_change/);
+  assert.equal((await rest(ADA, "GET", `/v1/projects/${PROJECT}/brief`)).body.brief, "# Mine\n");
+});

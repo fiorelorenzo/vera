@@ -33,6 +33,7 @@ export function textOf(content) {
 const stamped = (file, change) => ({ ...file, updatedAt: change?.at ?? null, author: change?.author ?? null, actor: change?.actor ?? null, voice: change?.voice ?? null, chat: change?.chat ?? null, commit: change?.commit ?? null, op: change?.op ?? null });
 
 const seedSubject = "start from the frame";
+const BRIEF = "brief.md";
 const MAX_MATCHES = 40;
 const READS_AT_ONCE = 8;
 
@@ -85,6 +86,30 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
       // Two first openings at once: the second finds the pages already there.
       if (error.code !== "conflict") throw error;
     });
+  }
+
+  /**
+   * Whether the brief is still the one the project started with: the only change that ever touched it is the one that put the
+   * starting pages there. Read from the history, so a brief emptied, deleted or undone back to the frame counts as touched.
+   */
+  async function briefUntouched(repo) {
+    const changes = await store.history(repo, { path: BRIEF, limit: 2 });
+    return changes.length === 1 && changes[0].op === "frame";
+  }
+
+  /**
+   * The one write of a brief that is not a proposal: the first, from what its owner just said the project is about. Only through a
+   * voice, in a chat of that project, in a turn of the project's owner (all from the signed identity), and only while the brief is
+   * untouched (from the page's history). The write is on the version read before that check, so of two at once one is refused.
+   */
+  async function writeFirstBrief(caller, id, content, actor) {
+    const project = await openToWrite(caller, id);
+    const refused = () => new ProjectError("invalid", "the brief changes only when the person accepts: use propose_brief_change");
+    if (!caller.voice || caller.machine || caller.project !== project.id || project.access !== "owner") throw refused();
+    await seed(caller, project, { writing: true });
+    const base = (await store.files(project.id)).find((file) => file.path === BRIEF)?.version;
+    if (!(await briefUntouched(project.id))) throw refused();
+    return store.write(project.id, [{ path: BRIEF, content, base }], actor);
   }
 
   /** The brief of a project and of the one it sits under, which a sub-project reads. */
@@ -159,6 +184,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
       pages: await linesOf(project.id, files),
       tools,
       memory: memory(),
+      firstBrief: tools && project.access === "owner" && (await briefUntouched(project.id)),
     });
   }
 
@@ -289,5 +315,5 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     return had ? 1 : 0;
   }
 
-  return { list: reachable, open, pages, read, brief, context, write, history, undo, search, addNote, propose, pending, decide, removeGone };
+  return { list: reachable, open, pages, read, brief, context, write, writeFirstBrief, history, undo, search, addNote, propose, pending, decide, removeGone };
 }
