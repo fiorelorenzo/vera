@@ -75,12 +75,10 @@ export function createAgentManagementDeleteHandler(
         return sendError(res, 'permission_denied');
       }
 
+      const search = { id: req.params.id, tenantId: user.tenantId };
       /* TENANT-ONLY: the record is looked up to ask for its grant. */
       const agent = await installationWork('grant-check', () =>
-        deps.getAgentWithVersionCount({
-          id: req.params.id,
-          tenantId: user.tenantId,
-        }),
+        deps.getAgentWithVersionCount(search),
       );
       if (!agent) {
         return sendError(res, 'not_found');

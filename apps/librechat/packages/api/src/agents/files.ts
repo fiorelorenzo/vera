@@ -344,12 +344,10 @@ export function createAgentManagementFileHandlers(deps: AgentManagementFileDeps)
       return { allowed: false as const, code: 'permission_denied' as const };
     }
 
+    const search = { id: req.params.id, tenantId: user.tenantId };
     /* TENANT-ONLY: the record is looked up to ask for its grant. */
     const agent = await installationWork('grant-check', () =>
-      deps.getAgentWithVersionCount({
-        id: req.params.id,
-        tenantId: user.tenantId,
-      }),
+      deps.getAgentWithVersionCount(search),
     );
     if (!agent) {
       return { allowed: false as const, code: 'not_found' as const };

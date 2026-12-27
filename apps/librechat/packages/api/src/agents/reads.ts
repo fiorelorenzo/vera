@@ -167,16 +167,12 @@ export function createAgentManagementReadHandlers(deps: AgentManagementReadDeps)
         return sendError(res, 'permission_denied');
       }
 
+      const search = { id: req.params.id, tenantId: user.tenantId };
       const [canUse, canManageAll, agent] = await Promise.all([
         canUseAgents(req, user, deps),
         hasManageAgentsCapability(user, deps),
         /* TENANT-ONLY: the record is looked up to ask for its grant. */
-        installationWork('grant-check', () =>
-          deps.getAgentWithVersionCount({
-            id: req.params.id,
-            tenantId: user.tenantId,
-          }),
-        ),
+        installationWork('grant-check', () => deps.getAgentWithVersionCount(search)),
       ]);
       if (!canUse) {
         return sendError(res, 'permission_denied');
