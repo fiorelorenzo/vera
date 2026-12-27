@@ -176,8 +176,10 @@ describe('changing a person’s address', () => {
     ).toBeTruthy();
     expect(screen.getByText(/keep their role and what is theirs/)).toBeTruthy();
     expect(screen.getByText(/has no Undo/)).toBeTruthy();
-    // The member's slot is a render field: the assistant restarts for about a minute, and the button says so.
-    expect(screen.getByText(/restarts the assistant for about a minute/)).toBeTruthy();
+    // The member's slot is a render field: the assistant restarts, and the button says so.
+    expect(
+      screen.getByText(/restarts the assistant, which takes about three minutes/),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Change address and restart' })).toBeTruthy();
     expect(dryRunCalls()).toEqual([
       [URL, { email: 'sue@example.com', newEmail: 'susan@example.org', dryRun: true }],
