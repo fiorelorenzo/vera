@@ -61,6 +61,11 @@ export function eraseConfigOps(config, addresses) {
     }
     lists(role, ["roles", i]);
   });
+  const beside = array(config?.access?.member?.members);
+  if (beside.some(same)) {
+    set(["access", "member", "members"], beside.filter((member) => !same(member)));
+    roster += 1;
+  }
   lists(config?.access?.member, ["access", "member"]);
 
   array(config?.models?.providers).forEach((provider, i) => {

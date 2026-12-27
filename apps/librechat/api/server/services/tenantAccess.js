@@ -8,9 +8,10 @@
  *
  *   1. the owner (`owner`) and the members of the role marked `admin` are administrators: every capability, voice and
  *      connector;
- *   2. a member of a declared role (`roles[].members`) holds that role's `grants`, `voices`, `connectors`
- *      (the first role that lists the email wins);
+ *   2. a person holds every declared role (`roles[].members`) that lists them, and `member` too where `member.members` names
+ *      them: grants, voices, connectors, sections and models add up, and an account kind is refused only when every one refuses it;
  *   3. everyone else holds `member`.
+ * A person's one role on the head is the administrators' one, else the first of the file that lists them (`rosterRoleOf`).
  *
  * Who holds which role is read live (`tenantSettings.js`): the members of each role follow a change with no restart, and the rest
  * of `TENANT_ACCESS` is the start's. With the database as the settings source, a tenant other than the installation's has no
@@ -207,25 +208,41 @@ const PLAIN = Object.freeze({
   voicePicker: true,
 });
 
-/**
- * Whether `email` sees the voice picker: the `voicePicker` switch of the first declared role that lists them, an
- * administrator's included (the owner is an administrator whatever any role says, and still follows the role that lists them), else
- * the built-in member role's. Off unless a switch says `true`. The same rule as `src/tenant/capabilities.mjs` (`canPickVoice`).
- */
-function pickerOf(access, email) {
-  const listed = email
-    ? (Array.isArray(access.roles) ? access.roles : []).find((role) =>
-        (Array.isArray(role.members) ? role.members : []).some((m) => normalizeEmail(m) === email),
-      )
-    : undefined;
-  return (listed ?? access.member)?.voicePicker === true;
+/** Whether the roster `members` names `email` (normalized). */
+const lists = (members, email) =>
+  email !== '' &&
+  (Array.isArray(members) ? members : []).some((member) => normalizeEmail(member) === email);
+
+/** The declared roles that list `email`, the administrators' first and then in the file's order (`rostersOf` on the host). */
+function rostersOf(access, email) {
+  const listed = (Array.isArray(access?.roles) ? access.roles : []).filter((role) =>
+    lists(role.members, email),
+  );
+  return [
+    ...listed.filter((role) => role.admin === true),
+    ...listed.filter((role) => role.admin !== true),
+  ];
 }
 
-/** The role `user` holds by `access`'s rule: the owner, then the first declared role that lists the email, then member. */
+/** The blocks `email` draws from: their declared roles, and `member` when they are in none or it names them. */
+function blocksOf(access, email) {
+  const declared = rostersOf(access, email);
+  const member = declared.length === 0 || lists(access?.member?.members, email);
+  return { declared, blocks: member ? [...declared, access?.member ?? {}] : declared };
+}
+
+/** What `read` answers for every block, each thing once, in the order met. */
+const sumOf = (blocks, read) => [...new Set(blocks.flatMap(read))];
+
+/**
+ * What `user` holds by `access`'s rule, the same as `src/tenant/capabilities.mjs` (`accessOf`): the owner and an administrator
+ * everything, anyone else the sum of their roles. The voice picker shows when any of them turns it on, an administrator's included.
+ */
 function roleAccess(access, user) {
   const email = normalizeEmail(user?.email);
-  const voicePicker = pickerOf(access, email);
-  if (email && email === normalizeEmail(access.owner)) {
+  const { declared, blocks } = blocksOf(access, email);
+  const voicePicker = blocks.some((block) => block.voicePicker === true);
+  if ((email && email === normalizeEmail(access.owner)) || declared[0]?.admin === true) {
     return {
       kind: 'admin',
       grants: new Set(CAPABILITIES),
@@ -236,44 +253,18 @@ function roleAccess(access, user) {
       voicePicker,
     };
   }
-  for (const role of Array.isArray(access.roles) ? access.roles : []) {
-    if (
-      !email ||
-      !(Array.isArray(role.members) ? role.members : []).some((m) => normalizeEmail(m) === email)
-    ) {
-      continue;
-    }
-    if (role.admin === true) {
-      return {
-        kind: 'admin',
-        grants: new Set(CAPABILITIES),
-        voices: [ALL],
-        connectors: [ALL],
-        sections: null,
-        models: [ALL],
-        voicePicker,
-      };
-    }
-    return {
-      kind: 'custom',
-      grants: withImplied(role.grants ?? []),
-      cannotConnect: role.cannotConnect ?? [],
-      voices: listOf(role.voices),
-      connectors: listOf(role.connectors),
-      sections: Array.isArray(role.sections) ? role.sections : null,
-      models: modelList(role.models),
-      voicePicker,
-    };
-  }
-  const member = access.member ?? {};
   return {
-    kind: 'member',
-    grants: withImplied(member.grants ?? []),
-    cannotConnect: member.cannotConnect ?? [],
-    voices: listOf(member.voices),
-    connectors: listOf(member.connectors),
-    sections: Array.isArray(member.sections) ? member.sections : null,
-    models: modelList(member.models),
+    kind: declared.length > 0 ? 'custom' : 'member',
+    grants: withImplied(sumOf(blocks, (block) => block.grants ?? [])),
+    cannotConnect: (blocks[0].cannotConnect ?? []).filter((kind) =>
+      blocks.every((block) => (block.cannotConnect ?? []).includes(kind)),
+    ),
+    voices: sumOf(blocks, (block) => listOf(block.voices)),
+    connectors: sumOf(blocks, (block) => listOf(block.connectors)),
+    sections: blocks.every((block) => Array.isArray(block.sections))
+      ? sumOf(blocks, (block) => block.sections)
+      : null,
+    models: sumOf(blocks, (block) => modelList(block.models)),
     voicePicker,
   };
 }
@@ -310,10 +301,15 @@ function holdsGrant(user, whos) {
   if (email === '') {
     return false;
   }
-  const role = (tenantAccess(user?.tenantId)?.roles ?? []).find((each) =>
-    (each.members ?? []).some((member) => normalizeEmail(member) === email),
+  if (whos.includes(email)) {
+    return true;
+  }
+  const access = tenantAccess(user?.tenantId);
+  const { declared, blocks } = blocksOf(access, email);
+  const holdsMember = blocks.length > declared.length;
+  return [...declared.map((role) => role.name), ...(holdsMember ? ['member'] : [])].some((name) =>
+    whos.includes(`role:${name}`),
   );
-  return whos.includes(email) || whos.includes(`role:${role?.name ?? 'member'}`);
 }
 
 /**
@@ -702,16 +698,31 @@ const ownerEmail = () => normalizeEmail(tenantAccess()?.owner);
  */
 const joinsByRoster = () => tenantActive() && tenantAccess()?.joinPolicy !== 'domain';
 
-/** Whether an address may sign in under the roster policy by being listed: the owner, or a member of a declared role. */
+/** Whether an address may sign in under the roster policy by being listed: the owner, a member of a declared role, or of `member`. */
 function isListedAddress(email) {
   const wanted = normalizeEmail(email);
-  return wanted !== '' && (wanted === ownerEmail() || rosterRoleOf(wanted) !== null);
+  return (
+    wanted !== '' &&
+    (wanted === ownerEmail() ||
+      rosterRoleOf(wanted) !== null ||
+      (tenantActive() && lists(tenantAccess()?.member?.members, wanted)))
+  );
+}
+
+/** Every address a roster of the tenant file names, a declared role's or `member.members`, normalized. */
+function rosteredEmails() {
+  const access = tenantAccess();
+  const rosters = [...(Array.isArray(access?.roles) ? access.roles : []), access?.member ?? {}];
+  return sumOf(rosters, (role) => (Array.isArray(role.members) ? role.members : []))
+    .map(normalizeEmail)
+    .filter((email) => email !== '');
 }
 
 /**
- * The declared role (`roles[].members`) that lists `email`, the first one by the same order `roleAccess` reads, as
- * `{ name, admin }`, or null: the owner, and a person only the built-in member role covers, are in none. The role an invite
- * gives is this one, read from the file when the link is made and again when it is used, never taken from a request.
+ * The declared role (`roles[].members`) the person's account takes on the head, the administrators' one else the first of
+ * the file that lists `email`, as `{ name, admin }`, or null: the owner, and a person only the built-in member role covers,
+ * are in none. The role an invite gives is this one, read from the file when the link is made and again when it is used,
+ * never taken from a request.
  * @param {string} email
  * @returns {{ name: string, admin: boolean } | null}
  */
@@ -720,12 +731,7 @@ function rosterRoleOf(email) {
   if (!tenantActive() || wanted === '' || wanted === ownerEmail()) {
     return null;
   }
-  const roles = Array.isArray(tenantAccess()?.roles) ? tenantAccess().roles : [];
-  const role = roles.find((candidate) =>
-    (Array.isArray(candidate.members) ? candidate.members : []).some(
-      (member) => normalizeEmail(member) === wanted,
-    ),
-  );
+  const role = rostersOf(tenantAccess(), wanted)[0];
   return role ? { name: String(role.name), admin: role.admin === true } : null;
 }
 
@@ -802,4 +808,5 @@ module.exports = {
   mayManagePerson,
   joinsByRoster,
   isListedAddress,
+  rosteredEmails,
 };

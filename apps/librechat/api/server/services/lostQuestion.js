@@ -15,8 +15,13 @@ async function markLostQuestion(req, conversationId, messages) {
     conversationId,
     messages,
     checkpointer: async () =>
-      (await getAppConfig({ role: req.user.role, tenantId: req.user.tenantId }))?.endpoints?.agents
-        ?.checkpointer,
+      (
+        await getAppConfig({
+          role: req.user.role,
+          userId: req.user.id,
+          tenantId: req.user.tenantId,
+        })
+      )?.endpoints?.agents?.checkpointer,
     hasJob: async (streamId) => (await GenerationJobManager.getJob(streamId)) != null,
   });
 }

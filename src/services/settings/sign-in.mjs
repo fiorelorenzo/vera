@@ -9,7 +9,7 @@
 // A new OAuth client is saved only after a test passed with exactly its id and secret (`guard`), and every change of how people sign in is checked after it is
 // applied and put back when the check fails (`settings.mjs`).
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
+import { accessOf, normalizeEmail, ownerEmail, rosteredEmails } from "../../tenant/capabilities.mjs";
 import { OIDC_CREDENTIAL_REFS, oidcIssuer } from "../../tenant/tenant.mjs";
 import { UNSET_VALUE } from "../../install/secrets.mjs";
 import { ChangeError } from "./changes.mjs";
@@ -20,6 +20,13 @@ const WAITING_MS = 5 * 60_000;
 const PASSED_MS = 15 * 60_000;
 const TIMEOUT_MS = 10_000;
 const [ID_REF, SECRET_REF] = OIDC_CREDENTIAL_REFS;
+
+/** How the file lists an address that signed in, or null when it does not name it. */
+export function listedAs(tenant, email) {
+  if (email !== ownerEmail(tenant) && !rosteredEmails(tenant).includes(email)) return null;
+  const { roles, kind } = accessOf(tenant, email);
+  return { role: roles.join(", "), kind };
+}
 
 const random = () => randomBytes(32).toString("base64url");
 const sha256 = (value) => createHash("sha256").update(value).digest("base64url");
@@ -177,15 +184,13 @@ export function createSignIn({ current, readSecret, checkValue, can, audit, fetc
 
     const email = normalizeEmail(address);
     const domain = email.slice(email.lastIndexOf("@") + 1);
-    const listed = email === ownerEmail(tenant) || (tenant.roles ?? []).some((role) => (role.members ?? []).some((member) => normalizeEmail(member) === email));
-    const access = listed ? accessOf(tenant, email) : null;
     return {
       ok: true,
       email,
       name: text(claims.name) ?? (`${text(claims.given_name) ?? ""} ${text(claims.family_name) ?? ""}`.trim() || null),
       emailVerified: claims.email_verified === true || claims.email_verified === "true" ? true : null,
       domain: { name: domain, allowed: entry.domains.includes(domain) },
-      listed: access ? { role: access.role, kind: access.kind } : null,
+      listed: listedAs(tenant, email),
       ...(tenant.auth.requiredGroup ? { group: [idClaims.groups ?? []].flat().includes(tenant.auth.requiredGroup) } : {}),
     };
   }

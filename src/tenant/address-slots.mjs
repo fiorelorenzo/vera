@@ -23,6 +23,7 @@ export function addressSlots(config) {
   };
   add(["access", "owner"], "owner", config?.access?.owner);
   (config?.roles ?? []).forEach((role, i) => (role?.members ?? []).forEach((member, j) => add(["roles", i, "members", j], "member", member)));
+  (config?.access?.member?.members ?? []).forEach((member, j) => add(["access", "member", "members", j], "member", member));
   (config?.voices ?? []).forEach((voice, i) => add(["voices", i, "owner"], "voice", voice?.owner));
   (config?.servers ?? []).forEach((server, i) => add(["servers", i, "owner"], "server", server?.owner));
   (config?.inbox?.senders ?? []).forEach((sender, i) => add(["inbox", "senders", i, "email"], "sender", sender?.email));

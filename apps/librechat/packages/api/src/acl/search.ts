@@ -7,6 +7,7 @@ import type {
   TPrincipalSearchResult,
 } from 'librechat-data-provider';
 import type { NextFunction, Request, Response } from 'express';
+import { roleDocumentOf } from '~/tenant/roleSum';
 
 export type SearchablePrincipalType = PrincipalType.USER | PrincipalType.GROUP | PrincipalType.ROLE;
 
@@ -139,7 +140,7 @@ export function createPeoplePickerAccess({
         return next();
       }
 
-      const role = await getRoleByName(user.role);
+      const role = await roleDocumentOf(user, getRoleByName, req); // TENANT-ONLY
       if (!role || !role.permissions) {
         return res.status(403).json({
           error: 'Forbidden',

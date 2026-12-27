@@ -527,7 +527,23 @@ export function createConfigOperations(store: ConfigStore): ConfigOperations {
         });
       }
     }
-    return sortByConfigPrecedence(await store.listActive(query));
+    /* TENANT-ONLY: the principals name one's own role before the others one holds (`getUserPrincipals`). */
+    const beside = new Set(
+      (principals ?? [])
+        .filter((principal) => principal.principalType === PrincipalType.ROLE)
+        .slice(1)
+        .map((principal) => String(principal.principalId)),
+    );
+    const records = await store.listActive(query);
+    return sortByConfigPrecedence(
+      beside.size === 0
+        ? records
+        : records.map((record) =>
+            record.principalType === PrincipalType.ROLE && beside.has(String(record.principalId))
+              ? { ...record, heldBeside: true }
+              : record,
+          ),
+    );
   }
 
   /**
