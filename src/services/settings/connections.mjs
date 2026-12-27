@@ -126,7 +126,7 @@ export function planOps(cur, request, email) {
  *   history: () => Promise<Array<{ personal?: boolean, author?: { email?: string } }>>,
  * }} options
  */
-export function createConnections({ current, can, change, undo, head, toolWatch = () => ({}), toolDigestsUnreadable = () => false, credentials, connectorChecks, jobs, browsers, record, audit, history }) {
+export function createConnections({ current, can, change, undo, head, toolWatch = () => ({}), toolDigestsUnreadable = () => false, toolUse = () => ({}), credentials, connectorChecks, jobs, browsers, record, audit, history }) {
   const notLoading = () => refuse("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `veractl config undo`", "broken", 409);
 
   /**
@@ -158,6 +158,8 @@ export function createConnections({ current, can, change, undo, head, toolWatch 
       connectorChecks: connectorChecks.read(mine),
       // What changed on their own connectors since they last looked (`shared/tool-watch.mjs`).
       toolWatch: toolWatch(mine),
+      // How many tools of each of their own connectors Vera's own rounds use; the shared ones are the admin area's to read.
+      toolUse: toolUse(cur.tenant, mine),
       ...(mine.length > 0 && toolDigestsUnreadable() ? { toolDigestsUnreadable: true } : {}),
       jobs: [],
       capabilities: Object.values(CAPABILITY).filter((capability) => can(cur.tenant, email, capability)),
