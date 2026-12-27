@@ -118,7 +118,8 @@ const TEXTS = {
     },
     WITHHELD: {
       devices: 'Gli indirizzi push dei tuoi dispositivi: sono chiavi per raggiungerli.',
-      'sealing-keys': 'La chiave con cui sono sigillati i tuoi segreti: è una chiave, non qualcosa che hai scritto.',
+      'sealing-keys':
+        'La chiave con cui sono sigillati i tuoi segreti: è una chiave, non qualcosa che hai scritto.',
       'head-audit': 'Il registro delle modifiche agli accessi: nomina altre persone.',
       'data-export': 'Questa stessa esportazione: viene rimossa quando scade.',
       'code-reports':
