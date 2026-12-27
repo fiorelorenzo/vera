@@ -65,6 +65,7 @@ The installer's scaffold (`src/install/scaffold.mjs`) writes the two servers. Th
 - **The check** (`databaseCheckSql`, `outside-db.mjs`), before Hindsight starts (`up`, the installer) and before anything is rewritten (update, restore, move): the role owns the database, it holds no other schema and no other role's tables, and its `vera_installation` row is this installation's (written on an empty database). With Hindsight stopped, no other session of the role. A copy of the state directory carries the claim, so both copies are accepted: never run two.
 - **Copies** are taken and loaded by a pinned Postgres client container on Hindsight's bridge (the settings guard allows the one `pg_dump` a backup from Settings runs). An update dumps before it moves the image or the model and loads the dump back if undone; while a dump is half loaded back, render, `up` and backup refuse. A restore leaves a database that holds memories unless forced.
 - **The move** (`memory-move.mjs`) reads the bundled database with only its Postgres running (started by the image's `pg0`, which knows where its libraries are), and compares a digest of every row of every table before it switches.
+- **The proof** is the nightly `memory-db` lane (`deploy/install/memory-database-proof.mjs`): memory written outside, backed up, restored, moved back and out again.
 
 ## Banks and archives
 
