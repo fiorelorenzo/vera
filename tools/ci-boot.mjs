@@ -98,8 +98,8 @@
 // everything past that `FROM`, which is exactly what this repo owns: the render, the brand
 // stamp, the compose file, and the served surfaces.
 import { spawnSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, appendFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
@@ -741,6 +741,9 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
   writeFileSync(join(stateDir, "librechat.env"), patchEnv(envText, { origin, mongoUri, meiliUrl }));
   writeFileSync(join(stateDir, "librechat.yaml"), patchLibrechatYaml(renderLibrechat(tenant), { origin }));
   writeStandInSecrets(stateDir, tenant);
+  // The key the host asks the head to take a new configuration with (step 7), whether or not the fixture has the Settings area.
+  const reloadKey = randomUUID();
+  appendFileSync(join(stateDir, "secrets.env"), `TENANT_SETTINGS_API_KEY=${reloadKey}\n`);
 
   // The compose installation's own render, the half `veractl render compose` adds to the head's
   // files: the variables compose.yml interpolates and the Compose profiles the tenant's services
@@ -850,6 +853,11 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
   const artifact = assertServedArtifact({ containerRef, containerImageId, containerStartedAt, build });
   log(`served artifact verified: ${build.localTag} started ${artifact.startedAt}`);
 
+  // 7. A voice and a connector taken by the head as it runs.
+  await proveLiveConfig({ file: join(stateDir, "librechat.yaml"), origin, key: reloadKey });
+  const after = sh("docker", ["inspect", "-f", "{{.State.StartedAt}}", `${project}-api`], { capture: true }).stdout.trim();
+  if (after !== containerStartedAt) fail(`the head restarted while taking a configuration (${containerStartedAt}, then ${after})`);
+
   console.log(
     `\n${JSON.stringify(
       {
@@ -869,6 +877,43 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
     )}`,
   );
   return { project, runDir, localTag: build.localTag, imageId: build.imageId, surfaces: report, config, artifact, tenant };
+}
+
+/**
+ * On the head that is running: a connector and a voice added are taken with no restart, one taken away is refused, a file that
+ * does not load is refused as invalid and leaves the head as it was (`api/server/services/tenantConfigReload.js`). The connector
+ * answers nothing, which keeps it as a stub, as at a start.
+ */
+export async function proveLiveConfig({ file, origin, key }, fetchFn = fetch) {
+  const started = readFileSync(file, "utf8");
+  const ask = async (label, text) => {
+    writeFileSync(file, text);
+    const res = await fetchFn(`${origin}/api/tenant/config/reload`, { method: "POST", headers: { authorization: `Bearer ${key}`, "x-vera-config-sha256": createHash("sha256").update(text).digest("hex") }, signal: AbortSignal.timeout(120_000) });
+    if (res.status !== 200) fail(`the head answered ${res.status} to ${label}`);
+    const answer = await res.json();
+    log(`${label}: ${JSON.stringify(answer)}`);
+    return answer;
+  };
+  const config = parseYaml(started);
+  const url = "http://127.0.0.1:9/mcp";
+  config.mcpServers = { ...config.mcpServers, "boot-extra": { type: "streamable-http", url, timeout: 5000 } };
+  config.mcpSettings = { ...config.mcpSettings, allowedAddresses: [...(config.mcpSettings?.allowedAddresses ?? []), "127.0.0.1:9"] };
+  const spec = config.modelSpecs.list[0];
+  config.modelSpecs.list.push({ ...spec, name: "boot-voice", label: "Boot voice", default: false, softDefault: false });
+  const added = stringifyYaml(config);
+
+  const taken = await ask("a voice and a connector added", added);
+  if (!taken.applied || !taken.added.includes("boot-extra")) fail("the head did not take a voice and a connector added");
+  const removed = await ask("the connector taken away again", started);
+  if (removed.applied || removed.invalid) fail("the head took a connector away while running");
+  const broken = await ask("a file that does not load", "mcpServers: [");
+  if (broken.applied || !broken.invalid) fail("the head did not call a broken file invalid");
+  const invalid = await ask("a file that is not a configuration", `${added}\nnoSuchKey: true\n`);
+  if (invalid.applied) fail("the head took a file that is not a configuration");
+  const still = await ask("the file it runs on again", added);
+  if (!still.applied) fail("the head no longer holds the configuration it took");
+  const health = await fetchFn(`${origin}/health`);
+  if (health.status !== 200) fail(`/health answered ${health.status} after the reloads`);
 }
 
 export async function runBootCheck({ tenant: tenantId, base = defaultBaseImage(), apiPort, break: breakWhat, keep = false }) {

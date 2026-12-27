@@ -85,7 +85,13 @@ export function SaveBar({
             {restarts ? (
               <RotateCw aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             ) : null}
-            <span>{localize(RESTART_TEXT[reach.restart])}</span>
+            <span>
+              {localize(
+                reach.onlyIfNeeded
+                  ? 'com_tenant_settings_bar_restart_if_needed'
+                  : RESTART_TEXT[reach.restart],
+              )}
+            </span>
           </p>
           <p data-testid="save-bar-who" className="text-text-secondary text-xs">
             {who}

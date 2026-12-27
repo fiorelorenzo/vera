@@ -31,6 +31,12 @@ The database is the head's MongoDB, which every installation has; the store is w
 
 **Adding a person.** A change that only puts people into roles who were in none has the restart class `live`: `veractl apply --class access` writes `live/access.json` and converges the head's role records, and nothing restarts. The head takes from that file the members of each role and nothing else, and only from an access that says everything else as the head started with. The file keeps the last access of each earlier definition beside the current one, so while a change of a definition is being applied (or has failed) the head keeps the members it last could. When the roles cannot be set in the head, the apply puts the file back and Settings says the people cannot use their role yet. the rest of `TENANT_ACCESS` stays the start's, since it has to agree with `librechat.yaml`, which is read at start (a connector's owner taken out before the head drops the connector would open it to everybody meanwhile). When the running head started with anything else different from the file (a change that never reached it), or its image does not read members live, the apply brings it up as before. Taking somebody out of a role, moving them, or changing what a role holds still recreates the head.
 
+**Voices and connectors.** When a change from Settings is applied, the host asks the running head to take `librechat.yaml` as it is (`refreshHead`, `POST /api/tenant/config/reload`, with the key the head shares with the Settings service; an operator's `veractl up` restarts it as before). The head compares it with what it started with or last took and takes it only when it can be proven safe for the turns that run: connectors added, voices reworded, approval rules (`toolApproval`, its questions) that only grow. The configuration and its rules are published as one object and a new connector is made reachable after that; a request keeps the one it read. A connector changed or removed, a rule taken away, or anything the head reads once is answered with the reason and the head is restarted, as before. A file that does not load is refused as invalid: the head keeps the one it has and the job fails. A new key, a new feature, a voice with its own entry in the head's environment (`TENANT_VOICE_AGENTS`) or a container of its own still recreates the head.
+
+Adding or removing a voice still recreates the head: its agent's id is named in the head's environment (`recreateForNewAgents`), which is read at start. After a change it takes, the head asks its local connectors again for what they offer, since applying may have restarted their services. A turn that started before a connector was added has no rule for it, so a call of one of its tools asks (`agents/hitl/lateServers.ts`).
+
+A change of a voice's prompt, tools or model alone is written to the head's database by the sync and needs no reload at all.
+
 ## Read at start
 
 ### The head
@@ -43,7 +49,7 @@ The database is the head's MongoDB, which every installation has; the store is w
 | Features and limits (`TENANT_OUTSIDE`, `TENANT_MAIL`, `TENANT_ERASURE`, share and guest limits, artifacts days, `ALLOW_SHARED_LINKS_PUBLIC`) | env | the same view; mail's password is a credential and goes with the secrets, not the view |
 | Addresses of the services (`TENANT_*_URL`, `TENANT_MEMORY_URL`) | env | nothing per tenant once one service serves all of them: they become the deployment's, and the tenant travels in the signed identity and in the memory bank |
 | Sign-in (`OPENID_*`, `ALLOW_*`, `REFRESH_TOKEN_EXPIRY`, `DOMAIN_*`) | env, passport strategies registered at boot | a tenant chosen from the address or the sign-in, strategies made per tenant, and one address per tenant |
-| `librechat.yaml`: voices (`modelSpecs`), connectors (`mcpServers`, allowed addresses), interface, endpoints and models, balance, registration, memory, file storage, apps sandbox | loaded once (`getAppConfig`) | a config per tenant, built from the view and cached by revision; MCP connections keyed by tenant and dropped when their server changes. This is what a voice or a connector added in Settings needs |
+| `librechat.yaml` apart from what is taken live: interface, endpoints and model providers, balance, registration, memory, file storage, apps sandbox, and a connector changed or removed | loaded once (`getAppConfig`) | a config per tenant, built from the view and cached by revision; MCP connections keyed by tenant and dropped when their server changes |
 | `secrets.env` | env | per-tenant secrets sealed with their owners' keys, read when used |
 | Skill directories (`DEPLOYMENT_SKILLS_*`), artifacts and push directories | mounts, scanned at start and hot-reloaded | storage per tenant, asked for by tenant |
 
@@ -71,7 +77,7 @@ All take `VERA_TENANT_DIR` (or `--tenant`) at start, listen on ports of the tena
 | What | Read at | To be read live |
 | --- | --- | --- |
 | Which containers run (profiles from `features`), ports, credential copies, mounts, `VERA_TENANT_ID`, the identity keys | render (`compose.env`) | one set of services for every tenant; a feature is a check at the request, not a container; containers that hold one person's session are started by the runtime interface |
-| Voices' prompts, models and tools as agents | `veractl sync` into the head's database, then a restart for `modelSpecs` | the sync per tenant from the store, with no head restart once `modelSpecs` come from the per-tenant config |
+| Voices' prompts, models and tools as agents | `veractl sync` into the head's database; `modelSpecs` taken live | the sync per tenant from the store |
 | Voices' pictures | drawn at render, uploaded by the sync | drawn when the change is applied and kept in the tenant's storage |
 | Name, palette, logos, favicon, web manifest, legal pages | baked into the head's image (`deploy/overlay`) | served by the head per tenant |
 | Servers the install hosts (Google, WhatsApp, Telegram), the subscription proxy, Hindsight's model | rendered files and container labels | one shared service each, taking the tenant with the request |
