@@ -88,7 +88,7 @@ describe('the check for something new', () => {
       signedIn: true,
       stamp: 'a',
     };
-    const page = { lines: ['a', 'b'] };
+    const page = { lines: ['+a', '+b'] };
     const visits = jest.fn(async () => ({ outcome: 'read', lines: page.lines }));
     const { after, read, runRound } = setup({
       fetchSources: async () => [VOICES[0], { ...VOICES[1], visits: [visit] }],
@@ -100,10 +100,16 @@ describe('the check for something new', () => {
       expect(await after(HOUR)).toEqual([]);
     }
     expect(visits).toHaveBeenCalledTimes(1);
-    page.lines = ['a', 'b', 'c'];
+    page.lines = ['+a', '+b', '+c'];
     expect(await after(15 * HOUR)).toContainEqual(['acme', 'new', [{ kind: 'page', count: 1 }]]);
     expect(runRound.mock.calls.find(([round]) => round.voice.id === 'acme')[0].pages).toEqual([
-      { server: 'browser-work', start: 'https://publish.buffer.com/', hosts: [], name: 'Buffer' },
+      {
+        server: 'browser-work',
+        start: 'https://publish.buffer.com/',
+        hosts: [],
+        name: 'Buffer',
+        version: 'work|buffer|2026-03-03',
+      },
     ]);
   });
 

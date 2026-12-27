@@ -68,6 +68,11 @@ export interface IInitiativeVisit {
   gone?: boolean;
   matter?: string | null;
   lines?: string[];
+  /** The page was longer than what is read of it. */
+  truncated?: boolean;
+  /** The day a round was last started for its news, and whether news waits for the next. */
+  told?: string;
+  untold?: boolean;
 }
 
 /** What the last pass made of every voice's open matters, by their keys. */

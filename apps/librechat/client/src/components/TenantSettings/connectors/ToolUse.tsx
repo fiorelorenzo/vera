@@ -99,6 +99,9 @@ export function PageVisits() {
               {visit.name} ({visit.profile})
             </p>
             <p className="text-text-secondary">{lastVisit(visit, t)}</p>
+            {visit.truncated && (
+              <p className="text-text-secondary">{t('com_tenant_settings_page_visit_truncated')}</p>
+            )}
           </li>
         ))}
       </ul>

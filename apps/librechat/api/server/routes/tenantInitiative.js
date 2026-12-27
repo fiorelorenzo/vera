@@ -105,6 +105,7 @@ router.get('/visits', async (req, res) => {
             profile,
             ...(last?.at && { at: last.at }),
             outcome: !signedIn || last?.out ? 'signed_out' : last?.outcome,
+            ...(last?.truncated && { truncated: true }),
           };
         }),
     );

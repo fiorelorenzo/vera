@@ -5,19 +5,21 @@
  * connector of and its browser profile is signed in to. Which service, voice and address is the Settings service's answer
  * (`visits` of `/v1/initiative/sources`); nothing here chooses one.
  *
- * Kept per profile and service: the day it was visited, and hashes of the lines that carry words or numbers, with the times
- * taken out, so "3 min ago" is no news. A line not seen before is news; the first visit is the baseline. No text of a page is
- * kept or logged.
+ * Kept per profile and service: the day it was visited, and hashes of the words of its lines, with dates, times and numbers
+ * taken out, so "3 min ago" or one more view is no news. A line of three words or more not seen before is news; the first visit
+ * is the baseline. No text of a page is kept or logged.
  *
- * A page that asks to sign in, or a sign-in the detector no longer sees, is one matter asking the person to sign in again, and
- * the page is left alone until the sign-in is back: the detector sees it again or sees a new session, or the person marks the
- * matter done.
+ * A page that asks to sign in, or a sign-in the detector no longer sees, is one matter asking the person to sign in again. The
+ * page is left alone until the sign-in may be back (the detector sees it again or sees a new session, or the person marks the
+ * matter done), is then tried once a day at most, and the matter is settled only by a visit that read it.
  */
 const { createHash } = require('node:crypto');
 const { MORNING_HOUR } = require('./timezone');
 
 /** The most one check of one person spends on visits; what is left is visited at the next. */
 const VISITS_BUDGET_MS = 3 * 60 * 1000;
+/** The most browser profiles one check wakes. */
+const MAX_PROFILES = 2;
 /** A page with fewer lines than this did not load. */
 const MIN_LINES = 5;
 const MAX_LINES = 2000;
@@ -26,20 +28,40 @@ const SIGN_IN = 'signin';
 
 const UNIT =
   '(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|months?|y|years?|second[oi]|minut[oi]|or[ae]|giorn[oi]|settiman[ae]|mes[ei]|ann[oi])';
-/** What says when, relative to the moment of reading, and so differs at every reading of the same page. */
-const TIMES = [
+/** What says when, relative to the moment of reading, in words as much as in digits: taken out before the words are. */
+const AGO = [
   new RegExp(`\\b(?:in )?(?:\\d+|an?|un[ao']?) ?${UNIT}\\.?(?: (?:ago|fa|left))`, 'g'),
-  new RegExp(`\\bin \\d+ ?${UNIT}\\b`, 'g'),
-  /\b\d+ ?(?:s|m|h|d|w)\b/g,
-  /\b\d{1,2}[:.]\d{2}(?: ?[ap]\.?m\.?)?/g,
-  /\b(?:just now|now|today|yesterday|tomorrow|adesso|poco fa|oggi|ieri|domani|last seen)\b/g,
-  /\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|satur|sun)(?:day)?\b/g,
-  /(?<![a-zà-ù])(?:luned|marted|mercoled|gioved|venerd)ì|\b(?:sabato|domenica)\b/g,
+  new RegExp(`\\bin (?:\\d+|an?) ?${UNIT}\\b`, 'g'),
 ];
+/** Words that only say when: months, weekdays, and what is left of a date or a clock time once its digits are gone. */
+const WHEN = new Set(
+  `january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec
+  gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre gen mag giu lug ago set ott dic
+  monday tuesday wednesday thursday friday saturday sunday mon tue tues wed thu thur thurs fri sat sun
+  lunedì martedì mercoledì giovedì venerdì sabato domenica lun mer gio ven sab dom
+  today yesterday tomorrow now just am pm oggi ieri domani adesso ora`.split(/\s+/),
+);
+/** A line says something of its own from this many words on: a shorter one is read with the last such line before it. */
+const MIN_WORDS = 3;
+/** Marks the hash of a line that can be news. */
+const SAYS = '+';
 
-/** The hashes of what a tree says: each node's words and value, without its uid, its address and any time. */
+/** The words of a line: no date, weekday, clock time, count or percentage, and nothing of a line that is only numbers. */
+function wordsOf(text) {
+  return AGO.reduce((rest, time) => rest.replace(time, ' '), text.toLowerCase())
+    .split(/\s+/)
+    .filter((token) => !/\p{N}/u.test(token))
+    .flatMap((token) => token.match(/\p{L}+/gu) ?? [])
+    .filter((word) => !WHEN.has(word));
+}
+
+/**
+ * The hashes of what a tree says: each node's words and value, without its uid, its address, any time or number. A short one
+ * ("Failed") is hashed with the line before it that says more, so a post that turns from scheduled to failed is another line.
+ */
 function pageLines(tree) {
   const found = new Set();
+  let context = '';
   for (const line of tree.split('\n')) {
     const node = /^\s*uid=\S+ (\S+) "(.*?)"(?: (.*))?$/.exec(line);
     /** A line with no words of a node's own says nothing; one with no uid is the rest of a name that runs over lines. */
@@ -47,12 +69,20 @@ function pageLines(tree) {
     if (node) {
       text = `${node[2]} ${/\bvalue="([^"]*)"/.exec(node[3] ?? '')?.[1] ?? ''}`;
     }
-    const said = TIMES.reduce((rest, time) => rest.replace(time, ' '), text.toLowerCase())
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (/[\p{L}\p{N}]/u.test(said)) {
-      found.add(createHash('sha256').update(said).digest('base64url').slice(0, 16));
+    const words = wordsOf(text);
+    if (words.length === 0) {
+      continue;
     }
+    let said = words.join(' ');
+    let news = words.length >= MIN_WORDS;
+    if (news) {
+      context = said;
+    } else if (context) {
+      said = `${context} | ${said}`;
+      news = true;
+    }
+    const hash = createHash('sha256').update(said).digest('base64url').slice(0, 16);
+    found.add(news ? `${SAYS}${hash}` : hash);
     if (found.size >= MAX_LINES) {
       break;
     }
@@ -60,16 +90,20 @@ function pageLines(tree) {
   return [...found];
 }
 
-/** What the read mode answered, as the visit's outcome. */
+/** What the read mode answered, as the visit's outcome. `later` is not the day's visit: the next check tries again. */
 function pageOutcome({ text, isError }) {
   if (isError) {
     if (text.startsWith('signed_out')) {
       return { outcome: 'signed_out' };
     }
-    return { outcome: text.startsWith('Not read: a person') ? 'held' : 'failed' };
+    /** A person has the profile, or there is no memory to start its browser. */
+    const later = /^(?:Not read: a person|Not opened: the browser profile could not be started)/;
+    return { outcome: later.test(text) ? 'later' : 'failed' };
   }
   const lines = pageLines(text);
-  return lines.length < MIN_LINES ? { outcome: 'failed' } : { outcome: 'read', lines };
+  return lines.length < MIN_LINES
+    ? { outcome: 'failed' }
+    : { outcome: 'read', lines, truncated: /^\[left out:/m.test(text) };
 }
 
 /**
@@ -88,6 +122,7 @@ async function runVisits({ person, visits, before = [], local, visit, signIn, no
   const kept = new Map(before.map((entry) => [entry.key, { ...entry }]));
   const changed = [];
   const started = now();
+  const woken = new Set();
   const save = (of, more) =>
     kept.set(of.key, {
       ...kept.get(of.key),
@@ -97,8 +132,10 @@ async function runVisits({ person, visits, before = [], local, visit, signIn, no
       name: of.name,
       ...more,
     });
-  const askToSignIn = async (of, more) => {
-    const matter = kept.get(of.key)?.matter ?? (await signIn.ask(person, of));
+  /** `again`: the person said it was done and the page still asks, so the matter opens again. */
+  const askToSignIn = async (of, more, again = false) => {
+    const held = again ? null : kept.get(of.key)?.matter;
+    const matter = held ?? (await signIn.ask(person, of));
     save(of, { ...more, out: true, matter });
   };
   /** The longest unvisited first, so none is always the one the budget leaves out. */
@@ -114,43 +151,51 @@ async function runVisits({ person, visits, before = [], local, visit, signIn, no
       }
       continue;
     }
+    let done = false;
     if (last?.out) {
-      const back = last.gone || last.stamp !== of.stamp || (await signIn.done(person, last.matter));
-      if (!back) {
+      done = await signIn.done(person, last.matter);
+      if (!(last.gone || last.stamp !== of.stamp || done)) {
         continue;
       }
-      await signIn.settle(person, last.matter);
-      save(of, { out: false, gone: false, matter: null, day: null });
-      last = kept.get(of.key);
     }
     if (
       local.hour < MORNING_HOUR ||
       last?.day === local.day ||
-      now() - started >= VISITS_BUDGET_MS
+      now() - started >= VISITS_BUDGET_MS ||
+      (!woken.has(of.profile) && woken.size >= MAX_PROFILES)
     ) {
       continue;
     }
+    woken.add(of.profile);
     const seen = await visit(of);
-    /** A person had the profile: not this day's visit, tried again at the next check. */
-    if (seen.outcome === 'held') {
+    /** Not this day's visit: tried again at the next check. */
+    if (seen.outcome === 'later') {
       continue;
     }
     const at = new Date(now());
     const today = { day: local.day, at, outcome: seen.outcome, stamp: of.stamp };
     if (seen.outcome === 'signed_out') {
-      await askToSignIn(of, today);
+      await askToSignIn(of, today, done);
       continue;
     }
     if (seen.outcome !== 'read') {
       save(of, today);
       continue;
     }
+    if (last?.out) {
+      await signIn.settle(person, last.matter);
+      last = { ...last, out: false };
+    }
     const known = new Set(last?.lines);
-    if (known.size > 0 && seen.lines.some((line) => !known.has(line))) {
+    if (known.size > 0 && seen.lines.some((line) => line.startsWith(SAYS) && !known.has(line))) {
       changed.push(of);
     }
     save(of, {
       ...today,
+      out: false,
+      gone: false,
+      matter: null,
+      truncated: seen.truncated,
       lines: [...new Set([...seen.lines, ...known])].slice(0, MAX_LINES),
     });
   }

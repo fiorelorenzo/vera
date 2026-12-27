@@ -199,3 +199,9 @@ test('what the head takes for a read is nothing the guard holds as changing a pa
   );
   expect([...MOUNT_READS].filter((tool) => mutating.includes(tool))).toEqual([]);
 });
+
+test('a matter from a changed page is as of that visit, so a later one is new again', async () => {
+  const box = await toolbox([{ server: 'browser-acme', start: START, version: 'work|buffer|2026-03-02' }]);
+  expect(box.versionOf(START)).toBe('work|buffer|2026-03-02');
+  await box.close();
+});

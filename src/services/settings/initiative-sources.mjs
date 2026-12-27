@@ -12,8 +12,8 @@
 // `toolUse` says, per connector, how many of its tools a round uses and why the others are skipped: Settings shows it.
 //
 // `visits` are the pages of the daily visit (`known-pages.mjs`): per browser profile the voice mounts, the services it is signed
-// in to (or was: `signedIn: false`) that the voice has no connector of. A profile and service go to one voice, the first in the
-// file that mounts it, however many do. The address is the table's: the head never decides one.
+// in to (or was: `signedIn: false`) that no voice on the profile has a connector of. A profile and service go to one voice, the one
+// whose browser it is (the fewest mounts, the general voice last). The address is the table's: the head never decides one.
 //
 // A tool is offered only when the voice holds it (`deny`, `keep`) and it is known to only read (`isRead`): nothing else is ever named.
 // `tools` are candidates, the first one the server lists is called. `pattern` cuts a text answer into items; without it the answer is JSON.
@@ -137,22 +137,37 @@ const connects = (tenant, page, mounted) =>
     && [server.name, catalogEntry(server, tenant)?.id, server.transport?.url, ...(server.transport?.args ?? [])].some((said) => said && page.connector.test(String(said))));
 
 /**
- * The visits of one voice: what its own browser profiles are signed in to and it has no connector of. `taken` holds the profiles
- * and services another voice already has.
+ * The visits of each voice the person may use, by voice id. A profile and service go to the voice whose browser it is: of those
+ * that mount the profile, the one with the fewest mounts, and the general voice (the one new chats start on) only where no other
+ * mounts it. None where any of them holds a connector of the service: what a page would show is already read, or is an account
+ * another voice has.
  */
-function visitsOf(tenant, mounted, signIns, taken) {
-  return mounted.filter((server) => isBrowserMount(server.name) && Object.hasOwn(signIns, server.name)).flatMap((server) => {
-    const { profile, items } = signIns[server.name];
-    return Object.entries(SERVICE_PAGES).flatMap(([service, page]) => {
-      const key = `${profile}|${service}`;
-      if (taken.has(key) || connects(tenant, page, mounted)) return [];
-      taken.add(key);
+function visitsOf(tenant, reached, signIns) {
+  const profiles = new Map();
+  for (const { voice, mounted } of reached) {
+    for (const server of mounted) {
+      if (!isBrowserMount(server.name) || !Object.hasOwn(signIns, server.name)) continue;
+      const { profile, items } = signIns[server.name];
+      const found = profiles.get(profile) ?? { items, holders: new Map() };
+      if (!found.holders.has(voice.id)) found.holders.set(voice.id, { voice, mounted, server: server.name });
+      profiles.set(profile, found);
+    }
+  }
+  const general = (reached.find(({ voice }) => voice.softDefault) ?? reached[0])?.voice.id;
+  const visits = new Map();
+  for (const [profile, { items, holders }] of profiles) {
+    const all = [...holders.values()];
+    const others = all.filter(({ voice }) => voice.id !== general);
+    // A stable sort, so voices with as many mounts keep the file's order.
+    const [owner] = [...(others.length > 0 ? others : all)].sort((a, b) => a.mounted.length - b.mounted.length);
+    for (const [service, page] of Object.entries(SERVICE_PAGES)) {
+      if (all.some(({ mounted }) => connects(tenant, page, mounted))) continue;
       const signIn = items.find((item) => item.key === service);
-      return [{
-        key,
+      visits.set(owner.voice.id, [...(visits.get(owner.voice.id) ?? []), {
+        key: `${profile}|${service}`,
         service,
         name: serviceByKey(service).name,
-        server: server.name,
+        server: owner.server,
         profile,
         start: page.start,
         hosts: page.hosts,
@@ -160,9 +175,10 @@ function visitsOf(tenant, mounted, signIns, taken) {
         signedIn: signIn !== undefined,
         // Changes when the person signs in again: the session's end and when it was first seen.
         ...(signIn ? { stamp: `${signIn.since ?? ""}|${signIn.expiresAt ?? ""}` } : {}),
-      }];
-    });
-  });
+      }]);
+    }
+  }
+  return visits;
 }
 
 /**
@@ -171,11 +187,12 @@ function visitsOf(tenant, mounted, signIns, taken) {
  * @param {Record<string, { profile: string, items: object[] }>} [signIns] by browser mount (`browsers.signInsByMount`)
  */
 export function initiativeSources(tenant, caller, signIns = {}) {
-  const taken = new Set();
-  const voices = reachedVoices(tenant, normalizeEmail(caller?.email)).map(({ voice, mounted }) => ({
+  const reached = reachedVoices(tenant, normalizeEmail(caller?.email));
+  const visits = visitsOf(tenant, reached, signIns);
+  const voices = reached.map(({ voice, mounted }) => ({
     id: voice.id,
     sources: mounted.flatMap((server) => probesOf(tenant, voice, server)),
-    visits: visitsOf(tenant, mounted, signIns, taken),
+    visits: visits.get(voice.id) ?? [],
     servers: mounted.filter(readable(tenant)).map((server) => server.name),
     memory: mounted
       .filter((server) => server.memory !== undefined && held(voice, server, "recall"))

@@ -19,6 +19,7 @@ const buffer = {
   key: 'work|buffer',
   server: 'browser-work',
   voice: 'acme',
+  profile: 'work',
   name: 'Buffer',
   signedIn: true,
   stamp: 'a',
@@ -74,16 +75,64 @@ test('the first visit is the baseline, the same page with other times is no news
     'Next at 18:00',
   );
   expect(await run([buffer], DAY)).toEqual([]);
-  state.page = tree(
-    'Queue',
-    '4 posts scheduled',
-    'Spring offer',
-    'Sent 1 day ago',
-    'Next at 10:30',
-  );
+  state.page = tree('Queue', '3 posts scheduled', 'A post failed to publish', 'Sent 1 day ago');
   expect(await run([buffer], DAY)).toEqual(['work|buffer']);
   expect(await run([buffer], DAY)).toEqual([]);
   expect(JSON.stringify(state.kept)).not.toContain('Spring offer');
+});
+
+test('dates, counts, percentages and times are no news; a short status is read with the line before it', () => {
+  const news = (before, after) => {
+    const known = new Set(pageLines(tree(...before)));
+    return pageLines(tree(...after)).some((line) => line.startsWith('+') && !known.has(line));
+  };
+  expect(news(['Reach of the last post 1,204 views'], ['Reach of the last post 1,219 views'])).toBe(false);
+  expect(news(['Spring offer goes out Sat 14:32'], ['Spring offer goes out Sat 12/26'])).toBe(false);
+  expect(news(['Page performance December 27'], ['Page performance December 28'])).toBe(false);
+  expect(news(['Spring offer for members', '2 days ago'], ['Spring offer for members', 'an hour ago'])).toBe(false);
+  expect(news(['Engagement went up by 4%', '12'], ['Engagement went up by 7.5%', '31'])).toBe(false);
+  expect(news(['Queue'], ['Queue', 'Drafts'])).toBe(false);
+  expect(news(['Queue'], ['Queue', 'A new post waits'])).toBe(true);
+  expect(
+    news(
+      ['Spring offer for members', 'Scheduled', '09:00'],
+      ['Spring offer for members', 'Failed', '09:00'],
+    ),
+  ).toBe(true);
+  expect(
+    news(['Spring offer is scheduled for Tuesday'], ['Spring offer failed to publish']),
+  ).toBe(true);
+});
+
+test('a start refused for lack of memory costs no day, and one check wakes two profiles at most', async () => {
+  const { state, visit, run } = world();
+  state.answer = { isError: true, text: 'Not opened: the browser profile could not be started.' };
+  await run();
+  await run([buffer], 60 * 60 * 1000);
+  expect(visit).toHaveBeenCalledTimes(2);
+  state.answer = null;
+  const on = (profile, name) => ({ ...buffer, key: `${profile}|${name}`, profile });
+  const all = [on('a', 'buffer'), on('a', 'meta'), on('b', 'buffer'), on('c', 'buffer')];
+  visit.mockClear();
+  await run(all, DAY);
+  expect(visit.mock.calls.map(([of]) => of.key)).toEqual(['a|buffer', 'a|meta', 'b|buffer']);
+  await run(all, 60 * 60 * 1000);
+  expect(visit.mock.calls.at(-1)[0].key).toBe('c|buffer');
+});
+
+test('a session that rolls its cookie while dead is tried once a day and settles nothing', async () => {
+  const { state, signIn, visit, run } = world();
+  await run();
+  state.answer = { isError: true, text: 'signed_out: this profile is not signed in there' };
+  await run([buffer], DAY);
+  for (const stamp of ['b', 'c', 'd']) {
+    await run([{ ...buffer, stamp }], 60 * 60 * 1000);
+  }
+  expect(visit).toHaveBeenCalledTimes(2);
+  await run([{ ...buffer, stamp: 'e' }], DAY);
+  expect(visit).toHaveBeenCalledTimes(3);
+  expect(signIn.ask).toHaveBeenCalledTimes(1);
+  expect(signIn.settle).not.toHaveBeenCalled();
 });
 
 test('a person holding the profile costs no day: the next check tries again; a failure counts', async () => {
@@ -109,6 +158,7 @@ test('signed out asks once and nothing is retried until the sign-in is back', as
   expect(visit).toHaveBeenCalledTimes(2);
   state.answer = null;
   await run([{ ...buffer, stamp: 'b' }], DAY);
+  expect(state.kept[0].out).toBe(false);
   expect(signIn.settle).toHaveBeenCalledWith(person, 'matter-1');
   expect(visit).toHaveBeenCalledTimes(3);
 });

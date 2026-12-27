@@ -59,6 +59,7 @@ export type PageVisit = {
   profile: string;
   at?: string;
   outcome?: 'read' | 'failed' | 'signed_out';
+  truncated?: boolean;
 };
 
 export function usePageVisitsQuery() {

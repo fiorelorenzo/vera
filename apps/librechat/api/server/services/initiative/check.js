@@ -193,6 +193,24 @@ function createInitiativeCheck({
     return { others: [...theirs].map(([owner, items]) => ({ voice: owner, items })), cost };
   };
 
+  /**
+   * The keys of the pages that start a round for `voice` now: one round for page news a day, so what changes after it is
+   * marked on the visit and waits for the next day's.
+   */
+  function pageNews(visited, voice, day) {
+    const mine = (visited?.kept ?? []).filter((visit) => visit.voice === voice);
+    const changed = new Set((visited?.changed ?? []).map(({ key }) => key));
+    const fresh = mine.filter((visit) => visit.untold || changed.has(visit.key));
+    const told = mine.some((visit) => visit.told === day);
+    for (const visit of fresh) {
+      visit.untold = told;
+      if (!told) {
+        visit.told = day;
+      }
+    }
+    return told ? [] : fresh.map(({ key }) => key);
+  }
+
   async function urgent(person, voices) {
     if (!pushUrgent || voices == null) {
       return;
@@ -373,11 +391,13 @@ function createInitiativeCheck({
       for (const { kind, count } of waiting?.news ?? []) {
         counts.set(kind, (counts.get(kind) ?? 0) + count);
       }
-      const changed = visited?.changed.filter((visit) => visit.voice === voice.id) ?? [];
-      if (changed.length > 0) {
-        counts.set('page', (counts.get('page') ?? 0) + changed.length);
+      const pageKeys = [
+        ...new Set([...(waiting?.pages ?? []), ...pageNews(visited, voice.id, local.day)]),
+      ];
+      const added = pageKeys.length - (waiting?.pages?.length ?? 0);
+      if (added > 0) {
+        counts.set('page', (counts.get('page') ?? 0) + added);
       }
-      const pageKeys = [...new Set([...(waiting?.pages ?? []), ...changed.map(({ key }) => key)])];
       /** A chat is one, however often it was noticed. */
       for (const { kind } of items.filter(({ kind }) => isMessaging(kind))) {
         counts.set(kind, (counts.get(kind) ?? 0) + 1);
@@ -437,7 +457,15 @@ function createInitiativeCheck({
       /** The addresses are the Settings service's, as it says them now: only which pages changed was kept. */
       const pages = (voice.visits ?? [])
         .filter(({ key, signedIn }) => signedIn && pageKeys.includes(key))
-        .map(({ server, start, hosts, name, what }) => ({ server, start, hosts, name, what }));
+        .map(({ key, server, start, hosts, name, what }) => ({
+          server,
+          start,
+          hosts,
+          name,
+          what,
+          /** What a matter from this page is as of: the next visit that finds news makes it new again. */
+          version: `${key}|${visited?.kept.find((visit) => visit.key === key)?.day ?? ''}`,
+        }));
       const round = { voice, reason, news, items, others, shared, pageKeys, pages };
       /** As it is kept to be asked again: its items have then had their second try. */
       const again = () =>
