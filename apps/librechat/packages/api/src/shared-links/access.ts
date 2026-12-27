@@ -1,6 +1,14 @@
 import { ResourceType, PermissionBits, PrincipalType } from 'librechat-data-provider';
-import { getTenantId, runAsSystem, tenantStorage, createMethods } from '@librechat/data-schemas';
-import type { IUser, ShareMethods } from '@librechat/data-schemas';
+import {
+  passOf,
+  openListed,
+  getTenantId,
+  runAsSystem,
+  tenantStorage,
+  createMethods,
+  installationWork,
+} from '@librechat/data-schemas';
+import type { IUser, ShareMethods, Pass } from '@librechat/data-schemas';
 import type { Request, Response, NextFunction } from 'express';
 import type { ShareContentPreflight } from './protection';
 import { AccessControlService } from '~/acl/accessControlService';
@@ -13,6 +21,8 @@ interface SharedLinkAccessRequest extends Request {
   shareTenantId?: string;
   shareConversationId?: string;
   shareOwnerId?: string;
+  /** TENANT-ONLY: what the grant found here opens: this link and what it brings, for `readThrough`. */
+  sharePass?: Pass;
 }
 
 export interface SharedLinkAccessDeps {
@@ -126,6 +136,8 @@ export function createSharedWithMeLister<TOwner extends SharedLinkOwner>(
     if (granted.length === 0) {
       return [];
     }
+    /* TENANT-ONLY: the links their grants name, open to this request. */
+    openListed(ResourceType.SHARED_LINK, userId, granted);
 
     const open = await methods.findOpenSharedLinksAmong(granted, userId);
     /** As the view: a link from before grants is not served where nothing moves it to them. */
@@ -214,7 +226,9 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
     // different tenant — still resolves. Access remains gated by the ACL check
     // below, which runs under the share's own tenant, so this only broadens the
     // lookup, never the authorization.
-    let rawShare = viewerTenantId ? await findShare() : await runAsSystem(findShare);
+    let rawShare = viewerTenantId
+      ? await installationWork('grant-check', findShare)
+      : await runAsSystem(findShare);
     if (!rawShare && viewerTenantId) {
       rawShare = await runAsSystem(findShare);
     }
@@ -236,6 +250,7 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
       sharedRequest.shareTenantId = rawShare.tenantId;
       sharedRequest.shareConversationId = rawShare.conversationId;
       sharedRequest.shareOwnerId = rawShare.user;
+      sharedRequest.sharePass = passOf('chat', { ...rawShare, shareId });
       next();
     };
 
@@ -248,18 +263,18 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
       return runAsSystem(fn);
     };
 
-    await runWithTenant(async () => {
+    /** Why the viewer may not have it, or undefined where the grant opens it. */
+    const refusal = async (): Promise<[number, string] | undefined> => {
+      const notFound: [number, string] = [404, 'Shared link not found'];
       if (deps.isOwnerServing && !(await deps.isOwnerServing(rawShare.user))) {
-        res.status(404).json({ message: 'Shared link not found' });
-        return;
+        return notFound;
       }
 
       const isLegacy = 'isPublic' in rawShare;
 
       if (isLegacy) {
         if (!isAutoMigrateEnabled()) {
-          res.status(403).json({ message: 'Legacy shared link requires migration' });
-          return;
+          return [403, 'Legacy shared link requires migration'];
         }
         await autoMigrateLegacyLink(rawShare);
       }
@@ -269,31 +284,19 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
         !publicGranted ||
         deps.honoursPublicGrant == null ||
         (await deps.honoursPublicGrant(rawShare.user));
+      const signedOut: [number, string] = [401, 'Authentication required'];
 
       if (publicGranted && honoured) {
-        if (isEnabled(process.env.ALLOW_SHARED_LINKS_PUBLIC)) {
-          continueRequest();
-          return;
-        }
-
-        if (!user) {
-          res.status(401).json({ message: 'Authentication required' });
-          return;
-        }
-
-        continueRequest();
-        return;
+        return isEnabled(process.env.ALLOW_SHARED_LINKS_PUBLIC) || user ? undefined : signedOut;
       }
 
       if (!user) {
-        res.status(401).json({ message: 'Authentication required' });
-        return;
+        return signedOut;
       }
 
       const userId = user.id ?? user._id?.toString();
       if (!userId) {
-        res.status(404).json({ message: 'Shared link not found' });
-        return;
+        return notFound;
       }
 
       const hasAccess = await aclService.checkPermission({
@@ -308,13 +311,18 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
         directOnly: !honoured,
       });
 
-      if (!hasAccess) {
-        // Product patch: a signed-in person with no grant gets what a link that never existed gets, so a link's existence is not
-        // learned by guessing ids (upstream answers 403 here).
-        res.status(404).json({ message: 'Shared link not found' });
+      // Product patch: a signed-in person with no grant gets what a link that never existed gets, so a link's existence is not
+      // learned by guessing ids (upstream answers 403 here).
+      return hasAccess ? undefined : notFound;
+    };
+
+    await runWithTenant(async () => {
+      const refused = await installationWork('grant-check', refusal);
+      if (refused) {
+        const [status, message] = refused;
+        res.status(status).json({ message });
         return;
       }
-
       continueRequest();
     });
   };

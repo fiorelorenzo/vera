@@ -35,6 +35,8 @@ export interface IInitiativeItem {
   id: string;
   /** The card it is about, where the id is a notification's. */
   key?: string;
+  /** The source it came from (`<kind>|<account or server>`), absent for the person's own chats. */
+  from?: string;
   /** It was already given back once. */
   again?: boolean;
   /** Counted and not named to the round: no other voice reads where it came from. */

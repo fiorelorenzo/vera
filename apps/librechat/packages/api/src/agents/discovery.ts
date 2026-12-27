@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, openGranted, installationWork } from '@librechat/data-schemas';
 import {
   ResourceType,
   PermissionBits,
@@ -210,7 +210,10 @@ async function initializeReferencedAgent(
   params: DiscoverConnectedAgentsParams,
   deps: DiscoverConnectedAgentsDeps,
 ): Promise<{ agent: Agent; config: InitializedAgent } | null> {
-  const agent = await detachOnAbort(deps.getAgent({ id: agentId }), params.signal);
+  const agent = await detachOnAbort(
+    installationWork('grant-check', () => deps.getAgent({ id: agentId })),
+    params.signal,
+  );
   if (!agent) {
     logger.warn(`[initializeReferencedAgent] Agent ${agentId} not found, skipping`);
     deps.onAgentSkipped?.(agentId);
@@ -239,6 +242,7 @@ async function initializeReferencedAgent(
     deps.onAgentSkipped?.(agentId);
     return null;
   }
+  openGranted(params.resourceType ?? ResourceType.AGENT, agent);
 
   const validateAgentModel = deps.validateAgentModel ?? defaultValidateAgentModel;
   const validation = await detachOnAbort(

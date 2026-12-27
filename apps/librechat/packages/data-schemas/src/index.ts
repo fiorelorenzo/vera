@@ -184,6 +184,20 @@ export {
   isReservedTenantId,
 } from './config/tenantContext';
 export type { TenantContext } from './config/tenantContext';
+export {
+  SHARED_KINDS,
+  INSTALLATION_REASONS,
+  PassError,
+  passOf,
+  readThrough,
+  leaveOpen,
+  openGranted,
+  openListed,
+  bringToPass,
+  isOpened,
+  installationWork,
+} from './tenant/door';
+export type { Pass, SharedKind, InstallationReason } from './tenant/door';
 /* TENANT-ONLY: the one tenant a head serves where no signed-in account says, and the rule for native queries. */
 export {
   installationTenantId,

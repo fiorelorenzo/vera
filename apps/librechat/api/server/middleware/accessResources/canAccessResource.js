@@ -1,4 +1,9 @@
-const { logger, ResourceCapabilityMap } = require('@librechat/data-schemas');
+const {
+  logger,
+  openGranted,
+  installationWork,
+  ResourceCapabilityMap,
+} = require('@librechat/data-schemas');
 const { hasCapability } = require('~/server/middleware/roles/capabilities');
 const { checkPermission } = require('~/server/services/PermissionService');
 
@@ -82,6 +87,8 @@ const canAccessResource = (options) => {
         logger.debug(
           `[canAccessResource] ${cap} bypass for user ${req.user.id} on ${resourceType} ${rawResourceId}`,
         );
+        /* TENANT-ONLY: the capability is the grant; the route's parameter is the record's own id or its custom one. */
+        openGranted(resourceType, { _id: rawResourceId, id: rawResourceId });
         return next();
       }
       const userId = req.user.id;
@@ -94,7 +101,10 @@ const canAccessResource = (options) => {
           `[canAccessResource] Resolving ${resourceType} custom ID ${rawResourceId} to ObjectId`,
         );
 
-        const resolutionResult = await idResolver(rawResourceId);
+        /* TENANT-ONLY: the record is looked up to ask for its grant. */
+        const resolutionResult = await installationWork('grant-check', () =>
+          idResolver(rawResourceId),
+        );
 
         if (!resolutionResult) {
           logger.warn(`[canAccessResource] ${resourceType} not found: ${rawResourceId}`);
@@ -130,6 +140,7 @@ const canAccessResource = (options) => {
         logger.debug(
           `[canAccessResource] User ${userId} has permission ${requiredPermission} on ${resourceType} ${rawResourceId} (${resourceId})`,
         );
+        openGranted(resourceType, resourceInfo ?? { _id: resourceId });
 
         req.resourceAccess = {
           resourceType,

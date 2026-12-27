@@ -4,6 +4,7 @@ import { isMainThread } from 'worker_threads';
 import {
   tenantStorage,
   getTenantId,
+  installationWork,
   logger,
   SYSTEM_TENANT_ID,
   isReservedTenantId,
@@ -60,7 +61,8 @@ export function createPreAuthTenantGuard(
   return (_req, res, next): void => {
     const tenantId = getTenantId()?.trim();
     if (!isStrict() || (tenantId && tenantId !== SYSTEM_TENANT_ID)) {
-      next();
+      /* TENANT-ONLY: what is read from here on says who is asking. */
+      void installationWork('sign-in', next);
       return;
     }
     if (options.failureRedirect) {

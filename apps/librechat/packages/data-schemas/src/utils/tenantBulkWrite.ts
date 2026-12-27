@@ -7,6 +7,7 @@ import {
   sanitizeTenantMutation,
   isTenantIsolationStrict,
 } from '~/tenant/policy';
+import { guardPass } from '~/tenant/door';
 import { isOwnerReportOn, reportFilter, reportRecord, reportUpsert } from '~/tenant/ownerReport';
 import logger from '~/config/winston';
 
@@ -43,6 +44,7 @@ export async function tenantSafeBulkWrite<T>(
   options?: MongooseBulkWriteOptions,
 ): Promise<BulkWriteResult> {
   const scope = resolveTenantScope(`bulkWrite on ${model.modelName}`);
+  guardPass(model.collection.collectionName, 'bulkWrite');
 
   // Strip tenantId from update documents unconditionally — application code
   // must never control tenantId via update payloads regardless of context.

@@ -20,7 +20,7 @@ import { withMongo, getMongoUri } from '../db';
  * (see `principal-type-labels.spec.ts`).
  */
 
-const SEARCH_LABEL = 'Search for people or groups by name or email';
+const SEARCH_LABEL = 'Find a person or a role';
 const SEARCH_PATH = '/api/permissions/search-principals';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -68,8 +68,8 @@ async function openShareDialog(page: Page): Promise<{ dialog: Locator; agentId: 
   await form.getByRole('combobox', { name: 'Agent', exact: true }).click();
   await page.getByRole('option', { name: agentName, exact: true }).click();
   await expect(form.getByLabel('Agent name')).toHaveValue(agentName);
-  await page.getByRole('button', { name: `Share ${agentName}` }).click();
-  const dialog = page.getByRole('dialog', { name: `Share ${agentName}` });
+  await page.getByRole('button', { name: `Who sees ${agentName}: Only you` }).click();
+  const dialog = page.getByRole('dialog', { name: `Who sees ${agentName}` });
   await expect(dialog).toBeVisible();
   return { dialog, agentId: agent.id };
 }

@@ -1,22 +1,26 @@
-import { useState, useEffect } from 'react';
 import {
   useGetResourcePermissionsQuery,
   useUpdateResourcePermissionsMutation,
 } from 'librechat-data-provider/react-query';
-import type { TPrincipal, ResourceType, AccessRoleIds } from 'librechat-data-provider';
+import type {
+  TPrincipal,
+  ResourceType,
+  TGetResourcePermissionsResponse,
+} from 'librechat-data-provider';
+import type { UseQueryOptions } from '@tanstack/react-query';
 import { getResourceConfig } from '~/utils';
 
 /**
  * Hook to manage resource permission state including current shares, public access, and mutations
  * @param resourceType - Type of resource (e.g., ResourceType.AGENT, ResourceType.PROMPTGROUP, ResourceType.MCPSERVER)
  * @param resourceDbId - Database ID of the resource
- * @param isModalOpen - Whether the modal is open (for effect dependencies)
+ * @param queryOptions - How the grants are kept fresh, where a surface shows them all the time
  * @returns Object with permission state and update mutation
  */
 export const useResourcePermissionState = (
   resourceType: ResourceType,
   resourceDbId: string | null | undefined,
-  isModalOpen: boolean = false,
+  queryOptions?: UseQueryOptions<TGetResourcePermissionsResponse>,
 ) => {
   const config = getResourceConfig(resourceType);
 
@@ -31,6 +35,7 @@ export const useResourcePermissionState = (
     refetch: refetchPermissions,
   } = useGetResourcePermissionsQuery(resourceType, resourceDbId || '', {
     enabled: isValidResourceId,
+    ...queryOptions,
   });
 
   const updatePermissionsMutation = useUpdateResourcePermissionsMutation();
@@ -53,20 +58,6 @@ export const useResourcePermissionState = (
   const currentIsPublic = permissionsData?.public ?? false;
   const currentPublicRole = permissionsData?.publicAccessRoleId || config?.defaultViewerRoleId;
 
-  // State for managing public access
-  const [isPublic, setIsPublic] = useState(false);
-  const [publicRole, setPublicRole] = useState<AccessRoleIds | undefined>(
-    config?.defaultViewerRoleId,
-  );
-
-  // Sync state with permissions data when modal opens
-  useEffect(() => {
-    if (permissionsData && isModalOpen) {
-      setIsPublic(currentIsPublic ?? false);
-      setPublicRole(currentPublicRole);
-    }
-  }, [permissionsData, isModalOpen, currentIsPublic, currentPublicRole]);
-
   return {
     config,
     permissionsData,
@@ -78,9 +69,5 @@ export const useResourcePermissionState = (
     currentShares,
     currentIsPublic,
     currentPublicRole,
-    isPublic,
-    setIsPublic,
-    publicRole,
-    setPublicRole,
   };
 };

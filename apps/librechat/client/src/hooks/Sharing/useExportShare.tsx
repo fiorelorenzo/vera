@@ -1,14 +1,13 @@
 import { useState, useRef } from 'react';
-import { useRecoilValue } from 'recoil';
 import { Upload, Share2 } from 'lucide-react';
-import { PermissionTypes, Permissions } from 'librechat-data-provider';
+import { useRecoilValue, useSetRecoilState } from 'recoil';
 import { useGetSharedLinkQuery } from 'librechat-data-provider/react-query';
 import type { ReactNode } from 'react';
 import type * as t from '~/common';
 import ExportModal from '~/components/Nav/ExportConversation/ExportModal';
-import ChatShare from '~/components/Sharing/ChatShare';
-import { useGetStartupConfig } from '~/data-provider';
-import { useHasAccess, useLocalize } from '~/hooks';
+import { chatShareOpenState } from '~/components/Sharing/chatShareState';
+import useShareableChat from './useShareableChat';
+import { useLocalize } from '~/hooks';
 import store from '~/store';
 
 export type UseExportShareResult = {
@@ -16,13 +15,13 @@ export type UseExportShareResult = {
   show: boolean;
   items: t.MenuItemProps[];
   hasSharedLink: boolean;
-  /** Rendered by whichever surface owns the menu; both need the same instance. */
+  /** Rendered by whichever surface owns the menu. */
   dialogs: ReactNode;
 };
 
 /**
  * Export and share as menu items, so the desktop icon menu and the mobile
- * overflow menu share one set of items and one pair of dialogs.
+ * overflow menu share one set of items. Share opens the panel of the header's "who sees it" button.
  */
 export default function useExportShare({
   isSharedButtonEnabled,
@@ -31,18 +30,9 @@ export default function useExportShare({
 }): UseExportShareResult {
   const localize = useLocalize();
   const [showExports, setShowExports] = useState(false);
-  const [showShareDialog, setShowShareDialog] = useState(false);
-
-  const shareButtonRef = useRef<HTMLButtonElement>(null);
+  const openShare = useSetRecoilState(chatShareOpenState);
   const exportButtonRef = useRef<HTMLButtonElement>(null);
-
-  const { data: startupConfig } = useGetStartupConfig();
-  const holdsCreateBit = useHasAccess({
-    permissionType: PermissionTypes.SHARED_LINKS,
-    permission: Permissions.CREATE,
-  });
-  /** Both the head's role bit and the installation's `sharing` capability: the bit follows the capability once the role sync has run. */
-  const canCreateSharedLinks = holdsCreateBit && startupConfig?.canShareChats !== false;
+  const shareable = useShareableChat(isSharedButtonEnabled);
   const conversation = useRecoilValue(store.conversationByIndex(0));
 
   const exportable =
@@ -59,12 +49,9 @@ export default function useExportShare({
   const items: t.MenuItemProps[] = [
     {
       label: localize('com_ui_share'),
-      onClick: () => setShowShareDialog(true),
+      onClick: () => openShare(shareable?.conversationId ?? null),
       icon: <Share2 className="text-text-secondary size-4" />,
-      show: isSharedButtonEnabled && canCreateSharedLinks,
-      /** NOTE: THE FOLLOWING PROPS ARE REQUIRED FOR MENU ITEMS THAT OPEN DIALOGS */
-      hideOnClick: false,
-      ref: shareButtonRef,
+      show: shareable != null,
       render: (props) => <button {...props} data-testid="share-conversation-menu-item" />,
     },
     {
@@ -83,22 +70,13 @@ export default function useExportShare({
     items,
     hasSharedLink: Boolean(share?.shareId),
     dialogs: exportable ? (
-      <>
-        <ExportModal
-          open={showExports}
-          onOpenChange={setShowExports}
-          conversation={conversation}
-          triggerRef={exportButtonRef}
-          aria-label={localize('com_ui_export_convo_modal')}
-        />
-        <ChatShare
-          triggerRef={shareButtonRef}
-          conversationId={conversation.conversationId ?? ''}
-          title={conversation.title ?? localize('com_ui_untitled')}
-          open={showShareDialog}
-          onOpenChange={setShowShareDialog}
-        />
-      </>
+      <ExportModal
+        open={showExports}
+        onOpenChange={setShowExports}
+        conversation={conversation}
+        triggerRef={exportButtonRef}
+        aria-label={localize('com_ui_export_convo_modal')}
+      />
     ) : null,
   };
 }

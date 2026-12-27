@@ -32,6 +32,11 @@ describe('what a voice is told the other voices reach', () => {
     expect(otherVoicesNote(ada, [acme])).not.toContain('memory');
   });
 
+  it('advertises no voice for a service the person turned off', () => {
+    expect(otherVoicesNote(ada, [acme], new Set(['ada-notes']))).toContain('- Acme: `gws-acme`\n');
+    expect(otherVoicesNote(ada, [acme], new Set(['ada-notes', 'gws-acme']))).toBe('');
+  });
+
   it('says nothing of a voice with nothing of the person, nor of a helper', () => {
     expect(otherVoicesNote(ben, [voice('Mine', 'ada-notes'), reading])).toBe('');
   });

@@ -81,15 +81,14 @@ describe('UnifiedSidebar on a page with no panel of its own', () => {
     mockExpanded = true;
   });
 
-  it.each(['/c/new', '/c/some-conversation', '/skills', '/agents'])(
-    'keeps the panel open on %s',
-    (path) => {
-      renderAt(path);
-      expect(screen.getByTestId('sidebar')).toHaveAttribute('data-expanded', 'true');
-    },
-  );
+  it.each(['/c/new', '/c/some-conversation', '/skills'])('keeps the panel open on %s', (path) => {
+    renderAt(path);
+    expect(screen.getByTestId('sidebar')).toHaveAttribute('data-expanded', 'true');
+  });
 
   it.each([
+    '/agents',
+    '/agents/a-voice',
     '/insights',
     '/memory',
     '/approvals',

@@ -18,7 +18,7 @@ const http = require('node:http');
 const https = require('node:https');
 const { randomUUID } = require('node:crypto');
 const mongoose = require('mongoose');
-const { logger, runAsSystem } = require('@librechat/data-schemas');
+const { logger, runAsSystem, installationWork } = require('@librechat/data-schemas');
 const { erasureHeaders, erasedIdOf } = require('./tenantIdentity');
 const { tenantSchema, stampInstallationRecords } = require('./tenantScope');
 const { tenantAccess } = require('./tenantAccess');
@@ -551,7 +551,9 @@ function createErasures(deps) {
   }
 
   /** Runs the job `ref` as far as it goes now, unless another erasure is running: then the runner takes it up later. */
-  async function run(ref) {
+  const run = (ref) => installationWork('erasure', () => perform(ref));
+
+  async function perform(ref) {
     await alone(
       async (fence) => {
         const job = await Jobs.findOneAndUpdate(
@@ -738,9 +740,11 @@ function createErasures(deps) {
 
 /** The addresses of the erasures not over yet, which nobody may be invited or added by. */
 async function erasingAddresses() {
-  const jobs = await erasureModel()
-    .find({ state: { $in: OPEN }, released: { $ne: true } }, 'userId email')
-    .lean();
+  const jobs = await installationWork('erasure', () =>
+    erasureModel()
+      .find({ state: { $in: OPEN }, released: { $ne: true } }, 'userId email')
+      .lean(),
+  );
   /** Every address the erasure matches, not only the one they have now: a new person at an old one would be erased with them. */
   const records = require('./tenantErasureRecords');
   const held = new Set();

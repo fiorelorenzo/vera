@@ -20,6 +20,7 @@ import { isCodeConversation } from './PullRequest/code';
 import { TraceButton, useTraceControl } from './Trace';
 import { useGetStartupConfig } from '~/data-provider';
 import ExportAndShareMenu from './ExportAndShareMenu';
+import ChatAudience from './ChatAudience';
 import SubagentThreadLink from './SubagentThreadLink';
 import { PullRequestChip } from './PullRequest';
 import BookmarkMenu from './Menus/BookmarkMenu';
@@ -146,6 +147,7 @@ function Header({
         </div>
 
         <div className={cn('flex shrink-0 items-center gap-2', hiddenBehindNav)}>
+          <ChatAudience isSharedButtonEnabled={startupConfig?.sharedLinksEnabled ?? false} />
           {!isNewChat && <NewChat className={isSmallScreen ? undefined : 'hidden'} />}
           {!isNewChat && parentConversationId == null && (
             <BackgroundTasksButton

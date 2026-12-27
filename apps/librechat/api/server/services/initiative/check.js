@@ -94,19 +94,27 @@ function createInitiativeCheck({
   /** The items of both lists, each once; one that was given back stays so when it is new again. */
   const merged = (before = [], now = []) => {
     const items = new Map();
-    for (const { kind, id, key, again, quiet } of [...before, ...now]) {
+    for (const { kind, id, key, again, quiet, from } of [...before, ...now]) {
       const at = `${kind}|${id}`;
       const given = again || items.get(at)?.again;
       items.set(at, {
         kind,
         id,
         ...(key && { key }),
+        ...(from && { from }),
         ...(given && { again: given }),
         ...(quiet && { quiet }),
       });
     }
     return [...items.values()];
   };
+
+  /**
+   * What an item names the source it came from by, so that a round that waits drops what its voice no longer reads: the box
+   * of an account several voices read, else the server. Nothing for the person's own chats.
+   */
+  const fromOf = ({ kind, account, server }) =>
+    (account ?? server) ? `${kind}|${account ?? server}` : undefined;
 
   /** What two calls of a sorting cost together. */
   const added = (cost, more) => ({
@@ -151,7 +159,9 @@ function createInitiativeCheck({
       cost = added(cost, sort.cost);
       list.forEach(({ id }, index) => {
         for (const voice of voices) {
-          (voice === sort.voices[index] ? own : others).get(voice).push({ kind, id, box: key });
+          (voice === sort.voices[index] ? own : others)
+            .get(voice)
+            .push({ kind, id, box: key, from: key });
         }
       });
     }
@@ -166,7 +176,7 @@ function createInitiativeCheck({
   const citedSorter = (person, ref, read, boxes, voice) => async (cited) => {
     const theirs = new Map();
     let cost = null;
-    for (const [, { source, voices, kind }] of boxes) {
+    for (const [key, { source, voices, kind }] of boxes) {
       const ids = cited.filter((item) => item.kind === kind).map(({ id }) => id);
       if (ids.length === 0 || voices.size < 2 || !voices.has(voice) || !source.head) {
         continue;
@@ -186,7 +196,7 @@ function createInitiativeCheck({
       found.forEach((id, index) => {
         const owner = sort.voices[index];
         if (owner !== voice) {
-          theirs.set(owner, [...(theirs.get(owner) ?? []), { kind, id }]);
+          theirs.set(owner, [...(theirs.get(owner) ?? []), { kind, id, from: key }]);
         }
       });
     }
@@ -327,6 +337,7 @@ function createInitiativeCheck({
         const known = new Set(seen);
         for (const item of seen ? items.filter(({ hash }) => !known.has(hash)) : []) {
           fresh.push({
+            from: fromOf(source),
             kind: source.kind,
             id: item.id,
             ...(item.key && { key: item.key }),
@@ -385,22 +396,48 @@ function createInitiativeCheck({
       const at = `${voice}|${kind}|${id}`;
       return answeredNow.has(at) && !waitingNow.has(at);
     };
-    /** A round that waits, without the chats answered since; its chats are counted from its items. */
-    const unanswered = (voice, round) => {
+    /**
+     * A round that waits, without the chats answered since and without what came from a source or a page its voice no longer
+     * reads (a service its person turned off); its chats are counted from its items.
+     */
+    const stillDue = (voice, round) => {
       if (!round) {
         return round;
       }
-      const items = (round.items ?? []).filter((item) => !answered(voice, item));
-      const news = round.news.filter(({ kind }) => !isMessaging(kind));
-      const gone = news.length === 0 && !items.some(({ kind }) => isMessaging(kind));
-      return gone && round.news.some(({ kind }) => isMessaging(kind))
+      const reads = new Set(voice.sources.map(fromOf));
+      const visits = new Set((voice.visits ?? []).map(({ key }) => key));
+      /** How many of each kind, chats aside, were dropped as no longer read. */
+      const dropped = new Map();
+      const drop = (kind) => dropped.set(kind, (dropped.get(kind) ?? 0) + 1);
+      let unread = false;
+      const items = (round.items ?? []).filter((item) => {
+        if (item.from && !reads.has(item.from)) {
+          unread = true;
+          if (!isMessaging(item.kind)) {
+            drop(item.kind);
+          }
+          return false;
+        }
+        return !answered(voice.id, item);
+      });
+      const pages = round.pages?.filter((key) => visits.has(key));
+      for (let gone = (round.pages?.length ?? 0) - (pages?.length ?? 0); gone > 0; gone -= 1) {
+        unread = true;
+        drop('page');
+      }
+      const news = round.news
+        .filter(({ kind }) => !isMessaging(kind))
+        .map(({ kind, count }) => ({ kind, count: count - (dropped.get(kind) ?? 0) }))
+        .filter(({ count }) => count > 0);
+      const emptied = news.length === 0 && !items.some(({ kind }) => isMessaging(kind));
+      return emptied && (unread || round.news.some(({ kind }) => isMessaging(kind)))
         ? undefined
-        : { ...round, news, items };
+        : { ...round, news, items, ...(pages && { pages }) };
     };
 
     for (const voice of voices) {
-      const waiting = unanswered(
-        voice.id,
+      const waiting = stillDue(
+        voice,
         (state.pending ?? []).find((round) => round.voice === voice.id),
       );
       /** All that is new and its own, to count what it looked at; it is told only those of a box others read too. */

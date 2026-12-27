@@ -830,14 +830,6 @@
       "count": 2
     }
   },
-  "client/src/components/PublishedArtifacts/ArtifactShare.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-restyle": {
-      "count": 5
-    }
-  },
   "client/src/components/RightPanel/RightPanelShell.tsx": {
     "shadcn/no-inline-styles": {
       "count": 8

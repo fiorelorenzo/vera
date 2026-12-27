@@ -58,6 +58,11 @@ const loadWorkspaceFilesView = () =>
     Component: m.default,
   }));
 
+const loadAgentsView = () =>
+  importWithRecovery(() => import('~/components/MyAgents')).then((m) => ({
+    Component: m.default,
+  }));
+
 const loadApprovalLedgerView = () =>
   import('~/components/ApprovalLedger').then((m) => ({
     Component: m.default,
@@ -274,6 +279,12 @@ export const router = createBrowserRouter(
                 {
                   path: 'schedules',
                   lazy: loadSchedulesView,
+                },
+                {
+                  /** TENANT-ONLY: the person's agents, and their own version of the first. */
+                  /* One route for the list and each agent, so the page stays and focus can follow. */
+                  path: 'agents/:voiceId?',
+                  lazy: loadAgentsView,
                 },
                 {
                   path: 'files/*',

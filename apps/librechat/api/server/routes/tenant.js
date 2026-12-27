@@ -524,7 +524,8 @@ function planTrackerOf() {
   const { identityHeaders } = require('~/server/services/tenantIdentity');
   const { isGuest } = require('~/server/services/guestRole');
   planTracker = createPlanTracker({
-    getUser: (id) => db.getUserById(id, 'email role accessEndedAt'),
+    getUser: (id) => db.getUserById(id, 'email role accessEndedAt personalization.vera'),
+    offForVoice: require('~/server/services/tenantVera').offForVoice,
     contextOf,
     getProject: db.getChatProject,
     trackerServers,

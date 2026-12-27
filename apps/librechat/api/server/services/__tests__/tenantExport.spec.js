@@ -342,4 +342,21 @@ describe('the staging of an export', () => {
     expect(staging.files.map((file) => file.size)).toEqual([1, 1, 2]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  it('cuts a long name before its extension, and keeps two of them apart', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'export-staging-'));
+    const staging = createStaging(dir, { limit: 1000 });
+    const long = 'p'.repeat(200);
+    for (const name of [`${long}.jpeg`, `${long}.jpeg`, `folder/${long}`, `${long}. `]) {
+      await staging.file(name, 'x');
+    }
+    const stem = 'p'.repeat(115);
+    expect(staging.files.map((file) => file.name)).toEqual([
+      `${stem}.jpeg`,
+      `${stem} (2).jpeg`,
+      `folder/${'p'.repeat(120)}`,
+      'p'.repeat(120),
+    ]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });

@@ -36,8 +36,13 @@ const mockMutate = jest.fn((vars: MutationVars) => {
   mockMutationHandlers.onMutate?.(vars);
 });
 
+jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key }));
+
+const mockLoaderInit = jest.fn(() => new Promise<void>(() => undefined));
+
 jest.mock('@monaco-editor/react', () => ({
   __esModule: true,
+  loader: { init: () => mockLoaderInit() },
   default: (props: MonacoEditorProps) => {
     Object.assign(mockEditorProps, props);
     return null;
@@ -214,6 +219,14 @@ describe('ArtifactCodeEditor', () => {
   afterEach(() => {
     jest.runOnlyPendingTimers();
     jest.useRealTimers();
+  });
+
+  it('says it could not load and shows the code, when the editor’s CDN fails', async () => {
+    mockLoaderInit.mockReturnValueOnce(Promise.reject(new Event('error')));
+    const { findByRole, getByText } = renderEditor();
+
+    expect(await findByRole('alert')).toHaveTextContent('com_ui_code_editor_failed');
+    expect(getByText(ORIGINAL)).toBeInTheDocument();
   });
 
   it('paints the loading canvas with the standard Monaco canvas outside high contrast', () => {

@@ -19,6 +19,7 @@ const {
   installationTenantId,
   createSlackDispatchStorage,
   createSlackWorkspaceStorage,
+  INSTALLATION_REASONS,
 } = require('@librechat/data-schemas');
 const {
   SCOPED,
@@ -29,6 +30,7 @@ const {
   unstampedCounts,
 } = require('../../../../config/tenant-stamp');
 const { PERSON, SHARED, TEAM, INSTALLATION } = require('../../../../config/record-owners');
+const { SYSTEM, NATIVE, DEFINES } = require('../../../../config/system-calls');
 
 const FORK = resolve(__dirname, '../../../..');
 const MARK = Symbol.for('librechat:tenantIsolation');
@@ -195,6 +197,41 @@ describe('every collection has one kind of owner', () => {
     expect(absent).toEqual([]);
     expect(unproved).toEqual(UNPROVED);
   }, 120_000);
+});
+
+describe('every read past the models and the tenant is judged', () => {
+  const PAST = {
+    'runAsSystem (SYSTEM)': [SYSTEM, /\brunAsSystem\b/g],
+    'the driver (NATIVE)': [
+      NATIVE,
+      /(?<!tenantCollection\([^\n]*)(?:\bdb[?!]?\.collection\(|\bconnection[?!]?\.collection\(|connection[?!]?\.db\b|\.collection\.(?:find|findOne|findOneAndUpdate|aggregate|distinct|countDocuments|updateOne|updateMany|replaceOne|insertOne|insertMany|deleteOne|deleteMany|bulkWrite)\b)/g,
+    ],
+  };
+  /** A name in a comment is no call. */
+  const code = (file) =>
+    readFileSync(file, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(?<![:'"`\\])\/\/.*$/gm, '');
+
+  it.each(Object.keys(PAST))('names why for each use of %s, and counts them', (name) => {
+    const [judged, pattern] = PAST[name];
+    const found = {};
+    for (const file of [...HEAD, join(FORK, 'config')].flatMap(sources)) {
+      const path = file.slice(FORK.length + 1);
+      const uses = DEFINES.includes(path) ? 0 : (code(file).match(pattern)?.length ?? 0);
+      if (uses > 0) {
+        found[path] = uses;
+      }
+    }
+    const listed = Object.fromEntries(
+      Object.entries(judged).map(([path, [, count]]) => [path, count]),
+    );
+    /* A file or a count that differs: judge the new call, then say why in `config/system-calls.js`. */
+    expect(found).toEqual(listed);
+    for (const [reason] of Object.values(judged)) {
+      expect(INSTALLATION_REASONS).toContain(reason);
+    }
+  });
 });
 
 describe('two tenants in one database', () => {

@@ -13,6 +13,7 @@ const { createPlanBounds } = require('./tenantPlanBounds');
 
 const ID = /^[0-9a-f]{24}$/;
 const SERVER_NAME = /^[A-Za-z0-9 ._-]{1,100}$/;
+const VOICE = /^[A-Za-z0-9._-]{1,100}$/;
 const LINK_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const PAGE_PATH = /^[a-z0-9-]{1,40}\/[a-z0-9-]{1,120}\.md$/;
 const CALL_TIMEOUT_MS = 25_000;
@@ -51,9 +52,12 @@ function parseRequest(body) {
   if (typeof email !== 'string' || email === '') {
     return { error: 'email is required' };
   }
-  const { plan } = body;
+  const { plan, voice } = body;
+  if (voice !== undefined && !VOICE.test(voice)) {
+    return { error: 'voice is the id of a voice' };
+  }
   if (op === 'links') {
-    return { op, userId, email, project };
+    return { op, userId, email, project, voice };
   }
   if (op === 'page') {
     const { action, path, content, base } = body;
@@ -78,7 +82,7 @@ function parseRequest(body) {
   if (!isObject(args)) {
     return { error: 'args is an object' };
   }
-  return { op, userId, email, project, server, id, tool, args, plan };
+  return { op, userId, email, project, server, id, tool, args, plan, voice };
 }
 
 /** What a tool answered, as `{ data }`, or the tracker's own words when it refused. */
@@ -129,6 +133,8 @@ function failureOf(error) {
  * @param {() => ({ url: string, token: string } | null)} deps.projectsService
  * @param {(user: object, options: object) => object} deps.identityHeaders
  * @param {(user: object) => boolean} deps.isGuest
+ * @param {(user: object, voice: string | undefined) => Promise<Set<string> | undefined>} deps.offForVoice - the services
+ * the person turned off for the voice the plan is made in (`tenantVera.js`).
  */
 function createPlanTracker(deps) {
   const { fetch: send = fetch, now = Date.now } = deps;
@@ -159,7 +165,11 @@ function createPlanTracker(deps) {
   }
 
   async function openMcp(context, link, member) {
-    const { req, setup } = context;
+    const { req, setup, off } = context;
+    /* What the person turned off for the plan's voice is neither read nor written for it. */
+    if (off?.has(link.server)) {
+      return { state: 'no_access' };
+    }
     if (deps.trackerServers(req.user, setup).get(link.server)?.kind !== link.kind) {
       return { state: 'no_access' };
     }
@@ -340,10 +350,11 @@ function createPlanTracker(deps) {
       return refusal(404, 'no_access', 'That person has no access here.');
     }
     const record = await deps.getProject(userId, project);
-    const context = record ? await deps.contextOf({ id: userId }) : null;
-    if (!context) {
+    const reached = record ? await deps.contextOf({ id: userId }) : null;
+    if (!reached) {
       return refusal(404, 'no_access', 'The project is not yours to read.');
     }
+    const context = { ...reached, off: await deps.offForVoice(user, request.voice) };
     if (op === 'page') {
       return page(context, request);
     }
