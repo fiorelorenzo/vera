@@ -51,6 +51,7 @@ const PAGES = {
   "/private": () => "<title>Elsewhere</title><p>other-site-secret</p>",
   "/inner": () => "<title>Inner</title><p>same-site-frame-text</p><p>over\ntwo lines</p>",
   "/thread/12": () => "<title>Thread</title><h1>Invoice 12 is due on Friday</h1>",
+  "/stores": () => `<title>Stores</title><main><h1>Stores</h1>${["Attic", "Barn", "Cellar", "Depot", "Eaves", "Forge"].map((name) => `<section aria-label="${name}"><h2>${name}</h2>${Array.from({ length: 220 }, (_, i) => `<p>${name} line ${i}: keep the shelf dry and the labels turned outwards.</p>`).join("")}</section>`).join("")}<p>The spare key is under the green pot.</p></main>`,
   "/long": () => `<title>Long</title><h1>Top</h1>${"<p>row</p>".repeat(200)}<div id="end"></div><script>addEventListener("scroll", () => { document.getElementById("end").textContent = "scrolled down"; })</script>`,
   "/offers": () => HOSTILE,
   "/signin-here": () => '<title>Welcome</title><form><input type="password" name="p"></form>',
@@ -152,6 +153,19 @@ async function world(t) {
   const asked = (request) => requests.filter((r) => r === request).length;
   return { origin, port, session, tabs, asked, requests, control };
 }
+
+test("a long page is read in parts by a round that can only read", { skip: SKIP, timeout: 180_000 }, async (t) => {
+  const w = await world(t);
+  const s = await w.session();
+  await s.call("open_page", { url: `${w.origin}/stores` });
+  const first = (await s.call("take_snapshot")).text;
+  assert.match(first, /NOT THE WHOLE PAGE/);
+  const within = /heading "Forge"[\s\S]*?within: "(\d+_\d+)"/.exec(first)[1];
+  assert.match((await s.call("take_snapshot", { within })).text, /Forge line 219/);
+  assert.match((await s.call("take_snapshot", { find: "green pot" })).text, /1 elements hold "green pot"/);
+  assert.match((await s.call("take_snapshot", { full: true })).text, /Attic line 219/);
+  assert.equal((await s.call("take_snapshot", { within: "the barn" })).isError, true);
+});
 
 test("a signed-in page is read from a tab of its own, and nothing but reading is answered", { skip: SKIP, timeout: 180_000 }, async (t) => {
   const w = await world(t);

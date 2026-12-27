@@ -230,7 +230,7 @@ function shorten(list, inTime) {
   }
   let cut = false;
   let textLines = false;
-  const out = [];
+  const items = [];
   for (const record of list) {
     inTime();
     record.level = record.parent ? record.parent.level + (record.parent.kept ? 1 : 0) : 0;
@@ -258,19 +258,27 @@ function shorten(list, inTime) {
     const text = record.role === "StaticText" && Boolean(record.name) && !record.tail;
     textLines ||= text;
     // As it was written: a page's own `uid=01_05` must not come out as another element's `uid=1_5`.
-    out.push(`${" ".repeat(record.level)}uid=${record.written}${text ? "" : ` ${record.role}`}${rest ? ` ${rest}` : ""}`);
+    items.push({
+      uid: record.written,
+      role: record.role,
+      name: record.name,
+      tail: record.tail,
+      level: record.level,
+      line: `${" ".repeat(record.level)}uid=${record.written}${text ? "" : ` ${record.role}`}${rest ? ` ${rest}` : ""}`,
+    });
   }
-  return { text: out.join("\n"), textLines, cut };
+  return { items, textLines, cut };
 }
 
 /**
- * A tool result's text with its tree shortened, or the very text where there is no tree in it, the tree cannot be read, is
- * too long or takes too long, or anything fails: a page is never lost to this.
+ * A tool result's text taken apart, its tree shortened: `{ before, note, items, after, trailing }`, where `items` are the lines of
+ * the short tree in order with what is known of each. Null where there is no tree in the text, the tree cannot be read, is too
+ * long or takes too long, or anything fails: a page is never lost to this.
  */
-export function shortReading(text, { limitMs = LONGEST_PASS_MS } = {}) {
+export function shortTree(text, { limitMs = LONGEST_PASS_MS } = {}) {
   try {
     const source = String(text);
-    if (source.length > LONGEST_TREE) return text;
+    if (source.length > LONGEST_TREE) return null;
     const until = performance.now() + limitMs;
     let steps = 0;
     const inTime = () => {
@@ -279,18 +287,26 @@ export function shortReading(text, { limitMs = LONGEST_PASS_MS } = {}) {
     const lines = source.split("\n");
     const heading = lines.indexOf(HEADING);
     const start = heading >= 0 ? heading + 1 : lines.findIndex((line) => RECORD.test(line));
-    if (start < 0 || !RECORD.test(lines[start] ?? "")) return text;
+    if (start < 0 || !RECORD.test(lines[start] ?? "")) return null;
     let end = start + 1;
     while (end < lines.length && !AFTER.has(lines[end])) end++;
     const list = records(lines.slice(start, end), inTime);
-    if (!list) return text;
+    if (!list) return null;
     const short = shorten(list, inTime);
     const said = [short.textLines && TEXT_LINES, short.cut && ADDRESSES].filter(Boolean).join(" ");
-    const note = said ? [said] : [];
     const after = lines.slice(end);
-    return [...lines.slice(0, start), ...note, short.text, ...after].join("\n") + (!after.length && source.endsWith("\n") ? "\n" : "");
+    return { before: lines.slice(0, start), note: said ? [said] : [], items: short.items, after, trailing: !after.length && source.endsWith("\n") };
   } catch (error) {
     console.error(`[browser-guard] the reading was not shortened: ${error.message}`);
-    return text;
+    return null;
   }
+}
+
+/** The text of a tool result from its parts, `body` standing where the tree was. */
+export const assemble = (tree, body) => [...tree.before, ...body, ...tree.after].join("\n") + (tree.trailing ? "\n" : "");
+
+/** A tool result's text with its tree shortened, or the very text where that cannot be done. */
+export function shortReading(text, options) {
+  const tree = shortTree(text, options);
+  return tree ? assemble(tree, [...tree.note, ...tree.items.map((item) => item.line)]) : text;
 }

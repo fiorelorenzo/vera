@@ -69,6 +69,7 @@ async function withShim(t, env, fn, { pages = [] } = {}) {
       res.writeHead(200, { "content-type": "application/json" });
       if (req.url.endsWith("/challenge")) res.end(JSON.stringify(answers.challenge));
       else if (req.url.endsWith("/outcome")) res.end(JSON.stringify({ ok: true }));
+      else if (req.url.endsWith("/control")) res.end(JSON.stringify(answers.control ?? { allowed: true }));
       else if (req.url.endsWith("/browser-gate") && answers.gate) res.end(JSON.stringify(answers.gate));
       else res.end(JSON.stringify({ gated: false, approved: true, decisionId: "dec-1" }));
     });
@@ -96,11 +97,11 @@ async function withShim(t, env, fn, { pages = [] } = {}) {
     cdp.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  const call = async (id, name, rawArgs) => {
+  const call = async (id, name, rawArgs, conversation) => {
     const { page, sees, ...args } = rawArgs ?? {};
     if (page !== undefined) args.pageHex = Buffer.from(page).toString("hex");
     if (sees !== undefined) args.seesHex = Buffer.from(sees).toString("hex");
-    shim.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } })}\n`);
+    shim.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args, ...(conversation ? { _meta: { "librechat/conversationId": conversation } } : {}) } })}\n`);
     const deadline = Date.now() + 8000;
     while (!replies.has(id)) {
       if (Date.now() > deadline) throw new Error(`no reply to ${name}`);
@@ -346,6 +347,83 @@ test("a line a page writes in its own text takes no label away from the gate", a
     assert.match(textOf(refused), /not on the page now/);
     assert.equal(gateCalls(seen).length, 1);
   }, { pages: [{ url: "https://example.test/plans", title: "Plans" }] });
+});
+
+// `within`, `find` and `full` (`long-reading.mjs`). The fake browser server renders whatever a call's `page` says, so a call that
+// is answered with a later `page` made a new reading, and one answered with the earlier was answered from memory.
+const HELD_PAGE = { pages: [{ url: "https://example.test/list", title: "List" }] };
+const listPage = (...names) => ['## Latest page snapshot', 'uid=3_0 RootWebArea "List" url="https://example.test/list"', ...names.map((name, i) => `  uid=3_${i + 1} button "${name}"`)].join("\n");
+const OLD = listPage("Alpha", "Bravo");
+const NEW = listPage("Charlie", "Delta");
+const found = (result) => (textOf(result).includes('"Alpha"') ? "memory" : textOf(result).includes('"Charlie"') ? "new" : textOf(result));
+const look = (call, id, extra = {}, conversation) => call(id, "take_snapshot", { pageId: 1, find: "a", page: NEW, ...extra }, conversation);
+
+test("find and within are answered from the tree already read, and the browser server never sees the three arguments", async (t) => {
+  await withShim(t, {}, async ({ call, seen }) => {
+    await call(1, "take_snapshot", { pageId: 1, page: OLD }, "c1");
+    const posted = snapshotPosts(seen).length;
+    const answer = await look(call, 2, {}, "c1");
+    assert.equal(found(answer), "memory");
+    assert.match(textOf(answer), /^From the reading taken \d+ s ago/);
+    assert.equal(snapshotPosts(seen).length, posted, "nothing was read, so nothing was posted");
+    const part = textOf(await call(3, "take_snapshot", { pageId: 1, within: "3_2", page: NEW }, "c1"));
+    assert.ok(part.includes('uid=3_2 button "Bravo"') && !part.includes("Alpha"), part);
+    const echoed = JSON.parse(textOf(await call(4, "take_snapshot", { pageId: 1, full: true, find: "x", within: "1_1", echo: true }, "c2")).split("\n").find((line) => line.startsWith("{")));
+    assert.deepEqual(Object.keys(echoed).sort(), ["echo", "pageId"]);
+    const bad = await call(5, "take_snapshot", { pageId: 1, within: "the list" }, "c1");
+    assert.equal(bad.isError, true);
+  }, HELD_PAGE);
+});
+
+test("a tree is not answered from where the page may have moved on, and another conversation or mount never gets it", async (t) => {
+  const moved = [
+    ["an action", async (call) => call(2, "click", { pageId: 1, uid: "3_1" }, "c1")],
+    ["a script that may change the page", async (call) => call(2, "hover", { pageId: 1, uid: "3_1" }, "c1")],
+  ];
+  for (const [why, act] of moved) {
+    await withShim(t, {}, async ({ call }) => {
+      await call(1, "take_snapshot", { pageId: 1, page: OLD }, "c1");
+      await act(call);
+      const answer = await look(call, 3, {}, "c1");
+      assert.equal(found(answer), "new", why);
+      assert.match(textOf(answer), /A new reading: the page may have changed/);
+    }, HELD_PAGE);
+  }
+  await withShim(t, {}, async ({ call, answers }) => {
+    await call(1, "take_snapshot", { pageId: 1, page: OLD }, "c1");
+    assert.equal(found(await look(call, 2, {}, "c2")), "new", "another conversation");
+    await call(3, "take_snapshot", { pageId: 1, page: OLD }, "c1");
+    answers.control = { allowed: false, code: "SNAPSHOT_REQUIRED", reason: "a person had the screen" };
+    assert.equal(found(await look(call, 4, {}, "c1")), "new", "a person took the screen");
+    answers.control = { allowed: true, verified: false };
+    await call(5, "take_snapshot", { pageId: 1, page: OLD }, "c1");
+    assert.equal(found(await look(call, 6, {}, "c1")), "new", "the service did not look");
+  }, HELD_PAGE);
+  await withShim(t, {}, async ({ call }) => {
+    assert.equal(found(await look(call, 1, {}, "c1")), "new", "a second mount holds nothing of the first's");
+  }, HELD_PAGE);
+  await withShim(t, {}, async ({ call }) => {
+    await call(1, "take_snapshot", { pageId: 1, page: OLD }, "c1");
+    assert.equal(found(await look(call, 2, {}, "c1")), "new", "the tab went elsewhere by itself");
+  }, { pages: [{ url: "https://example.test/list?page=2", title: "List" }] });
+  await withShim(t, { BROWSER_KEPT_FRESH_MS: "1" }, async ({ call }) => {
+    await call(1, "take_snapshot", { pageId: 1, page: OLD }, "c1");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(found(await look(call, 2, {}, "c1")), "new", "too old to vouch for");
+  }, HELD_PAGE);
+});
+
+test("the tool list offers the three ways to ask, and a long page after an action is cut down like a snapshot", async (t) => {
+  const long = [OLD, ...Array.from({ length: 900 }, (_, i) => `  uid=3_${i + 10} StaticText "row ${i} ${"x".repeat(60)}"`)].join("\n");
+  await withShim(t, {}, async ({ call }) => {
+    for (const [id, name, args] of [[1, "take_snapshot", {}], [2, "click", { uid: "3_1", includeSnapshot: true }], [3, "wait_for", {}]]) {
+      const text = textOf(await call(id, name, { pageId: 1, ...args, page: long }, "c1"));
+      assert.match(text, /NOT THE WHOLE PAGE/, name);
+      assert.ok(text.length < 40_000, `${name}: ${text.length}`);
+    }
+    assert.ok(textOf(await call(4, "take_snapshot", { pageId: 1, full: true, page: long }, "c1")).includes("row 899"));
+    assert.match(textOf(await call(5, "take_snapshot", { pageId: 1, find: "row 899", page: NEW }, "c1")), /1 elements hold "row 899"/);
+  }, HELD_PAGE);
 });
 
 test("a tool that only echoes page text is not read for labels, so a page cannot write them", async (t) => {
