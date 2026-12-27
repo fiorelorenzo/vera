@@ -180,6 +180,11 @@ const PERSON = {
     holds: 'objectId',
     why: "an upload into a skill; a synced skill's author is no account",
   },
+  veramemberships: {
+    field: 'userId',
+    holds: 'objectId',
+    why: 'their place in a team; the rest of the team reads that they are in it, and `invitedBy` names who asked them',
+  },
   tenantguests: {
     field: 'userId',
     holds: 'string',
@@ -334,6 +339,8 @@ const SHARED = {
 const TEAM = {
   roles: "a role's permissions, for everyone who has it",
   groups: 'a set of people, local or from the directory',
+  verateams:
+    'a team: its name and roles; `createdBy` names who made it, pseudonymised when they are erased',
   configs:
     "settings overrides of a role, a group or everyone; a `user` row is one person's, named by `principalId`, but an administrator writes it",
   systemgrants:

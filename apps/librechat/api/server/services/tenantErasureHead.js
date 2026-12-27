@@ -52,7 +52,7 @@ const SWEEP = {
     SubagentContent: ['user'],
     StoredResponse: ['userId', 'ownerId'],
   },
-  grants: { AclEntry: ['principalId'], SystemGrant: ['principalId'] },
+  grants: { AclEntry: ['principalId'], SystemGrant: ['principalId'], VeraMembership: ['userId'] },
   usage: { Transaction: ['user'], Balance: ['user'] },
   machines: { Machine: ['user'], MachinePairing: ['user'], MachineCall: ['user'] },
   channels: {
@@ -447,6 +447,13 @@ function createHeadEraser(deps) {
       { $set: { inviterId: opaque, inviterEmail: '' } },
     );
     await removed('guests', theirGuests.modifiedCount ?? 0);
+    /* A team they made stays, without their name on it; who else they asked in stays in it. */
+    const Teams = modelOf('VeraTeam').collection;
+    await Teams.updateMany({ createdBy: userId }, { $set: { createdBy: opaque } });
+    await modelOf('VeraMembership').collection.updateMany(
+      { invitedBy: userId },
+      { $set: { invitedBy: opaque } },
+    );
     results.grants = done(
       tally.grants + (tally.groups ?? 0) + (tally.guests ?? 0) + (tally.openings ?? 0),
     );
@@ -488,7 +495,9 @@ function createHeadEraser(deps) {
         (await Group.countDocuments({ memberIds: userId })) +
         (await Links.countDocuments({ 'seenBy.user': userId })) +
         (await modelOf('AclEntry').collection.countDocuments(either(['grantedBy']))) +
-        (await Guests.countDocuments({ $or: [{ userId }, { inviterId: userId }] })),
+        (await Guests.countDocuments({ $or: [{ userId }, { inviterId: userId }] })) +
+        (await modelOf('VeraTeam').collection.countDocuments({ createdBy: userId })) +
+        (await modelOf('VeraMembership').collection.countDocuments({ invitedBy: userId })),
       usage: await countStore('usage'),
       machines: await countStore('machines'),
       channels: await countStore('channels'),

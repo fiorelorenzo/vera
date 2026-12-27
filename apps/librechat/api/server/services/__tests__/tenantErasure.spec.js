@@ -708,22 +708,36 @@ describe('the head’s own records', () => {
     const GRACE = 'b'.repeat(24);
     const { shared } = await seed(ADA, 'ada@example.com');
     await seed(GRACE, 'nada@example.com');
+    const teamId = new mongoose.Types.ObjectId();
+    await models.VeraTeam.collection.insertOne({ _id: teamId, kind: 'made', createdBy: ADA });
+    await models.VeraMembership.collection.insertMany([
+      { teamId, userId: new mongoose.Types.ObjectId(ADA), roles: ['owner'] },
+      { teamId, userId: new mongoose.Types.ObjectId(GRACE), roles: ['member'] },
+    ]);
     const theirs = async (userId) =>
       Object.entries(await everything()).flatMap(([name, docs]) =>
         docs.filter((doc) => doc.includes(userId)).map((doc) => `${name} ${doc}`),
       );
     const before = await theirs(GRACE);
+    const asked = { userId: new mongoose.Types.ObjectId(GRACE) };
+    await models.VeraMembership.collection.updateOne(asked, { $set: { invitedBy: ADA } });
 
     const results = await eraser()(person());
 
     expect(await theirs(ADA)).toEqual([]);
-    expect(await theirs(GRACE)).toEqual(before);
     const mailed = await mongoose.connection.collection('tenantmailsends').find().toArray();
     expect(mailed.map((send) => send.to)).toEqual(['nada@example.com']);
     for (const dir of ['images', 'uploads']) {
       expect(fs.existsSync(path.join(root, dir, ADA))).toBe(false);
       expect(fs.existsSync(path.join(root, dir, GRACE, 'picture.png'))).toBe(true);
     }
+    const left = await models.VeraMembership.collection.find({ teamId }).toArray();
+    expect(left.map((row) => String(row.userId))).toEqual([GRACE]);
+    /* The team stays, and neither it nor who they asked in names them any more. */
+    const team = await models.VeraTeam.collection.findOne({ _id: teamId });
+    expect([team.createdBy, left[0].invitedBy]).toEqual([person().opaque, person().opaque]);
+    await models.VeraMembership.collection.updateOne(asked, { $unset: { invitedBy: '' } });
+    expect(await theirs(GRACE)).toEqual(before);
     const passed = await mongoose.models.ChatProject.collection.findOne({ _id: shared });
     expect(passed.user).toBe(OWNER);
     expect(passed.trackerLinks).toBeUndefined();
