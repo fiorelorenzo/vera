@@ -259,6 +259,28 @@ describe('the check for something new', () => {
     expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
   });
 
+  it('gives a waiting round nothing of a source its voice no longer reads', async () => {
+    let off = false;
+    const { world, after, runRound } = setup({
+      fetchSources: async () => [
+        {
+          ...VOICES[0],
+          sources: off ? [] : VOICES[0].sources,
+        },
+      ],
+    });
+    world.matters = new Set();
+    await after(0);
+    world.items.post = ['m2', 'm1'];
+    runRound.mockRejectedValueOnce(new Error('window'));
+    await after(HOUR);
+    /* The person turns the mail off before the round is asked again. */
+    off = true;
+    expect(await after(HOUR)).toEqual([]);
+    expect(runRound).not.toHaveBeenCalled();
+    expect((await checks.findOne({ user: person.id })).pending).toEqual([]);
+  });
+
   it('asks again before each round, and stops for a person who left or switched the rounds off meanwhile', async () => {
     let off = false;
     const { check, runRound } = setup({
@@ -341,16 +363,12 @@ describe('the check for something new', () => {
       { subject: 'about m3', from: 'a@example.com' },
       { subject: 'about m2', from: 'a@example.com' },
     ]);
+    const mailOf = (id) => ({ kind: 'mail', id, from: 'mail|acc' });
     expect(
       runRound.mock.calls.map(([round]) => [round.voice.id, round.items, round.others, round.cost]),
     ).toEqual([
-      [
-        'chat',
-        [{ kind: 'mail', id: 'm3' }],
-        [{ kind: 'mail', id: 'm2' }],
-        { calls: 1, promptTokens: 10, completionTokens: 2 },
-      ],
-      ['acme', [{ kind: 'mail', id: 'm2' }], [{ kind: 'mail', id: 'm3' }], undefined],
+      ['chat', [mailOf('m3')], [mailOf('m2')], { calls: 1, promptTokens: 10, completionTokens: 2 }],
+      ['acme', [mailOf('m2')], [mailOf('m3')], undefined],
     ]);
   });
 
@@ -417,7 +435,7 @@ describe('the check for something new', () => {
     await after(HOUR);
     await after(HOUR);
     expect(runRound.mock.calls.map(([round]) => round.items)).toEqual([
-      [{ kind: 'mail', id: 'm3', again: true }],
+      [{ kind: 'mail', id: 'm3', from: 'mail|acc', again: true }],
     ]);
     expect(await after(HOUR)).toEqual([]);
   });
@@ -449,7 +467,7 @@ describe('the check for something new', () => {
     held = [{ hash: 'h2', id: 'c1' }, ...held];
     await after(HOUR);
     expect(runRound.mock.calls[0][0].items).toEqual([
-      { kind: 'tracker', id: 'c1', quiet: true, again: true },
+      { kind: 'tracker', id: 'c1', from: 'tracker|board', quiet: true, again: true },
     ]);
     expect(await after(HOUR)).toEqual([]);
   });

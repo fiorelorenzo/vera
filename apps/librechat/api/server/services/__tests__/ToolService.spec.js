@@ -163,11 +163,13 @@ jest.mock('~/server/services/Threads', () => ({
 }));
 const mockGetRoleByName = jest.fn();
 const mockGetAgent = jest.fn();
+const mockGetAgents = jest.fn();
 jest.mock('~/models', () => ({
   findPluginAuthsByKeys: jest.fn(),
   getRoleByName: (...args) => mockGetRoleByName(...args),
   getUserById: (...args) => mockGetUserById(...args),
   getAgent: (...args) => mockGetAgent(...args),
+  getAgents: (...args) => mockGetAgents(...args),
   setConvoLaneGit: (...args) => mockSetConvoLaneGit(...args),
   getConvoLaneContext: (...args) => mockGetConvoLaneContext(...args),
   reserveConvoLaneGitSeq: (...args) => mockReserveConvoLaneGitSeq(...args),
@@ -5935,6 +5937,45 @@ describe('ToolService - Action Capability Gating', () => {
           definitionsOnly: true,
         }),
       ).resolves.toEqual({ toolDefinitions: [] });
+    });
+
+    /*
+     * The limit the user docs state: in her own turn, an agent she hands work to that is not her helper still loads and runs
+     * the service she is kept from, so what it finds can come back into the chat.
+     */
+    it('leaves the service to another agent she hands work to, in the same turn', async () => {
+      mockGetAgent.mockResolvedValue({ subagents: { agent_ids: ['agent_other'] } });
+      mockGetAgents.mockResolvedValue([]);
+      const req = reqFor(ada);
+      const child = { id: 'agent_other', tools };
+
+      expect(await run(req, {})).toEqual(['read_mcp_wiki']);
+      expect(await run(req, { agent: child })).toEqual(tools);
+      await loadAgentTools({ req, res: {}, agent: child, definitionsOnly: true });
+      expect(mockLoadToolDefinitions.mock.calls[0][0].tools).toEqual(tools);
+    });
+
+    /* What she hands to a helper of her own is still her work. */
+    it('narrows her helpers at loading and at execution, and no other agent', async () => {
+      mockGetAgent.mockResolvedValue({ subagents: { agent_ids: ['agent_helper', 'agent_other'] } });
+      mockGetAgents.mockResolvedValue([{ id: 'agent_helper' }]);
+      const helper = { id: 'agent_helper', tools };
+
+      expect(await run(reqFor(ada), { agent: helper })).toEqual(['read_mcp_wiki']);
+      expect(mockGetAgents).toHaveBeenCalledWith(
+        { id: { $in: ['agent_helper', 'agent_other'] }, category: 'helper' },
+        { id: 1 },
+      );
+      expect(await run(reqFor(ada), { agent: { id: 'agent_other', tools } })).toEqual(tools);
+      expect(await run(reqFor({}), { agent: helper })).toEqual(tools);
+
+      await loadAgentTools({
+        req: reqFor(ada),
+        res: {},
+        agent: { id: 'agent_helper', tools: ['search_mcp_crm', 'calculator'] },
+        definitionsOnly: true,
+      });
+      expect(mockLoadToolDefinitions.mock.calls[0][0].tools).toEqual(['calculator']);
     });
   });
 });

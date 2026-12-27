@@ -11,13 +11,13 @@ Per parlare con un'altra voce, apri una nuova chat.
 
 ## Rendi Vera tua
 
-Apri **Agenti** nella barra laterale e scegli **Vera**. Quello che cambi qui vale solo per te, dal tuo prossimo messaggio.
+Apri **Agenti** nella barra laterale e scegli il primo dell'elenco, l'assistente con cui iniziano le tue chat. Quello che cambi qui vale solo per te, dal tuo prossimo messaggio.
 
 - **Aspetto**: scegli un volto, o **Altri volti** per vederli tutti, poi colori e dettagli.
 - **Come ti risponde**: quanto scrive, il tono e, dove la lingua ha tutte e due le forme, se ti dà del tu o del lei. Se in una chat chiedi altro, vale quello che chiedi.
-- **Cosa usa**: spegni un servizio e non lo usa più per te, nelle chat, nelle chat pianificate e in quello che prepara da sola. Gli altri agenti tengono i loro strumenti.
+- **Cosa usa**: spegni un servizio e non lo usa più per te, nelle chat, nelle chat pianificate, nei tuoi piani e in quello che prepara da sola. Vale anche per gli aiutanti con cui lavora. Un altro agente è separato e tiene i suoi strumenti, anche quando è lei a passargli il lavoro: lei non lo propone per un servizio che hai spento, ma se passa comunque del lavoro a un agente che ha quel servizio, quello che l'agente trova può tornare nella tua chat con lei. Una scheda già mostrata in una chat può ancora usare il suo servizio.
 
-La stessa pagina elenca gli altri agenti che hai, ciascuno con un pulsante per avviare una chat.
+La stessa pagina elenca gli altri agenti che hai. Ognuno, il primo compreso, ha un pulsante per avviare una chat.
 
 ## Perché ce n'è più di una
 

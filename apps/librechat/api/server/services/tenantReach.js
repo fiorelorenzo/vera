@@ -6,10 +6,11 @@
  * (`keepReachableMcpTools`, `tenantAccess.js`): asked "which tools can you use", the voice would otherwise describe
  * services the person cannot use. So, only when the person's reach removed a service this voice
  * mounts, the run gets a short system note naming the services the person does reach through it and saying the others
- * described in the instructions are not theirs. The voice's stored instructions are never touched, and a service that was
- * removed is never named: the note lists only what is reached, by the title the voice's own tools carry.
+ * described in the instructions are not theirs. The voice's stored instructions are never touched, and a service their role
+ * leaves out is never named: the note lists what is reached, by the title the voice's own tools carry.
  *
- * A service the person turned off for their first agent (`tenantVera.js`) is not reached either.
+ * A service the person turned off for their first agent (`tenantVera.js`) is not reached either, and the note names it: the
+ * choice is theirs. What their role left out is never named.
  *
  * Nothing here runs for the owner, or for a person who loses nothing and turned nothing off.
  */
@@ -44,7 +45,11 @@ function reachNote({ user, tools, servers, titleOf = (serverName) => serverName,
     'Every other service described in your instructions is not available to this person: do not offer it, describe it as theirs, or promise anything that needs it.',
     'If they ask what you can do or which tools you have, answer from this note, not from the instructions.',
     ...(reached.length < held.length
-      ? ['They turned the others off for you on the Agents page, where they can turn them back on.']
+      ? [
+          `They turned these off for you on the Agents page, where they can turn them back on: ${[
+            ...new Set(held.filter((serverName) => off.has(serverName)).map(titleOf)),
+          ].join(', ')}.`,
+        ]
       : []),
   ].join(' ');
 }

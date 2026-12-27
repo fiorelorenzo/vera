@@ -2,10 +2,13 @@
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Each person's Vera").
  *
  * The signed-in person's own version of the first agent. A change shows at once and is put back when the head refuses it. A
- * change of her look also re-reads the startup config, which is where every surface takes the face from.
+ * change of her look also re-reads the startup config, which is where every surface takes the face from. A choice the arrow
+ * keys are still walking over is shown at once and sent when the person stops, and never lost: leaving the group, the page
+ * or the tab sends it.
  */
+import { useCallback, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiBaseUrl, QueryKeys, request } from 'librechat-data-provider';
+import { apiBaseUrl, getTokenHeader, QueryKeys, request } from 'librechat-data-provider';
 import type { TFaceLook } from 'librechat-data-provider';
 
 export type VeraLook = Partial<TFaceLook>;
@@ -48,14 +51,31 @@ export function useVeraQuery(enabled: boolean) {
   });
 }
 
-function send(change: VeraChange): Promise<VeraChoices> {
+/** What a change asks of the head. */
+function requestOf(change: VeraChange): { path: string; body?: object } {
   if (change.part === 'tools') {
-    return request.put(url('/tools'), { server: change.server, on: change.on });
+    return { path: '/tools', body: { server: change.server, on: change.on } };
   }
   if ('reset' in change) {
-    return request.delete(url(`/${change.part}`));
+    return { path: `/${change.part}` };
   }
-  return request.put(url(`/${change.part}`), { [change.key]: change.value });
+  return { path: `/${change.part}`, body: { [change.key]: change.value } };
+}
+
+function send(change: VeraChange): Promise<VeraChoices> {
+  const { path, body } = requestOf(change);
+  return body ? request.put(url(path), body) : request.delete(url(path));
+}
+
+/** As `send`, by a request the browser finishes even if the page is gone. */
+function sendAway(change: VeraChange): Promise<unknown> {
+  const { path, body } = requestOf(change);
+  return fetch(url(path), {
+    method: body ? 'PUT' : 'DELETE',
+    keepalive: true,
+    headers: { 'Content-Type': 'application/json', Authorization: getTokenHeader() ?? '' },
+    ...(body && { body: JSON.stringify(body) }),
+  });
 }
 
 /** `part` without `key`, or with it set to `value`. */
@@ -88,41 +108,132 @@ export function applyChange(data: VeraData, change: VeraChange): VeraData {
   return { ...data, look: { ...data.look, own } };
 }
 
-export function useVeraMutation({
-  onSaved,
-  onFailed,
-}: {
-  onSaved: () => void;
-  onFailed: () => void;
-}) {
+/** `data` with what `change` touched as it was in `before`. */
+function takeBack(data: VeraData, change: VeraChange, before: VeraData): VeraData {
+  if (change.part === 'tools') {
+    const on = !before.off.includes(change.server);
+    return applyChange(data, { ...change, on });
+  }
+  if ('reset' in change) {
+    return change.part === 'answer'
+      ? { ...data, answer: before.answer }
+      : { ...data, look: before.look };
+  }
+  const held = change.part === 'answer' ? before.answer : before.look?.own;
+  const value = (held as Record<string, string | boolean> | undefined)?.[change.key] ?? null;
+  return applyChange(data, { ...change, value } as VeraChange);
+}
+
+/** How long after the last arrow key a choice is sent. */
+export const SETTLE_MS = 500;
+
+type Waiting = { change: VeraChange; before: VeraData };
+
+/**
+ * Saves the person's choices: `save(change)` at once, `save(change, true)` for one the arrow keys may still walk past, which
+ * goes after `SETTLE_MS` of rest or on `flush()`. Writes reach the head in the order they were made.
+ */
+export function useVeraSave({ onSaved, onFailed }: { onSaved: () => void; onFailed: () => void }) {
   const queryClient = useQueryClient();
-  return useMutation(send, {
-    mutationKey: VERA_KEY,
-    onMutate: async (change) => {
-      await queryClient.cancelQueries(VERA_KEY);
-      const before = queryClient.getQueryData<VeraData>(VERA_KEY);
-      if (before) {
-        queryClient.setQueryData<VeraData>(VERA_KEY, applyChange(before, change));
-      }
-      return { before };
+  const waiting = useRef(new Map<string, Waiting>());
+  const timer = useRef<number>();
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const { mutate } = useMutation(
+    ({ change }: Waiting) => {
+      const next = queue.current.then(
+        () => send(change),
+        () => send(change),
+      );
+      queue.current = next;
+      return next;
     },
-    onError: (_error, _change, context) => {
-      if (context?.before) {
-        queryClient.setQueryData<VeraData>(VERA_KEY, context.before);
-      }
-      onFailed();
+    {
+      mutationKey: VERA_KEY,
+      onError: (_error, { change, before }) => {
+        queryClient.setQueryData<VeraData>(
+          VERA_KEY,
+          (data) => data && takeBack(data, change, before),
+        );
+        onFailed();
+      },
+      onSuccess: (_choices, { change }) => {
+        if (change.part === 'look') {
+          queryClient.invalidateQueries([QueryKeys.startupConfig]);
+        }
+        onSaved();
+      },
+      onSettled: () => {
+        /* Once nothing else is being saved, the head's own record is read again. */
+        if (waiting.current.size === 0 && queryClient.isMutating({ mutationKey: VERA_KEY }) <= 1) {
+          queryClient.invalidateQueries(VERA_KEY);
+        }
+      },
     },
-    onSuccess: (_choices, change) => {
-      if (change.part === 'look') {
-        queryClient.invalidateQueries([QueryKeys.startupConfig]);
+  );
+
+  /** Takes what waits to be sent, oldest first. */
+  const take = useCallback(() => {
+    window.clearTimeout(timer.current);
+    const taken = [...waiting.current.values()];
+    waiting.current.clear();
+    return taken;
+  }, []);
+
+  const flush = useCallback(() => take().forEach((one) => mutate(one)), [mutate, take]);
+
+  useEffect(() => {
+    const away = () => {
+      for (const { change } of take()) {
+        sendAway(change).then(() => {
+          queryClient.invalidateQueries(VERA_KEY);
+          queryClient.invalidateQueries([QueryKeys.startupConfig]);
+        });
       }
-      onSaved();
-    },
-    onSettled: () => {
-      /* Once nothing else is being saved, the head's own record is read again: two changes may have crossed. */
-      if (queryClient.isMutating({ mutationKey: VERA_KEY }) <= 1) {
-        queryClient.invalidateQueries(VERA_KEY);
+    };
+    const hidden = () => document.visibilityState === 'hidden' && away();
+    window.addEventListener('pagehide', away);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pagehide', away);
+      document.removeEventListener('visibilitychange', hidden);
+      flush();
+    };
+  }, [flush, take, queryClient]);
+
+  const save = useCallback(
+    (change: VeraChange, later = false) => {
+      queryClient.cancelQueries(VERA_KEY);
+      const data = queryClient.getQueryData<VeraData>(VERA_KEY);
+      if (!data) {
+        return;
+      }
+      if ('reset' in change) {
+        /* Putting a whole part back leaves nothing of it to send. */
+        for (const key of waiting.current.keys()) {
+          if (key.startsWith(`${change.part}.`)) {
+            waiting.current.delete(key);
+          }
+        }
+      }
+      let key = `${change.part}.`;
+      if (change.part === 'tools') {
+        key += change.server;
+      } else if ('key' in change) {
+        key += change.key;
+      }
+      /* The first step of a walk keeps what the head held: a refusal puts that back. */
+      const before = waiting.current.get(key)?.before ?? data;
+      waiting.current.set(key, { change, before });
+      queryClient.setQueryData<VeraData>(VERA_KEY, applyChange(data, change));
+      window.clearTimeout(timer.current);
+      if (later) {
+        timer.current = window.setTimeout(flush, SETTLE_MS);
+      } else {
+        flush();
       }
     },
-  });
+    [flush, queryClient],
+  );
+
+  return { save, flush };
 }

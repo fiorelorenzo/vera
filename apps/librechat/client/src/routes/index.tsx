@@ -282,11 +282,8 @@ export const router = createBrowserRouter(
                 },
                 {
                   /** TENANT-ONLY: the person's agents, and their own version of the first. */
-                  path: 'agents',
-                  lazy: loadAgentsView,
-                },
-                {
-                  path: 'agents/:voiceId',
+                  /* One route for the list and each agent, so the page stays and focus can follow. */
+                  path: 'agents/:voiceId?',
                   lazy: loadAgentsView,
                 },
                 {

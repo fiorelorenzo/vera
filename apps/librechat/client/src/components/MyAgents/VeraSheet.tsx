@@ -13,10 +13,11 @@ import VeraServicesSection from './VeraServicesSection';
 import VeraAnswerSection from './VeraAnswerSection';
 import VeraLookSection from './VeraLookSection';
 import { useFaceConfig } from '~/components/Face';
-import { useVeraMutation } from '~/data-provider';
+import { useVeraSave } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import { Face } from '~/components/Face';
 import { useLocalize } from '~/hooks';
+import StartChatButton from './StartChatButton';
 import AgentFace from './AgentFace';
 
 export default function VeraSheet({ spec, data }: { spec: TModelSpec; data: VeraData }) {
@@ -24,7 +25,7 @@ export default function VeraSheet({ spec, data }: { spec: TModelSpec; data: Vera
   const { showToast } = useToastContext();
   const config = useFaceConfig();
   const faceStyle = styleOf(config ?? {});
-  const save = useVeraMutation({
+  const { save, flush } = useVeraSave({
     onSaved: () => showToast({ message: localize('com_settings_saved'), status: 'success' }),
     onFailed: () =>
       showToast({
@@ -48,9 +49,14 @@ export default function VeraSheet({ spec, data }: { spec: TModelSpec; data: Vera
           <AgentFace spec={spec} className="size-16" />
         )}
         {/* On a phone the page's header is her name already. */}
-        <h2 className="text-xl font-semibold tracking-tight max-md:sr-only">
-          {localize('com_vera_name')}
+        <h2
+          data-sheet-heading=""
+          tabIndex={-1}
+          className="min-w-0 text-xl font-semibold tracking-tight max-md:sr-only"
+        >
+          {spec.label}
         </h2>
+        <StartChatButton spec={spec} className="ml-auto" />
       </div>
       {look && starting && data.look ? (
         <VeraLookSection
@@ -58,16 +64,18 @@ export default function VeraSheet({ spec, data }: { spec: TModelSpec; data: Vera
           own={data.look.own}
           starting={starting}
           faceStyle={faceStyle}
-          onChange={save.mutate}
+          onChange={save}
+          onSettle={flush}
         />
       ) : null}
       <VeraAnswerSection
         answer={data.answer}
         look={look}
         faceStyle={faceStyle}
-        onChange={save.mutate}
+        onChange={save}
+        onSettle={flush}
       />
-      <VeraServicesSection services={data.services} off={data.off} onChange={save.mutate} />
+      <VeraServicesSection services={data.services} off={data.off} onChange={save} />
     </div>
   );
 }

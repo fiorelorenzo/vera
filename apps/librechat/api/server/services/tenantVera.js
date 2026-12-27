@@ -9,7 +9,10 @@
  *  - how to answer is a fixed instruction composed here from the three choices, appended to the turn's per-run instructions
  *    (`addAnswerNote`), never a text of the person's;
  *  - a service turned off is taken out of her tools where they are loaded (`withoutOffTools`, `loadAgentTools`) and refused
- *    where they run (`offServers`, `loadToolsForExecution`), and out of what her own rounds read (`withoutOffSources`).
+ *    where they run (`offForRun`, `loadToolsForExecution`), for her and for her own helpers (`category: helper`, which hold
+ *    her servers), and out of what her own rounds read (`withoutOffSources`), what a scheduled chat is checked for
+ *    (`offForSchedule`), what a plan of hers reads and writes (`offForVoice`) and what another voice is advertised for
+ *    (`tenantOtherVoices.js`). Another agent she hands work to is a separate agent and keeps its own tools.
  *
  * It only narrows: a name in `off` takes a service away and can add none. The installation's own services (memory, escalation,
  * the workspace and the rest of `serviceServers`) are never turned off: the product depends on them.
@@ -126,27 +129,97 @@ function choicesOf(user) {
   };
 }
 
-/**
- * The services `user` turned off, when `agentId` is the first agent's: what her tools are narrowed by, in every place she is
- * loaded or run (a chat, a resumed or scheduled turn, a handoff back to her, a subagent of herself). Undefined when there is
- * nothing to narrow, so the common turn costs nothing.
- * @param {{ personalization?: { vera?: { off?: string[] } } } | undefined} user the person of the turn
- * @param {{ list?: unknown[] } | undefined} modelSpecs
- * @param {string | undefined} agentId the agent whose tools are being loaded or run
- * @returns {Set<string> | undefined}
- */
-function offServers(user, modelSpecs, agentId) {
+/** The services `user` turned off, never one of the installation's own; undefined when there are none. */
+function turnedOff(user) {
   const off = user?.personalization?.vera?.off;
-  if (!off?.length || typeof agentId !== 'string') {
-    return undefined;
-  }
-  const rootAgent = rootSpec(modelSpecs)?.preset?.agent_id;
-  /* An added conversation runs the agent under `<id>____<n>`. */
-  if (!rootAgent || stripAgentIdSuffix(agentId) !== rootAgent) {
+  if (!off?.length) {
     return undefined;
   }
   const names = [...off].filter((name) => !isServiceServer(name));
   return names.length > 0 ? new Set(names) : undefined;
+}
+
+/**
+ * The services `user` turned off, when `agentId` is the first agent's own. Undefined when there is nothing to narrow, so the
+ * common turn costs nothing. Her helpers are told by `offForRun`, which reads them.
+ * @param {{ personalization?: { vera?: { off?: string[] } } } | undefined} user the person of the turn
+ * @param {{ list?: unknown[] } | undefined} modelSpecs
+ * @param {string | undefined} agentId
+ * @returns {Set<string> | undefined}
+ */
+function offServers(user, modelSpecs, agentId) {
+  const off = turnedOff(user);
+  if (!off || typeof agentId !== 'string') {
+    return undefined;
+  }
+  const rootAgent = rootSpec(modelSpecs)?.preset?.agent_id;
+  /* An added conversation runs the agent under `<id>____<n>`. */
+  return rootAgent && stripAgentIdSuffix(agentId) === rootAgent ? off : undefined;
+}
+
+/** @type {WeakMap<object, Promise<Set<string>>>} the first agent's helpers, read once a request */
+const helpersByRequest = new WeakMap();
+
+/** The ids of the helpers of the agent `rootAgent`: its subagents of category `helper`, which hold its own servers. */
+function helpersOf(req, rootAgent) {
+  let helpers = helpersByRequest.get(req);
+  if (!helpers) {
+    helpers = (async () => {
+      const { getAgent, getAgents } = require('~/models');
+      const root = await getAgent({ id: rootAgent }, { subagents: 1 });
+      const ids = root?.subagents?.agent_ids ?? [];
+      if (ids.length === 0) {
+        return new Set();
+      }
+      const found = await getAgents({ id: { $in: ids }, category: 'helper' }, { id: 1 });
+      return new Set(found.map((agent) => agent.id));
+    })();
+    helpersByRequest.set(req, helpers);
+  }
+  return helpers;
+}
+
+/**
+ * The services turned off for a run of `agentId`'s tools: those of the person, when the agent is their first one or a helper
+ * of it, wherever it runs (a chat, a resumed or scheduled turn, a handoff back, a subagent of herself).
+ * @param {import('express').Request} req
+ * @param {string | undefined} agentId
+ * @returns {Promise<Set<string> | undefined>}
+ */
+async function offForRun(req, agentId) {
+  const off = turnedOff(req.user);
+  const rootAgent = off ? rootSpec(req.config?.modelSpecs)?.preset?.agent_id : undefined;
+  if (!rootAgent || typeof agentId !== 'string') {
+    return undefined;
+  }
+  const id = stripAgentIdSuffix(agentId);
+  return id === rootAgent || (await helpersOf(req, rootAgent)).has(id) ? off : undefined;
+}
+
+/** The installation's voices, for what runs with no request of the person's. */
+async function installationSpecs() {
+  const { getAppConfig } = require('~/server/services/Config/app');
+  return (await getAppConfig({ baseOnly: true }))?.modelSpecs;
+}
+
+/**
+ * The services a scheduled chat of `agentId` is not checked for: those `user` turned off, when it runs the first agent.
+ * @param {{ personalization?: object }} user as their record holds them
+ * @param {string} agentId
+ */
+async function offForSchedule(user, agentId) {
+  return turnedOff(user) ? offServers(user, await installationSpecs(), agentId) : undefined;
+}
+
+/**
+ * The services a plan made in `voice` may neither read nor write for `user`: those they turned off, when the voice is the
+ * first one.
+ * @param {{ personalization?: object }} user as their record holds them
+ * @param {string | undefined} voice the voice's id, as the planning service was told it
+ */
+async function offForVoice(user, voice) {
+  const off = voice ? turnedOff(user) : undefined;
+  return off && rootSpec(await installationSpecs())?.name === voice ? off : undefined;
 }
 
 /** The server names a tool key of this request is split against, as the loader and the hold check build them. */
@@ -173,7 +246,7 @@ async function requestServerLists(req, accessibleServerNames) {
  * @returns {Promise<A>}
  */
 async function withoutOffTools({ req, agent, accessibleMcpServerNames }) {
-  const off = offServers(req.user, req.config?.modelSpecs, agent?.id);
+  const off = await offForRun(req, agent?.id);
   if (!off || !agent.tools?.some((tool) => String(tool).includes(Constants.mcp_delimiter))) {
     return agent;
   }
@@ -202,16 +275,16 @@ function answerNote(answer) {
 
 /**
  * Appends how the person asked to be answered to `config.additional_instructions` (the turn's own tail, after what is cached),
- * when the turn's agent is the first one. Never to `instructions`, which stay the agent's.
+ * when the agent is the first one: the one answering, one the chat hands off to, or one added beside another. Never to
+ * `instructions`, which stay the agent's.
  * @param {object} params
  * @param {import('express').Request} params.req
- * @param {{ id?: string }} params.agent the stored agent the run starts from
- * @param {{ additional_instructions?: string }} params.config the initialized agent of this turn
+ * @param {{ id?: string, additional_instructions?: string }} params.config an initialized agent of this turn
  */
-function addAnswerNote({ req, agent, config }) {
+function addAnswerNote({ req, config }) {
   const answer = req.user?.personalization?.vera?.answer;
   const rootAgent = answer ? rootSpec(req.config?.modelSpecs)?.preset?.agent_id : undefined;
-  if (!rootAgent || agent?.id !== rootAgent) {
+  if (!rootAgent || !config.id || stripAgentIdSuffix(config.id) !== rootAgent) {
     return;
   }
   const note = answerNote(answer);
@@ -257,8 +330,7 @@ async function withoutOffSources(person, voices) {
   if (!found?.personalization?.vera?.off?.length) {
     return voices;
   }
-  const { getAppConfig } = require('~/server/services/Config/app');
-  const modelSpecs = (await getAppConfig({ baseOnly: true }))?.modelSpecs;
+  const modelSpecs = await installationSpecs();
   const spec = rootSpec(modelSpecs);
   const off = offServers(found, modelSpecs, spec?.preset?.agent_id);
   if (!off) {
@@ -271,6 +343,8 @@ async function withoutOffSources(person, voices) {
           ...voice,
           servers: voice.servers.filter((server) => !off.has(server)),
           sources: voice.sources.filter((source) => !off.has(source.server)),
+          /* A page read in a browser profile she may no longer use is not visited. */
+          ...(voice.visits && { visits: voice.visits.filter((visit) => !off.has(visit.server)) }),
           web: off.has(voice.web) ? null : voice.web,
         },
   );
@@ -320,6 +394,9 @@ module.exports = {
   rootSpec,
   choicesOf,
   offServers,
+  offForRun,
+  offForSchedule,
+  offForVoice,
   requestServerLists,
   withoutOffTools,
   answerNote,

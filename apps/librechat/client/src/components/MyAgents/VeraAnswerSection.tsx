@@ -13,6 +13,7 @@ import { Segmented } from '~/components/TenantSettings/Choices';
 import { Face } from '~/components/Face';
 import type { FaceLook } from '~/components/Face/look';
 import type { FaceStyle } from '~/components/Face/ids';
+import SettledChoice from './SettledChoice';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
 
@@ -78,12 +79,14 @@ export default function VeraAnswerSection({
   look,
   faceStyle,
   onChange,
+  onSettle,
 }: {
   answer: VeraAnswerStyle;
   /** Her face beside the example, where faces are on. */
   look: FaceLook | undefined;
   faceStyle: FaceStyle;
-  onChange: (change: VeraChange) => void;
+  onChange: (change: VeraChange, later?: boolean) => void;
+  onSettle: () => void;
 }) {
   const localize = useLocalize();
   const headingId = useId();
@@ -102,12 +105,16 @@ export default function VeraAnswerSection({
       {rows.map((row) => (
         <div key={row.key} className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="text-text-secondary w-28 text-sm">{localize(row.label)}</span>
-          <Segmented
-            label={localize(row.label)}
-            value={answer[row.key]}
-            onChange={(value) => onChange({ part: 'answer', key: row.key, value })}
-            options={row.options.map(([value, label]) => ({ value, label: localize(label) }))}
-          />
+          <SettledChoice onSettle={onSettle}>
+            {(walking) => (
+              <Segmented
+                label={localize(row.label)}
+                value={answer[row.key]}
+                onChange={(value) => onChange({ part: 'answer', key: row.key, value }, walking())}
+                options={row.options.map(([value, label]) => ({ value, label: localize(label) }))}
+              />
+            )}
+          </SettledChoice>
         </div>
       ))}
       <figure className="border-border-medium mt-1 rounded-lg border p-4">

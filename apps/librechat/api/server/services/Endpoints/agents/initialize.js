@@ -113,7 +113,7 @@ const { checkPermission, findAccessibleResources } = require('~/server/services/
 const AgentClient = require('~/server/controllers/agents/client');
 const { processAddedConvo } = require('./addedConvo');
 const { addReachNote } = require('~/server/services/tenantReach');
-const { addAnswerNote } = require('~/server/services/tenantVera');
+const { addAnswerNote, offServers } = require('~/server/services/tenantVera');
 const programKeys = require('~/server/services/outside/programKeys');
 const { resolveTurnModel, addModelNote } = require('~/server/services/tenantModel');
 const { scheduledAgent } = require('~/server/services/tenantScheduleModel');
@@ -895,7 +895,7 @@ const initializeClientWithProvider = async ({
   /** TENANT-ONLY: with several people, a person who reaches fewer services than the voice describes is told which. */
   await addReachNote({ req, agent: primaryAgent, config: primaryConfig });
   /** TENANT-ONLY: how this person asked their first agent to answer them, when it is the one answering. */
-  addAnswerNote({ req, agent: primaryAgent, config: primaryConfig });
+  addAnswerNote({ req, config: primaryConfig });
   /** TENANT-ONLY: a choice the person's role refuses is skipped; the reply says so once. */
   addModelNote(primaryConfig, modelChoice.note);
   /** The model Vera picked because the person has no account for the voice's, unless the scheduled run's model took the turn. */
@@ -1069,6 +1069,8 @@ const initializeClientWithProvider = async ({
   }
   userMCPAuthMap ??= {};
   for (const [agentId, config] of agentConfigs) {
+    /** TENANT-ONLY: the first agent answers as the person asked when it is handed the chat, or added beside another. */
+    addAnswerNote({ req, config });
     if (agentToolContexts.has(agentId)) {
       continue;
     }
@@ -1760,7 +1762,12 @@ const initializeClientWithProvider = async ({
   await resolveSubagentTrees(rootSubagentConfigs);
   /** TENANT-ONLY: what the voices this turn may hand work to reach, for this person (`tenantOtherVoices.js`). */
   for (const config of rootSubagentConfigs.filter((each) => each?.id)) {
-    await addOtherVoicesNote(req.user, config, loadViewableSubagent);
+    await addOtherVoicesNote(
+      req.user,
+      config,
+      loadViewableSubagent,
+      offServers(req.user, req.config?.modelSpecs, config.id),
+    );
   }
 
   const graphMemberConfigsById = new Map(

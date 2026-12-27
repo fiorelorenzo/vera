@@ -179,6 +179,8 @@ interface ScheduleMCPDeps {
   getRoleByName: CheckAccessParams['getRoleByName'];
   getUser: (id: string) => Promise<IUser | null>;
   getAppConfig: (options: GetAppConfigOptions) => Promise<AppConfig | undefined>;
+  /** TENANT-ONLY: the servers this person turned off for the agent: a run never loads them, so none is checked. */
+  turnedOffServers?: (user: IUser, agentId: string) => Promise<ReadonlySet<string> | undefined>;
   ensureConfigServers: (
     config: NonNullable<AppConfig['mcpConfig']>,
     limit?: <T>(task: () => Promise<T>) => Promise<T>,
@@ -293,6 +295,7 @@ export function createScheduleMCPPreflight(deps: ScheduleMCPDeps): ScheduleMCPPr
         const [, name] = splitMCPToolKey(tool, candidates);
         if (!name) continue;
         const server = exactNames.has(name) ? name : (nameAliases.get(name) ?? name);
+        if (turnedOff?.has(server)) continue;
         const owners = serverAgentIds.get(server) ?? new Set<string>();
         owners.add(toolAgentId);
         serverAgentIds.set(server, owners);
@@ -310,11 +313,14 @@ export function createScheduleMCPPreflight(deps: ScheduleMCPDeps): ScheduleMCPPr
       }
       return { selected, serverAgentIds, toolAgentIds };
     };
+    /* TENANT-ONLY: what the person turned off for this agent is not one of its requirements. */
+    const turnedOff = await deps.turnedOffServers?.(user, agentId);
     let { selected, serverAgentIds, toolAgentIds } = collectSelected(
       candidateNames,
       aliases,
       new Set(configNames),
     );
+    if (turnedOff && selected.size === 0) return [];
     const outcomesForOwners = (
       server: string,
       status: ScheduleMCPStatus,

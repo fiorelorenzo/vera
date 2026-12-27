@@ -117,10 +117,26 @@ describe('a service turned off', () => {
     const voices = [voice('vera'), voice('clienti')];
     expect(await withoutOffSources({ id: 'bea' }, voices)).toBe(voices);
     mockGetUserById.mockResolvedValue({
-      personalization: { vera: { off: ['crm', 'web'] } },
+      personalization: { vera: { off: ['crm', 'web', 'browser-work'] } },
     });
-    expect(await withoutOffSources({ id: 'ada' }, voices)).toEqual([
-      { id: 'vera', servers: ['wiki'], sources: [{ server: 'wiki' }], web: null },
+    const visited = [
+      {
+        ...voice('vera'),
+        visits: [
+          { key: 'work|x', server: 'browser-work' },
+          { key: 'me|y', server: 'browser' },
+        ],
+      },
+      voice('clienti'),
+    ];
+    expect(await withoutOffSources({ id: 'ada' }, visited)).toEqual([
+      {
+        id: 'vera',
+        servers: ['wiki'],
+        sources: [{ server: 'wiki' }],
+        web: null,
+        visits: [{ key: 'me|y', server: 'browser' }],
+      },
       voice('clienti'),
     ]);
   });
@@ -128,9 +144,14 @@ describe('a service turned off', () => {
 
 describe('how to answer', () => {
   const turn = (user, agentId = 'agent_vera') => {
-    const config = { instructions: 'You are Vera.', additional_instructions: 'Today is Monday.' };
-    addAnswerNote({ req: { user, config: { modelSpecs } }, agent: { id: agentId }, config });
-    return config;
+    const config = {
+      id: agentId,
+      instructions: 'You are Vera.',
+      additional_instructions: 'Today is Monday.',
+    };
+    addAnswerNote({ req: { user, config: { modelSpecs } }, config });
+    const { id: _id, ...said } = config;
+    return said;
   };
 
   it("joins the turn of the person who chose it, after the turn's own text, and no other turn", () => {
@@ -146,6 +167,8 @@ describe('how to answer', () => {
     };
     expect(turn(bea)).toEqual(untouched);
     expect(turn(ada, 'agent_clienti')).toEqual(untouched);
+    /* Added to a chat as a second agent, she is still the one they chose for. */
+    expect(turn(ada, 'agent_vera____1')).toEqual(config);
   });
 
   it("says nothing of a value it does not know, so no text of a person's reaches the prompt", () => {
