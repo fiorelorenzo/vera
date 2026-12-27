@@ -289,6 +289,16 @@ test("ending a person's access closes their desktops, one still opening too, and
   assert.equal(desktops.state(ben).open, true);
 });
 
+test("a person's files are erased also when Docker does not answer, and the erasure is not done until their desktops are gone", async (t) => {
+  const { root } = await installation(t);
+  const workspace = createWorkspace({ dir: root });
+  mkdirSync(join(root, "people", `u-${ANA}`, "files", "chat"), { recursive: true });
+  const desktops = { closePerson: async () => { throw new Error("the daemon does not answer"); } };
+  const results = await eraseWorkspacePerson({ workspace, sandbox: null, desktops, egress: null }, { userId: ANA });
+  assert.equal(existsSync(join(root, "people", `u-${ANA}`)), false);
+  assert.deepEqual(results.files, { state: "failed", detail: "the daemon does not answer", count: 1 });
+});
+
 test("a desktop can make this process hold only so much: connections past the limit, waiting ones and unasked words are dropped, and others are still served", async (t) => {
   const { desktops, engine, root } = await installation(t);
   await desktops.open(ana);

@@ -17,8 +17,16 @@ export async function workspaceRemaining({ workspace, egress }, { userId }) {
  */
 export async function eraseWorkspacePerson({ workspace, sandbox, desktops = null, egress }, { userId }) {
   await sandbox?.stopPerson(userId);
-  const closed = (await desktops?.closePerson(userId)) ?? 0;
-  const files = outcome(closed + Number(await workspace.erasePerson(userId)));
+  let closed = 0;
+  let open = null;
+  try {
+    closed = (await desktops?.closePerson(userId)) ?? 0;
+  } catch (error) {
+    // Their folders go all the same: only the desktops need Docker, and the erasure stays not done until they are gone.
+    open = error.message;
+  }
+  const erased = closed + Number(await workspace.erasePerson(userId));
+  const files = open === null ? outcome(erased) : failed(open, erased);
   if (!egress) return { files, "sandbox-logs": outcome(0) };
   const forgotten = await egress.forget({ userId });
   return { files, "sandbox-logs": forgotten.ok ? outcome(forgotten.removed ?? 0) : failed(forgotten.error) };
