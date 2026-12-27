@@ -8,6 +8,7 @@
  */
 import { runAsSystem, tenantStorage, SYSTEM_TENANT_ID, isReservedTenantId } from './tenantContext';
 import { isTenantIsolationStrict, resolveTenantScope, tenantFilter } from '~/tenant/policy';
+import { leadingMatch, reportFilter, reportRecord, reportUpsert } from '~/tenant/ownerReport';
 import type {
   Filter,
   Document,
@@ -88,34 +89,64 @@ export function tenantCollection<T extends Document = Document>(
   collection: Collection<T>,
 ): TenantCollection<T> {
   const match = () => tenantMatch(`A query of ${collection.collectionName}`);
-  const scoped = (filter?: Filter<T>) => ({ ...filter, ...match() }) as Filter<T>;
+  const { collectionName } = collection;
+  const scoped = (operation: string, filter?: Filter<T>) => {
+    const tenant = match();
+    reportFilter(collectionName, operation, filter);
+    return { ...filter, ...tenant } as Filter<T>;
+  };
+  const inserted = (operation: string, doc: object) => reportRecord(collectionName, operation, doc);
+  const upserted = (
+    operation: string,
+    filter: object,
+    update: object,
+    options?: { upsert?: boolean },
+  ) => options?.upsert && reportUpsert(collectionName, operation, filter, update);
   const calls = {
-    find: (filter?: Filter<T>, options?: FindOptions) => collection.find(scoped(filter), options),
+    find: (filter?: Filter<T>, options?: FindOptions) =>
+      collection.find(scoped('find', filter), options),
     findOne: (filter?: Filter<T>, options?: FindOptions) =>
-      collection.findOne(scoped(filter), options),
-    distinct: (key: string, filter?: Filter<T>) => collection.distinct(key, scoped(filter)),
+      collection.findOne(scoped('findOne', filter), options),
+    distinct: (key: string, filter?: Filter<T>) =>
+      collection.distinct(key, scoped('distinct', filter)),
     countDocuments: (filter?: Filter<T>, options?: CountDocumentsOptions) =>
-      collection.countDocuments(scoped(filter), options),
+      collection.countDocuments(scoped('countDocuments', filter), options),
     aggregate: (pipeline: Document[], options?: AggregateOptions) => {
       const tenant = match();
+      reportFilter(collectionName, 'aggregate', leadingMatch(pipeline));
       return collection.aggregate(
         tenant.tenantId ? [{ $match: tenant }, ...pipeline] : pipeline,
         options,
       );
     },
-    insertOne: (doc: OptionalUnlessRequiredId<T>) => collection.insertOne({ ...doc, ...match() }),
+    insertOne: (doc: OptionalUnlessRequiredId<T>) => {
+      const tenant = match();
+      inserted('insertOne', doc);
+      return collection.insertOne({ ...doc, ...tenant });
+    },
     insertMany: (docs: OptionalUnlessRequiredId<T>[]) => {
       const tenant = match();
+      docs.forEach((doc) => inserted('insertMany', doc));
       return collection.insertMany(docs.map((doc) => ({ ...doc, ...tenant })));
     },
-    updateOne: (filter: Filter<T>, update: UpdateFilter<T>, options?: UpdateOptions) =>
-      collection.updateOne(scoped(filter), update, options),
-    updateMany: (filter: Filter<T>, update: UpdateFilter<T>, options?: UpdateOptions) =>
-      collection.updateMany(scoped(filter), update, options),
-    replaceOne: (filter: Filter<T>, replacement: WithoutId<T>, options?: ReplaceOptions) =>
-      collection.replaceOne(scoped(filter), { ...replacement, ...match() }, options),
-    deleteOne: (filter: Filter<T>) => collection.deleteOne(scoped(filter)),
-    deleteMany: (filter: Filter<T>) => collection.deleteMany(scoped(filter)),
+    updateOne: (filter: Filter<T>, update: UpdateFilter<T>, options?: UpdateOptions) => {
+      upserted('updateOne', filter, update, options);
+      return collection.updateOne(scoped('updateOne', filter), update, options);
+    },
+    updateMany: (filter: Filter<T>, update: UpdateFilter<T>, options?: UpdateOptions) => {
+      upserted('updateMany', filter, update, options);
+      return collection.updateMany(scoped('updateMany', filter), update, options);
+    },
+    replaceOne: (filter: Filter<T>, replacement: WithoutId<T>, options?: ReplaceOptions) => {
+      upserted('replaceOne', filter, replacement, options);
+      return collection.replaceOne(
+        scoped('replaceOne', filter),
+        { ...replacement, ...match() },
+        options,
+      );
+    },
+    deleteOne: (filter: Filter<T>) => collection.deleteOne(scoped('deleteOne', filter)),
+    deleteMany: (filter: Filter<T>) => collection.deleteMany(scoped('deleteMany', filter)),
   };
   return calls as unknown as TenantCollection<T>;
 }

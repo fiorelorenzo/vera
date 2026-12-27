@@ -1,0 +1,397 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/develop/identity.md ("Queries that name no owner").
+ *
+ * Says where a query or a write of a person's or a shared collection names no owner, and changes nothing: the query runs as it
+ * was asked. Off unless `VERA_OWNER_REPORT` is `true` (one warning a place) or an absolute path (one JSON line a place, appended
+ * to that file). A report holds the collection, the operation and the calling files, never a filter or a record.
+ */
+import { AsyncLocalStorage } from 'async_hooks';
+import { appendFileSync, existsSync, readFileSync } from 'fs';
+import { SourceMap } from 'module';
+import { dirname, isAbsolute, resolve } from 'path';
+import mongoose from 'mongoose';
+import { documentOwners, filterOwners, ownerGap, ownerOf, OWNER_EXCEPTIONS } from './owner';
+import type { OwnerGap } from './owner';
+import { SYSTEM_TENANT_ID, tenantStorage } from '~/config/tenantContext';
+import { CONTEXT_FREE_EVENT } from '~/config/requestLogContext';
+import logger from '~/config/winston';
+
+export interface OwnerReport {
+  collection: string;
+  operation: string;
+  why: OwnerGap;
+  /** Who asked: a signed-in person, nobody, or the system (`runAsSystem`). */
+  who: 'person' | 'nobody' | 'system';
+  place: string;
+  via?: string;
+}
+
+/** Where the call that is running was made, kept on the query or the document it made. */
+const SITE = Symbol.for('vera:ownerSite');
+/** The same for `create` and `insertMany`, whose documents are made after the call. */
+const callSite = new AsyncLocalStorage<Error>();
+
+/** What every line of this report is logged with, so that no person's id, request id or path goes with it. */
+const LINE = { event_name: CONTEXT_FREE_EVENT };
+
+let target: string | null | undefined;
+const seenStacks = new Set<string>();
+const seenPlaces = new Set<string>();
+const sourceMaps = new Map<string, SourceMap | null>();
+
+function reportTarget(): string | null {
+  if (target === undefined) {
+    const raw = process.env.VERA_OWNER_REPORT ?? '';
+    target = raw === 'true' || isAbsolute(raw) ? raw : null;
+    if (raw && raw !== 'false' && target === null) {
+      logger.warn('[owner] VERA_OWNER_REPORT is neither "true" nor an absolute path: off', LINE);
+    }
+  }
+  return target;
+}
+
+export function isOwnerReportOn(): boolean {
+  return reportTarget() !== null;
+}
+
+/** Forgets the setting and the places said. For tests. */
+export function resetOwnerReport(): void {
+  target = undefined;
+  seenStacks.clear();
+  seenPlaces.clear();
+}
+
+function capture(): Error {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 40;
+  const site = new Error();
+  Error.stackTraceLimit = limit;
+  return site;
+}
+
+const INFRASTRUCTURE =
+  /\/(?:tenant\/(?:owner|ownerReport|policy)|plugins\/tenantIsolation|config\/(?:installationTenant|tenantContext)|utils\/tenantBulkWrite)\.[cm]?[jt]s$/;
+
+function sourceMapOf(file: string): SourceMap | null {
+  let map = sourceMaps.get(file);
+  if (map === undefined) {
+    try {
+      map = existsSync(`${file}.map`)
+        ? new SourceMap(JSON.parse(readFileSync(`${file}.map`, 'utf8')))
+        : null;
+    } catch {
+      map = null;
+    }
+    sourceMaps.set(file, map);
+  }
+  return map;
+}
+
+/** The file and line of a stack frame in its source, or undefined for a frame of the runtime, a library or the tenant rule. */
+function frameOf(line: string): string | undefined {
+  const match = /(?:\(|at (?:async )?)(?:file:\/\/)?(\/[^():]+):(\d+):(\d+)\)?$/.exec(line);
+  if (!match || match[1].includes('/node_modules/')) {
+    return undefined;
+  }
+  let [, file, row] = match;
+  const map = sourceMapOf(file);
+  if (map) {
+    const entry = map.findEntry(Number(row) - 1, Number(match[3]) - 1);
+    if ('originalSource' in entry) {
+      file = resolve(dirname(file), entry.originalSource.replace('file://', ''));
+      row = String(entry.originalLine + 1);
+    }
+  }
+  if (file.includes('/node_modules/') || INFRASTRUCTURE.test(file)) {
+    return undefined;
+  }
+  return `${file.replace(/^.*?\/(?:apps\/librechat|app)\//, '')}:${row}`;
+}
+
+function say(
+  collection: string,
+  operation: string,
+  why: OwnerGap,
+  who: OwnerReport['who'],
+  site: Error,
+): void {
+  const stack = site.stack ?? '';
+  const stackKey = `${collection}|${operation}|${why}|${who}|${stack}`;
+  if (seenStacks.has(stackKey)) {
+    return;
+  }
+  seenStacks.add(stackKey);
+
+  const frames: string[] = [];
+  for (const line of stack.split('\n')) {
+    const frame = frameOf(line);
+    if (frame) {
+      frames.push(frame);
+    }
+  }
+  const report: OwnerReport = {
+    collection,
+    operation,
+    why,
+    who,
+    place: frames[0] ?? 'unknown',
+    ...(frames[1] && { via: frames[1] }),
+  };
+  if (
+    OWNER_EXCEPTIONS.some(
+      (one) =>
+        one.of === collection &&
+        one.from &&
+        frames.some((frame) => frame.startsWith(`${one.from}:`)),
+    )
+  ) {
+    return;
+  }
+  const key = JSON.stringify(report);
+  if (seenPlaces.has(key)) {
+    return;
+  }
+  seenPlaces.add(key);
+  const to = reportTarget();
+  if (to && to !== 'true') {
+    try {
+      appendFileSync(to, `${key}\n`);
+      return;
+    } catch (error) {
+      /* A report that cannot be written must not read as none: it is logged instead. */
+      logger.warn(`[owner] cannot write ${to}: ${(error as Error).message}`, LINE);
+    }
+  }
+  logger.warn(
+    `[owner] would refuse ${operation} of ${collection}: ${why}, asked by ${who} at ${report.place}` +
+      (report.via ? ` via ${report.via}` : ''),
+    LINE,
+  );
+}
+
+function whoAsks(system: boolean, person: string | undefined): OwnerReport['who'] {
+  if (system) {
+    return 'system';
+  }
+  return person ? 'person' : 'nobody';
+}
+
+/** The name of a model's collection, read and never queried. */
+export function collectionOf({ collection }: { collection: { collectionName: string } }): string {
+  return collection.collectionName;
+}
+
+function judge(
+  collection: string,
+  operation: string,
+  named: (field: string) => unknown[] | undefined,
+  site?: Error,
+): void {
+  const owner = ownerOf(collection);
+  if (!owner) {
+    return;
+  }
+  /* A report is beside the query: whatever goes wrong in making one must not reach it. */
+  try {
+    const context = tenantStorage.getStore();
+    const system = context?.tenantId === SYSTEM_TENANT_ID;
+    const person = system ? undefined : context?.userId;
+    const why = ownerGap(owner, named(owner.field), person);
+    const excepted = why && OWNER_EXCEPTIONS.some((one) => one.of === collection && !one.from);
+    if (!why || excepted) {
+      return;
+    }
+    say(collection, operation, why, whoAsks(system, person), site ?? capture());
+  } catch (error) {
+    logger.debug(`[owner] could not report a query: ${(error as Error).message}`, LINE);
+  }
+}
+
+/** A query that reads, changes or removes what `filter` picks. */
+export function reportFilter(
+  collection: string,
+  operation: string,
+  filter: unknown,
+  site?: Error,
+): void {
+  if (isOwnerReportOn()) {
+    judge(collection, operation, (field) => filterOwners(filter, field), site);
+  }
+}
+
+/** Where the `create` or `insertMany` that is running was called, for the documents it makes. */
+export function currentCallSite(): Error | undefined {
+  return callSite.getStore();
+}
+
+/** A record being inserted. */
+export function reportRecord(
+  collection: string,
+  operation: string,
+  record: unknown,
+  site?: Error,
+): void {
+  if (!isOwnerReportOn()) {
+    return;
+  }
+  judge(
+    collection,
+    operation,
+    (field) => {
+      const value = field
+        .split('.')
+        .reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], record);
+      return documentOwners(value);
+    },
+    site,
+  );
+}
+
+/** The owner the record an upsert inserts would get: what the update sets, else the one value the filter picks by. */
+function insertedOwners(filter: unknown, update: unknown, field: string): unknown[] | undefined {
+  const written = (update ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const set = written.$setOnInsert?.[field] ?? written.$set?.[field] ?? written[field];
+  if (set !== undefined) {
+    return documentOwners(set);
+  }
+  const picked = filterOwners(filter, field);
+  return picked?.length === 1 ? picked : undefined;
+}
+
+/** An update or a replacement that inserts when it matches nothing. An update written as a pipeline is not read. */
+export function reportUpsert(
+  collection: string,
+  operation: string,
+  filter: unknown,
+  update: unknown,
+  site?: Error,
+): void {
+  if (isOwnerReportOn() && !Array.isArray(update)) {
+    judge(
+      collection,
+      `${operation} upsert`,
+      (field) => insertedOwners(filter, update, field),
+      site,
+    );
+  }
+}
+
+/** A query of a model, from the plugin's middleware: the call site was kept when the query was built. */
+export function reportQuery(query: mongoose.Query<unknown, unknown>): void {
+  if (!isOwnerReportOn()) {
+    return;
+  }
+  const kept = (query as { [SITE]?: Error })[SITE];
+  const { op } = query as unknown as { op: string };
+  const collection = collectionOf(query.model);
+  reportFilter(collection, op, query.getFilter(), kept);
+  if (query.getOptions().upsert) {
+    reportUpsert(collection, op, query.getFilter(), query.getUpdate(), kept);
+  }
+}
+
+/** What the `$match` stages a pipeline starts with pick together. */
+export function leadingMatch(pipeline: readonly object[]): unknown {
+  const matches: unknown[] = [];
+  for (const stage of pipeline as readonly { $match?: unknown }[]) {
+    if (!stage.$match) {
+      break;
+    }
+    matches.push(stage.$match);
+  }
+  return matches.length > 1 ? { $and: matches } : matches[0];
+}
+
+/** An aggregation of a model: what its leading `$match` stages pick. */
+export function reportAggregate(aggregate: mongoose.Aggregate<unknown>): void {
+  if (!isOwnerReportOn()) {
+    return;
+  }
+  const model = (aggregate as unknown as { _model: mongoose.Model<unknown> })._model;
+  const kept = (aggregate as { [SITE]?: Error })[SITE];
+  reportFilter(collectionOf(model), 'aggregate', leadingMatch(aggregate.pipeline()), kept);
+}
+
+/** A `save()`: a new record is inserted; a loaded one is judged by the owner it holds, when it was read with it. */
+export function reportSave(saved: object): void {
+  if (!isOwnerReportOn()) {
+    return;
+  }
+  const document = saved as mongoose.Document;
+  judge(
+    collectionOf(document as unknown as { collection: mongoose.Collection }),
+    document.isNew ? 'insert' : 'save',
+    (field) => {
+      const value: unknown = document.get(field);
+      if (!document.isNew && value === undefined && !document.isSelected(field)) {
+        return [tenantStorage.getStore()?.userId];
+      }
+      return documentOwners(value);
+    },
+    (document as { [SITE]?: Error })[SITE] ?? callSite.getStore(),
+  );
+}
+
+const QUERY_CALLS = [
+  'find',
+  'findOne',
+  'distinct',
+  'countDocuments',
+  'findOneAndUpdate',
+  'findOneAndDelete',
+  'findOneAndReplace',
+  'updateOne',
+  'updateMany',
+  'replaceOne',
+  'deleteOne',
+  'deleteMany',
+];
+
+type Call = (this: unknown, ...args: unknown[]) => unknown;
+
+function wrap(
+  object: object,
+  name: string,
+  around: (self: unknown, run: () => unknown) => unknown,
+) {
+  const methods = object as Record<string, Call>;
+  const original = methods[name];
+  methods[name] = function (this: unknown, ...args: unknown[]) {
+    return around(this, () => original.apply(this, args));
+  };
+}
+
+const WRAPPED = Symbol.for('vera:ownerSites');
+
+/**
+ * Keeps where each call was made. A query runs after its caller has left the stack, so a site taken in the middleware would name
+ * only mongoose. Wraps mongoose's own methods, once, and only while the report is on.
+ */
+export function keepOwnerCallSites(): void {
+  if (!isOwnerReportOn() || (mongoose as { [WRAPPED]?: boolean })[WRAPPED]) {
+    return;
+  }
+  (mongoose as { [WRAPPED]?: boolean })[WRAPPED] = true;
+
+  for (const name of QUERY_CALLS) {
+    wrap(mongoose.Query.prototype, name, (self, run) => {
+      const query = self as { model?: mongoose.Model<unknown>; [SITE]?: Error };
+      if (query.model && ownerOf(collectionOf(query.model))) {
+        query[SITE] ??= capture();
+      }
+      return run();
+    });
+  }
+  wrap(mongoose.Model.prototype, 'save', (self, run) => {
+    (self as { [SITE]?: Error })[SITE] = capture();
+    return run();
+  });
+  wrap(mongoose.Model, 'aggregate', (_self, run) => {
+    const aggregate = run() as { [SITE]?: Error };
+    aggregate[SITE] = capture();
+    return aggregate;
+  });
+  for (const name of ['create', 'insertMany']) {
+    wrap(mongoose.Model, name, (_self, run) => callSite.run(capture(), run));
+  }
+}
