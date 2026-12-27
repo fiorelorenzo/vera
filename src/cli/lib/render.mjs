@@ -5,7 +5,7 @@
 import { clientsDir as installClientsDir, installEnvFile, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { chmodSync, mkdirSync, writeFileSync, existsSync, readFileSync, renameSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { accessForHead } from "../../tenant/access-export.mjs";
+import { accessForHead, withoutMembers } from "../../tenant/access-export.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { renderLibrechat } from "../../render/render-librechat.mjs";
@@ -40,28 +40,40 @@ export function rememberedAgentIds(outDir, env = process.env) {
 
 export const RENDER_TARGETS = ["librechat", "env", "compose", "avatars", "access", "all"];
 
+/** Where a running head reads who holds which role (`services/tenantSettings.js`). */
+export const liveAccessFile = (outDir) => join(outDir, "live", "access.json");
+
+/** How many earlier definitions the file keeps: each change of one recreates the head, so more than a few means renders that keep failing. */
+const EARLIER_KEPT = 5;
+
 /**
- * `<out dir>/live/access.json`: who holds which role, as the running head reads it (`services/tenantSettings.js`). Written with
- * the head's environment, which holds the same at its start, and by itself when people are added to roles. The directory
- * is what compose mounts, so the file is replaced by a rename.
+ * Writes `liveAccessFile`: with the head's environment, which holds the same at its start, and by itself when people are added
+ * to roles. Beside the current access it keeps the last one written under each earlier definition (`earlier`), for a head
+ * that has not been recreated on the current one. The directory is what compose mounts, so the file is replaced by a rename.
  */
 function writeLiveAccess(tenant, outDir) {
-  const access = accessForHead(tenant);
-  const dir = join(outDir, "live");
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, "access.json");
-  writeFileSync(`${path}.tmp`, `${JSON.stringify({ tenantId: tenant.id, revision: createHash("sha1").update(JSON.stringify(access)).digest("hex"), access })}\n`);
+  // As the head reads it from its environment, so the two compare value by value.
+  const access = JSON.parse(JSON.stringify(accessForHead(tenant) ?? {}));
+  const path = liveAccessFile(outDir);
+  let before = [];
+  try {
+    const held = JSON.parse(readFileSync(path, "utf8"));
+    before = [held.access, ...(held.earlier ?? [])];
+  } catch {
+    // None yet.
+  }
+  const definition = (each) => JSON.stringify(withoutMembers(each));
+  const current = definition(access);
+  const earlier = new Map();
+  for (const each of before) {
+    const of = definition(each);
+    if (of !== current && !earlier.has(of)) earlier.set(of, each);
+  }
+  mkdirSync(join(outDir, "live"), { recursive: true });
+  writeFileSync(`${path}.tmp`, `${JSON.stringify({ tenantId: tenant.id, revision: createHash("sha1").update(JSON.stringify(access)).digest("hex"), access, earlier: [...earlier.values()].slice(0, EARLIER_KEPT) })}\n`);
   renameSync(`${path}.tmp`, path);
   return path;
 }
-
-// Which `features` flags gate a `deploy/compose/compose.yml` service behind a Compose profile
-// (`meilisearch`; `subscriptionProxy`, a container with no unit). Keyed by feature name,
-// valued by the compose profile name. One entry here is one
-// name in `composeEnvContent`'s own `COMPOSE_PROFILES`; a flag absent from this list drives
-// nothing in compose.yml today, the same "none" a row in `docs/self-host/tenants.md`'s features table
-// already means.
-const COMPOSE_PROFILE_FEATURES = { meilisearch: "meilisearch", subscriptionProxy: "subscription-proxy" };
 
 /** What compose mounts at /run/vera/bedrock: the broker's directory of the head's Bedrock credentials when the tenant's bedrock provider names a credential (on an install, where the services' home is), else an empty folder of the state dir. */
 function bedrockDirFor(tenant, outDir, stack) {

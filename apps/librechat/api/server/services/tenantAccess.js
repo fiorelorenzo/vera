@@ -112,24 +112,31 @@ function startAccess() {
   return access;
 }
 
-/**
- * The start's access with each role's members as they are now, made once per pair. A role defined differently now than at
- * start (a change not applied to this head yet) keeps the members it had then: a new one would get the old definition.
- */
+/** What an access says apart from who holds each role (`withoutMembers` in `src/tenant/access-export.mjs`). */
+const definitionOf = ({ roles = [], ...rest }) => ({
+  ...rest,
+  roles: roles.map(({ members: _members, ...role }) => role),
+});
+
+/** The start's access with the members of each role as they are now, made once per pair. */
 let merged = { base: null, view: null, access: null };
 
+/**
+ * Members are taken only from an access that says everything else as this head was started with. With anything else different
+ * (a change this head has not been recreated for yet) they would be judged by the old definitions: somebody moved to a new or
+ * changed role would fall to the built-in member role. The render keeps the last access of each earlier definition beside the
+ * current one (`earlier`), so a head that cannot take the current one keeps the members it last could, across a restart too.
+ */
 function withLiveMembers(base, view) {
-  if (!view || !base || !Array.isArray(base.roles)) {
+  if (!view || !base) {
     return base;
   }
   if (merged.base !== base || merged.view !== view) {
-    const live = new Map(view.access.roles.map((role) => [role.name, role]));
-    const roles = base.roles.map((role) => {
-      const { members, ...definition } = live.get(role.name) ?? {};
-      const { members: _start, ...started } = role;
-      return members && isDeepStrictEqual(definition, started) ? { ...role, members } : role;
-    });
-    merged = { base, view, access: { ...base, roles } };
+    const started = definitionOf(base);
+    const taken = [view.access, ...(view.earlier ?? [])].find((access) =>
+      isDeepStrictEqual(definitionOf(access), started),
+    );
+    merged = { base, view, access: taken ? { ...base, roles: taken.roles } : base };
   }
   return merged.access;
 }

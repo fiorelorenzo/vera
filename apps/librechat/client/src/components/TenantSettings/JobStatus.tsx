@@ -42,6 +42,10 @@ export function JobStatus({
   const failed = status === 'failed';
   // A change of how people sign in that was put back has nothing to run again.
   const putBack = job.data?.guard?.reverted === true;
+  // People added with nothing to restart: what failed is giving them their role, which the sentence says.
+  const notAdded = job.data?.steps?.some(
+    (s) => s.label === 'apply:access' && s.status === 'failed',
+  );
   // The Connections page has no route that runs a job again: a person's failed change is undone.
   const personal = usePersonalScope();
   const mayRetry = !personal && !putBack;
@@ -49,7 +53,9 @@ export function JobStatus({
     <Callout icon role="status" tone={jobTone(status)} className="flex flex-col gap-2">
       <span data-testid="settings-job">
         {localize(
-          putBack ? 'com_tenant_settings_login_reverted_title' : jobText(status, job.data?.restart),
+          (putBack && 'com_tenant_settings_login_reverted_title') ||
+            (notAdded && 'com_tenant_settings_job_access_failed') ||
+            jobText(status, job.data?.restart),
         )}
       </span>
       {failed && (mayRetry || onUndo) ? (

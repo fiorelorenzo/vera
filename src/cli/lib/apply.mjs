@@ -6,7 +6,8 @@
 //   --class pictures only a voice's still picture changed (it was given a face, or gave one up): draw the avatars and, when a PNG differs,
 //                    `sync --write` them, with nothing restarted: the head serves each agent's current picture (`tenantFace.js`, `liveIcons`).
 //   --class access   people were added to roles and nothing else: the head's live view (`live/access.json`, render target `access`) is written and the roles
-//                    converged (`sync-roles --write`), with nothing restarted. A head that does not read that view (an earlier release's), or that started with
+//                    converged (`sync-roles --write`), with nothing restarted; when the roles cannot be set the view is put back, so the job fails with nothing
+//                    half done and is run again. A head that does not read that view (an earlier release's), or that started with
 //                    anything else different from the file (an earlier change not applied to it), is brought up as for `render`.
 //   --class doctor   only the health check (what the service runs last, after the units a change added are installed)
 //   --skip-doctor    with render: everything `up` does except its final doctor
@@ -20,20 +21,17 @@
 // The restart classes `live`, `service` and `rebuild` need nothing here: `live` nothing, `service` restarts units, which the
 // service does itself from an allowlist, and `rebuild` is a build (`deploy/overlay/build.mjs`) followed by `render`.
 import { holdMaintenance } from "../../shared/maintenance.mjs";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "./errors.mjs";
 import { runSync } from "./sync.mjs";
 import { avatarDigests, avatarsChanged, avatarsPending, uploadingPictures } from "./avatars.mjs";
-import { defaultOutDir, runRender } from "./render.mjs";
+import { defaultOutDir, liveAccessFile, runRender } from "./render.mjs";
 import { AGENTS_FILE, recreateForNewAgents, restartHead, runningHeadAccess, runSyncRoles, runUp } from "./up.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { isDeepStrictEqual } from "node:util";
-import { accessForHead } from "../../tenant/access-export.mjs";
+import { accessForHead, withoutMembers } from "../../tenant/access-export.mjs";
 import { runDoctor, composeFileFor } from "./doctor.mjs";
-
-/** What a head was told apart from who holds each role: the part it cannot take while it runs. */
-const withoutMembers = (access) => ({ ...access, roles: access.roles?.map(({ members: _members, ...role }) => role) });
 
 /**
  * @param {{ repoRoot: string, tenant: string, class: "sync"|"pictures"|"render"|"doctor", roles?: boolean, compose?: string, dryRun?: boolean, skipDoctor?: boolean, skipSync?: boolean }} args
@@ -61,7 +59,8 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
       log(`[dry-run] node src/render/sync-roles.mjs --write (VERA_TENANT_DIR=${tenantDir})`);
       return { exitCode: 0 };
     }
-    const done = holdMaintenance(deps.stateDir ?? defaultOutDir(tenantId), "apply");
+    const outDir = deps.stateDir ?? defaultOutDir(tenantId);
+    const done = holdMaintenance(outDir, "apply");
     try {
       // As the head would have read it from its environment, so the two compare value by value.
       const next = JSON.parse(JSON.stringify(accessForHead(tenant)));
@@ -70,8 +69,20 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
         log("the running head cannot take this as it runs: it is brought up on the new configuration");
         return await (deps.up ?? runUp)({ repoRoot, tenant: tenantId, compose, doctor: false }, log);
       }
-      await (deps.render ?? runRender)({ repoRoot, tenant: tenantId, target: "access" }, log);
-      (deps.syncRoles ?? runSyncRoles)({ tenantDir }, log);
+      const file = liveAccessFile(outDir);
+      const was = existsSync(file) ? readFileSync(file) : null;
+      await (deps.render ?? runRender)({ repoRoot, tenant: tenantId, target: "access", out: outDir }, log);
+      try {
+        (deps.syncRoles ?? runSyncRoles)({ tenantDir }, log);
+      } catch (error) {
+        if (was === null) rmSync(file, { force: true });
+        else {
+          writeFileSync(`${file}.tmp`, was);
+          renameSync(`${file}.tmp`, file);
+        }
+        log("the roles could not be set in the head, so it was told nothing new: try again once it answers");
+        throw error;
+      }
       return { exitCode: 0 };
     } finally {
       done();

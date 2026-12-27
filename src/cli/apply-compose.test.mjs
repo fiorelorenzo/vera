@@ -158,6 +158,14 @@ test("apply --class access writes what the head reads and converges the roles wi
     // A head of an earlier release, or one an earlier change never reached.
     assert.deepEqual(await apply(null), ["up"]);
     assert.deepEqual(await apply({ ...started, serverOwners: { calendar: "ann@example.test" } }), ["up"]);
+
+    // The roles cannot be set: what the head reads is put back, and the job fails.
+    const file = join(dir, "state", "live", "access.json");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "as it was\n");
+    const failing = { stateDir: join(dir, "state"), headAccess: () => started, render: async () => writeFileSync(file, "newer\n"), syncRoles: () => { throw new Error("sync-roles.mjs exited 1"); } };
+    await assert.rejects(runApply({ repoRoot: PRODUCT, tenant: "vera", class: "access" }, () => {}, failing), /sync-roles/);
+    assert.equal(readFileSync(file, "utf8"), "as it was\n");
   } finally {
     saved === undefined ? delete process.env.VERA_TENANT_DIR : (process.env.VERA_TENANT_DIR = saved);
     rmSync(dir, { recursive: true, force: true });
@@ -180,6 +188,18 @@ test("render access writes who holds which role where compose mounts it, and not
     assert.equal(written.access.owner, "admin@vera.example.test");
     assert.ok(Array.isArray(written.access.roles) && written.revision);
     assert.deepEqual(readdirSync(out), ["live"]);
+
+    // A change of a definition keeps the last access of the earlier one beside it; a change of members does not.
+    const file = join(dir, "tenant", "tenant.yaml");
+    const add = async (change) => {
+      writeFileSync(file, change(readFileSync(file, "utf8")));
+      await runRender({ repoRoot: PRODUCT, tenant: "vera", target: "access", out }, () => {});
+      return JSON.parse(readFileSync(join(out, "live", "access.json"), "utf8"));
+    };
+    assert.deepEqual((await add((text) => text)).earlier, []);
+    const changed = await add((text) => text.replace("admin@vera.example.test", "boss@vera.example.test"));
+    assert.equal(changed.access.owner, "boss@vera.example.test");
+    assert.deepEqual(changed.earlier, [written.access]);
   } finally {
     saved === undefined ? delete process.env.VERA_TENANT_DIR : (process.env.VERA_TENANT_DIR = saved);
     rmSync(dir, { recursive: true, force: true });

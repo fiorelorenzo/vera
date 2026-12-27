@@ -77,23 +77,41 @@ describe('the file source', () => {
     expect(can(bea, 'skills.create')).toBe(true);
   });
 
-  it('takes the members of the roles it knows and nothing else, which the configuration it started with has to agree with', async () => {
+  it('takes nothing from a file that says something else differently, which the configuration it started with has to agree with', async () => {
     put(view(['ann@example.com', 'bea@example.com'], { serverOwners: {}, owner: bea.email }));
-    await eventually(() => can(bea, 'skills.create'));
-    expect(accessOf(bea).kind).toBe('custom');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(accessOf(bea).kind).toBe('member');
     expect(accessOf({ email: START.owner }).kind).toBe('admin');
     const { tenantAccess } = require('../tenantAccess');
     expect(tenantAccess().serverOwners).toEqual(START.serverOwners);
   });
 
-  it('keeps the members a role started with while the file defines the role differently', async () => {
-    put(
-      view(['ann@example.com', 'bea@example.com'], {
-        roles: [{ name: 'crew', members: ['ann@example.com', 'bea@example.com'], grants: [] }],
-      }),
-    );
+  it('keeps the members it last could while anything but the members differs, so nobody moved to a new role falls to member', async () => {
+    const start = {
+      ...START,
+      member: { grants: [], voices: ['*'] },
+      roles: [{ name: 'guarded', members: ['ann@example.com'], voices: ['help'], grants: [] }],
+    };
+    process.env.TENANT_ACCESS = JSON.stringify(start);
+    const [guarded] = start.roles;
+    const added = { ...start, roles: [{ ...guarded, members: ['ann@example.com', bea.email] }] };
+    put({ tenantId: 'home', revision: '1', access: added });
+    await eventually(() => accessOf(bea).kind === 'custom');
+
+    // bea moves to a role this head does not have: the render writes the file before the head is recreated.
+    const moved = {
+      ...start,
+      roles: [guarded, { name: 'new', members: [bea.email], voices: ['help'], grants: [] }],
+    };
+    put({ tenantId: 'home', revision: '2', access: moved, earlier: [added] });
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(can(bea, 'skills.create')).toBe(false);
+    expect(accessOf(bea).voices).toEqual(['help']);
+    expect(accessOf({ email: 'ann@example.com' }).voices).toEqual(['help']);
+
+    // With nothing it can take, the head keeps what it started with.
+    put({ tenantId: 'home', revision: '3', access: moved });
+    await eventually(() => accessOf(bea).kind === 'member');
+    expect(accessOf({ email: 'ann@example.com' }).voices).toEqual(['help']);
   });
 
   it("ignores another tenant's file", async () => {

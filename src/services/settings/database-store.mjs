@@ -186,15 +186,18 @@ export function openDatabaseStore({ tenantDir, checkoutFile, db, view = viewForR
     if ((await current())?.revision !== head.id) await republish().catch(() => {});
     if (out?.revision === head.id) return;
     const theirs = await filesOf(await revision(head.id));
-    // Nothing checked out here (a new machine, a lost state directory), or a database that went back (a restore): the database
-    // is what stands, since a folder of unknown age written over it could put removed people back. What the folder held is kept.
-    if (!out || head.seq < out.seq) {
+    // Nothing checked out here (a new machine, a lost state directory): the database is what stands, since a folder of unknown
+    // age written over it could put removed people back. What the folder held is kept.
+    if (!out) {
       await setAside(theirs);
       for (const rel of await listWork()) if (!theirs.has(rel)) await writeWork(rel, null);
       for (const [rel, bytes] of theirs) await writeWork(rel, bytes);
       await keep({ revision: head.id, seq: head.seq, files: theirs });
       return;
     }
+    // The folder was brought to a revision the database no longer has (an older one was restored): either may hold a removal
+    // the other lacks, so neither is written over the other until the operator says which stands.
+    if (!(await revision(out.revision))) throw new StoreError(`the database no longer has the settings this folder was last brought to (was an older one restored?), so the folder was left as it is: delete ${checkoutFile} to take the database's (the folder's files are set aside beside it, for \`veractl config import\` to bring back)`, { code: "conflict", status: 409 });
     const edited = new Set(await changedSince(out));
     const moved = [...new Set([...out.files.keys(), ...theirs.keys()])].filter((rel) => !same(out.files.get(rel), theirs.get(rel)));
     const clashes = [];

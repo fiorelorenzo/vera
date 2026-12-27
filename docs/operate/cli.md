@@ -122,7 +122,7 @@ What the Settings service asks the host to do after it committed a change, as on
 | --- | --- |
 | `sync` | `sync --write`, restart the head's `api` container behind the door without a gap (`head-roll.mjs`), wait for it |
 | `render` | exactly `up`: render, recreate, sync, restart, doctor |
-| `access` | people were added to roles and nothing else: writes `live/access.json`, which the running head reads, and converges the roles, with nothing restarted. A head made by an earlier release is brought up as for `render` |
+| `access` | people were added to roles and nothing else: writes `live/access.json`, which the running head reads, and converges the roles, with nothing restarted; when the roles cannot be set the file is put back and the command fails. A head made by an earlier release is brought up as for `render` |
 | `doctor` | only the health check |
 
 `--skip-doctor` makes `render` do everything `up` does except its doctor (the Settings service runs the doctor last, after it installed the units a feature switch added). `--skip-sync` stops `render` once the head runs what was rendered, so the Settings service can restart the units a change names and then run `--class sync`. `--roles` also runs the role sync (`src/render/sync-roles.mjs --write`), once: `up` already runs it, so `--class render` without `--skip-sync` adds nothing. `--dry-run` prints the steps. An operator can run it by hand.

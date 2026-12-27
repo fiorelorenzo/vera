@@ -162,6 +162,29 @@ test("a folder that was never checked out takes the database's, its own files se
   await s.jobs.idle();
 });
 
+test("a database restored from an older copy leaves the folder as it is until the operator takes the database's", async (t) => {
+  const shared = database();
+  const s = await core(t, shared, "homebase");
+  await s.settings.change(ADMIN, add("bea@example.test"));
+  const older = shared.data.verasettingsrevisions.length;
+  await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["welcome"], value: "Hello" }] });
+  const newer = readFileSync(join(s.dir, "tenant.yaml"), "utf8");
+  shared.data.verasettingsrevisions.splice(older);
+
+  await s.store.pull();
+  assert.equal(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), newer);
+  await assert.rejects(s.settings.change(ADMIN, add("cyd@example.test")), { status: 409, message: /older one restored/ });
+  assert.equal(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), newer);
+
+  rmSync(join(s.scratch, "checkout.json"));
+  await s.store.pull();
+  assert.doesNotMatch(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), /Hello/);
+  assert.match(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), /bea@example\.test/);
+  const aside = readdirSync(s.scratch).find((name) => name.startsWith("checkout.json.aside-"));
+  assert.equal(readFileSync(join(s.scratch, aside, "tenant.yaml"), "utf8"), newer);
+  await s.jobs.idle();
+});
+
 test("a change saved while the readers could not be told reaches them at the next look, and later changes follow it", async (t) => {
   const shared = database();
   let fail = false;
