@@ -290,7 +290,7 @@ export function createBoardReader({ transport, now = Date.now, log = () => {} })
   }
 
   async function readBoard({ project, identity, plan = null, fresh = false }) {
-    const key = `${identity.userId}|${project}|${plan ?? ""}`;
+    const key = `${identity.userId}|${identity.voice ?? ""}|${project}|${plan ?? ""}`;
     let held = boards.get(key);
     if (held && (fresh || now() - held.at >= BOARD.ttlMs)) held = undefined;
     if (held) {

@@ -13,6 +13,7 @@ export * from './Misc';
 export * from './ModelChoice';
 export * from './QuickPrompts';
 export * from './Initiative';
+export * from './Vera';
 export * from './Projects';
 /* Scheduled chats */
 export * from './Schedules';

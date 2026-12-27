@@ -734,8 +734,8 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       if (found ? found.project !== caller.project : input.plan || !caller.project || !(await reaches(caller.userId, caller.project))) {
         throw new PlanError("There is no board of this chat's project to search.", 404);
       }
-      const { userId, email } = caller;
-      const board = await readBoard({ project: caller.project, identity: { userId, email }, plan: found?.id ?? null, fresh: input.fresh === true || !found });
+      const { userId, email, voice } = caller;
+      const board = await readBoard({ project: caller.project, identity: { userId, email, voice }, plan: found?.id ?? null, fresh: input.fresh === true || !found });
       const matches = searchBoard(board.cards, input);
       return { board, ...matches };
     },
@@ -756,7 +756,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       // Before anything is taken back or written: it asks the tracker and a model, which takes seconds.
       const cards = tried.changed && overlaps ? toCompare(found.proposal, tried.proposal) : [];
       const others = tried.changed && overlaps && found.proposal ? tried.proposal.cards.filter((card) => !cards.includes(card) && !tried.proposal.created?.[card.id]) : [];
-      const compared = tried.changed && overlaps ? await overlaps({ project: found.project, person: { userId: caller.userId, email: caller.email }, plan: found.id, cards, others, since: found.proposal?.at, identity }) : null;
+      const compared = tried.changed && overlaps ? await overlaps({ project: found.project, person: { userId: caller.userId, email: caller.email, voice: caller.voice }, plan: found.id, cards, others, since: found.proposal?.at, identity }) : null;
       // What the board holds is on the cards before the destination is looked at: a card written into one is not counted as new.
       if (compared) applyOverlaps(tried.proposal, compared);
       let target;

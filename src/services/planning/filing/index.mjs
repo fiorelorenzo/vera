@@ -35,7 +35,7 @@ const codeOf = (state) => ({ needs_sign_in: "sign_in", no_access: "access", deni
  * @param {string} deps.domain - the installation's address, which the link back to a plan is made with.
  */
 export function createFiler({ transport, readBoard = null, words, domain, now = Date.now, log = () => {} }) {
-  const identityOf = (plan) => ({ userId: plan.by, email: plan.email });
+  const identityOf = (plan) => ({ userId: plan.by, email: plan.email, voice: plan.voice });
 
   async function contextOf(plan, tree, link) {
     const identity = identityOf(plan);

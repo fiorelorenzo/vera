@@ -8,7 +8,7 @@ import {
   seedMessages,
 } from '../db';
 import type { SeedMessage } from '../db';
-import { messagesView } from '../helpers';
+import { messagesView, runHeldPreview } from '../helpers';
 
 /**
  * A model may write the short `type="react"` instead of `application/vnd.react`. The type is
@@ -57,6 +57,7 @@ test('a short react type renders as a React artifact @scenario:short-react-type-
     await row.click();
     const panel = page.locator('#artifact-viewer');
     await expect(panel).toBeVisible();
+    await runHeldPreview(panel);
     /** The React template boots Sandpack's hosted runtime, which can time out on a slow network;
      *  Sandpack then offers its own retry, so a timed-out boot is retried rather than failed. */
     const preview = panel.locator('iframe').contentFrame();

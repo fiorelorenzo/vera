@@ -1,4 +1,4 @@
-export { Logo, LogoPalette } from './Logo';
+export { Logo, LogoPalette, initialsOf } from './Logo';
 export { hueFor, logoUrl, useLogo } from './logo';
 export type { LogoPaletteMap, LogoRef } from './logo';
 export { useBrowserPalette } from './useBrowserPalette';

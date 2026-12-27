@@ -243,6 +243,9 @@ export function hindsightEnv(tenant, { read, offlineModel = false }) {
     envLine("HINDSIGHT_API_CONSOLIDATION_DEDUP_THRESHOLD", CONSOLIDATION_DEDUP_THRESHOLD),
     // The worker id defaults to the hostname, which changes on every recreate; a task left `processing` under the old one is never recovered (the devbox's note).
     envLine("HINDSIGHT_API_WORKER_ID", "hindsight"),
+    // Python orders what it holds in a set by a hash it seeds anew at every start, and equal scores are what such an order decides: unpinned, a restart changed which memories a recall
+    // returned and in what order, with the same data (measured, LOR-1929). Any fixed seed does; no key of a request is attacker-chosen at a scale that would matter.
+    envLine("PYTHONHASHSEED", 0),
     // The control plane (a web UI on 9999) is the devbox owner's; here the head's memory page is the person's view and nothing else listens, unless the tenant publishes Hindsight on the
     // machine's loopback (`memory.loopbackPorts`): then the UI is what those tools and their owner open, and it runs.
     envLine("HINDSIGHT_ENABLE_CP", loopbackPortsOf(tenant) ? "true" : "false"),

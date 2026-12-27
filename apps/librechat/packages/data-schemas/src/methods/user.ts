@@ -223,6 +223,12 @@ export function createUserMethods(
   ) => Promise<IUser | null>;
   addUserPictureSite: (userId: string, site: string) => Promise<IUser | null>;
   removeUserPictureSite: (userId: string, site: string) => Promise<IUser | null>;
+  setUserVera: (
+    userId: string,
+    path: string,
+    value: string | boolean | null,
+  ) => Promise<IUser | null>;
+  setUserVeraServer: (userId: string, server: string, on: boolean) => Promise<IUser | null>;
 } {
   /**
    * Normalizes email fields in search criteria to lowercase and trimmed.
@@ -1018,8 +1024,8 @@ export function createUserMethods(
     return updated;
   }
 
-  /** TENANT-ONLY: the sites a person keeps always shown in cards. */
-  async function changePictureSites(
+  /** TENANT-ONLY: one write of the person's own preferences under `personalization`. */
+  async function changePersonalization(
     userId: string,
     change: Record<string, unknown>,
   ): Promise<IUser | null> {
@@ -1035,10 +1041,32 @@ export function createUserMethods(
   }
 
   const addUserPictureSite = (userId: string, site: string): Promise<IUser | null> =>
-    changePictureSites(userId, { $addToSet: { 'personalization.pictureSites': site } });
+    changePersonalization(userId, { $addToSet: { 'personalization.pictureSites': site } });
 
   const removeUserPictureSite = (userId: string, site: string): Promise<IUser | null> =>
-    changePictureSites(userId, { $pull: { 'personalization.pictureSites': site } });
+    changePersonalization(userId, { $pull: { 'personalization.pictureSites': site } });
+
+  /**
+   * TENANT-ONLY: sets one value of the person's Vera (`look`, `answer` or one field of them), or, with `null`, removes it,
+   * which puts it back to the installation's.
+   */
+  const setUserVera = (
+    userId: string,
+    path: string,
+    value: string | boolean | null,
+  ): Promise<IUser | null> => {
+    const field = `personalization.vera.${path}`;
+    return changePersonalization(
+      userId,
+      value === null ? { $unset: { [field]: '' } } : { $set: { [field]: value } },
+    );
+  };
+
+  /** TENANT-ONLY: takes the server `server` away from the person's Vera, or gives it back. */
+  const setUserVeraServer = (userId: string, server: string, on: boolean): Promise<IUser | null> =>
+    changePersonalization(userId, {
+      [on ? '$pull' : '$addToSet']: { 'personalization.vera.off': server },
+    });
 
   /**
    * Search for users by word prefix of name, email, or username (see `buildUserSearchFilter`)
@@ -1237,6 +1265,8 @@ export function createUserMethods(
     updateUserStatefulCodeEnvironment,
     addUserPictureSite,
     removeUserPictureSite,
+    setUserVera,
+    setUserVeraServer,
   };
 }
 

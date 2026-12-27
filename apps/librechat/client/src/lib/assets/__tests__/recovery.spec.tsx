@@ -35,6 +35,26 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+describe('a script that fails to load', () => {
+  it('reloads for one of this build, never for another origin’s', () => {
+    loadRecoveryScript();
+    const recover = jest.fn(() => true);
+    window.__lcRecoverStaleAssets = recover;
+    const fail = (src: string) => {
+      const script = document.body.appendChild(document.createElement('script'));
+      script.src = src;
+      script.dispatchEvent(new Event('error'));
+      script.remove();
+    };
+
+    fail('https://cdn.example.com/monaco/vs/loader.js');
+    expect(recover).not.toHaveBeenCalled();
+
+    fail(`${window.location.origin}/assets/index.js`);
+    expect(recover).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('isChunkLoadError', () => {
   it.each([
     new TypeError('Failed to fetch dynamically imported module: https://x.test/assets/a.js'),

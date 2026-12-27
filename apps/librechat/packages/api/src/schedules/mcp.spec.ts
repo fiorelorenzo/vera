@@ -277,6 +277,18 @@ it('rejects partial readiness and reports each server without exception details'
   expect(disconnect).toHaveBeenCalledTimes(1);
 });
 
+it('checks no server the person turned off for the agent', async () => {
+  const { check, deps } = setup(['search_mcp_docs', 'read_mcp_private']);
+  deps.getServerConfigs = async () => ({ docs: server, private: server });
+  deps.turnedOffServers = async () => new Set(['private']);
+  await expect(check('agent', principal)).resolves.toEqual([{ server: 'docs', status: 'ready' }]);
+  expect(deps.connect).toHaveBeenCalledTimes(1);
+
+  deps.turnedOffServers = async () => new Set(['private', 'docs']);
+  await expect(check('agent', principal)).resolves.toEqual([]);
+  expect(deps.connect).toHaveBeenCalledTimes(1);
+});
+
 it('rejects missing durable user variables before connecting', async () => {
   const { check, deps } = setup();
   deps.getServerConfigs = async () => ({

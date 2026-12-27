@@ -592,14 +592,17 @@
               el.tagName === 'LINK' && /preload/.test(el.rel || '') && /\.js$/.test(el.href || '');
             if (failedScript || failedPreload) {
               var isRumBootstrap = el.getAttribute('data-lc-rum-bootstrap') === 'true';
+              /* A script of another origin (the code editor's CDN) is no asset of this build: a reload
+               * would throw the page away and fix nothing. Whoever asked for it says it failed. */
+              var isForeign = failedScript && new URL(el.src).origin !== window.location.origin;
               window.__lcRumPush('asset-load-error', {
                 tagName: el.tagName,
                 assetUrl: el.src || el.href,
-                optional: isRumBootstrap,
+                optional: isRumBootstrap || isForeign,
               });
               /* Caught optional imports must not reload the app. Required lazy imports
                * recover at their own boundary; preload links only report diagnostics. */
-              if (isRumBootstrap || failedPreload) {
+              if (isRumBootstrap || isForeign || failedPreload) {
                 return;
               }
               window.__lcRecoverStaleAssets();
