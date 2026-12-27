@@ -13,7 +13,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { KEY_BYTES, keyId, loadVaultKey, vaultRingDir, withLock, withLockAsync, writeFileAtomic } from "./envelope.mjs";
+import { KEY_BYTES, decodeKeyFile, keyId, loadVaultKey, vaultRingDir, withLock, withLockAsync, writeFileAtomic } from "./envelope.mjs";
 import { createFileWrapper } from "./key-wrapper.mjs";
 
 /** A tenant's id as the name of its record. */
@@ -84,12 +84,12 @@ export function tenantKeyIds({ env = process.env } = {}) {
 
 const plainCopy = (kid, env) => join(vaultRingDir(env), `${kid}.key`);
 
-/** Puts `key` where a release from before tenant keys finds it: the ring, beside an installation key that release asks for first. */
+/** Puts `key` where a release from before tenant keys finds it: the ring, beside an installation key that release asks for first. A copy that is not the whole key is made again. */
 function keepPlainCopy(key, env) {
   if (!keyWrapper(env).plainCopies) return;
   loadVaultKey({ env, create: true });
   const file = plainCopy(keyId(key), env);
-  if (!existsSync(file)) writeFileAtomic(file, `${key.toString("base64")}\n`);
+  if (!existsSync(file) || !decodeKeyFile(file).equals(key)) writeFileAtomic(file, `${key.toString("base64")}\n`);
 }
 
 const unwrapError = (tenantId, wrapper, error) => new Error(`vault: the key of tenant ${tenantId} was not unwrapped by ${wrapper.name}: ${error.message}`, { cause: error });

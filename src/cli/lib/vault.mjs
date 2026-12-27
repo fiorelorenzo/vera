@@ -12,13 +12,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseEnvFile } from "../../install/install.mjs";
+import { backupRunning } from "../../install/update/state.mjs";
 import { canonical, openSecretIndex } from "../../secrets/secret-index.mjs";
 import { dropRetiredKeys, rekey, vaultStatus } from "../../secrets/secret-rekey.mjs";
 import { rotateWrappingKey } from "../../secrets/tenant-keys.mjs";
-import { appOf, resealSignIns } from "../../services/settings/github-accounts.mjs";
+import { resealSignIns } from "../../services/settings/github-accounts.mjs";
 import { censusOf, indexFileFor, secretRoots, settingsDirOf } from "../../services/settings/secret-census.mjs";
 import { createMongo } from "../../services/skills/mongo.mjs";
-import { mongoUri } from "../../shared/mongo-uri.mjs";
 import { CliError } from "./errors.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 
@@ -41,20 +41,24 @@ function parse(argv) {
   return flags;
 }
 
-/** Moves the sign-ins kept in the head's database, where people can sign in at all; a database that does not answer is a failure, not a value left behind unsaid. */
-function signInMover(tenant, env, stateDir) {
-  if (!appOf(tenant)?.signIn) return undefined;
+/**
+ * Moves the sign-ins kept in the head's database, whatever the tenant file configures today: the documents of a sign-in that was taken out stay, and their key must not
+ * be dropped under them. A database that does not answer is a failure, not a value left behind unsaid. A state directory that names no database (not an installation)
+ * has none.
+ */
+function signInMover(tenant, env, stateDir, database) {
+  const composeEnv = join(stateDir, "compose.env");
+  const uri = existsSync(composeEnv) ? parseEnvFile(readFileSync(composeEnv, "utf8")).VERA_DB_URI : env.VERA_MONGO_URI;
+  if (!uri) return undefined;
   return async () => {
-    const composeEnv = join(stateDir, "compose.env");
     let mongo;
     try {
-      const uri = existsSync(composeEnv) ? parseEnvFile(readFileSync(composeEnv, "utf8")).VERA_DB_URI : mongoUri(env);
-      mongo = createMongo({ uri, tenantId: tenant.id });
+      mongo = database({ uri, tenantId: tenant.id });
       return await resealSignIns({ db: await mongo.db(), tenantId: tenant.id, env });
     } catch (error) {
       return { moved: 0, failed: [{ id: "the GitHub sign-ins in the database", error: error.message }] };
     } finally {
-      await mongo?.close();
+      await mongo?.close?.();
     }
   };
 }
@@ -63,9 +67,10 @@ const describe = (row) => (row.scheme === "vault" ? `key ${row.kid}` : row.schem
 
 /**
  * @param {string[]} argv the arguments after `vault`
+ * @param {{ out?: (line: string) => void, env?: NodeJS.ProcessEnv, database?: typeof createMongo }} [io] `database` opens the head's database.
  * @returns {Promise<number>} the exit code
  */
-export async function runVaultCommand(argv, { out = console.log, env = process.env } = {}) {
+export async function runVaultCommand(argv, { out = console.log, env = process.env, database = createMongo } = {}) {
   const flags = parse(argv);
   const { tenant } = resolveTenant(flags.tenant);
   const settingsDir = settingsDirOf(tenant.id, env);
@@ -89,6 +94,9 @@ export async function runVaultCommand(argv, { out = console.log, env = process.e
     return status.counts.unknownKey > 0 || status.counts.damaged > 0 || status.destroyed ? 1 : 0;
   }
 
+  // A backup copies the keys first and the values after: a value moved in between would be under a key the copy lacks.
+  if (flags.sub === "rekey" && backupRunning(dirname(settingsDir))) throw new CliError("vault rekey: a backup is running, and a key changed now would leave its copy unreadable. Try again when it has finished. Nothing was changed", { exitCode: 1 });
+
   if (flags.wrapping) {
     const report = await rotateWrappingKey({ env });
     if (flags.json) out(JSON.stringify(report, null, 2));
@@ -97,7 +105,7 @@ export async function runVaultCommand(argv, { out = console.log, env = process.e
     return 0;
   }
 
-  const others = signInMover(tenant, env, dirname(settingsDir));
+  const others = signInMover(tenant, env, dirname(settingsDir), database);
   if (flags.sub === "drop-old-keys") {
     const { dropped, wrapping, blocked } = await dropRetiredKeys({ tenantId: tenant.id, records, roots, env, index, others });
     if (blocked.length) {

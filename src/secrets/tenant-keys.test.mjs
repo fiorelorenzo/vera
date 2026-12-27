@@ -2,12 +2,12 @@
 // kept from before still opens.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createKeyService } from "./key-service.fixture.mjs";
 import { createTenantKey, destroyTenantKey, readTenantRecord, retireWrappingKeys, rotateWrappingKey, unlockTenantKeys, useKeyWrapper } from "./tenant-keys.mjs";
-import { credentialAad, envelopeInfo, keyId, loadKeyRing, open, openSealed, readCredential, sealFor, vaultRingDir, writeVaultCredential } from "./vault.mjs";
+import { credentialAad, envelopeInfo, keyId, loadKeyRing, open, openSealed, readCredential, seal, sealFor, vaultRingDir, writeVaultCredential } from "./vault.mjs";
 
 /** A machine with a sealed credential for each of two tenants. */
 async function machine(t, { service } = {}) {
@@ -37,9 +37,23 @@ test("each tenant seals with its own key, and neither opens what the other seale
   assert.equal(read("acme"), "value-of-acme");
   assert.equal(read("globex"), "value-of-globex");
   // Another tenant's name, as a file moved between their folders would be read.
-  assert.throws(() => openSealed(envelope("acme"), { aad: held.globex.aad, env }), /does not open/);
+  assert.throws(() => openSealed(envelope("acme"), { aad: held.globex.aad, env }), /another tenant.s/);
   // And a value sealed for one by name is not the other's key either.
   assert.equal(envelopeInfo(sealFor("x", { aad: credentialAad("globex", "OTHER"), env })).kid, g);
+  // A value sealed with one tenant's key under the other's name does not open, although the ring holds a copy of that key for a release from before.
+  const theirs = seal("planted", { key: loadKeyRing({ env }).get(g), aad: held.acme.aad });
+  assert.throws(() => openSealed(theirs, { aad: held.acme.aad, env }), /another tenant's/);
+  assert.throws(() => openSealed(seal("planted", { key: loadKeyRing({ env }).get(g), aad: "initech/TOKEN" }), { aad: "initech/TOKEN", env }), /another tenant's/, "nor for a tenant with no key yet");
+});
+
+test("a copy of a tenant key cut short, which a release from before could not read, is made again at the next seal", async (t) => {
+  const { env, held } = await machine(t);
+  const kid = readTenantRecord("acme", { env }).current;
+  const copy = join(vaultRingDir(env), `${kid}.key`);
+  writeFileSync(copy, readFileSync(copy, "utf8").slice(0, 10));
+  assert.equal(loadKeyRing({ env }).has(kid), false);
+  sealFor("x", { aad: held.acme.aad, env });
+  assert.equal(keyId(loadKeyRing({ env }).get(kid)), kid);
 });
 
 test("a key service that does not answer: nothing is read, and the error says which tenant and what did not answer", async (t) => {

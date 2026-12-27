@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -121,4 +121,17 @@ test("a value sealed with the installation's key, before tenants had their own, 
   assert.equal(openSealed(sealedOld, { aad, env }), "under-old", "an envelope finds its key by id");
   assert.deepEqual(forgetRetiredKeys({ env }), [keyId(oldKey)]);
   assert.throws(() => openSealed(sealedOld, { aad, env }), new RegExp(`sealed with key ${keyId(oldKey)}, which this installation does not hold`));
+});
+
+// A full disk, made with a file size limit: a write stops part way. The old value has to stay, whole, and nothing half written beside it.
+test("a file that cannot be written whole throws and leaves what was there, with no temp file", () => {
+  const dir = scratch();
+  const file = join(dir, "sealed.token");
+  writeFileAtomic(file, "the value that was there\n");
+  const code = `import("${new URL("./vault.mjs", import.meta.url).href}").then((m) => m.writeFileAtomic(${JSON.stringify(file)}, "x".repeat(8000)));`;
+  const run = spawnSync("bash", ["-c", 'ulimit -f 1; exec "$0" -e "$1"', process.execPath, code], { encoding: "utf8" });
+  assert.notEqual(run.status, 0, run.stderr);
+  assert.match(run.stderr, /EFBIG/);
+  assert.equal(readFileSync(file, "utf8"), "the value that was there\n");
+  assert.deepEqual(readdirSync(dir), ["sealed.token"]);
 });

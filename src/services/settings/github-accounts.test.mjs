@@ -92,3 +92,25 @@ test("stored sign-ins move to the tenant's key, one that does not open is named 
   assert.match(broken.sealed, /^vera-vault:v2:/);
   assert.equal((await resealSignIns({ db, tenantId: "homebase", env })).moved, 0);
 });
+
+test("a renewal that ends after the sign-in was sealed again is still kept, since the refresh token it used is spent", async () => {
+  const env = { VERA_VAULT_KEY_FILE: join(mkdtempSync(join(tmpdir(), "renew-")), "vault.key") };
+  const key = loadVaultKey({ env, create: true });
+  const aad = "homebase/github-user/u1";
+  const old = { access: "a1", accessExpiresAt: 0, refresh: "r1", refreshExpiresAt: null };
+  const mongo = memoryMongo({ [ACCOUNTS]: [{ _id: "u1", githubId: 1, login: "someone", sealed: seal(JSON.stringify(old), { key, aad }) }] });
+  const accounts = createGitHubAccounts({
+    tenantNow: async () => ({ id: "homebase", code: { githubApp: { appId: 1, clientId: "Iv1.0123456789", clientSecret: "SECRET_REF" } } }),
+    credential: () => SECRET,
+    mongo,
+    env,
+    // While GitHub is asked, the move to the tenant's key seals the document again.
+    fetch: async () => {
+      await resealSignIns({ db: await mongo.db(), tenantId: "homebase", env });
+      return new Response(JSON.stringify({ access_token: "a2", refresh_token: "r2", expires_in: 28_800 }), { status: 200 });
+    },
+  });
+  assert.equal((await accounts.tokenFor("u1")).token, "a2");
+  const stored = JSON.parse(openSealed(mongo.data[ACCOUNTS][0].sealed, { aad, env }));
+  assert.deepEqual([stored.access, stored.refresh], ["a2", "r2"]);
+});

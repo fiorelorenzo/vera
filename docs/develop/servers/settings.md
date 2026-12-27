@@ -247,6 +247,13 @@ key of the installation, `vault-keys/wrapping/<id>.key`. A hosted Vera wraps wit
 (`unlockTenantKeys`); when it does not answer, or the wrapping key file is gone, nothing is read and the error says which tenant and what did not answer. Text that
 starts with `vera-vault:` but is not a v2 envelope is refused (shown as damaged by `vault status`), never read as a bare value.
 
+**Before a cloud maker is added** (nothing uses a wrapper that answers later yet), these have to be decided in `src/secrets/tenant-keys.mjs`:
+
+- Unwrapped keys are held with no expiry, so access taken away at the service does nothing until the process restarts.
+- A key another process rotated reads as "not unlocked" until this one unlocks again, so a reader needs to unlock on that answer.
+- The lock held across `wrap` is taken as stale after 30 s, shorter than a service that is slow to answer.
+- A backup and a restore take the whole of `vault-keys/`: on a config home shared by tenants, one tenant's restore would replace the others' records.
+
 **Sealed before tenants had keys.** An envelope names its key by a hash of it (`keyId`), so more than one key can be held and each value opens with its own:
 `openSealed` takes the tenant's key of that id, else the installation's (`vault.key`, or a retired one of `vault-keys/<key id>.key`). The service moves every such
 value, the index and the GitHub sign-ins to the tenant's key at its start. **A release from before tenant keys still reads them**: at home each tenant key is also
@@ -259,7 +266,8 @@ and not the index names one (it refuses, naming what does), and `rekey --drop-ol
 it safe to stop (`src/secrets/secret-rekey.mjs`): the new key is added to the record, made the one that seals and marked as under way in one atomic write (so what is
 left to move only shrinks), and each value is opened with its own key, sealed again, opened again and replaced atomically (a file a service wrote meanwhile is left
 for the next run). Stopped at any point, every value still opens, and running it again **finishes the same rekey** instead of starting another. A bare value, an alias
-and what a container keeps are not the vault's and are not touched. The earlier keys are kept by default: a backup made before the rekey needs them.
+and what a container keeps are not the vault's and are not touched. The earlier keys are kept by default: a backup made before the rekey needs them. A rekey, of either
+kind, is refused while a backup runs, since a backup copies the keys first and the values after.
 `veractl vault rekey --wrapping` makes a new wrapping key and wraps every tenant's key again, one record at a time, changing no value; a run stopped half way is
 finished by the next, and the earlier wrapping key stays until `drop-old-keys`. Neither needs a service stopped.
 

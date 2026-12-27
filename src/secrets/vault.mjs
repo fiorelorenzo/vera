@@ -62,6 +62,8 @@ export function openSealed(envelope, { aad, env = process.env }) {
   if (own !== null) return open(envelope, { key: own, aad });
   const active = record !== null && !existsSync(vaultKeyFile(env)) ? null : loadVaultKey({ env });
   if (active !== null && info.kid === keyId(active)) return open(envelope, { key: active, aad });
+  // The ring also holds a copy of every tenant's key, for a release from before them. One of those opens through its own tenant's record alone.
+  if (tenantKeyIds({ env }).has(info.kid)) throw new Error(`vault: the credential was sealed with key ${info.kid}, which is another tenant's, not ${tenantId}'s`);
   const key = loadRetiredKeys({ env }).get(info.kid);
   if (key === undefined) throw new Error(`vault: the credential was sealed with key ${info.kid}, which this installation does not hold (restore ${vaultRingDir(env)} from your backup, or type the credential again)`);
   return open(envelope, { key, aad });

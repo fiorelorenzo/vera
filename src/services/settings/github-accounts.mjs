@@ -159,7 +159,15 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
       await accounts.deleteOne({ _id: userId, sealed: doc.sealed });
       return null;
     }
-    await accounts.updateOne({ _id: userId, sealed: doc.sealed }, { $set: { sealed: sealed(tenant, userId, fresh) } });
+    const next = sealed(tenant, userId, fresh);
+    const { matchedCount } = await accounts.updateOne({ _id: userId, sealed: doc.sealed }, { $set: { sealed: next } });
+    if (matchedCount === 0) {
+      // The document was sealed again while GitHub was asked (a move to a new key). The refresh token just used is spent, so the new one still has to be written.
+      const current = await accounts.findOne({ _id: userId });
+      if (current?.sealed && JSON.parse(openSealed(current.sealed, { aad: aad(tenant, userId), env })).refresh === tokens.refresh) {
+        await accounts.updateOne({ _id: userId, sealed: current.sealed }, { $set: { sealed: next } });
+      }
+    }
     return fresh.access;
   }
 

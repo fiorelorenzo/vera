@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { credentialAad, envelopeInfo, keyId, loadKeyRing, loadVaultKey, openSealed, seal, vaultRingDir } from "../secrets/vault.mjs";
+import { holdBackupLock } from "../install/update/state.mjs";
 import { readTenantRecord } from "../secrets/tenant-keys.mjs";
+import { memoryMongo } from "../services/settings/mongo.fixture.mjs";
 import { makeTenantDir } from "../services/settings/test-support.mjs";
 import { runVaultCommand } from "./lib/vault.mjs";
 import { CliError } from "./lib/errors.mjs";
@@ -26,8 +28,9 @@ function setup(t) {
   writeFileSync(join(fx.clients, "homebase", "linear-homebase.pat"), `${seal(value, { key, aad })}\n`, { mode: 0o600 });
   writeFileSync(join(fx.clients, "homebase", "hindsight.token"), "a-bare-value\n", { mode: 0o600 });
   const lines = [];
-  const run = async (...argv) => ({ code: await runVaultCommand(argv, { out: (line) => lines.push(line), env }), lines: lines.splice(0) });
-  return { fx, env, run, value, aad, file: join(fx.clients, "homebase", "linear-homebase.pat") };
+  const io = { out: (line) => lines.push(line), env };
+  const run = async (...argv) => ({ code: await runVaultCommand(argv, io), lines: lines.splice(0) });
+  return { fx, env, io, run, value, aad, file: join(fx.clients, "homebase", "linear-homebase.pat") };
 }
 
 test("status lists what the installation holds without changing it, then rekey moves the sealed value to a key of the tenant and keeps the earlier one until it is dropped", async (t) => {
@@ -88,4 +91,34 @@ test("a vault that holds nothing sealed has no key to change, and a mistyped com
   await assert.rejects(runVaultCommand(["forget", "--tenant", "homebase"], { out: () => {}, env }), /unknown subcommand/);
   await assert.rejects(runVaultCommand(["rekey", "--tenant", "homebase", "--same-key"], { out: () => {}, env }), /unexpected argument/);
   await assert.rejects(runVaultCommand(["status", "--tenant", "homebase", "--drop-old"], { out: () => {}, env }), /unexpected argument/);
+});
+
+test("a rekey is refused while a backup runs, and changes nothing", async (t) => {
+  const { env, run, file } = setup(t);
+  const release = holdBackupLock(env.VERA_STATE_DIR);
+  t.after(release);
+  const before = readFileSync(file, "utf8");
+  for (const flag of [[], ["--wrapping"]]) await assert.rejects(run("rekey", "--tenant", "homebase", ...flag), (err) => err instanceof CliError && /a backup is running/.test(err.message));
+  assert.equal(readFileSync(file, "utf8"), before);
+  assert.equal(readTenantRecord("homebase", { env }), null);
+  release();
+  assert.equal((await run("rekey", "--tenant", "homebase")).code, 0);
+});
+
+test("a sign-in kept in the database moves before an earlier key is dropped, although the tenant file no longer configures GitHub", async (t) => {
+  const { env, io, run } = setup(t);
+  env.VERA_MONGO_URI = "mongodb://database.example.test";
+  const signIn = "homebase/github-user/u1";
+  const mongo = memoryMongo({ veragithubaccounts: [{ _id: "u1", sealed: seal('{"access":"a"}', { key: loadVaultKey({ env }), aad: signIn }) }] });
+  io.database = () => mongo;
+  assert.equal((await run("rekey", "--tenant", "homebase", "--drop-old")).code, 0);
+  const { sealed } = mongo.data.veragithubaccounts[0];
+  assert.equal(envelopeInfo(sealed).kid, readTenantRecord("homebase", { env }).current);
+  assert.equal(openSealed(sealed, { aad: signIn, env }), '{"access":"a"}');
+
+  io.database = () => ({ db: async () => { throw new Error("connect ECONNREFUSED"); } });
+  const refused = await run("rekey", "--tenant", "homebase", "--drop-old");
+  assert.equal(refused.code, 1);
+  assert.match(refused.lines.join("\n"), /FAILED the GitHub sign-ins in the database: connect ECONNREFUSED/);
+  assert.equal(Object.keys(readTenantRecord("homebase", { env }).keys).length, 2, "the earlier key is kept");
 });

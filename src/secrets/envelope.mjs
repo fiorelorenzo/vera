@@ -1,7 +1,7 @@
 // The vault's primitives: the envelope every sealed value is written as, the installation's key file and the directory beside it, and the atomic writes and locks
 // the keys and the sealed files are changed with. `vault.mjs` is what the rest of the product imports; `tenant-keys.mjs` and `key-wrapper.mjs` are built on these.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { configHome } from "../tenant/install.mjs";
 
@@ -55,17 +55,37 @@ export function readKeyFile(file) {
   return key;
 }
 
-/** Writes a complete key to a private temp file next to `file` (fsynced), and returns the temp path and the key. */
-function stageKey(file) {
-  const key = randomBytes(KEY_BYTES);
-  const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  const fd = openSync(tmp, "wx", 0o600);
+const tempBeside = (file) => `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+
+/** Writes all of `text` to a new 0600 file and syncs it: whole, or an error and no file. A single write can stop short on a full disk without saying so. */
+function writeNewFile(path, text) {
+  const fd = openSync(path, "wx", 0o600);
   try {
-    writeSync(fd, `${key.toString("base64")}\n`);
+    writeFileSync(fd, text);
+    fsyncSync(fd);
+  } catch (error) {
+    rmSync(path, { force: true });
+    throw error;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Syncs a directory, so a name just put in it is still there after a power cut. */
+function syncDir(dir) {
+  const fd = openSync(dir, "r");
+  try {
     fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
+}
+
+/** Writes a complete key to a private temp file next to `file` (fsynced), and returns the temp path and the key. */
+function stageKey(file) {
+  const key = randomBytes(KEY_BYTES);
+  const tmp = tempBeside(file);
+  writeNewFile(tmp, `${key.toString("base64")}\n`);
   return { tmp, key };
 }
 
@@ -129,6 +149,7 @@ export function loadVaultKey({ env = process.env, create = false } = {}) {
     const { tmp, key } = stageKey(file);
     try {
       linkSync(tmp, file);
+      syncDir(dirname(file));
       return key;
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
@@ -141,6 +162,7 @@ export function loadVaultKey({ env = process.env, create = false } = {}) {
     if (existsSync(file) && decodeKeyFile(file).length === KEY_BYTES) return readKeyFile(file);
     const { tmp, key } = stageKey(file);
     renameSync(tmp, file);
+    syncDir(dirname(file));
     chmodSync(file, 0o600);
     return key;
   });
@@ -178,17 +200,12 @@ export function open(envelope, { key, aad }) {
   }
 }
 
-/** Writes `text` to `path` (mode 0600) by temp file and rename, so a reader never sees half of it. */
+/** Writes `text` to `path` (mode 0600) by temp file and rename: a reader never sees half of it, and a write that cannot be whole throws and leaves what was there. */
 export function writeFileAtomic(path, text) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  const fd = openSync(tmp, "wx", 0o600);
-  try {
-    writeSync(fd, text);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
+  const tmp = tempBeside(path);
+  writeNewFile(tmp, text);
   renameSync(tmp, path);
+  syncDir(dirname(path));
   chmodSync(path, 0o600);
 }
