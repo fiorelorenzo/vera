@@ -207,7 +207,7 @@ panel offered add/edit/remove to the ADMIN role only (it is no longer drawn at a
 
 ## A person's own API key
 
-**Who is asked about.** The head notes on the person's record (`ownKeyProviders`, never selected unless asked) which providers they added a key for: `routes/tenantAccounts.js` writes the note before it forwards an addition, takes it back on a refusal or a removal, and adds what the list answers. Somebody with no note is never asked about, so their chats neither wait for the Settings service nor depend on it.
+**Who is asked about.** The head notes on the person's record (`ownKeyProviders`, never selected unless asked) which providers they added a key for: `routes/tenantAccounts.js` writes the note before it forwards an addition, takes it back on a refusal or a removal, and adds what the list answers. At its start the head also asks, under its bearer alone, who keeps a key of which providers (`GET /v1/accounts/own-key-holders`, ids only) and adds the notes it lacks, asking again until the service answers (`syncOwnKeyHolders`), so a database restored from before a key was added spends it again by itself. Somebody with no note is never asked about, so their chats neither wait for the Settings service nor depend on it.
 
 **Within one request** the providers whose key answered are kept on the request's user (`ownKeyRecordOf`, shared by every copy `createSafeUser` makes). A later client build of the same request that finds the key gone throws `own_key_off` instead of taking the installation's key.
 

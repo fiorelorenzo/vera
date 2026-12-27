@@ -76,6 +76,7 @@ const {
   createCodeApiUploadRegistry,
   createRequestSanitizer,
   reportEndpointOverrides,
+  syncOwnKeyHolders,
 } = require('@librechat/api');
 const { connectDb, indexSync } = require('~/db');
 const {
@@ -271,6 +272,10 @@ const startServer = async () => {
    * covers anything younger than the boot cutoff. */
   runAsSystem(sweepOrphanedPreviews).catch((err) => {
     logger.error('[sweepOrphanedPreviews] Background sweep failed:', err);
+  });
+  /** TENANT-ONLY: notes who keeps a model key of their own where the record lacks it. In the background: nothing waits for it. */
+  syncOwnKeyHolders().catch((err) => {
+    logger.error('[syncOwnKeyHolders] Background sync failed:', err);
   });
   /** TENANT-ONLY: per-person MCP placeholders (signed identity, memory bank), before any MCP server is inspected. */
   require('./services/tenantMcp').registerTenantPlaceholders();

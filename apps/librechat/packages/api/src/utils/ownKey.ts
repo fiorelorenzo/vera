@@ -12,7 +12,9 @@
  * part of it) are replaced before anything reads the error.
  */
 import mongoose from 'mongoose';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { SystemRoles } from 'librechat-data-provider';
+import { logger, runAsSystem } from '@librechat/data-schemas';
 import type { IUser } from '@librechat/data-schemas';
 import type { Model } from 'mongoose';
 import { resolveTenantPlaceholders } from './tenantPlaceholders';
@@ -81,6 +83,75 @@ export async function noteOwnKeyHolder(uid: string, providers: string[]): Promis
 /** Takes back the note that `uid` has a key for `provider`. */
 export async function forgetOwnKeyHolder(uid: string, provider: string): Promise<void> {
   await people()?.updateOne({ _id: uid }, { $pull: { ownKeyProviders: provider } });
+}
+
+const FIRST_RETRY_MS = 5_000;
+const LAST_RETRY_MS = 5 * 60_000;
+
+/** Who keeps a key, of which providers, as the service's index has it: ids only. Throws until the service answers. */
+async function readHolders(base: string, bearer: string): Promise<[string, string[]][]> {
+  const response = await globalThis.fetch(`${base}/v1/accounts/own-key-holders`, {
+    headers: { accept: 'application/json', authorization: `Bearer ${bearer}` },
+    redirect: 'error',
+    signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new Error(`the Settings service answered ${response.status}`);
+  }
+  const { holders } = (await response.json()) as { holders?: unknown };
+  if (!Array.isArray(holders)) {
+    throw new Error('the Settings service listed no holders');
+  }
+  return holders.flatMap((holder: unknown): [string, string[]][] => {
+    if (holder == null || typeof holder !== 'object' || !('userId' in holder)) {
+      return [];
+    }
+    const { userId } = holder;
+    const providers = 'providers' in holder ? holder.providers : undefined;
+    return typeof userId === 'string' &&
+      mongoose.isValidObjectId(userId) &&
+      Array.isArray(providers)
+      ? [[userId, providers.filter((provider): provider is string => typeof provider === 'string')]]
+      : [];
+  });
+}
+
+/**
+ * Adds the notes the head's record lacks for the keys the Settings service holds (a head database restored from before a key was added), so
+ * that key is spent again without its person doing anything. Run once at start and never awaited by a chat: it asks, with the head's bearer
+ * alone, until the service has answered and the notes are written. It only adds: a key removed between the answer and the write keeps a note
+ * that costs that person a question to the service, which answers that they have none.
+ */
+export async function syncOwnKeyHolders({
+  firstRetryMs = FIRST_RETRY_MS,
+}: { firstRetryMs?: number } = {}): Promise<void> {
+  const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
+  const bearer = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
+  if (base === '' || bearer === '') {
+    return;
+  }
+  for (let wait = firstRetryMs; ; wait = Math.min(wait * 2, LAST_RETRY_MS)) {
+    try {
+      const holders = await readHolders(base, bearer);
+      await runAsSystem(async () => {
+        for (const [userId, providers] of holders) {
+          await noteOwnKeyHolder(userId, providers);
+        }
+      });
+      if (wait !== firstRetryMs) {
+        logger.info('[ownKey] learnt who keeps a key of their own');
+      }
+      return;
+    } catch (error) {
+      if (wait === firstRetryMs) {
+        logger.warn(
+          '[ownKey] could not learn who keeps a key of their own yet; asking again until it can',
+          error,
+        );
+      }
+      await sleep(wait, undefined, { ref: false });
+    }
+  }
 }
 
 /** A signed identity only the question about a key accepts: what the head signs for the rest of the Settings service reads no key. */

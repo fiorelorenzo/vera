@@ -212,6 +212,10 @@ test("over HTTP: only the head's model client and the host services that spend i
     const refused = await read(as, bearer);
     assert.deepEqual([refused.status, JSON.stringify(refused.json).includes(SECRET)], [401, false], `${as} with ${bearer ?? "the head's bearer"}`);
   }
+  // At its start the head asks who keeps a key: ids alone, under its own bearer and nobody else's.
+  const held = await call("/v1/accounts/own-key-holders", { as: "nobody" });
+  assert.deepEqual(held.json, { holders: [{ userId: ANN.userId, providers: ["compat"] }] });
+  for (const bearer of [SEARCH, CODE, "z".repeat(40)]) assert.equal((await call("/v1/accounts/own-key-holders", { bearer })).status, 401);
   assert.equal((await call("/v1/accounts/keys/compat", { method: "DELETE", as: "bob:settings" })).status, 404);
   assert.deepEqual((await call("/v1/accounts/keys/compat", { method: "DELETE" })).json, { removed: true, provider: "compat" });
 });

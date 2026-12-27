@@ -118,6 +118,7 @@
 //   POST   /v1/accounts/keys             { provider, key } the caller's own API key of a provider, tried with one small call and kept sealed: { provider }; 422 `own_key_<why>` when the provider refuses it
 //   DELETE /v1/accounts/keys/:provider   removes the caller's own key of that provider
 //   GET    /v1/accounts/own-key?provider=  { provider, own: false } | { provider, own: true, key } | { provider, own: true, off: true, reason }: what a call of the caller's on that provider spends. The raw key, so a closed list of askers: the head's model client (an identity signed for `own-key` alone, never the `settings` one it signs for a browser's calls) and the host services of `SERVICE_CALLERS`, each with its own bearer and identity
+//   GET    /v1/accounts/own-key-holders  { holders: [{ userId, providers }] }: who keeps a key of their own, as ids only. The head's bearer alone, no identity: the head asks at its start, to note the people its record has lost
 //
 // A request body is JSON of at most 4 MB and is never logged (the log line holds the method, the path and the status); a response is never cached.
 import { createServer as createHttpServer } from "node:http";
@@ -313,6 +314,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       // GitHub's redirects, as the head received them: the bearer alone, since the binding is what ties each to the browser that started it.
       if (github !== undefined && req.method === "POST" && url.pathname === "/v1/github/callback") return send(200, await github.finishSignIn(await readJson(req)));
       if (github !== undefined && req.method === "POST" && url.pathname === "/v1/github/app/callback") return send(200, await github.finishApp(await readJson(req)));
+      if (req.method === "GET" && url.pathname === "/v1/accounts/own-key-holders") return send(200, { holders: accounts?.keys ? await accounts.keys.holders() : [] });
       // The head's model client alone reads a key under the head's bearer: the identity it signs for that question opens it, and no other.
       if (accounts !== undefined && req.method === "GET" && url.pathname === "/v1/accounts/own-key") {
         const spender = identify(req.headers, OWN_KEY_AUDIENCE);

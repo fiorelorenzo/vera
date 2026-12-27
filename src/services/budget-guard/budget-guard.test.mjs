@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./budget-guard.mjs";
-import { readAccounts } from "../../providers/spend-ledger.mjs";
+import { readAccounts, readSpend } from "../../providers/spend-ledger.mjs";
 import { MANAGEMENT_KEY_FILE, subscriptionPrefix } from "../../providers/subscription-proxy.mjs";
 import { claudeUsage, codexUsage, startFakeProxy } from "../../providers/fake-subscription-proxy.fixture.mjs";
 
@@ -106,6 +106,45 @@ test("windows: each person's accounts and the allowance are read, kept for the h
       await run(deps);
       assert.equal(pushed.length, 1);
     });
+  });
+});
+
+/** A `transactions` collection answering the guard's own aggregation over these rows: the `$match` operators it uses, then dollars per person. */
+function ledgerOf(rows) {
+  const holds = { $gte: (a, b) => a >= b, $lt: (a, b) => a < b, $in: (a, b) => b.includes(a), $nin: (a, b) => !b.includes(a), $ne: (a, b) => a !== b };
+  const matches = (row, match) => Object.entries(match).every(([field, test]) => Object.entries(test).every(([operator, value]) => holds[operator](row[field], value)));
+  const aggregate = ([{ $match }]) => ({
+    toArray: async () => {
+      const credits = new Map();
+      for (const row of rows.filter((each) => matches(each, $match))) credits.set(row.user, (credits.get(row.user) ?? 0) + Math.abs(row.tokenValue));
+      return [...credits].map(([_id, sum]) => ({ _id, credits: sum }));
+    },
+  });
+  return async () => ({ connect: async () => {}, close: async () => {}, db: () => ({ collection: () => ({ aggregate }) }) });
+}
+
+test("what a person's own key paid is in no budget reading and raises no alert", async () => {
+  await withFakeEnv(async () => {
+    const [ada, grace] = ["a".repeat(24), "b".repeat(24)];
+    const row = (user, usd, extra = {}) => ({ user, tokenType: "completion", providerKind: "anthropic", tokenValue: -usd * 1e6, createdAt: new Date("2026-10-22T09:00:00Z"), ...extra });
+    const rows = [row(ada, 1), row(ada, 20, { ownKey: true }), row(grace, 20, { ownKey: true })];
+    const pushed = [];
+    const measure = (ledger) =>
+      run({
+        tenant: { ...TENANT, features: {}, spend: { perUser: { start: 1, refill: 10_000_000, interval: { value: 1, unit: "weeks" } } } },
+        spend: (period) => readSpend(period, { uri: "mongodb://head", connect: ledgerOf(ledger) }),
+        accounts: async (ids) => ids,
+        push: async (payload) => pushed.push(payload),
+        now: () => Date.parse("2026-10-22T10:00:00Z"),
+      });
+    const readings = () => JSON.parse(readFileSync(join(process.env.XDG_STATE_HOME, "vera-budget", "windows.json"), "utf8")).readings.map((reading) => [reading.userId, reading.limits[0].usedFraction]);
+    await measure(rows);
+    assert.deepEqual(pushed, []);
+    assert.deepEqual(readings(), [[ada, 0.1]]);
+    // The same spend on the installation's key is read and told: the silence above is the own key's alone.
+    await measure(rows.map(({ ownKey: _, ...billed }) => billed));
+    assert.deepEqual(readings(), [[ada, 1], [grace, 1]]);
+    assert.ok(pushed.length > 0);
   });
 });
 
