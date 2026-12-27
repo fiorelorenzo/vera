@@ -6,22 +6,22 @@ import { driveTurn, loadDetScenarios, sameCalls } from "./det.mjs";
 const RUN_TIMEOUT_MS = 180_000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** One approval, remembered; then the same write again in that chat, which must not ask. */
+/** One approval, remembered; then the same call again in that chat, which must not ask. */
 async function remembered({ stack, client, transcript }) {
-  const [write] = loadDetScenarios({ scenarioId: "write-approval-card" });
-  /* A person asks for a card they can answer for good, as the agent's builder lets them, on the tool the write calls. */
-  const agentId = client.agentIdForVoice(write.voice);
+  const [read] = loadDetScenarios({ scenarioId: "cards-linear" });
+  /* A person asks to be asked before a tool, and to be able to answer for good: the agent's builder stores this. */
+  const agentId = client.agentIdForVoice(read.voice);
   const headers = { ...(await client.appHeaders()), "content-type": "application/json" };
-  const [tool] = write.expect.cards[0].tools;
   const agent = await (await fetch(`${stack.origin}/api/agents/${agentId}/expanded`, { headers })).json();
+  const tool = agent.tools.find((name) => name.startsWith(`${read.expect.mcpCalls[0].tool}_`));
   const patched = await fetch(`${stack.origin}/api/agents/${agentId}`, { method: "PATCH", headers, body: JSON.stringify({ tool_options: { ...agent.tool_options, [tool]: { ...agent.tool_options?.[tool], approval_mode: "always", approval_revision: randomUUID() } } }) });
   if (!patched.ok) return [`the agent took no approval mode: ${patched.status} ${(await patched.text()).slice(0, 300)}`];
   stack.double.resetMcpCalls();
-  const first = await driveTurn({ ...write, decisions: [{ decision: "approve", scope: "session" }] }, { client, transcript, base: stack.origin });
-  if (first.cards.length !== 1) return [`the first write raised ${first.cards.length} cards, not one`];
-  const again = await driveTurn({ ...write, decisions: [], after: { conversationId: first.conversationId, parentMessageId: first.replyId } }, { client, transcript, base: stack.origin });
-  const ran = stack.double.mcpCalls().filter((call) => call.tool === "create_note").length;
-  return [...(again.cards.length === 0 ? [] : ["the remembered approval asked again"]), ...(ran === 2 ? [] : [`the write ran ${ran} times, not twice`])];
+  const first = await driveTurn({ ...read, decisions: [{ decision: "approve", scope: "session" }] }, { client, transcript, base: stack.origin });
+  if (first.cards.length !== 1) return [`the first call raised ${first.cards.length} cards, not one`];
+  const again = await driveTurn({ ...read, decisions: [], after: { conversationId: first.conversationId, parentMessageId: first.replyId } }, { client, transcript, base: stack.origin });
+  const ran = stack.double.mcpCalls().filter((call) => call.tool === read.expect.mcpCalls[0].tool).length;
+  return [...(again.cards.length === 0 ? [] : ["the remembered approval asked again"]), ...(ran === 2 ? [] : [`the call ran ${ran} times, not twice`])];
 }
 
 /** A schedule run now: its connector read must reach the server. */
@@ -53,7 +53,7 @@ async function scheduled({ stack, client }) {
 /** Both, each reported as a scenario; the number that failed. */
 export async function runScheduledScenarios(context) {
   let red = 0;
-  for (const [name, scenario] of [["remembered approval", remembered], ["scheduled chat with a connector", scheduled]]) {
+  for (const [name, scenario] of [["scheduled chat with a connector", scheduled], ["remembered approval", remembered]]) {
     const failures = await scenario(context).catch((error) => [`runner error: ${error.message ?? error}`]);
     console.log(`${failures.length === 0 ? "PASS" : "FAIL"} ${name}`);
     for (const failure of failures) console.log(`  - ${failure}`);
