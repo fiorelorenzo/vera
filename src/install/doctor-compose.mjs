@@ -35,6 +35,7 @@ export function defaultPs({ compose, outDir }) {
 
 /** How long a container Docker had to restart must stay up to count as running. */
 const SETTLE_MS = 60_000;
+const LOOK_EVERY_MS = 3000;
 
 /** What the engine says of each container id: `{ restarts, startedAt, state }`. An id that is gone has no entry. */
 function inspectRestarts(ids) {
@@ -45,7 +46,8 @@ function inspectRestarts(ids) {
 
 /**
  * A service that dies seconds after it starts is `running` most times one looks. So a container Docker already restarted, and started again less than `SETTLE_MS` ago, is watched
- * until it has stayed up that long, or is restarted once more: its row then gets `restarts`. One that stops meanwhile gets its new state. With no such container nothing is waited for.
+ * until it has stayed up that long, or is restarted once more: its row then gets `restarts`. One that stops meanwhile gets its new state, and one Docker says nothing of is not taken for
+ * running. With no such container nothing is waited for. A first life is not watched: a service that has not died yet passes.
  *
  * @param {Map<string, { id?: string, state: string, health: string | null, restarts?: number }> | null} seen - what `ps` saw; its rows are changed in place.
  * @param {{ inspectFn?: typeof inspectRestarts, sleep?: (ms: number) => Promise<unknown>, now?: () => number }} [deps]
@@ -54,20 +56,22 @@ export async function settleRestarts(seen, { inspectFn = inspectRestarts, sleep 
   const running = [...(seen?.values() ?? [])].filter((row) => row.id && row.state === "running");
   if (running.length === 0) return seen;
   const first = inspectFn(running.map((row) => row.id));
-  const young = (look) => look.restarts > 0 && now() - look.startedAt < SETTLE_MS;
-  let watched = running.filter((row) => first.has(row.id) && young(first.get(row.id)));
-  while (watched.length > 0) {
-    await sleep(3000);
+  /** How long each container is still to be watched. The clock is read once: a step of it while waiting changes nothing. */
+  const left = new Map();
+  for (const row of running) {
+    const look = first.get(row.id);
+    if (!look) row.state = "gone, or Docker could not say how it is";
+    else if (look.restarts > 0) left.set(row, SETTLE_MS - Math.max(0, now() - look.startedAt));
+  }
+  let watched = [...left.keys()].filter((row) => left.get(row) > 0);
+  for (let waited = LOOK_EVERY_MS; watched.length > 0; waited += LOOK_EVERY_MS) {
+    await sleep(LOOK_EVERY_MS);
     const looks = inspectFn(watched.map((row) => row.id));
     watched = watched.filter((row) => {
       const look = looks.get(row.id);
-      if (!look) return false;
-      if (look.restarts > first.get(row.id).restarts || look.state === "restarting") {
-        row.restarts = look.restarts;
-        return false;
-      }
-      row.state = look.state;
-      return look.state === "running" && young(look);
+      row.state = look?.state ?? "gone, or Docker could not say how it is";
+      if (look && (look.restarts > first.get(row.id).restarts || look.state === "restarting")) row.restarts = look.restarts;
+      return row.state === "running" && !row.restarts && waited < left.get(row);
     });
   }
   return seen;
@@ -162,8 +166,8 @@ export function judgeComposeServices(tenant, seen, { clientsDir, lazy }) {
     const row = seen.get(name);
     const label = `vera-${name}`;
     if (!row) return { name: label, status: "fail", reason: "container not created" };
-    if (row.state !== "running") return idleVerdict(name, row, lazy) ?? { name: label, status: "fail", reason: `container is ${row.state}` };
     if (row.restarts) return { name: label, status: "fail", reason: `container keeps restarting (${row.restarts} restarts so far): docker logs ${label}` };
+    if (row.state !== "running") return idleVerdict(name, row, lazy) ?? { name: label, status: "fail", reason: `container is ${row.state}` };
     if (row.health === "unhealthy") return { name: label, status: "fail", reason: `container health is unhealthy${UNHEALTHY_MEANS[name] ? `: ${UNHEALTHY_MEANS[name]}` : ""}` };
     return { name: label, status: "pass" };
   }));

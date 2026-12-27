@@ -38,12 +38,14 @@ test("each expected service passes only as a running container that is not unhea
 test("a container that is running at each look but keeps being restarted fails, and one that stays up after a restart passes", async () => {
   const tenant = composeTenant({ features: "minimal", ingress: { kind: "none" } });
   // Each container dies every `diesAfter` ms, so it is `running` whenever it is asked; `websearch` is the one under test.
-  const doctor = async ({ restarts = 0, upFor = 0, diesAfter = Infinity, stops = false }) => {
+  const doctor = async ({ restarts = 0, upFor = 0, diesAfter = Infinity, stops = false, silentAfter = Infinity, step = 0 }) => {
     let clock = 1_000_000;
     const born = clock - upFor;
     let looks = 0;
+    let slept = 0;
     const inspectFn = (ids) => {
       looks++;
+      if (looks > silentAfter) return new Map();
       return new Map(ids.map((id) => {
         if (id !== "websearch") return [id, { restarts: 0, startedAt: 0, state: "running" }];
         const died = diesAfter === Infinity ? 0 : Math.floor((clock - born) / diesAfter);
@@ -51,8 +53,8 @@ test("a container that is running at each look but keeps being restarted fails, 
       }));
     };
     const psFn = () => new Map(["websearch", "activator", "docker-guard-lazy"].map((id) => [id, { id, state: "running", health: null }]));
-    const rows = await checkComposeServices(tenant, { ...where, psFn }, { inspectFn, sleep: async (ms) => { clock += ms; }, now: () => clock });
-    return { row: rows.find((r) => r.name === "vera-websearch"), others: rows.filter((r) => r.name !== "vera-websearch").map((r) => r.status), waited: clock - 1_000_000 };
+    const rows = await checkComposeServices(tenant, { ...where, psFn }, { inspectFn, sleep: async (ms) => { clock += ms; slept += ms; }, now: () => clock - (slept ? step : 0) });
+    return { row: rows.find((r) => r.name === "vera-websearch"), others: rows.filter((r) => r.name !== "vera-websearch").map((r) => r.status), waited: slept };
   };
   const loop = await doctor({ restarts: 4, upFor: 5000, diesAfter: 20_000 });
   assert.equal(loop.row.status, "fail");
@@ -61,9 +63,12 @@ test("a container that is running at each look but keeps being restarted fails, 
 
   const settled = await doctor({ restarts: 2, upFor: 5000 });
   assert.equal(settled.row.status, "pass");
-  assert.ok(settled.waited >= 55_000 && settled.waited < 60_000, `watched until it had a minute of life (${settled.waited})`);
+  assert.ok(settled.waited >= 55_000 && settled.waited <= 60_000, `watched until it had a minute of life (${settled.waited})`);
 
   assert.equal((await doctor({ restarts: 1, upFor: 5000, stops: true })).row.reason, "container is exited");
+  // Docker saying nothing is not a container that runs, at the first look or later; and a clock put back an hour does not make the watch longer.
+  for (const silentAfter of [0, 1]) assert.match((await doctor({ restarts: 2, upFor: 5000, silentAfter })).row.reason, /Docker could not say how it is/);
+  assert.equal((await doctor({ restarts: 2, upFor: 5000, step: 3_600_000 })).waited, settled.waited);
   for (const calm of [{ restarts: 0, upFor: 1000 }, { restarts: 7, upFor: 3_600_000 }]) {
     const { row, waited } = await doctor(calm);
     assert.deepEqual([row.status, waited], ["pass", 0], "never restarted, or up for an hour since: nothing to wait for");
