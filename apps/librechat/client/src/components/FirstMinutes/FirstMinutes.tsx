@@ -278,6 +278,7 @@ export default function FirstMinutes() {
                 size="icon"
                 className="size-11 shrink-0"
                 aria-label={localize('com_ui_back')}
+                disabled={closing}
                 onClick={() => go(screens[index - 1])}
               >
                 <ArrowLeft aria-hidden="true" className="size-4" />

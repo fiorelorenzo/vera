@@ -5,7 +5,7 @@
 import '@testing-library/jest-dom';
 import { RecoilRoot } from 'recoil';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { VeraChange } from '~/data-provider';
 import { useFaceConfig } from '~/components/Face';
@@ -18,6 +18,7 @@ const mockHead = {
   look: {} as Record<string, string>,
   answer: {} as Record<string, string>,
   held: [] as Array<() => void>,
+  chats: [] as Array<{ conversationId: string }>,
 };
 
 jest.mock('librechat-data-provider', () => {
@@ -52,7 +53,7 @@ jest.mock('librechat-data-provider', () => {
       getStartupConfig: async () => ({
         face: { style: 'flat', looks: { vera: { character: 'bob', ...mockHead.look } } },
       }),
-      listConversations: async () => ({ conversations: [], nextCursor: null }),
+      listConversations: async () => ({ conversations: mockHead.chats, nextCursor: null }),
     },
   };
 });
@@ -133,11 +134,15 @@ beforeEach(() => {
   mockHead.look = {};
   mockHead.answer = {};
   mockHead.held = [];
+  mockHead.chats = [];
+  sessionStorage.clear();
 });
 
 it('opens the chat once the face and the answers chosen are on the head', async () => {
   await chooseAndStart();
   expect(screen.queryByTestId('chat')).toBeNull();
+  /* Nothing leads elsewhere while the chat is about to open. */
+  expect(screen.getByRole('button', { name: 'com_ui_back' })).toBeDisabled();
   /* The writes go one at a time, in the order they were made. */
   await act(async () => mockHead.held.shift()?.());
   expect(screen.queryByTestId('chat')).toBeNull();
@@ -146,6 +151,33 @@ it('opens the chat once the face and the answers chosen are on the head', async 
     /^com_ui_greeting_good_(morning|afternoon|evening)_named:Elisa$/,
   );
   expect(opened).toEqual({ face: 'nora', tone: 'direct' });
+});
+
+it('forgets the first greeting once the person has a chat, so a later reload does not bring it back', async () => {
+  const landing = () =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RecoilRoot
+          initializeState={({ set }) =>
+            set(store.user, { id: 'u1', name: 'Elisa Fontana' } as never)
+          }
+        >
+          <Chat />
+        </RecoilRoot>
+      </QueryClientProvider>,
+    );
+  sessionStorage.setItem('first-minutes:arrived', 'u1');
+  const first = landing();
+  expect(screen.getByTestId('chat')).toHaveTextContent(/greeting_good_.*_named:Elisa$/);
+  first.unmount();
+
+  mockHead.chats = [{ conversationId: 'c1' }];
+  const later = landing();
+  await waitFor(() => expect(screen.getByTestId('chat')).toBeEmptyDOMElement());
+  later.unmount();
+
+  landing();
+  expect(screen.getByTestId('chat')).toBeEmptyDOMElement();
 });
 
 /* Last: the write it leaves unanswered holds the queue. */

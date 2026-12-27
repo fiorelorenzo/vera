@@ -4,7 +4,7 @@
  * What the signed-in person's own record says of the first minutes, for the app around them: whether they are due, ending them,
  * and how the first chat after them greets. It is read from the user the page already holds, so no one else pays a request.
  */
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
 import { QueryKeys } from 'librechat-data-provider';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -66,7 +66,18 @@ export function useFirstChatGreeting(): string | undefined {
   const user = useRecoilValue(store.user);
   const just = user?.id != null && arrived() === user.id;
   const conversations = useConversationsInfiniteQuery({}, { enabled: just, staleTime: 30_000 });
-  if (!just || conversations.data?.pages.some((page) => page.conversations?.length)) {
+  const hasChat = conversations.data?.pages.some((page) => page.conversations?.length) === true;
+  /* Forgotten with the first chat, or a later reload would greet this way until the list is read. */
+  useEffect(() => {
+    if (just && hasChat) {
+      try {
+        sessionStorage.removeItem(ARRIVED);
+      } catch {
+        /* Nothing was kept either. */
+      }
+    }
+  }, [just, hasChat]);
+  if (!just || hasChat) {
     return undefined;
   }
   const hour = new Date().getHours();
