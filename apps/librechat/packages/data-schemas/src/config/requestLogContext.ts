@@ -82,6 +82,9 @@ type LogContextInfo =
   | Partial<{ [Key in LogContextKey]: unknown }>
   | winston.Logform.TransformableInfo;
 
+/** TENANT-ONLY. A line with this event carries nothing of the request, its id and path included (`tenant/ownerReport`). */
+export const CONTEXT_FREE_EVENT = 'owner_report';
+
 function isIdentityFreeEvent(eventName: unknown): boolean {
   return typeof eventName === 'string' && IDENTITY_FREE_EVENT_NAMES.has(eventName);
 }
@@ -152,6 +155,10 @@ export function appendLogContext(line: string, info: LogContextInfo): string {
 export function attachRequestContext(
   info: winston.Logform.TransformableInfo,
 ): winston.Logform.TransformableInfo {
+  if (info.event_name === CONTEXT_FREE_EVENT) {
+    REQUEST_LOG_CONTEXT_KEYS.forEach((key) => delete info[key]);
+    return info;
+  }
   const omitIdentity = isIdentityFreeEvent(info.event_name);
   if (omitIdentity) {
     IDENTITY_CONTEXT_KEYS.forEach((key) => delete info[key]);
