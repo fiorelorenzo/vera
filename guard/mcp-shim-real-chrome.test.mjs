@@ -34,6 +34,8 @@ const SECTION = (name) => `<section aria-label="${name}"><h2>${name}</h2>${Array
 const LONG_PAGE = `<title>Stores</title><main><h1>Stores</h1><p>Six rooms.</p>${["Attic", "Barn", "Cellar", "Depot", "Eaves", "Forge"].map(SECTION).join("")}<p>The spare key is under the green pot.</p></main>`;
 const PAGES = {
   "/long": LONG_PAGE,
+  // The browser gives every copy of a generated text one uid, and a page may write what reads like the server's own heading.
+  "/marked": `<title>Marked</title><style>span::before{content:"» "}</style><main><pre>intro\n## Extensions\ntail</pre>${Array.from({ length: 3000 }, (_, i) => `<div><span></span>item ${i} of the shelf</div>`).join("")}<button>Needle</button></main>`,
   "/shop": '<title>Shop</title><main><h1>Catalogue</h1><p>Three shoes, two bags.</p><button id="m" onclick="document.body.dataset.menu=1">Open menu</button></main>',
   "/wall": "<title>Just a moment...</title><h1>Verify you are human</h1><p>Checking your browser before you continue.</p>",
   "/checkout": '<title>Checkout</title><form action="/paid" method="post"><p>Total 12,00 EUR</p><button>Paga ora</button></form>',
@@ -212,7 +214,7 @@ test("the shortened reading says each thing once, and the uids it shows are the 
   for (const until = Date.now() + 5000; !s.asked("GET /comment"); await sleep(50)) assert.ok(Date.now() < until, "the link was not followed");
 });
 
-test("a long page is read in parts: find and within answer from the reading held, and their uids are the ones to act on", { skip: SKIP, timeout: 120_000 }, async (t) => {
+test("a long page is read in parts: find and within take a new reading, and their uids are the ones to act on", { skip: SKIP, timeout: 120_000 }, async (t) => {
   const s = await boot(t);
   const page = selectedPageId((await s.call("new_page", { url: `${s.origin}/long` })).text);
   const first = (await s.call("take_snapshot", { pageId: page })).text;
@@ -222,20 +224,36 @@ test("a long page is read in parts: find and within answer from the reading held
   assert.doesNotMatch(first, /Forge line 219/);
 
   const found = (await s.call("take_snapshot", { pageId: page, find: "green pot" })).text;
-  assert.match(found, /^From the reading taken \d+ s ago/);
-  assert.match(found, /1 elements hold "green pot"/);
+  assert.match(found, /1 matches for "green pot"/);
   const within = /heading "Forge"[\s\S]*?within: "(\d+_\d+)"/.exec(first)[1];
   const part = (await s.call("take_snapshot", { pageId: page, within })).text;
   assert.match(part, /Forge line 219/);
   const uid = /uid=(\S+) button "Order Forge"/.exec(part)[1];
   assert.equal((await s.call("click", { pageId: page, uid })).isError, false);
   for (const until = Date.now() + 5000; !s.asked("GET /bought/forge"); await sleep(50)) assert.ok(Date.now() < until, "the button of the part was not the one clicked");
-  // The click may have changed the page: the next is a new reading, and a uid it finds acts too.
+  // An element that is still there has the uid it had.
+  assert.ok((await s.call("take_snapshot", { pageId: page, within })).text.includes(`uid=${uid} button "Order Forge"`));
   const again = (await s.call("take_snapshot", { pageId: page, find: "Order Barn" })).text;
-  assert.match(again, /A new reading/);
   const barn = /uid=(\S+) button "Order Barn"/.exec(again)[1];
   assert.equal((await s.call("click", { pageId: page, uid: barn })).isError, false);
   for (const until = Date.now() + 5000; !s.asked("GET /bought/barn"); await sleep(50)) assert.ok(Date.now() < until, "the button that was found was not the one clicked");
+});
+
+test("on a page of generated marks every part can be asked for, and a line shaped like a heading ends nothing", { skip: SKIP, timeout: 180_000 }, async (t) => {
+  const s = await boot(t);
+  const page = selectedPageId((await s.call("new_page", { url: `${s.origin}/marked` })).text);
+  const read = async (args = {}) => (await s.call("take_snapshot", { pageId: page, ...args })).text;
+  const reached = new Set();
+  const follow = async (text, depth) => {
+    for (const item of text.match(/item \d+ of the shelf/g) ?? []) reached.add(item);
+    assert.ok(depth < 5 && text.length < 40_000, `${depth}: ${text.length}`);
+    for (const [, within] of text.matchAll(/characters.*; within: "(\d+_\d+)"\]/g)) await follow(await read({ within }), depth + 1);
+  };
+  const first = await read();
+  assert.match(first, /NOT THE WHOLE PAGE/);
+  await follow(first, 0);
+  assert.equal(reached.size, 3000);
+  assert.match(await read({ find: "Needle" }), /button "Needle"/);
 });
 
 test("a script reads an ordinary page and cannot act on it, none runs on a money page or over a draft; an unread element is looked up and judged", { skip: SKIP, timeout: 120_000 }, async (t) => {

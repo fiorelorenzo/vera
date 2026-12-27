@@ -43,7 +43,7 @@ import { HANDOFF_IDENTITY_META, HANDOFF_TOOL_NAMES, handoffTools, createHandoffC
 import { WORKSPACE_TOOL_NAMES, WORKSPACE_ENV, IDENTITY_META, workspaceTools, createWorkspaceClient } from "./workspace-tools.mjs";
 import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, enterOf, isCodeHost, isMessagePage, isMoneyPage, isSubmitCall } from "./gate-rules.mjs";
 import { readScript, SCRIPT_REFUSAL_HINT } from "./script-reader.mjs";
-import { createKeptTrees, reading, requestOf, LONG_READING, READING_HELP, READING_PROPERTIES } from "./long-reading.mjs";
+import { reading, requestOf, LONG_READING, READING_HELP, READING_PROPERTIES } from "./long-reading.mjs";
 import { randomBytes } from "node:crypto";
 import {
   secretTools, registerFn, probeFn, fillFn, stateFn, parseEvalResult, parsePagesAgainst, runsScript, isPageTarget, workersFn, pageIdOf, originOfUrl, collectStrings, clearFn, sweepFn, refusalText, createSecretGuard,
@@ -283,8 +283,8 @@ const SNAPSHOT_TEXT_MAX = 4_000_000;
 // The model is given each tree without what it says twice (`short-reading.mjs`), after everything that reads the whole one has
 // read it. A `verbose` snapshot it asked for itself is the server's own: the one call that gives every address whole.
 // Answers the texts as they were, which the password guard looks at too, or nothing where none changed. A page too long to hand
-// over is given as its outline and its parts, and `within`, `find` and `full` of a `take_snapshot` are answered here
-// (`long-reading.mjs`).
+// over is given as its outline and its parts, and `within`, `find` and `full` of a `take_snapshot` cut the new reading that
+// call took (`long-reading.mjs`).
 function shortenResult(pending, msg) {
   const request = pending.request ?? {};
   if (!SNAPSHOT_TOOLS.has(pending.tool) || (pending.tool === "take_snapshot" && pending.args?.verbose === true && !request.within && !request.find)) return undefined;
@@ -301,58 +301,6 @@ function shortenResult(pending, msg) {
 
 // The characters from which a page is handed over in parts.
 const READING_LIMIT = Number(process.env.BROWSER_READING_LIMIT ?? LONG_READING);
-// The newest tree of each tab, so that `within` and `find` are answered from what the model was read, with no new look: in this
-// process's memory alone, for the conversation that read it. It is answered from only while nothing says the page has moved on;
-// otherwise the call is a new `take_snapshot`, asked and checked like any other, and cut down the same way.
-const kept = createKeptTrees();
-setInterval(() => kept.get(), 60_000).unref();
-const FRESH_MS = Number(process.env.BROWSER_KEPT_FRESH_MS ?? 60_000);
-// Moved on by every call that could change a page, whichever page it names.
-let pageEpoch = 0;
-const HEADING = "## Latest page snapshot";
-const treeUrl = (tree) => /(?:^|\n)uid=\d+_\d+ RootWebArea [^\n]* url="([^"\n]*)"/.exec(tree)?.[1];
-
-function keepTree(pending, text) {
-  const pageId = pending.args?.pageId;
-  if (!Number.isInteger(pageId)) return;
-  const at = text.indexOf(HEADING);
-  const tree = at >= 0 ? text.slice(at) : text;
-  kept.keep(pageId, { text: tree, url: treeUrl(tree), conversation: pending.chat, epoch: pending.epoch, asked: pending.arrived });
-}
-
-// Whether the profile is nobody's and has not been since `asked`: a person who took the screen may have changed any page.
-async function untouchedSince(asked) {
-  try {
-    const r = await fetch(`${GATE_URL}/control`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ tool: "browser_kept", cdpPort: CDP_PORT, lastSnapshotAt: asked, mutating: true, initiator: INITIATOR, runId: RUN_ID }),
-      signal: AbortSignal.timeout(CONTROL_TIMEOUT_MS),
-    });
-    const answer = await r.json();
-    return r.ok && answer?.allowed === true && answer?.verified !== false;
-  } catch {
-    return false;
-  }
-}
-
-/** `{ entry }` where the tree held for the tab may be answered from as the page is now, `{ stale }` where one was held and may not. */
-async function keptFor(pageId, chat) {
-  const entry = Number.isInteger(pageId) ? kept.get(pageId) : undefined;
-  if (!entry || entry.conversation !== chat) return {};
-  const stale = () => {
-    kept.drop(pageId);
-    return { stale: true };
-  };
-  if (entry.epoch !== pageEpoch || Date.now() - entry.at > FRESH_MS || framePasswordOpen()) return stale();
-  if (!(await untouchedSince(entry.asked))) {
-    kept.clear();
-    return { stale: true };
-  }
-  // A page that sends itself elsewhere is not the one that was read.
-  const url = (await browserPages({ force: true }))?.get(pageId)?.url;
-  return url !== undefined && url === entry.url && entry.epoch === pageEpoch ? { entry } : stale();
-}
 // Whether the browser server has handed out uids in this shim's life.
 let sawTree = false;
 async function noteSnapshot(text, pageId) {
@@ -1764,12 +1712,8 @@ const onChildLine = (line) => {
       times.enter(msg.id, "after");
       if (framed) msg.result.content.push({ type: "text", text: framed });
     }
-    // Last: the labels, the challenge check and the frame have all read the whole tree. It is held as it is for `within` and `find`,
-    // unless it shows a wall.
-    if (snapshotText && !note) keepTree(pending, snapshotText);
-    const whole = succeeded ? shortenResult(pending, msg) : undefined;
-    if (pending.reread) msg.result.content.unshift({ type: "text", text: "A new reading: the page may have changed since the last one." });
-    send(msg, pending.tool, whole);
+    // Last: the labels, the challenge check and the frame have all read the whole tree.
+    send(msg, pending.tool, succeeded ? shortenResult(pending, msg) : undefined);
   }).catch(() => (watched ? withhold() : emit(msg, line, pending.tool)));
 };
 onLines(child.stdout, onChildLine);
@@ -1827,7 +1771,6 @@ onLines(process.stdin, (line) => {
   // The two handoff tools are the dispatch service's, asked for this mount's own profile; the browser server never sees them, and they
   // wait for no profile, no snapshot and no gate (a handoff is how a person comes to hold the profile, and the service decides the rest).
   if (HANDOFF_ON && HANDOFF_TOOL_NAMES.includes(name)) {
-    kept.clear();
     times.enter(msg.id, "own");
     handoffClient.call(name, msg.params?.arguments, msg.params?._meta, signed[HANDOFF_IDENTITY_META]).then(
       ({ isError, text }) => toolText(msg.id, text, isError),
@@ -1838,7 +1781,6 @@ onLines(process.stdin, (line) => {
     );
     return;
   }
-  const chat = typeof msg.params?._meta?.[CONVERSATION_META] === "string" ? msg.params._meta[CONVERSATION_META] : null;
   let request;
   if (name === "take_snapshot") {
     request = requestOf(msg.params?.arguments);
@@ -1847,7 +1789,6 @@ onLines(process.stdin, (line) => {
       return;
     }
   }
-  if (!READ_ONLY.has(name)) pageEpoch++;
   // The model's own screenshot is asked for as a JPEG small enough to reach it (model-screenshot.mjs).
   if (name === "take_screenshot") {
     msg.params.arguments = screenshotArgs(msg.params.arguments);
@@ -1865,7 +1806,7 @@ onLines(process.stdin, (line) => {
   // Not awaited inline: every message is id-matched, so a gated call can sit for hours while
   // snapshots and reads keep flowing through the same pipe.
   asking.run(msg.id, async () => {
-    const call = { line, tool: name, args: msg.params?.arguments, attempts: 0, conversation, chat, request, arrived: Date.now(), epoch: pageEpoch };
+    const call = { line, tool: name, args: msg.params?.arguments, attempts: 0, conversation, request };
     inflight.set(msg.id, call);
     if (READ_ONLY.has(name)) {
       const limit = limitOf(call.args);
@@ -1977,20 +1918,6 @@ onLines(process.stdin, (line) => {
       refuseText(msg.id, `Refused by the browser guard: ${blocked}`);
       return;
     }
-    // A part of the page, or words in it, from the tree already held where that is still the page.
-    if (name === "take_snapshot" && (request.within || request.find)) {
-      const { entry, stale } = await keptFor(msg.params.arguments?.pageId, chat);
-      if (givenUp.has(msg.id)) return;
-      if (entry) {
-        inflight.delete(msg.id);
-        clearTimeout(call.deadline);
-        times.enter(msg.id, "own");
-        const said = `From the reading taken ${Math.round((Date.now() - entry.at) / 1000)} s ago: no new look, the same uids.`;
-        send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: `${said}\n${reading(entry.text, request, { limit: READING_LIMIT })}` }] } }, "take_snapshot", [entry.text]);
-        return;
-      }
-      call.reread = stale === true;
-    }
     // The service's own ports are not pages the model may drive the browser to. (A redirect or a
     // script can still land there; the service refuses what a page sends, and the claim key holds.)
     if ((name === "navigate_page" || name === "new_page") && typeof msg.params?.arguments?.url === "string" && isServiceAddress(msg.params.arguments.url)) {
@@ -2023,9 +1950,6 @@ onLines(process.stdin, (line) => {
     // what is true when it runs.
     const release = () => {
       if (givenUp.has(msg.id)) return;
-      // Again as it runs: a call can wait hours for the person between arriving and changing the page.
-      if (!READ_ONLY.has(name)) pageEpoch++;
-      call.epoch = pageEpoch;
       // Where the keyboard is now, for an Enter that follows (`submitButtons`).
       if (TOUCH_TOOLS.has(name)) labels.touch(uidsOf(msg.params?.arguments));
       if (!SECRET_ON) {
@@ -2162,7 +2086,6 @@ async function handoffControl(tool) {
 // before the answer comes back, so a refusal that reaches the model always has its row.
 function refuseHeld(id, name, held) {
   inflight.delete(id);
-  kept.clear();
   console.error(`[browser-guard] refused ${name} (${held.code}): ${held.reason}`);
   times.refused(id);
   send({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: `${held.code}: ${held.reason}` }] } });

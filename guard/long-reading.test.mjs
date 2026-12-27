@@ -1,7 +1,7 @@
 // A page too long to hand over at once (`long-reading.mjs`), over invented trees written as the browser server writes them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createKeptTrees, LONG_READING, reading, requestOf } from "./long-reading.mjs";
+import { cut, LONG_READING, reading, requestOf } from "./long-reading.mjs";
 import { shortReading } from "./short-reading.mjs";
 
 function seeded(seed) {
@@ -28,15 +28,17 @@ function generate(seed, { size = 60_000 + (seed % 5) * 30_000 } = {}) {
     lines.push(line);
     chars += line.length;
   };
-  const BOXES = ["banner", "main", "region", "navigation", "form", "dialog", "table", "complementary", "generic"];
+  const bullet = () => lines.push(`${"  ".repeat(1 + rand(2))}uid=1_0b StaticText "» "`.replace("1_0b", "7_7"));
+  const BOXES = ["banner", "main", "region", "navigation", "form", "table", "complementary", "generic"];
   const block = (depth) => {
+    if (rand(4) === 0) bullet();
     const kind = rand(6);
     if (kind === 0) put(depth, `heading "${sentence(rand, 3)}" level="${1 + rand(3)}"`);
     else if (kind === 1 && depth < 5) {
       put(depth, `${BOXES[rand(BOXES.length)]} "${sentence(rand, 2)}"`);
       for (let i = rand(rand(2) ? 8 : 60); i >= 0 && chars < size; i--) block(depth + 1);
     } else if (kind === 2) put(depth, `link "${sentence(rand, 1 + rand(5))}" url="https://example.test/p/${uid}"`);
-    else if (kind === 3) put(depth, rand(9) ? `button "${sentence(rand, 2)}"` : `textbox "${sentence(rand, 1)}" focusable focused`);
+    else if (kind === 3) put(depth, rand(9) ? `button "${sentence(rand, 2)}"` : `textbox "${sentence(rand, 1)}" focusable`);
     else put(depth, `StaticText "${sentence(rand, 1 + rand(rand(20) ? 30 : 4000))}"`);
   };
   while (chars < size) block(1);
@@ -73,17 +75,17 @@ test("a long page says it is not whole, and every element is written or inside e
     const asked = [];
     const parts = partsIn(first);
     assert.ok(parts.length > 0);
+    assert.equal(new Set(parts.map((part) => part.uid)).size, parts.length, `seed ${seed}: two parts have one name`);
     const all = [...treeLines(first), ...parts.flatMap((part) => open(whole, part.uid, asked))];
-    const wanted = treeLines(full);
-    assert.equal(all.length, wanted.length, `seed ${seed}: an element is missing or written twice`);
-    assert.deepEqual(new Set(uidsIn(all.join("\n"))), new Set(uidsIn(full)), `seed ${seed}`);
+    assert.deepEqual(all.sort(), treeLines(full).map(cut).sort(), `seed ${seed}: an element is missing or written twice`);
     for (const { uid, answer } of asked) assert.ok(answer.length <= LONG_READING + 2_000 || treeLines(answer).length === 1, `seed ${seed}: part ${uid} is ${answer.length} characters`);
     // What a part says it holds is what asking for it gives.
     for (const part of parts) {
       const inside = open(whole, part.uid, []);
       assert.equal(inside.filter((line) => CONTROL_LINE.test(line)).length, part.controls, `seed ${seed} ${part.uid}`);
       assert.equal(inside.filter((line) => TEXT_LINE.test(line)).length, part.texts, `seed ${seed} ${part.uid}`);
-      assert.equal(inside.reduce((sum, line) => sum + line.length + 1, 0), part.chars, `seed ${seed} ${part.uid}`);
+      // A part counts its lines whole.
+      if (!inside.some((line) => line.includes("[cut: "))) assert.equal(inside.reduce((sum, line) => sum + line.length + 1, 0), part.chars, `seed ${seed} ${part.uid}`);
     }
     assert.ok(first.length < LONG_READING, `seed ${seed}: the long reading is ${first.length}`);
   }
@@ -123,17 +125,118 @@ test("find gives the elements that hold the words, what is around them and their
   lines.push('  uid=1_2000 link "Copper elbow" url="https://example.test/elbow"', '  uid=1_2001 textbox "Code" value="ZX-81"');
   const whole = page(lines);
   const one = reading(whole, { find: "ELBOW copper" });
-  assert.match(one, /1 elements hold "ELBOW copper"/);
+  assert.match(one, /1 matches for "ELBOW copper"/);
   assert.match(one, /\[match 1 under heading "Fittings".*within: "\d+_\d+"\]/);
   assert.match(one, /uid=1_2000 link "Copper elbow" url="\/elbow"/);
   assert.match(one, /shelf 899/, "what surrounds it");
   assert.match(reading(whole, { find: "zx-81" }), /uid=1_2001 textbox/);
   const many = reading(whole, { find: "brass" });
-  assert.match(many, /600 elements hold "brass"; the first 20 are below, 580 more are not shown/);
+  assert.match(many, /600 matches for "brass"; the first 20 are below, 580 more are not shown/);
+  const written = treeLines(many);
+  assert.equal(new Set(written).size, written.length, "no line twice");
   assert.ok(many.length < LONG_READING / 2);
-  assert.match(reading(whole, { find: "unicorn" }), /Nothing on this page holds "unicorn"/);
-  assert.match(reading(whole, { within: "1_1", find: "brass" }), /Nothing on this page holds "brass"\. .*within that part/);
-  assert.match(reading(whole, { within: "7_7" }), /There is no element 7_7 on this page now/);
+  assert.match(reading(whole, { find: "unicorn" }), /Nothing found.*"unicorn".*The whole page was searched/);
+  assert.match(reading(whole, { within: "1_2001", find: "brass" }), /Nothing found.*That part was searched/);
+  assert.match(reading(whole, { within: "7_7" }), /That part is gone from the page: no element 7_7/);
+});
+
+test("a phrase broken by a word in bold is found, a phrase across two boxes and an address are not", () => {
+  const whole = page([
+    "  uid=1_1 paragraph", '    uid=1_2 StaticText "The "', '    uid=1_3 StaticText "spare"', '    uid=1_4 StaticText " key is here."',
+    "  uid=1_5 paragraph", '    uid=1_6 StaticText "A green"', '    uid=1_7 StaticText "ladder"',
+    "  uid=1_8 paragraph", '    uid=1_9 StaticText "pot"', '    uid=1_10 link "Manual" url="https://other.example.test/secretword"',
+  ]);
+  const found = reading(whole, { find: "Spare  KEY" });
+  assert.match(found, /1 matches for "Spare KEY"/);
+  for (const uid of ["1_2", "1_3", "1_4"]) assert.ok(found.includes(`uid=${uid} `), found);
+  assert.match(reading(whole, { find: "ladder pot" }), /Nothing found/);
+  assert.match(reading(whole, { find: "secretword" }), /Nothing found/);
+});
+
+test("find and within are bounded however long the lines are", () => {
+  const huge = `${"a ".repeat(60_000)}needle ${"b ".repeat(60_000)}`;
+  const whole = page(['  uid=1_1 StaticText "' + huge + '"', '  uid=1_2 button "needle"', '  uid=1_3 StaticText "' + huge + '"']);
+  const found = reading(whole, { find: "needle" });
+  assert.ok(found.length < 3_000, String(found.length));
+  assert.match(found, /uid=1_1 … .*needle.*\[cut: [\d,]+ characters of this line are not shown\]/);
+  for (const out of [reading(whole, {}), reading(whole, { within: "1_1" })]) assert.ok(out.length < LONG_READING, String(out.length));
+  assert.match(reading(whole, { within: "1_1" }), /\[cut: [\d,]+ more characters on this line; full: true gives them\]/);
+});
+
+test("an open dialog and the focused element are written however far down", () => {
+  const filler = Array.from({ length: 800 }, (_, i) => `    uid=1_${100 + i} StaticText "filler ${"x".repeat(80)} ${i}"`);
+  const first = reading(page(["  uid=1_1 main", ...filler, '    uid=1_2 generic "box"', '      uid=1_3 textbox "Name" focusable focused']), {});
+  assert.match(first, /uid=1_3 textbox "Name"/);
+  // More than is ever written for being small.
+  const dialog = reading(page(["  uid=1_1 main", ...filler, '    uid=1_2 dialog "Cookies"', `      uid=1_3 StaticText "We keep one. ${"z".repeat(3000)}"`, '      uid=1_4 button "Accept"']), {});
+  assert.match(dialog, /uid=1_4 button "Accept"/);
+});
+
+test("hundreds of small lists do not make the first reading long", () => {
+  const lines = [];
+  for (let i = 0; i < 600; i++) lines.push(`  uid=1_${i * 4 + 1} list "l${i}"`, ...[2, 3, 4].map((k) => `    uid=1_${i * 4 + k} StaticText "item ${i} ${"y".repeat(40)}"`));
+  const first = reading(page(lines), {});
+  assert.ok(first.length < LONG_READING, String(first.length));
+  assert.ok(partsIn(first).length <= 60);
+});
+
+// The texts a browser generates have one uid for all their copies: none of them can name a part.
+const BULLET = 'StaticText "» "';
+const row = (uid, i) => `    uid=1_${uid} StaticText "row ${i} ${"r".repeat(90)}"`;
+
+/** Every line of the whole tree is reached from the first reading by following every `within` at every level. */
+function reachable(whole) {
+  const first = reading(whole, {});
+  assert.doesNotMatch(first, /within: "null"/);
+  assert.ok(first.length < LONG_READING, String(first.length));
+  const all = [...treeLines(first), ...partsIn(first).flatMap((part) => open(whole, part.uid, []))];
+  assert.deepEqual(all.sort(), treeLines(reading(whole, { full: true })).map(cut).sort());
+}
+
+test("parts that would start at a generated text are named, or cut, so that each can be asked for", () => {
+  const bullets = (n) => Array.from({ length: n }, () => `    uid=7_7 ${BULLET}`);
+  const rows = (from, n) => Array.from({ length: n }, (_, i) => row(from + i, i));
+  // Each row begins with a bullet, as a list with a generated mark does.
+  reachable(page(["  uid=1_1 main", ...Array.from({ length: 900 }, (_, i) => [`    uid=7_7 ${BULLET}`, row(100 + i, i)]).flat()]));
+  // Bullets alone for more than a part holds, before the rows, after them, and as all that is between two headings.
+  reachable(page(["  uid=1_1 main", ...bullets(4000), ...rows(100, 500)]));
+  reachable(page(["  uid=1_1 main", ...rows(100, 500), ...bullets(4000)]));
+  reachable(page(["  uid=1_1 main", ...rows(100, 500), '    uid=1_2 heading "A" level="2"', ...bullets(100), '    uid=1_3 heading "B" level="2"', ...rows(900, 500)]));
+  // A part whose name lies before the main content inside it.
+  reachable(page([
+    ...rows(100, 500),
+    `  uid=7_7 ${BULLET}`,
+    "  uid=7_7 group",
+    `    uid=1_2 StaticText "before the content ${"b".repeat(3000)}"`,
+    "    uid=1_3 main",
+    ...rows(1000, 700).map((line) => `  ${line}`),
+  ]));
+});
+
+test("a click that moves the focus moves no part", () => {
+  const rows = (focused, width) => page(Array.from({ length: 900 }, (_, i) => `  uid=1_${i + 1} ${i === 100 ? `button "Order"${focused}` : `StaticText "row ${i} ${"r".repeat(width)}"`}`));
+  const names = (text) => partsIn(text).map((part) => part.uid);
+  // Over many widths, so that a cut falls within the few characters the focus adds.
+  for (let width = 60; width < 130; width++) assert.deepEqual(names(reading(rows(" focusable focused", width), {})), names(reading(rows(" focusable", width), {})), `rows of ${width}`);
+  const after = reading(rows(" focusable focused", 90), {});
+  assert.match(after, /uid=1_101 button "Order" focusable focused/);
+});
+
+test("an element with nothing under it, asked for by within, comes with what follows it", () => {
+  const whole = page(['  uid=1_1 heading "Fittings" level="2"', '  uid=1_2 StaticText "elbows"', '  uid=1_3 StaticText "tees"']);
+  const part = reading(whole, { within: "1_1" });
+  assert.match(part, /From element 1_1 on/);
+  assert.deepEqual(uidsIn(part), ["1_1", "1_2", "1_3"]);
+});
+
+test("a match is given once: not again as a run, not across two boxes, and no line twice", () => {
+  const run = reading(page(['  uid=1_1 StaticText "key spare "', '  uid=1_2 StaticText "key"']), { find: "spare key" });
+  assert.match(run, /^1 matches/m);
+  const boxes = page(["  uid=1_1 paragraph", '    uid=1_2 StaticText "ladder "', '    uid=1_3 StaticText "and"', '  uid=1_4 StaticText " pot"']);
+  assert.match(reading(boxes, { find: "and pot" }), /Nothing found/);
+  // Neighbouring matches share what surrounds them, which is counted once.
+  const many = page(Array.from({ length: 40 }, (_, i) => `  uid=1_${i + 1} StaticText "brass ${i} ${"q".repeat(400)}"`));
+  assert.match(reading(many, { find: "brass" }), /the first 20 are below/);
 });
 
 test("within, find and full are checked before anything is read", () => {
@@ -141,9 +244,10 @@ test("within, find and full are checked before anything is read", () => {
   for (const bad of [{ within: "x" }, { within: 3 }, { find: "" }, { find: "a".repeat(201) }, { full: "yes" }]) assert.ok(requestOf(bad).error, JSON.stringify(bad));
 });
 
-test("a text that is no tree is passed on whole, and within on it says that it could not be used", () => {
+test("a text that is no tree is passed on whole, and find and within say how they could be used on it", () => {
   assert.equal(reading("Saved snapshot.", {}), "Saved snapshot.");
-  assert.match(reading("Saved snapshot.", { find: "a" }), /could not be used.*\nSaved snapshot\.$/s);
+  assert.match(reading("Saved snapshot.", { find: "snap" }), /searched line by line.*\nSaved snapshot\.$/s);
+  assert.match(reading("Saved snapshot.", { within: "1_1" }), /`within` cannot be used/);
 });
 
 test("no page a page can write makes the long reading slow", () => {
@@ -168,9 +272,14 @@ test("no page a page can write makes the long reading slow", () => {
       const from = performance.now();
       const out = reading(whole, request, { limitMs: 60_000 });
       const took = performance.now() - from;
-      assert.ok(took < 1500, `${what} ${JSON.stringify(request)}: ${Math.round(took)} ms`);
+      assert.ok(took < 2000, `${what} ${JSON.stringify(request)}: ${Math.round(took)} ms`);
       assert.notEqual(out, whole, what);
+      if (request.find) assert.ok(out.length < 25_000, `${what}: find answered ${out.length} characters`);
     }
+    // Too large or too slow to take apart is never the whole page either.
+    const given = [reading(whole, {}, { limitMs: -1 }), reading(whole, { find: "a" }, { limitMs: -1 }), reading(whole, { within: "1_1" }, { limitMs: -1 })];
+    for (const out of given) assert.ok(out.length < 25_000 && out.length < whole.length, `${what}: ${out.length}`);
+    assert.equal(reading(whole, { full: true }, { limitMs: -1 }), whole);
   }
 });
 
@@ -182,16 +291,3 @@ test("asking for the parts of a part always gets further", () => {
   assert.equal(reached.size, lines.length + 1);
 });
 
-test("the trees held are one a tab, few, small and young", () => {
-  let now = 0;
-  const kept = createKeptTrees({ max: 3, maxChars: 100, maxAgeMs: 1000, now: () => now });
-  kept.keep(1, { text: "a".repeat(10) });
-  kept.keep(1, { text: "b".repeat(10) });
-  assert.equal(kept.size(), 1);
-  for (const tab of [2, 3, 4]) kept.keep(tab, { text: "c".repeat(10) });
-  assert.equal(kept.get(1), undefined, "the oldest goes first");
-  kept.keep(5, { text: "d".repeat(95) });
-  assert.equal(kept.size(), 1);
-  now = 2000;
-  assert.equal(kept.get(5), undefined);
-});

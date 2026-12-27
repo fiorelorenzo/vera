@@ -10,10 +10,9 @@ const HEADING = "## Latest page snapshot";
 // What a shortened reading says of itself, above the tree.
 const TEXT_LINES = "A line with no role is text.";
 const ADDRESSES = "An address starting with / or # is on this page's own site; … marks a part left out. take_snapshot with verbose: true gives every address whole.";
-// What the server may write after the tree, each on a line of its own. From there on the text is left alone.
-const AFTER = new Set([
-  "## Third-party developer tools", "## WebMCP tools", "## Network requests", "## Console messages", "## Heap Snapshot Data", "## Extensions",
-]);
+// Nothing follows the tree: under the flags Vera runs the browser server with, a result that carries one ends with it
+// (the sections the server can append belong to tools of their own or to categories that are off). So no line of a page, a
+// `## Extensions` in a README among them, ends it.
 // The server indents by two spaces a level; the reading by one, which says the same.
 // Every pattern here is run over text a page wrote: none may go back over what it has read (short-reading.test.mjs times them).
 const RECORD = /^((?: {2})*)uid=(\d+)_(\d+) ([^\s"]+)(?: ([\s\S]*))?$/;
@@ -285,17 +284,15 @@ export function shortTree(text, { limitMs = LONGEST_PASS_MS } = {}) {
       if ((steps++ & 255) === 0 && performance.now() > until) throw new Error(`it took more than ${limitMs} ms`);
     };
     const lines = source.split("\n");
-    const heading = lines.indexOf(HEADING);
+    // A tree with no heading begins the text, and a heading further down is a page's own words.
+    const heading = RECORD.test(lines[0]) ? -1 : lines.indexOf(HEADING);
     const start = heading >= 0 ? heading + 1 : lines.findIndex((line) => RECORD.test(line));
     if (start < 0 || !RECORD.test(lines[start] ?? "")) return null;
-    let end = start + 1;
-    while (end < lines.length && !AFTER.has(lines[end])) end++;
-    const list = records(lines.slice(start, end), inTime);
+    const list = records(lines.slice(start), inTime);
     if (!list) return null;
     const short = shorten(list, inTime);
     const said = [short.textLines && TEXT_LINES, short.cut && ADDRESSES].filter(Boolean).join(" ");
-    const after = lines.slice(end);
-    return { before: lines.slice(0, start), note: said ? [said] : [], items: short.items, after, trailing: !after.length && source.endsWith("\n") };
+    return { before: lines.slice(0, start), note: said ? [said] : [], items: short.items, trailing: source.endsWith("\n") };
   } catch (error) {
     console.error(`[browser-guard] the reading was not shortened: ${error.message}`);
     return null;
@@ -303,7 +300,7 @@ export function shortTree(text, { limitMs = LONGEST_PASS_MS } = {}) {
 }
 
 /** The text of a tool result from its parts, `body` standing where the tree was. */
-export const assemble = (tree, body) => [...tree.before, ...body, ...tree.after].join("\n") + (tree.trailing ? "\n" : "");
+export const assemble = (tree, body) => [...tree.before, ...body].join("\n") + (tree.trailing ? "\n" : "");
 
 /** A tool result's text with its tree shortened, or the very text where that cannot be done. */
 export function shortReading(text, options) {

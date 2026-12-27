@@ -162,7 +162,7 @@ test("a long page is read in parts by a round that can only read", { skip: SKIP,
   assert.match(first, /NOT THE WHOLE PAGE/);
   const within = /heading "Forge"[\s\S]*?within: "(\d+_\d+)"/.exec(first)[1];
   assert.match((await s.call("take_snapshot", { within })).text, /Forge line 219/);
-  assert.match((await s.call("take_snapshot", { find: "green pot" })).text, /1 elements hold "green pot"/);
+  assert.match((await s.call("take_snapshot", { find: "green pot" })).text, /1 matches for "green pot"/);
   assert.match((await s.call("take_snapshot", { full: true })).text, /Attic line 219/);
   assert.equal((await s.call("take_snapshot", { within: "the barn" })).isError, true);
 });

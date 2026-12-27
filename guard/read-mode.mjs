@@ -24,14 +24,13 @@ import { onLines } from "./lines.mjs";
 import { openCdp, webPages } from "./page-capture.mjs";
 import { closeTab } from "./page-state.mjs";
 import { refusedAddress } from "./read-rules.mjs";
-import { createKeptTrees, reading, requestOf, READING_HELP, READING_PROPERTIES } from "./long-reading.mjs";
+import { reading, requestOf, READING_HELP, READING_PROPERTIES } from "./long-reading.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const NAV_TIMEOUT_MS = 15_000;
 // How long after a load the page is left to send itself elsewhere before it is looked at.
 const SETTLE_MS = 700;
 const MAX_WAIT_MS = 10_000;
-const FRESH_MS = 60_000;
 const CHILD_TIMEOUT_MS = 20_000;
 const SANDBOX_HEADER = { name: "Content-Security-Policy", value: "sandbox allow-same-origin allow-scripts" };
 // The body is handed back decoded and whole.
@@ -180,8 +179,6 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
   let tab = null; // { pageId, id, cdp, frame, popups, nav, loaded, signIn, dialog, watch }
   let reaper = null;
   let money = [];
-  // The tree of the tab as last read, for `within` and `find`; gone with anything that moves the page.
-  const kept = createKeptTrees({ max: 1 });
 
   // ---- the escalation service --------------------------------------------------------------------------------------------
   /** Whether nobody holds the profile and nobody is being asked for a password on it. Anything else, silence included, is no. */
@@ -399,7 +396,6 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     const t = tab;
     if (!t) return;
     tab = null;
-    kept.clear();
     clearInterval(t.watch);
     for (const targetId of t.popups) await t.cdp.send("Target.closeTarget", { targetId }).catch(() => {});
     t.cdp.close();
@@ -465,7 +461,6 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
   }
 
   async function openPage(args) {
-    kept.clear();
     if (!start) return { isError: true, text: "Not opened: this session was given no start address." };
     try {
       await loadMoney();
@@ -526,22 +521,13 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     if (detectChallenge(tree.slice(0, 200_000)).challenged) {
       return { isError: true, text: "Not read: the page is a bot challenge. Do not try to pass it." };
     }
-    kept.keep("tab", { text: tree, url: after.url });
     return { text: args.verbose === true && !request.within && !request.find ? tree : reading(tree, request) };
   }
 
-  /** `within` and `find` from the tree already read, where the tab still shows it; else from a new reading. */
   async function snapshot(args) {
     const request = requestOf(args);
     if (request.error) return { isError: true, text: request.error };
-    const fresh = args.verbose === true ? { verbose: true } : {};
-    const entry = kept.get("tab");
-    if ((request.within || request.find) && entry && Date.now() - entry.at <= FRESH_MS) {
-      const seen = await look();
-      if (seen.code) return refusal(seen.code);
-      if (seen.url === entry.url) return { text: reading(entry.text, request) };
-    }
-    return read("take_snapshot", fresh, undefined, request);
+    return read("take_snapshot", args.verbose === true ? { verbose: true } : {}, undefined, request);
   }
 
   const run = {
@@ -552,8 +538,6 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
       return read("wait_for", { text: args.text, timeout }, timeout + 5000);
     },
     scroll_page: async (args) => {
-      // What a page draws as it is scrolled was not in the tree.
-      kept.clear();
       const seen = await look();
       if (seen.code) return refusal(seen.code);
       const t = tab;

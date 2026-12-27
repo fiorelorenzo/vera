@@ -352,27 +352,31 @@ measured on public sites were 90,000 to 125,000 shortened. It applies to `take_s
 - **What is written**: a first line that says it is not the whole page and how much is left out; an open dialog; the focused element;
   the outline (headings with their level, landmarks, dialogs, tables, lists, forms); the start of the main content; and, for each
   run of elements left out, one line with its controls, texts and characters, the heading it is under and the uid to ask for it.
-  Short runs are written instead of named. Every element is written or inside exactly one named part.
-- **`within: "<uid>"`** gives that part, or that element with all under it; a part still over the limit comes cut the same way.
-- **`find: "<words>"`** gives the elements whose name, text or value holds every word, with what is around each and the part it is in:
-  20 at most, then how many more there are.
+  Short runs are written instead of named, and where there would be more than 60 of those lines the outline names less. Every element
+  is written or inside exactly one named part. The uid of a part is one the tree has once: Chrome gives every copy of a generated text
+  (a bullet, a mark) one uid, so such a text names nothing.
+- **`within: "<uid>"`** gives that part, or that element with all under it, or, for an element with nothing under it, that element and
+  what follows it; a part still over the limit comes cut the same way. Where the uid is no longer on the page, the answer says that
+  part is gone and gives the page as it is.
+- **`find: "<words>"`** gives the elements whose name, text or value holds every word, and the runs of neighbouring elements that hold
+  the words as one phrase (a sentence broken by a word in bold), with what is around each and the part it is in: 20 at most, then how
+  many more there are. A long line is cut around the word. An address is not searched.
 - **`full: true`** gives the whole short tree, as before. `verbose: true` without `within` or `find` is still the server's own.
+- A line over 8,000 characters is cut, with a mark, in anything but a whole reading.
+- A tree the guard cannot take apart (over 1,000,000 characters, more than half a second, or not in the server's form) is not handed
+  over whole either unless `full` asks: its start is given, `find` looks through it line by line and `within` says it cannot.
 
-The three arguments are the guard's: it adds them to the schema of `take_snapshot` (about 290 tokens of a voice's eager budget) and
+The three arguments are the guard's: it adds them to the schema of `take_snapshot` (about 300 tokens of a voice's eager budget) and
 never sends them to the browser server. The guard's lines are those that do not start with `uid=` after their indent: a page's own
 words are always on a line that does, and where a guard line quotes a page's heading it is in quotation marks.
 
-**The tree held.** `within` and `find` are answered from the last tree read of that tab, with no new look and the same uids, and say
-how old it is. It is held in this process's memory only, one a tab, 12 and 4,000,000 characters at most, an hour at most, for the
-conversation that read it. It is answered from only while nothing the guard can see says the page has moved on; otherwise the call
-is a **new `take_snapshot`**, asked and checked like any other, cut down the same way and marked as a new reading. That is when any
-call that could change a page was made through this guard, a person holds or held the screen (or the service did not look), a
-password is held or asked for, the tab's address is not the tree's, or 60 seconds have passed. **What it cannot see**: a page that
-redraws itself at the same address within that minute, or a person typing in that Chrome with no handoff; the answer says its age.
-An answer from the tree held is not a look for the handoff rules, goes through the same password filter over the whole tree, and is
-never given while the browser is held.
+**Each asking is a new reading.** `within`, `find` and `full` take a `take_snapshot` like any other, with its labels, its bot wall
+check, its password filter and the handoff and held-browser rules, and cut what comes back. An element that is still there keeps its
+uid, so a part named by one reading can be asked of the next. Nothing is held between calls. A first version kept each tab's last tree
+and answered from it: it said a page did not hold words that had appeared on it since, and another mount's click left it naming a
+button that had changed. Half a second of a new look costs less than knowing when an old one is still the page.
 
-In read mode `take_snapshot` takes the same three; a scroll or a load drops the tree.
+In read mode `take_snapshot` takes the same three.
 
 ### How long each phase of a browser action takes
 
