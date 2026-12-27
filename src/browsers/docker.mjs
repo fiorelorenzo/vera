@@ -346,6 +346,8 @@ export function browserRuntime({ docker = createDocker(), prefix, ociRuntime }) 
     if (existing) {
       if (!isolated) return;
       // Made by an older release or an older engine: `start` makes the two containers again, on the network that takes its place.
+      // Stopped first, once: Chrome writes its cookies as it closes.
+      if ((await owned(container))?.running) await docker.stop(container);
       await docker.remove(container);
       await docker.remove(proxy);
       await docker.removeNetwork(network);

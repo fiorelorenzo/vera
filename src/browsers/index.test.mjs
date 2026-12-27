@@ -184,6 +184,7 @@ test("a network the host is still on is replaced on the next start, its containe
   docker.state.engineIsolates = true;
   await browser.up({ name: "alpha" });
   assert.ok(docker.state.isolatedNetworks.has("t-acme--alpha--net"));
+  assert.deepEqual(docker.state.stopped, ["t-acme--alpha"], "Chrome closes before its container goes");
   assert.deepEqual(docker.state.removed.sort(), ["t-acme--alpha", "t-acme--alpha--egress"]);
   assert.deepEqual(docker.state.connected.at(-1), ["t-acme--alpha--net", "t-acme--alpha--egress"], "the new sidecar joins the new network");
   assert.deepEqual(docker.state.removedVolumes, []);
