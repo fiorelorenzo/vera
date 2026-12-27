@@ -1,0 +1,38 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkMemoryDatabase } from "./doctor-memory.mjs";
+
+test("an outside memory database has a row that says what is wrong with it or what the connection proves, and the bundled one has none", () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "doctor-memory-"));
+  try {
+    const password = ["s3", "cret"].join("");
+    let answer = { code: 0, stdout: "180004|0.8.5|t\n", stderr: "" };
+    const asked = [];
+    const row = () => checkMemoryDatabase({ stateDir, exec: (_command, args, { env }) => (asked.push({ args, env }), answer) });
+    writeFileSync(join(stateDir, "hindsight.env"), "HINDSIGHT_API_LLM_MODEL=m1\n");
+    assert.equal(row(), null);
+    assert.deepEqual(asked, []);
+
+    const rendered = (mode) => writeFileSync(join(stateDir, "hindsight.env"), `HINDSIGHT_API_DATABASE_URL=postgresql://app:${password}@db.example.test/memory${mode}\n`);
+    rendered("?sslmode=verify-full");
+    assert.deepEqual(row(), { name: "memory-database", status: "pass", reason: "db.example.test:5432/memory: PostgreSQL 18.4, pgvector 0.8.5, TLS, the server's certificate checked" });
+    assert.ok(!asked[0].args.some((a) => a.includes(password)) && asked[0].env.PGPASSWORD === password);
+    rendered("?sslmode=require");
+    assert.match(row().reason, /certificate not checked \(sslmode=require/);
+    rendered("");
+    answer = { code: 0, stdout: "170002|0.8.0|f\n", stderr: "" };
+    assert.match(row().reason, /PostgreSQL 17\.2.*not encrypted \(sslmode=prefer\)/);
+    for (const [stdout, why] of [["160004|0.8.5|t", /PostgreSQL 16\.4: the memory runs on 17 or 18/], ["180004||t", /no pgvector/], ["180004|0.7.4|t", /older than 0\.8/]]) {
+      answer = { code: 0, stdout, stderr: "" };
+      assert.deepEqual([row().status, why.test(row().reason)], ["fail", true], stdout);
+    }
+    answer = { code: 2, stdout: "", stderr: "psql: error: connection refused\n" };
+    assert.match(row().reason, /does not answer: psql: error: connection refused/);
+    assert.ok(!row().reason.includes(password));
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});

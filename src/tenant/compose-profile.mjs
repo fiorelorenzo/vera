@@ -69,7 +69,7 @@ export const MemorySchema = z
       })
       .strict()
       .optional()
-      .describe("A PostgreSQL of your own for the memory, instead of the one inside Hindsight's container. Needs features.memory; unset, the memory stays where it is. One database and one role for this installation alone. It is chosen for a new installation: a memory that exists is not moved by changing this."),
+      .describe("A PostgreSQL of your own for the memory, instead of the one inside Hindsight's container. Needs features.memory; unset, the memory stays where it is. One database and one role for this installation alone. Changing it does not move the memory: `veractl memory move` does."),
     loopbackPorts: z
       .object({
         api: z.number().int().min(1024).max(65535).describe("The host loopback port Hindsight's API is published on (8888 is where a devbox's Hindsight listens)."),

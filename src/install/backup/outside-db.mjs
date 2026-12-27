@@ -39,6 +39,9 @@ export function markDatabaseArgs({ claim, tenant }) {
   return sqlArgs(`BEGIN; CREATE TABLE IF NOT EXISTS public.vera_installation (claim text PRIMARY KEY, tenant text NOT NULL, claimed_at timestamptz NOT NULL DEFAULT now()); DELETE FROM public.vera_installation; INSERT INTO public.vera_installation (claim, tenant) VALUES ('${claim}', '${tenant}'); COMMIT;`);
 }
 
+/** Prints `<server_version_num>|<pgvector's version, empty without it>|<t when this session is encrypted>` (`doctor-memory.mjs`). */
+export const describeDatabaseArgs = () => sqlArgs("select current_setting('server_version_num'), coalesce((select extversion from pg_extension where extname = 'vector'), ''), coalesce((select ssl from pg_stat_ssl where pid = pg_backend_pid()), false)");
+
 /** Prints how many memories the database holds, 0 for one Hindsight never made its tables in. */
 export const countMemoriesArgs = () => client("psql", STREAM_USER, ["--no-psqlrc", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1",
   "--command=select (xpath('/row/c/text()', query_to_xml(case when to_regclass('public.memory_units') is null then 'select 0 as c' else 'select count(*) as c from public.memory_units' end, false, true, '')))[1]::text"]);

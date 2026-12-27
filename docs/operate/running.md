@@ -28,7 +28,7 @@ VERA_BACKUP_PASSPHRASE=... ./deploy/install/install.sh backup --out /mnt/offsite
 | --- | --- |
 | the head's database | every conversation, message, account (with its password hash), agent, stored connector token and preference, by `mongodump` run inside the database's container while the head runs |
 | the head's files | uploads and images (not those kept in a bucket, `storage.files`: the bucket is the operator's to protect), Google Workspace tokens, the hosted accounts' sign-ins, the subscription proxy's accounts |
-| Hindsight | its memory, by `pg_dump` run inside Hindsight's container against its own Postgres while it runs (the embedding model it downloaded is not in the copy: a restored Hindsight downloads it again). Only when its container has stopped or was never started is its volume copied as files instead, which is consistent because nothing writes to it (the state is checked again just before the read, and a Hindsight that started meanwhile stops the copy); a container that is restarting or paused stops the copy with a message to try again |
+| Hindsight | its memory, by `pg_dump` run inside Hindsight's container against its own Postgres while it runs (the embedding model it downloaded is not in the copy: a restored Hindsight downloads it again). Only when its container has stopped or was never started is its volume copied as files instead, which is consistent because nothing writes to it (the state is checked again just before the read, and a Hindsight that started meanwhile stops the copy); a container that is restarting or paused stops the copy with a message to try again. With `memory.database` it is dumped from that server by a client container, Hindsight running or not ([below](#a-database-of-your-own-for-the-memory)) |
 | keys and credentials | the vault key and retired keys, each person's and the installation's wrapped keys and their wrapping key (`vault-keys/`, which is why a copy made before a person is erased still opens what their key sealed), the identity and audit keys, the push key pair, every credential file of the tenant (and the ones it takes from another directory by `path:`) |
 | the tenant | its directory and its git history (the Settings area's history and undo), and the Settings state: the audit trail, the jobs, the record of browser profiles |
 | browser profiles | every profile volume of the tenant's browsers, made ones included, cookies and logins with them, copied as they are |
@@ -54,9 +54,52 @@ Take a copy when nobody is in the middle of a long answer or an upload: a copy t
 
 **Restore** refuses anything but a fresh installation: the tenant id in the copy has to be the installation's (`install.sh --id <id>`), and the installation must hold no conversation, message or uploaded file, no saved artifact, no browser profile made in Settings, and no more than the two accounts the installer makes. `--force` replaces an installation that holds something. In order: the whole file is read first (a wrong passphrase or a damaged copy stops it here with nothing changed); the installation is stopped; the tenant and its history, the keys and the credentials are put back; `veractl render` runs; every directory, the database (its data directory emptied so it starts again with the restored password, then loaded with `mongorestore`), Hindsight (its volume emptied, Hindsight started so that it makes and migrates its own database and, once healthy, that database is emptied (every schema and extension) and `pg_restore` loads the memory into it; the first start downloads its embedding model again) and the volumes are restored; the head's image is built again from the restored brand; `veractl up` starts everything and runs `doctor`. Sign in with the account you had: the accounts are the copy's, not the installer's first admin. `--dry-run` reads the copy and says what it would replace; `--skip-up` stops after the files are in. A copy taken before Hindsight was dumped carries Hindsight's volume as files, and restores as before (its volume is unpacked); a copy that holds a Hindsight dump needs this release or a later one to restore, and a Hindsight of the same image as the one that made it (the copy names it; a restore onto a release that runs another one is refused before anything is stopped, as for the embedding model: install the release the copy was taken under, restore, then update, which migrates the data).
 
+**A memory on a database of your own** is loaded back into it, checked first as `up` checks it. A database that already holds memories is left as it is, and the report says so: it outlives the machine, so it may be newer than the copy; `--force` replaces them. To restore onto a new machine, install without `memory.database`, then restore: the copy brings the setting with it.
+
 To prepare the target, run `install.sh --id <the copy's tenant id> [--features full, for a copy with browser profiles] --skip-up`: it writes and renders the installation and builds the images, and starts nothing.
 
 **From the Settings area** the owner (`access.owner`, not just an administrator) has a Backup area: "Back up now", the folder the copies go to (any directory of the machine, written through a container that mounts it, which must be writable by uid 1000), a schedule (every day or week at a time, how many copies to keep) and the key the product holds so a scheduled copy needs nobody. The first copy makes that key (`<config home>/backup/<id>.key`, 0600) and shows it once; it is in no copy, a copy is never written where it is, and `restore --key-file` opens every copy made from the area. A restore is a command on the machine, not a button.
+
+## A database of your own for the memory
+
+By default the memory is in the Postgres inside Hindsight's container, in a volume of the machine. It can be in a PostgreSQL you run, or one a provider manages, instead: Hindsight then keeps nothing on the machine but its embedding model.
+
+The server has to be PostgreSQL 17 or 18 with pgvector 0.8 or newer, reached directly (not through a transaction pooler) and close to the machine: a recall is some twenty round trips. It has to be reachable from Hindsight's container, so not on the machine's own loopback address. Give this installation a database of its own and a role that owns it, and have an administrator create the extension once:
+
+```sql
+CREATE ROLE vera_memory LOGIN PASSWORD '...';
+CREATE DATABASE vera_memory OWNER vera_memory;
+\c vera_memory
+CREATE EXTENSION vector;
+```
+
+Put the connection URL in a file of the installation's credentials and name it in `tenant.yaml`:
+
+```yaml
+credentials:
+  MEMORY_DATABASE_URL: memory-database.secret   # postgresql://vera_memory:...@db.example.com:5432/vera_memory?sslmode=verify-full
+memory:
+  database:
+    url: MEMORY_DATABASE_URL
+```
+
+`sslmode=verify-full` checks the server's certificate and name against the public authorities, which is what a managed server takes. `require` encrypts and accepts whoever answers; with no `sslmode` the connection is encrypted only if the server offers it.
+
+Then move the memory there (a new installation's is all but empty; the same command moves a full one):
+
+```sh
+veractl memory move --dry-run     # checks the server, the room and the role, changes nothing
+veractl memory move               # stops the installation, copies, compares, switches, starts
+```
+
+The move switches only once the copy holds the same memories, ids, texts and vectors; a move that fails leaves the memory where it was and starts the installation on it. Taking `memory.database` out of `tenant.yaml` and running it again brings the memory back. What was in the place it left stays there, unused; over a database that already holds memories the move asks for `--replace`.
+
+While it is outside:
+
+- **Updates** that change Hindsight or its embedding model dump the database first, with Hindsight stopped, and load it back if they are undone.
+- **Backups** hold the memory as before. Your provider's own backups and point-in-time history come on top.
+- **If the database cannot be reached**, `up` leaves Hindsight as it is, says why and brings up the rest. `veractl doctor` has a `memory-database` row.
+- **One installation per database.** The database is marked as this installation's, and a second installation pointed at it is refused. An installation reinstalled without its state takes it back after `DELETE FROM vera_installation;` on the database. Never run a copy of the state directory beside the original.
 
 ## Updating, rolling back and the version
 
