@@ -115,7 +115,7 @@ async function main() {
   for (const dir of ["src/browsers"]) {
     for (const file of readdirSync(join(REPO, dir)).filter((f) => f.endsWith(".mjs") && !/\.(test|fixture)\.mjs$/.test(f))) overlay.push([join(REPO, dir, file), `/proof/pkg/${dir.split("/")[1]}/${file}`, `/opt/vera/${dir}/${file}`]);
   }
-  await dx(["mkdir", "-p", "/proof/pkg/harness-container", "/proof/pkg/harness"], { must: true });
+  await dx(["mkdir", "-p", "/proof/pkg/browsers"], { must: true });
   await run("sh", ["-c", 'tar -C "$1" -c . | docker exec -i "$2" tar -x -C /proof', "sh", join(HERE, "browser-isolation-proof"), name], { must: true });
   for (const [from, to] of overlay) await docker(["cp", from, `${name}:${to}`], { must: true });
   out("");

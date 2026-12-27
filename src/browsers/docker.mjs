@@ -59,6 +59,12 @@ const isMissing = (err) => err instanceof DockerError && /No such (object|contai
 
 export const labelsFor = ({ tenantId, profile }) => ({ [OWNER_LABEL]: "true", [TENANT_LABEL]: tenantId, [PROFILE_LABEL]: profile });
 
+/** Whether an engine of this version can keep the host off an internal network, where it otherwise holds the first address. */
+export const canKeepHostOff = (version) => Number.parseInt(version, 10) >= 28;
+
+/** The options of a network the host has no address on: the guard in front of the daemon lets these through and no other. */
+const ISOLATED = ["ipv4", "ipv6"].map((ip) => `com.docker.network.bridge.gateway_mode_${ip}=isolated`);
+
 /** The port the egress sidecar's HTTP proxy listens on, on the internal network. */
 export const PROXY_PORT = 3128;
 
@@ -95,7 +101,8 @@ const labelFlags = (labels) => Object.entries(labels).flatMap(([k, v]) => ["--la
  *                             --memory-swap equal to --memory means no swap either
  *   --shm-size                Chrome crashes on Docker's 64 MB default /dev/shm
  *   --network <internal>      the container's ONLY network is an `--internal` one: no
- *                             route out, so a raw socket fails at the kernel. It publishes no
+ *                             route out, so a raw socket fails at the kernel, and no address of
+ *                             the host on it from Docker 28 on. It publishes no
  *                             port itself; the egress sidecar pipes the loopback port to it
  *   --dns 192.0.2.1           an unroutable resolver (RFC 5737), so a daemon that forwards an
  *                             internal network's external lookups cannot become a DNS tunnel;
@@ -212,20 +219,24 @@ export function createDocker({ exec = defaultExec } = {}) {
       await exec(["volume", "rm", "--", name]);
     },
 
-    /** @returns {Promise<null | Record<string,string>>} the network's labels, or null when it does not exist */
-    async networkLabels(name) {
+    /** @returns {Promise<null | { labels: Record<string,string>, holdsHost: boolean }>} `holdsHost`: the host has an address on it. Null when it does not exist. */
+    async inspectNetwork(name) {
       try {
-        const out = (await exec(["network", "inspect", "--format", "{{json .Labels}}", "--", name])).stdout;
-        return JSON.parse(out) ?? {};
+        const { Labels, IPAM } = JSON.parse((await exec(["network", "inspect", "--format", "{{json .}}", "--", name])).stdout);
+        return { labels: Labels ?? {}, holdsHost: (IPAM?.Config ?? []).some((subnet) => subnet.Gateway) };
       } catch (err) {
         if (isMissing(err)) return null;
         throw err;
       }
     },
 
-    /** An `--internal` network: containers on it have no route to anything outside it. */
-    async createInternalNetwork(name, labels) {
-      await exec(["network", "create", "--internal", ...labelFlags(labels), "--", name]);
+    async canIsolate() {
+      return canKeepHostOff((await exec(["version", "--format", "{{.Server.Version}}"])).stdout);
+    },
+
+    /** An `--internal` network: containers on it have no route to anything outside it, nor, with `isolated`, an address of the host on it. */
+    async createInternalNetwork(name, labels, { isolated }) {
+      await exec(["network", "create", "--internal", ...(isolated ? ISOLATED.flatMap((option) => ["--opt", option]) : []), ...labelFlags(labels), "--", name]);
     },
 
     async connectNetwork(network, container) {
@@ -327,10 +338,21 @@ export function browserRuntime({ docker = createDocker(), prefix, ociRuntime }) 
     return { replaced };
   }
 
-  async function ensureNetwork(name, labels) {
-    const existing = await docker.networkLabels(name);
-    if (existing === null) return docker.createInternalNetwork(name, labels);
-    if (existing[OWNER_LABEL] !== "true") throw new Error(`a network named ${name} exists and was not made by this product; it will not be used.`);
+  async function ensureNetwork({ network, container, proxy }, labels) {
+    const existing = await docker.inspectNetwork(network);
+    if (existing && existing.labels[OWNER_LABEL] !== "true") throw new Error(`a network named ${network} exists and was not made by this product; it will not be used.`);
+    if (existing && !existing.holdsHost) return;
+    const isolated = await docker.canIsolate();
+    if (existing) {
+      if (!isolated) return;
+      // Made by an older release or an older engine: `start` makes the two containers again, on the network that takes its place.
+      // Stopped first, once: Chrome writes its cookies as it closes.
+      if ((await owned(container))?.running) await docker.stop(container);
+      await docker.remove(container);
+      await docker.remove(proxy);
+      await docker.removeNetwork(network);
+    }
+    await docker.createInternalNetwork(network, labels, { isolated });
   }
 
   const withSpec = (args, spec) => {
@@ -384,7 +406,7 @@ export function browserRuntime({ docker = createDocker(), prefix, ociRuntime }) 
         // before any of the other two has been created or started.
         await owned(names.container);
         await owned(names.proxy);
-        await ensureNetwork(names.network, labels);
+        await ensureNetwork(names, labels);
         return { id: names.container, owner: spec.owner, name: spec.name, spec, names, labels, imageId };
       },
 
@@ -446,7 +468,7 @@ export function browserRuntime({ docker = createDocker(), prefix, ociRuntime }) 
         const door = await owned(proxy);
         if (instance) await docker.remove(container);
         if (door) await docker.remove(proxy);
-        if ((await docker.networkLabels(network))?.[OWNER_LABEL] === "true") await docker.removeNetwork(network);
+        if ((await docker.inspectNetwork(network))?.labels[OWNER_LABEL] === "true") await docker.removeNetwork(network);
         return { instance: Boolean(instance), door: Boolean(door) };
       },
     },

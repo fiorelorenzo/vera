@@ -7,6 +7,8 @@
 //   PROOF_PEER_IMAGE      the image the neutral containers run (any with node)
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { networkInterfaces } from "node:os";
 import { promisify } from "node:util";
 // The harness is the services image's own tree (`/opt/vera`), with this checkout's source files laid over it by the driver; a package's own dependencies resolve from the package.
 import { ContainerBrowserSchema } from "/opt/vera/src/browsers/config.mjs";
@@ -38,6 +40,18 @@ async function peer(name, network, env) {
   ];
   const { stdout } = await run("docker", args, { env: { ...process.env, ...env }, timeout: 180_000 });
   return JSON.parse(stdout.trim().split("\n").pop());
+}
+
+/** Which of `addresses` a container reaches a service of the host on: a plain socket, so nothing the browser would ask first. */
+async function reachedFrom(container, addresses, port) {
+  const script = `const {connect}=require("node:net");Promise.all(process.argv.slice(1).map((host)=>new Promise((done)=>{const s=connect({host,port:${port}});const end=(v)=>{s.destroy();done(v)};s.setTimeout(4000,()=>end(null));s.on("connect",()=>end(host));s.on("error",()=>end(null))}))).then((r)=>console.log(JSON.stringify(r.filter(Boolean))))`;
+  return JSON.parse((await run("docker", ["exec", container, "node", "-e", script, ...addresses], { timeout: 30_000 })).stdout);
+}
+/** Every IPv4 address of the host, which this container shares, and the first one of the network's subnet, where Docker puts the host. */
+async function hostAddresses(network) {
+  const [{ Subnet }] = JSON.parse((await run("docker", ["network", "inspect", network, "--format", "{{json .IPAM.Config}}"])).stdout);
+  const mine = Object.values(networkInterfaces()).flat().filter((each) => each.family === "IPv4" && !each.internal).map((each) => each.address);
+  return [...new Set([Subnet.replace(/\d+\/\d+$/, "1"), ...mine])];
 }
 
 const bridgeIpOf = async (container) => (await run("docker", ["inspect", container, "--format", '{{(index .NetworkSettings.Networks "bridge").IPAddress}}'])).stdout.trim();
@@ -100,7 +114,20 @@ try {
     expect(result.rows["GET /health"]?.status === 200, "GET /health -> 200 (it says the browser answers, nothing else)");
   }
 
-  say("\n4 bob's browser afterwards");
+  say("\n4 a service of the host, asked from inside alice's browser container (this host has no firewall that would hide it)");
+  const service = createServer((req, res) => res.end("a service of the host")).listen(0, "0.0.0.0");
+  await new Promise((resolve) => service.once("listening", resolve));
+  const { port } = service.address();
+  await run("docker", ["network", "create", "--internal", "proof-plain"]);
+  await run("docker", ["run", "-d", "--rm", "--name", "proof-plain-peer", "--network", "proof-plain", "--entrypoint", "sleep", PEER_IMAGE, "300"]);
+  const plain = await reachedFrom("proof-plain-peer", await hostAddresses("proof-plain"), port);
+  expect(plain.length > 0, `control: a container on a plain internal network reaches it (${plain.join(", ") || "nowhere"})`);
+  const tried = await hostAddresses("proof-proof--alice--net");
+  const reachedHost = await reachedFrom("proof-proof--alice", tried, port);
+  expect(reachedHost.length === 0, `alice's browser container reaches it on none of ${tried.join(", ")}${reachedHost.length ? `: it did on ${reachedHost.join(", ")}` : ""}`);
+  service.close();
+
+  say("\n5 bob's browser afterwards");
   const session = await profiles.readSession({ name: "bob" });
   const pages = (session.pages ?? []).map((p) => p.url);
   say(`    open pages: ${JSON.stringify(pages)}`);
@@ -113,7 +140,8 @@ try {
   say(`FAIL ${err.stack ?? err}`);
 } finally {
   for (const name of ["alice", "bob"]) await profiles.reset({ name }).catch(() => {});
-  await run("docker", ["network", "rm", PEER_NETWORK]).catch(() => {});
+  await run("docker", ["rm", "-f", "proof-plain-peer"]).catch(() => {});
+  await run("docker", ["network", "rm", PEER_NETWORK, "proof-plain"]).catch(() => {});
 }
 say(failures.length === 0 ? "\nPROOF OK" : `\nPROOF FAILED (${failures.length})`);
 process.exit(failures.length === 0 ? 0 : 1);

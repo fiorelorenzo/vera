@@ -157,8 +157,12 @@ function fakeCli() {
     else if (verb === "volume" && what === "inspect") stdout = JSON.stringify(volumes.get(last) ?? missing("volume"));
     else if (verb === "volume" && what === "create") volumes.set(last, labelsIn(args));
     else if (verb === "volume") volumes.delete(last);
-    else if (verb === "network" && what === "inspect") stdout = JSON.stringify(networks.get(last)?.labels ?? missing("object"));
-    else if (verb === "network" && what === "create") networks.set(last, { labels: labelsIn(args), internal: args.includes("--internal") });
+    else if (verb === "network" && what === "inspect") {
+      const { labels, isolated } = networks.get(last) ?? missing("object");
+      stdout = JSON.stringify({ Labels: labels, IPAM: { Config: [{ Subnet: "192.168.96.0/20", ...(isolated ? {} : { Gateway: "192.168.96.1" }) }] } });
+    }
+    else if (verb === "network" && what === "create") networks.set(last, { labels: labelsIn(args), internal: args.includes("--internal"), isolated: args.includes("com.docker.network.bridge.gateway_mode_ipv4=isolated") });
+    else if (verb === "version") stdout = "29.5.3\n";
     else if (verb === "network" && what === "rm") networks.delete(last);
     else if (verb === "network") return { stdout: "", stderr: "" };
     else if (verb === "run") containers.set(flags(args, "--name")[0], { args, running: true });

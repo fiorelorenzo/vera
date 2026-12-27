@@ -10,6 +10,7 @@ const mongoose = require('mongoose');
 const { withoutAsked } = require('~/server/services/outside/askedChats');
 const { logger, tenantCollection } = require('@librechat/data-schemas');
 const { SourceError, createSession, textOf } = require('./session');
+const { isMessaging, waitingChats } = require('./messaging');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ITEMS = 200;
@@ -133,16 +134,18 @@ function itemsOf(raw, pattern) {
 function createReader({ person, contextOf, agents, now }) {
   const session = createSession({ person, contextOf });
   const answers = new Map();
+  /** The look at each messaging account. */
+  const looks = new Map();
   const instants = {
     now: new Date(now).toISOString(),
     week: new Date(now + 7 * DAY_MS).toISOString(),
     since: new Date(now - 2 * DAY_MS).toISOString(),
   };
 
-  function call(server, tool, args) {
+  function call(server, tool, args, signal) {
     const key = JSON.stringify([server, tool, args]);
     if (!answers.has(key)) {
-      answers.set(key, session.call(server, tool, args));
+      answers.set(key, session.call(server, tool, args, signal));
     }
     return answers.get(key);
   }
@@ -206,16 +209,32 @@ function createReader({ person, contextOf, agents, now }) {
     }));
   }
 
-  /** What `source` of `voice` holds now; throws when it cannot be read. */
+  /** What `source` of `voice` holds now; throws when it cannot be read. A messaging source adds `answered`. */
   async function read(voice, source) {
-    const items = await (source.kind === 'chats' ? chatItems(voice) : connectorItems(source)).catch(
-      (error) => {
-        throw error instanceof SourceError
-          ? error
-          : new SourceError('call_failed', [error?.name, error?.code].filter(Boolean).join(' '));
-      },
-    );
-    return items.slice(0, MAX_ITEMS);
+    let answered;
+    const look = async () => {
+      if (source.kind === 'chats') {
+        return chatItems(voice);
+      }
+      if (!isMessaging(source.kind)) {
+        return connectorItems(source);
+      }
+      /** One look at an account for every voice that reads it, so they see the same chats and take no turn from each other. */
+      const account = `${person.id}|${source.kind}|${source.account ?? source.server}`;
+      if (!looks.has(account)) {
+        looks.set(account, waitingChats({ source, call, tools: session.tools, now, account }));
+      }
+      const found = await looks.get(account);
+      answered = found.answered;
+      return found.items;
+    };
+    const items = await look().catch((error) => {
+      throw error instanceof SourceError
+        ? error
+        : new SourceError('call_failed', [error?.name, error?.code].filter(Boolean).join(' '));
+    });
+    /** A messaging source says which chats it found with nothing waiting. */
+    return Object.assign(items.slice(0, MAX_ITEMS), answered && { answered });
   }
 
   /**
