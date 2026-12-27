@@ -37,6 +37,7 @@ import { readJson, updatePaths, writeJson } from "./update/state.mjs";
 import { HINDSIGHT_CONTAINER, readStamp, renderedEmbedding } from "./update/reembed.mjs";
 import { embeddingIsLocal, markEmbeddingLocal, seedArgs, verifyEmbeddingModel } from "../services/memory-gate/embedding-model.mjs";
 import { runPreflight } from "./preflight.mjs";
+import { claimOutsideDatabase } from "./update/database-stamp.mjs";
 
 /**
  * Where everything of a box lives, from the root and the tenant id. Two homes: `admin` is HOME of the installer and of the Settings service (the
@@ -406,6 +407,9 @@ export async function runInstall({ parsed, opts, io }) {
       await opts.runRender({ repoRoot: L.product, tenant: id, target: "all" });
       log(`memory's embedding model taken from ${opts.env.VERA_EMBEDDING_MODEL_HOST_DIR || modelDir}`);
     }
+    // An outside database is checked and marked before Hindsight first starts on it (`claimOutsideDatabase`).
+    const unasked = await claimOutsideDatabase({ state: L.state, tenantId: id, composeArgs, project: "vera", exec: (args, options) => io.exec("docker", args, options), log });
+    if (unasked) throw new Error(`install: ${unasked}. Hindsight was not started`);
     await must(io, "docker", [...composeArgs, "up", "-d", "hindsight", "memory-gate"], "starting Hindsight and the memory gate");
     const url = hindsightUrlFor({});
     log(`waiting for Hindsight at ${url}: its first start takes minutes`);

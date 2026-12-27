@@ -84,6 +84,13 @@ test("the re-embed runs the new settings over the old volume in a container of t
   assert.deepEqual(args.slice(-5), ["--entrypoint", "sh", "ghcr.io/x/hindsight:1.2.1@sha256:abc", "-c", REEMBED_SCRIPT], "the image the volume was made by, run on the script");
 });
 
+test("a re-embed over an outside database checked with verify-full is told where the certificate authorities are, and one over another is not", () => {
+  const env = (extra) => `HINDSIGHT_API_DATABASE_URL=postgresql://app@db.example.test/memory\n${extra}`;
+  const args = (extra) => reembedArgs({ image: "h:1", volume: "v", nextEnv: env(extra) }).join(" ");
+  assert.match(args("PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt\n"), / -e HINDSIGHT_API_DATABASE_URL -e PGSSLROOTCERT=\/etc\/ssl\/certs\/ca-certificates\.crt /);
+  assert.doesNotMatch(args(""), /PGSSLROOTCERT/);
+});
+
 test("the script re-embeds every schema and stops Postgres cleanly even when it failed, and leaves upstream's write guard for the running Hindsight to remove", () => {
   const lines = REEMBED_SCRIPT.split("\n");
   assert.equal(lines[0], "set -eu", "the first failing command ends it, with its status");

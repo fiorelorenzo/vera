@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claimOf, halfRestoredDump, outsideMemory, readDatabaseStamp, settleDatabase } from "./database-stamp.mjs";
+import { claimOf, halfRestoredDump, outsideMemory, readDatabaseMoved, readDatabaseStamp, settleDatabase } from "./database-stamp.mjs";
 import { writeStamp } from "./reembed.mjs";
 import { updatePaths } from "./state.mjs";
 
@@ -34,7 +34,7 @@ test("a new installation names either database; only an outside one is written d
   });
 });
 
-test("a live installation is never pointed elsewhere by a render: not to an outside database, not to another one, not back", () => {
+test("a live installation is never moved by a render: not from the bundled database to an outside one, not back", () => {
   withState((state) => {
     assert.throws(settle(state, BUNDLED_ENV, env("db.example.test")), /in the bundled Postgres.*now puts it in the database db\.example\.test:5432\/memory.*does not move a memory/s);
     assert.equal(readDatabaseStamp(state), null);
@@ -46,9 +46,7 @@ test("a live installation is never pointed elsewhere by a render: not to an outs
   });
   withState((state) => {
     settle(state, null, env("db.example.test"))();
-    for (const next of [env("other.example.test"), BUNDLED_ENV]) {
-      assert.throws(settle(state, env("db.example.test"), next), (err) => /in the database db\.example\.test:5432\/memory/.test(err.message) && /hindsight-database\.json/.test(err.message) && !err.message.includes(PASSWORD));
-    }
+    assert.throws(settle(state, env("db.example.test"), BUNDLED_ENV), (err) => /in the database db\.example\.test:5432\/memory/.test(err.message) && /hindsight-database\.json/.test(err.message) && !err.message.includes(PASSWORD));
     // Switched off and on again, the file gone: the stamp still says where the memory is.
     assert.throws(settle(state, null, BUNDLED_ENV), /in the database db\.example\.test/);
   });
@@ -73,5 +71,18 @@ test("an installation keeps one claim on its outside database, and says where it
   withState((state) => {
     writeFileSync(join(state, "hindsight.env"), BUNDLED_ENV);
     assert.equal(outsideMemory(state), null);
+  });
+});
+
+test("another address for a marked database is a rename, to be confirmed by the mark: the last address it was found at is kept until it is", () => {
+  withState((state) => {
+    settle(state, null, env("db.example.test"))();
+    const claim = claimOf(state);
+    settle(state, env("db.example.test"), env("renamed.example.test"))();
+    settle(state, env("renamed.example.test"), env("third.example.test"))();
+    assert.deepEqual([readDatabaseStamp(state), readDatabaseMoved(state), claimOf(state)], ["third.example.test:5432/memory", "db.example.test:5432/memory", claim]);
+    // Back where the mark was found: nothing left to confirm.
+    settle(state, env("third.example.test"), env("db.example.test"))();
+    assert.equal(readDatabaseMoved(state), null);
   });
 });

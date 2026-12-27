@@ -17,8 +17,8 @@ import { COPY_LABEL, DATA_COMPONENTS, changedComponents, composeImages, copyVolu
 import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishArgs, needsReembed, parseSpace, probeArgs, readStamp, reembedArgs, reembedSummary, renderedEmbedding, spaceNeededKb, writeStamp } from "./reembed.mjs";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
-import { CLIENT_MAJOR, checkDatabase, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
-import { UPDATER_RENDER, claimOf, readDatabaseStamp } from "./database-stamp.mjs";
+import { CLIENT_MAJOR, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
+import { UPDATER_RENDER, checkRecordedDatabase, readDatabaseMoved, readDatabaseStamp } from "./database-stamp.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { checkOwnerAccount, runMigrations } from "./migrations.mjs";
 import { retireAgents } from "./retire-agents.mjs";
@@ -334,7 +334,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   };
 
   /** The database is this installation's alone and nothing foreign is in it (`databaseCheckSql`); `alone`, with Hindsight and the map stopped, that nobody else is on it either. */
-  const ownDatabase = (url, { alone = false } = {}) => checkDatabase({ url, claim: claimOf(L.state), tenant: L.tenantId, project: composeVolumes(readFileSync(compose, "utf8")).project ?? "vera", alone, exec: docker });
+  const ownDatabase = (url, { alone = false } = {}) => checkRecordedDatabase({ state: L.state, url, tenant: L.tenantId, project: composeVolumes(readFileSync(compose, "utf8")).project ?? "vera", alone, exec: docker });
 
   /** Stops what of the installation is on the database: the map, which shares Hindsight's network and would leave its connections open behind it, then Hindsight. */
   async function leaveDatabase(c) {
@@ -686,6 +686,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       }
       await renderOwn();
       if (!update) return;
+      // A database whose address changed is Hindsight's again once the mark is found there: before this release's services start on it.
+      if (readDatabaseMoved(L.state)) await ownDatabase(outsideUrl());
       // The move is the stamp against what was rendered: a render that failed halfway, or an updater that was killed, leaves the stamp as it was.
       state.move = embeddingMove(readStamp(L.state), hindsightEnvText());
       if (state.move) say(`Hindsight's embedding model moves from ${state.move.from} to ${state.move.to}: its vectors are re-embedded with it stopped, before the new settings reach it`);

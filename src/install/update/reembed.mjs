@@ -124,7 +124,8 @@ export function reembedArgs({ image, volume, nextEnv }) {
   const env = [...EMBEDDING_KEYS, "HF_HUB_OFFLINE"].filter((key) => given[key] !== undefined).flatMap((key) => ["-e", `${key}=${given[key]}`]);
   env.push("-e", `HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE=${REEMBED_ONNX_BATCH}`);
   const outside = databaseUrlOf(nextEnv) !== null;
-  if (outside) env.push("--network", HINDSIGHT_NETWORK.name, "-e", DATABASE_ENV);
+  // Where the drivers find the certificate authorities, which a `verify-full` URL needs (`hindsightEnv`).
+  if (outside) env.push("--network", HINDSIGHT_NETWORK.name, "-e", DATABASE_ENV, ...(given.PGSSLROOTCERT === undefined ? [] : ["-e", `PGSSLROOTCERT=${given.PGSSLROOTCERT}`]));
   return [
     "run", "--rm", "--init", "--name", REEMBED_CONTAINER, "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
     "--memory", REEMBED_MEMORY, "--memory-swap", REEMBED_MEMORY, "--shm-size", "1g", "--pids-limit", "1024",
