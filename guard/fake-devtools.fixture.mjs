@@ -116,6 +116,7 @@ function snapshot() {
     lines.push(`  uid=${snapshotId}_${n++} button "${b}"`);
   }
   if (doc.text) lines.push(`  uid=${snapshotId}_${n++} StaticText "${doc.text}"`);
+  if (doc.link) lines.push(`  uid=${snapshotId}_${n++} link "Next" url="${doc.link}"`);
   return lines.join("\n");
 }
 
@@ -365,6 +366,8 @@ createServer((req, res) => {
       }
       if (where === "hash") doc.url = `${doc.url.split("#")[0]}#${encodeURIComponent(v)}`;
       if (where === "text") doc.text = `Welcome ${v}`;
+      // In a part of an address the reading the model gets leaves out.
+      if (where === "link") doc.link = `${origin}/next?utm_source=${encodeURIComponent(v)}`;
       if (where === "console") consoleLines.push(`typed: ${v}`);
       json({ ok: true });
     });

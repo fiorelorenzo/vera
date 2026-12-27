@@ -301,6 +301,47 @@ Only calls that reach `/browser-gate` (or `/browser-gate/preflight`, when it ask
 (`judgeCall` on the patterns `/browser-gate/policy` serves, the function the service classifies with) passes without asking, and a call refused because the service was unreachable, leave none.
 Shipping the log anywhere else is out of scope.
 
+### The reading the model gets
+
+Most of what the browser tools return is a tree of the page, and in chrome-devtools-mcp's much of it is said twice: a link's words are
+its name and again the text inside it, its address is written whole, and lines break inside names. So the shim gives the model a shorter
+form of the same tree (`guard/short-reading.mjs`), wherever a tree reaches it: `take_snapshot`, `wait_for`, and the actions called with
+`includeSnapshot`.
+
+- **Left out**: the texts and pictures under a link, button, heading, cell or other element that takes its name from its content, **all of
+  them together and only where, joined in their order, they are exactly that name** (white space aside). An element with nothing under it
+  (a heading the server writes without its text) counts in the spelling and stays. Where the name says anything else (a label of its own,
+  a comma the texts do not have, another order) all of them stay. A picture's description that only repeats its name is no state. Also:
+  boxes with no name and no state (`generic`, `ignored` and the like, and a paragraph of one thing), whose content moves up a level;
+  pictures with no name; blank texts and line breaks. The name of the page, of a table or of a dialog is a label of its own and takes
+  nothing from inside.
+- **Kept**: every control with its uid, role, name, value and states, every heading with its level, every text, in the server's order, and
+  what the server nests. A line with a uid and words alone is text (`StaticText` is not written); it keeps its uid, since text is often what
+  a page makes clickable. A level of nesting is one space. Line breaks in a name become a space, and in a value they are written `\n`.
+- **Addresses**: one of the page's own site is written from its path (`url="/items/4"`, or `url="#part"` for a part of this page; a path
+  that starts with `//` stays whole), another site's keeps its host. Tracking parameters (`utm_*`, `fbclid`, `gclid` and the like), what
+  runs past 200 characters and the content of a `data:` or `javascript:` address are cut, and `…` marks the cut. The scheme, user, host and
+  port are never cut. A line above the tree says so, and that `take_snapshot` with `verbose: true` gives every address whole.
+- **`verbose: true`** asked by the model is the server's own answer, untouched: it is the call that asks for everything, and the way to get
+  whatever the short form leaves out.
+
+The tree the server nests is what is kept: its default form has no rows or cells for a plain table, and the guard does not rebuild them.
+
+**The gate reads the whole tree.** Labels, the bot challenge check and the typed-password filter all read the server's own text, and the
+shortening is the last thing done before the answer leaves. A held password is looked for in both texts, so one that the short form would
+not show still withholds the result.
+
+**A page can write a line that looks like a record**, since the server escapes nothing: the raw tree shows it too, and no reader of that
+text can tell it from a real one. So that it cannot make real lines go, a text is left out only under an element that has all of what is
+under it as its name, with a uid numbered before theirs, and where neither its uid nor one of theirs is written twice. Chrome writes one
+uid for several texts it generates (a bullet, an asterisk), so a repeated uid holds back the elements that carry it and no other. On the
+first snapshot of a page no number is left for a forged line to take; on a later one a page that guesses an unused one and repeats the
+following words exactly can have those words read as its element's name, and never make them disappear.
+
+A record whose quotes cannot be told from its attributes is passed on as the server wrote it, and a text that is not a tree, one over
+1,000,000 characters, one that takes more than half a second or anything that fails is passed on whole: a page is never lost to this. It
+costs about 40 ms for a tree of 400,000 characters.
+
 ### How long each phase of a browser action takes
 
 A click's duration as the head measures it starts when the call is dispatched, so it counts the wait behind the other calls sent with it and says nothing of where the time went. The shim therefore times every `tools/call` itself (`guard/call-times.mjs`) and, once the answer is written, posts one record to `POST /browser-gate/times`. Nothing waits for that post, and a service that cannot take it costs the figure and nothing else. A call the client gives up on is recorded at that moment, as failed.

@@ -382,6 +382,27 @@ test("a graceful end removes the frames it wrote", async (t) => {
   });
 });
 
+test("a frame is judged by the whole tree, not by the shorter one the model is given", async (t) => {
+  const page = ['## Latest page snapshot', 'uid=1_0 RootWebArea "Booking" url="https://portal.client.example/login"', '  uid=1_1 button "Book"', '    uid=1_2 StaticText "Book"'];
+  const tree = page.join("\n");
+  await withShim(t, { state: { result: tree } }, async ({ call, setState, pics }) => {
+    const framed = await call("click", { pageId: 1, uid: "1_1" });
+    assert.ok(!texts(framed)[0].includes("uid=1_2"), "the model is given the short reading");
+    assert.match(frameOf(framed), FRAME_ID);
+    const kept = pics().length;
+    // A password field of the page holds a value: no picture, whatever the model was shown.
+    setState({ probe: { ...CLEAN_PAGE, passwordFilled: true } });
+    assert.equal(frameOf(await call("click", { pageId: 1, uid: "1_1" })), undefined);
+    // A wall told only by what the short reading leaves out.
+    setState({ probe: CLEAN_PAGE, result: `${tree}\n  uid=1_3 image url="https://portal.client.example/cdn-cgi/challenge-platform/x"` });
+    const walled = await call("press_key", { pageId: 1, key: "Tab" });
+    assert.ok(!walled.isError, texts(walled).join("\n"));
+    assert.ok(!texts(walled)[0].includes("challenge-platform"));
+    assert.equal(frameOf(walled), undefined);
+    assert.equal(pics().length, kept);
+  });
+});
+
 test("a typed password that is held, or a request for one that is open, withholds every frame", async (t) => {
   await withShim(t, { flags: ["--secret-tools", "--page-frames"], cdp: true, env: { } }, async ({ call, calls, files }) => {
     await call("new_page", { url: "https://portal.client.example/login" }); // a tab this session opened, which is what a request needs
