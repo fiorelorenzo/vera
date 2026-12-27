@@ -28,12 +28,12 @@ test("guardedPs reads each service's state and the health word of its status thr
   const dir = mkdtempSync(join(tmpdir(), "guard-monitor-"));
   const upstream = join(dir, "daemon.sock");
   const rows = [
-    { Names: ["/vera-pages"], State: "running", Status: "Up 2 minutes", Labels: { "com.docker.compose.service": "pages" } },
-    { Names: ["/vera-hindsight"], State: "running", Status: "Up 3 hours (unhealthy)", Labels: { "com.docker.compose.service": "hindsight" } },
-    { Names: ["/vera-proxy"], State: "running", Status: "Up 3 hours (healthy)", Labels: { "com.docker.compose.service": "proxy" } },
-    { Names: ["/vera-openwa"], State: "running", Status: "Up 4 seconds (health: starting)", Labels: { "com.docker.compose.service": "openwa" } },
-    { Names: ["/vera-watch"], State: "exited", Status: "Exited (1) 5 minutes ago", Labels: { "com.docker.compose.service": "watch" } },
-    { Names: ["/vera-unlabelled"], State: "running", Status: "Up 1 hour", Labels: {} },
+    { Id: "id", Names: ["/vera-pages"], State: "running", Status: "Up 2 minutes", Labels: { "com.docker.compose.service": "pages" } },
+    { Id: "id", Names: ["/vera-hindsight"], State: "running", Status: "Up 3 hours (unhealthy)", Labels: { "com.docker.compose.service": "hindsight" } },
+    { Id: "id", Names: ["/vera-proxy"], State: "running", Status: "Up 3 hours (healthy)", Labels: { "com.docker.compose.service": "proxy" } },
+    { Id: "id", Names: ["/vera-openwa"], State: "running", Status: "Up 4 seconds (health: starting)", Labels: { "com.docker.compose.service": "openwa" } },
+    { Id: "id", Names: ["/vera-watch"], State: "exited", Status: "Exited (1) 5 minutes ago", Labels: { "com.docker.compose.service": "watch" } },
+    { Id: "id", Names: ["/vera-unlabelled"], State: "running", Status: "Up 1 hour", Labels: {} },
   ];
   const seen = [];
   const daemon = createServer((req, res) => {
@@ -48,11 +48,11 @@ test("guardedPs reads each service's state and the health word of its status thr
   try {
     const ps = await guardedPs({ socket: guardSocket, project: "vera" });
     assert.deepEqual([...ps], [
-      ["pages", { state: "running", health: null }],
-      ["hindsight", { state: "running", health: "unhealthy" }],
-      ["proxy", { state: "running", health: "healthy" }],
-      ["openwa", { state: "running", health: "starting" }],
-      ["watch", { state: "exited", health: null }],
+      ["pages", { id: "id", state: "running", health: null, upFor: 180 }],
+      ["hindsight", { id: "id", state: "running", health: "unhealthy", upFor: 14400 }],
+      ["proxy", { id: "id", state: "running", health: "healthy", upFor: 14400 }],
+      ["openwa", { id: "id", state: "running", health: "starting", upFor: 5 }],
+      ["watch", { id: "id", state: "exited", health: null, upFor: null }],
     ]);
     assert.equal(seen.length, 1);
     assert.equal(await guardedPs({ socket: guardSocket, project: "other" }), null, "the guard refuses another project's list");
