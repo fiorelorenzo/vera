@@ -237,18 +237,21 @@ export function createEgressProxy({ rules = [], mode = "allowlist", resolve = as
     upstream.on("close", () => socket.destroy());
   }, (req, socket) => socket.destroy()));
 
-  // Who may use the proxy: when `allowPeer` is given, a connection from any other address is cut before a byte of it is read. The proxy listens on the bridge too, where
-  // another container could otherwise spend this voice's allowlist.
-  if (allowPeer) {
-    server.on("connection", (socket) => {
-      socket.pause();
-      Promise.resolve(allowPeer(socket.remoteAddress ?? "")).then(
-        (ok) => (ok === true ? socket.resume() : socket.destroy()),
-        () => socket.destroy(),
-      );
-    });
-  }
-  return { server, admit };
+  if (!allowPeer) return { server, admit };
+  // Who may use the proxy. It listens on the bridge too, where another container could otherwise spend this voice's allowlist, so a server of plain connections stands in front and hands over
+  // those of an allowed peer. Pausing the socket under the HTTP server is not enough: that server reads past the pause, and answered a request sent before the peer was known.
+  const door = createNetServer({ pauseOnConnect: true }, (socket) => {
+    socket.on("error", () => socket.destroy());
+    Promise.resolve(allowPeer(socket.remoteAddress ?? "")).then(
+      (ok) => {
+        if (ok !== true) return socket.destroy();
+        server.emit("connection", socket);
+        socket.resume();
+      },
+      () => socket.destroy(),
+    );
+  });
+  return { server: door, admit };
 }
 
 /** The inbound pipe: every connection to this server is piped to `host:port`. */
