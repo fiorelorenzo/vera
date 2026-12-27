@@ -24,6 +24,8 @@ jest.mock('~/server/middleware', () => {
   return {
     requireJwtAuth: pass,
     canDeleteAccount: pass,
+    /** TENANT-ONLY: the person's own export is mounted on this router. */
+    passkeyStepUpLimiter: pass,
     configMiddleware: pass,
     strictConfigMiddleware: pass,
     verifyEmailLimiter: pass,

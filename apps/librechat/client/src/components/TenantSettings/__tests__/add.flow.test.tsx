@@ -560,7 +560,7 @@ describe('adding a key', () => {
     expect(dialog()).toHaveTextContent('Adds Our Box (Another service).');
     expect(dialog()).toHaveTextContent('1 model: Llama 3.');
     expect(dialog()).toHaveTextContent('never shown');
-    expect(dialog()).toHaveTextContent('restarts for about a minute');
+    expect(dialog()).toHaveTextContent('restarts while this is applied, for about three minutes');
 
     fireEvent.click(button('Add'));
     await waitFor(() => expect(onJob).toHaveBeenCalledWith('job-9'));

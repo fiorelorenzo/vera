@@ -51,6 +51,7 @@ import { artifactsLedger, createArtifactsWatch } from "./artifacts-watch.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
 import { eraseEscalationPerson, escalationRemaining } from "./erase.mjs";
+import { escalationExporters } from "./export.mjs";
 import { listRecords as listHandoffRecords, profileFile as handoffFile } from "./handoff-lock.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, hasOpenHandoffIn, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, handoffNoticeOf, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
@@ -466,6 +467,7 @@ const erasureRoute = createErasureRoute({
   log: (line) => log(JSON.stringify(line)),
   erase: (person) => eraseEscalationPerson(escalationStores, person),
   remaining: (person) => escalationRemaining(escalationStores, person),
+  exporters: escalationExporters({ gates: gateBroker }),
 });
 
 const server = createServer(async (req, res) => {
@@ -508,7 +510,7 @@ const server = createServer(async (req, res) => {
     }
     let verdict;
     try {
-      verdict = await browserControl({ payload, profiles: browserProfiles, text: tenantText() });
+      verdict = await browserControl({ payload, profiles: browserProfiles, text: tenantText(), secretHolds: () => secretStore.openHolds() });
       controlFailures.lastOkAt = new Date().toISOString();
     } catch (e) {
       // Fail open (the check only adds refusals) but never quietly: a check that always throws

@@ -22,6 +22,8 @@ const { isGuest } = require('./guestRole');
 
 /** The audience that erases a person (`src/erasure/route.mjs`). Only `signErasureIdentity` signs it: never `signIdentity`, so no header placeholder, tool or model reaches it. */
 const ERASURE_AUDIENCE = 'erasure';
+/** The audience of a person's export (`tenantExport.js`), signed by `exportHeaders` alone. */
+const EXPORT_AUDIENCE = 'export';
 /** The audience of the connect service (`docs/develop/servers/connect.md`). The head's own connector sign-in asks for it with `signIdentity`: no placeholder is filled with it, so no server's header carries it. */
 const CONNECT_AUDIENCE = 'connect';
 
@@ -130,7 +132,13 @@ function signIdentity(
 ) {
   const person = personOf(user);
   const maxTtl = aud === 'code-read' ? CODE_READ_TTL_SEC : MAX_TTL_SEC;
-  if (!person || ttlSec < 1 || ttlSec > maxTtl || aud === ERASURE_AUDIENCE) {
+  if (
+    !person ||
+    ttlSec < 1 ||
+    ttlSec > maxTtl ||
+    aud === ERASURE_AUDIENCE ||
+    aud === EXPORT_AUDIENCE
+  ) {
     return null;
   }
   if (voice !== undefined && (typeof voice !== 'string' || !VOICE.test(voice))) {
@@ -177,11 +185,11 @@ function seal(claims, tenant, env) {
 }
 
 /**
- * The headers of one call that erases a person, or null when nothing can be signed. It takes the id and address of the account being
- * erased, not a session: an administrator erases a member, and a guest's account is erased like any other. `addresses` are the ones
- * a service may match: theirs alone.
+ * The headers of one call about everything a person has, or null when nothing can be signed. It takes the id and address of the
+ * account, not a session: the job that asks runs with nobody signed in. `addresses` are the ones a service may match: theirs alone.
  */
-function erasureHeaders(
+function wholeHeaders(
+  aud,
   { userId, email, addresses, tenantId },
   { now = Date.now(), env = process.env } = {},
 ) {
@@ -202,11 +210,17 @@ function erasureHeaders(
     addresses: matched,
     iat,
     exp: iat + DEFAULT_TTL_SEC,
-    aud: ERASURE_AUDIENCE,
+    aud,
   };
   const value = seal(claims, tenantOf({ tenantId }, env), env);
   return value ? { [IDENTITY_HEADER]: value } : null;
 }
+
+/** One call that erases a person: an administrator erases a member, and a guest's account is erased like any other. */
+const erasureHeaders = (person, opts) => wholeHeaders(ERASURE_AUDIENCE, person, opts);
+
+/** One call that gives a person their own data (`tenantExport.js`): it erases nothing, and the erasure's opens no export. */
+const exportHeaders = (person, opts) => wholeHeaders(EXPORT_AUDIENCE, person, opts);
 
 /** What stands for an erased account everywhere a record stays: the same value `opaqueIdOf` gives the services (`src/erasure/forget.mjs`). */
 function erasedIdOf(userId, key = sharedSecret()) {
@@ -267,6 +281,7 @@ module.exports = {
   signIdentity,
   identityHeaders,
   erasureHeaders,
+  exportHeaders,
   erasedIdOf,
   fillIdentity,
   voiceOfAgent,

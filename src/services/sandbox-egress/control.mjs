@@ -2,6 +2,7 @@
 //
 //   POST /ensure   { userId, email }   200 { ok: true }, or 200 { ok: false, error } (nothing to bind: the run then goes without a network)
 //   POST /forget   { userId }          200 { ok: true, removed }: the person is being erased, so their socket and logs go (`../../erasure`)
+//   POST /logs     { userId }          200 { ok: true, logs: [{ name, text }] }: what their runs reached, for their export (`../workspace/export.mjs`)
 //   POST /registries                   a socket of one check's own that reads the package registries: 200 { ok: true, name }, or { ok: false, error }
 //   POST /registries/close  { name }   the check ended: the socket goes, and 200 { ok: true, refused: [host, ...] } says what it was refused
 //
@@ -23,7 +24,7 @@ export async function serveControl({ egress, dir }) {
   const server = createServer(async (req, res) => {
     const send = (status, body) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
     if (req.method === "POST" && req.url === "/registries") return send(200, await egress.openRegistries());
-    if (req.method !== "POST" || !["/ensure", "/forget", "/registries/close"].includes(req.url)) return send(404, { ok: false, error: "not a route" });
+    if (req.method !== "POST" || !["/ensure", "/forget", "/logs", "/registries/close"].includes(req.url)) return send(404, { ok: false, error: "not a route" });
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
@@ -40,6 +41,7 @@ export async function serveControl({ egress, dir }) {
     if (req.url === "/ensure") return send(200, await egress.ensure({ userId: who?.userId, email: who?.email }));
     if (req.url === "/registries/close") return send(200, await egress.closeRegistries(String(who?.name)));
     try {
+      if (req.url === "/logs") return send(200, { ok: true, logs: await egress.logs(who?.userId) });
       return send(200, { ok: true, removed: await egress.forget(who?.userId) });
     } catch (error) {
       return send(200, { ok: false, error: String(error?.message ?? error) });
@@ -81,6 +83,7 @@ export function controlClient({ dir, timeoutMs = 10_000 }) {
   return {
     ensure: ({ userId, email }) => ask("/ensure", { userId, email }),
     forget: ({ userId }) => ask("/forget", { userId }),
+    logs: ({ userId }) => ask("/logs", { userId }),
     openRegistries: () => ask("/registries", {}),
     closeRegistries: (name) => ask("/registries/close", { name }),
   };
