@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, stringify } from "yaml";
 import { credentialAad, envelopeInfo, loadVaultKey, readCredential, seal } from "../../secrets/vault.mjs";
-import { readTenantRecord } from "../../secrets/tenant-keys.mjs";
+import { INSTALLATION, readHolders } from "../../secrets/holder-keys.mjs";
 import { makeTenantDir } from "./test-support.mjs";
 import { indexFileFor } from "./secret-census.mjs";
 
@@ -60,13 +60,13 @@ test("the service's start writes the index and moves what is sealed to the tenan
   assert.equal(first.wrote, true);
   assert.ok(first.total >= 10, `${first.total} secrets indexed`);
   const indexFile = indexFileFor(join(fx.scratch, "state", "settings"));
-  const current = readTenantRecord("homebase", { env }).current;
-  assert.equal(envelopeInfo(readFileSync(sealedFile, "utf8")).kid, current, "the value is under the tenant's key");
+  const current = readHolders("homebase", { env }).holders[INSTALLATION].current;
+  assert.equal(envelopeInfo(readFileSync(sealedFile, "utf8")).kid, current, "the value, which is nobody's own, is under the installation's key");
   const written = [indexFile, sealedFile].map(digest);
 
   const second = await start(env);
   assert.equal(second.wrote, false, "an index that says what the installation holds is not rewritten");
   assert.deepEqual([indexFile, sealedFile].map(digest), written);
   assert.deepEqual(untouched.map(digest), before, "neither a bare value nor the installation's key was touched");
-  assert.equal(readCredential(sealedFile, { aad: credentialAad("homebase", "LINEAR_HOMEBASE_API_KEY"), env }), value, "the value is what it was");
+  assert.equal(readCredential(sealedFile, { aad: credentialAad("homebase", "LINEAR_HOMEBASE_API_KEY"), tenant: fx.tenant(), env }), value, "the value is what it was");
 });

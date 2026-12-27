@@ -264,11 +264,11 @@ test("credentials: encrypted at rest, shown as set or not set, replaced, removed
 
   // The renderer reads it back, decrypted, through the same helper secrets.env uses.
   const { readCredential, credentialAad } = await import("../../secrets/vault.mjs");
-  assert.equal(readCredential(file, { aad: credentialAad("homebase", "LINEAR_STUDIO_API_KEY"), env: s.env }), secret);
-  assert.throws(() => readCredential(file, { aad: credentialAad("homebase", "OTHER"), env: s.env }), /does not open/);
+  assert.equal(readCredential(file, { aad: credentialAad("homebase", "LINEAR_STUDIO_API_KEY"), tenant: s.tenant(), env: s.env }), secret);
+  assert.throws(() => readCredential(file, { aad: credentialAad("homebase", "OTHER"), tenant: s.tenant(), env: s.env }), /does not open/);
 
   await s.settings.change(ADMIN, { credentials: [{ ref: "LINEAR_STUDIO_API_KEY", action: "set", value: `${secret}-replaced` }] });
-  assert.equal(readCredential(file, { aad: credentialAad("homebase", "LINEAR_STUDIO_API_KEY"), env: s.env }), `${secret}-replaced`);
+  assert.equal(readCredential(file, { aad: credentialAad("homebase", "LINEAR_STUDIO_API_KEY"), tenant: s.tenant(), env: s.env }), `${secret}-replaced`);
 
   const audited = s.audit.list({ limit: 20 }).filter((e) => e.action.startsWith("credential."));
   assert.equal(audited.length, 2);

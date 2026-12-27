@@ -1,5 +1,5 @@
 // The vault's primitives: the envelope every sealed value is written as, the installation's key file and the directory beside it, and the atomic writes and locks
-// the keys and the sealed files are changed with. `vault.mjs` is what the rest of the product imports; `tenant-keys.mjs` and `key-wrapper.mjs` are built on these.
+// the keys and the sealed files are changed with. `vault.mjs` is what the rest of the product imports; `holder-keys.mjs` and `key-wrapper.mjs` are built on these.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -13,7 +13,7 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 export const MAX_CREDENTIAL_BYTES = 16 * 1024;
 
-/** The additional authenticated data that binds a sealed value to one tenant's one credential. It starts with the tenant's id, which is how the vault finds that tenant's key. */
+/** The additional authenticated data that binds a sealed value to one tenant's one credential. It starts with the tenant's id, which is how the vault finds that installation's key records. */
 export const credentialAad = (tenantId, ref) => `${tenantId}/${ref}`;
 
 /** The tenant a sealed value is bound to, or null for additional data that names none. */
@@ -27,7 +27,7 @@ export function vaultKeyFile(env = process.env) {
   return env.VERA_VAULT_KEY_FILE || join(configHome(env), "vault.key");
 }
 
-/** The directory beside the key file, `vault-keys`: the retired keys of the installation and, under it, the tenants' wrapped keys and the wrapping keys. */
+/** The directory beside the key file, `vault-keys`: the retired keys of the installation and, under it, the holders' wrapped keys and the wrapping keys. */
 export const vaultRingDir = (env = process.env) => join(dirname(vaultKeyFile(env)), "vault-keys");
 
 /** The id of a key: a hash of it (the key is not recoverable from it), 16 hex characters. The same key has the same id in every installation and every backup. */

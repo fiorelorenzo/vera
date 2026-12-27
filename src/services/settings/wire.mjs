@@ -199,6 +199,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     dataDir: env.VERA_DATA ?? defaultDataDir(tenant),
     clientsDir: clientsDir(env),
     fileOfCredential: (current, ref) => (current?.credentials?.[ref] === undefined ? null : resolveCredentialPath(clientsDir(env), current, current.credentials[ref])),
+    env,
   });
   return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, githubTracker, store, audit, jobs, where, stateRoot, eraser, close };
 }

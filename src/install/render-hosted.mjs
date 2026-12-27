@@ -193,7 +193,7 @@ export function renderHosted(tenant, { outDir, data, clientsDir }) {
     const file = tenant.credentials[ref];
     const from = resolveCredentialPath(clientsDir, tenant, file);
     try {
-      return readCredential(from, { aad: credentialAad(tenant.id, ref) });
+      return readCredential(from, { aad: credentialAad(tenant.id, ref), tenant });
     } catch (err) {
       throw new Error(`render: the credential ${ref} cannot be read at ${from} (${err?.code ?? err?.message ?? err})`);
     }

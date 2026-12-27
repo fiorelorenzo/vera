@@ -8,7 +8,7 @@
 // store of its own. It also holds nothing that changes when a value is written (the key id an envelope names, its version): those are read from the store when asked
 // (`inspect`), so the index never goes stale because someone set a credential.
 //
-// The index itself is a sealed file: one v2 envelope (`vault.mjs`) naming the key it was sealed with (the tenant's), bound to `<tenant>/secret-index`, sealed under `MAX_INDEX_BYTES` and not the credential cap.
+// The index itself is a sealed file: one v2 envelope (`vault.mjs`) naming the key it was sealed with (the installation's), bound to `<tenant>/secret-index`, sealed under `MAX_INDEX_BYTES` and not the credential cap.
 //
 // Stores. `sealed-file`: the whole file is the envelope (a credential, a machine key's own file, a hosted account's client file), or a bare value a person or the installer
 // put there (`plain`: held, not sealed by the vault). `sealed-field`: a JSON file with an envelope in one field (the GitHub App's records). `alias`: no value of its own.
@@ -17,7 +17,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { z } from "zod";
 import { ENTRY_TYPES, SECRET_CLASSES } from "./secret-schema.mjs";
-import { credentialAad, envelopeInfo, isEnvelope, keyId, open, openSealed, seal, sealFor, writeFileAtomic } from "./vault.mjs";
+import { credentialAad, envelopeInfo, isEnvelope, openSealed, resealEnvelope, sealFor, writeFileAtomic } from "./vault.mjs";
 
 // The index is the product's own record, not a credential a person typed, so it is not held to the credential cap (`MAX_CREDENTIAL_BYTES`, 16 KB, which a live installation's
 // 123 records already exceed): it grows with the number of secrets, and this bound (about 8 MB, tens of thousands of records) is only there to stop a runaway census.
@@ -103,21 +103,17 @@ export function inspect(record, roots) {
 }
 
 /**
- * Replaces the envelope in a record's store with one sealed under `key`, when it is sealed under another key. Returns `current` (already sealed under this key),
- * `rekeyed`, or `skipped` (nothing sealed there). The new envelope is opened again before anything is written; the file is replaced atomically; and a file that
- * changed between the read and the write (a service wrote it meanwhile) is not overwritten: it throws, and the next run reads the new content.
+ * Replaces the envelope in a record's store with one sealed under the key that should seal it now (`resealEnvelope`), when it is under another. Returns `current`
+ * (already under it), `rekeyed`, or `skipped` (nothing sealed there). The new envelope is opened again before anything is written; the file is replaced atomically;
+ * and a file that changed between the read and the write (a service wrote it meanwhile) is not overwritten: it throws, and the next run reads the new content.
  */
-export function reseal(record, roots, { key, env }) {
+export function reseal(record, roots, { tenant, env }) {
   const found = readStore(record, roots);
   if (found === null || found.text === null) return "skipped";
-  const info = envelopeInfo(found.text);
-  if (info === null) return "skipped";
-  if (info.kid === keyId(key)) return "current";
-  const { aad } = record.store;
-  const plain = openSealed(found.text, { aad, env });
-  const next = seal(plain, { key, aad });
-  if (open(next, { key, aad }) !== plain) throw new Error("secret index: the new envelope does not open");
-  return writeResealed(record, found, next);
+  if (envelopeInfo(found.text) === null) return "skipped";
+  // A person's own API key names them by account id and the index by address: their key is known by both.
+  const next = resealEnvelope(found.text, { aad: record.store.aad, tenant, env, orphan: record.origin === "orphan", also: record.origin === "own-key" ? { email: record.owner } : undefined });
+  return next === null ? "current" : writeResealed(record, found, next);
 }
 
 function writeResealed(record, found, next) {
@@ -146,7 +142,7 @@ export function openSecretIndex({ file, tenantId, env = process.env }) {
       const text = readFileSync(file, "utf8").trim();
       return IndexSchema.parse(JSON.parse(openSealed(text, { aad, env })));
     },
-    /** Seals the records under the tenant's key and replaces the file, unless it already holds exactly these records. Returns whether it wrote. */
+    /** Seals the records under the installation's key and replaces the file, unless it already holds exactly these records. Returns whether it wrote. */
     write(entries) {
       const body = canonical(tenantId, entries);
       const before = existsSync(file) ? safeRead(file, aad, env) : null;
@@ -154,7 +150,7 @@ export function openSecretIndex({ file, tenantId, env = process.env }) {
       writeFileAtomic(file, `${sealFor(JSON.stringify(body), { aad, env, maxBytes: MAX_INDEX_BYTES })}\n`);
       return true;
     },
-    /** Seals the records under the tenant's key and replaces the file whatever it holds: how the index follows a rekey. */
+    /** Seals the records under the installation's key and replaces the file whatever it holds: how the index follows a rekey. */
     rewrite(entries) {
       writeFileAtomic(file, `${sealFor(JSON.stringify(canonical(tenantId, entries)), { aad, env, maxBytes: MAX_INDEX_BYTES })}\n`);
     },

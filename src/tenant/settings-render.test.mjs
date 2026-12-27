@@ -70,7 +70,7 @@ test("the head's key reaches secrets.env under the name its route reads, created
   // A credential typed in the head is a vault file; the renderer decrypts it, a hand-made one is read as before.
   process.env.VERA_VAULT_KEY_FILE = vault;
   try {
-    writeVaultCredential(join(clients, "homebase", "linear-studio.pat"), "typed-in-the-head", { aad: credentialAad("homebase", "LINEAR_STUDIO_API_KEY") });
+    writeVaultCredential(join(clients, "homebase", "linear-studio.pat"), "typed-in-the-head", { aad: credentialAad("homebase", "LINEAR_STUDIO_API_KEY"), tenant });
     renderSecrets(tenant, { clientsDir: clients, outDir: out });
   } finally {
     delete process.env.VERA_VAULT_KEY_FILE;
@@ -92,7 +92,7 @@ test("a vault credential whose key is gone names the problem and the ref, not a 
   for (const file of Object.values(tenant.credentials)) writeFileSync(join(clients, "homebase", file), "v\n");
   process.env.VERA_VAULT_KEY_FILE = join(clients, "vault.key");
   try {
-    writeVaultCredential(join(clients, "homebase", "linear-studio.pat"), "x-secret", { aad: credentialAad("homebase", "LINEAR_STUDIO_API_KEY") });
+    writeVaultCredential(join(clients, "homebase", "linear-studio.pat"), "x-secret", { aad: credentialAad("homebase", "LINEAR_STUDIO_API_KEY"), tenant });
     rmSync(join(clients, "vault-keys", "wrapping"), { recursive: true });
     assert.throws(() => renderSecrets(tenant, { clientsDir: clients, outDir: out }), (err) => /LINEAR_STUDIO_API_KEY/.test(err.message) && /wrapping key [0-9a-f]{16} is not at/.test(err.message) && !err.message.includes("x-secret"));
   } finally {

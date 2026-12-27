@@ -511,7 +511,7 @@ export function checkBedrockCredential(tenant, { clientsDir, svcHome = process.e
   if (ref === null) return { name, status: "skipped", reason: providerOfKind(tenant, "bedrock") === undefined ? "models.providers has no bedrock provider" : "the bedrock provider has no credential: the instance role is used" };
   let secret;
   try {
-    secret = parseAwsSecret(readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref) }));
+    secret = parseAwsSecret(readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref), tenant }));
   } catch (err) {
     return { name, status: "fail", reason: `credential "${ref}" is not usable as an aws value: ${err.code === "ENOENT" ? "no file" : err.message}` };
   }

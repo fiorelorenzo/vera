@@ -669,8 +669,8 @@ function codeServiceRefs(tenant) {
 }
 
 /** A credential's value, read through the vault, which must be one line: a line break would add an environment variable. */
-function readSingleLine(path, tenantId, ref, label = ref) {
-  const value = readCredential(path, { aad: credentialAad(tenantId, ref) });
+function readSingleLine(path, tenant, ref, label = ref) {
+  const value = readCredential(path, { aad: credentialAad(tenant.id, ref), tenant });
   if (/[\r\n\0]/.test(value)) throw new Error(`render-env: credential "${label}" holds a line break or a NUL character; a credential is one line`);
   return value;
 }
@@ -707,7 +707,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]);
     let value;
     try {
-      value = readSingleLine(path, tenant.id, ref);
+      value = readSingleLine(path, tenant, ref);
     } catch (err) {
       throw new Error(`render-env: credential "${ref}" has no file at ${path} (${err.code ?? err.message})`);
     }
@@ -727,7 +727,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
       const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]);
       let value;
       try {
-        value = readSingleLine(path, tenant.id, ref);
+        value = readSingleLine(path, tenant, ref);
       } catch (err) {
         throw new Error(`render-env: credential "${ref}" has no file at ${path} (${err.code ?? err.message})`);
       }
@@ -740,7 +740,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[azureRef]);
     let value;
     try {
-      value = readSingleLine(path, tenant.id, azureRef);
+      value = readSingleLine(path, tenant, azureRef);
     } catch (err) {
       throw new Error(`render-env: credential "${azureRef}" has no file at ${path} (${err.code ?? err.message})`);
     }
@@ -752,7 +752,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[MAIL_PASSWORD_REF]);
     let value;
     try {
-      value = readSingleLine(path, tenant.id, MAIL_PASSWORD_REF);
+      value = readSingleLine(path, tenant, MAIL_PASSWORD_REF);
     } catch (err) {
       throw new Error(`render-env: credential "${MAIL_PASSWORD_REF}" has no file at ${path} (${err.code ?? err.message})`);
     }
@@ -765,7 +765,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
       const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[sender.tokenRef]);
       let value;
       try {
-        value = readSingleLine(path, tenant.id, sender.tokenRef, sender.name);
+        value = readSingleLine(path, tenant, sender.tokenRef, sender.name);
       } catch (err) {
         throw new Error(`render-env: inbox sender "${sender.name}" token "${sender.tokenRef}" has no file at ${path} (${err.code ?? err.message})`);
       }
@@ -802,7 +802,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     const path = resolveCredentialPath(clientsDir, tenant, bankCredential);
     let value;
     try {
-      value = readSingleLine(path, tenant.id, bank.ref);
+      value = readSingleLine(path, tenant, bank.ref);
     } catch (err) {
       throw new Error(`render-env: credential "${bank.ref}" has no file at ${path} (${err.code ?? err.message})`);
     }
@@ -821,7 +821,7 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]);
     let value;
     try {
-      value = readSingleLine(path, tenant.id, ref);
+      value = readSingleLine(path, tenant, ref);
     } catch (err) {
       throw new Error(`render-env: credential "${ref}" has no file at ${path} (${err.code ?? err.message})`);
     }

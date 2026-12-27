@@ -103,6 +103,8 @@ export const STORES = [
   { id: "config-history", by: "settings", how: "keep", holds: "earlier versions of the configuration, which still hold their entries", why: "every administrator's undo and record of changes stays; an undo that would give their access back is refused", backup: ["tenant"], collections: ["verasettings", "verasettingsrevisions", "verasettingsfiles"], state: ["checkout.json"] },
   { id: "records", by: "settings", how: "pseudonymise", byAddress: true, holds: "the Settings audit trail and jobs, and the secrets broker's ledger and audit chain", services: ["secrets-broker"], backup: ["state"], why: "an audit record stays usable; a field naming the person becomes an opaque id", state: ["settings", "audit.jsonl", "jobs", "backups.json", "connector-checks.json", "connector-pending.json", "secret-reads.json", "broker", "leases.json"] },
 
+  { id: "sealing-keys", by: "settings", how: "erase", byAddress: true, holds: "the key their own secrets are sealed with, and the addresses and account ids it is known by", backup: ["config"] },
+
   // ---- dropped by their own service once the account is gone --------------------------------------------------------
   { id: "scheduled-notices", by: "self:routine-notify", how: "erase", holds: "which runs of theirs were already announced (ids only)", services: ["routine-notify"] },
   { id: "usage-alerts", by: "self:budget-guard", how: "erase", holds: "which usage alerts were already sent, and account windows", services: ["budget-guard"], state: ["alerts.json", "sign-ins.json", "windows.json", "usage-windows.json"] },

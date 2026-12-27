@@ -45,10 +45,10 @@ test("readCredential reads a hand-made file as it always was, and a vault file b
   writeFileSync(join(dir, "plain.token"), "  plain-token\n");
   assert.equal(readCredential(join(dir, "plain.token")), "plain-token");
   const file = join(dir, "sealed.token");
-  writeVaultCredential(file, "sealed-token", { aad: credentialAad("t", "REF"), env });
+  writeVaultCredential(file, "sealed-token", { aad: credentialAad("t", "REF"), tenant: { id: "t" }, env });
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.match(readFileSync(file, "utf8"), /^vera-vault:v2:[0-9a-f]{16}:/, "a new value names the key it was sealed with");
-  assert.equal(readCredential(file, { aad: credentialAad("t", "REF"), env }), "sealed-token");
+  assert.equal(readCredential(file, { aad: credentialAad("t", "REF"), tenant: { id: "t" }, env }), "sealed-token");
   assert.throws(() => readCredential(file, { env }), /by name/);
   assert.throws(() => readCredential(file, { aad: credentialAad("t", "REF"), env: { VERA_VAULT_KEY_FILE: join(scratch(), "missing.key") } }), /no key file/);
 });

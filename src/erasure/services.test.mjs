@@ -1,5 +1,6 @@
 // Each service's erasure with two people: everything of the one asked goes or is passed on, the other keeps everything. And the door they all open
 // (`route.mjs`), which refuses whoever is not the head asking for an account that is not the owner's.
+import { openSealed, sealFor } from "../secrets/vault.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -484,6 +485,7 @@ function settingsRig(t, { config, tenant = { servers: [], features: {}, credenti
   const state = temp(t);
   const tenants = temp(t);
   const dataDir = join(state, "data");
+  const env = { VERA_VAULT_KEY_FILE: join(temp(t), "vault.key") };
   const git = (...args) => execFileSync("git", ["-c", "user.email=owner@example.com", "-c", "user.name=owner", ...args], { cwd: tenants, encoding: "utf8" });
   git("init", "-q", "-b", "main");
   writeFileSync(join(tenants, "tenant.yaml"), `members: [${ada.email}, nada@example.com]\n`);
@@ -510,8 +512,9 @@ function settingsRig(t, { config, tenant = { servers: [], features: {}, credenti
     clientsDir: join(state, "clients"),
     fileOfCredential: () => null,
     ...(fetchFn ? { fetchFn } : {}),
+    env,
   });
-  return { erase, state, dataDir, git, calls, erasedEntries };
+  return { erase, state, dataDir, git, calls, erasedEntries, env };
 }
 
 const STAFF = { access: { owner: "owner@example.com" }, roles: [{ name: "staff", members: [ada.email, "nada@example.com"] }] };
@@ -558,6 +561,26 @@ test("settings: accounts, then the configuration, then the records, and nothing 
   const note = readFileSync(join(r.state, "note.json"), "utf8");
   assert.doesNotMatch(note, /(?<![a-z])ada@example\.com/);
   assert.match(note, /nada@example\.com/);
+});
+
+test("settings: their own key is destroyed last, only once everything else of theirs is gone, and nobody else's", async (t) => {
+  let proxy = () => {
+    throw new Error("the subscription proxy does not answer");
+  };
+  const r = settingsRig(t, { config: STAFF, accounts: () => proxy() });
+  const aad = (userId) => `t/own-keys/${userId}.anthropic`;
+  const theirs = sealFor("theirs", { aad: aad(ADA), env: r.env, also: { email: ada.email } });
+  const graces = sealFor("graces", { aad: aad(GRACE), env: r.env });
+
+  assert.equal((await r.erase.erase(ada))["sealing-keys"].state, "failed");
+  assert.equal(openSealed(theirs, { aad: aad(ADA), env: r.env }), "theirs", "kept while something of theirs may still need it");
+
+  proxy = () => ({ removed: 0, passedOn: 0, ungranted: 0 });
+  const done = await r.erase.erase(ada);
+  assert.deepEqual(done["sealing-keys"], { state: "done", count: 1 });
+  assert.throws(() => openSealed(theirs, { aad: aad(ADA), env: r.env }), /was destroyed/);
+  assert.equal(openSealed(graces, { aad: aad(GRACE), env: r.env }), "graces");
+  assert.equal((await r.erase.remaining(ada))["sealing-keys"], 0);
 });
 
 test("settings: the configuration's history holds the same commits after an erasure, and says it is kept", async (t) => {

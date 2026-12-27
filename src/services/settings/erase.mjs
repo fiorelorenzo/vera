@@ -9,6 +9,7 @@
 //      change is refused where it would put their access back (`erased-entries.mjs`).
 //   5. records, once 3 held: every field of the audit trail, the jobs and the secrets broker's records that is exactly their address or id names them
 //      by an opaque id. Text is searched in one place, what a job's steps printed, which the product wrote: for their whole address and id.
+//   6. their key, last, once everything above held: what it sealed (in a backup, a copy, anywhere) cannot be opened without it.
 //
 // It also answers for the services the tenant has switched off, which nobody can ask: whether what they held of this person is still on disk.
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -16,6 +17,7 @@ import { basename, join } from "node:path";
 import { countTree, fieldReplacer, opaqueAddress, redactText, redactTree } from "../../erasure/forget.mjs";
 import { ERASURE_SERVICES, erasureTargets, storesOf } from "../../erasure/registry.mjs";
 import { failed, kept, outcome } from "../../erasure/route.mjs";
+import { countPersonKeys, destroyPersonKeys } from "../../secrets/holder-keys.mjs";
 import { secretFilePath } from "../../secrets/secret-files.mjs";
 import { writeFileAtomic } from "../../secrets/vault.mjs";
 import { slotsOf } from "../../tenant/address-slots.mjs";
@@ -130,10 +132,11 @@ function sentencesOf({ addresses, opaque }) {
  *   stateDir: string, dataDir: string, clientsDir: string,
  *   fileOfCredential: (tenant: object, ref: string) => string | null,
  *   fetchFn?: typeof fetch,
+ *   env?: NodeJS.ProcessEnv,
  * }} deps `stateDir` is the service's own `settings/` directory
  * @returns {{ erase: (person: object) => Promise<object>, remaining: (person: object) => Promise<Record<string, number>> }}
  */
-export function createSettingsEraser({ settings, accounts, linkedAccounts, store, audit, erasedEntries, broker = null, repositories = null, plans = null, tenantNow, configNow, context, stateDir, dataDir, clientsDir, fileOfCredential, fetchFn = fetch }) {
+export function createSettingsEraser({ settings, accounts, linkedAccounts, store, audit, erasedEntries, broker = null, repositories = null, plans = null, tenantNow, configNow, context, stateDir, dataDir, clientsDir, fileOfCredential, fetchFn = fetch, env = process.env }) {
   /** Account id to the token directories its erasure removed, so they can be looked for again. */
   const removedHomes = new Map();
 
@@ -327,7 +330,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     // After the accounts, whose sign-outs are what takes long: a run cut off there has not erased them yet, and counts them when taken up again.
     Object.assign(results, await erasePlansWhenOff(tenant, person));
     const waiting = "waits_accounts";
-    const later = ["connectors", "roster", "records"];
+    const later = ["connectors", "roster", "records", "sealing-keys"];
     if (!ready) return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(waiting)])) };
     try {
       const done = await eraseConfiguration(person);
@@ -336,7 +339,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       results.connectors = outcome(done.connectors);
       results.roster = outcome(done.roster);
     } catch (error) {
-      return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(id === "records" ? "waits_config" : words(error))])) };
+      return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(id === "records" || id === "sealing-keys" ? "waits_config" : words(error))])) };
     }
     try {
       // Before the records: from here an undo of an older change may not put their entries back.
@@ -345,6 +348,15 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       audit.record({ actor: ERASER, action: "access.erase", target: person.opaque, outcome: "ok", detail: { history: "kept" } });
     } catch (error) {
       results.records = failed(words(error));
+    }
+    // Last, and only once nothing of theirs is left to open with it: a run taken up again still reads what it has to.
+    if (["linked-accounts", "browsers", "connectors", "roster", "records"].some((id) => results[id].state === "failed")) results["sealing-keys"] = failed("waits_config");
+    else {
+      try {
+        results["sealing-keys"] = outcome((await destroyPersonKeys(context().tenantId, person, { env })).holders.length);
+      } catch (error) {
+        results["sealing-keys"] = failed(words(error));
+      }
     }
     if (await namedBySharedAddress(person)) for (const id of ["linked-accounts", "browsers", "connectors", "roster"]) if (results[id].state !== "failed") results[id] = kept("shared_address", results[id].count);
     return results;
@@ -365,6 +377,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       connectors: left.ops.length,
       roster: left.ops.length,
       records: countTree(stateDir, { ...person, sentences: sentencesOf(person) }) + redactText(join(stateDir, "jobs"), person, { ...PRINTED, write: false }) + broken.records + broken.entries,
+      "sealing-keys": countPersonKeys(context().tenantId, person, { env }),
     };
   }
 

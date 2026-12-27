@@ -15,7 +15,7 @@ import { clientsDir } from "../../tenant/install.mjs";
 import { hostedOf } from "../../tenant/hosted-servers.mjs";
 import { credentialRootFor } from "../../render/render-env.mjs";
 import { canonical, inspect, openSecretIndex, reseal, sealedFilesIn } from "../../secrets/secret-index.mjs";
-import { sealingKey } from "../../secrets/tenant-keys.mjs";
+import { sealingKey } from "../../secrets/holder-keys.mjs";
 import { typedSecrets } from "../../secrets/secret-schema.mjs";
 import { credentialAad, keyId } from "../../secrets/vault.mjs";
 import { ownKeyAad, ownKeyFile, readOwnKeyIndex } from "./own-keys.mjs";
@@ -124,28 +124,28 @@ export function censusOf({ tenant, roots }) {
 }
 
 /**
- * Seals under the tenant's own key every sealed value, and the index, still under an earlier one: what an update from a release without tenant keys leaves, what that
- * release wrote after a rollback to it, and what a rekey did not finish. It moves values one file at a time, so it stops and resumes like one, and a release from
- * before reads them all (`tenant-keys.mjs`, the plain copies). A value that does not open stays as it is and is named. Nothing sealed, no key is made.
+ * Seals under its owner's key every sealed value, and the index under the installation's, that is under another: what an update from a release with one key for
+ * everything leaves, what that release wrote after a rollback to it, and what a rekey did not finish. It moves values one file at a time, so it stops and resumes like
+ * one, and a release from before reads them all (`holder-keys.mjs`, the plain copies). A value that does not open, or that is under somebody else's key, stays as it is
+ * and is named. Nothing sealed, no key is made.
  * @returns {{ moved: number, failed: { id: string, error: string }[] }}
  */
-export function adoptTenantKey({ tenant, env = process.env, settingsDir }) {
+export function adoptHolderKeys({ tenant, env = process.env, settingsDir }) {
   const roots = secretRoots({ tenant, env, settingsDir });
   const records = canonical(tenant.id, censusOf({ tenant, roots })).entries;
   const sealed = records.filter((record) => inspect(record, roots).scheme === "vault");
   const index = openSecretIndex({ file: indexFileFor(settingsDir), tenantId: tenant.id, env });
   const report = { moved: 0, failed: [] };
   if (sealed.length === 0 && !index.sealing()) return report;
-  const key = sealingKey(tenant.id, { env });
   for (const record of sealed) {
     try {
-      if (reseal(record, roots, { key, env }) === "rekeyed") report.moved += 1;
+      if (reseal(record, roots, { tenant, env }) === "rekeyed") report.moved += 1;
     } catch (error) {
       report.failed.push({ id: record.id, error: error.message });
     }
   }
   const sealing = index.sealing();
-  if (sealing && sealing.kid !== keyId(key)) index.rewrite(records);
+  if (sealing && sealing.kid !== keyId(sealingKey(tenant.id, null, { env }).key)) index.rewrite(records);
   return report;
 }
 

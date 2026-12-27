@@ -1,6 +1,6 @@
 # Every secret the render writes in clear
 
-The vault seals a credential typed in Settings with its tenant's key ([servers/settings.md](servers/settings.md), "The vault, the index and rekey"), and the render
+The vault seals a credential typed in Settings with its owner's key, a person's or the installation's ([servers/settings.md](servers/settings.md), "The vault, the index and rekey"), and the render
 opens it again: what the containers read is in clear on the machine's disk, 0600 files in 0700 directories. This is the list of those files and who reads each, the
 map for moving services from a rendered file to asking for a value when they use it. `<state>` is `admin/.local/state/vera/<id>/`.
 
@@ -44,9 +44,9 @@ The copies under `svc/` (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`):
 - The installer: the generated credentials (bare files), the push key pair, the audit key, the registry login and the first administrator's login.
 - `veractl browser token`: a profile's bearer, as a credential file.
 - The secrets broker: short-lived Bedrock credentials for the head (`<state>/broker/bedrock`).
-- A credential file a person made by hand stays bare. The tenant's key seals only what the product writes through the vault.
+- A credential file a person made by hand stays bare. The vault's keys seal only what the product writes through it.
 
-## Secrets the tenant's key does not seal yet
+## Secrets the vault's keys do not seal yet
 
 - **Connector sign-ins in the head's database**: encrypted with the head's `CREDS_KEY`, which is in `secrets.env`.
 - **Vera Code's tracker tokens**: sealed under a key derived from the app's client secret, in the code service, which has no access to the vault.
@@ -56,7 +56,7 @@ The copies under `svc/` (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`):
 ## What comes next
 
 A service asks for a value when it uses it instead of being given a file. It is not a change of one service alone yet: a service that opened its own envelope
-would need the whole credentials folder and the tenant's wrapping key mounted, which is more than the copy it holds today. The secrets broker is where asking
+would need the whole credentials folder and the wrapping key mounted, which is more than the copy it holds today. The secrets broker is where asking
 belongs (it already opens values for a lease, [servers/secrets-broker.md](servers/secrets-broker.md)), with a route per service limited to the names
 `SERVICE_CREDENTIALS` lists for it. The order that shrinks the most first: the services that read provider keys at each call (`websearch`, `memory-gate`, `skills`,
 `projects`, `planning`); then the rest of `svc/`.

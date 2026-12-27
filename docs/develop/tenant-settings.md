@@ -44,7 +44,7 @@ The database is the head's MongoDB, which every installation has; the store is w
 | Addresses of the services (`TENANT_*_URL`, `TENANT_MEMORY_URL`) | env | nothing per tenant once one service serves all of them: they become the deployment's, and the tenant travels in the signed identity and in the memory bank |
 | Sign-in (`OPENID_*`, `ALLOW_*`, `REFRESH_TOKEN_EXPIRY`, `DOMAIN_*`) | env, passport strategies registered at boot | a tenant chosen from the address or the sign-in, strategies made per tenant, and one address per tenant |
 | `librechat.yaml`: voices (`modelSpecs`), connectors (`mcpServers`, allowed addresses), interface, endpoints and models, balance, registration, memory, file storage, apps sandbox | loaded once (`getAppConfig`) | a config per tenant, built from the view and cached by revision; MCP connections keyed by tenant and dropped when their server changes. This is what a voice or a connector added in Settings needs |
-| `secrets.env` | env | per-tenant secrets sealed with the tenant's key, read when used |
+| `secrets.env` | env | per-tenant secrets sealed with their owners' keys, read when used |
 | Skill directories (`DEPLOYMENT_SKILLS_*`), artifacts and push directories | mounts, scanned at start and hot-reloaded | storage per tenant, asked for by tenant |
 
 ### The services

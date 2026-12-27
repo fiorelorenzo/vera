@@ -56,7 +56,7 @@ export function gwsAccountsDigest(tenant, { clientsDir }) {
     hash.update(JSON.stringify([name, port, clientFile, email ?? null]));
     let content;
     try {
-      content = readCredential(resolveCredentialPath(clientsDir, tenant, clientFile), { aad: credentialAad(tenant.id, clientFile) });
+      content = readCredential(resolveCredentialPath(clientsDir, tenant, clientFile), { aad: credentialAad(tenant.id, clientFile), tenant });
     } catch (err) {
       content = err?.code === "ENOENT" ? "\0missing" : "\0unreadable";
     }
@@ -77,7 +77,7 @@ export function serviceInputsDigest(name, tenant, { clientsDir, configDir }) {
   for (const { file, ref, target } of credentialEntriesOf(name, tenant)) {
     let content;
     try {
-      content = readCredential(resolveCredentialPath(clientsDir, tenant, ref ? tenant.credentials[ref] : file), { aad: credentialAad(tenant.id, ref ?? file) });
+      content = readCredential(resolveCredentialPath(clientsDir, tenant, ref ? tenant.credentials[ref] : file), { aad: credentialAad(tenant.id, ref ?? file), tenant });
     } catch (err) {
       content = err?.code === "ENOENT" ? "\0missing" : "\0unreadable";
     }
@@ -279,7 +279,7 @@ export function mongoAuthLines(tenant, { clientsDir, outDir, data }) {
   const dbDir = join(data, "mongo");
   const empty = !existsSync(dbDir) || readdirSync(dbDir).length === 0;
   if (!existsSync(marker) && !empty) return noauth;
-  const password = readCredential(join(clientsDir, tenant.id, file), { aad: credentialAad(tenant.id, "MONGO_PASSWORD") });
+  const password = readCredential(join(clientsDir, tenant.id, file), { aad: credentialAad(tenant.id, "MONGO_PASSWORD"), tenant });
   if (!password) throw new Error("render: the database password credential MONGO_PASSWORD is empty");
   mkdirSync(outDir, { recursive: true });
   if (!existsSync(marker)) writeFileSync(marker, "mongod runs with --auth and one user (render-compose.mjs, mongoAuthLines)\n");
@@ -380,7 +380,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
       if (file === undefined) throw new Error(`render: the tenant declares no credential ${ref}, which Hindsight needs`);
       const from = resolveCredentialPath(clientsDir, tenant, file);
       try {
-        return readCredential(from, { aad: credentialAad(tenant.id, ref) }).trim();
+        return readCredential(from, { aad: credentialAad(tenant.id, ref), tenant }).trim();
       } catch (err) {
         throw new Error(`render: the credential ${ref} for Hindsight cannot be read at ${from} (${err?.code ?? err?.message ?? err})`);
       }
@@ -436,7 +436,7 @@ export function renderServiceCredentials(tenant, { outDir, clientsDir, services,
         // A credential an admin typed into the head is a vault envelope on disk: it is opened HERE, on the administrator's side, with the vault key, and the
         // service is given the plain value it has always read. The vault key itself reaches no service.
         // A file given by name (not a `credentials:` entry: a Google account's OAuth client) is sealed under its own name, `<tenant>/<file>`.
-        value = `${readCredential(from, { aad: credentialAad(tenant.id, ref ?? file) })}\n`;
+        value = `${readCredential(from, { aad: credentialAad(tenant.id, ref ?? file), tenant })}\n`;
       } catch (err) {
         // A file that is not there is reported (the service will say so when it starts); anything else (a vault credential that does not open, an unreadable file)
         // stops the render: a service must never be started on a credential that was silently left out.

@@ -25,7 +25,7 @@ import { loadAccess } from "./access.mjs";
 import { createServer } from "./http.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
 import { wireSettings } from "./wire.mjs";
-import { adoptTenantKey, reconcileIndex, settingsDirOf } from "./secret-census.mjs";
+import { adoptHolderKeys, reconcileIndex, settingsDirOf } from "./secret-census.mjs";
 
 loadInstallEnv();
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
@@ -50,28 +50,28 @@ ensureSettingsKey(tenant, clientsDir());
 const keyFile = settingsKeyPath(tenant, clientsDir());
 const stateRoot = process.env.VERA_STATE_DIR ?? defaultStateDir(id);
 
-// The index of every secret the installation holds is made, and kept right, at each start, and whatever is still sealed with an earlier key is moved to the
-// tenant's own (`adoptTenantKey`). Both are safe to run at every start, and a start without them still works (a failure is a warning, not a stop).
+// The index of every secret the installation holds is made, and kept right, at each start, and whatever is not sealed with its owner's key is moved to it
+// (`adoptHolderKeys`). Both are safe to run at every start, and a start without them still works (a failure is a warning, not a stop).
 try {
   log({ level: "info", msg: "secret index", ...reconcileIndex({ tenant, env: process.env, settingsDir: settingsDirOf(id) }) });
 } catch (error) {
   log({ level: "warn", msg: "the secret index could not be written", error: error.message });
 }
 try {
-  const { moved, failed } = adoptTenantKey({ tenant, env: process.env, settingsDir: settingsDirOf(id) });
-  if (moved || failed.length) log({ level: failed.length ? "warn" : "info", msg: "values sealed with the tenant's key", moved, failed });
+  const { moved, failed } = adoptHolderKeys({ tenant, env: process.env, settingsDir: settingsDirOf(id) });
+  if (moved || failed.length) log({ level: failed.length ? "warn" : "info", msg: "values sealed with their owners' keys", moved, failed });
 } catch (error) {
-  log({ level: "warn", msg: "the values could not be moved to the tenant's key", error: error.message });
+  log({ level: "warn", msg: "the values could not be moved to their owners' keys", error: error.message });
 }
 
 const { readServiceIdentityKey } = await import("../../secrets/identity-service.mjs");
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readServiceIdentityKey(tenant.id) });
 
 const { settings, store, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, where, eraser } = await wireSettings({ tenant, tenantDir, can: access.can });
-// The sign-ins kept in the database move to the tenant's key the same way, without holding up the service: a database that is not up yet leaves them for the next start.
+// The sign-ins kept in the database move to each person's key the same way, without holding up the service: a database that is not up yet leaves them for the next start.
 github.reseal().then(
-  ({ moved, failed }) => (moved || failed.length) && log({ level: failed.length ? "warn" : "info", msg: "sign-ins sealed with the tenant's key", moved, failed }),
-  (error) => log({ level: "warn", msg: "the sign-ins could not be moved to the tenant's key", error: error.message }),
+  ({ moved, failed }) => (moved || failed.length) && log({ level: failed.length ? "warn" : "info", msg: "sign-ins sealed with their owners' keys", moved, failed }),
+  (error) => log({ level: "warn", msg: "the sign-ins could not be moved to their owners' keys", error: error.message }),
 );
 // With the database as the settings source the tenant folder follows it, a change made elsewhere included, within seconds.
 if (store.pull) {

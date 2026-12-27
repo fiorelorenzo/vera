@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { readTenantRecord } from "../../secrets/tenant-keys.mjs";
+import { readHolders } from "../../secrets/holder-keys.mjs";
 import { credentialAad, envelopeInfo, loadVaultKey, openSealed, readCredential, seal } from "../../secrets/vault.mjs";
 import { fakeGitHub } from "../code/github.fixture.mjs";
 import { ACCOUNTS, createGitHubAccounts, resealSignIns } from "./github-accounts.mjs";
@@ -34,7 +34,7 @@ async function world(t) {
     env: s.env,
     fetch: github.fetch,
   });
-  const value = (ref) => readCredential(join(s.clients, "homebase", file().credentials[ref]), { aad: credentialAad("homebase", ref), env: s.env });
+  const value = (ref) => readCredential(join(s.clients, "homebase", file().credentials[ref]), { aad: credentialAad("homebase", ref), tenant: file(), env: s.env });
   return { s, github, accounts, file, value };
 }
 
@@ -72,7 +72,7 @@ test("an App set up by hand takes its sign-in values with Vera Code off, and kee
   assert.equal(tenant().credentials.VERA_CODE_GITHUB_CLIENT_SECRET, undefined);
 });
 
-test("stored sign-ins move to the tenant's key, one that does not open is named and left, and a second run moves nothing", async () => {
+test("stored sign-ins move to each person's key, one that does not open is named and left, and a second run moves nothing", async () => {
   const env = { VERA_VAULT_KEY_FILE: join(mkdtempSync(join(tmpdir(), "sign-ins-")), "vault.key") };
   const key = loadVaultKey({ env, create: true });
   const aad = "homebase/github-user/u1";
@@ -87,7 +87,8 @@ test("stored sign-ins move to the tenant's key, one that does not open is named 
   const first = await resealSignIns({ db, tenantId: "homebase", env });
   assert.deepEqual([first.moved, first.failed.map((each) => each.id)], [1, ["github-sign-in/u2"]]);
   const [moved, broken] = mongo.data[ACCOUNTS];
-  assert.equal(envelopeInfo(moved.sealed).kid, readTenantRecord("homebase", { env }).current);
+  const holder = Object.values(readHolders("homebase", { env }).holders).find((each) => each.names?.userIds.includes("u1"));
+  assert.equal(envelopeInfo(moved.sealed).kid, holder.current);
   assert.equal(openSealed(moved.sealed, { aad, env }), '{"access":"a"}');
   assert.match(broken.sealed, /^vera-vault:v2:/);
   assert.equal((await resealSignIns({ db, tenantId: "homebase", env })).moved, 0);
@@ -104,7 +105,7 @@ test("a renewal that ends after the sign-in was sealed again is still kept, sinc
     credential: () => SECRET,
     mongo,
     env,
-    // While GitHub is asked, the move to the tenant's key seals the document again.
+    // While GitHub is asked, the move to their key seals the document again.
     fetch: async () => {
       await resealSignIns({ db: await mongo.db(), tenantId: "homebase", env });
       return new Response(JSON.stringify({ access_token: "a2", refresh_token: "r2", expires_in: 28_800 }), { status: 200 });

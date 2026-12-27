@@ -10,10 +10,12 @@
 // opens with its own. `readCredential` reads a bare file or an envelope; text that starts like an envelope but is not a v2 one (an envelope of another
 // version, a damaged key id) is refused, never read as a bare value.
 //
-// The keys. Each tenant has its own key, which the additional data names (`<tenant id>/...`) and which is kept only wrapped by a key wrapper: the file at home, a
-// key service when hosted (`tenant-keys.mjs`, `key-wrapper.mjs`). The installation also keeps one key file, `VERA_VAULT_KEY_FILE`, else `<config home>/vault.key`
-// (32 random bytes, base64, mode 0600; a key file readable by group or others is refused), with its retired keys in `vault-keys/`: what sealed values before tenants had
-// keys, and still opens them. Losing the keys loses the vault's credentials, which are then typed again; nothing else breaks.
+// The keys. Every secret is sealed with the key of whoever owns it: a person, or the installation for what is nobody's own (`owners.mjs` says which, from the record
+// the additional data names). A key is kept only wrapped by a key wrapper, a file at home, a key service when hosted (`holder-keys.mjs`, `key-wrapper.mjs`). The
+// envelope names its holder by the key id, and it opens only where that holder is the record's owner. The installation also keeps one key file,
+// `VERA_VAULT_KEY_FILE`, else `<config home>/vault.key` (32 random bytes, base64, mode 0600; a key file readable by group or others is refused), with its retired
+// keys in `vault-keys/`: what sealed values before there were holders, and still opens them. Losing the keys loses the vault's credentials, which are then typed
+// again; nothing else breaks.
 //
 // What this does not do. A rendered `secrets.env` and the head container's environment hold the value in the clear (the
 // head needs it); the vault protects the stored copy against a backup, a copied directory or a read of the database, not
@@ -21,7 +23,8 @@
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { KEY_BYTES, decodeKeyFile, envelopeInfo, isEnvelope, keyId, loadVaultKey, open, readKeyFile, seal, tenantOf, vaultKeyFile, vaultRingDir, writeFileAtomic } from "./envelope.mjs";
-import { keyOfRecord, readTenantRecord, sealingKey, tenantKeyIds } from "./tenant-keys.mjs";
+import { INSTALLATION, holderKeyIds, holderOfKey, holds, keyOf, nameOf, readHolders, sealingKey } from "./holder-keys.mjs";
+import { ownerOfAad } from "./owners.mjs";
 
 export { ENVELOPE_V2, MAX_CREDENTIAL_BYTES, credentialAad, envelopeInfo, isEnvelope, keyId, loadVaultKey, open, seal, vaultKeyFile, vaultRingDir, withLock, writeFileAtomic } from "./envelope.mjs";
 
@@ -52,56 +55,102 @@ export function loadKeyRing({ env = process.env } = {}) {
   return ring;
 }
 
-/** Decrypts an envelope with the key it names: a key of the tenant its additional data names, else (sealed before tenants had keys) the installation's. */
-export function openSealed(envelope, { aad, env = process.env }) {
+/** The key of the installation's own file or ring an envelope of before there were holders names. */
+function installationKey(kid, { env, record }) {
+  const active = record !== null && !existsSync(vaultKeyFile(env)) ? null : loadVaultKey({ env });
+  if (active !== null && kid === keyId(active)) return active;
+  // The ring also holds a copy of every holder's key, for a release from before them. One of those opens through its own record alone.
+  if (holderKeyIds({ env }).has(kid)) throw new Error(`vault: the credential was sealed with key ${kid}, which is a holder's of another tenant id`);
+  const key = loadRetiredKeys({ env }).get(kid);
+  if (key === undefined) throw new Error(`vault: the credential was sealed with key ${kid}, which this installation does not hold (restore ${vaultRingDir(env)} from your backup, or type the credential again)`);
+  return key;
+}
+
+/** What an envelope was sealed with: `{ record, found }`, the holders' record of the tenant `aad` names and, where a holder's key, whose. */
+function sealedWith(envelope, { aad, env }) {
   const info = envelopeInfo(envelope);
   if (info === null) throw new Error("vault: this is not a vault envelope");
   const tenantId = tenantOf(aad);
-  const record = tenantId === null ? null : readTenantRecord(tenantId, { env });
-  const own = keyOfRecord(record, info.kid, { env });
-  if (own !== null) return open(envelope, { key: own, aad });
-  const active = record !== null && !existsSync(vaultKeyFile(env)) ? null : loadVaultKey({ env });
-  if (active !== null && info.kid === keyId(active)) return open(envelope, { key: active, aad });
-  // The ring also holds a copy of every tenant's key, for a release from before them. One of those opens through its own tenant's record alone.
-  if (tenantKeyIds({ env }).has(info.kid)) throw new Error(`vault: the credential was sealed with key ${info.kid}, which is another tenant's, not ${tenantId}'s`);
-  const key = loadRetiredKeys({ env }).get(info.kid);
-  if (key === undefined) throw new Error(`vault: the credential was sealed with key ${info.kid}, which this installation does not hold (restore ${vaultRingDir(env)} from your backup, or type the credential again)`);
-  return open(envelope, { key, aad });
+  const record = tenantId === null ? null : readHolders(tenantId, { env });
+  return { kid: info.kid, tenantId, record, found: record === null ? null : holderOfKey(record, info.kid) };
 }
 
-/** Seals `value` under the key of the tenant `aad` names, made at its first use. */
-export function sealFor(value, { aad, env = process.env, maxBytes }) {
+const openWith = (envelope, { kid, record, found }, { aad, env }) => open(envelope, { key: found ? keyOf(record, found.id, kid, { env }) : installationKey(kid, { env, record }), aad });
+
+/**
+ * Decrypts an envelope with the key it names. A person's key opens a record that person owns and no other: whose the record is comes from the record's own name and
+ * `tenant`, its tenant file (`ownerOfAad`). What the installation sealed, before there were holders or before the record was somebody's, opens with its key, and is
+ * moved to its owner's at the next start (`resealEnvelope`); the additional data already binds it to this record.
+ */
+export function openSealed(envelope, { aad, tenant, env = process.env }) {
+  const sealed = sealedWith(envelope, { aad, env });
+  const { found } = sealed;
+  if (found && !found.holder.destroyed && found.id !== INSTALLATION && !holds(found.holder, ownerOfAad(aad, tenant))) {
+    throw new Error(`vault: ${aad} is sealed with the key of ${nameOf(found.id, found.holder)}, who does not own it`);
+  }
+  return openWith(envelope, sealed, { aad, env });
+}
+
+/**
+ * Seals `value` under the key of whoever owns the record `aad` names, made at its first use. `also` are other identities of the same person, known where the value is
+ * written (their signed identity, their account), so one key holds what names them either way.
+ */
+export function sealFor(value, { aad, tenant, env = process.env, maxBytes, also }) {
   const tenantId = tenantOf(aad);
   if (tenantId === null) throw new Error(`vault: ${aad} names no tenant, so nothing says whose key seals it`);
-  return seal(value, { key: sealingKey(tenantId, { env }), aad, maxBytes });
+  return seal(value, { key: sealingKey(tenantId, ownerOfAad(aad, tenant), { env, also }).key, aad, maxBytes });
+}
+
+/**
+ * The envelope of the same value under the key that should seal it now, or null when it is under it. A value moves from a key of before there were holders, from the
+ * installation's to its owner's, and between keys of one person: never from a person to somebody else, so a file put under another's name stays what it was. An
+ * `orphan` (a sealed file nothing names any more) stays with whoever's key it is under.
+ */
+export function resealEnvelope(envelope, { aad, tenant, env = process.env, orphan = false, also }) {
+  const sealed = sealedWith(envelope, { aad, env });
+  const { found, record, tenantId, kid } = sealed;
+  let key;
+  if (orphan && found && !found.holder.destroyed) key = keyOf(record, found.id, record.holders[found.id].current, { env });
+  else {
+    const owner = ownerOfAad(aad, tenant);
+    if (found && !found.holder.destroyed && found.id !== INSTALLATION && !holds(found.holder, owner)) {
+      throw new Error(`vault: ${aad} is sealed with the key of ${nameOf(found.id, found.holder)}, who does not own it: it is not moved`);
+    }
+    key = sealingKey(tenantId, owner, { env, also }).key;
+  }
+  if (kid === keyId(key)) return null;
+  const value = openWith(envelope, sealed, { aad, env });
+  const next = seal(value, { key, aad });
+  if (open(next, { key, aad }) !== value) throw new Error("vault: the new envelope does not open");
+  return next;
 }
 
 /**
  * The value of a credential file, trimmed: the bare text of a hand-made file, or the decrypted value of a vault file.
- * `aad` is `credentialAad(tenantId, ref)`; it is only needed (and only checked) for a vault file.
+ * `aad` is `credentialAad(tenantId, ref)` and `tenant` the tenant file that says whose it is; both are only needed (and only checked) for a vault file.
  */
-export function readCredential(path, { aad, env = process.env } = {}) {
+export function readCredential(path, { aad, tenant, env = process.env } = {}) {
   const text = readFileSync(path, "utf8");
   if (!isEnvelope(text)) return text.trim();
   if (!aad) throw new Error(`vault: ${path} is a vault credential, which can only be read by name (tenant and ref)`);
-  return openSealed(text, { aad, env }).trim();
+  return openSealed(text, { aad, tenant, env }).trim();
 }
 
-/** Seals `value` for `aad` under its tenant's key and writes it to `path`. */
-export function writeVaultCredential(path, value, { aad, env = process.env }) {
-  writeFileAtomic(path, `${sealFor(value, { aad, env })}\n`);
+/** Seals `value` for `aad` under its owner's key and writes it to `path`. */
+export function writeVaultCredential(path, value, { aad, tenant, env = process.env, also }) {
+  writeFileAtomic(path, `${sealFor(value, { aad, tenant, env, also })}\n`);
 }
 
 /**
- * Removes retired keys of the installation from the ring. Never the key file's own key, and never a copy of a tenant key (`tenant-keys.mjs` removes those with the
+ * Removes retired keys of the installation from the ring. Never the key file's own key, and never a copy of a holder's key (`holder-keys.mjs` removes those with the
  * key itself). Returns the ids removed.
  */
 export function forgetRetiredKeys({ env = process.env } = {}) {
   const active = existsSync(vaultKeyFile(env)) ? keyId(readKeyFile(vaultKeyFile(env))) : null;
-  const tenants = tenantKeyIds({ env });
+  const holders = holderKeyIds({ env });
   const removed = [];
   for (const kid of loadRetiredKeys({ env }).keys()) {
-    if (kid === active || tenants.has(kid)) continue;
+    if (kid === active || holders.has(kid)) continue;
     rmSync(join(vaultRingDir(env), `${kid}.key`), { force: true });
     removed.push(kid);
   }

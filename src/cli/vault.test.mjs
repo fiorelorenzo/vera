@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { credentialAad, envelopeInfo, keyId, loadKeyRing, loadVaultKey, openSealed, seal, vaultRingDir } from "../secrets/vault.mjs";
 import { holdBackupLock } from "../install/update/state.mjs";
-import { readTenantRecord } from "../secrets/tenant-keys.mjs";
+import { INSTALLATION, readHolders } from "../secrets/holder-keys.mjs";
 import { memoryMongo } from "../services/settings/mongo.fixture.mjs";
 import { makeTenantDir } from "../services/settings/test-support.mjs";
 import { runVaultCommand } from "./lib/vault.mjs";
@@ -33,7 +33,9 @@ function setup(t) {
   return { fx, env, io, run, value, aad, file: join(fx.clients, "homebase", "linear-homebase.pat") };
 }
 
-test("status lists what the installation holds without changing it, then rekey moves the sealed value to a key of the tenant and keeps the earlier one until it is dropped", async (t) => {
+const installationOf = (env) => readHolders("homebase", { env }).holders[INSTALLATION];
+
+test("status lists what the installation holds without changing it, then rekey moves the sealed value to a key of its owner, here the installation, and keeps the earlier one until it is dropped", async (t) => {
   const { fx, env, run, value, aad, file } = setup(t);
   const before = readFileSync(file, "utf8");
   const status = await run("status", "--tenant", "homebase");
@@ -47,11 +49,11 @@ test("status lists what the installation holds without changing it, then rekey m
   const installationKid = keyId(loadVaultKey({ env }));
   const rekeyed = await run("rekey", "--tenant", "homebase");
   assert.equal(rekeyed.code, 0, rekeyed.lines.join("\n"));
-  const first = readTenantRecord("homebase", { env }).current;
-  assert.match(rekeyed.lines.join("\n"), new RegExp(`new key made: ${installationKid} -> ${first}`));
+  const first = installationOf(env).current;
+  assert.match(rekeyed.lines.join("\n"), new RegExp(`new keys made\n  the installation: ${installationKid} -> ${first}`));
   assert.match(rekeyed.lines.join("\n"), /1 moved/);
   assert.equal(envelopeInfo(readFileSync(file, "utf8")).kid, first);
-  assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, env }), value);
+  assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, tenant: fx.tenant(), env }), value);
 
   const again = await run("status", "--tenant", "homebase", "--json");
   const parsed = JSON.parse(again.lines.join("\n"));
@@ -62,22 +64,22 @@ test("status lists what the installation holds without changing it, then rekey m
 
   const second = await run("rekey", "--tenant", "homebase", "--drop-old");
   assert.equal(second.code, 0, second.lines.join("\n"));
-  const current = readTenantRecord("homebase", { env }).current;
+  const current = installationOf(env).current;
   assert.match(second.lines.join("\n"), new RegExp(`earlier key ${first} removed`));
-  assert.deepEqual(Object.keys(readTenantRecord("homebase", { env }).keys), [current]);
+  assert.deepEqual(Object.keys(installationOf(env).keys), [current]);
   assert.deepEqual([...loadKeyRing({ env }).keys()].sort(), [current, installationKid].sort(), "the installation's key stays, and the copy of the key that seals");
-  assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, env }), value);
+  assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, tenant: fx.tenant(), env }), value);
 
-  const wrappedBefore = readTenantRecord("homebase", { env }).keys[current].wrappedBy;
+  const wrappedBefore = installationOf(env).keys[current].wrappedBy;
   const rewrapped = await run("rekey", "--tenant", "homebase", "--wrapping");
   assert.equal(rewrapped.code, 0, rewrapped.lines.join("\n"));
-  assert.match(rewrapped.lines.join("\n"), /new wrapping key: 1 tenant key wrapped again/);
-  assert.notEqual(readTenantRecord("homebase", { env }).keys[current].wrappedBy, wrappedBefore);
-  assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, env }), value);
+  assert.match(rewrapped.lines.join("\n"), /new wrapping key: 1 key wrapped again/);
+  assert.notEqual(installationOf(env).keys[current].wrappedBy, wrappedBefore);
+  assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, tenant: fx.tenant(), env }), value);
   const dropped = await run("drop-old-keys", "--tenant", "homebase");
   assert.equal(dropped.code, 0);
   assert.match(dropped.lines.join("\n"), new RegExp(`earlier wrapping keys removed: ${wrappedBefore}`));
-  assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, env }), value);
+  assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, tenant: fx.tenant(), env }), value);
 });
 
 test("a vault that holds nothing sealed has no key to change, and a mistyped command is refused before anything is read", async (t) => {
@@ -100,7 +102,7 @@ test("a rekey is refused while a backup runs, and changes nothing", async (t) =>
   const before = readFileSync(file, "utf8");
   for (const flag of [[], ["--wrapping"]]) await assert.rejects(run("rekey", "--tenant", "homebase", ...flag), (err) => err instanceof CliError && /a backup is running/.test(err.message));
   assert.equal(readFileSync(file, "utf8"), before);
-  assert.equal(readTenantRecord("homebase", { env }), null);
+  assert.equal(readHolders("homebase", { env }), null);
   release();
   assert.equal((await run("rekey", "--tenant", "homebase")).code, 0);
 });
@@ -113,12 +115,12 @@ test("a sign-in kept in the database moves before an earlier key is dropped, alt
   io.database = () => mongo;
   assert.equal((await run("rekey", "--tenant", "homebase", "--drop-old")).code, 0);
   const { sealed } = mongo.data.veragithubaccounts[0];
-  assert.equal(envelopeInfo(sealed).kid, readTenantRecord("homebase", { env }).current);
+  assert.equal(envelopeInfo(sealed).kid, Object.values(readHolders("homebase", { env }).holders).find((holder) => holder.names?.userIds.includes("u1")).current, "their own key, not the installation's");
   assert.equal(openSealed(sealed, { aad: signIn, env }), '{"access":"a"}');
 
   io.database = () => ({ db: async () => { throw new Error("connect ECONNREFUSED"); } });
   const refused = await run("rekey", "--tenant", "homebase", "--drop-old");
   assert.equal(refused.code, 1);
   assert.match(refused.lines.join("\n"), /FAILED the GitHub sign-ins in the database: connect ECONNREFUSED/);
-  assert.equal(Object.keys(readTenantRecord("homebase", { env }).keys).length, 2, "the earlier key is kept");
+  assert.equal(Object.keys(installationOf(env).keys).length, 2, "the earlier key is kept");
 });
