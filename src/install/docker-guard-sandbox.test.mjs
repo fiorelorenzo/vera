@@ -103,6 +103,8 @@ test("a run sees one voice's folder and that voice's home of one person, read-wr
   assert.match(refused((b) => { binds(b)[0] = `${person}/files:/work`; }), /one voice's folder/);
   assert.match(refused((b) => { binds(b)[0] = `${ROOT}/people:/work`; }), /one voice's folder/);
   assert.match(refused((b) => { binds(b)[0] = `${ROOT}:/work`; }), /one voice's folder/);
+  // A desktop's way in is never a run's to mount.
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/desktops/u-${PERSON}/chat/${"d".repeat(32)}:/work`; }), /one voice's folder/);
   assert.match(refused((b) => { binds(b)[0] = `${person}/trash/chat:/work`; }), /one voice's folder/);
   assert.match(refused((b) => { binds(b)[0] = `${person}/files/chat/Dati:/work`; }), /one voice's folder/);
   assert.match(refused((b) => { binds(b)[0] = `${person}/files/..:/work`; }), /one voice's folder/);

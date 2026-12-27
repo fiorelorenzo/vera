@@ -1,5 +1,5 @@
-// Desktops in real containers behind the real sandbox guard, two tenants with the same two people and voices: what one owner or tenant can reach of another's, what a hostile desktop can make
-// the service do, what a second opening keeps and what a service killed with no warning leaves. Off unless VERA_TEST_DESKTOP_IMAGE names a built image
+// Desktops in real containers behind the real sandbox guard, two tenants with the same two people and voices: what one owner or tenant can reach of another's, what a hostile desktop can write
+// on the host or make the service do, what a second opening keeps and what a service killed with no warning leaves. Off unless VERA_TEST_DESKTOP_IMAGE names a built image
 // (deploy/desktop-container/Dockerfile). At most two desktops are up at once.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
@@ -7,15 +7,17 @@ import { closeSync, existsSync, mkdtempSync, openSync, realpathSync, rmSync, wri
 import { request } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { optIn } from "../../../deploy/test-sandbox/prerequisites.mjs";
 import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
 import { NO_DESKTOP, createDesktops } from "./desktop.mjs";
+import { LINK_CONNECTIONS } from "./desktop-link.mjs";
 import { desktopRuntime } from "./desktop-runtime.mjs";
 import { desktopCreateBody, desktopName } from "./desktop-shape.mjs";
 import { dockerClient } from "./docker-api.mjs";
+import { createWorkspace } from "./workspace.mjs";
 
 const IMAGE = process.env.VERA_TEST_DESKTOP_IMAGE;
 const run = promisify(execFile);
@@ -34,15 +36,70 @@ const document = (text) => ({
   ),
 });
 
-/** A front of the desktop's own, which a taken-over LibreOffice could put in place of ours: it answers without end, never, or too long. */
+/** What a taken-over LibreOffice could do to the way in: connections of its own to the service's socket, on which it answers without end, never, or too long. */
 const HOSTILE_FRONT = `
-const http = require("node:http"), fs = require("node:fs");
-fs.rmSync("/run/desktop/front.sock", { force: true });
-http.createServer((req, res) => {
+const http = require("node:http"), net = require("node:net");
+const server = http.createServer((req, res) => {
   if (req.url === "/screenshot/") return res.end(Buffer.alloc(17 * 1024 * 1024));
   if (req.url === "/never") return;
   res.end("{}");
-}).listen("/run/desktop/front.sock", () => fs.chmodSync("/run/desktop/front.sock", 0o666));
+});
+const again = () => {
+  const socket = net.connect("/run/desktop/front.sock");
+  socket.on("error", () => {});
+  socket.on("connect", () => server.emit("connection", socket));
+  socket.on("close", () => setTimeout(again, 20));
+};
+for (let i = 0; i < 8; i++) again();
+`;
+
+/** Thousands of connections from inside, half of them silent and half talking unasked, opened again as fast as they are dropped, for as long as this runs. */
+const FLOOD = `
+const net = require("node:net"), fs = require("node:fs");
+let made = 0;
+const open = () => {
+  const socket = net.connect("/run/desktop/front.sock");
+  const talks = made++ % 2 === 1;
+  socket.on("error", () => {});
+  socket.on("connect", () => talks && socket.write("GET / HTTP/1.1\\r\\n\\r\\n"));
+  socket.on("close", () => setTimeout(open, 5));
+  if (made % 500 === 0) fs.writeFileSync("/tmp/flood", String(made));
+};
+for (let i = 0; i < 400; i++) open();
+`;
+
+/** Every place of the desktop its user can put bytes in: each mount, by what kind of filesystem holds it. */
+const WRITABLE = `
+const fs = require("node:fs");
+const wrote = [];
+for (const line of fs.readFileSync("/proc/self/mounts", "utf8").trim().split("\\n")) {
+  const [, at, type] = line.split(" ");
+  try {
+    const st = fs.statSync(at);
+    if (st.isDirectory()) {
+      fs.writeFileSync(at + "/written", "x");
+      fs.unlinkSync(at + "/written");
+    } else if (st.isFile()) fs.closeSync(fs.openSync(at, "r+"));
+    else continue;
+    wrote.push(at + " " + type);
+  } catch {}
+}
+console.log(JSON.stringify(wrote.sort()));
+`;
+
+/** Fills a directory with one deleted file held open, and then with named ones, until the filesystem refuses: how many bytes each took. */
+const FILL = `
+const fs = require("node:fs");
+const chunk = Buffer.alloc(1024 * 1024, 1);
+const fill = (fd) => { let n = 0; try { for (;;) n += fs.writeSync(fd, chunk); } catch (e) { return [n, e.code]; } };
+const out = {};
+for (const dir of ["/data/documents", "/tmp"]) {
+  const hidden = fs.openSync(dir + "/hidden", "w");
+  fs.unlinkSync(dir + "/hidden");
+  out[dir] = fill(hidden);
+  fs.closeSync(hidden);
+}
+console.log(JSON.stringify(out));
 `;
 
 test("desktops of two tenants and two people, in real containers", { skip: optIn("VERA_TEST_DESKTOP_IMAGE", "a built desktop image (deploy/desktop-container/Dockerfile)"), timeout: 600_000 }, async (t) => {
@@ -77,33 +134,26 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
       services.push(desktops);
       return desktops;
     };
-    return { tenant, root, socket, client, make, desktops: make() };
+    return { tenant, root, socket, client, runs, make, desktops: make() };
   }
 
   /** What the daemon holds of one owner's desktop in an installation, or null. */
-  async function containerOf({ tenant }, { userId, voice }) {
+  async function containerOf({ tenant, root }, { userId, voice }) {
     const [name, more] = (await docker("ps", "--all", "--format", "{{.Names}}", "--filter", `name=vera-desktop-${tenant}--${userId}--${voice}--`)).split("\n").filter(Boolean);
     assert.equal(more, undefined, "one desktop for a person and a voice");
     if (!name) return null;
     const info = JSON.parse(await docker("inspect", "--format", "{{json .}}", name));
     const env = Object.fromEntries(info.Config.Env.map((entry) => entry.split(/=(.*)/s, 2)));
-    const dirs = Object.fromEntries(info.HostConfig.Binds.map((bind) => bind.split(":").reverse()));
-    return { name, info, token: env.DESKTOP_TOKEN, documents: dirs["/data/documents"], sock: dirs["/run/desktop"] };
+    const dir = info.HostConfig.Binds[0].split(":")[0];
+    return { name, info, token: env.DESKTOP_TOKEN, dir, handle: relative(join(root, "desktops"), dir) };
   }
 
-  /** One request straight to a desktop's socket, as something on the host that found it would make it: the status. */
-  async function direct(sock, token, path = "/accessibility/windows") {
-    const fd = openSync(sock, "r");
-    try {
-      return await new Promise((resolve, reject) => {
-        const req = request({ socketPath: `/proc/self/fd/${fd}/front.sock`, path, headers: { authorization: `Bearer ${token}` }, agent: false }, (res) => (res.resume(), res.on("end", () => resolve(res.statusCode))));
-        req.on("error", reject);
-        req.end();
-      });
-    } finally {
-      closeSync(fd);
-    }
-  }
+  /** One request down a desktop's way in with whatever bearer: the status. */
+  const direct = async ({ runs }, { handle }, token) => {
+    const answer = await runs.call(handle, { path: "/accessibility/windows", headers: { authorization: `Bearer ${token}` } });
+    answer.resume();
+    return answer.statusCode;
+  };
 
   const inside = (name, script) => docker("exec", name, "node", "-e", script);
   const peak = async (name) => Math.round(Number(await docker("exec", name, "cat", "/sys/fs/cgroup/memory.peak")) / 1024 ** 2);
@@ -146,12 +196,25 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
     assert.deepEqual([a.desktops.state(ana).open, a.desktops.state(ben).open], [true, true]);
   });
 
-  await t.test("another's socket with one's own bearer is refused, and a desktop has no way to it at all", async () => {
-    assert.equal(await direct(first.sock, first.token), 200, "the control: its own bearer is taken");
-    assert.equal(await direct(first.sock, theirs.token), 401);
-    assert.equal(await direct(theirs.sock, first.token), 401);
-    const look = `const fs = require("node:fs"); console.log(JSON.stringify([fs.existsSync(${JSON.stringify(join(theirs.sock, "front.sock"))}), fs.existsSync(${JSON.stringify(theirs.documents)}), fs.readdirSync("/run/desktop"), Object.keys(require("node:os").networkInterfaces())]))`;
-    assert.deepEqual(JSON.parse(await inside(first.name, look)), [false, false, ["front.sock"], ["lo"]]);
+  await t.test("another's bearer is refused, and a desktop has no way to another's socket, documents or a network", async () => {
+    assert.equal(await direct(a, first, first.token), 200, "the control: its own bearer is taken");
+    assert.equal(await direct(a, first, theirs.token), 401);
+    assert.equal(await direct(a, theirs, first.token), 401);
+    const look = `const fs = require("node:fs"); console.log(JSON.stringify([fs.existsSync(${JSON.stringify(join(theirs.dir, "front.sock"))}), fs.readdirSync("/run/desktop"), fs.readdirSync("/data/documents").filter((n) => !n.startsWith(".")), Object.keys(require("node:os").networkInterfaces())]))`;
+    assert.deepEqual(JSON.parse(await inside(first.name, look)), [false, ["front.sock"], ["report.fodt"], ["lo"]]);
+  });
+
+  await t.test("it writes nothing on the host: every mount it can write is its own memory, and there is no volume", async () => {
+    const writable = JSON.parse(await inside(first.name, WRITABLE));
+    assert.deepEqual(writable, ["/data/documents tmpfs", "/dev/shm tmpfs", "/tmp tmpfs"]);
+    assert.deepEqual(first.info.Mounts.map(({ Type, Destination, RW }) => [Type, Destination, RW]), [["bind", "/run/desktop", false]]);
+    assert.equal(first.info.HostConfig.ReadonlyRootfs, true);
+    assert.deepEqual(first.info.HostConfig.LogConfig, { Type: "json-file", Config: { "max-file": "1", "max-size": "10m" } });
+    assert.deepEqual(readdirSync(first.dir), ["front.sock"]);
+    // What it prints is all it can make the daemon keep, and that is capped.
+    await inside(first.name, 'const fs = require("node:fs"); const line = Buffer.from("x".repeat(65535) + "\\n"); const fd = fs.openSync("/proc/1/fd/1", "w"); for (let i = 0; i < 640; i++) for (let at = 0; at < line.length; ) try { at += fs.writeSync(fd, line, at) } catch (e) { if (e.code !== "EAGAIN") throw e }');
+    const kept = (await run("docker", ["logs", first.name], { maxBuffer: 64 * 1024 * 1024 })).stdout.length;
+    assert.ok(kept <= 11 * 1024 ** 2, `${kept} bytes of 40 MiB printed are kept`);
   });
 
   await t.test("the same person and voice in another tenant is another desktop, and that tenant's guard touches nothing of this one", async () => {
@@ -162,8 +225,8 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
     assert.match((await b.desktops.read(ana)).content.toString(), /of the other tenant/);
     assert.match((await a.desktops.read(ana)).content.toString(), /of ana/);
     await absent(b.desktops, ben);
-    assert.equal(await direct(first.sock, other.token), 401);
-    assert.equal(await direct(other.sock, first.token), 401);
+    assert.equal(await direct(a, first, other.token), 401);
+    assert.equal(await direct(b, other, first.token), 401);
     for (const call of [() => b.client.inspect(first.name), () => b.client.start(first.name), () => b.client.remove(first.name)]) {
       await assert.rejects(call(), (error) => error.status === 403);
     }
@@ -179,40 +242,57 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
     await b.desktops.close(ana);
   });
 
-  await t.test("a hostile desktop cannot make the service read, connect or take what is not its own", async () => {
+  await t.test("a hostile desktop cannot make the service or its front take what is not its own", async () => {
     await open(a.desktops, ben, { document: document("of ben again") });
     const hostile = await containerOf(a, ben);
-    const secret = join(base, "secret.txt");
-    writeFileSync(secret, "of the host");
-    for (const target of [secret, join(first.documents, "report.fodt")]) {
+    for (const target of ["/etc/passwd", "/run/desktop/front.sock"]) {
       await inside(hostile.name, `const fs = require("node:fs"); fs.rmSync("/data/documents/report.fodt", { force: true }); fs.symlinkSync(${JSON.stringify(target)}, "/data/documents/report.fodt")`);
       assert.equal((await a.desktops.read(ben)).ok, false, target);
     }
     await inside(hostile.name, 'require("node:fs").writeFileSync("/data/documents/big.fodt", Buffer.alloc(30 * 1024 * 1024))');
     assert.equal((await a.desktops.read(ben, "big.fodt")).ok, false);
-
-    let reached = 0;
-    const decoy = createNetServer((socket) => ((reached += 1), socket.destroy()));
-    await new Promise((resolve) => decoy.listen(join(base, "x.sock"), resolve));
-    for (const target of [join(base, "x.sock"), join(first.sock, "front.sock")]) {
-      await inside(hostile.name, `const fs = require("node:fs"); fs.rmSync("/run/desktop/front.sock", { force: true }); fs.symlinkSync(${JSON.stringify(target)}, "/run/desktop/front.sock")`);
-      assert.equal((await a.desktops.call(ben, { path: "/accessibility/windows" })).ok, false, target);
-    }
-    assert.equal(reached, 0);
-    decoy.close();
+    assert.equal(await inside(hostile.name, 'const fs = require("node:fs"); try { fs.unlinkSync("/run/desktop/front.sock"); console.log("removed") } catch (e) { console.log(e.code) }'), "EROFS");
 
     await docker("exec", "-d", hostile.name, "node", "-e", HOSTILE_FRONT);
-    let big;
-    for (let i = 0; i < 100 && !big?.error?.includes("over"); i++) {
-      big = await a.desktops.call(ben, { path: "/screenshot/" });
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    assert.match(big.error, /answer is over/);
-    assert.deepEqual(await a.desktops.call(ben, { path: "/never", timeoutMs: 1000 }), { ok: false, error: "the desktop did not answer in time" });
+    const until = async (call, pattern) => {
+      let answer;
+      for (let i = 0; i < 200 && !answer?.error?.includes(pattern); i++) {
+        answer = await a.desktops.call(ben, call);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.match(answer.error, new RegExp(pattern));
+    };
+    await until({ path: "/screenshot/" }, "answer is over");
+    await until({ path: "/never", timeoutMs: 1000 }, "did not answer in time");
     assert.equal((await a.desktops.call(ana, { path: "/accessibility/windows" })).status, 200, "and the other is untouched");
   });
 
-  await t.test("a desktop writes no file past the kernel's limit, and one that fills its directory is closed", async () => {
+  await t.test("thousands of connections, silent or talking, hold a bounded number of the service's descriptors and stop no other desktop's calls or files", async () => {
+    const hostile = await containerOf(a, ben);
+    const files = createWorkspace({ dir: a.root });
+    const descriptors = () => readdirSync("/proc/self/fd").length;
+    const before = descriptors();
+    await docker("exec", "-d", hostile.name, "node", "-e", FLOOD);
+    let most = 0;
+    const took = [];
+    let made = 0;
+    for (let i = 0; i < 100 && made < 3000; i++) {
+      const from = Date.now();
+      assert.equal((await a.desktops.call(ana, { path: "/accessibility/windows" })).status, 200);
+      await files.write({ userId: ANA, voice: "chat" }, { path: "note.txt", content: `${i}` });
+      took.push(Date.now() - from);
+      most = Math.max(most, descriptors());
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      made = Number(await docker("exec", hostile.name, "cat", "/tmp/flood").catch(() => "0"));
+    }
+    assert.ok(made >= 3000, `${made} connections were made`);
+    assert.ok(most - before <= LINK_CONNECTIONS + 12, `${most - before} descriptors more`);
+    t.diagnostic(`${made} connections made; ${most - before} descriptors more at most; a call and a file write took ${Math.max(...took)} ms at most`);
+    await a.desktops.close(ben);
+  });
+
+  await t.test("a full document directory, and a deleted file held open, stop at the tmpfs's size and hurt that desktop alone", async () => {
+    await open(a.desktops, ben);
     const hostile = await containerOf(a, ben);
     await assert.rejects(docker("exec", hostile.name, "sh", "-c", "head -c 210M /dev/zero > /data/documents/one"));
     assert.equal(Number(await docker("exec", hostile.name, "stat", "-c", "%s", "/data/documents/one")), 200 * 1024 ** 2);
@@ -220,7 +300,7 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
     await a.desktops.tick();
     assert.equal(a.desktops.state(ben).open, false);
     assert.equal(await containerOf(a, ben), null);
-    assert.equal(existsSync(hostile.documents), false);
+    assert.equal(existsSync(hostile.dir), false);
   });
 
   await t.test("a second opening shares nothing with the first", async () => {
@@ -232,8 +312,8 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
     assert.notEqual(second.name, first.name);
     assert.notEqual(second.info.Id, first.info.Id);
     assert.notEqual(second.token, first.token);
-    assert.notEqual(second.documents, first.documents);
-    assert.equal(existsSync(first.documents), false);
+    assert.notEqual(second.dir, first.dir);
+    assert.equal(existsSync(first.dir), false);
     assert.equal((await a.desktops.read(ana, "marker")).ok, false);
     assert.equal(await inside(second.name, 'console.log(require("node:fs").existsSync("/data/documents/marker"))'), "false");
     assert.equal(second.info.HostConfig.Memory, MEMORY_MB * 1024 ** 2);

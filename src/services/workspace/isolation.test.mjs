@@ -57,7 +57,7 @@ async function start(t) {
   const workspace = createWorkspace({ dir: data });
   const access = serviceAccess({ aud: "workspace", tenant, tenantId: "t" });
   const tools = createTools({ workspace, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize });
-  const server = serveMcp({ port: 0, token: BEARER, serverName: "workspace", tools: tools.definitions, call: tools.call, http: createRoutes({ workspace, authorize: access.authorize, tenant: () => tenant }) });
+  const server = serveMcp({ port: 0, token: BEARER, serverName: "workspace", tools: tools.definitions, call: tools.call, http: createRoutes({ workspace, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize, tenant: () => tenant }) });
   await new Promise((resolve) => server.once("listening", resolve));
   t.after(() => {
     server.close();
