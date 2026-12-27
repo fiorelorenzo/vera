@@ -2484,6 +2484,7 @@
   "com_ui_delete_project": "Eliminare il progetto?",
   "com_ui_delete_project_action": "Elimina progetto",
   "com_ui_delete_project_confirm": "Eliminare \"{{name}}\"? Le chat al suo interno non verranno eliminate.",
+  "com_ui_delete_project_pages": "Vengono eliminate anche le sue pagine e la loro cronologia, per tutti quelli con cui è condiviso.",
   "com_ui_delete_prompt": "Eliminare il prompt?",
   "com_ui_delete_selected": "Elimina selezionati",
   "com_ui_delete_selected_items": "Elimina gli elementi selezionati",

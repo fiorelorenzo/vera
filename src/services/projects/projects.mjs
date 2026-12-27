@@ -44,9 +44,12 @@ const READS_AT_ONCE = 8;
  * @param {ReturnType<import("./proposals.mjs").createProposals>} [deps.proposals]
  * @param {() => boolean} [deps.memory]  whether the installation keeps a memory, whose tags a chat's block then names
  */
-export function createProjects({ store, records, frame = () => ({}), proposals, memory = () => true }) {
+export function createProjects({ store, records, frame = () => ({}), proposals, removed, memory = () => true }) {
   async function reachable(caller) {
-    return (await records.list(caller.userId)).filter((project) => inReach(caller, project));
+    const reached = (await records.list(caller.userId)).filter((project) => inReach(caller, project));
+    // A project that is read again has its pages again, before anything is started in their place.
+    for (const project of reached) removed?.restore(project.id);
+    return reached;
   }
 
   /** The record of a project the caller reaches, or `not_found`. The person's frame is theirs alone, no voice's and no machine's. */
@@ -274,5 +277,17 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     return { accepted: accept, commit: written?.commit ?? null };
   }
 
-  return { list: reachable, open, pages, read, brief, context, write, history, undo, search, addNote, propose, pending, decide };
+  /**
+   * A project the head says was deleted: its pages, history and proposals go at once, with no undo. Its database decides, never the call.
+   * How many folders went.
+   */
+  async function removeGone(id) {
+    if (!(await records.gone([id]))?.includes(id)) return 0;
+    const had = await store.destroy(id);
+    proposals?.destroy(id);
+    await removed?.destroy(id);
+    return had ? 1 : 0;
+  }
+
+  return { list: reachable, open, pages, read, brief, context, write, history, undo, search, addNote, propose, pending, decide, removeGone };
 }

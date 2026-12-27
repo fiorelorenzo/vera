@@ -50,6 +50,12 @@ jest.mock('~/server/middleware', () => ({
   configMiddleware: mockConfigMiddleware,
 }));
 
+const mockForgetProjectPages = jest.fn();
+jest.mock('~/server/services/projectPages', () => ({
+  forgetProjectPages: (...args) => mockForgetProjectPages(...args),
+}));
+jest.mock('~/server/services/tenantGithubCalls', () => ({ githubCall: jest.fn() }));
+
 const projectsRouter = require('../projects');
 
 const app = express();
@@ -148,4 +154,19 @@ describe('Projects route middleware', () => {
       }
     },
   );
+});
+
+describe('a deleted project', () => {
+  it('has its pages forgotten once the delete answered, and not when it was refused', async () => {
+    await request(app).delete('/api/projects/project-id').expect(200);
+    expect(mockForgetProjectPages).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'project-user' }),
+      'project-id',
+    );
+
+    mockForgetProjectPages.mockClear();
+    mockHandler.mockImplementationOnce((_req, res) => res.status(404).json({}));
+    await request(app).delete('/api/projects/project-id').expect(404);
+    expect(mockForgetProjectPages).not.toHaveBeenCalled();
+  });
 });

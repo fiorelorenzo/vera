@@ -22,12 +22,21 @@ export function createMongo({ uri = mongoUri(), dbName = "LibreChat" } = {}) {
     }
     return client.db(dbName);
   }
+  /**
+   * The head's database as a whole, every tenant's records, for the system's own questions: `reason` says which, at the call. Reading a
+   * person's or a tenant's records goes through `db()`.
+   */
+  async function everyTenant(reason) {
+    if (!reason) throw new Error("a read across every tenant says why");
+    await db();
+    return client.db(dbName);
+  }
   async function close() {
     const c = client;
     client = null;
     await c?.close();
   }
-  return { db, close };
+  return { db, everyTenant, close };
 }
 
 /**

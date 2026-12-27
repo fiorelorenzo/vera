@@ -16,11 +16,18 @@ async function theirsOf({ records, store }, person) {
   return { alone: [...alone, `frame-${person.userId}`], passedOn: theirs.length - alone.length };
 }
 
+/** The repositories of `store` that hold versions of this person's and of nobody else. */
+async function onlyTheirs(store, person) {
+  const found = [];
+  for (const id of store.ids()) if ((await store.authored(id, person)) > 0 && !(await store.writtenByOthers(id, person))) found.push(id);
+  return found;
+}
+
 /**
  * @param {{ records: { list: Function, rememberShared: Function }, store: { ids: Function, destroy: Function, forgetAuthor: Function, writtenByOthers: Function }, proposals: { destroy: Function, forgetPerson: Function }, pass?: { forget: Function } | null, chatsOf: (userId: string) => Promise<string[]> }} deps
  * @param {{ userId: string, addresses: string[], opaque: string }} person
  */
-export async function eraseProjectsPerson({ records, store, proposals, pass, chatsOf }, person) {
+export async function eraseProjectsPerson({ records, store, proposals, removed: aside, pass, chatsOf }, person) {
   const { alone, passedOn } = await theirsOf({ records, store }, person);
   let removed = 0;
   for (const id of alone) {
@@ -29,17 +36,30 @@ export async function eraseProjectsPerson({ records, store, proposals, pass, cha
   }
   for (const id of store.ids()) if (await store.forgetAuthor(id, person)) removed += 1;
   removed += proposals.forgetPerson(person);
+  // A folder set aside has no record to say whose it was (`removed.mjs`): one only they wrote in goes now, the others lose their name.
+  if (aside) {
+    for (const id of await onlyTheirs(aside.store, person)) {
+      await aside.destroy(id);
+      removed += 1;
+    }
+    for (const id of aside.store.ids()) if (await aside.store.forgetAuthor(id, person)) removed += 1;
+    removed += aside.proposals.forgetPerson(person);
+  }
   if (pass) removed += pass.forget(await chatsOf(person.userId));
   return { projects: outcome(removed, passedOn) };
 }
 
 /** What is still theirs here: repositories of theirs alone, versions naming them, proposals and notes of their chats. */
-export async function projectsRemaining({ records, store, proposals, pass, chatsOf }, person) {
+export async function projectsRemaining({ records, store, proposals, removed: aside, pass, chatsOf }, person) {
   const { alone } = await theirsOf({ records, store }, person);
   const here = new Set(store.ids());
   let count = alone.filter((id) => here.has(id)).length;
   for (const id of here) count += await store.authored(id, person);
   count += proposals.countOf(person);
+  if (aside) {
+    for (const id of aside.store.ids()) count += await aside.store.authored(id, person);
+    count += aside.proposals.countOf(person);
+  }
   if (pass) count += pass.countOf(await chatsOf(person.userId));
   return { projects: count };
 }

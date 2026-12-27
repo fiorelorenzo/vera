@@ -23,6 +23,7 @@ import { createPass, PASS_DEFAULTS } from "./pass.mjs";
 import { createProjects } from "./projects.mjs";
 import { createProposals } from "./proposals.mjs";
 import { createRecords } from "./records.mjs";
+import { createRemoved } from "./removed.mjs";
 import { createStore, ProjectError } from "./store.mjs";
 import { TEMPORARY_READS, createTools } from "./tools.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
@@ -61,9 +62,19 @@ function tenant() {
 }
 const frame = () => installationFrame({ dir: join(tenantDir(), "projects", "frame"), language: tenant()?.locale?.default, log });
 const proposals = createProposals({ root: join(stateDir, "proposals") });
-const projects = createProjects({ store, records, frame, proposals, memory: () => tenant()?.features.memory !== false });
+const removed = createRemoved({ stateDir, records, log });
+const projects = createProjects({ store, records, frame, proposals, removed, memory: () => tenant()?.features.memory !== false });
 // A write a restart cut off leaves a lock, or changes staged for the next commit: put every repository back before serving.
 await store.recover();
+// A project deleted while this service was off, or before it removed anything, still has its folder (`removed.mjs`). Not waited for: a database
+// that does not answer changes nothing and must not keep the service from serving.
+const sweep = () =>
+  removed
+    .sweep([...store.ids(), ...proposals.ids()])
+    .then((done) => (done.moved || done.restored || done.expired) && log({ level: "info", msg: "looked for deleted projects", ...done }))
+    .catch((error) => log({ level: "warn", msg: "deleted projects were not looked for", error: String(error.message).slice(0, 200) }));
+sweep();
+setInterval(sweep, 24 * 3600_000).unref();
 
 // Quiet project chats are read by the learner's job (`skills`), on the model and account of the person whose chat it is
 // (`providers/person-jobs.mjs`): the same kind of job, and nothing more to set up. The chat's voice is the one `agents.json` gives its agent.
@@ -99,7 +110,7 @@ async function repositories(headers, project) {
 }
 const tools = createTools({ projects, authorize: access.authorize, repositories });
 const chatsOf = async (userId) => (await (await mongo.db()).collection("conversations").find({ user: userId }, { projection: { conversationId: 1 } }).toArray()).map((chat) => chat.conversationId);
-const erasureDeps = { records, store, proposals, pass, chatsOf };
+const erasureDeps = { records, store, proposals, removed, pass, chatsOf };
 const erase = createErasureRoute({ tenant, log, erased, erase: (person) => eraseProjectsPerson(erasureDeps, person), remaining: (person) => projectsRemaining(erasureDeps, person) });
 
 const server = serveMcp({

@@ -75,6 +75,19 @@ export function createRecords({ mongo = createMongo() } = {}) {
       const db = await mongo.db();
       for (const id of ids) await db.collection("tenantsharedprojects").updateOne({ _id: String(id) }, { $setOnInsert: { _id: String(id) } }, { upsert: true });
     },
+    /**
+     * Which of these ids are projects the head no longer has, or null where nothing can be said: a database with no account in it is not the
+     * head's, or not filled yet. A database that does not answer throws. Asked as the system, of every tenant: pages go on this answer, so a
+     * record another tenant's, or not stamped with its tenant yet, must not read as deleted.
+     */
+    async gone(ids) {
+      const asked = ids.filter((id) => OBJECT_ID.test(id));
+      if (asked.length === 0) return [];
+      const db = await mongo.everyTenant("whether a project exists at all, before its pages are set aside or removed");
+      if (!(await db.collection("users").findOne({}, { projection: { _id: 1 } }))) return null;
+      const there = new Set((await db.collection("chatprojects").find({ _id: { $in: asked.map((id) => new ObjectId(id)) } }, { projection: { _id: 1 } }).toArray()).map((doc) => String(doc._id)));
+      return asked.filter((id) => !there.has(id));
+    },
     close: () => mongo.close(),
   };
 }
