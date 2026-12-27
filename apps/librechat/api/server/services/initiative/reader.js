@@ -314,18 +314,27 @@ async function keep(personId, voice, record, matters, toolbox, mayWrite, of) {
     );
   const findings = fresh.map((matter) => {
     const sources = matter.sources.map(({ kind, ref }) => ({ kind: KINDS[kind], ref }));
-    /** A version only when every source has one: a partial one would look like a change the next time. */
-    const versions = sources.map((source) => toolbox.versionOf(source.ref));
-    const all = versions.every((version) => version != null);
-    /** A chat's is of the message it waits since, which holds still until it is answered: it is carried whatever the rest has. */
-    const chats = sources.map(({ kind, ref }) => chatVersions?.get(`${kind}|${ref}`));
+    /**
+     * A matter on messaging chats changes when one of them has a newer message waiting, and on those alone; any other, when its
+     * sources do. A version only when every one of them has one: a partial set would look like a change the next time.
+     */
+    const chats = sources.filter(({ kind }) => isMessaging(kind));
+    const dated = chats.length > 0 ? chats : sources;
+    const versions = new Map(
+      dated.map((source) => [
+        source,
+        chats.length > 0
+          ? chatVersions?.get(`${source.kind}|${source.ref}`)
+          : toolbox.versionOf(source.ref),
+      ]),
+    );
+    const all = [...versions.values()].every((version) => version != null);
     return {
       ...matter,
       voice,
-      sources: sources.map((source, i) => {
-        const version = chats[i] ?? (all ? versions[i] : undefined);
-        return version == null ? source : { ...source, version };
-      }),
+      sources: sources.map((source) =>
+        all && versions.has(source) ? { ...source, version: versions.get(source) } : source,
+      ),
       /** Settled is what the round saw: without reading one of its sources the matter stays as it was. */
       settled: matter.status === 'settled' && sources.some((source) => toolbox.hasRead(source.ref)),
     };

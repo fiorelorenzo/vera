@@ -7,10 +7,10 @@
  * A direct chat waits only once it has been left half an hour, so one in full swing starts nothing. Muted and archived chats,
  * bots, channel broadcasts, Telegram's service account, login codes and the person's own messages start nothing.
  *
- * Each item is one chat, `{ hash, id, subject }`: `id` is what the reading tools take, `hash` is of the first message that
- * waits, so more of the same start nothing new, and `subject` (who and the start of what they said) is for sorting it between
- * voices and is never kept. A look also says which chats it found with nothing waiting; one it did not read, over the count or
- * the time, or could not read, is in neither, so what waits of it stays.
+ * Each item is one chat, `{ hash, id, subject }`: `id` is what the reading tools take, `hash` is of the newest message that
+ * waits, so a chat is new when there is a newer one, and `subject` (who and the start of what they said) is for sorting it
+ * between voices and is never kept. A look also says which chats it found with nothing waiting; one it did not read, over the
+ * count or the time, or could not read, is in neither, so what waits of it stays, and is read first at the next look.
  */
 const { createHash } = require('node:crypto');
 const { logger } = require('@librechat/data-schemas');
@@ -30,14 +30,23 @@ const QUIET_MS = 30 * 60 * 1000;
 const ACCOUNT_MS = 60 * 1000;
 /** Telegram's own account, which writes login codes. */
 const TELEGRAM_SERVICE = 777000;
-/** A message that carries a code to sign in with: nothing of it is shown to a model. */
-const CODE =
-  /(?:\b(?:code|codice|otp|pin|passcode|verification|verifica|sign[- ]?in|log[- ]?in)\b[^\n]{0,60}?(?<!\d)(?:\d{3}[- ]\d{3}|\d{4,8})(?!\d))|(?:(?<!\d)(?:\d{3}[- ]\d{3}|\d{4,8})(?!\d)[^\n]{0,60}?\b(?:code|codice|otp|passcode)\b)/i;
+/**
+ * A login code: a short message with a code beside the word for one. Only WhatsApp is checked, where a service writes from a
+ * number that is no contact; Telegram's codes come from its service account and bots, and Slack's from apps, all left out.
+ */
+const CODE_WORD = /\b(?:code|codice|otp|passcode|verification|verifica)\b/i;
+const CODE_DIGITS = /(?<!\d)(?:\d{3}[- ]\d{3}|\d{4,8})(?!\d)/;
+const CODE_CHARS = 160;
+const isLoginCode = ({ body = '', contact }) =>
+  !contact?.name && body.length < CODE_CHARS && CODE_WORD.test(body) && CODE_DIGITS.test(body);
+
+/** By account: the chats the last look left unread. Lost with the process, which only restarts the round of them. */
+const unreadLast = new Map();
 
 const hashOf = (value) => createHash('sha256').update(value).digest('base64url').slice(0, 22);
 
-const itemOf = (id, message, who, said) => ({
-  hash: hashOf(`${id}|${message}`),
+const itemOf = (id, newest, who, said) => ({
+  hash: hashOf(`${id}|${newest}`),
   id,
   subject: `${who}: ${String(said ?? '').replace(/\s+/g, ' ')}`.slice(0, SUBJECT_CHARS),
 });
@@ -69,17 +78,21 @@ function jsonIn(raw) {
 }
 
 /**
- * Reads the chats one by one while the account's time lasts. `examine` answers the chat's item, `'answered'` where nothing
- * waits, or null where something may yet: one that cannot be read is left as it was.
+ * Reads up to `READ_CHATS` chats one by one while the account's time lasts, those the last look left first. `examine` answers
+ * the chat's item, `'answered'` where nothing waits, or null where something may yet: one that cannot be read is left as it was.
  */
-async function examined(open, idOf, examine, signal) {
+async function examined(open, idOf, examine, { signal, account }) {
+  const left = unreadLast.get(account);
+  const order = [...open].sort((a, b) => Number(!left?.has(idOf(a))) - Number(!left?.has(idOf(b))));
   const items = [];
   const answered = [];
+  let read = 0;
   let failed = 0;
-  for (const chat of open) {
+  for (const chat of order.slice(0, READ_CHATS)) {
     if (signal.aborted) {
       break;
     }
+    read += 1;
     try {
       const found = await examine(chat);
       if (found === 'answered') {
@@ -91,20 +104,15 @@ async function examined(open, idOf, examine, signal) {
       failed += 1;
     }
   }
+  unreadLast.set(account, new Set(order.slice(read).map(idOf)));
   if (failed > 0) {
     logger.info(`[initiative] ${failed} chats could not be read and are left for the next check`);
   }
   return { items, answered };
 }
 
-/**
- * What a chat's id is hashed with: the first message that waits, or, where the person's last one is further back than what was
- * read, one word for the whole of it, since the first of a full page moves with every new message.
- */
-const anchorOf = (first, mine, read) => (mine >= 0 || read < HISTORY ? first.id : 'unanswered');
-
 /** WhatsApp, through OpenWA: `SessionGetChats` lists, `MessageHistory` reads; neither marks anything seen. */
-async function whatsapp({ call, since, now, signal }) {
+async function whatsapp({ call, since, now, ...limits }) {
   const session = jsonIn(await call('SessionFindAll', {})).find((one) => one.status === 'ready');
   if (!session) {
     throw new SourceError('needs_sign_in');
@@ -112,15 +120,13 @@ async function whatsapp({ call, since, now, signal }) {
   const chats = jsonIn(
     await call('SessionGetChats', { sessionId: session.id, limit: LISTED_CHATS }),
   );
-  const open = chats
-    .filter(
-      (chat) =>
-        !chat.muted &&
-        !chat.archived &&
-        (chat.kind === 'individual' || chat.kind === 'group') &&
-        chat.timestamp * 1000 >= since,
-    )
-    .slice(0, READ_CHATS);
+  const open = chats.filter(
+    (chat) =>
+      !chat.muted &&
+      !chat.archived &&
+      (chat.kind === 'individual' || chat.kind === 'group') &&
+      chat.timestamp * 1000 >= since,
+  );
   const examine = async (chat) => {
     const messages = jsonIn(
       await call('MessageHistory', { sessionId: session.id, chatId: chat.id, limit: HISTORY }),
@@ -140,24 +146,23 @@ async function whatsapp({ call, since, now, signal }) {
       says(message.body, session.phone) ||
       says(message.body, firstName(session.pushName));
     const group = chat.kind === 'group';
-    const theirs = messages
-      .slice(mine + 1)
-      .filter((message) => !CODE.test(message.body ?? '') && (!group || asks(message)));
-    const last = theirs.at(-1);
+    const theirs = messages.slice(mine + 1).filter((message) => !group || asks(message));
+    const waiting = theirs.filter((message) => !isLoginCode(message));
+    const last = waiting.at(-1);
     if (!last || last.timestamp * 1000 < since) {
-      return 'answered';
+      /** A code left out is no answer: what waited before it may still. */
+      return theirs.length > waiting.length ? null : 'answered';
     }
     if (!group && now - last.timestamp * 1000 < QUIET_MS) {
       return null;
     }
-    const anchor = anchorOf(theirs[0], mine, messages.length);
-    return itemOf(chat.id, anchor, chat.name, last.body || last.type);
+    return itemOf(chat.id, last.timestamp, chat.name, last.body || last.type);
   };
-  return examined(open, (chat) => chat.id, examine, signal);
+  return examined(open, (chat) => chat.id, examine, limits);
 }
 
 /** Telegram, through telegram-mcp: `list_chats` and `get_history` only read; `mark_as_read` is not registered at all. */
-async function telegram({ call, since, now, signal }) {
+async function telegram({ call, since, now, ...limits }) {
   const me = jsonIn(await call('get_me', {}));
   const answer = await call('list_chats', {
     limit: LISTED_CHATS,
@@ -165,50 +170,39 @@ async function telegram({ call, since, now, signal }) {
     unmuted_only: true,
   });
   const chats = textOf(answer).startsWith('No chats') ? [] : jsonIn(answer).results;
-  const open = chats
-    .filter(
-      (chat) =>
-        !chat.muted &&
-        !chat.archived &&
-        chat.type !== 'Channel' &&
-        chat.chat_id !== me.id &&
-        chat.chat_id !== TELEGRAM_SERVICE &&
-        /** Only a bot's username ends so. */
-        !/bot$/i.test(chat.username ?? ''),
-    )
-    .slice(0, READ_CHATS);
+  const open = chats.filter(
+    (chat) =>
+      !chat.muted &&
+      !chat.archived &&
+      chat.type !== 'Channel' &&
+      chat.chat_id !== me.id &&
+      chat.chat_id !== TELEGRAM_SERVICE &&
+      /** Only a bot's username ends so. */
+      !/bot$/i.test(chat.username ?? ''),
+  );
   const examine = async (chat) => {
     const messages = jsonIn(
       await call('get_history', { chat_id: chat.chat_id, limit: HISTORY }),
     ).results.sort((a, b) => a.id - b.id);
     const mine = messages.findLastIndex((message) => message.out);
-    const after = messages.slice(mine + 1).filter((message) => !CODE.test(message.text ?? ''));
     const sent = new Set(messages.filter((message) => message.out).map((message) => message.id));
     const asks = (message) =>
       sent.has(message.reply_to) ||
       says(message.text, me.username) ||
       says(message.text, firstName(me.name));
     const direct = chat.type === 'User';
-    let theirs = direct ? after : after.filter(asks);
-    let anchor = theirs[0] && anchorOf(theirs[0], mine, messages.length);
-    /**
-     * Telegram counts a mention and a reply to them, which the words may not show. Nothing here marks it read, so the chat is
-     * new again only once the person has written there, or is named once more.
-     */
-    if (theirs.length === 0 && chat.unread_mentions > 0 && after.length > 0) {
-      theirs = after;
-      anchor = mine >= 0 ? `after:${messages[mine].id}` : `mentions:${chat.unread_mentions}`;
-    }
-    const last = theirs.at(-1);
+    const waiting = messages.slice(mine + 1).filter((message) => direct || asks(message));
+    const last = waiting.at(-1);
     if (!last || Date.parse(last.date) < since) {
       return 'answered';
     }
     if (direct && now - Date.parse(last.date) < QUIET_MS) {
       return null;
     }
-    return itemOf(String(chat.chat_id), anchor, chat.name ?? chat.title, last.text ?? last.media);
+    const who = chat.name ?? chat.title;
+    return itemOf(String(chat.chat_id), last.date, who, last.text ?? last.media);
   };
-  return examined(open, (chat) => String(chat.chat_id), examine, signal);
+  return examined(open, (chat) => String(chat.chat_id), examine, limits);
 }
 
 /** The results of a Slack search, from the words its MCP server answers with. */
@@ -270,7 +264,7 @@ function slackWroteAt(raw, me) {
  * Slack, through its own MCP server: searches and reads, which move no read mark. Its answers say nothing of a muted channel,
  * and an archived one takes no message.
  */
-async function slack({ call, tools, since, now, signal }) {
+async function slack({ call, tools, since, now, ...limits }) {
   const described = (await tools()).find(
     (tool) => tool.name === 'slack_search_public_and_private',
   )?.description;
@@ -280,7 +274,7 @@ async function slack({ call, tools, since, now, signal }) {
   }
   /** `after:` leaves its own day out. */
   const after = new Date(since - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const search = async (query, channelTypes, direct) =>
+  const search = async (query, channelTypes) =>
     slackResults(
       await call('slack_search_public_and_private', {
         query,
@@ -289,17 +283,10 @@ async function slack({ call, tools, since, now, signal }) {
         include_context: false,
         limit: 20,
       }),
-    )
-      .filter(
-        (result) =>
-          result.from?.[2] !== me &&
-          Number(result.ts) * 1000 >= since &&
-          !CODE.test(result.said ?? ''),
-      )
-      .map((result) => ({ ...result, direct }));
+    ).filter((result) => result.from?.[2] !== me && Number(result.ts) * 1000 >= since);
   const found = [
-    ...(await search(`to:me after:${after}`, 'im', true)),
-    ...(await search(`<@${me}> after:${after}`, 'public_channel,private_channel,mpim', false)),
+    ...(await search(`to:me after:${after}`, 'im')).map((result) => ({ ...result, direct: true })),
+    ...(await search(`<@${me}> after:${after}`, 'public_channel,private_channel,mpim')),
   ];
   const channels = new Map();
   for (const result of found) {
@@ -314,18 +301,12 @@ async function slack({ call, tools, since, now, signal }) {
     );
   const examine = async ([channel, results]) => {
     results.sort((a, b) => Number(a.ts) - Number(b.ts));
+    const inChannel = await wroteIn(channel);
     const waiting = [];
-    let channelAt;
     for (const result of results) {
-      channelAt ??= await wroteIn(channel);
-      let wrote = channelAt;
-      /** A mention is answered in its thread as often as below it; a message with no thread may have none to read. */
-      if (result.thread) {
-        wrote = Math.max(wrote, await wroteIn(channel, result.thread));
-      } else if (!result.direct) {
-        wrote = Math.max(wrote, await wroteIn(channel, result.ts).catch(() => 0));
-      }
-      if (wrote < Number(result.ts)) {
+      /** Answered in its thread as often as below it; a message with no thread may have none to read. */
+      const inThread = await wroteIn(channel, result.thread ?? result.ts).catch(() => 0);
+      if (Math.max(inChannel, inThread) < Number(result.ts)) {
         waiting.push(result);
       }
     }
@@ -336,9 +317,9 @@ async function slack({ call, tools, since, now, signal }) {
     if (last.direct && now - Number(last.ts) * 1000 < QUIET_MS) {
       return null;
     }
-    return itemOf(channel, waiting[0].ts, last.from?.[1] ?? '', last.said);
+    return itemOf(channel, last.ts, last.from?.[1] ?? '', last.said);
   };
-  return examined([...channels].slice(0, READ_CHATS), ([channel]) => channel, examine, signal);
+  return examined([...channels], ([channel]) => channel, examine, limits);
 }
 
 const MESSAGING = { whatsapp, telegram, slack };
@@ -353,16 +334,25 @@ const isMessaging = (kind) => Object.hasOwn(MESSAGING, kind);
  * @param {(server: string, tool: string, args: object, signal?: AbortSignal) => Promise<object>} args.call
  * @param {(server: string) => Promise<object[]>} args.tools
  * @param {number} args.now
+ * @param {string} args.account whose this look is, to read first what its last one left
  * @param {AbortSignal} [args.signal] the account's time
  * @returns {Promise<{ items: object[], answered: string[] }>}
  */
-function waitingChats({ source, call, tools, now, signal = AbortSignal.timeout(ACCOUNT_MS) }) {
+function waitingChats({
+  source,
+  call,
+  tools,
+  now,
+  account,
+  signal = AbortSignal.timeout(ACCOUNT_MS),
+}) {
   return MESSAGING[source.kind]({
     call: (tool, args) => call(source.server, tool, args, signal),
     tools: () => tools(source.server),
     since: now - WINDOW_MS,
     now,
     signal,
+    account,
   });
 }
 

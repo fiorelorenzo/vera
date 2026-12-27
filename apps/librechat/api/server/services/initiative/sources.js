@@ -217,7 +217,8 @@ function createReader({ person, contextOf, agents, now }) {
       if (!isMessaging(source.kind)) {
         return connectorItems(source);
       }
-      const found = await waitingChats({ source, call, tools: session.tools, now });
+      const account = `${person.id}|${source.server}`;
+      const found = await waitingChats({ source, call, tools: session.tools, now, account });
       answered = found.answered;
       return found.items;
     };

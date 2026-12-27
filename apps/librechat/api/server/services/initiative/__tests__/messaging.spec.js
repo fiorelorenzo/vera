@@ -113,26 +113,52 @@ describe('WhatsApp chats that wait', () => {
     expect(found.ids).toEqual(['mention@g.us', 'lid@g.us', 'reply@g.us', 'name@g.us']);
   });
 
-  it('is one item from the first message that waits, and new again only after an answer', async () => {
-    const chats = [chat('asks@c.us')];
-    const look = async (history) => (await wa(chats, { 'asks@c.us': history })).items[0].hash;
+  it('is new again only when a newer message waits, however much of the chat is read', async () => {
+    const look = async (history, id = 'asks@c.us') =>
+      (await wa([chat(id)], { [id]: history })).items[0].hash;
     const first = await look([message('a1', { timestamp: at(2) })]);
-    expect(await look([message('a1', { timestamp: at(2) }), message('a2')])).toBe(first);
-    const after = [message('m', { fromMe: true, timestamp: at(1.5) }), message('a3')];
-    expect(await look([message('a1', { timestamp: at(2) }), ...after])).not.toBe(first);
-    /** A page full of theirs names no first one: the same word however far it moves. */
-    const page = (from) =>
-      Array.from({ length: 20 }, (_, i) => message(`p${from + i}`, { timestamp: at(2) }));
-    expect(await look(page(1))).toBe(await look(page(2)));
+    expect(
+      await look([message('a0', { timestamp: at(3) }), message('a1', { timestamp: at(2) })]),
+    ).toBe(first);
+    expect(await look([message('a1', { timestamp: at(2) }), message('a2')])).not.toBe(first);
+    /** Named again in a group whose own message is far back, on a page that stays full. */
+    const page = (asked) => [
+      ...Array.from({ length: 19 }, (_, i) => message(`n${i}`, { body: 'noise' })),
+      message('m', { body: 'Robin?', timestamp: at(asked) }),
+    ];
+    expect(await look(page(1), 'g@g.us')).not.toBe(await look(page(2), 'g@g.us'));
   });
 
-  it('leaves a direct chat alone for half an hour, and never shows a login code', async () => {
-    const found = await wa([chat('now@c.us'), chat('code@c.us')], {
+  it('leaves a direct chat alone for half an hour', async () => {
+    const found = await wa([chat('now@c.us')], {
       'now@c.us': [message('n1', { timestamp: at(0.2) })],
-      'code@c.us': [message('c1', { body: 'Your verification code is 123-456' })],
     });
     expect(found.items).toEqual([]);
-    expect(found.answered).toEqual(['code@c.us']);
+    expect(found.answered).toEqual([]);
+  });
+
+  it('leaves out a login code of a number that is no contact, and no other message', async () => {
+    const code = 'Your verification code is 123-456';
+    const found = await wa(
+      ['bank@c.us', 'friend@c.us', 'invoice@c.us', 'review@c.us'].map((id) => chat(id)),
+      {
+        'bank@c.us': [message('c1', { body: code })],
+        'friend@c.us': [message('c2', { body: code, contact: { name: 'Sam' } })],
+        'invoice@c.us': [message('c3', { body: 'check invoice 20261 and log in' })],
+        'review@c.us': [message('c4', { body: `code review at 1500, ${'and more '.repeat(20)}` })],
+      },
+    );
+    expect(found.ids).toEqual(['friend@c.us', 'invoice@c.us', 'review@c.us']);
+    expect(found.answered).toEqual([]);
+  });
+
+  it('reads first what the last look left', async () => {
+    const chats = Array.from({ length: 25 }, (_, i) => chat(`c${i}@c.us`));
+    const histories = Object.fromEntries(chats.map(({ id }) => [id, [message(id)]]));
+    const first = await wa(chats, histories);
+    const second = await wa(chats, histories);
+    expect(first.ids).toHaveLength(20);
+    expect(second.ids.slice(0, 5)).toEqual(chats.slice(20).map(({ id }) => id));
   });
 
   it('reads an answer handed as a file, and leaves a chat it cannot read as it was', async () => {
@@ -177,7 +203,7 @@ describe('Telegram chats that wait', () => {
         { chat_id: -5, title: 'Feed', type: 'Channel' },
         { chat_id: -6, title: 'Noise', type: 'Supergroup' },
         { chat_id: -7, title: 'Team', type: 'Supergroup' },
-        { chat_id: -8, title: 'Club', type: 'Group (Basic)', unread_mentions: 1 },
+        { chat_id: -8, title: 'Club', type: 'Group (Basic)' },
       ],
       {
         2: [said(10)],
@@ -185,17 +211,18 @@ describe('Telegram chats that wait', () => {
         4: [said(12)],
         '-6': [said(13)],
         '-7': [said(15, { reply_to: 14 }), said(14, { out: true })],
-        '-8': [said(16)],
+        '-8': [said(16, { text: 'Robin, coming?' })],
       },
     );
     expect(found.ids).toEqual(['2', '-7', '-8']);
   });
 
-  it('start nothing again while a busy group only says more beside an unread mention', async () => {
+  it('start nothing again while a busy group only says more', async () => {
     const group = [{ chat_id: -9, title: 'Busy', type: 'Supergroup', unread_mentions: 1 }];
     const look = async (history) => (await tg(group, { '-9': history })).items[0].hash;
-    const first = await look([said(21, { out: true }), said(22)]);
-    expect(await look([said(21, { out: true }), said(22), said(23)])).toBe(first);
+    const named = said(22, { text: 'Robin?' });
+    const first = await look([named]);
+    expect(await look([named, said(23)])).toBe(first);
   });
 
   it('are none where no chat is listed', async () => {

@@ -451,6 +451,22 @@ describe('the check for something new', () => {
     expect(await after(HOUR)).toEqual([]);
   });
 
+  it('starts a round of a chat that keeps failing no third time', async () => {
+    let held = [];
+    const { after, runRound } = setup({
+      fetchSources: async () => [{ id: 'chat', sources: [{ server: 'wa', kind: 'whatsapp' }] }],
+      readerFor: async () => async (_voice, source) => (source.kind === 'chats' ? [] : held),
+      hasMatters: async () => false,
+    });
+    await after(0);
+    held = [{ hash: 'h1', id: 'c1' }];
+    runRound.mockRejectedValue(new Error('down'));
+    await after(HOUR);
+    await after(HOUR);
+    expect(runRound).toHaveBeenCalledTimes(1);
+    expect(await after(HOUR)).toEqual([]);
+  });
+
   it('keeps a chat that waits when it was not read this time', async () => {
     let held = [];
     const { after, runRound } = setup({

@@ -360,10 +360,7 @@ function createInitiativeCheck({
         counts.set(kind, (counts.get(kind) ?? 0) + 1);
       }
       /** News that arrived since gives the round its second chance back. */
-      const total = (entries) => entries.reduce((sum, [, count]) => sum + count, 0);
-      const retried =
-        waiting?.retried === true &&
-        total([...counts]) === total((waiting.news ?? []).map(({ kind, count }) => [kind, count]));
+      const retried = waiting?.retried === true && own.get(voice.id).length === 0;
       if (
         counts.size === 0 &&
         !waiting &&
