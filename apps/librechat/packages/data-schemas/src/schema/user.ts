@@ -98,8 +98,9 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       type: String,
       default: SystemRoles.USER,
     },
-    /* TENANT-ONLY: the person's other head roles, beside `role` (tenant/rolesHeld.ts). */
+    /* TENANT-ONLY: the person's other head roles, and the `role` they were written beside (tenant/rolesHeld.ts). */
     extraRoles: { type: [String], default: undefined },
+    extraRolesFor: { type: String },
     googleId: {
       type: String,
     },
