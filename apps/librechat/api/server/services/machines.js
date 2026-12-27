@@ -8,7 +8,6 @@ const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { canSee } = require('~/server/services/tenantAccess');
 const { ownersOf } = require('~/server/services/tenantAvatars');
 const { isAccessEnded } = require('~/server/services/accessEnded');
-const { tell } = require('~/server/services/outside/notices');
 
 /**
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("Machines: pairing and the relay").
@@ -877,6 +876,8 @@ async function authenticateKey(key, { allowRevoked = false } = {}) {
  * and whose key ends within the notice.
  */
 async function sweepKeys(now = Date.now()) {
+  /* Loaded here: the notices reach the head's models, which every reader of a machine need not load. */
+  const { tell } = require('~/server/services/outside/notices');
   /* Their last use is never later than now, so now is the later of the two. */
   await Machine.updateMany(
     { endCountsFrom: null },
