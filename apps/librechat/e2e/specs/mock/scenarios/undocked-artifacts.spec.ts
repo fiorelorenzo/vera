@@ -3,6 +3,7 @@ import {
   MOCK_ENDPOINTS,
   NEW_CHAT_PATH,
   messagesView,
+  runHeldPreview,
   selectMockEndpoint,
   sendMessage,
   sendMessageAndWaitForCompletion,
@@ -98,7 +99,8 @@ test.describe('undocked artifacts pane', () => {
     page,
   }) => {
     test.setTimeout(90000);
-    await openHtmlArtifact(page);
+    const panel = await openHtmlArtifact(page);
+    await runHeldPreview(panel);
 
     const popup = await undock(page);
     const pane = popup.locator(UNDOCKED_PANE);
