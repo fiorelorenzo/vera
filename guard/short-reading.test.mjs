@@ -80,6 +80,8 @@ test("a uid written twice holds back the elements that carry it and no other", (
     ),
     [" uid=1_1 \"* \"", " uid=1_1 \"* \"", " uid=1_2 link \"Docs\"", " uid=1_4 link \"* Name\"", "  uid=1_1 \"* \"", "  uid=1_5 \"Name\""],
   );
+  // Its own uid is its own, but its text's is written again elsewhere.
+  assert.equal(under("  uid=1_1 link \"Go\"", "    uid=1_2 StaticText \"Go\"", "  uid=1_2 StaticText \"Stop\"").length, 3);
 });
 
 test("a name that says anything else takes nothing from inside", () => {
