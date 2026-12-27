@@ -42,10 +42,31 @@ const codePoint = (hex: string, radix: number, kept: string): string => {
   return value <= 0x10ffff ? String.fromCodePoint(value) : kept;
 };
 
-/** A diagram's source with the spellings mermaid, YAML, JSON, CSS and HTML would undo already undone. */
-function decodeDiagram(source: string): string {
-  const unescaped = source
-    .replace(/\\\r?\n\s*/g, '')
+/**
+ * The keys mermaid's `secure` list refuses from a directive or a frontmatter, however either is spelled: mermaid's own
+ * defaults and the ones that change what drawing requests. The lock under the patterns below; a press lifts it.
+ */
+export const LOCKED_DIAGRAM_KEYS: readonly string[] = [
+  'secure',
+  'securityLevel',
+  'startOnLoad',
+  'maxTextSize',
+  'suppressErrorRendering',
+  'maxEdges',
+  'themeCSS',
+  'fontFamily',
+  'altFontFamily',
+  'htmlLabels',
+  'dompurifyConfig',
+];
+
+/**
+ * A diagram's source with the spellings mermaid, YAML, JSON, CSS and HTML would undo already undone. `spaced` reads a
+ * written `\t`, `\n`, `\f` or `\r` as the white space JSON and YAML make of it, which CSS takes after a hex escape.
+ */
+function decodeDiagram(source: string, spaced: boolean): string {
+  const joined = source.replace(/\\\r?\n\s*/g, '');
+  const unescaped = (spaced ? joined.replace(/\\[tnfr]/g, ' ') : joined)
     .replace(
       /\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|U([0-9a-f]{8}))/gi,
       (kept, x?: string, u?: string, long?: string) => codePoint(x ?? u ?? long ?? '', 16, kept),
@@ -64,8 +85,12 @@ function decodeDiagram(source: string): string {
   return decoder.value;
 }
 
-/** What makes mermaid request a file while it draws: a picture in a shape, an icon address, CSS. */
+/**
+ * What makes mermaid request a file while it draws: a picture in a shape, an icon address, CSS. `%%}%%` is what
+ * mermaid's cleaner removes to join two halves into a directive.
+ */
 const REACHES: readonly RegExp[] = [
+  /%%\}%%/,
   /url\s*\(\s*(?!["']?\s*(?:#|data:))/i,
   /@import|image-set\s*\(/i,
   /!\[[^\]]*\]\s*\(/,
@@ -179,8 +204,8 @@ function configures(source: string): boolean {
  * none or not all of them: it is held for what it could request, not for an address that can be spelled out.
  */
 export function diagramReach(source: string): readonly string[] | null {
-  const decoded = decodeDiagram(source);
-  const reaches = [source, decoded].some(
+  const decoded = decodeDiagram(source, true);
+  const reaches = [source, decoded, decodeDiagram(source, false)].some(
     (text) =>
       OTHER_TAG.test(text.replace(STEREOTYPE, '')) || REACHES.some((pattern) => pattern.test(text)),
   );

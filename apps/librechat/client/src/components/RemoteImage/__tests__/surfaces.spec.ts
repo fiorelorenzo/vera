@@ -262,7 +262,7 @@ function componentsOf(renderer: string): string {
   }
   let depth = 0;
   for (let i = at + 'components='.length; i < renderer.length; i++) {
-    depth += renderer[i] === '{' ? 1 : renderer[i] === '}' ? -1 : 0;
+    depth += Number(renderer[i] === '{') - Number(renderer[i] === '}');
     if (depth === 0) {
       return renderer.slice(at + 'components={'.length, i);
     }

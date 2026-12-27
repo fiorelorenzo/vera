@@ -9,7 +9,7 @@ import { MERMAID_ARTIFACT_TYPE, type Artifact } from '~/common/artifacts';
 import { artifactRowKind } from '~/utils/artifacts';
 import useSvgProcessing from './useSvgProcessing';
 import HeldDiagram from '~/components/RemoteImage/HeldDiagram';
-import { usePressed } from '~/components/RemoteImage/store';
+import { PressedDiagramContext, usePressed } from '~/components/RemoteImage/store';
 import { diagramReach } from '~/utils/remoteImage';
 import { useMessageContext } from '~/Providers';
 import useMermaidZoom from './useMermaidZoom';
@@ -206,7 +206,11 @@ export const MermaidRenderer = memo(function MermaidRenderer(props: MermaidRende
   if (addresses != null && !pressed) {
     return <HeldDiagram source={props.children} addresses={addresses} onDraw={press} />;
   }
-  return <DrawnDiagram {...props} />;
+  return (
+    <PressedDiagramContext.Provider value={pressed}>
+      <DrawnDiagram {...props} />
+    </PressedDiagramContext.Provider>
+  );
 });
 
 function DrawnDiagram({

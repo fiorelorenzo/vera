@@ -9,7 +9,8 @@ export default function HeldPage({ source, onRun }: { source: string; onRun: () 
       <Button
         type="button"
         variant="outline"
-        className="h-auto max-w-full shrink-0 py-2 text-start whitespace-normal"
+        size="roomy"
+        className="h-auto max-w-full shrink-0 text-start whitespace-normal"
         onClick={onRun}
       >
         {localize('com_ui_run_page')}

@@ -1,3 +1,4 @@
+import { createContext } from 'react';
 import { atom, useAtom } from 'jotai';
 
 /**
@@ -10,3 +11,6 @@ export function usePressed(key: string): [boolean, () => void] {
   const [pressed, setPressed] = useAtom(pressedAtom);
   return [pressed.has(key), () => setPressed((before) => new Set(before).add(key))];
 }
+
+/** Set over a held diagram the person pressed to draw: mermaid's lock on what a diagram configures is lifted for it. */
+export const PressedDiagramContext = createContext(false);
