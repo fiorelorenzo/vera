@@ -1,0 +1,120 @@
+// Where the memory is, written down so that no render can point Hindsight somewhere else by itself. A Hindsight started on another database does not fail: it migrates what it finds,
+// an empty one too, and answers from it, so a changed `memory.database.url` (or one added to a live installation, or taken off) would leave the person with an empty or an old memory
+// and nothing that says so. `<state>/update/hindsight-database.json` names the outside database the memory is in; the bundled one, every installation's until it names another, writes
+// nothing. Every render goes through `settleDatabase` and refuses any other place than the one recorded.
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DATABASE_ENV, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
+import { HINDSIGHT_NETWORK } from "../../services/memory-gate/hindsight-compose.mjs";
+import { checkDatabase } from "../backup/outside-db.mjs";
+import { readStamp } from "./reembed.mjs";
+import { readJson, updatePaths, writeJson } from "./state.mjs";
+
+/** The Postgres of Hindsight's image, in the data volume. */
+export const BUNDLED = "bundled";
+
+/** Where the text of a rendered `hindsight.env` puts the memory, or null for no text. */
+export function databaseOf(envText) {
+  if (typeof envText !== "string") return null;
+  const url = databaseUrlOf(envText);
+  return url === null ? BUNDLED : locationOf(parseDatabaseUrl(url, DATABASE_ENV));
+}
+
+export const readDatabaseStamp = (state) => readJson(updatePaths(state).databaseStamp)?.database ?? null;
+/** The address the mark was last found at, when the database has been given another since. */
+export const readDatabaseMoved = (state) => readJson(updatePaths(state).databaseStamp)?.moved ?? null;
+
+/** The outside database this installation's memory is in, or null: what the stamp records, else what the last render wrote. */
+export function outsideMemory(state) {
+  const file = join(state, "hindsight.env");
+  const where = readDatabaseStamp(state) ?? databaseOf(existsSync(file) ? readFileSync(file, "utf8") : null);
+  return where === null || where === BUNDLED ? null : where;
+}
+
+/** The token that marks this installation's outside database (`databaseCheckSql`): made once, kept beside where the database is. */
+export function claimOf(state) {
+  const file = updatePaths(state).databaseStamp;
+  const stamp = readJson(file);
+  if (stamp?.claim) return stamp.claim;
+  const claim = randomUUID();
+  writeJson(file, { ...stamp, claim });
+  return claim;
+}
+
+/**
+ * The dump of an outside database that an update emptied the database to load and did not finish loading, or null. Until it is in, nothing but the updater may render, start or back
+ * up: Hindsight would migrate what is left and serve it, and what it wrote meanwhile would be dropped by the load that finishes.
+ */
+export const halfRestoredDump = (state) => readJson(updatePaths(state).data)?.copies?.find((c) => c.dump && c.phase === "restoring")?.copy ?? null;
+
+/** In the environment of the renders the updater makes, which it makes while the database is being put back. */
+export const UPDATER_RENDER = "VERA_UPDATER_RENDER";
+
+export const halfRestoredWhy = (copy) => `the memory's database is half put back from ${copy}: \`veractl update\` finishes that, and anything started or copied now would read or change what is left of it`;
+
+const said = (where) => (where === BUNDLED ? "the bundled Postgres (the data volume)" : `the database ${where}`);
+
+/**
+ * Called by every render before it writes `hindsight.env`. Where the memory is: what the stamp records, else what the file the last render left says, else, for an installation whose
+ * Hindsight was rendered before (memory switched off since), the bundled one. An installation that has none of the three is new and may name either.
+ *
+ * Another address for a marked outside database is taken for a rename and written down with the address the mark was last found at (`moved`): whatever starts Hindsight finds the mark
+ * there first (`checkRecordedDatabase`), so that an empty database is not served under the new name.
+ * @param {{ state: string, previousEnv: string | null, nextEnv: string }} args - the text of `hindsight.env` before this render writes it, and the one it will write
+ */
+export function settleDatabase({ state, previousEnv, nextEnv }) {
+  const to = databaseOf(nextEnv);
+  const recorded = readDatabaseStamp(state);
+  const from = recorded ?? databaseOf(previousEnv) ?? (readStamp(state) === null ? null : BUNDLED);
+  if (from !== null && from !== to) {
+    const stamp = readJson(updatePaths(state).databaseStamp);
+    if (stamp?.claim && recorded !== null && recorded !== BUNDLED && to !== BUNDLED) {
+      const found = stamp.moved ?? recorded;
+      writeJson(updatePaths(state).databaseStamp, { database: to, claim: stamp.claim, ...(to === found ? {} : { moved: found }) });
+      return;
+    }
+    const undo = recorded === null ? "" : ` If ${said(from)} never held a memory (a first install that named the wrong one), remove ${updatePaths(state).databaseStamp} and render again.`;
+    throw new Error(
+      `render: the memory of this installation is in ${said(from)} and tenant.yaml now puts it in ${said(to)}. A render does not move a memory: Hindsight started there would answer from whatever it holds, ` +
+        `nothing at all if it is new. Set memory.database back to what it was.${undo}`,
+    );
+  }
+  if (recorded === null && to !== BUNDLED) {
+    writeJson(updatePaths(state).databaseStamp, { database: to });
+    claimOf(state);
+  }
+}
+
+/** `checkDatabase` as this installation's record asks for it: with its claim and, after its address changed, the mark already there; finding it settles the change. */
+export async function checkRecordedDatabase({ state, url, tenant, project, alone = false, exec }) {
+  const file = updatePaths(state).databaseStamp;
+  const claim = claimOf(state);
+  const { moved, ...stamp } = readJson(file);
+  await checkDatabase({ url, claim, tenant, project, alone, requireMark: moved !== undefined, exec });
+  if (moved !== undefined) writeJson(file, stamp);
+}
+
+/**
+ * An outside memory database is checked, and marked as this installation's, before Hindsight starts on it, by `up` and by the installer. Throws what it refuses; says why when the
+ * database could not be asked, and the caller then leaves Hindsight as it is. Null when it was accepted, and for the bundled one, which asks nothing.
+ * @param {{ state: string, tenantId: string, composeArgs: string[], project: string, exec: (args: string[], options?: object) => Promise<{ code: number, stdout: string, stderr: string }>, log: (line: string) => void }} args - `composeArgs`: `compose` and the project's own arguments
+ */
+export async function claimOutsideDatabase({ state, tenantId, composeArgs, project, exec, log }) {
+  const file = join(state, "hindsight.env");
+  const url = databaseUrlOf(existsSync(file) ? readFileSync(file, "utf8") : null);
+  if (!url) return null;
+  // Hindsight's bridge is there once a container on it has been made, which the check's needs before the first `up`.
+  if ((await exec(["network", "inspect", HINDSIGHT_NETWORK.name])).code !== 0) {
+    const made = await exec([...composeArgs, "create", "hindsight"]);
+    if (made.code !== 0) throw new Error(`memory: docker compose create hindsight failed (exit ${made.code}): ${made.stderr.trim().slice(-300)}`);
+  }
+  log("checking the memory's database ...");
+  try {
+    await checkRecordedDatabase({ state, url, tenant: tenantId, project, exec });
+  } catch (err) {
+    if (err.refused !== false) throw err;
+    return err.message;
+  }
+  return null;
+}

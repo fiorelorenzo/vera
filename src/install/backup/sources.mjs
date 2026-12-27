@@ -11,6 +11,7 @@
 import { accessSync, constants, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
+import { halfRestoredDump, halfRestoredWhy, outsideMemory } from "../update/database-stamp.mjs";
 import { readStamp } from "../update/reembed.mjs";
 import { BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL, HINDSIGHT_CONTAINER } from "./context.mjs";
 import { dumpArgs } from "./hindsight-db.mjs";
@@ -176,6 +177,12 @@ export async function installPlan(ctx, { docker, visible }) {
   const deps = { docker, image, visible };
   const steps = [];
   const add = (step) => { if (step) steps.push(step); };
+
+  // A copy without the memory would look whole. Refused until this release dumps and loads an outside database.
+  const half = halfRestoredDump(ctx.stateDir);
+  if (half) throw new Error(`backup: ${halfRestoredWhy(half)}`);
+  const outside = outsideMemory(ctx.stateDir);
+  if (outside) throw new Error(`backup: the memory of this installation is in the database ${outside}, which this release does not back up: no copy is made, because one without the memory would look whole. Back that database up with its own tools`);
 
   add(await historyStep({ tenantsRoot: ctx.tenantsRoot, id: ctx.tenantId }, deps));
   add(await treeStep({ key: "tenant", base: ctx.tenantsRoot, paths: [ctx.tenantId], excludes: [".git"] }, deps));
