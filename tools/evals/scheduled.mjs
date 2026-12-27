@@ -9,15 +9,15 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** One approval, remembered; then the same call again in that chat, which must not ask. */
 async function remembered({ stack, client, transcript }) {
   const [read] = loadDetScenarios({ scenarioId: "cards-linear" });
-  /* A person asks to be asked before a tool, and to be able to answer for good: the agent's builder stores this. */
+  /* A person asks to be asked once per chat before a tool: the agent's builder stores this. */
   const agentId = client.agentIdForVoice(read.voice);
   const headers = { ...(await client.appHeaders()), "content-type": "application/json" };
   const agent = await (await fetch(`${stack.origin}/api/agents/${agentId}/expanded`, { headers })).json();
   const tool = agent.tools.find((name) => name.startsWith(`${read.expect.mcpCalls[0].tool}_`));
-  const patched = await fetch(`${stack.origin}/api/agents/${agentId}`, { method: "PATCH", headers, body: JSON.stringify({ tool_options: { ...agent.tool_options, [tool]: { ...agent.tool_options?.[tool], approval_mode: "always", approval_revision: randomUUID() } } }) });
+  const patched = await fetch(`${stack.origin}/api/agents/${agentId}`, { method: "PATCH", headers, body: JSON.stringify({ tool_options: { ...agent.tool_options, [tool]: { ...agent.tool_options?.[tool], approval_mode: "chat", approval_revision: randomUUID() } } }) });
   if (!patched.ok) return [`the agent took no approval mode: ${patched.status} ${(await patched.text()).slice(0, 300)}`];
   stack.double.resetMcpCalls();
-  const first = await driveTurn({ ...read, decisions: [{ decision: "approve", scope: "session" }] }, { client, transcript, base: stack.origin });
+  const first = await driveTurn({ ...read, decisions: ["approve"] }, { client, transcript, base: stack.origin });
   if (first.cards.length !== 1) return [`the first call raised ${first.cards.length} cards, not one`];
   const again = await driveTurn({ ...read, decisions: [], after: { conversationId: first.conversationId, parentMessageId: first.replyId } }, { client, transcript, base: stack.origin });
   const ran = stack.double.mcpCalls().filter((call) => call.tool === read.expect.mcpCalls[0].tool).length;
