@@ -72,9 +72,10 @@ const rightPanel = atom<RightPanelId | null>({
 
 /**
  * On a phone the head does not raise the sheet by itself: a strip above the composer says a browser is in use (or that it waits
- * for the person) and opens the sheet on a tap. The profile it is about, and why it is there.
+ * for the person) and opens the sheet on a tap. It holds the profile it is about; whether that one waits is read live from
+ * the activity.
  */
-const browserStrip = atom<{ profile: string; kind: 'driving' | 'attention' } | null>({
+const browserStrip = atom<{ profile: string } | null>({
   key: 'browserStrip',
   default: null,
 });

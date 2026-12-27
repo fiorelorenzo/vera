@@ -9,6 +9,7 @@ import type {
 import type { LCAvailableTools, ParsedServerConfig } from './types';
 import { DEFAULT_LOOKUP_CONCURRENCY } from '~/utils/concurrency';
 import { MCP_APPS_CAPABILITY_PROFILE, STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
+import type { MCPClientCapabilityProfile } from './capabilities';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { requiresEphemeralUserConnection } from './utils';
 
@@ -54,6 +55,8 @@ export interface MCPLastToolListScope {
   serverName: string;
   /** `getMCPToolCatalogGeneration`: address, transport, authentication and capability profile. */
   configGeneration: string;
+  /** The profile `configGeneration` was taken under: each keeps its own list and note. */
+  capabilityProfile?: MCPClientCapabilityProfile;
   /** The server signs the person in (`signsInByOAuth`): its list stands only under the sign-in that read it, while that holds. */
   underSignIn?: boolean;
   /** The server is a service of somebody else (`isOfAnotherService`): its list is no matter of this program's build. */
@@ -147,7 +150,7 @@ export function createMCPLastToolLists(
 
   return {
     async load(scope) {
-      const { userId, serverName, underSignIn } = scope;
+      const { userId, serverName, capabilityProfile, underSignIn } = scope;
       let credential: string | undefined;
       if (underSignIn) {
         const held = await signIn?.(userId, serverName);
@@ -159,7 +162,7 @@ export function createMCPLastToolLists(
         credential = held;
       }
       const tools = await methods.findMCPLastToolList(
-        { userId, serverName },
+        { userId, serverName, capabilityProfile },
         listKeyOf(scope),
         credential,
       );
@@ -174,7 +177,7 @@ export function createMCPLastToolLists(
       return tools == null ? null : (JSON.parse(tools) as LCAvailableTools);
     },
     async save(scope) {
-      const { userId, serverName, tools, underSignIn, signInId } = scope;
+      const { userId, serverName, capabilityProfile, tools, underSignIn, signInId } = scope;
       const credential = underSignIn ? await signIn?.(userId, serverName) : undefined;
       /** A list is kept only when the connection that read it used the sign-in the person holds. */
       if (underSignIn && (credential == null || credential !== signInId)) {
@@ -184,6 +187,7 @@ export function createMCPLastToolLists(
         ...(credential != null && { credential }),
         userId,
         serverName,
+        capabilityProfile,
         key: listKeyOf(scope),
         tools: JSON.stringify(tools),
       });
@@ -199,9 +203,9 @@ export function createMCPLastToolLists(
       await methods.deleteMCPListUnlessUnder({ userId, serverName }, held);
     },
     holders: () => methods.findMCPLastToolListHolders(),
-    async loadHold({ userId, serverName, configGeneration }) {
+    async loadHold({ userId, serverName, capabilityProfile, configGeneration }) {
       const found = await methods.findMCPServerHold(
-        { userId, serverName },
+        { userId, serverName, capabilityProfile },
         noteKeyOf(configGeneration),
       );
       return (
@@ -212,10 +216,11 @@ export function createMCPLastToolLists(
         }
       );
     },
-    async saveHold({ userId, serverName, configGeneration, hold }) {
+    async saveHold({ userId, serverName, capabilityProfile, configGeneration, hold }) {
       await methods.saveMCPServerHold({
         userId,
         serverName,
+        capabilityProfile,
         key: noteKeyOf(configGeneration),
         needsSignIn: hold.needsSignIn,
         failures: hold.failures,

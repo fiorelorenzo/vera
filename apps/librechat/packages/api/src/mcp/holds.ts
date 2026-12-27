@@ -119,6 +119,7 @@ async function restore(
     store?.loadHold?.({
       userId: scope.userId,
       serverName: scope.serverName,
+      capabilityProfile: scope.capabilityProfile,
       configGeneration: configKey,
     }),
   );
@@ -190,6 +191,7 @@ export async function holdMCPServer(
       await store?.saveHold?.({
         userId: scope.userId,
         serverName: scope.serverName,
+        capabilityProfile: scope.capabilityProfile,
         configGeneration: record.configKey,
         hold: {
           needsSignIn: hold.needsSignIn,

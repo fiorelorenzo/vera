@@ -271,6 +271,18 @@ function verbOf(tool: string, args: Record<string, unknown>): BrowserVerb {
   return VERB_OF_TOOL[tool] ?? 'other';
 }
 
+/** The browser server a call of a message is on and the kind of step it is, or `null` for any other call. Nothing of its arguments is kept. */
+export function browserStepOf(
+  call: Record<string, unknown>,
+): { server: string; verb: BrowserVerb } | null {
+  const mount = splitMountedTool(call.name, call.mcpServerName);
+  if (mount == null || !isBrowserServer(mount.server)) {
+    return null;
+  }
+  const args = mount.tool === 'navigate_page' ? argsRecord(call.args) : {};
+  return { server: mount.server, verb: verbOf(mount.tool, args) };
+}
+
 /**
  * Chrome names a page that has no `<title>` by its address, scheme left out. Such a "title" would put a path or a query
  * on the chip, so it counts as no title and the chip shows the host: the title is the address, the address without its

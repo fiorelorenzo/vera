@@ -97,6 +97,7 @@ export interface MCPToolCacheDeps {
       userId: string;
       serverName: string;
       configGeneration: string;
+      capabilityProfile?: MCPClientCapabilityProfile;
       publicationGeneration: string;
       /** TENANT-ONLY: also keep this list across restarts (`lastTools.ts`). */
       keepAcrossRestarts?: boolean;
@@ -120,6 +121,7 @@ export interface MCPToolCacheDeps {
     userId: string;
     serverName: string;
     configGeneration: string;
+    capabilityProfile?: MCPClientCapabilityProfile;
     underSignIn?: boolean;
     anyRelease?: boolean;
   }) => Promise<LCAvailableTools | null>;
@@ -391,6 +393,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
             userId,
             serverName,
             configGeneration,
+            capabilityProfile,
             publicationGeneration,
             keepAcrossRestarts: resolvedConfig != null && isKeptAcrossRestarts(resolvedConfig),
             underSignIn: resolvedConfig != null && signsInByOAuth(resolvedConfig),
@@ -606,6 +609,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
           userId,
           serverName,
           configGeneration,
+          capabilityProfile,
           publicationGeneration,
           keepAcrossRestarts: resolvedConfig != null && isKeptAcrossRestarts(resolvedConfig),
           underSignIn: resolvedConfig != null && signsInByOAuth(resolvedConfig),
@@ -730,6 +734,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
         userId,
         serverName,
         configGeneration,
+        capabilityProfile,
         underSignIn: signsInByOAuth(serverConfig),
         anyRelease: isOfAnotherService(serverConfig),
       });

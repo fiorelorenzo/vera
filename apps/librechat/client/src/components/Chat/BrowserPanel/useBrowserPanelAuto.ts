@@ -109,10 +109,7 @@ export default function useBrowserPanelAuto(): void {
     }
     if (mode === 'sheet') {
       if (!open) {
-        setStrip({
-          profile: want.profile,
-          kind: want.kind === 'driving' ? 'driving' : 'attention',
-        });
+        setStrip({ profile: want.profile });
       }
       return;
     }

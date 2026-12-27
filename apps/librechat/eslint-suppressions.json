@@ -60,7 +60,7 @@
   },
   "client/src/components/Chat/BrowserPanel/BrowserStrip.tsx": {
     "shadcn/no-arbitrary-values": {
-      "count": 2
+      "count": 1
     }
   },
   "client/src/components/Chat/BrowserPanel/PanelActivity.tsx": {
