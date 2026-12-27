@@ -11,7 +11,36 @@
  *     waits for the person (there is no grace, no countdown and no pin);
  *   - a panel the person opened never closes by itself, and a close the person made during a turn holds until the next one.
  */
+import { Constants } from 'librechat-data-provider';
 import type { ActivityFeed, ActivityState } from '~/hooks/Activity/activityModel';
+
+/**
+ * One turn of one chat: `turn` counts from 0 in each conversation, so it says nothing without it. `run` is when its
+ * generation started (this page's clock), which is all that a new chat keeps when it takes its id mid-turn.
+ */
+export interface TurnMark {
+  conversationId: string;
+  turn: number;
+  run: number | null;
+}
+
+/** The last turn something was done in, by conversation. */
+export type TurnMarks = Map<string, TurnMark>;
+
+/** Whether `marks` already holds this turn, under its conversation or under the new chat it was before it had an id. */
+export function marked(marks: ReadonlyMap<string, TurnMark>, now: TurnMark): boolean {
+  const own = marks.get(now.conversationId);
+  // Every new chat is `new` until it has an id: its turns are told apart by their run too.
+  if (
+    own != null &&
+    own.turn === now.turn &&
+    (now.conversationId !== Constants.NEW_CONVO || own.run === now.run)
+  ) {
+    return true;
+  }
+  const before = marks.get(Constants.NEW_CONVO);
+  return now.conversationId !== Constants.NEW_CONVO && now.run != null && before?.run === now.run;
+}
 
 /**
  * What the feed said, when the turn ended, of each profile the chat drove: when its tabs last moved (the service's clock),

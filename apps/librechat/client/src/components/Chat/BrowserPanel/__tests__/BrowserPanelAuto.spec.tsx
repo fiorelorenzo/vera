@@ -12,6 +12,7 @@ import {
   isSubmittingFamily,
   pendingApprovalActionFamily,
   reduceSubagentProgress,
+  submissionStartFamily,
   subagentProgressByToolCallId,
   subagentProgressKey,
 } from '@librechat/chat/react';
@@ -154,8 +155,13 @@ const approval = (id: string, name: string): Agents.PendingAction =>
   }) as Agents.PendingAction;
 
 interface Controls {
+  /** A send starts a generation now; `false` ends it. */
   submitting: (value: boolean) => void;
-  messages: (list: TMessage[]) => void;
+  /** A reloaded page attaches to the generation that started at `startedAt`. */
+  resume: (startedAt: number) => void;
+  /** The person goes to another chat (or the new one takes its id). */
+  conversation: (conversationId: string) => void;
+  messages: (list: TMessage[], conversationId?: string) => void;
   pending: (action: Agents.PendingAction | null) => void;
   person: (panel: 'browser' | 'questions' | null) => void;
   /** The stream folds a helper's own updates for the subagent call at `index` of the response. */
@@ -195,9 +201,22 @@ function Host() {
 function Wiring({ client, jotai }: { client: QueryClient; jotai: ReturnType<typeof createStore> }) {
   const setSubmitting = useSetAtom(isSubmittingFamily(0));
   const setPanel = useSetRecoilState(store.rightPanel);
+  const setConversation = useSetRecoilState(store.conversationByIndex(0));
   controls = {
-    submitting: (value) => setSubmitting(value),
-    messages: (list) => client.setQueryData([QueryKeys.messages, CONVO], list),
+    submitting: (value) => {
+      if (value) {
+        jest.advanceTimersByTime(1000);
+        jotai.set(submissionStartFamily(0), Date.now());
+      }
+      setSubmitting(value);
+    },
+    resume: (startedAt) => {
+      jotai.set(submissionStartFamily(0), startedAt);
+      setSubmitting(true);
+    },
+    conversation: (conversationId) => setConversation({ conversationId } as never),
+    messages: (list, conversationId = CONVO) =>
+      client.setQueryData([QueryKeys.messages, conversationId], list),
     pending: (action) => jotai.set(pendingApprovalActionFamily(CONVO), action),
     person: (panel) => setPanel(panel),
     reading: (on) =>
@@ -650,19 +669,103 @@ describe("a helper's browser call moves the head like the voice's own", () => {
     expect(readout.panel).toBe('browser');
   });
 
+  /** A reloaded page: the generation is the one that started at `startedAt`, and the helper's next call is streamed. */
+  const reload = async (startedAt: number, conversationId = 'convo-1') => {
+    const view = mount();
+    await step(() => controls.conversation(conversationId));
+    await step(() => controls.resume(startedAt));
+    await step(() => controls.messages([assistant([helper])], conversationId));
+    await step(() => controls.helper('sub-1', 0, on('click')));
+    return view;
+  };
+  /** The turn of a helper in any chat. */
+  const drive = async (conversationId: string) => {
+    await step(() => controls.messages([assistant([helper])], conversationId));
+    await step(() => controls.helper('sub-1', 0, on('click')));
+  };
+  /** The person presses the browser button off. */
+  const close = async () => {
+    jest.advanceTimersByTime(1000);
+    await step(() => controls.person(null));
+  };
+
   it('stays closed when the page is reloaded in the same turn', async () => {
     const first = mount();
     await delegate();
+    const startedAt = Date.now();
     expect(readout.panel).toBe('browser');
-    await step(() => controls.person(null));
+    await close();
     first.unmount();
+    await reload(startedAt);
+    expect(readout.panel).toBeNull();
+  });
+
+  it('opens again for a later generation of the same request after a reload', async () => {
+    const first = mount();
+    await delegate();
+    await close();
+    first.unmount();
+    // The run ended while the page was away; the person regenerates the answer.
     mount();
     await delegate();
-    expect(readout.panel).toBeNull();
-    // Another turn is not the one the person closed it in.
-    await end();
-    await delegate('m3');
     expect(readout.panel).toBe('browser');
+  });
+
+  it('opens in a second chat whose turn has the same number', async () => {
+    mount();
+    await delegate();
+    await end();
+    expect(readout.panel).toBeNull();
+    await step(() => controls.conversation('convo-2'));
+    await step(() => controls.submitting(true));
+    await drive('convo-2');
+    expect(readout.panel).toBe('browser');
+  });
+
+  it('keeps each of two running chats closed or open on its own', async () => {
+    const first = mount();
+    await delegate();
+    const startedAt = Date.now();
+    await close();
+    await step(() => controls.conversation('convo-2'));
+    await drive('convo-2');
+    expect(readout.panel).toBe('browser');
+    await close();
+    await step(() => controls.conversation('convo-1'));
+    expect(readout.panel).toBeNull();
+    await step(() => controls.conversation('convo-2'));
+    expect(readout.panel).toBeNull();
+    first.unmount();
+    await reload(startedAt);
+    expect(readout.panel).toBeNull();
+  });
+
+  it('opens once for a new chat that takes its id in the middle of its first turn', async () => {
+    mount();
+    await step(() => controls.conversation('new'));
+    await step(() => controls.submitting(true));
+    await drive('new');
+    expect(intentSets).toBe(1);
+    jest.advanceTimersByTime(1000);
+    await step(() => controls.messages([assistant([helper])], 'convo-9'));
+    await step(() => controls.conversation('convo-9'));
+    expect(readout.panel).toBe('browser');
+    expect(intentSets).toBe(1);
+  });
+
+  it('keeps the close of a new chat once it has its id, and after a reload', async () => {
+    const first = mount();
+    await step(() => controls.conversation('new'));
+    await step(() => controls.submitting(true));
+    const startedAt = Date.now();
+    await drive('new');
+    await close();
+    await step(() => controls.messages([assistant([helper])], 'convo-9'));
+    await step(() => controls.conversation('convo-9'));
+    expect(readout.panel).toBeNull();
+    first.unmount();
+    await reload(startedAt, 'convo-9');
+    expect(readout.panel).toBeNull();
   });
 
   it('never closes a panel the person opened', async () => {
