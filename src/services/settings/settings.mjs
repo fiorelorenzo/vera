@@ -42,6 +42,7 @@ import { CODE_KEYS_KIND, CODE_READER_REF, CODE_TOOLS_REF, createCodeSetup } from
 import { accessEndedSubject, addressChangedSubject, describeChange, languageOf, say, subjectFor } from "./text.mjs";
 import { accessOf, accountAccess, mayConnectSome, normalizeEmail, ownerEmail, rosteredEmails, rostersOf } from "../../tenant/capabilities.mjs";
 import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
+import { endRefusal, grantedBeyond } from "./roster-rules.mjs";
 import { StoreError } from "./store.mjs";
 import { pathToString } from "./ops.mjs";
 import { createBrowsers } from "./browsers.mjs";
@@ -89,25 +90,6 @@ const cleanNote = (note) =>
   typeof note === "string"
     ? note.replace(/\r/g, "").slice(0, MAX_NOTE).split("\n").map((line) => line.replace(/^(\s*)Settings-/i, "$1Settings: ")).join("\n").trim()
     : "";
-
-/**
- * The capabilities this change would give anyone that they do not hold now, and that the actor does not hold: for every person
- * named in a role (before or after), the owner, and a person in no role (the `member` defaults), what they hold after minus
- * what they hold before, minus what the actor holds.
- */
-function grantedBeyond(before, after, actorHolds) {
-  const people = new Set(["", "nobody-in-particular@example.invalid"]);
-  for (const tenant of [before, after]) {
-    for (const email of rosteredEmails(tenant)) people.add(email);
-    if (tenant.access?.owner) people.add(tenant.access.owner);
-  }
-  const beyond = new Set();
-  for (const email of people) {
-    const was = accessOf(before, email).grants;
-    for (const cap of accessOf(after, email).grants) if (!was.has(cap) && !actorHolds(cap)) beyond.add(cap);
-  }
-  return [...beyond];
-}
 
 /**
  * Whether a change does nothing but put people into roles who were in none: the head reads who holds a role as it is now
@@ -1115,13 +1097,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     };
     const plan = (now) => {
       // Judged against the file as it is under the lock, not as it was a moment ago.
-      if (email === (normalizeEmail(now.tenant.access?.owner) || null)) throw refuseWith("the owner's access cannot be ended");
-      if (email === normalizeEmail(caller.email)) throw refuseWith("you cannot end your own access");
-      const mine = accessOf(now.tenant, caller.email);
-      if (mine.kind !== "admin") {
-        const theirs = accessOf(now.tenant, email);
-        if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much ends their access");
-      }
+      const refusal = endRefusal(now.tenant, caller.email, email);
+      if (refusal !== null) throw refuseWith(refusal);
       const ops = [];
       const without = (members, path) => {
         const kept = (members ?? []).filter((member) => normalizeEmail(member) !== email);
