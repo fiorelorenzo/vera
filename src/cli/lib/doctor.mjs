@@ -637,7 +637,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   // stopped, is healthy when the activator says so and broken when it says its last start failed.
   const services = offline
     ? expectedServices(tenant, where).map((name) => skip(`vera-${name}`))
-    : checkComposeServices(tenant, { ...where, lazy: await readActivatorStatus() });
+    : await checkComposeServices(tenant, { ...where, lazy: await readActivatorStatus() });
   const gates = offline ? skip("escalation-gates") : await checkEscalationGates(tenant);
   const handoffs = offline ? skip("open-handoffs") : await checkOpenHandoffs(tenant);
   // The identity key the head signs with.

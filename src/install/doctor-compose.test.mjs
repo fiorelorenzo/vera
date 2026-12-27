@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { checkAppsHost, checkComposeServices, checkIngress, expectedServices } from "./doctor-compose.mjs";
+import { checkAppsHost, checkComposeServices, checkIngress, expectedServices, judgeComposeServices } from "./doctor-compose.mjs";
 import { LAZY_COMPOSE_SERVICES } from "./lazy-services.mjs";
 import { WHERE, composeTenant } from "./fixture.mjs";
 
@@ -21,7 +21,7 @@ test("every service the features enable is expected, the guard with the broker, 
 
 test("each expected service passes only as a running container that is not unhealthy", () => {
   const tenant = composeTenant({ features: "minimal", ingress: { kind: "internal" } });
-  const rows = (map) => checkComposeServices(tenant, { ...where, psFn: () => new Map(Object.entries(map)) });
+  const rows = (map) => judgeComposeServices(tenant, new Map(Object.entries(map)), where);
   const up = { state: "running", health: null };
   const door = { "head-switch": up, activator: up, "docker-guard-lazy": up };
   assert.deepEqual(rows({ websearch: { state: "running", health: null }, proxy: { state: "running", health: "healthy" }, ...door }).map((r) => r.status), ["pass", "pass", "pass", "pass", "pass"]);
@@ -32,13 +32,48 @@ test("each expected service passes only as a running container that is not unhea
   assert.deepEqual(rows({ websearch: up, proxy: up, activator: up, "docker-guard-lazy": up, "head-switch": { state: "exited", health: null } }).filter((r) => r.status === "fail").map((r) => [r.name, r.reason]), [["vera-head-switch", "container is exited"]]);
   assert.equal(rows({ websearch: up, proxy: up, activator: up, "docker-guard-lazy": up }).length, 4, "no door on the machine: nothing to judge");
   assert.equal(rows({})[0].reason, "container not created");
-  assert.ok(checkComposeServices(tenant, { ...where, psFn: () => null }).every((r) => r.reason === "docker compose could not be asked"));
+  assert.ok(judgeComposeServices(tenant, null, where).every((r) => r.reason === "docker compose could not be asked"));
+});
+
+test("a container that is running at each look but keeps being restarted fails, and one that stays up after a restart passes", async () => {
+  const tenant = composeTenant({ features: "minimal", ingress: { kind: "none" } });
+  // Each container dies every `diesAfter` ms, so it is `running` whenever it is asked; `websearch` is the one under test.
+  const doctor = async ({ restarts = 0, upFor = 0, diesAfter = Infinity, stops = false }) => {
+    let clock = 1_000_000;
+    const born = clock - upFor;
+    let looks = 0;
+    const inspectFn = (ids) => {
+      looks++;
+      return new Map(ids.map((id) => {
+        if (id !== "websearch") return [id, { restarts: 0, startedAt: 0, state: "running" }];
+        const died = diesAfter === Infinity ? 0 : Math.floor((clock - born) / diesAfter);
+        return [id, { restarts: restarts + died, startedAt: born + (died ? died * diesAfter : 0), state: stops && looks > 1 ? "exited" : "running" }];
+      }));
+    };
+    const psFn = () => new Map(["websearch", "activator", "docker-guard-lazy"].map((id) => [id, { id, state: "running", health: null }]));
+    const rows = await checkComposeServices(tenant, { ...where, psFn }, { inspectFn, sleep: async (ms) => { clock += ms; }, now: () => clock });
+    return { row: rows.find((r) => r.name === "vera-websearch"), others: rows.filter((r) => r.name !== "vera-websearch").map((r) => r.status), waited: clock - 1_000_000 };
+  };
+  const loop = await doctor({ restarts: 4, upFor: 5000, diesAfter: 20_000 });
+  assert.equal(loop.row.status, "fail");
+  assert.match(loop.row.reason, /keeps restarting \(5 restarts so far\)/);
+  assert.deepEqual(loop.others, ["pass", "pass"]);
+
+  const settled = await doctor({ restarts: 2, upFor: 5000 });
+  assert.equal(settled.row.status, "pass");
+  assert.ok(settled.waited >= 55_000 && settled.waited < 60_000, `watched until it had a minute of life (${settled.waited})`);
+
+  assert.equal((await doctor({ restarts: 1, upFor: 5000, stops: true })).row.reason, "container is exited");
+  for (const calm of [{ restarts: 0, upFor: 1000 }, { restarts: 7, upFor: 3_600_000 }]) {
+    const { row, waited } = await doctor(calm);
+    assert.deepEqual([row.status, waited], ["pass", 0], "never restarted, or up for an hour since: nothing to wait for");
+  }
 });
 
 test("a container the Cloudflare tunnel left is named as a warning, never a failure", () => {
   const tenant = composeTenant({ features: "minimal", ingress: { kind: "none" } });
   const up = { state: "running", health: null };
-  const rows = checkComposeServices(tenant, { ...where, psFn: () => new Map([["websearch", up], ["activator", up], ["docker-guard-lazy", up], ["tunnel", up]]) });
+  const rows = judgeComposeServices(tenant, new Map([["websearch", up], ["activator", up], ["docker-guard-lazy", up], ["tunnel", up]]), where);
   assert.deepEqual(rows.filter((r) => r.status !== "pass").map((r) => [r.name, r.status]), [["vera-tunnel", "warn"]]);
   assert.match(rows[0].reason, /docker rm -f vera-tunnel/);
 });
@@ -74,7 +109,7 @@ test("the installation's own check is expected with the guard it reads the conta
 test("doctor: a request-only service that is stopped passes while the activator says it is idle, and fails when its last start did not work or the activator does not answer", () => {
   const tenant = composeTenant({ features: "full", browserEgress: ["example.com"] });
   const running = Object.fromEntries(expectedServices(tenant, where).map((name) => [name, { state: "running", health: null }]));
-  const rows = (map, lazy) => Object.fromEntries(checkComposeServices(tenant, { ...where, psFn: () => new Map(Object.entries({ ...running, ...map })), lazy }).map((r) => [r.name, r]));
+  const rows = (map, lazy) => Object.fromEntries(judgeComposeServices(tenant, new Map(Object.entries({ ...running, ...map })), { ...where, lazy }).map((r) => [r.name, r]));
   const stopped = Object.fromEntries(LAZY_COMPOSE_SERVICES.map((name) => [name, { state: "exited", health: null }]));
   const idle = new Map(LAZY_COMPOSE_SERVICES.map((name) => [name, { phase: "stopped", reason: null }]));
   const all = rows(stopped, idle);
@@ -96,7 +131,7 @@ test("doctor: a request-only service that is stopped passes while the activator 
   assert.equal(rows({ pages: { state: "running", health: "unhealthy" } }, idle)["vera-pages"].status, "fail", "running and unhealthy is still unhealthy");
   const missing = { ...running };
   delete missing.pages;
-  assert.equal(Object.fromEntries(checkComposeServices(tenant, { ...where, psFn: () => new Map(Object.entries(missing)), lazy: idle }).map((r) => [r.name, r]))["vera-pages"].reason, "container not created");
+  assert.equal(Object.fromEntries(judgeComposeServices(tenant, new Map(Object.entries(missing)), { ...where, lazy: idle }).map((r) => [r.name, r]))["vera-pages"].reason, "container not created");
   // The activator and its guard always run.
   assert.ok(expectedServices(tenant, where).includes("activator") && expectedServices(tenant, where).includes("docker-guard-lazy"));
   assert.equal(rows({ activator: { state: "exited", health: null } }, idle)["vera-activator"].reason, "container is exited");
