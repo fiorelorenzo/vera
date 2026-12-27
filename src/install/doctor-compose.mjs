@@ -77,12 +77,20 @@ export async function settleRestarts(seen, { inspectFn = inspectRestarts, sleep 
   return seen;
 }
 
+const UNIT_SECONDS = { second: 1, minute: 60, hour: 3600 };
+
+/** The most seconds a container can have run, from the daemon's words, which round down (`Up 4 seconds`, `Up About a minute (healthy)` for any time under two); `null` for one that is not up, or up for days. */
+export function upForAtMost(status) {
+  const said = /^Up (?:(\d+)|(Less than a)|About an?) (second|minute|hour)s?\b/.exec(status ?? "");
+  return said ? (Number(said[1] ?? (said[2] ? 0 : 1)) + 1) * UNIT_SECONDS[said[3]] : null;
+}
+
 /**
  * The same map from the daemon's own API, through the read-only guard's socket (`docker-guard.mjs`, `DOCKER_GUARD_MODE=monitor`), for a container that has no `docker`
  * binary and no compose file. One list call, filtered to the project's label; the health is the word in the row's `Status` (`Up 3 minutes (unhealthy)`).
  *
  * @param {{ socket: string, project: string, timeoutMs?: number }} args
- * @returns {Promise<Map<string, { state: string, health: string | null }> | null>} `null` when the daemon could not be asked.
+ * @returns {Promise<Map<string, { id: string, state: string, health: string | null, upFor: number | null }> | null>} `null` when the daemon could not be asked; `upFor` is `upForAtMost`.
  */
 export function guardedPs({ socket, project, timeoutMs = 10_000 }) {
   const filters = encodeURIComponent(JSON.stringify({ label: [`com.docker.compose.project=${project}`] }));
@@ -94,7 +102,7 @@ export function guardedPs({ socket, project, timeoutMs = 10_000 }) {
         try {
           if (res.statusCode !== 200) return resolve(null);
           const rows = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-          resolve(new Map(rows.filter((row) => row.Labels?.["com.docker.compose.service"]).map((row) => [row.Labels["com.docker.compose.service"], { state: row.State, health: /\((unhealthy|healthy|health: starting)\)\s*$/.exec(row.Status ?? "")?.[1]?.replace("health: ", "") ?? null }])));
+          resolve(new Map(rows.filter((row) => row.Labels?.["com.docker.compose.service"]).map((row) => [row.Labels["com.docker.compose.service"], { id: row.Id, state: row.State, health: /\((unhealthy|healthy|health: starting)\)\s*$/.exec(row.Status ?? "")?.[1]?.replace("health: ", "") ?? null, upFor: upForAtMost(row.Status) }])));
         } catch {
           resolve(null);
         }

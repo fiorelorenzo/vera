@@ -12,7 +12,7 @@
  * with no tenant (by an older release, or by a system pass) goes too. What is matched by an address carries the tenant of the job,
  * since another tenant may hold records of the same address.
  */
-const { tenantCollection } = require('@librechat/data-schemas');
+const { tenantMatch } = require('@librechat/data-schemas');
 const ACCOUNT_ID = /^[0-9a-f]{24}$/;
 
 /** Store → model name → the fields that name the account: every record that is the person's alone. */
@@ -101,6 +101,15 @@ const done = (count, passedOn = 0) => ({
   ...(count > 0 ? { count } : {}),
   ...(passedOn > 0 ? { passedOn } : {}),
 });
+
+/**
+ * What is matched by an address is the job's tenant's, or a record of it written with no tenant: by a release from before, and
+ * held that way by a unique index beside the stamped one (`config/tenant-stamp.js`).
+ */
+const ofPerson = () => {
+  const { tenantId } = tenantMatch('Erasing by address');
+  return tenantId ? { tenantId: { $in: [tenantId, null, ''] } } : {};
+};
 
 /** Whether a stored value is, somewhere in it, exactly one of these. */
 function names(value, wanted) {
@@ -271,13 +280,13 @@ function createHeadEraser(deps) {
       { arrayFilters: [{ 'version.support_contact.email': mine }] },
     );
     /** Named as the contact of somebody else's agent of the tenant, by an address that is theirs alone. */
-    const agents = tenantCollection(Agent);
-    await agents.updateMany(
-      { 'support_contact.email': { $in: addresses } },
+    const tenant = ofPerson();
+    await Agent.updateMany(
+      { ...tenant, 'support_contact.email': { $in: addresses } },
       { $unset: { support_contact: '' } },
     );
-    await agents.updateMany(
-      { 'versions.support_contact.email': { $in: addresses } },
+    await Agent.updateMany(
+      { ...tenant, 'versions.support_contact.email': { $in: addresses } },
       { $unset: { 'versions.$[version].support_contact': '' } },
       { arrayFilters: [{ 'version.support_contact.email': { $in: addresses } }] },
     );
@@ -392,10 +401,10 @@ function createHeadEraser(deps) {
     if (bans.length > 0) {
       await gone(raw('logs'), { _id: { $in: bans } });
     }
-    const invitations = tenantCollection(raw('tenantinviteds'));
-    const mails = tenantCollection(raw('tenantmailsends'));
-    await removed('invited', await gone(invitations, { email: { $in: addresses } }));
-    await removed('mailed', await gone(mails, { to: { $in: addresses } }));
+    const invitations = raw('tenantinviteds');
+    const mails = raw('tenantmailsends');
+    await removed('invited', await gone(invitations, { ...ofPerson(), email: { $in: addresses } }));
+    await removed('mailed', await gone(mails, { ...ofPerson(), to: { $in: addresses } }));
     await removed('addressChanges', await gone(raw('tenantaddresschanges'), { userId }));
     const notRevoked = revocations.failed > 0 ? 'not_revoked' : undefined;
     const sharedGrant = revocations.shared > 0 ? 'shared_provider' : undefined;
@@ -452,8 +461,8 @@ function createHeadEraser(deps) {
         (await theirSessions(userId, addresses)).length +
         (await theirBans(userId)).length +
         (await modelOf('User').collection.countDocuments({ _id: ids[1] })) +
-        (await invitations.countDocuments({ email: { $in: addresses } })) +
-        (await mails.countDocuments({ to: { $in: addresses } })),
+        (await invitations.countDocuments({ ...ofPerson(), email: { $in: addresses } })) +
+        (await mails.countDocuments({ ...ofPerson(), to: { $in: addresses } })),
       chats:
         (await countStore('chats')) +
         (await deps.files.count(userId, { tenantId, kept })) +

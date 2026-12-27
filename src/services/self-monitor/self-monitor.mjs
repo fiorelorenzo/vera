@@ -50,11 +50,15 @@ export const FAIL_AFTER = 2;
 export const RECOVER_AFTER = 2;
 /** The connectors are called for real, so they are asked this often, not every pass. */
 export const SERVERS_EVERY_MS = 5 * 60_000;
+/** A container that started again by itself this many times within this long keeps restarting. */
+export const RESTARTS = 3;
+export const RESTARTS_WITHIN_MS = 10 * 60_000;
 const STATE_FILE = "state.json";
 
 /**
  * @typedef {{ group: string, status: "ok" | "broken", last: "pass" | "fail", reason: string | null, fails: number, passes: number, since: string, told: boolean, owes: "down" | "up" | null, tag?: string }} Entry
- * @typedef {{ version: 1, at: string | null, serversAt: string | null, checks: Record<string, Entry> }} State
+ * @typedef {Record<string, { id: string, state: string, upFor: number | null, starts: string[], looping: boolean }>} Containers what the last pass saw of each container, and when it started again by itself
+ * @typedef {{ version: 1, at: string | null, serversAt: string | null, checks: Record<string, Entry>, containers?: Containers }} State
  */
 
 /** @returns {State} */
@@ -111,6 +115,35 @@ export function step(state, results, { now, ran, failAfter = FAIL_AFTER, recover
   }
   for (const [name, entry] of Object.entries(checks)) if (ran.includes(entry.group) && !seen.has(name)) delete checks[name];
   return { ...state, at: now, checks };
+}
+
+/**
+ * A service that dies seconds after each start is `running` most times one looks, so each pass compares what it sees with the pass before: the same container, that nobody had stopped, started since. A
+ * container made anew, one that was stopped (an idle request-only service, a person) and one that started while the installation was being changed are not counted. A container that started `RESTARTS`
+ * times within `RESTARTS_WITHIN_MS` keeps restarting until it has stayed up for `TELL_AFTER_MS`, so a burst that settles is never told; its row gets `restarts`, which `judgeComposeServices` fails.
+ *
+ * @param {Containers} before
+ * @param {Map<string, { id?: string, state: string, upFor?: number | null, restarts?: number }>} seen - its rows are changed in place.
+ * @param {{ now: number, last: number, quietUntil: number }} at - this pass, the pass `before` is from, and the end of the last change to the installation.
+ * @returns {Containers}
+ */
+export function countRestarts(before, seen, { now, last, quietUntil }) {
+  const after = {};
+  for (const [name, row] of seen) {
+    if (!row.id) continue;
+    const was = before[name]?.id === row.id ? before[name] : null;
+    const upFor = row.state === "restarting" ? 0 : (row.upFor ?? null);
+    const starts = (was?.starts ?? []).filter((at) => now - Date.parse(at) < RESTARTS_WITHIN_MS);
+    if (was && upFor !== null && was.state !== "exited" && was.state !== "created") {
+      const startedAt = now - upFor * 1000;
+      // Up for less than the last time, or started after it: the words for a time over a minute are too coarse for the second alone.
+      if ((upFor < (was.upFor ?? Infinity) || startedAt > last) && startedAt > quietUntil) starts.push(new Date(startedAt).toISOString());
+    }
+    const looping = starts.length > 0 && now - Date.parse(starts.at(-1)) < TELL_AFTER_MS && (starts.length >= RESTARTS || was?.looping === true);
+    if (looping) row.restarts = starts.length;
+    after[name] = { id: row.id, state: row.state, upFor, starts, looping };
+  }
+  return after;
 }
 
 /**
@@ -301,12 +334,18 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
   const now = at.toISOString();
 
   const socket = env.VERA_DOCKER_SOCKET;
-  const ps = deps.ps ?? (socket ? () => guardedPs({ socket, project: env.VERA_COMPOSE_PROJECT || "vera" }) : async () => defaultPs({ compose, outDir: defaultOutDir(tenant.id) }));
+  const quiet = quietUntil(deps.maintenanceDir ?? env.VERA_MAINTENANCE_DIR ?? maintenanceDir(defaultOutDir(tenant.id)), at.getTime());
+  const list = deps.ps ?? (socket ? () => guardedPs({ socket, project: env.VERA_COMPOSE_PROJECT || "vera" }) : async () => defaultPs({ compose, outDir: defaultOutDir(tenant.id) }));
   const ingress = deps.ingress ?? (() => checkIngress(tenant, { publicFn: checkDoor }));
   const server = deps.server ?? ((entry) => checkServer({ server: entry, tenant, clientsDir, compose, checkEnvVarFn: () => ({ present: true }) }));
   const lazy = deps.lazy ?? (() => readActivatorStatus());
 
   let state = readState(dir);
+  const ps = async () => {
+    const seen = await list();
+    if (seen) state = { ...state, containers: countRestarts(state.containers ?? {}, seen, { now: at.getTime(), last: Date.parse(state.at ?? now), quietUntil: quiet }) };
+    return seen;
+  };
   const serversDue = state.serversAt === null || at.getTime() - Date.parse(state.serversAt) >= SERVERS_EVERY_MS;
   // The watch's file is beside the check's own folder, in the state directory.
   const tools = deps.tools ?? ((due) => watchRows({ tenant, stateDir: dirname(dir), clientsDir, due }));
@@ -314,7 +353,6 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
   state = step(state, results, { now, ran });
   if (serversRan) state = { ...state, serversAt: now };
 
-  const quiet = quietUntil(deps.maintenanceDir ?? env.VERA_MAINTENANCE_DIR ?? maintenanceDir(defaultOutDir(tenant.id)), at.getTime());
   const events = owed(state, { now: at.getTime(), quietUntil: quiet });
   if (events.length > 0) {
     const owner = ownerUserIdOf(tenant);

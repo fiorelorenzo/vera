@@ -20,7 +20,7 @@ const { randomUUID } = require('node:crypto');
 const mongoose = require('mongoose');
 const { logger, runAsSystem } = require('@librechat/data-schemas');
 const { erasureHeaders, erasedIdOf } = require('./tenantIdentity');
-const { tenantSchema } = require('./tenantScope');
+const { tenantSchema, stampInstallationRecords } = require('./tenantScope');
 const { tenantAccess } = require('./tenantAccess');
 
 /** A store in one of these needs nothing more. */
@@ -580,6 +580,8 @@ function createErasures(deps) {
             },
           );
         try {
+          /** What an older head wrote since the last start has no tenant yet, and every store is asked in its tenant. */
+          await stampInstallationRecords();
           await advance(job, save, fence);
         } catch (error) {
           if (error.lost) {

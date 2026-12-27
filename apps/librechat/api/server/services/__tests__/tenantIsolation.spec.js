@@ -18,7 +18,14 @@ const {
   tenantCollection,
   installationTenantId,
 } = require('@librechat/data-schemas');
-const { SCOPED, OUTSIDE, stampTenant } = require('../../../../config/tenant-stamp');
+const {
+  SCOPED,
+  OUTSIDE,
+  REMADE,
+  KEPT,
+  stampTenant,
+  unstampedCounts,
+} = require('../../../../config/tenant-stamp');
 
 const FORK = resolve(__dirname, '../../../..');
 const MARK = Symbol.for('librechat:tenantIsolation');
@@ -194,7 +201,7 @@ describe('stamping the records of before', () => {
       (await db.collection('systemgrants').findOne({ principalId: 'ADMIN' })).tenantId,
     ).toBeUndefined();
 
-    expect(await stampTenant(db, 'alpha')).toEqual({ stamped: {}, refused: {} });
+    expect(await stampTenant(db, 'alpha')).toEqual({ stamped: {}, refused: {}, removed: {} });
   });
 
   it('leaves a record a unique index refuses, and stamps the others', async () => {
@@ -220,5 +227,62 @@ describe('stamping the records of before', () => {
     const { stamped, refused } = await stampTenant(mongoose.connection.db, 'alpha');
     expect([stamped.roles, refused]).toEqual([1, {}]);
     expect(await roles.countDocuments({ name: 'ADMIN', tenantId: { $exists: false } })).toBe(1);
+  });
+});
+
+/** An installation from before: stamped, then written by the older head, which runs on until it is replaced, then stamped. */
+describe('the same record written both ways', () => {
+  const user = new mongoose.Types.ObjectId();
+
+  it('judges every unique index that holds the tenant', () => {
+    const paired = models
+      .filter((model) =>
+        model.schema.indexes().some(([keys, options]) => options.unique && 'tenantId' in keys),
+      )
+      .map((model) => model.collection.name);
+    expect(paired.filter((name) => !REMADE[name] && !KEPT[name])).toEqual([]);
+    expect(Object.keys(REMADE).filter((name) => KEPT[name])).toEqual([]);
+  });
+
+  it("removes what Vera makes again and keeps what a person wrote, at every update, a rollback's included", async () => {
+    const db = mongoose.connection.db;
+    const { InitiativeCheck, Matter } = mongoose.models;
+    await Promise.all([InitiativeCheck.createIndexes(), Matter.createIndexes()]);
+    const { claimInitiativeCheck } = createMethods(mongoose, {});
+    /** The older head claims in no tenant context: to the database, what a system call writes. */
+    const older = () =>
+      runAsSystem(() => claimInitiativeCheck(user, new Date(0), new Date(Date.now())));
+    await older();
+    await db.collection('matters').insertOne({ user, key: 'k' });
+
+    for (let round = 0; round < 2; round++) {
+      expect((await stampTenant(db, 'alpha')).removed).toEqual({});
+      await older();
+      await db.collection('matters').insertOne({ user, key: 'k' });
+      expect(await db.collection('initiativechecks').countDocuments()).toBe(2);
+      expect(await unstampedCounts(db, 'alpha')).toEqual({ initiativechecks: 1, matters: 1 });
+
+      const settled = await stampTenant(db, 'alpha');
+      expect([settled.removed, settled.refused]).toEqual([{ initiativechecks: 1 }, { matters: 1 }]);
+      expect(await db.collection('initiativechecks').countDocuments({ tenantId: 'alpha' })).toBe(1);
+      expect(await db.collection('matters').countDocuments()).toBe(2);
+      expect(await unstampedCounts(db, 'alpha')).toEqual({ matters: 1 });
+      /** A rollback then writes again beside the stamped records: the next round. */
+      await db.collection('matters').deleteOne({ tenantId: null });
+    }
+  });
+
+  it('keeps a category somebody made, and removes a default the head seeds', async () => {
+    const categories = mongoose.connection.db.collection('agentcategories');
+    await categories.createIndex({ value: 1, tenantId: 1 }, { unique: true });
+    await categories.insertMany([
+      { value: 'general', tenantId: 'alpha' },
+      { value: 'general', custom: false },
+      { value: 'mine', custom: true, tenantId: 'alpha' },
+      { value: 'mine', custom: true },
+    ]);
+    const { removed, refused } = await stampTenant(mongoose.connection.db, 'alpha');
+    expect([removed, refused]).toEqual([{ agentcategories: 1 }, { agentcategories: 1 }]);
+    expect(await categories.countDocuments({ value: 'mine' })).toBe(2);
   });
 });
