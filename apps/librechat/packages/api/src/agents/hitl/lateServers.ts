@@ -18,7 +18,7 @@ export function noteLateServers(names: readonly string[]): void {
  * that asks for it, in place of the policy's unless that one refuses.
  */
 export function lateServerAsk(
-  known: object | undefined,
+  known: object | null | undefined,
 ): (toolName: string) => { decision: 'ask'; reason: string } | undefined {
   const held = new Set(Object.keys(known ?? {}));
   return (toolName) => {
