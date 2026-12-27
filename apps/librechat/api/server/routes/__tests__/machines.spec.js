@@ -259,6 +259,14 @@ describe('D3: a machine key nobody uses for 90 days ends (docs/develop/outside-d
     expect((await settings(auth)).status).toBe(200);
   });
 
+  it('rotates no ended key back to life, and says the same sentence', async () => {
+    const { auth, machineId } = await connect(ADA);
+    await aged(machineId, 91);
+    const refused = await request(app).post(`/api/machines/${machineId}/rotate`).set(asUser(ADA));
+    expect([refused.status, refused.body.code]).toEqual([409, 'MACHINE_KEY_ENDED']);
+    expect(refused.body.message).toBe((await settings(auth)).body.message);
+  });
+
   it('tells the person once, a week before, and only of a machine that was used', async () => {
     const due = await connect(ADA, { name: 'Due' });
     const unused = await connect(ADA, { name: 'Unused' });

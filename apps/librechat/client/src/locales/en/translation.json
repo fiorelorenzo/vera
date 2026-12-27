@@ -206,6 +206,7 @@
   "com_machines_rotate": "Rotate key",
   "com_machines_rotate_confirm": "Rotate the key of {{name}}?",
   "com_machines_rotate_failed": "The key was not rotated. Try again.",
+  "com_machines_rotate_ended": "This machine's key ended after 90 days without use: pair the machine again, from Connections, Machines in Vera.",
   "com_machines_rotate_help": "The old key stops working now. The machine takes the new one at its next sync, within ten minutes while it is on.",
   "com_machines_service_artifacts": "Artifacts",
   "com_machines_rotate_pair": "This machine was connected before keys could be rotated. Connect it again, then you can rotate its key.",

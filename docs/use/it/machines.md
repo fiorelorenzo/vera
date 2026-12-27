@@ -19,4 +19,6 @@ Sulla riga della macchina, gli interruttori sotto **Cosa può raggiungere** valg
 
 La chiave di una macchina vale finché la usi: ogni uso fa ripartire il conto dei 90 giorni. La riga dice quando la chiave è stata usata l'ultima volta e quando scade se resta ferma, e una settimana prima ricevi una notifica (non per una macchina che non ha mai usato la sua chiave). Dopo la scadenza il computer si sente dire di ricollegarsi: nulla di ciò che contiene viene rimosso. Collegalo di nuovo come sopra.
 
+Anche la sincronizzazione automatica conta come uso. Un computer lasciato acceso, o una chiave che qualcuno ha copiato e continua a usare, la rinnova per sempre: a fermarla è **Scollega** sulla riga della macchina, quindi scollega quelle che non usi più o di cui non ti fidi.
+
 Un amministratore vede quali macchine sono collegate, non cosa ci tieni.

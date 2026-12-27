@@ -32,6 +32,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const KEY_IDLE_MS = 90 * DAY_MS;
 const KEY_NOTICE_MS = 7 * DAY_MS;
 const KEY_SWEEP_EVERY_MS = 60 * 60 * 1000;
+/** What is said wherever an ended key is refused. */
+const KEY_ENDED_SENTENCE =
+  "This machine's key ended after 90 days without use: pair the machine again, from Connections, Machines in Vera.";
 const MAX_OPEN_TICKETS = 3;
 const MAX_AGENTS = 8;
 const MAX_NAME_CHARS = 60;
@@ -459,6 +462,10 @@ async function rotateKey(user, id) {
   const machine = await Machine.findOne(live).lean();
   if (!machine) {
     return null;
+  }
+  /* A new key would bring an ended one back: it is paired again, with the person approving it. */
+  if (endsAtOf(machine)?.getTime() <= Date.now()) {
+    return { refused: 'MACHINE_KEY_ENDED', message: KEY_ENDED_SENTENCE };
   }
   if (!machine.rotationHash) {
     return { refused: 'PAIR_AGAIN' };
@@ -1121,6 +1128,7 @@ module.exports = {
   authenticateKey,
   sweepKeys,
   startKeySweep,
+  KEY_ENDED_SENTENCE,
   revokeAllMachines,
   machineExists,
   recordStatus,

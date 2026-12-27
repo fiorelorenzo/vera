@@ -273,8 +273,7 @@ function callerHeaders(incoming, { conditional = false } = {}) {
 const KEY_ENDED = {
   status: 410,
   code: 'MACHINE_KEY_ENDED',
-  message:
-    "This machine's key ended after 90 days without use: pair the machine again, from Connections, Machines in Vera.",
+  message: machines.KEY_ENDED_SENTENCE,
 };
 
 /** The machine and person a key header names, or the refusal for it: `{ found }` or `{ status, code }`. */

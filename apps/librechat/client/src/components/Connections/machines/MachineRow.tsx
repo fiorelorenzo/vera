@@ -4,6 +4,7 @@ import { ChevronDown, KeyRound, Pencil, PowerOff, Trash2 } from 'lucide-react';
 import { Button, Input, StatusBadge } from '@librechat/client';
 import { LOOK as SHARED } from '~/components/Status/vocabulary';
 import type { Look } from '~/components/Status/vocabulary';
+import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 import { cn, formatAgo, formatDay } from '~/utils';
 import { Callout, ENTER, StepDialog } from '~/components/TenantSettings/ui';
@@ -467,7 +468,10 @@ function RenameDialog({ machine, onClose }: { machine: Machine; onClose: () => v
 function RotateDialog({ machine, onClose }: { machine: Machine; onClose: () => void }) {
   const localize = useLocalize();
   const rotate = useRotateKey();
-  const pairAgain = failureOf(rotate.error).code === 'PAIR_AGAIN';
+  const { code } = failureOf(rotate.error);
+  let failed: TranslationKeys = 'com_machines_rotate_failed';
+  if (code === 'PAIR_AGAIN') failed = 'com_machines_rotate_pair';
+  if (code === 'MACHINE_KEY_ENDED') failed = 'com_machines_rotate_ended';
   return (
     <StepDialog
       open
@@ -500,7 +504,7 @@ function RotateDialog({ machine, onClose }: { machine: Machine; onClose: () => v
       <p className="text-text-secondary text-sm">{localize('com_machines_rotate_help')}</p>
       {rotate.isError ? (
         <p role="alert" className="text-status-error text-sm">
-          {localize(pairAgain ? 'com_machines_rotate_pair' : 'com_machines_rotate_failed')}
+          {localize(failed)}
         </p>
       ) : null}
     </StepDialog>

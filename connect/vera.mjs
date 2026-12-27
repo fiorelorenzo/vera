@@ -857,15 +857,22 @@ function installOmpHook(ctx, manifest, dir, notes) {
     'import { execFile } from "node:child_process";',
     "",
     "export default function (pi) {",
-    '  pi.on("session_start", () => new Promise((resolve) => {',
-    `    execFile(${JSON.stringify(ctx.paths.wrapper)}, ["sync", "--quiet"], { timeout: 10000 }, () => resolve());`,
+    '  pi.on("session_start", (_event, ctx) => new Promise((resolve) => {',
+    '    const env = { ...process.env, VERA_SYNC_SESSION: "1" };',
+    `    execFile(${JSON.stringify(ctx.paths.wrapper)}, ["sync", "--quiet"], { timeout: 10000, env }, (_error, _stdout, stderr) => {`,
+    "      // A quiet sync says only what the person has to act on.",
+    '      const said = String(stderr ?? "").split("\\n").filter((line) => line.startsWith("vera: ")).join("\\n");',
+    '      if (said) ctx.ui.notify(said, "warning");',
+    "      resolve();",
+    "    });",
     "  }));",
     "}",
     "",
   ].join("\n");
   const existing = readText(path);
   if (existing === text) return;
-  if (existing !== null) {
+  /* One this client wrote and nobody touched since is brought up to date; any other stays. */
+  if (existing !== null && findEntry(manifest, "omp:hook")?.sha256 !== sha256(existing)) {
     notes.push(`${tilde(ctx, path)} already exists and is not this client's`);
     return;
   }
@@ -1547,6 +1554,8 @@ async function syncHooks(ctx, config, settings, { say }) {
   const manifest = loadManifest(ctx);
   const notes = [];
   const states = reconcileHooks(ctx, manifest, { switches: settings.hooks, receives: config.receives ?? { memory: true, skills: true, rules: true }, agents: Object.keys(manifest.agents ?? {}), notes });
+  /* The session's own hook too, so a machine connected by an earlier client gets what this one writes. */
+  if (manifest.agents?.omp) installOmpHook(ctx, manifest, ctx.agentDirs.omp, notes);
   for (const note of notes) say(`Note: ${note}`);
   try {
     await syncHookSettings(ctx, config, manifest, settings.hookSettings, { say });
@@ -2065,6 +2074,18 @@ async function updateClient(ctx, { origin, say }) {
   }
 }
 
+/**
+ * A quiet sync says nothing, but for an ended key: the person has to act. Once a day for the session's hook, which they see, and
+ * once a day for the timer, whose line goes to a journal, so the one does not silence the other.
+ */
+function sayEnded(ctx, sentence) {
+  const from = ctx.env.VERA_SYNC_SESSION ? "session" : "timer";
+  const state = loadState(ctx);
+  if (ctx.now() - (state.endedSaid?.[from] ?? 0) < 24 * 60 * 60 * 1000) return;
+  saveState(ctx, { ...state, endedSaid: { ...state.endedSaid, [from]: ctx.now() } });
+  ctx.err(`vera: ${sentence}`);
+}
+
 async function syncLocked(ctx, { quiet = false, force = false }) {
   const paired = loadConfig(ctx);
   if (!paired) throw new Error("This machine is not connected. Run the command from Connections, Machines in Vera.");
@@ -2095,8 +2116,9 @@ async function syncLocked(ctx, { quiet = false, force = false }) {
   try {
     answer = await call(ctx, origin, "/skills/bundle", { key, headers: conditional, timeout: quiet ? Math.max(QUIET_BUDGET_MS - (ctx.now() - started), 1000) : 30000 });
   } catch (error) {
-    if (quiet) return { changed: false, revision: state.revision ?? null, offline: true };
-    throw error;
+    if (!quiet) throw error;
+    if (error.status === 410) sayEnded(ctx, error.message);
+    return { changed: false, revision: state.revision ?? null, offline: true };
   }
   if (answer.status === 401) {
     if (!(await removedInVera(ctx))) return { changed: false, revision: state.revision ?? null, offline: true };
@@ -2722,6 +2744,8 @@ function cardExecutor(ctx, engine) {
  */
 export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_MS, retryMs = RETRY_MS, refusedMs = REFUSED_MS } = {}) {
   const running = new Map();
+  /** A key that ended: Vera is not asked again with it. The process stays, since its service would only start it again. */
+  let ended = null;
   /** How often each card's run broke here, and until when no work is asked for after one did. */
   const broken = new Map();
   let cooling = 0;
@@ -2787,6 +2811,10 @@ export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_
     config = configured(ctx);
     // `vera code disable` takes the block away.
     if (!config.code) break;
+    if (config.key === ended) {
+      await pause(refusedMs);
+      continue;
+    }
     if (Date.now() < cooling) {
       await pause(cooling - Date.now());
       continue;
@@ -2798,7 +2826,8 @@ export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_
     } catch (error) {
       if (signal?.aborted) break;
       ctx.err(`vera: ${error.message}`);
-      await pause(retryMs);
+      if (error.status === 410) ended = config.key;
+      else await pause(retryMs);
       continue;
     }
     const refusal = runnerRefusal(answer);
@@ -2815,6 +2844,7 @@ export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_
     else await pause(1000);
   }
   await Promise.all([...running.values()].map((entry) => entry.done));
+  if (config.key === ended) return;
   try {
     await runnerCall(ctx, config, "stop", {}, { timeout: 15000 });
   } catch (error) {
