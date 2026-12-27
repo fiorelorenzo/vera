@@ -135,6 +135,8 @@ function secondRole(before, after) {
   const beside = new Set((before.access?.member?.members ?? []).map(normalizeEmail));
   const added = (after.access?.member?.members ?? []).map(normalizeEmail).find((email) => !beside.has(email));
   if (added !== undefined) return `${added}: member beside a role is not set from here yet`;
+  // The key itself, even empty, is one a release before does not load.
+  if (after.access?.member?.members !== undefined && before.access?.member?.members === undefined) return "member beside a role is not set from here yet";
   const twice = rosteredEmails(after).find((email) => rostersOf(after, email).length > Math.max(1, rostersOf(before, email).length));
   return twice === undefined ? null : `${twice} is already in a role, and Settings gives a person one for now: take them out of it in the same change`;
 }

@@ -1991,6 +1991,12 @@ function checkRoles(tenant, ctx) {
     }
     seen.add(lower);
 
+    const listed = new Set();
+    for (const email of role.members) {
+      if (listed.has(email.toLowerCase())) ctx.addIssue({ code: "custom", path: ["roles", index, "members"], message: `${email} is listed twice in "${role.name}"` });
+      listed.add(email.toLowerCase());
+    }
+
     // `RUN_CODE` is LibreChat's code interpreter. With no `LIBRECHAT_CODE_BASEURL` its Code API is LibreChat's hosted one
     // (`getCodeBaseURL`, `@librechat/agents` `dist/esm/tools/CodeExecutor.mjs`: `https://api.librechat.ai/v1`), and this product renders no such
     // setting and runs no code service: code runs in the workspace's sandbox (`docs/develop/decisions.md`, "Vera keeps one sandbox"). Granting the bit

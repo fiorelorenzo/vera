@@ -101,6 +101,18 @@ test("a shared page is edited by a member under their own name, hidden from othe
   assert.equal((await rest(ADA, "ada@example.com", "GET", `/${PROJECT}/pages`)).status, 200);
 });
 
+test("a project shared with a role reaches who holds it as a second head role", async () => {
+  const data = {
+    chatprojects: [{ _id: new ObjectId(PROJECT), name: "Rollout", user: ADA }],
+    users: [{ _id: new ObjectId(GRACE), role: "USER" }, { _id: new ObjectId(EVE), role: "support", extraRoles: ["sales"] }],
+    aclentries: [{ resourceType: "project", resourceId: new ObjectId(PROJECT), principalType: "role", principalId: "sales", permBits: 1 }],
+    tenantsharedprojects: [],
+  };
+  const records = createRecords({ mongo: database(data) });
+  assert.deepEqual((await records.list(EVE)).map((project) => [project.name, project.access]), [["Rollout", "viewer"]]);
+  assert.deepEqual(await records.list(GRACE), []);
+});
+
 /** A state directory with a folder for each id, and what reads the database: `hidden` are the records the tenant's own reads do not see. */
 async function orphans(t, { ids, records: kept, users = [{ _id: new ObjectId(ADA) }] }) {
   const data = { chatprojects: kept.map((id) => ({ _id: new ObjectId(id), name: "Rollout", user: ADA })), users, aclentries: [], tenantsharedprojects: [] };
