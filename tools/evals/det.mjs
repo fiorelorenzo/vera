@@ -127,7 +127,7 @@ export function loadDetScenarios({ scenarioId, root = DET_SCENARIOS_ROOT } = {})
 export async function driveTurn(scenario, { client, transcript, base, fetchFn = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = 500, timeoutMs = 90_000 }) {
   const agentId = client.agentIdForVoice(scenario.voice);
   const files = scenario.attach ? [await attachFile(scenario.attach, { client, agentId })] : [];
-  const sent = await client.sendMessage({ agentId, text: scenario.text, files });
+  const sent = await client.sendMessage({ agentId, text: scenario.text, files, ...scenario.after });
   const conversationId = sent.conversationId;
   const headers = await client.appHeaders();
   const cards = [];
@@ -191,7 +191,7 @@ export async function driveTurn(scenario, { client, transcript, base, fetchFn = 
   }
   const { reply } = await transcript.waitForReply(conversationId, { timeoutMs: 30_000 });
   const { toolCalls, finalText } = transcript.normalize(reply);
-  return { conversationId, cards, asked, presented, toolCalls, finalText };
+  return { conversationId, replyId: reply.messageId, cards, asked, presented, toolCalls, finalText };
 }
 
 /** Uploads the file a scenario attaches, as the person's own, and returns what the message carries for it. */
