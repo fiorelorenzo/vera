@@ -56,6 +56,7 @@ test("hindsight.env: its own key and the provider's, no control plane, and a sta
   assert.equal(env.HINDSIGHT_API_SKIP_LLM_VERIFICATION, "true");
   assert.equal(env.HINDSIGHT_ENABLE_CP, "false");
   assert.equal(env.HINDSIGHT_API_WORKER_ID, "hindsight");
+  assert.equal(env.PYTHONHASHSEED, "0", "unpinned, every restart changes the order of equal scores and a recall answers differently over the same memories");
   assert.equal(env.HINDSIGHT_API_LLM_MAX_CONCURRENT, "2");
   assert.equal(env.HINDSIGHT_API_CONSOLIDATION_DEDUP_THRESHOLD, "0.95", "e5 scores every pair higher than bge-small: 0.9 would put 31% of observations to the model where it was 1%, 0.95 puts 0.9%");
   assert.match(env.HINDSIGHT_API_OBSERVATIONS_MISSION, /^'Keep one observation per subject: .*another language.*a lesson\.'$/, "the mission reaches Hindsight whole, quoted");
