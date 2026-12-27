@@ -39,6 +39,7 @@ const {
   tenantAccess,
   can,
   rosterRoleOf,
+  rosteredEmails,
   mayManagePerson,
   joinsByRoster,
 } = require('./tenantAccess');
@@ -526,10 +527,7 @@ function createInvites(deps) {
         role: record.metadata?.get?.('role') ?? record.metadata?.role ?? null,
         expiresAt: record.expiresAt,
       }));
-    const listed = (Array.isArray(tenantAccess()?.roles) ? tenantAccess().roles : [])
-      .flatMap((role) => (Array.isArray(role.members) ? role.members : []))
-      .map(normalizeEmail)
-      .filter((email) => email !== '');
+    const listed = rosteredEmails();
     const accounts =
       listed.length > 0
         ? await User.find({ email: { $in: listed }, accessEndedAt: null }, 'email').lean()

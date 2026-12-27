@@ -11,6 +11,10 @@ const PEOPLE = [
   'sam@example.com',
   'olga@example.com',
   'rando@example.com',
+  /* In two roles, in a role and `member.members`, and in `member.members` alone. */
+  'dot@example.com',
+  'mia@example.com',
+  'mel@example.com',
   '',
 ];
 const VOICES = ['support', 'sales-bot', 'other', 'sam-private'];
@@ -46,6 +50,8 @@ const tenantFixture = () => ({
       connectors: ['wiki', 'dispatch'],
       sections: ['skills', 'files', 'artifacts'],
       models: ['claude/haiku'],
+      cannotConnect: ['google', 'whatsapp'],
+      members: ['Mia@example.com', 'mel@example.com'],
     },
   },
   roles: [
@@ -61,8 +67,9 @@ const tenantFixture = () => ({
     {
       name: 'sales',
       admin: false,
-      members: ['Sam@Example.com'],
+      members: ['Sam@Example.com', 'Dot@example.com'],
       grants: ['browser.use'],
+      cannotConnect: ['google'],
       voices: ['support'],
       connectors: ['crm', 'dispatch'],
       sections: ['agents', 'schedules', 'connections'],
@@ -72,7 +79,7 @@ const tenantFixture = () => ({
     {
       name: 'ops',
       admin: false,
-      members: ['olga@example.com'],
+      members: ['olga@example.com', 'dot@example.com', 'mia@example.com'],
       grants: ['browser.use', 'settings.read'],
       voices: [],
       connectors: ['crm', 'browser-sam', 'browser-olga'],
@@ -204,7 +211,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
           kind === 'admin' || (email !== '' && roles.includes(role)),
         ]);
       }
-      // The role an invitation gives is the person's first; the owner and a person in no role have none.
+      // The role an invitation gives is the person's one role on the head; the owner and a person in no role have none.
       const listed =
         email === 'owner@example.com' || roles[0] === 'member'
           ? null
@@ -213,9 +220,12 @@ describe('tenantAccess against packages/core (the host rule)', () => {
       // Who the roster names: whom a chat may be shared with, and who may sign in under the roster policy.
       expect([who, access.isListedAddress(who)]).toEqual([
         who,
-        email === 'owner@example.com' || (email !== '' && roles[0] !== 'member'),
+        email === 'owner@example.com' ||
+          email === 'mel@example.com' ||
+          (email !== '' && roles[0] !== 'member'),
       ]);
     }
+    expect(access.rosteredEmails()).toContain('mel@example.com');
     // The roles a chat or a project is shared with: the two built-in ones and every declared role but the administrators'.
     expect([...access.sharableRoleNames()]).toEqual(['USER', 'ADMIN', 'sales', 'ops']);
     // Who may make a link for whom: an administrator for anyone but the owner, anyone else only with `users.manage`, for a person who
@@ -239,6 +249,20 @@ describe('tenantAccess against packages/core (the host rule)', () => {
         ]);
       }
     }
+  });
+
+  it('takes a person listed as an administrator and in another role for an administrator, whatever the order of the file', () => {
+    setEnv({
+      owner: 'owner@example.com',
+      roles: [
+        { name: 'sales', members: ['ana@example.com'], grants: [] },
+        { name: 'root', admin: true, members: ['ana@example.com'] },
+      ],
+      member: { grants: [] },
+    });
+    expect(access.accessOf({ email: 'ana@example.com' }).kind).toBe('admin');
+    expect(access.rosterRoleOf('ana@example.com')).toEqual({ name: 'root', admin: true });
+    expect(access.holdsGrant({ email: 'ana@example.com' }, ['role:sales'])).toBe(true);
   });
 
   it('keeps a voice with an owner to that person: the installation owner and another administrator do not hold it', () => {

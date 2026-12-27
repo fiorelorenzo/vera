@@ -25,6 +25,8 @@ export interface IUser extends Document {
   avatar?: string;
   provider: string;
   role?: string;
+  /** TENANT-ONLY: the person's other head roles (`tenant/rolesHeld.ts`). */
+  extraRoles?: string[];
   googleId?: string;
   facebookId?: string;
   openidId?: string;

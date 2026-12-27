@@ -35,6 +35,7 @@ import type {
 import { BASE_CONFIG_PRINCIPAL_ID } from '~/admin/capabilities';
 import { MCP_AUTHORITY_PROOF_VERSION } from '~/types';
 import { getTenantId } from '~/config/tenantContext';
+import { rolesHeld } from '~/tenant/rolesHeld';
 import logger from '~/config/winston';
 
 interface PinnableQuery {
@@ -58,6 +59,7 @@ interface UserProjection {
   _id: Types.ObjectId;
   tenantId?: string;
   role?: string;
+  extraRoles?: string[];
   provider?: string;
   idOnTheSource?: string;
   openidIssuer?: string;
@@ -1113,7 +1115,7 @@ export function createMCPAuthorityMethods(
 
     const User = mongoose.models.User as Model<IUser>;
     const userQuery = User.findOne({ _id: new Types.ObjectId(userId), ...tenantScope }).select(
-      '_id tenantId role provider idOnTheSource openidIssuer googleId facebookId openidId samlId ldapId githubId discordId appleId createdAt updatedAt',
+      '_id tenantId role extraRoles provider idOnTheSource openidIssuer googleId facebookId openidId samlId ldapId githubId discordId appleId createdAt updatedAt',
     );
     const user = await pinAuthoritativeRead(userQuery, session).lean<UserProjection>();
     if (!user) {
@@ -1148,7 +1150,17 @@ export function createMCPAuthorityMethods(
     if (!role || role.name !== roleName) {
       reject('role_changed', 'MCP authority role no longer exists');
     }
-    const useMCP = role.permissions?.[PermissionTypes.MCP_SERVERS]?.[Permissions.USE] === true;
+    /* TENANT-ONLY: the person's other roles add up (tenant/rolesHeld.ts): any of them may give MCP use. */
+    const roleNames = rolesHeld(roleName, user);
+    let useMCP = role.permissions?.[PermissionTypes.MCP_SERVERS]?.[Permissions.USE] === true;
+    if (!useMCP && roleNames.length > 1) {
+      const otherQuery = Role.findOne({
+        name: { $in: roleNames },
+        [`permissions.${PermissionTypes.MCP_SERVERS}.${Permissions.USE}`]: true,
+        ...tenantScope,
+      }).select('_id');
+      useMCP = (await pinAuthoritativeRead(otherQuery, session).lean()) != null;
+    }
     if (!useMCP) {
       reject('mcp_use_revoked', 'MCP server use permission is not current');
     }
@@ -1318,7 +1330,7 @@ export function createMCPAuthorityMethods(
       const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
       const principals: RootFilterQuery<IAclEntry>[] = [
         { principalType: PrincipalType.USER, principalId: new Types.ObjectId(userId) },
-        { principalType: PrincipalType.ROLE, principalId: roleName },
+        ...roleNames.map((name) => ({ principalType: PrincipalType.ROLE, principalId: name })),
         { principalType: PrincipalType.PUBLIC },
         ...sortedGroups.map((group) => ({
           principalType: PrincipalType.GROUP,

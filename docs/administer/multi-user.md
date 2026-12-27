@@ -58,9 +58,11 @@ An address may be in the `members` of more than one role. The host services then
 - an administrator's role among them makes them an administrator;
 - a role's grant of a model, a key of a provider or a secret reaches them through each role they hold.
 
-`member` is one of the roles and not a floor under the others: a role may hold less than it (`sections: []` is chats only). Somebody listed in a role holds `member` too only where `access.member.members` names them. The head's account holds one role: the administrators' one, else the first of the file that lists the person.
+`member` is one of the roles and not a floor under the others: a role may hold less than it (`sections: []` is chats only). Somebody listed in a role holds `member` too only where `access.member.members` names them.
 
-Settings gives a person one role. A release before this rule cannot load a file with two, so Settings writes neither a second role nor `access.member.members` until the release after the one that reads them; a file edited by hand that has either cannot be rolled back past this release. The head's own pages and routes still answer by the first role that lists a person: until they add up too, give a second role to nobody.
+The head's account has one role, `role`: the administrators' one, else the first of the file that lists the person. Its others are in `extraRoles`, which the head reads from the account and never from a request, and counts only beside the role it was written for; a release before reads `role` alone and so gives less, never more. A chat, a project or anything else shared with any of their roles reaches the person.
+
+Settings gives a person one role. A release before this rule cannot load a file with two, so Settings writes neither a second role nor `access.member.members` until the release after the one that reads them; a file edited by hand that has either cannot be rolled back past this release. A role's feature permissions on the head (prompts, agents, sharing and the rest) are still those of `role` alone: until they add up too, give a second role to nobody.
 
 ## Capabilities
 

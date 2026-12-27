@@ -23,7 +23,7 @@
  * who made it. Every step is idempotent: running it again after a step failed finishes the job and keeps the first time and the first actor.
  */
 const { logger } = require('@librechat/data-schemas');
-const { tenantActive, mayManagePerson, rosterRoleOf } = require('./tenantAccess');
+const { tenantActive, mayManagePerson, isListedAddress } = require('./tenantAccess');
 const { retireCredentials: retire } = require('./retireCredentials');
 
 const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
@@ -107,7 +107,7 @@ function createEndAccess(deps) {
       return failure(403, 'self');
     }
     const account = await User.findOne({ email }, '_id accessEndedAt tenantId').lean();
-    if (!account && rosterRoleOf(email) === null) {
+    if (!account && !isListedAddress(email)) {
       return failure(409, 'not_listed');
     }
     const by = String(actor?.id ?? actor?._id ?? '');

@@ -770,6 +770,7 @@ export function createRoleMethods(
       }
       const role = { ...partitioned, _id: target._id };
       const isStillTargeted = async () => (await Role.exists(role)) != null;
+      await dropExtraRole(roleName, 'deleteRoleByName');
       const reassignedUserIds = await reassignMembersToUser(roleName, isStillTargeted);
       let deleted: IRole | null;
       try {
@@ -804,10 +805,23 @@ export function createRoleMethods(
   async function updateUsersByRole(oldRole: string, newRole: string): Promise<void> {
     const User = mongoose.models.User as Model<IUser>;
     const affectedUserIds = await findUserIdsByRole(oldRole);
+    await dropExtraRole(oldRole, 'updateUsersByRole');
     await User.updateMany(roleMembersFilter(oldRole, 'updateUsersByRole'), {
       $set: { role: newRole },
     });
     await invalidateAuthUserDocCache(affectedUserIds);
+  }
+
+  /**
+   * TENANT-ONLY: takes `roleName` from the accounts that hold it beside another (tenant/rolesHeld.ts), so a role made later
+   * under this name is not theirs. A rename's new name reaches them with the next role sync.
+   */
+  async function dropExtraRole(roleName: string, operation: string): Promise<void> {
+    const User = mongoose.models.User as Model<IUser>;
+    await User.updateMany(
+      { extraRoles: roleName, ...tenantPartitionFilter(operation) },
+      { $pull: { extraRoles: roleName } },
+    );
   }
 
   /** The ids of the users holding `roleName` in the caller's tenant partition. */
