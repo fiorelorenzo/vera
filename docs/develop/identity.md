@@ -102,6 +102,12 @@ Beside the tenant lists, `apps/librechat/config/record-owners.js` puts every one
 
 A spec fails when a collection is in no kind or in two, or names a field its model does not have. The fields no schema can prove, of a collection with no model or inside a free-form value, are written out in the spec. Nothing filters by these kinds yet: they change no query and no record.
 
+## Queries that name no owner
+
+Before anything is refused, the head can say what would be. It is off unless `VERA_OWNER_REPORT` is set: `true` logs one warning a place (`[owner] would refuse ...`), an absolute path appends one JSON line a place to that file. A report holds the collection, the operation, the calling file and the one it was called from, why (no person named, or another one) and who asked (a signed-in person, nobody, the system). It never holds a filter or a record, and the query runs exactly as before.
+
+It covers the person and shared collections kept by a model or by `tenantCollection`, `tenantSafeBulkWrite` included. It does not see a native query written without that wrapper, a model's own `bulkWrite`, or a team's records, which have no owner field yet. It judges what a query picks from its own collection, so a `$lookup` or `$unionWith` into another one, and an owner an update or a replacement removes, go unsaid; the query a `populate` makes may name no file. The lookups that name no owner on purpose are listed with their reasons in `OWNER_EXCEPTIONS` (`packages/data-schemas/src/tenant/owner.ts`).
+
 ## Updating from the shared secret
 
 Releases before this one signed and checked with one shared secret (`v1.<claims>.<HMAC-SHA256>`), so any service could sign for anyone. `veractl update` needs no stop:

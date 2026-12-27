@@ -12,6 +12,15 @@ import {
   resetTenantStrictCache,
   warnOnInvalidStrictSetting,
 } from '~/tenant/policy';
+import {
+  collectionOf,
+  currentCallSite,
+  keepOwnerCallSites,
+  reportAggregate,
+  reportQuery,
+  reportRecord,
+  reportSave,
+} from '~/tenant/ownerReport';
 
 /**
  * Mongoose binding for the engine-neutral tenant-isolation policy.
@@ -127,12 +136,14 @@ export function applyTenantIsolation(schema: Schema): void {
     return;
   }
   s[TENANT_ISOLATION_APPLIED] = true;
+  keepOwnerCallSites();
 
   const queryMiddleware = function (this: Query<unknown, unknown>) {
     const filter = tenantFilter(resolveTenantScope('Query'));
     if (filter) {
       this.where(filter);
     }
+    reportQuery(this);
   };
 
   const updateGuard = function (this: Query<unknown, unknown>) {
@@ -186,6 +197,7 @@ export function applyTenantIsolation(schema: Schema): void {
 
   schema.pre('aggregate', function (this: Aggregate<unknown>) {
     const filter = tenantFilter(resolveTenantScope('Aggregate'));
+    reportAggregate(this);
     if (filter) {
       this.pipeline().unshift({ $match: filter });
     }
@@ -201,6 +213,7 @@ export function applyTenantIsolation(schema: Schema): void {
       ? undefined
       : tenantWritePredicate(scope, this.isModified('tenantId'), tenantId);
     stampTenantOnDocument(scope, this as unknown as TenantDocument);
+    reportSave(this);
 
     if (isNew) {
       return;
@@ -230,12 +243,13 @@ export function applyTenantIsolation(schema: Schema): void {
     next(error);
   });
 
-  schema.pre('insertMany', function (next, docs) {
+  schema.pre('insertMany', function (this: { collection: { collectionName: string } }, next, docs) {
     try {
       const scope = resolveTenantScope('insertMany');
       if (Array.isArray(docs)) {
         for (const doc of docs) {
           stampTenantOnDocument(scope, doc as TenantDocument);
+          reportRecord(collectionOf(this), 'insertMany', doc, currentCallSite());
         }
       }
     } catch (error) {

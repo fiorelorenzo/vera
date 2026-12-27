@@ -7,6 +7,7 @@ import {
   sanitizeTenantMutation,
   isTenantIsolationStrict,
 } from '~/tenant/policy';
+import { isOwnerReportOn, reportFilter, reportRecord } from '~/tenant/ownerReport';
 import logger from '~/config/winston';
 
 /** Resets the cached strict-mode flag. Exposed for test teardown only. */
@@ -52,7 +53,24 @@ export async function tenantSafeBulkWrite<T>(
   const prepared =
     scope.kind === 'scoped' ? sanitized.map((op) => injectTenantId(op, scope.tenantId)) : sanitized;
 
+  if (isOwnerReportOn()) {
+    sanitized.forEach((op) => reportBulkOp(model.collection.collectionName, op));
+  }
+
   return prepared.length > 0 ? model.bulkWrite(prepared, options) : EMPTY_BULK_RESULT;
+}
+
+/** Says what one operation of a batch names no owner for (`~/tenant/ownerReport`). */
+function reportBulkOp(collection: string, op: AnyBulkWriteOperation): void {
+  const [[operation, body]] = Object.entries(op) as [
+    string,
+    { filter?: unknown; document?: unknown },
+  ][];
+  if (operation === 'insertOne') {
+    reportRecord(collection, 'bulkWrite insertOne', body.document);
+    return;
+  }
+  reportFilter(collection, `bulkWrite ${operation}`, body.filter);
 }
 
 /** Returned when all ops are dropped after sanitization. Single shared instance. */
