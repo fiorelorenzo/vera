@@ -149,6 +149,21 @@ export const validateAssistantId: RequestHandler = (req, res, next): void => {
   next();
 };
 
+/** TENANT-ONLY: keeps one assistant open to the rest of the request, to use and to change. */
+export function openAssistant(assistantId: string): void {
+  leaveOpen(passOf('assistant', { assistant_id: assistantId }), true);
+}
+
+/** An assistant that is everyone's by the endpoint's configuration is anyone's who is asking. */
+export function openSharedAssistant(
+  config: { privateAssistants?: boolean } | undefined,
+  assistantId: unknown,
+): void {
+  if (!config?.privateAssistants && typeof assistantId === 'string' && assistantId) {
+    openAssistant(assistantId);
+  }
+}
+
 /** Returns the exact resource and owner scope authorized for a subsequent local mutation. */
 export function createAssistantAuthorValidator({
   getAssistant,
@@ -159,8 +174,7 @@ export function createAssistantAuthorValidator({
     const assistantId = resolveAssistantId(input);
     const endpoint = req.body?.endpoint ?? req.query?.endpoint;
     const assistantsConfig = endpoint === undefined ? undefined : req.config.endpoints?.[endpoint];
-    /* TENANT-ONLY: an assistant that is everyone's, by the endpoint's configuration, is anyone's to use and to change. */
-    const open = () => leaveOpen(passOf('assistant', { assistant_id: assistantId }), true);
+    const open = () => openAssistant(assistantId);
     if (!assistantsConfig?.privateAssistants) {
       open();
       return { assistantId };

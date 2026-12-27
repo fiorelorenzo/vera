@@ -1,6 +1,11 @@
 const fs = require('fs').promises;
 const express = require('express');
-const { logger, openGranted, SystemCapabilities } = require('@librechat/data-schemas');
+const {
+  logger,
+  openGranted,
+  installationWork,
+  SystemCapabilities,
+} = require('@librechat/data-schemas');
 const {
   logAxiosError,
   getSafeErrorMetadata,
@@ -109,7 +114,8 @@ router.get('/agent/:agent_id', async (req, res) => {
       return res.status(400).json({ error: 'Agent ID is required' });
     }
 
-    const agent = await db.getAgent({ id: agent_id });
+    /* TENANT-ONLY: the record is looked up to ask for its grant. */
+    const agent = await installationWork('grant-check', () => db.getAgent({ id: agent_id }));
     if (!agent) {
       return res.status(200).json([]);
     }
@@ -126,8 +132,8 @@ router.get('/agent/:agent_id', async (req, res) => {
       if (!hasEditPermission) {
         return res.status(200).json([]);
       }
-      openGranted(ResourceType.AGENT, agent, PermissionBits.EDIT);
     }
+    openGranted(ResourceType.AGENT, agent, PermissionBits.EDIT);
 
     const agentFileIds = new Set();
     if (agent.tool_resources) {
@@ -223,9 +229,10 @@ router.delete('/', async (req, res) => {
         return res.status(400).json({ message: 'Invalid agent tool resource' });
       }
 
-      const agent = await db.getAgent({
-        id: req.body.agent_id,
-      });
+      /* TENANT-ONLY: the record is looked up to ask for its grant. */
+      const agent = await installationWork('grant-check', () =>
+        db.getAgent({ id: req.body.agent_id }),
+      );
 
       if (!agent) {
         return res.status(404).json({ message: 'Agent not found' });
@@ -246,6 +253,7 @@ router.delete('/', async (req, res) => {
           unauthorizedFiles: files.map((file) => file.file_id),
         });
       }
+      openGranted(ResourceType.AGENT, agent, PermissionBits.EDIT);
 
       const agentDeletion = await deleteAgentResourceFiles(
         {

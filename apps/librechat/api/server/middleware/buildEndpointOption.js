@@ -9,6 +9,7 @@ const {
   contentFilterBlockResponse,
   getReasoningCapabilities,
   applyRequestReasoningOverride,
+  openSharedAssistant,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const {
@@ -16,6 +17,7 @@ const {
   EModelEndpoint,
   isAgentsEndpoint,
   parseCompactConvo,
+  isAssistantsEndpoint,
   getDefaultParamsEndpoint,
 } = require('librechat-data-provider');
 const azureAssistants = require('~/server/services/Endpoints/azureAssistants');
@@ -90,6 +92,9 @@ async function buildEndpointOption(req, res, next) {
   /* TENANT-ONLY: a picture drawn again with no restart replaced the file the loaded spec names, and what is said here is stamped with the spec's. */
   req.config = await withLiveSpecIcon(req.config, parsedBody.spec ?? req.body.spec);
   const appConfig = req.config;
+  if (isAssistantsEndpoint(endpoint)) {
+    openSharedAssistant(appConfig.endpoints?.[endpoint], req.body.assistant_id);
+  }
   let appliedModelSpecPrivateFields = new Set();
   let enforcedModelSpecFields = new Set();
   if (appConfig.modelSpecs?.list?.length && appConfig.modelSpecs?.enforce) {

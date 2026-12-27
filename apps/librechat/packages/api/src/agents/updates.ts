@@ -1,4 +1,9 @@
-import { logger, ResourceCapabilityMap } from '@librechat/data-schemas';
+import {
+  logger,
+  openGranted,
+  installationWork,
+  ResourceCapabilityMap,
+} from '@librechat/data-schemas';
 import {
   PermissionBits,
   Permissions,
@@ -120,10 +125,13 @@ export function createAgentManagementUpdateHandler(
         return sendError(res, 'permission_denied');
       }
 
-      const agent = await deps.getAgentWithVersionCount({
-        id: req.params.id,
-        tenantId: user.tenantId,
-      });
+      /* TENANT-ONLY: the record is looked up to ask for its grant. */
+      const agent = await installationWork('grant-check', () =>
+        deps.getAgentWithVersionCount({
+          id: req.params.id,
+          tenantId: user.tenantId,
+        }),
+      );
       if (!agent) {
         return sendError(res, 'not_found');
       }
@@ -141,6 +149,7 @@ export function createAgentManagementUpdateHandler(
       ) {
         return sendError(res, 'permission_denied');
       }
+      openGranted(ResourceType.AGENT, agent, PermissionBits.EDIT);
 
       const parsedBody = agentManagementUpdateSchema.safeParse(req.body);
       if (!parsedBody.success) {

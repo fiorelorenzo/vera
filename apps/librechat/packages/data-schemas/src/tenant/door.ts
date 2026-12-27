@@ -226,7 +226,8 @@ export function openListed(
   permission: number,
 ): void {
   const kind = KIND_OF[resourceType];
-  if (!kind || ids.length === 0 || userId === undefined || !isAsking(userId)) {
+  /* An empty list is kept too: the read that asks for none of them matches nothing. */
+  if (!kind || userId === undefined || !isAsking(userId)) {
     return;
   }
   const pass = passOf(kind, {});

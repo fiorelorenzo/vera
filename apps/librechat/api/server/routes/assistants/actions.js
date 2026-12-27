@@ -5,6 +5,7 @@ const {
   isActionDomainAllowed,
   blockFilteredActionProjection,
   validateActionOAuthMetadata,
+  openSharedAssistant,
 } = require('@librechat/api');
 const { actionDelimiter, EModelEndpoint, removeNullishValues } = require('librechat-data-provider');
 const {
@@ -69,6 +70,10 @@ router.post('/:assistant_id', async (req, res) => {
     const initialPromises = [];
 
     const { openai } = await getOpenAIClient({ req, res });
+    openSharedAssistant(
+      req.config?.endpoints?.[req.body?.endpoint ?? req.query?.endpoint],
+      assistant_id,
+    );
 
     initialPromises.push(db.getAssistant({ assistantId: assistant_id }));
     initialPromises.push(openai.beta.assistants.retrieve(assistant_id));
@@ -200,6 +205,10 @@ router.delete('/:assistant_id/:action_id/:model', async (req, res) => {
     req.body = req.body || {}; // Express 5: ensure req.body exists
     req.body.model = model;
     const { openai } = await getOpenAIClient({ req, res });
+    openSharedAssistant(
+      req.config?.endpoints?.[req.body?.endpoint ?? req.query?.endpoint],
+      assistant_id,
+    );
 
     const initialPromises = [];
     initialPromises.push(db.getAssistant({ assistantId: assistant_id }));

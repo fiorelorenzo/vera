@@ -12,6 +12,7 @@ const {
   resolveAssistantAvatarIdentity,
   commitAssistantAvatar,
   createAssistantRetriever,
+  openAssistant,
 } = require('@librechat/api');
 const { FileContext } = require('librechat-data-provider');
 const {
@@ -136,6 +137,7 @@ const createAssistant = async (req, res) => {
       createData.append_current_datetime = append_current_datetime;
     }
 
+    openAssistant(assistant.id);
     const document = await updateAssistantDoc({ assistantId: assistant.id }, createData);
 
     if (azureModelIdentifier) {

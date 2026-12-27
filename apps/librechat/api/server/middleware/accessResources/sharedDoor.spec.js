@@ -13,7 +13,7 @@ const {
   createMethods,
   tenantStorage,
 } = require('@librechat/data-schemas');
-const { createSharedLinkAccessMiddleware } = require('@librechat/api');
+const { openSharedAssistant, createSharedLinkAccessMiddleware } = require('@librechat/api');
 const { ResourceType, AccessRoleIds, PrincipalType } = require('librechat-data-provider');
 const { grantPermission, findAccessibleResources } = require('~/server/services/PermissionService');
 const { canAccessResource } = require('./canAccessResource');
@@ -218,6 +218,26 @@ describe('records shared by a grant', () => {
     await tenantStorage.run({ userId: owner.id }, async () => {
       await list(viewer);
       expect(isOpened('agents', 'find', { _id: mine._id })).toBe(false);
+    });
+  });
+
+  it('counts a read of an empty list as opened, and an assistant only where the endpoint shares it', async () => {
+    await asViewer(async () => {
+      await findAccessibleResources({
+        userId: viewer.id,
+        role: viewer.role,
+        resourceType: ResourceType.AGENT,
+        requiredPermissions: 1,
+      });
+      expect(isOpened('agents', 'find', { _id: { $in: [] } })).toBe(true);
+      expect(isOpened('agents', 'find', { _id: owner._id })).toBe(false);
+
+      openSharedAssistant({ privateAssistants: true }, 'asst_private');
+      expect(isOpened('assistants', 'find', { assistant_id: 'asst_private' })).toBe(false);
+      openSharedAssistant({}, 'asst_shared');
+      expect(isOpened('assistants', 'updateOne', { assistant_id: 'asst_shared' })).toBe(true);
+      expect(isOpened('actions', 'find', { assistant_id: 'asst_shared' })).toBe(true);
+      expect(isOpened('assistants', 'find', { assistant_id: 'asst_private' })).toBe(false);
     });
   });
 

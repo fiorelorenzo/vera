@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { logger, openGranted, ResourceCapabilityMap } from '@librechat/data-schemas';
+import {
+  logger,
+  openGranted,
+  installationWork,
+  ResourceCapabilityMap,
+} from '@librechat/data-schemas';
 import {
   EToolResources,
   PermissionBits,
@@ -339,10 +344,13 @@ export function createAgentManagementFileHandlers(deps: AgentManagementFileDeps)
       return { allowed: false as const, code: 'permission_denied' as const };
     }
 
-    const agent = await deps.getAgentWithVersionCount({
-      id: req.params.id,
-      tenantId: user.tenantId,
-    });
+    /* TENANT-ONLY: the record is looked up to ask for its grant. */
+    const agent = await installationWork('grant-check', () =>
+      deps.getAgentWithVersionCount({
+        id: req.params.id,
+        tenantId: user.tenantId,
+      }),
+    );
     if (!agent) {
       return { allowed: false as const, code: 'not_found' as const };
     }

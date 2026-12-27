@@ -105,6 +105,7 @@ jest.mock('~/models', () => ({
   recordAuditEntry: jest.fn(),
 }));
 jest.mock('@librechat/data-schemas', () => ({
+  installationWork: (_reason, work) => work(),
   ...jest.requireActual('@librechat/api'),
   logger: {
     info: jest.fn(),
