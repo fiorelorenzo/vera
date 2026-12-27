@@ -1,3 +1,4 @@
+import { digestTenant } from '@librechat/data-schemas';
 import { createHash } from 'node:crypto';
 import type { AgentTriggerEnvelope } from './envelope';
 import { getAgentTriggerIdempotencyKey, parseAgentTriggerEnvelope } from './envelope';
@@ -199,9 +200,15 @@ export function prepareAgentTriggerDelivery(
     coalesceKey == null
       ? undefined
       : new Date(requestedAvailableAt.getTime() + AGENT_TRIGGER_COALESCE_WINDOW_MS);
+  /* TENANT-ONLY: the installation's tenant is not part of what is fingerprinted, so a retry across the update matches. */
+  const { tenantId: ownerTenant, ...owner } = durableIdentity.principal;
+  const boundTenant = digestTenant(ownerTenant);
   return {
     deliveryKey: getAgentTriggerIdempotencyKey(envelope),
-    fingerprint: digest(durableIdentity),
+    fingerprint: digest({
+      ...durableIdentity,
+      principal: boundTenant == null ? owner : { ...owner, tenantId: boundTenant },
+    }),
     orderingKey: orderingIdentity(envelope, options.orderingKey),
     envelope,
     user: envelope.principal.userId,

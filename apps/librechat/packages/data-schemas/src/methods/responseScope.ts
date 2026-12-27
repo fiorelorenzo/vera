@@ -1,3 +1,4 @@
+import { digestTenant } from '~/config/installationTenant';
 import { createHash } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
 import type { ResponseOwner } from '~/models/response';
@@ -158,7 +159,9 @@ export async function eraseResponseRecords(
 
 function scopeKey(owner: ResponseOwner, conversationId?: string): string {
   return createHash('sha256')
-    .update(JSON.stringify([owner.tenantId || null, owner.userId, conversationId ?? null]))
+    .update(
+      JSON.stringify([digestTenant(owner.tenantId) ?? null, owner.userId, conversationId ?? null]),
+    )
     .digest('hex');
 }
 

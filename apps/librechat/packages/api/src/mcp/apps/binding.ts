@@ -1,3 +1,4 @@
+import { digestTenant } from '@librechat/data-schemas';
 import { createHmac, timingSafeEqual } from 'crypto';
 import type { MCPConnectionTarget, MCPOptions } from '../types';
 import { getMCPAppToolsPublicationGeneration } from '../toolsChanged';
@@ -44,7 +45,7 @@ export function createMCPAppBindingCodec(secret: string): MCPAppBindingCodec {
   const digest = (subject: MCPAppBindingSubject): string => {
     const payload = JSON.stringify({
       userId: subject.userId,
-      tenantId: subject.tenantId ?? null,
+      tenantId: digestTenant(subject.tenantId) ?? null,
       serverName: subject.serverName,
       connectionOwner: subject.connectionTarget.connectionOwner,
       configGeneration: getMCPAppToolsPublicationGeneration(subject.connectionTarget.serverConfig),

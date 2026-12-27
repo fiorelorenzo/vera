@@ -17,6 +17,7 @@ const {
   runAsSystem,
   tenantCollection,
   installationTenantId,
+  digestTenant,
   createSlackDispatchStorage,
   createSlackWorkspaceStorage,
   INSTALLATION_REASONS,
@@ -399,5 +400,35 @@ describe('the same record written both ways', () => {
     const { removed, refused } = await stampTenant(mongoose.connection.db, 'alpha');
     expect([removed, refused]).toEqual([{ agentcategories: 1 }, { agentcategories: 1 }]);
     expect(await categories.countDocuments({ value: 'mine' })).toBe(2);
+  });
+});
+
+/** What was written with a tenant inside it before the stamp, or bound to one. */
+describe('a tenant held inside a record', () => {
+  it("is filled for the installation's own records and left in another tenant's", async () => {
+    const db = mongoose.connection.db;
+    const consent = () => ({ consents: [{ identity: { scheduleId: 's', tenantId: null } }] });
+    await db.collection('schedules').insertMany([
+      { id: 'mine', mcpConsent: consent() },
+      { id: 'theirs', tenantId: 'beta', mcpConsent: consent() },
+    ]);
+    await db
+      .collection('agenttriggerdeliveries')
+      .insertOne({ envelope: { principal: { userId: 'u' } } });
+    await stampTenant(db, 'alpha');
+    const held = async (id) =>
+      (await db.collection('schedules').findOne({ id })).mcpConsent.consents[0].identity.tenantId;
+    expect([await held('mine'), await held('theirs')]).toEqual(['alpha', null]);
+    const delivery = await db.collection('agenttriggerdeliveries').findOne({});
+    expect(delivery.envelope.principal.tenantId).toBe('alpha');
+    expect((await stampTenant(db, 'alpha')).stamped).toEqual({});
+  });
+
+  it("is no part of a digest for the installation's tenant, and is for another's", () => {
+    expect([digestTenant('alpha'), digestTenant('beta'), digestTenant(undefined)]).toEqual([
+      undefined,
+      'beta',
+      undefined,
+    ]);
   });
 });

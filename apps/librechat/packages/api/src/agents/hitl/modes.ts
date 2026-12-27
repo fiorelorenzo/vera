@@ -1,3 +1,4 @@
+import { digestTenant } from '@librechat/data-schemas';
 import { createToolPolicyHook } from '@librechat/agents';
 import { isSensitiveEnvVar } from 'librechat-data-provider';
 import { digestMCPAuthorityValue, logger } from '@librechat/data-schemas';
@@ -136,7 +137,25 @@ export function resolveAgentToolGrantBinding(
   const identity = getToolApprovalIdentity(definition);
   if (!sourceBinding || !identity) return undefined;
   const canonicalName = getToolApprovalName(definition) ?? toolName;
+  /* TENANT-ONLY: the installation's tenant is not part of the binding, so what was allowed or paused before isolation still
+     answers; `formerBinding` is what a grant remembered with the tenant in it holds, which a read moves over. */
+  const digestWith = (tenantId: string | null): string =>
+    digestMCPAuthorityValue({
+      userId: scope.userId,
+      tenantId,
+      agentId: agent.id,
+      toolName: canonicalName,
+      revision: options.approval_revision,
+      mode: options.approval_mode,
+      source: sourceBinding,
+      authKind: getToolApprovalAuthKind(definition),
+      identity,
+    });
+  const bound = digestTenant(scope.tenantId) ?? null;
   return {
+    ...(bound !== (scope.tenantId ?? null) && {
+      formerBinding: digestWith(scope.tenantId ?? null),
+    }),
     canRemember: options.approval_mode === 'chat' || options.approval_mode === 'always',
     instanceName: toolName,
     serverName: definition.serverName,
@@ -148,17 +167,7 @@ export function resolveAgentToolGrantBinding(
       options.approval_mode === 'ask' || options.approval_mode === 'allow'
         ? 'once'
         : options.approval_mode,
-    binding: digestMCPAuthorityValue({
-      userId: scope.userId,
-      tenantId: scope.tenantId ?? null,
-      agentId: agent.id,
-      toolName: canonicalName,
-      revision: options.approval_revision,
-      mode: options.approval_mode,
-      source: sourceBinding,
-      authKind: getToolApprovalAuthKind(definition),
-      identity,
-    }),
+    binding: digestWith(bound),
   };
 }
 
@@ -192,6 +201,7 @@ function resolveToolReviewBinding(
     unavailable: 'connection',
     binding: digestMCPAuthorityValue({
       ...scope,
+      tenantId: digestTenant(scope.tenantId),
       agentId: agent.id,
       toolName,
       identity: getToolApprovalIdentity(definition),

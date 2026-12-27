@@ -201,6 +201,7 @@ export type { Pass, SharedKind, InstallationReason } from './tenant/door';
 /* TENANT-ONLY: the one tenant a head serves where no signed-in account says, and the rule for native queries. */
 export {
   installationTenantId,
+  digestTenant,
   runInTenant,
   runAsInstallation,
   tenantMatch,
