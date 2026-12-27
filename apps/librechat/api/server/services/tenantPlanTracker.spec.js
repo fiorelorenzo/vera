@@ -39,7 +39,7 @@ const CARD = {
   state: { type: 'backlog' },
 };
 
-function tracker({ ended = false, denied = [], reply = answer({ issues: [] }) } = {}) {
+function tracker({ ended = false, denied = [], reply = answer({ issues: [] }), off = [] } = {}) {
   const calls = jest.fn(async () => reply);
   const handle = createPlanTracker({
     getUser: async (id) => ({
@@ -81,6 +81,7 @@ function tracker({ ended = false, denied = [], reply = answer({ issues: [] }) } 
     projectsService: () => null,
     identityHeaders: () => ({}),
     isGuest: () => false,
+    offForVoice: async (_user, voice) => (voice === 'chat' ? new Set(off) : undefined),
   });
   const ask = (body) =>
     handle(parseRequest({ userId: ADA, email: EMAILS[ADA], project: PROJECT, ...body }));
@@ -113,6 +114,16 @@ it('answers nobody whose address is not theirs or whose access ended', async () 
   expect([other.status, other.body.state]).toEqual([404, 'no_access']);
   const gone = await tracker({ ended: true }).use('ListIssues');
   expect(gone.status).toBe(404);
+});
+
+it('neither reads nor writes a tracker the person turned off for the voice of the plan', async () => {
+  const { ask, use, calls } = tracker({ off: ['linear-acme'] });
+  const { body } = await ask({ op: 'links', voice: 'chat' });
+  expect(body.links).toEqual([expect.objectContaining({ state: 'no_access' })]);
+  expect((await use('ListIssues', { voice: 'chat' })).body.state).toBe('no_access');
+  expect(calls).not.toHaveBeenCalled();
+  /* Another voice is another agent, and keeps its own tools. */
+  expect((await use('ListIssues', { voice: 'ops' })).status).toBe(200);
 });
 
 it('runs only a plan’s tools, on a link the project has', async () => {
@@ -180,6 +191,7 @@ it('says why a call did not get through', async () => {
 
 it('runs Atlassian’s generic pair only for the operations a plan uses', async () => {
   const jira = createPlanTracker({
+    offForVoice: async () => undefined,
     getUser: async () => ({ email: EMAILS[ADA] }),
     contextOf: async () => ({ req: { user: { id: ADA } }, setup: {} }),
     getProject: async () => ({

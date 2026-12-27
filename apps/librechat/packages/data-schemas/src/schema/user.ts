@@ -16,6 +16,30 @@ const SessionSchema = new Schema(
   { _id: false },
 );
 
+/**
+ * TENANT-ONLY: a person's own version of the first agent (`docs/develop/head/new-chat.md`, "Each person's Vera"). Every part is
+ * optional and absent means the installation's; the head checks the values against the ids it knows before it writes them
+ * (`api/server/services/tenantVera.js`).
+ */
+const VeraSchema = new Schema(
+  {
+    look: {
+      type: new Schema(
+        { character: String, color: String, accessory: String, glasses: Boolean },
+        { _id: false },
+      ),
+      default: undefined,
+    },
+    answer: {
+      type: new Schema({ length: String, tone: String, address: String }, { _id: false }),
+      default: undefined,
+    },
+    /** Names of servers the person does not want her to use. */
+    off: { type: [String], default: undefined },
+  },
+  { _id: false },
+);
+
 // Backup code sub-schema
 const BackupCodeSchema = new Schema(
   {
@@ -248,6 +272,11 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
         /** TENANT-ONLY: whether what cannot wait is pushed to their devices; on unless they turned it off. */
         initiativePush: {
           type: Boolean,
+        },
+        /** TENANT-ONLY: how this person's first agent looks, how it answers them and what it may not use for them. */
+        vera: {
+          type: VeraSchema,
+          default: undefined,
         },
       },
       default: {},
