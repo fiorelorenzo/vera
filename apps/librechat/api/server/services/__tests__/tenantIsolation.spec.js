@@ -151,6 +151,7 @@ describe('every collection has one kind of owner', () => {
     require('~/server/services/tenantAccountMail').deviceModel();
     require('~/server/services/tenantChangeAddress').pendingStore();
     require('~/server/services/tenantMail').sendModel();
+    require('~/server/services/tenantExport').createExports({});
     createSlackWorkspaceStorage(mongoose);
     createSlackDispatchStorage(mongoose);
     process.env.SESSION_STORE = 'mongo';
