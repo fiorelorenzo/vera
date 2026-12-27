@@ -141,6 +141,37 @@ export const holdBackupLock = (stateDir, options) => holdLock(backupLockFile(sta
 /** Says keys are being changed, until the returned function is called. */
 export const holdRekeyLock = (stateDir, options) => holdLock(rekeyLockFile(stateDir), options);
 
+/** The file a move or a restore of the memory keeps fresh while it runs: nothing else renders, starts, updates or copies the installation then. */
+export const memoryLockFile = (stateDir) => join(stateDir, "memory-moving.json");
+const memoryLocksHeld = new Set();
+
+/** Says this process is moving or restoring the memory, until the returned function is called. */
+export function holdMemoryLock(stateDir, options) {
+  const file = memoryLockFile(stateDir);
+  const release = holdLock(file, options);
+  memoryLocksHeld.add(file);
+  return () => {
+    memoryLocksHeld.delete(file);
+    release();
+  };
+}
+export const holdsMemoryLock = (stateDir) => memoryLocksHeld.has(memoryLockFile(stateDir));
+
+/** Whether another process is moving or restoring the memory, on the same terms as `backupRunning`. */
+export function memoryBusy(stateDir, now = Date.now()) {
+  if (holdsMemoryLock(stateDir)) return false;
+  const lock = readJson(memoryLockFile(stateDir));
+  return lock !== null && now - Date.parse(lock.heartbeat ?? 0) < 120_000;
+}
+
+/** What a move keeps while it runs: the files that named the source (`source.env`), and the dump. */
+export const moveDir = (stateDir) => join(updatePaths(stateDir).dir, "memory-move");
+
+/** The dump of a move that did not remove it (a killed one) holds the whole memory in the clear: every command that reads the state removes it, unless the move is at work. */
+export function removeMoveDump(stateDir) {
+  if (!memoryBusy(stateDir) && !holdsMemoryLock(stateDir)) rmSync(join(moveDir(stateDir), "memory.dump"), { force: true });
+}
+
 /** The release `rollback` returns to, or null. */
 export const previousRecord = (stateDir) => readJson(updatePaths(stateDir).previousRelease);
 

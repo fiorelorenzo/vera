@@ -49,6 +49,8 @@ export const loopbackPortsOf = (tenant) => (tenant.features?.memory === true && 
 
 /** The file `veractl render` writes under the state directory, the container's `env_file`. */
 export const HINDSIGHT_ENV_FILE = "hindsight.env";
+/** The map service's `env_file`, written only for an outside database: its URL and nothing else of Hindsight's settings. */
+export const MEMORY_MAP_ENV_FILE = "memory-map.env";
 
 /**
  * The embedding model, in Hindsight's own settings: the ONNX backend and the int8 build of `intfloat/multilingual-e5-small` (118 MB, 384 dimensions, 100 languages, MIT), which
@@ -207,6 +209,12 @@ function envLine(key, value) {
   if (/[\r\n]/.test(text) || (text.includes("'") && /[\s"'#$]/.test(text))) throw new Error(`memory: the value of ${key} has a newline or a quote the env file cannot carry`);
   if (/[\s"'#]/.test(text)) return `${key}='${text}'`;
   return `${key}=${text.replaceAll("$", "$$$$")}`;
+}
+
+/** The text of `memory-map.env`, or null when the database is the bundled one, which the map service signs in to without being told anything. */
+export function memoryMapEnv(tenant, { read }) {
+  const database = databaseRefOf(tenant);
+  return database ? `${envLine(DATABASE_ENV, read(database))}\n` : null;
 }
 
 /**
