@@ -72,6 +72,8 @@ function erasureModel() {
       holds: { type: [String], default: undefined },
       /** Push subscriptions the lockout removed. */
       devices: { type: Number },
+      /** What the head's part found and removed, until its results are written in `stores` (`tenantErasureHead.js`). */
+      tally: { type: Object },
       stores: {
         type: [
           {
@@ -487,8 +489,12 @@ function createErasures(deps) {
           job.unrevoked = servers;
           await save();
         },
+        tally: (job.tally ??= {}),
+        keepTally: save,
       });
       apply(job, results);
+      /** Written with the stores that now hold these counts, so a later run does not add them again. */
+      job.tally = {};
       /** Counted now: a later run of the head's part adds only what it finds itself. */
       if (results.devices) {
         job.devices = 0;
@@ -569,6 +575,7 @@ function createErasures(deps) {
                 ...(job.unrevoked === undefined ? {} : { unrevoked: job.unrevoked }),
                 ...(job.holds === undefined ? {} : { holds: job.holds }),
                 ...(job.devices === undefined ? {} : { devices: job.devices }),
+                ...(job.tally === undefined ? {} : { tally: job.tally }),
               },
             },
           );

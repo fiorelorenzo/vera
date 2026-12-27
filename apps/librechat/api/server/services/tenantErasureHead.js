@@ -145,16 +145,17 @@ function createHeadEraser(deps) {
 
   /**
    * Their chat projects that were ever shared pass to the owner, so the cascade, which deletes every project of theirs, leaves them.
-   * @returns {Promise<number>}
+   * Which ones is written in the tally before they move: afterwards nothing says they were theirs.
+   * @returns {Promise<void>}
    */
-  async function passOnProjects(userId) {
+  async function passOnProjects(userId, tally, keepTally) {
     const ChatProject = modelOf('ChatProject');
     const AclEntry = modelOf('AclEntry');
     const owned = await ChatProject.collection
       .find({ user: userId }, { projection: { _id: 1 } })
       .toArray();
     if (owned.length === 0) {
-      return 0;
+      return;
     }
     const granted = await AclEntry.collection.distinct('resourceId', {
       resourceType: 'project',
@@ -167,12 +168,14 @@ function createHeadEraser(deps) {
       owned.map((project) => project._id).filter((id) => !once.has(String(id))),
     );
     if (shared.length === 0) {
-      return 0;
+      return;
     }
     const heir = await deps.ownerAccountId();
     if (!heir || heir === userId) {
       throw new Error('there is no owner account to pass the shared projects to');
     }
+    tally.shared = [...new Set([...(tally.shared ?? []), ...shared.map(String)])];
+    await keepTally();
     const kept = new Set(shared.map(String));
     const orphaned = owned.map((project) => String(project._id)).filter((id) => !kept.has(id));
     await ChatProject.collection.updateMany(
@@ -189,7 +192,6 @@ function createHeadEraser(deps) {
       resourceId: { $in: shared },
       principalId: { $in: [heir, new mongoose.Types.ObjectId(heir)] },
     });
-    return shared.length;
   }
 
   /** Company sign-in's sessions that are theirs: their content is encrypted, so each is opened to see whose it is. */
@@ -299,6 +301,12 @@ function createHeadEraser(deps) {
     devices = 0,
     unrevoked,
     keepUnrevoked,
+    /**
+     * What earlier runs of this erasure found or removed, kept until their results are written down: a run cut half way and taken up
+     * again finds only what is left, so it counts from here.
+     */
+    tally = {},
+    keepTally = async () => {},
   }) {
     /** A malformed id would match nothing at best and every record with no owner at worst. */
     if (!ACCOUNT_ID.test(userId) || !email || !Array.isArray(addresses) || !opaque) {
@@ -306,6 +314,17 @@ function createHeadEraser(deps) {
     }
     const ids = [userId, new mongoose.Types.ObjectId(userId)];
     const either = (fields) => ({ $or: fields.map((field) => ({ [field]: { $in: ids } })) });
+    /** Counted before it goes: a later run counts what is left, never more. */
+    const found = (key, count) => {
+      tally[key] = Math.max(tally[key] ?? 0, count);
+    };
+    /** What a step says it removed: a later run no longer finds it, so the runs add up. */
+    const removed = async (key, count) => {
+      if (count > 0) {
+        tally[key] = (tally[key] ?? 0) + count;
+        await keepTally();
+      }
+    };
     const each = (specs, rawSpecs) => [
       ...Object.entries(specs ?? {}).map(([name, fields]) => [modelOf(name).collection, fields]),
       ...Object.entries(rawSpecs ?? {}).map(([name, fields]) => [raw(name), fields]),
@@ -335,83 +354,89 @@ function createHeadEraser(deps) {
     );
     const tenantId = user?.tenantId;
 
+    /** Before any step: the connector revocation and the cascade remove rows these count. */
+    for (const store of Object.keys(SWEEP)) {
+      found(store, await countStore(store));
+    }
+    found('creations', await made());
+    found('user', user ? 1 : 0);
+    await keepTally();
+
     const results = {};
-    results['shared-projects'] = done(0, await passOnProjects(userId));
+    await passOnProjects(userId, tally, keepTally);
+    results['shared-projects'] = done(0, tally.shared?.length ?? 0);
     /** Before the cascade: while the rows are there, a failure here is found again. */
-    const indexedCount = await deps.search.erase(userId);
+    await removed('indexed', await deps.search.erase(userId));
     const revocations = await deps.revokeConnectorTokens(userId, {
       unrevoked,
       keep: keepUnrevoked,
     });
     const kept = await keptAvatars(either);
 
-    const before = {};
-    for (const store of Object.keys(SWEEP)) {
-      before[store] = await countStore(store);
-    }
-    const creations = await made();
-    const hadAccount = await deps.eraseAccount(userId);
+    await deps.eraseAccount(userId);
     for (const store of Object.keys(SWEEP)) {
       await sweepStore(store);
     }
 
     const sessions = await theirSessions(userId, addresses);
+    const bans = await theirBans(userId);
+    found('sessions', sessions.length);
+    found('bans', bans.length);
+    await keepTally();
     if (sessions.length > 0) {
       await gone(raw('verasessions'), { _id: { $in: sessions } });
     }
-    const bans = await theirBans(userId);
     if (bans.length > 0) {
       await gone(raw('logs'), { _id: { $in: bans } });
     }
     const invitations = tenantCollection(raw('tenantinviteds'));
     const mails = tenantCollection(raw('tenantmailsends'));
-    const invited = await gone(invitations, { email: { $in: addresses } });
-    const mailed = await gone(mails, { to: { $in: addresses } });
-    const pendingChange = await gone(raw('tenantaddresschanges'), { userId });
+    await removed('invited', await gone(invitations, { email: { $in: addresses } }));
+    await removed('mailed', await gone(mails, { to: { $in: addresses } }));
+    await removed('addressChanges', await gone(raw('tenantaddresschanges'), { userId }));
     const notRevoked = revocations.failed > 0 ? 'not_revoked' : undefined;
     const sharedGrant = revocations.shared > 0 ? 'shared_provider' : undefined;
     /** Access that stays at a provider is not "done": the record says why. */
     const stillGranted = notRevoked ?? sharedGrant;
     results.account = {
       ...done(
-        before.account +
-          sessions.length +
-          bans.length +
-          invited +
-          mailed +
-          pendingChange +
-          (hadAccount ? 1 : 0),
+        ['account', 'sessions', 'bans', 'invited', 'mailed', 'addressChanges', 'user'].reduce(
+          (sum, key) => sum + (tally[key] ?? 0),
+          0,
+        ),
       ),
       ...(stillGranted ? { state: 'kept', detail: stillGranted } : {}),
     };
 
-    const fileCount = await deps.files.erase(userId, { tenantId, kept });
-    results.chats = done(before.chats + fileCount + indexedCount);
+    await removed('files', await deps.files.erase(userId, { tenantId, kept }));
+    results.chats = done(tally.chats + (tally.files ?? 0) + (tally.indexed ?? 0));
 
     await scrubCreations({ userId, addresses, opaque }, either);
     const remaining = await made();
-    results.creations = done(Math.max(0, creations - remaining), remaining);
+    results.creations = done(Math.max(0, tally.creations - remaining), remaining);
 
     const Group = modelOf('Group').collection;
     const groups = await Group.updateMany({ memberIds: userId }, { $pull: { memberIds: userId } });
+    await removed('groups', groups.modifiedCount ?? 0);
     await modelOf('AclEntry').collection.updateMany(either(['grantedBy']), {
       $unset: { grantedBy: '' },
     });
     const Guests = raw('tenantguests');
-    const guest = await gone(Guests, { userId });
+    await removed('guests', await gone(Guests, { userId }));
     const theirGuests = await Guests.updateMany(
       { inviterId: userId },
       { $set: { inviterId: opaque, inviterEmail: '' } },
     );
-    results.grants = done(
-      before.grants + (groups.modifiedCount ?? 0) + guest + (theirGuests.modifiedCount ?? 0),
-    );
+    await removed('guests', theirGuests.modifiedCount ?? 0);
+    results.grants = done(tally.grants + (tally.groups ?? 0) + (tally.guests ?? 0));
 
-    results.usage = done(before.usage);
-    results.machines = done(before.machines);
-    results.channels = done(before.channels);
-    results.devices = done(devices + (await deps.forgetPushState(userId)));
-    results['head-audit'] = done(await deps.redactAudit({ userId, addresses, opaque }));
+    results.usage = done(tally.usage);
+    results.machines = done(tally.machines);
+    results.channels = done(tally.channels);
+    await removed('devices', await deps.forgetPushState(userId));
+    results.devices = done(devices + (tally.devices ?? 0));
+    await removed('audit', await deps.redactAudit({ userId, addresses, opaque }));
+    results['head-audit'] = done(tally.audit ?? 0);
 
     /** Each store asked again: whatever is left, it did not say done. */
     const left = {
@@ -450,7 +475,7 @@ function createHeadEraser(deps) {
     };
     for (const [store, count] of Object.entries(left)) {
       if (count > 0) {
-        results[store] = { state: 'failed', detail: 'remaining', count: results[store].count };
+        results[store] = { ...results[store], state: 'failed', detail: 'remaining' };
       }
     }
     /** Last of all: the addresses they had are what a run taken up again looks for them by. */
