@@ -6,6 +6,7 @@ import { basename, dirname } from "node:path";
 import { HINDSIGHT_NETWORK } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
 import { HELPER_LABEL, newHelperName } from "./helper.mjs";
+import { DIGEST_SQL } from "./hindsight-db.mjs";
 
 /** Pinned by digest; its `pg_dump` reads servers up to its own major. */
 export const POSTGRES_CLIENT_IMAGE = "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5";
@@ -25,6 +26,18 @@ const client = (tool, user, args, { volumes = [], flags = [] } = {}) => [
 
 /** Prints `<size in bytes>|<server_version_num>`: that the database answers, how much a dump of it could be, and whether these tools can take one. */
 export const probeDatabaseArgs = (user) => client("psql", user, ["--no-psqlrc", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", "--command=select pg_database_size(current_database()), current_setting('server_version_num')"]);
+
+/** One query or command, run as the application's role; what it prints is on stdout. */
+const sqlArgs = (sql) => client("psql", STREAM_USER, ["--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", `--command=${sql}`]);
+/** Whether pgvector is there, or the role could make it: without it Hindsight cannot migrate, and a dump cannot be loaded. */
+export const vectorArgs = () => sqlArgs("select exists(select 1 from pg_extension where extname = 'vector') or (select rolsuper from pg_roles where rolname = current_user)");
+export const digestArgs = () => sqlArgs(DIGEST_SQL);
+export const analyzeArgs = () => sqlArgs("VACUUM ANALYZE");
+/** Writes this installation's mark over whatever the loaded dump carried (`databaseCheckSql`). `claim` and `tenant` as it takes them. */
+export function markDatabaseArgs({ claim, tenant }) {
+  if (!/^[0-9a-f-]{36}$/.test(claim) || !/^[A-Za-z0-9_.-]+$/.test(tenant)) throw new Error("memory: the database claim or the tenant id is not one");
+  return sqlArgs(`BEGIN; CREATE TABLE IF NOT EXISTS public.vera_installation (claim text PRIMARY KEY, tenant text NOT NULL, claimed_at timestamptz NOT NULL DEFAULT now()); DELETE FROM public.vera_installation; INSERT INTO public.vera_installation (claim, tenant) VALUES ('${claim}', '${tenant}'); COMMIT;`);
+}
 
 /** Prints how many memories the database holds, 0 for one Hindsight never made its tables in. */
 export const countMemoriesArgs = () => client("psql", STREAM_USER, ["--no-psqlrc", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1",
@@ -75,7 +88,7 @@ export function databaseCheckSql({ claim, tenant, alone = false, requireMark = f
   END IF;`
     : "";
   const absent = requireMark
-    ? "RAISE EXCEPTION 'vera: its address changed and it carries no mark of this installation, so it is not the database the memory is in';"
+    ? "RAISE EXCEPTION 'vera: its address changed and it carries no mark of this installation, so it is not the database the memory is in. To move the memory there, set memory.database back, run veractl up, change it again and run veractl memory move';"
     : null;
   return `DO $vera$
 DECLARE found text; marked text; others int;

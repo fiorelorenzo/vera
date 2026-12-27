@@ -42,3 +42,41 @@ export const resetArgs = (container = HINDSIGHT_CONTAINER) => ["exec", container
  * Puts a dump into the database `resetArgs` emptied, in one transaction, so a dump that does not load leaves it empty and the restore fails (`--exit-on-error`). Reads the dump on stdin.
  */
 export const restoreArgs = (container = HINDSIGHT_CONTAINER) => ["exec", "-i", container, ...inContainer("pg_restore", ["--clean", "--if-exists", "--no-owner", "--exit-on-error", "--single-transaction"])];
+
+/** What two copies of a memory have to agree on: how many memories, and every id, text and vector. */
+export const DIGEST_SQL = "SELECT count(*) || ' ' || md5(coalesce(string_agg(md5(id::text || '|' || text || '|' || coalesce(embedding::text, '')), '' ORDER BY id), '')) FROM memory_units";
+
+/** Starts the Postgres of the volume with nothing else of Hindsight, runs the steps (`[tool, ...args]`) one after another with the connection added, and stops it. */
+const RUN_STOPPED = [
+  "import glob, json, os, subprocess, sys",
+  'home = "/home/hindsight/.pg0"',
+  'info = json.load(open(home + "/instances/hindsight/instance.json"))',
+  'bin = sorted(glob.glob(home + "/installation/*/bin"))[-1]',
+  'env = dict(os.environ, PGPASSWORD=info["password"])',
+  'conn = ["-h", "127.0.0.1", "-p", str(info["port"]), "-U", info["username"], "-d", info["database"]]',
+  'ctl = [bin + "/pg_ctl", "-D", home + "/instances/hindsight/data", "-w"]',
+  'subprocess.run(ctl + ["-l", "/tmp/postgres.log", "-o", "-p %s -k /tmp -c listen_addresses=127.0.0.1" % info["port"], "start"], check=True, stdin=subprocess.DEVNULL, stdout=sys.stderr)',
+  "try:",
+  "    for step in json.loads(sys.argv[1]):",
+  '        subprocess.run([bin + "/" + step[0]] + conn + step[1:], check=True, env=env)',
+  "finally:",
+  '    subprocess.run(ctl + ["stop", "-m", "fast"], check=False, stdout=sys.stderr)',
+].join("\n");
+
+/**
+ * `docker run` arguments for work on the bundled database while no Hindsight runs, so that nothing writes to it: the image and volume of Hindsight's service, no network.
+ * @param {{ image: string, volume: string, steps: string[][], stdin?: boolean }} args
+ */
+export const stoppedDatabaseArgs = ({ image, volume, steps, stdin = false }) => [
+  "run", "--rm", ...(stdin ? ["-i"] : []), "--network", "none", "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--shm-size", "1g", "--memory", "3g",
+  "-v", `${volume}:/home/hindsight/.pg0`, "--entrypoint", "python3", image, "-c", RUN_STOPPED, JSON.stringify(steps),
+];
+
+export const STOPPED_DIGEST = [["psql", "--quiet", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", `--command=${DIGEST_SQL}`]];
+export const STOPPED_DUMP = [["pg_dump", "--format=custom", "--no-owner"]];
+/** Loads a dump from stdin over whatever the database holds, which is emptied first. */
+export const STOPPED_LOAD = [
+  ["psql", "--quiet", "--set=ON_ERROR_STOP=1", `--command=${RESET_SQL}`],
+  ["pg_restore", "--no-owner", "--no-acl", "--exit-on-error", "--single-transaction"],
+  ["psql", "--quiet", "--set=ON_ERROR_STOP=1", "--command=VACUUM ANALYZE"],
+];

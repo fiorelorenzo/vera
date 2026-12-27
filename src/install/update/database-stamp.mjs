@@ -89,7 +89,7 @@ export function settleDatabase({ state, previousEnv, nextEnv }) {
     const undo = recorded === null ? "" : ` If ${said(from)} never held a memory (a first install that named the wrong one), remove ${updatePaths(state).databaseStamp} and render again.`;
     throw new Error(
       `render: the memory of this installation is in ${said(from)} and tenant.yaml now puts it in ${said(to)}. A render does not move a memory: Hindsight started there would answer from whatever it holds, ` +
-        `nothing at all if it is new. Set memory.database back to what it was.${undo}`,
+        `nothing at all if it is new. To move it there, run \`veractl memory move\`; else set memory.database back to what it was.${undo}`,
     );
   }
   if (recorded === null && to !== BUNDLED) {

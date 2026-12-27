@@ -434,6 +434,15 @@ async function restoreOutside(entry, url, ctx, docker, { log, force }) {
  * restored data. The embedding model it downloads on that first start is not in the copy.
  */
 async function restorePostgres(entry, ctx, docker, { log, sleep }) {
+  await freshHindsightDatabase(ctx, docker, { log, sleep });
+  log("loading Hindsight's database ...");
+  await docker.must(resetArgs(), "emptying the database Hindsight migrated");
+  await docker.sink(restoreArgs(), "loading Hindsight's database", entry.stream);
+  await docker.stop([HINDSIGHT_CONTAINER]);
+}
+
+/** The bundled database made again on an emptied volume by a Hindsight that migrated it, which is left running. The `up` needs `hindsight.env` to name no outside database. */
+export async function freshHindsightDatabase(ctx, docker, { log, sleep }) {
   const volume = `${ctx.project}_hindsight-data`;
   if ((await docker.volumeLabels(volume)) !== null) {
     await docker.removeContainers([HINDSIGHT_CONTAINER]);
@@ -443,10 +452,6 @@ async function restorePostgres(entry, ctx, docker, { log, sleep }) {
   await docker.must([...ctx.composeArgs, "up", "-d", "hindsight"], "starting Hindsight");
   log("waiting for Hindsight to make its database (it downloads its embedding model the first time) ...");
   await waitFor(() => docker.healthOf(HINDSIGHT_CONTAINER).then((h) => h === "healthy"), "Hindsight", 900_000, sleep);
-  log("loading Hindsight's database ...");
-  await docker.must(resetArgs(), "emptying the database Hindsight migrated");
-  await docker.sink(restoreArgs(), "loading Hindsight's database", entry.stream);
-  await docker.stop([HINDSIGHT_CONTAINER]);
 }
 
 async function restoreVolume(entry, ctx, docker) {

@@ -304,6 +304,18 @@ export function dropForeignEmpty(dir, uid = process.getuid()) {
   if (existsSync(dir) && statSync(dir).uid !== uid && readdirSync(dir).length === 0) rmdirSync(dir);
 }
 
+/** The value of a credential Hindsight is configured with, by its name in the tenant file, opened on the administrator's side. */
+export const hindsightCredentials = (tenant, clientsDir) => (ref) => {
+  const file = tenant.credentials[ref];
+  if (file === undefined) throw new Error(`render: the tenant declares no credential ${ref}, which Hindsight needs`);
+  const from = resolveCredentialPath(clientsDir, tenant, file);
+  try {
+    return readCredential(from, { aad: credentialAad(tenant.id, ref) }).trim();
+  } catch (err) {
+    throw new Error(`render: the credential ${ref} for Hindsight cannot be read at ${from} (${err?.code ?? err?.message ?? err})`);
+  }
+};
+
 /**
  * Writes the profile's own rendered files and creates what compose would otherwise create as root: the head's bind
  * sources and the box's scratch directory. Never overwrites a credential.
@@ -386,16 +398,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
   }
   if (runsHindsight(tenant)) {
     // The two keys come from the vault on this side, the administrator's, and reach the container only as the file its `env_file` names: no service of the project mounts the state directory.
-    const read = (ref) => {
-      const file = tenant.credentials[ref];
-      if (file === undefined) throw new Error(`render: the tenant declares no credential ${ref}, which Hindsight needs`);
-      const from = resolveCredentialPath(clientsDir, tenant, file);
-      try {
-        return readCredential(from, { aad: credentialAad(tenant.id, ref) }).trim();
-      } catch (err) {
-        throw new Error(`render: the credential ${ref} for Hindsight cannot be read at ${from} (${err?.code ?? err?.message ?? err})`);
-      }
-    };
+    const read = hindsightCredentials(tenant, clientsDir);
     const path = hindsightEnvPath(outDir);
     mkdirSync(outDir, { recursive: true });
     const next = hindsightEnv(tenant, { read, offlineModel: embeddingIsLocal(outDir) });
