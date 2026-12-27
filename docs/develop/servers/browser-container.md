@@ -467,6 +467,8 @@ agents, not against the host: whoever holds the Docker socket or the master secr
 
 ## Build and run
 
+The build needs BuildKit, which names the architecture (`TARGETARCH`). The nightly's `browser-arm` lane builds the image on an arm64 host and reads a page in both of its browsers (`deploy/browser-container/image-proof.mjs`).
+
 ```
 docker build -t vera-browser:158.0.8127.36-mcp1.10.1 deploy/browser-container
 veractl browser token --tenant <id>
@@ -474,10 +476,10 @@ veractl render all --tenant <id> && veractl up --tenant <id>
 ```
 
 Pinned: the base image by digest, Chrome by exact version plus the sha256 of the Chrome for
-Testing archive (Google's apt repository keeps only the newest stable, so an apt pin expires),
+Testing archive of the build's architecture (amd64 and arm64, each archive with its own sha256; Google's apt repository keeps only the newest stable, so an apt pin expires),
 `chrome-devtools-mcp` by `deploy/browser-container/package-lock.json` (`npm ci`, integrity-checked;
 the package bundles its dependencies, so the locked tree is one tarball). To upgrade Chrome change
-`CHROME_VERSION` and `CHROME_SHA256` together; to upgrade the MCP server edit `package.json`, run
+`CHROME_VERSION` and the four `CHROME_*SHA256*` arguments together (`deploy/pins/bump.mjs` does); to upgrade the MCP server edit `package.json`, run
 `npm install --package-lock-only` in that directory and commit both; then change the default
 `image` tag. The Debian runtime libraries Chrome needs float with the base image's
 repository; they are the one thing not byte-pinned.
