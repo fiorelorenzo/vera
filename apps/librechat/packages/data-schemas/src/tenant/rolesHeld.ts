@@ -86,6 +86,14 @@ type BulkOperation = {
   updateMany?: { update?: unknown };
 };
 
+/** Mongoose runs a `bulkWrite` middleware with the operations, which its types do not name. */
+interface BulkWriteHooks {
+  pre: (
+    name: 'bulkWrite',
+    hook: (next: (error?: Error) => void, operations: BulkOperation[]) => void,
+  ) => void;
+}
+
 /**
  * Keeps the extra roles to their writer, on every write of an account through the model: a new one has none, an update, a
  * replacement or a bulk write never adds to them, and one that changes the role takes them away.
@@ -115,7 +123,7 @@ export function guardExtraRoles(schema: Schema): void {
     strip((this.getUpdate() ?? {}) as Fields);
   });
 
-  schema.pre('bulkWrite', function (next, operations: BulkOperation[]) {
+  (schema as unknown as BulkWriteHooks).pre('bulkWrite', function (next, operations) {
     try {
       for (const { insertOne, replaceOne, updateOne, updateMany } of operations) {
         guardUpdate(insertOne?.document);
