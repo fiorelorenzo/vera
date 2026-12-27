@@ -1,7 +1,7 @@
 // What a service that may not start a container over a host path (Settings, behind its Docker guard) reads of the installation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { installPlan, treeStep, adminStatePaths } from "./sources.mjs";
@@ -312,7 +312,10 @@ test("a memory in an outside database is dumped from there, running Hindsight or
       mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: ["hindsight-data"], project: "vera",
     };
     const reads = [];
-    const docker = { listVolumes: async () => [], volumeLabels: async () => ({}), pathsPresent: async () => [], tarVolumeOut: () => null, stateOf: async () => ({ status: "exited", image: HINDSIGHT }), source: (args, _what, opts) => reads.push({ args, env: opts.env }) };
+    let marked = "0";
+    const asked = [];
+    const run = async (args) => (asked.push(args), { code: 0, stdout: args[0] === "wait" ? `${marked}\n` : "", stderr: args[0] === "logs" ? "vera: a move left this database behind\n" : "" });
+    const docker = { run, listVolumes: async () => [], volumeLabels: async () => ({}), pathsPresent: async () => [], tarVolumeOut: () => null, stateOf: async () => ({ status: "exited", image: HINDSIGHT }), source: (args, _what, opts) => reads.push({ args, env: opts.env }) };
     await assert.rejects(installPlan(ctx, { docker }), /db\.example\.test:5432\/memory.*does not name it/, "a copy around it would look whole");
     const password = ["s3", "cret"].join("");
     writeFileSync(join(state, "hindsight.env"), `HINDSIGHT_API_DATABASE_URL=postgresql://app:${password}@db.example.test/memory\n`);
@@ -321,6 +324,19 @@ test("a memory in an outside database is dumped from there, running Hindsight or
     memory[0].open();
     assert.ok(reads[0].args.includes("pg_dump") && !reads[0].args.some((a) => a.includes(password)));
     assert.equal(reads[0].env.PGPASSWORD, password);
+    const check = asked.find((args) => args[0] === "run").at(-1);
+    assert.ok(check.includes("pg_database") && !/CREATE TABLE|INSERT INTO/.test(check), "the mark is asked, and nothing is written");
+
+    marked = "3";
+    await assert.rejects(installPlan(ctx, { docker }), /backup: .*is refused: a move left this database behind/);
+    marked = "0";
+    const stamp = join(state, "update", "hindsight-database.json");
+    const settled = readFileSync(stamp, "utf8");
+    writeFileSync(stamp, JSON.stringify({ ...JSON.parse(settled), moved: "old.example.test:5432/memory" }));
+    await assert.rejects(installPlan(ctx, { docker }), /given another address/);
+    writeFileSync(stamp, JSON.stringify({ ...JSON.parse(settled), state: "loading", by: "restore" }));
+    await assert.rejects(installPlan(ctx, { docker }), /a restore did not finish/);
+    writeFileSync(stamp, settled);
 
     writeFileSync(join(state, "update", "data-copies.json"), JSON.stringify({ copies: [{ copy: "/x/dump", dump: true, phase: "restoring" }] }));
     await assert.rejects(installPlan(ctx, { docker }), /half put back from \/x\/dump/);

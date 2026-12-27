@@ -17,7 +17,7 @@ export const DATABASE_VARIABLES = ["PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "
 /** Who a client that mounts nothing runs as. */
 const STREAM_USER = "1000:1000";
 /** The dump a backup reads from the client's stdout; the settings guard allows this command and no other (`docker-guard.mjs`). */
-export const DUMP_COMMAND = ["--format=custom", "--no-owner", "--no-acl"];
+export const DUMP_COMMAND = ["--format=custom", "--no-owner", "--no-acl", "--exclude-table=public.vera_installation"];
 
 const client = (tool, user, args, { volumes = [], flags = [] } = {}) => [
   "run", "--rm", ...flags, "--network", HINDSIGHT_NETWORK.name, "--user", user, "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
@@ -50,10 +50,32 @@ export const dumpStreamArgs = () => client("pg_dump", STREAM_USER, DUMP_COMMAND,
 export const dumpToFileArgs = (file, user) => client("pg_dump", user, [...DUMP_COMMAND, `--file=/dump/${basename(file)}`], { volumes: [`${dirname(file)}:/dump`] });
 
 /**
- * Empties the database with the application's own role: everything it owns, and `public` made again where it owned that too. An extension an administrator made (pgvector, which the
- * role cannot create) stays, which is why nothing here drops one by name.
+ * The mark in the database: whose memory it is and how it stands. `serving` is the only state anything serves or copies; `loading` is written before a load and `serving` after it;
+ * `retired` is what a move leaves on the database it came from, whose memory is then older than the one in use. A dump leaves the table out, so a load never carries a mark along.
  */
-export const emptyDatabaseArgs = (user = STREAM_USER) => client("psql", user, ["--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", "--command=DROP OWNED BY CURRENT_USER; CREATE SCHEMA IF NOT EXISTS public;"]);
+const MARK_TABLE = [
+  "CREATE TABLE IF NOT EXISTS public.vera_installation (claim text PRIMARY KEY, tenant text NOT NULL, claimed_at timestamptz NOT NULL DEFAULT now(), state text NOT NULL DEFAULT 'serving')",
+  "ALTER TABLE public.vera_installation ADD COLUMN IF NOT EXISTS state text NOT NULL DEFAULT 'serving'",
+];
+const STATES = ["serving", "loading", "retired"];
+
+/** Writes this installation's mark, as `state`. `claim` is a UUID and `tenant` an id (`database-stamp.mjs`). */
+export function markSql({ claim, tenant, state }) {
+  if (!/^[0-9a-f-]{36}$/.test(claim) || !/^[A-Za-z0-9_.-]+$/.test(tenant) || !STATES.includes(state)) throw new Error("memory: the database claim, the tenant id or the state is not one");
+  return [...MARK_TABLE, "DELETE FROM public.vera_installation", `INSERT INTO public.vera_installation (claim, tenant, state) VALUES ('${claim}', '${tenant}', '${state}')`].join("; ");
+}
+
+/** One query or command, run as the application's role; what it prints is on stdout, and several statements are one transaction. */
+const sqlArgs = (sql) => client("psql", STREAM_USER, ["--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", `--command=${sql}`]);
+export const markDatabaseArgs = (mark) => sqlArgs(markSql(mark));
+/** Prints how the database is marked, nothing when it has no mark. */
+export const standingArgs = () => sqlArgs("select case when to_regclass('public.vera_installation') is not null then (xpath('/row/s/text()', query_to_xml('select coalesce(to_jsonb(v)->>''state'', ''serving'') as s from public.vera_installation v limit 1', false, true, '')))[1]::text end");
+
+/**
+ * Empties the database with the application's own role, and marks it `loading` in the same transaction: everything it owns goes, `public` is made again where it owned that too, and an
+ * extension an administrator made (pgvector, which the role cannot create) stays, which is why nothing here drops one by name.
+ */
+export const emptyDatabaseArgs = ({ claim, tenant, user = STREAM_USER }) => client("psql", user, ["--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", `--command=DROP OWNED BY CURRENT_USER; CREATE SCHEMA IF NOT EXISTS public; ${markSql({ claim, tenant, state: "loading" })}`]);
 
 /**
  * How a dump is loaded into an emptied database, in one transaction, so a dump that does not load leaves it empty. No `--clean` and no comments: both are refused to a role that
@@ -69,10 +91,10 @@ export const loadStreamArgs = (database) => client("pg_restore", STREAM_USER, lo
  * `public` and, in it, nothing but what this role made after the installation marked it; the mark (`vera_installation`, made here on an empty database) is this installation's, so a
  * second one is refused; an emptied `vera_installation` is claimed again, which is how an installation that lost its claim takes its database back. `alone`: no other session of the
  * role either, for the moments Hindsight is stopped. `requireMark`: the claim has to be there already, after the database's address changed, so that an empty database is not taken
- * for the one the memory is in. `claim` is a UUID and `tenant` an id (`database-stamp.mjs`).
+ * for the one the memory is in. `states`: how the mark may stand. `readOnly`: ask, and write nothing. `claim` is a UUID and `tenant` an id (`database-stamp.mjs`).
  */
-export function databaseCheckSql({ claim, tenant, alone = false, requireMark = false }) {
-  if (!/^[0-9a-f-]{36}$/.test(claim) || !/^[A-Za-z0-9_.-]+$/.test(tenant)) throw new Error("memory: the database claim or the tenant id is not one");
+export function databaseCheckSql({ claim, tenant, alone = false, requireMark = false, states = ["serving"], readOnly = false }) {
+  if (!/^[0-9a-f-]{36}$/.test(claim) || !/^[A-Za-z0-9_.-]+$/.test(tenant) || states.some((state) => !STATES.includes(state))) throw new Error("memory: the database claim, the tenant id or a state is not one");
   // What an extension made is its own (pgvector, made by an administrator).
   const notExtension = (catalog, oid) => `NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = '${catalog}'::regclass AND d.objid = ${oid} AND d.deptype = 'e')`;
   const sessions = alone
@@ -91,7 +113,7 @@ export function databaseCheckSql({ claim, tenant, alone = false, requireMark = f
     ? "RAISE EXCEPTION 'vera: its address changed and it carries no mark of this installation, so it is not the database the memory is in. To move the memory there, set memory.database back, run veractl up, change it again and run veractl memory move';"
     : null;
   return `DO $vera$
-DECLARE found text; marked text; others int;
+DECLARE found text; marked text; standing text; others int;
 BEGIN
   IF (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()) <> current_user THEN
     RAISE EXCEPTION 'vera: the role % does not own the database %: give the memory a database of its own (CREATE DATABASE ... OWNER %)', current_user, current_database(), current_user;
@@ -107,13 +129,17 @@ BEGIN
     RAISE EXCEPTION 'vera: the database holds tables that are not this installation''s memory (%): give the memory a database of its own', left(found, 200);
   END IF;
   IF to_regclass('public.vera_installation') IS NULL THEN
-    ${absent ?? "CREATE TABLE public.vera_installation (claim text PRIMARY KEY, tenant text NOT NULL, claimed_at timestamptz NOT NULL DEFAULT now());"}
+    ${absent ?? (readOnly ? "RETURN;" : `${MARK_TABLE[0]};`)}
   END IF;
-  SELECT claim INTO marked FROM public.vera_installation LIMIT 1;
+  SELECT v.claim, coalesce(to_jsonb(v)->>'state', 'serving') INTO marked, standing FROM public.vera_installation v LIMIT 1;
   IF marked IS NULL THEN
-    ${absent ?? `INSERT INTO public.vera_installation (claim, tenant) VALUES ('${claim}', '${tenant}');`}
+    ${absent ?? (readOnly ? "RETURN;" : `INSERT INTO public.vera_installation (claim, tenant) VALUES ('\${claim}', '\${tenant}');`)}
   ELSIF marked <> '${claim}' THEN
     RAISE EXCEPTION 'vera: the database is another installation''s memory. One database and one role per installation; if that installation is gone for good, or this one is it reinstalled, run DELETE FROM vera_installation on it';
+  ELSIF standing NOT IN (${states.map((state) => `'${state}'`).join(", ")}) THEN
+    RAISE EXCEPTION 'vera: %', CASE standing
+      WHEN 'retired' THEN 'a move left this database behind, and what it holds is older than the memory in use: to go back to it, set memory.database to where the memory is, run veractl up, then move it here with veractl memory move --replace'
+      ELSE 'a move or a restore did not finish loading this database: run it again' END;
   END IF;
 END $vera$;`;
 }
@@ -127,9 +153,9 @@ export const checkDatabaseArgs = ({ name, project, sql }) => [
 
 /**
  * Runs `databaseCheckSql` against the database `url` names and throws what it refused. Needs Hindsight's bridge (`vera-memory`) to exist.
- * @param {{ url: string, claim: string, tenant: string, project: string, alone?: boolean, requireMark?: boolean, exec: (args: string[], options?: { env: Record<string, string> }) => Promise<{ code: number, stdout: string, stderr: string }> }} args - `exec` runs `docker`
+ * @param {{ url: string, claim: string, tenant: string, project: string, alone?: boolean, requireMark?: boolean, states?: string[], readOnly?: boolean, exec: (args: string[], options?: { env: Record<string, string> }) => Promise<{ code: number, stdout: string, stderr: string }> }} args - `exec` runs `docker`
  */
-export async function checkDatabase({ url, claim, tenant, project, alone = false, requireMark = false, exec }) {
+export async function checkDatabase({ url, claim, tenant, project, alone = false, requireMark = false, states, readOnly = false, exec }) {
   const where = locationOf(parseDatabaseUrl(url, DATABASE_ENV));
   const name = `vera-memory-check-${randomBytes(6).toString("hex")}`;
   const said = (result) => `${result.stdout}\n${result.stderr}`.trim();
@@ -141,7 +167,7 @@ export async function checkDatabase({ url, claim, tenant, project, alone = false
     error.refused = Boolean(refusal);
     throw error;
   };
-  const started = await exec(checkDatabaseArgs({ name, project, sql: databaseCheckSql({ claim, tenant, alone, requireMark }) }), { env: databaseEnv(url) });
+  const started = await exec(checkDatabaseArgs({ name, project, sql: databaseCheckSql({ claim, tenant, alone, requireMark, states, readOnly }) }), { env: databaseEnv(url) });
   if (started.code !== 0) fail(started);
   try {
     const waited = await exec(["wait", name]);
