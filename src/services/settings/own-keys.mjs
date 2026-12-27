@@ -192,7 +192,7 @@ export function createOwnKeys({ audit, tenantNow, credentialRoot, env = process.
     const current = await tenantOrThrow();
     if (!permitted(current, email)) throw fail(refusedMessage(current, "key"), "forbidden", 403);
     const root = credentialRoot(current);
-    writeVaultCredential(join(root, ownKeyFile(caller.userId, provider.id)), key, { aad: ownKeyAad(current.id, caller.userId, provider.id), env });
+    writeVaultCredential(join(root, ownKeyFile(caller.userId, provider.id)), key, { aad: ownKeyAad(current.id, caller.userId, provider.id), env, also: { email: normalizeEmail(caller.email) } });
     const index = readOwnKeyIndex(root);
     const added = { addedAt: new Date(now()).toISOString(), kind: provider.kind, address: addressOf(provider) };
     index[caller.userId] = { email, keys: { ...index[caller.userId]?.keys, [provider.id]: added } };

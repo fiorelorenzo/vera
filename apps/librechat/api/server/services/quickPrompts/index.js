@@ -24,7 +24,7 @@ async function loadPerson(userId) {
   const { getUserById } = require('~/models');
   const found = await getUserById(
     userId,
-    'email role name accessEndedAt guestExpiresAt +agentTriggerDeletionStartedAt',
+    'email role name tenantId accessEndedAt guestExpiresAt +agentTriggerDeletionStartedAt',
   );
   if (found == null || found.agentTriggerDeletionStartedAt != null || isAccessEnded(found)) {
     return null;
@@ -34,6 +34,7 @@ async function loadPerson(userId) {
     id: String(found._id ?? userId),
     email: found.email,
     role: found.role,
+    tenantId: found.tenantId,
   };
 }
 

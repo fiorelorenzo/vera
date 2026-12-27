@@ -21,4 +21,10 @@ describe('who the background jobs may work for', () => {
     expect(mockGetUserById.mock.calls.at(-1)[1]).toEqual(expect.stringContaining('accessEndedAt'));
     expect(mockGetUserById.mock.calls.at(-1)[1]).toEqual(expect.stringContaining('guestExpiresAt'));
   });
+
+  it('keeps the tenant, without which their waiting chats are not found', async () => {
+    mockGetUserById.mockResolvedValue({ ...person, tenantId: 'home' });
+    expect(await loadPerson('u1')).toMatchObject({ tenantId: 'home' });
+    expect(mockGetUserById.mock.calls.at(-1)[1]).toEqual(expect.stringContaining('tenantId'));
+  });
 });

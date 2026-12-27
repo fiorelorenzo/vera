@@ -16,7 +16,7 @@ export function createReader({ env = process.env } = {}) {
     const file = secretFilePath(tenant, entry, installClientsDir(env));
     if (file === null) return null;
     try {
-      const value = readCredential(file, { aad: secretAad(tenant.id, entry.name), env });
+      const value = readCredential(file, { aad: secretAad(tenant.id, entry.name), tenant, env });
       return value === "" ? null : value;
     } catch (err) {
       if (err?.code === "ENOENT") return null;

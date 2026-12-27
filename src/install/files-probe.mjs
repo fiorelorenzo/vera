@@ -260,7 +260,7 @@ export async function checkFileStorage(tenant, { clientsDir, fetch: fetchImpl } 
   const row = "file-storage";
   const files = tenant.storage?.files;
   if (files === undefined || files.kind === "local") return { name: row, status: "skipped", reason: "the files are on this server" };
-  const value = (ref) => readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref) }).trim();
+  const value = (ref) => readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref), tenant }).trim();
   let credentials;
   let connectionString;
   try {

@@ -34,7 +34,7 @@ secrets:
 async function setup(t) {
   const s = await makeSettings({ tenantText: withSecrets });
   t.after(() => s.cleanup());
-  const seal = (name, value) => writeVaultCredential(join(s.clients, "homebase", "secrets", `${name}.secret`), value, { aad: `homebase/secrets/${name}`, env: s.env });
+  const seal = (name, value) => writeVaultCredential(join(s.clients, "homebase", "secrets", `${name}.secret`), value, { aad: `homebase/secrets/${name}`, tenant: s.tenant(), env: s.env });
   seal("keeper-own", VALUE);
   seal("admin-own", `${VALUE}-admin`);
   seal("team-deploy", KEY_TEXT);

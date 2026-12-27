@@ -179,9 +179,11 @@ export async function installPlan(ctx, { docker, visible }) {
 
   add(await historyStep({ tenantsRoot: ctx.tenantsRoot, id: ctx.tenantId }, deps));
   add(await treeStep({ key: "tenant", base: ctx.tenantsRoot, paths: [ctx.tenantId], excludes: [".git"] }, deps));
-  add(await treeStep({ key: "config", base: ctx.configHome, paths: ["vault.key", "vault-keys", `identity/${ctx.tenantId}.key`, `audit/${ctx.tenantId}.key`, "librechat-vapid.json", "librechat-inbox.token"] }, deps));
   add(await treeStep({ key: "credentials", base: ctx.credentialRoot, whole: true }, deps));
   add(await treeStep({ key: "credentials-shared", base: ctx.clientsDir, paths: sharedCredentialPaths(ctx) }, deps));
+  // The keys after the credential files they seal: a person's key is made at their first value, so one saved while those are read would otherwise be sealed with a key
+  // the copy lacks. They stay ahead of everything else, since a restore renders with them before it reaches the database.
+  add(await treeStep({ key: "config", base: ctx.configHome, paths: ["vault.key", "vault-keys", `identity/${ctx.tenantId}.key`, `audit/${ctx.tenantId}.key`, "librechat-vapid.json", "librechat-inbox.token"] }, deps));
   add(await treeStep({ key: "skills", base: ctx.skillsDir, whole: true }, deps));
   if (ctx.svcSkillsDir && ctx.svcSkillsDir !== ctx.skillsDir && steps.every((st) => st.meta.key !== "skills")) add(await treeStep({ key: "skills", base: ctx.svcSkillsDir, whole: true }, deps));
   add(await treeStep({ key: "artifacts", base: ctx.artifactsDir, whole: true }, deps));
