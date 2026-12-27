@@ -39,6 +39,7 @@ import { dockerClient, sandboxRuntime, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { createDesktops, stayAwakeAt } from "./desktop.mjs";
 import { desktopRuntime } from "./desktop-runtime.mjs";
+import { createDrafts } from "./desktop-drafts.mjs";
 import { controlClient } from "../sandbox-egress/control.mjs";
 import { CHECK_KEY_FILE } from "../../shared/code-check.mjs";
 import { readServiceKey } from "../../secrets/service-key.mjs";
@@ -78,8 +79,11 @@ sandbox?.sweep().catch((error) => log({ level: "warn", msg: "the leftover sandbo
 // Desktops (experimental). The service is made wherever Docker is reached, the feature on or off: what was left of one is removed, and a person's closed, either way.
 const desktopImage = (tenant.features.desktop && process.env.VERA_DESKTOP_IMAGE) || null;
 if (tenant.features.desktop && !(process.env.DOCKER_HOST && desktopImage)) log({ level: "warn", msg: "features.desktop is on and no desktop opens: DOCKER_HOST or VERA_DESKTOP_IMAGE is not set" });
+const drafts = createDrafts({ dir, tenantId: tenant.id });
 const desktops = process.env.DOCKER_HOST
   ? createDesktops({
+      workspace,
+      drafts,
       runs: desktopRuntime({ client: dockerClient({ socketPath: socketOf(process.env.DOCKER_HOST) }), root: dir, hostRoot, tenantId: tenant.id }),
       tenantId: tenant.id,
       image: desktopImage,
@@ -88,6 +92,10 @@ const desktops = process.env.DOCKER_HOST
       log,
     })
   : null;
+// A draft of a desktop is deleted after its day, whether or not a desktop can be opened now.
+const expireDrafts = () => drafts.expire().catch((error) => log({ level: "warn", msg: "the old drafts could not be deleted", error: error.message }));
+expireDrafts();
+if (!desktops) setInterval(expireDrafts, 60_000).unref();
 desktops?.sweep().catch((error) => log({ level: "warn", msg: "the leftover desktops could not be swept", error: error.message }));
 // The file a browser mount saves (`POST /v1/save`, save.mjs) and a link `workspace_import` fetches are judged against the tenant file as it is now, so a voice or a mount taken away stops at once; the last copy that loaded is kept while the file is mid-edit.
 const settings = fileSettings(process.env.VERA_TENANT_DIR);
@@ -100,9 +108,9 @@ const erase = createErasureRoute({
   log,
   erase: (person) => eraseWorkspacePerson({ workspace, sandbox, desktops, egress: egressControl() }, person),
   remaining: (person) => workspaceRemaining({ workspace, egress: egressControl() }, person),
-  // A person whose access ended keeps their files and loses their open desktop.
+  // A person whose access ended keeps their files and loses their open desktop; a draft of it is kept like a file of theirs, until erased or its day is over.
   ended: (person) => desktops?.closePerson(person.userId),
-  exporters: workspaceExporters({ dir, egress: egressControl }),
+  exporters: workspaceExporters({ dir, drafts, egress: egressControl }),
 });
 
 const server = serveMcp({

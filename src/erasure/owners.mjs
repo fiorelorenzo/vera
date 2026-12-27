@@ -23,7 +23,7 @@ export const PERSON = {
   "password-requests": { of: "questions", field: "userId", holds: "memory", files: [], why: "a password asked of them" },
   "sign-in-notes": { of: "questions", field: "told", holds: "name", files: ["sign-ins.json"], why: "which signed-out connectors they were told of" },
   subscriptions: { of: "devices", field: "userId", holds: "string", files: ["subscriptions.json", "presence.json", "closed-tags.json", "sent-tags", "close-requests", "librechat-vapid.json"], why: "a device of theirs, whether it is in front of them, and what was closed on it; the signing key beside them is the installation's" },
-  "workspace-files": { of: "files", field: "directory", holds: "name", files: ["meta.json", "desktops"], why: "`people/u-<id>`, their files, trash, run home and desktop documents" },
+  "workspace-files": { of: "files", field: "directory", holds: "name", files: ["meta.json", "desktops", "drafts", "draft.json"], why: "`people/u-<id>`, their files, trash, run home and desktop documents; `drafts/u-<id>`, what they saved in a desktop and did not copy back" },
   "sandbox-egress": { of: "sandbox-logs", field: "directory", holds: "name", files: ["sandbox-egress"], why: "their socket and what their runs reached" },
   plans: { of: "plans", field: "by", holds: "string", files: [], why: "a plan they started" },
   "code-cards": { of: "delegated-work", field: "person", holds: "email", files: ["board.json"], why: "a card they delegated, with its claim, runner and questions" },

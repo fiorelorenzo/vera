@@ -8,9 +8,11 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { ods, row, textCell, unzip } from "../../../deploy/desktop-container/ods.fixture.mjs";
 import { optIn } from "../../../deploy/test-sandbox/prerequisites.mjs";
 import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
 import { NO_DESKTOP, createDesktops } from "./desktop.mjs";
+import { createDrafts } from "./desktop-drafts.mjs";
 import { LINK_CONNECTIONS } from "./desktop-link.mjs";
 import { desktopRuntime } from "./desktop-runtime.mjs";
 import { desktopCreateBody, desktopName } from "./desktop-shape.mjs";
@@ -20,6 +22,7 @@ import { createWorkspace } from "./workspace.mjs";
 const IMAGE = process.env.VERA_TEST_DESKTOP_IMAGE;
 const run = promisify(execFile);
 const docker = async (...args) => (await run("docker", args, { maxBuffer: 32 * 1024 * 1024 })).stdout.trim();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const ANA = "a".repeat(24);
 const BEN = "b".repeat(24);
 const ana = { userId: ANA, voice: "chat" };
@@ -100,7 +103,8 @@ for (const dir of ["/data/documents", "/tmp"]) {
 console.log(JSON.stringify(out));
 `;
 
-test("desktops of two tenants and two people, in real containers", { skip: optIn("VERA_TEST_DESKTOP_IMAGE", "a built desktop image (deploy/desktop-container/Dockerfile)"), timeout: 600_000 }, async (t) => {
+/** Installations for one test, each with its own workspace directory and guard, all removed after it. */
+function installations(t) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "desktop-real-")));
   const guards = [];
   const services = [];
@@ -116,7 +120,7 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
   });
 
   /** One tenant's installation: its workspace directory, the guard of its policy and its desktops service. */
-  async function installation(label, atOnce) {
+  async function installation(label, atOnce, extra) {
     const tenant = `dt-${label}-${process.pid}`;
     tenants.push(tenant);
     const root = realpathSync(mkdtempSync(join(base, `${label}-`)));
@@ -127,13 +131,19 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
     guards.push(guard);
     const client = dockerClient({ socketPath: socket });
     const runs = desktopRuntime({ client, root, hostRoot: root, tenantId: tenant });
-    const make = () => {
-      const desktops = createDesktops({ runs, tenantId: tenant, image: IMAGE, memoryMb: MEMORY_MB, idleMinutes: 10, atOnce, floorGb: 0 });
+    const workspace = createWorkspace({ dir: root });
+    const make = (extra = {}) => {
+      const desktops = createDesktops({ runs, workspace, drafts: createDrafts({ dir: root, tenantId: tenant, now: extra.now }), tenantId: tenant, image: IMAGE, memoryMb: MEMORY_MB, idleMinutes: 10, atOnce, floorGb: 0, ...extra });
       services.push(desktops);
       return desktops;
     };
-    return { tenant, root, socket, client, runs, make, desktops: make() };
+    return { tenant, root, socket, client, runs, workspace, make, desktops: make(extra) };
   }
+  return { installation };
+}
+
+test("desktops of two tenants and two people, in real containers", { skip: optIn("VERA_TEST_DESKTOP_IMAGE", "a built desktop image (deploy/desktop-container/Dockerfile)"), timeout: 600_000 }, async (t) => {
+  const { installation } = installations(t);
 
   /** What the daemon holds of one owner's desktop in an installation, or null. */
   async function containerOf({ tenant, root }, { userId, voice }) {
@@ -165,15 +175,16 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
   const a = await installation("a", 2);
   const b = await installation("b", 1);
   const times = [];
-  const open = async (desktops, owner, what) => {
+  const open = async (installed, owner, content, desktops = installed.desktops) => {
+    if (content) await installed.workspace.save(owner, { path: content.name, buffer: content.content, overwrite: true });
     const started = Date.now();
-    const opened = await desktops.open(owner, what);
+    const opened = await desktops.open(owner, content ? { path: content.name, draft: "discard" } : { draft: "discard" });
     assert.equal(opened.ok, true, opened.error);
     times.push(Date.now() - started);
     return opened;
   };
-  await open(a.desktops, ana, { document: document("of ana") });
-  await open(a.desktops, ben, { document: document("of ben") });
+  await open(a, ana, document("of ana"));
+  await open(a, ben, document("of ben"));
   const first = await containerOf(a, ana);
   const theirs = await containerOf(a, ben);
 
@@ -217,7 +228,7 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
 
   await t.test("the same person and voice in another tenant is another desktop, and that tenant's guard touches nothing of this one", async () => {
     await a.desktops.close(ben);
-    await open(b.desktops, ana, { document: document("of the other tenant") });
+    await open(b, ana, document("of the other tenant"));
     const other = await containerOf(b, ana);
     assert.notEqual(other.token, first.token);
     assert.match((await b.desktops.read(ana)).content.toString(), /of the other tenant/);
@@ -241,7 +252,7 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
   });
 
   await t.test("a hostile desktop cannot make the service or its front take what is not its own", async () => {
-    await open(a.desktops, ben, { document: document("of ben again") });
+    await open(a, ben, document("of ben again"));
     const hostile = await containerOf(a, ben);
     for (const target of ["/etc/passwd", "/run/desktop/front.sock"]) {
       await inside(hostile.name, `const fs = require("node:fs"); fs.rmSync("/data/documents/report.fodt", { force: true }); fs.symlinkSync(${JSON.stringify(target)}, "/data/documents/report.fodt")`);
@@ -290,7 +301,7 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
   });
 
   await t.test("a full document directory, and a deleted file held open, stop at the tmpfs's size and hurt that desktop alone", async () => {
-    await open(a.desktops, ben);
+    await open(a, ben);
     const hostile = await containerOf(a, ben);
     const took = JSON.parse(await inside(hostile.name, FILL));
     for (const [dir, [bytes, code]] of Object.entries(took)) {
@@ -310,7 +321,7 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
     await inside(first.name, 'require("node:fs").writeFileSync("/data/documents/marker", "first")');
     const started = await peak(first.name);
     await a.desktops.close(ana);
-    await open(a.desktops, ana, { document: document("of ana, again") });
+    await open(a, ana, document("of ana, again"));
     const second = await containerOf(a, ana);
     assert.notEqual(second.name, first.name);
     assert.notEqual(second.info.Id, first.info.Id);
@@ -329,10 +340,10 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
       [
         "--input-type=module",
         "-e",
-        `const [{ createDesktops }, { desktopRuntime }, { dockerClient }] = await Promise.all(${JSON.stringify(["./desktop.mjs", "./desktop-runtime.mjs", "./docker-api.mjs"].map((path) => new URL(path, import.meta.url).href))}.map((url) => import(url)));
+        `const [{ createDesktops }, { desktopRuntime }, { dockerClient }, { createWorkspace }, { createDrafts }] = await Promise.all(${JSON.stringify(["./desktop.mjs", "./desktop-runtime.mjs", "./docker-api.mjs", "./workspace.mjs", "./desktop-drafts.mjs"].map((path) => new URL(path, import.meta.url).href))}.map((url) => import(url)));
         const runs = desktopRuntime({ client: dockerClient({ socketPath: ${JSON.stringify(b.socket)} }), root: ${JSON.stringify(b.root)}, hostRoot: ${JSON.stringify(b.root)}, tenantId: ${JSON.stringify(b.tenant)} });
-        const desktops = createDesktops({ runs, tenantId: ${JSON.stringify(b.tenant)}, image: ${JSON.stringify(IMAGE)}, memoryMb: ${MEMORY_MB}, idleMinutes: 10, atOnce: 1, floorGb: 0 });
-        const opened = await desktops.open({ userId: ${JSON.stringify(BEN)}, voice: "studio" });
+        const desktops = createDesktops({ runs, workspace: createWorkspace({ dir: ${JSON.stringify(b.root)} }), drafts: createDrafts({ dir: ${JSON.stringify(b.root)}, tenantId: ${JSON.stringify(b.tenant)} }), tenantId: ${JSON.stringify(b.tenant)}, image: ${JSON.stringify(IMAGE)}, memoryMb: ${MEMORY_MB}, idleMinutes: 10, atOnce: 1, floorGb: 0 });
+        const opened = await desktops.open({ userId: ${JSON.stringify(BEN)}, voice: "studio" }, { draft: "discard" });
         console.log(JSON.stringify(opened));
         setInterval(() => {}, 1000);`,
       ],
@@ -353,5 +364,167 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
     await next.sweep();
     assert.equal(await containerOf(b, ben), null);
     assert.equal(existsSync(join(b.root, "desktops", `u-${BEN}`)), false);
+  });
+});
+
+/** A front of a taken-over desktop, which answers what `/tmp/lie` says: a list with no end, one that never comes, one that is no list, or files under names of its own. */
+const LYING_FRONT = `
+const http = require("node:http"), net = require("node:net"), fs = require("node:fs");
+const server = http.createServer((req, res) => {
+  const lie = fs.readFileSync("/tmp/lie", "utf8");
+  if (req.url !== "/documents") return res.end(lie === "huge-file" ? Buffer.alloc(26 * 1024 * 1024) : "x");
+  const list = (name, size = 1) => res.end(JSON.stringify({ files: [{ name, size, modified: Math.random() }] }));
+  if (lie === "huge") return res.end(Buffer.alloc(1024 * 1024));
+  if (lie === "endless") { res.write("["); return setInterval(() => res.write("1,"), 10); }
+  if (lie === "wrong") return res.end("{}");
+  if (lie === "path") return list("../../people/escape.ods");
+  if (lie === "huge-file") return list("budget.ods");
+});
+const again = () => {
+  const socket = net.connect("/run/desktop/front.sock");
+  socket.on("error", () => {});
+  socket.on("connect", () => server.emit("connection", socket));
+  socket.on("close", () => setTimeout(again, 20));
+};
+for (let i = 0; i < 8; i++) again();
+`;
+
+test("a file of a voice's folder goes into a real desktop and comes back", { skip: optIn("VERA_TEST_DESKTOP_IMAGE", "a built desktop image (deploy/desktop-container/Dockerfile)"), timeout: 600_000 }, async (t) => {
+  const { installation } = installations(t);
+  const clock = { ahead: 0 };
+  const a = await installation("c", 1, { now: () => Date.now() + clock.ahead });
+  const b = await installation("d", 1);
+  const { desktops, workspace } = a;
+  const budget = ods(`<table:table table:name="Sheet1">${row(textCell("the budget"))}</table:table>`);
+  await workspace.save(ana, { path: "money/budget.ods", buffer: budget });
+  const held = async (path) => (await workspace.readFile(ana, { path, maxBytes: 25 * 1024 ** 2 })).buffer;
+  const cells = async (path) => unzip(await held(path), "content.xml");
+  const listing = async (path) => (await workspace.list(ana, { path })).entries.map((entry) => entry.name);
+
+  /** One keystroke or text to whatever has the focus, the document or a dialog of it, asked again while the window is changing. */
+  async function act(path, body) {
+    for (let i = 0; ; i++) {
+      const seen = await desktops.call(ana, { path: "/screenshot/" });
+      const state_id = seen.ok ? JSON.parse(seen.body).data?.state.header.state_id : undefined;
+      const answer = state_id ? await desktops.call(ana, { method: "POST", path, body: JSON.stringify({ state_id, target: { focused: true }, ...body }) }) : seen;
+      if (state_id && answer.status === 200) return;
+      assert.ok(i < 30, answer.body?.toString().slice(0, 600) ?? answer.error);
+      await sleep(200);
+    }
+  }
+  const type = async (text) => {
+    await act("/keyboard/type", { text: `${text}\n` });
+    await act("/keyboard/hotkey", { keys: ["ctrl", "s"] });
+  };
+  /** Copies back, once the app has written what was saved. */
+  async function copied() {
+    for (let i = 0; ; i++) {
+      const answer = await desktops.copyBack(ana);
+      if (answer.ok || i >= 100) return answer;
+      await sleep(100);
+    }
+  }
+  const until = async (done, what) => {
+    for (let i = 0; !(await done()); i++) {
+      assert.ok(i < 300, what);
+      await sleep(200);
+    }
+  };
+  const drafted = () => existsSync(join(a.root, "drafts", `u-${ANA}`));
+  const opened = async (what) => {
+    const answer = await desktops.open(ana, what);
+    assert.equal(answer.ok, true, answer.error);
+  };
+
+  await t.test("opened to change it, it is replaced and the earlier version is in the trash", async () => {
+    await opened({ path: "money/budget.ods", replace: true });
+    await type("replaced by hand");
+    const answer = await copied();
+    assert.deepEqual([answer.ok, answer.path, answer.replaced], [true, "money/budget.ods", true], answer.error);
+    assert.match(await cells("money/budget.ods"), /replaced by hand/);
+    const [trashed] = (await workspace.trash(ana)).items;
+    assert.deepEqual([trashed.id, trashed.path], [answer.previousVersion, "money/budget.ods"]);
+    assert.deepEqual(await desktops.close(ana), { ok: true });
+  });
+
+  await t.test("opened otherwise, the result is a new file beside an untouched original", async () => {
+    const before = await held("money/budget.ods");
+    await opened({ path: "money/budget.ods" });
+    await type("a copy of it");
+    const answer = await copied();
+    assert.deepEqual([answer.ok, answer.path, answer.replaced], [true, "money/2-budget.ods", false], answer.error);
+    assert.deepEqual(await held("money/budget.ods"), before);
+    assert.match(await cells("money/2-budget.ods"), /a copy of it/);
+    await desktops.close(ana);
+  });
+
+  await t.test("an empty document saved in the app comes back as a new file", async () => {
+    await opened({ app: "writer" });
+    await act("/keyboard/type", { text: "a new note" });
+    await act("/keyboard/hotkey", { keys: ["ctrl", "s"] });
+    // The save dialog takes a moment to be there, with its name selected.
+    await sleep(3000);
+    await act("/keyboard/type", { text: "note\n" });
+    const answer = await copied();
+    assert.deepEqual([answer.ok, answer.path, answer.replaced], [true, "note.odt", false], answer.error);
+    await desktops.close(ana);
+  });
+
+  await t.test("saved and not copied, it outlives an idle close and is offered to its owner alone for a day", async () => {
+    const before = await held("money/budget.ods");
+    await opened({ path: "money/budget.ods", replace: true });
+    await type("left in the desktop");
+    await until(async () => (await desktops.tick(), await desktops.settled(), drafted()), "no draft was taken");
+    clock.ahead += 11 * 60_000;
+    await desktops.tick();
+    await desktops.settled();
+    assert.equal(desktops.state(ana).open, false);
+    assert.deepEqual(await held("money/budget.ods"), before);
+
+    for (const [desks, owner] of [[desktops, ben], [desktops, { userId: ANA, voice: "studio" }], [b.desktops, ana]]) {
+      assert.match((await desks.open(owner, { draft: "resume" })).error, /no draft of yours/);
+    }
+    const told = await desktops.open(ana, { path: "money/budget.ods" });
+    assert.deepEqual([told.ok, told.draft?.file, told.draft?.replaces], [false, "money/budget.ods", "money/budget.ods"]);
+    await opened({ draft: "resume" });
+    const answer = await copied();
+    assert.deepEqual([answer.path, answer.replaced], ["money/budget.ods", true], answer.error);
+    assert.match(await cells("money/budget.ods"), /left in the desktop/);
+    assert.deepEqual(await desktops.close(ana), { ok: true });
+    assert.equal(drafted(), false);
+  });
+
+  await t.test("saved and then closed in the app, the desktop gives it up before it ends, and a day later it is gone", async () => {
+    await opened({ path: "money/budget.ods" });
+    await type("closed at once");
+    // The app may be gone before the answer to the keystroke is.
+    await act("/keyboard/hotkey", { keys: ["ctrl", "w"] }).catch(() => {});
+    await until(async () => (await desktops.tick(), await desktops.settled(), !desktops.state(ana).open), "the desktop whose document was closed is still open");
+    const told = await desktops.open(ana);
+    assert.equal(told.draft?.file, "money/budget.ods", told.error);
+    assert.deepEqual(await listing("money"), ["2-budget.ods", "budget.ods"]);
+    clock.ahead += 24 * 3600_000;
+    await desktops.tick();
+    await desktops.settled();
+    assert.equal(drafted(), false);
+  });
+
+  await t.test("a desktop that lies about its files writes nothing into the folder", async () => {
+    await opened({ path: "money/budget.ods", replace: true });
+    const before = await held("money/budget.ods");
+    const [name] = (await docker("ps", "--format", "{{.Names}}", "--filter", `name=vera-desktop-${a.tenant}--${ANA}--chat--`)).split("\n");
+    const lie = (word) => docker("exec", name, "sh", "-c", `echo -n ${word} > /tmp/lie`);
+    await lie("wrong");
+    await docker("exec", "-d", name, "node", "-e", LYING_FRONT);
+    // The image's own front still holds two of the connections: asked until the lie is the answer.
+    for (const [word, pattern] of [["wrong", /did not say which files/], ["huge", /answer is over 65536/], ["endless", /did not answer in time|answer is over/], ["path", /did not say which files/], ["huge-file", /answer is over 26214400|still being saved/]]) {
+      await lie(word);
+      let answer;
+      for (let i = 0; i < 100 && !pattern.test(answer?.error); i++) answer = await desktops.copyBack(ana);
+      assert.match(answer.error, pattern, word);
+    }
+    assert.deepEqual(await held("money/budget.ods"), before);
+    assert.deepEqual(await listing(""), ["money", "note.odt"]);
+    assert.deepEqual(await listing("money"), ["2-budget.ods", "budget.ods"]);
   });
 });
