@@ -214,16 +214,21 @@
       "source": { "kind": "json", "url": "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json", "path": "channels.Stable.version" },
       "hashes": {
         "sha256": { "url": "https://storage.googleapis.com/chrome-for-testing-public/{version}/linux64/chrome-linux64.zip" },
-        "sha256Shell": { "url": "https://storage.googleapis.com/chrome-for-testing-public/{version}/linux64/chrome-headless-shell-linux64.zip" }
+        "sha256Shell": { "url": "https://storage.googleapis.com/chrome-for-testing-public/{version}/linux64/chrome-headless-shell-linux64.zip" },
+        "sha256Arm64": { "url": "https://storage.googleapis.com/chrome-for-testing-public/{version}/linux-arm64/chrome-linux-arm64.zip" },
+        "sha256ShellArm64": { "url": "https://storage.googleapis.com/chrome-for-testing-public/{version}/linux-arm64/chrome-headless-shell-linux-arm64.zip" }
       },
       "changelog": "https://chromereleases.googleblog.com/search/label/Stable%20updates",
-      "notes": "The Chrome of the browser image (and its `chrome-headless-shell`, the same version, which a profile runs until a handoff needs a screen), whose tag names it (`vera-browser:<chrome>-mcp<mcp>`): a new tag makes the next update recreate each profile's container (docs/operate/running.md, \"Updating\"). Chrome for Testing keeps every version at a fixed URL, so the archive's sha256 is what the build checks.",
+      "notes": "The Chrome of the browser image (and its `chrome-headless-shell`, the same version, which a profile runs until a handoff needs a screen), whose tag names it (`vera-browser:<chrome>-mcp<mcp>`): a new tag makes the next update recreate each profile's container (docs/operate/running.md, \"Updating\"). Chrome for Testing keeps every version at a fixed URL, so the sha256 of each architecture's archive (amd64 and arm64) is what the build checks.",
       "sites": [
         { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_SHA256=(?<sha256>[0-9a-f]{64})$" },
         { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_HEADLESS_SHELL_SHA256=(?<sha256Shell>[0-9a-f]{64})$" },
+        { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_SHA256_ARM64=(?<sha256Arm64>[0-9a-f]{64})$" },
+        { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_HEADLESS_SHELL_SHA256_ARM64=(?<sha256ShellArm64>[0-9a-f]{64})$" },
         { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG CHROME_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG CHROME_SHA256=(?<sha256>[0-9a-f]{64})$" },
+        { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG CHROME_SHA256_ARM64=(?<sha256Arm64>[0-9a-f]{64})$" },
         { "file": "deploy/browser-container/Dockerfile", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },
         { "file": "src/browsers/config.mjs", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },
         { "file": "src/install/install.mjs", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },
