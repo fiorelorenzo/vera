@@ -1488,6 +1488,8 @@ export type AdminMember = {
   email: string;
   avatarUrl?: string;
   joinedAt?: string;
+  /** TENANT-ONLY: holds the role beside their own (`tenant/rolesHeld.ts`). */
+  extra?: boolean;
 };
 
 /** Full user info returned by the admin user list endpoint. */

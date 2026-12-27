@@ -1613,6 +1613,19 @@ test("a dump that could not be loaded back is kept, refuses a rollback, and is l
   }
 });
 
+test("a rollback to a release that cannot keep the memory outside is refused, naming the move back", async () => {
+  const w = outsideWorld();
+  try {
+    mkdirSync(join(w.p.previousDir, "product/deploy/compose"), { recursive: true });
+    writeFileSync(w.p.previousRelease, JSON.stringify({ version: "0.9.0", images: images("c"), overlay: "vera-librechat:older" }));
+    writeFileSync(join(w.p.previousDir, "product/deploy/compose/compose.yml"), "services: {}\n");
+    const back = await runUpdate({ layout: w.L, plan: { id: "o7", kind: "rollback", target: target("0.9.0", "c"), options: FAST }, io: w.io });
+    assert.match(back.message, /cannot keep the memory in the database db\.example\.test:5432\/memory.*veractl memory move/s);
+  } finally {
+    w.cleanup();
+  }
+});
+
 test("an update that only moves Hindsight's image dumps an outside database and re-embeds nothing; an undone one loads the dump back", async () => {
   for (const [doctor, outcome, loads] of [[[0], "done", false], [[1, 1, 1], "rolled-back", true]]) {
     const w = outsideWorld({ to: "1.3.0", was: ONNX_ENV, stamp: ONNX, doctor });

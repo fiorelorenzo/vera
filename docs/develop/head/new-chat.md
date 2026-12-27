@@ -80,6 +80,16 @@ The installation's own services (`serviceServers` of `TENANT_ACCESS`: memory, es
 
 **The page** is `/agents` (`client/src/components/MyAgents`), in the rail for everyone but a guest: at the left the agents the person can start a chat with, the first one first under the installation's label for it, at the right her sheet or another agent, each with a button that starts a chat. With the voice picker off only the start voice is listed. On a phone the list is a page and each agent another, and focus goes to the agent's heading and back to its row. A press saves at once; a choice the arrow keys are walking over is saved after half a second of rest, on leaving the group, or as the page is left. A refused change is put back.
 
+## Agents of a person's own
+
+`TENANT-ONLY`. A person's own agents are records of the `personagents` collection: a name, a description, a look (any character, not only the first agent's women), how it answers, instructions, a model and the connectors it may use, each at `read`, `prepare` or `write`. At most one record is a draft, the sheet being filled in; only saved agents are listed. A record is its owner's alone: it is erased and exported with them.
+
+**Saving only stores.** No agent document is written from a record, no turn reads it, and no page shows it. The rest of the decision ("An agent starts from one sentence said to Vera" in [decisions](../decisions.md)) is not built, and `VERA_OWN_AGENTS` keeps the routes closed: they answer 404 unless it is `true`, which nothing sets.
+
+**Routes** (`/api/tenant/agents`, the signed-in person alone, never a guest; another person's agent is not found, for an administrator too): `GET /` and `/options`; `POST /draft` with `{ empty: true }`, `{ from: <id> }` (a new agent starting as that one) or `{ edit: <id> }` (`{ sentence }` answers 501); `PUT /draft`; `POST /draft/save`; `DELETE /draft`; `DELETE /:id`.
+
+**Rules** (`api/server/services/tenantOwnAgents.js`): only ids the head knows are kept; a connector the person does not reach now is dropped and named in the answer, at a change and again at the save; names are trimmed, one line, and unique among the person's agents. A person has at most 20 agents, each at most 30 connectors, 40 characters of name, 160 of description and 8000 of instructions.
+
 ## Quick prompts: suggested first messages under the greeting
 
 For a person whose rounds are on ("Initiative" below: the installation's switch and their own) the job computes no set and calls no model, and a set it wrote before is not shown; the tenant's fixed prompts still show to a person with no history.

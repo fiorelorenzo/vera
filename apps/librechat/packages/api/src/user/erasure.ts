@@ -30,6 +30,7 @@ type ErasureMethods = Pick<
   | 'deleteFiles'
   | 'deleteToolCalls'
   | 'deleteUserAgents'
+  | 'deleteUserPersonAgents'
   | 'deleteAllAgentApiKeys'
   | 'deleteAssistants'
   | 'deleteConversationTags'
@@ -395,6 +396,8 @@ async function erasePerson(params: UserErasureParams, deps: UserErasureDeps): Pr
   /** TENANT-ONLY: and when they opened what others shared, kept on the others' links. */
   await deps.forgetSharedLinkViewer(userId);
   await deps.deleteUserAgents(userId);
+  /** TENANT-ONLY: the agents they made for themselves. */
+  await deps.deleteUserPersonAgents(userId);
   await deps.deleteAllAgentApiKeys(userObjectId);
   await deps.deleteAssistants({ user: userId });
   await deps.deleteUserPrompts(userId);

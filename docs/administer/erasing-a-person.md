@@ -27,7 +27,8 @@ The passwords and keys a person saved here are locked with a key of their own. E
 ## What stays
 
 - Audit records, where an anonymous id stands for them, for as long as the records are kept.
-- Backups, until they expire or are deleted.
+- Backups, until they expire or are deleted. With the memory on a database of your own, that includes its provider's backups and point-in-time history, which keep what was erased for as long as they reach back.
+- A copy of the memory that a move or a restore left behind (the old database, or the volume on the machine after a move away from it), until you remove it.
 - Server logs, which are not rewritten.
 - Earlier versions of the configuration, kept for undo, which still name them. An undo never gives their access back.
 - What was added to the shared memory, as written, which may mention them.

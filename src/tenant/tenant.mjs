@@ -1301,6 +1301,9 @@ const FeaturesSchema = z
     // Apps and programs outside Vera may be let in (docs/develop/outside-doors.md). Default false; paired machines are not touched by it. What may be
     // opened is the `outside:` block, `servers[].outside` and `voices[].outside`.
     outside: z.boolean().default(false),
+    // People make teams and invite to them (docs/develop/decisions.md, "Roles add"). Not built: the key is read so that the release that writes it can be rolled
+    // back to this one. No default, so a file that does not say it loads as it did.
+    teams: z.boolean().optional(),
   })
   .strict();
 
@@ -1915,6 +1918,8 @@ const MemberAccessSchema = z
     voicePicker: z.boolean().default(false),
     // As `roles[].models`.
     models: z.array(nonEmpty()).default([]),
+    // Who holds the member role beside their declared roles. Somebody in no declared role holds it without being named.
+    members: z.array(z.string().email("member must be an email address")).optional(),
   })
   .strict();
 
@@ -1942,7 +1947,9 @@ const AccessSchema = z
     // Set, each kind of one's own account is connected only under its permission (`capabilities.mjs`, `UNGATED_BEFORE`); unset, an installation from before
     // keeps machines, plan accounts and GitHub everybody's.
     ownAccounts: z.literal("by-permission").optional(),
-    // The built-in member role: everyone signed in who is in no declared role.
+    // The installation's own team, by the name its people read. Nothing shows it yet.
+    team: z.object({ name: nonEmpty() }).strict().optional(),
+    // The built-in member role: everyone signed in who is in no declared role, and whoever it names beside their roles.
     member: MemberAccessSchema.prefault({}),
   })
   .strict();
@@ -1955,12 +1962,11 @@ const AccessSchema = z
 //    (`isSystemRoleName`/`RESERVED_ROLE_NAMES`, `packages/api/src/admin/roles.ts:13-34`; a
 //    collision is a 409 at create time upstream, and here the whole tenant should not load);
 //  - at most one role may carry `admin: true`, and that role must carry no grants at all: its
-//    members resolve against the ADMIN principal, which already holds everything;
-//  - an email may appear in at most one roster (user.role is a single string).
+//    members resolve against the ADMIN principal, which already holds everything.
+// An address may be in several rosters: the person holds the sum (`capabilities.mjs`).
 function checkRoles(tenant, ctx) {
   const seen = new Set();
   let adminRoles = 0;
-  const memberRoles = new Map();
   for (const [index, role] of tenant.roles.entries()) {
     const lower = role.name.toLowerCase();
     if (lower === "user" || lower === "admin" || lower === "guest") {
@@ -1984,6 +1990,12 @@ function checkRoles(tenant, ctx) {
     }
     seen.add(lower);
 
+    const listed = new Set();
+    for (const email of role.members) {
+      if (listed.has(email.toLowerCase())) ctx.addIssue({ code: "custom", path: ["roles", index, "members"], message: `${email} is listed twice in "${role.name}"` });
+      listed.add(email.toLowerCase());
+    }
+
     // `RUN_CODE` is LibreChat's code interpreter. With no `LIBRECHAT_CODE_BASEURL` its Code API is LibreChat's hosted one
     // (`getCodeBaseURL`, `@librechat/agents` `dist/esm/tools/CodeExecutor.mjs`: `https://api.librechat.ai/v1`), and this product renders no such
     // setting and runs no code service: code runs in the workspace's sandbox (`docs/develop/decisions.md`, "Vera keeps one sandbox"). Granting the bit
@@ -2006,23 +2018,6 @@ function checkRoles(tenant, ctx) {
             message: `role "${role.name}" grants unknown capability "${cap}" for ${type} (valid: ${allowed.join(", ")})`,
           });
         }
-      }
-    }
-
-    // `user.role` is one string (addRoleMemberHandler sets it,
-    // `packages/api/src/admin/roles.ts:553`), so one email in two declared rosters has no
-    // satisfying instance: sync-roles applies file order and the last wins, silently
-    // depending on how the two blocks happen to sort in the file. Refused at load.
-    for (const email of role.members) {
-      const key = email.toLowerCase();
-      if (memberRoles.has(key)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["roles", index, "members"],
-          message: `${email} is a member of both "${memberRoles.get(key)}" and "${role.name}"; a user holds exactly one role`,
-        });
-      } else {
-        memberRoles.set(key, role.name);
       }
     }
 

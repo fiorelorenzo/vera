@@ -86,15 +86,27 @@ test("an outside memory database is rendered with its URL and written down, and 
     renderComposeProfile(outside, fresh);
     assert.match(readFileSync(join(fresh.outDir, "hindsight.env"), "utf8"), /^HINDSIGHT_API_DATABASE_URL=postgresql:\/\/app@db\.example\.test\/memory\?sslmode=require$/m);
     assert.match(readFileSync(join(fresh.outDir, "update", "hindsight-database.json"), "utf8"), /db\.example\.test:5432\/memory/);
+    const map = join(fresh.outDir, "memory-map.env");
+    assert.equal(readFileSync(map, "utf8"), "HINDSIGHT_API_DATABASE_URL=postgresql://app@db.example.test/memory?sslmode=require\n", "the map is given the URL and nothing else of Hindsight's");
+    assert.equal(statSync(map).mode & 0o777, 0o600);
 
     // Half put back by an update: only the updater, which is loading it, renders.
     writeFileSync(join(fresh.outDir, "update", "data-copies.json"), JSON.stringify({ copies: [{ copy: "/x/dump", dump: true, phase: "restoring" }] }));
     assert.throws(() => renderComposeProfile(outside, fresh), /half put back from \/x\/dump.*`veractl update` finishes that/);
     renderComposeProfile(outside, { ...fresh, env: { VERA_UPDATER_RENDER: "1" } });
 
+    // Not while another command moves or restores the memory, nor over one that did not finish.
+    rmSync(join(fresh.outDir, "update", "data-copies.json"));
+    writeFileSync(join(fresh.outDir, "memory-moving.json"), JSON.stringify({ pid: 1, heartbeat: new Date().toISOString() }));
+    assert.throws(() => renderComposeProfile(outside, fresh), /a move or a restore of the memory is running/);
+    rmSync(join(fresh.outDir, "memory-moving.json"));
+    const stamp = join(fresh.outDir, "update", "hindsight-database.json");
+    writeFileSync(stamp, JSON.stringify({ ...JSON.parse(readFileSync(stamp, "utf8")), state: "loading", by: "restore" }));
+    assert.throws(() => renderComposeProfile(outside, fresh), /a restore did not finish loading the memory/);
+
     const live = where("live");
     renderComposeProfile(bundled, live);
-    assert.ok(!existsSync(join(live.outDir, "update", "hindsight-database.json")), "the bundled database leaves nothing new in the state");
+    assert.ok(!existsSync(join(live.outDir, "update", "hindsight-database.json")) && !existsSync(join(live.outDir, "memory-map.env")), "the bundled database leaves nothing new in the state");
     const before = readFileSync(join(live.outDir, "hindsight.env"), "utf8");
     assert.throws(() => renderComposeProfile(outside, live), /does not move a memory/);
     assert.equal(readFileSync(join(live.outDir, "hindsight.env"), "utf8"), before);

@@ -558,6 +558,8 @@ const startServer = async () => {
   app.use('/api/admin/grants', routes.adminGrants);
   app.use('/api/admin/groups', routes.adminGroups);
   app.use('/api/admin/roles', routes.adminRoles);
+  /* TENANT-ONLY */
+  app.use('/api/admin/extra-roles', routes.adminExtraRoles);
   app.use('/api/admin/skills', routes.adminSkills);
   app.use('/api/admin/users', routes.adminUsers);
   app.use('/api/admin/audit-log', routes.adminAuditLog);
@@ -619,6 +621,8 @@ const startServer = async () => {
   app.use('/api/tenant/initiative', routes.tenantInitiative);
   /** TENANT-ONLY: a person's own version of the first agent. */
   app.use('/api/tenant/vera', routes.tenantVera);
+  /** TENANT-ONLY: the agents a person makes for themselves (404 unless VERA_OWN_AGENTS). */
+  app.use('/api/tenant/agents', routes.tenantAgents);
   /** TENANT-ONLY: the screens a new account walks before its first chat. */
   app.use('/api/tenant/first-minutes', routes.tenantFirstMinutes);
   /** TENANT-ONLY: what the Settings People view needs from the head: profiles (`settings.read`) and memory counts (`users.manage`). */

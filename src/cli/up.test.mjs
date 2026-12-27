@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -256,6 +256,8 @@ test("an up checks and marks an outside memory database before anything is start
     const at = (re) => calls.findIndex((c) => re.test(c.args.join(" ")));
     assert.ok(at(/^compose .* create hindsight$/) >= 0 && at(/^compose .* create hindsight$/) < at(/^run -d /), "the bridge is made before the check joins it");
     assert.equal(calls[at(/^run -d /)].env.PGPASSWORD, password);
+    const { claim: token } = JSON.parse(readFileSync(join(outDir, "update", "hindsight-database.json"), "utf8"));
+    assert.ok(calls[at(/^run -d /)].args.at(-1).includes(`VALUES ('${token}', 'vera')`), "an empty database is marked with this installation's claim");
     assert.ok(!calls.some((c) => c.args.join(" ").includes(password)), "the password is in no command line");
 
     exit = "3";

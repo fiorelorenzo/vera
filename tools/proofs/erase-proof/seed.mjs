@@ -276,7 +276,7 @@ const values = new Set();
 for (const record of censusOf({ tenant, roots })) {
   if (record.store.kind !== "sealed-file") continue;
   const path = join(roots[record.store.root], record.store.path);
-  if (existsSync(path)) values.add(String(readCredential(path, { aad: record.store.aad }) ?? "").trim());
+  if (existsSync(path)) values.add(String(readCredential(path, { aad: record.store.aad, tenant }) ?? "").trim());
 }
 console.log("SECRETS:" + JSON.stringify([...values]));
 process.stdout.write('', () => process.exit(0));
