@@ -75,6 +75,14 @@ function writeLiveAccess(tenant, outDir) {
   return path;
 }
 
+// Which `features` flags gate a `deploy/compose/compose.yml` service behind a Compose profile
+// (`meilisearch`; `subscriptionProxy`, a container with no unit). Keyed by feature name,
+// valued by the compose profile name. One entry here is one
+// name in `composeEnvContent`'s own `COMPOSE_PROFILES`; a flag absent from this list drives
+// nothing in compose.yml today, the same "none" a row in `docs/self-host/tenants.md`'s features table
+// already means.
+const COMPOSE_PROFILE_FEATURES = { meilisearch: "meilisearch", subscriptionProxy: "subscription-proxy" };
+
 /** What compose mounts at /run/vera/bedrock: the broker's directory of the head's Bedrock credentials when the tenant's bedrock provider names a credential (on an install, where the services' home is), else an empty folder of the state dir. */
 function bedrockDirFor(tenant, outDir, stack) {
   return bedrockCredentialRef(tenant) !== null && stack?.svcHome ? bedrockCredentialsDir(stack.svcHome, tenant.id) : join(outDir, "bedrock-none");
