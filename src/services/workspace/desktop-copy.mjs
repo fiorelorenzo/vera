@@ -81,23 +81,44 @@ export async function unsaved(entry, ask, { only, fresh = false } = {}) {
 }
 
 /**
- * Writes what was saved into the voice's folder. The original is replaced only when the desktop was opened to change it, the file saved is that one and the original is as it was; every
- * other time the result is a new file beside it, under a name that is free.
- * @returns {Promise<{ ok: true, path: string, size: number, replaced: boolean, previousVersion?: string, why?: string } | { ok: false, error: string }>}
+ * Writes what was saved into the voice's folder. The original is replaced only when the desktop was opened to change it, the file saved is that one and the original is as it was. Every
+ * other time the result is a new file beside it, and an opening has one such file: the first copy makes it under a free name, the later ones update it while it is as this opening wrote it.
+ * `entry.out` records that, and goes with the draft: the file made for each kind (`made`), the kind copied last (`kind`) and whether the original was found changed (`lost`).
+ * @returns {Promise<{ ok: true, path: string, size: number, replaced: boolean, updated?: true, previousVersion?: string, why?: string } | { ok: false, error: string }>}
  */
-export async function copyInto(workspace, owner, entry, { name, bytes }) {
+export async function copyInto(workspace, owner, entry, { name, bytes, sha256 }) {
   const source = entry.source;
   const opened = source ? posix.basename(source.path) : null;
   const kind = extname(name).toLowerCase();
   const sameKind = opened !== null && kind === extname(opened).toLowerCase();
   if (!sameKind && !SAVED.test(kind)) return { ok: false, error: `${JSON.stringify(name)} is not a document: it was not copied` };
   const why = [];
+  const done = (saved, extra) => {
+    entry.out.kind = kind;
+    return { ok: true, path: saved.path, size: saved.size, ...extra, ...(saved.previousVersion ? { previousVersion: saved.previousVersion } : {}), ...(why.length ? { why: why.join("; ") } : {}) };
+  };
   if (opened !== null && name !== opened) why.push(`it was saved in the desktop as ${JSON.stringify(name)}, not as ${opened}, so the original was left as it is`);
-  else if (entry.replace) {
+  else if (entry.replace && !entry.out.lost) {
     const saved = await workspace.save(owner, { path: source.path, buffer: bytes, overwrite: true, expect: source.sha256 });
-    if (saved.ok) return { ok: true, path: saved.path, size: saved.size, replaced: true, ...(saved.previousVersion ? { previousVersion: saved.previousVersion } : {}) };
+    if (saved.ok) {
+      entry.source = { ...source, sha256 };
+      return done(saved, { replaced: true });
+    }
     if (!saved.changed) return { ok: false, error: saved.error };
+    entry.out.lost = true;
     why.push("the original changed, moved or went away since it was opened, so it was not replaced");
+  }
+  const made = entry.out.made[kind];
+  if (made) {
+    const saved = await workspace.save(owner, { path: made.path, buffer: bytes, overwrite: true, expect: made.sha256 });
+    if (saved.ok) {
+      entry.out.made[kind] = { path: saved.path, sha256 };
+      return done(saved, { replaced: false, updated: true });
+    }
+    if (!saved.changed) return { ok: false, error: saved.error };
+    why.push(`${made.path}, copied back before, was changed, moved or deleted since, so this is a new file`);
+  } else if (entry.out.kind !== null && entry.out.kind !== kind) {
+    why.push(`it was saved as a ${kind || "file with no extension"} file this time, so it is another file`);
   }
   let wanted = entry.as ?? sanitizeSegment(name);
   // A name never says another kind than the file is.
@@ -109,7 +130,10 @@ export async function copyInto(workspace, owner, entry, { name, bytes }) {
   const folder = source ? posix.dirname(source.path) : ".";
   for (let n = 1; n <= FREE_NAMES; n++) {
     const saved = await workspace.save(owner, { path: posix.join(folder, n === 1 ? wanted : `${n}-${wanted}`), buffer: bytes });
-    if (saved.ok) return { ok: true, path: saved.path, size: saved.size, replaced: false, ...(why.length ? { why: why.join("; ") } : {}) };
+    if (saved.ok) {
+      entry.out.made[kind] = { path: saved.path, sha256 };
+      return done(saved, { replaced: false });
+    }
     if (!saved.taken) return { ok: false, error: saved.error };
   }
   return { ok: false, error: `there is no free name for ${wanted} in its folder: move or delete some of its copies` };

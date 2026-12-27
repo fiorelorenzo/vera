@@ -475,8 +475,8 @@ test("an original that changed, moved or went away is not replaced, and the answ
   assert.equal(await text(workspace, ana, "report.ods"), "written by another tool");
   await workspace.delete(ana, { path: DOCUMENT.name });
   save(engine, DOCUMENT.name, Buffer.from("more"));
-  const gone = await desktops.copyBack(ana);
-  assert.deepEqual([gone.path, gone.replaced], ["report.ods", false], "a new file where it was");
+  const later = await desktops.copyBack(ana);
+  assert.deepEqual([later.path, later.replaced, later.updated], ["2-report.ods", false, true], "the file this opening made, not the original's place");
 });
 
 test("a file saved under another name or kind never replaces the original and is never named as another kind", async (t) => {
@@ -645,4 +645,62 @@ test("a full disk keeps no half draft, and the close says the last save was not 
   save(engine);
   assert.deepEqual(await full.close(ana), { ok: true, warning: "what was saved in the app last could not be kept as a draft" });
   assert.deepEqual(draftsOf(root), []);
+});
+
+test("one opening has one new file: later copies update it, the earlier version in the trash, unless it is no longer as the opening wrote it", async (t) => {
+  const { desktops, engine, workspace } = await installation(t);
+  await desktops.open(ana, { path: DOCUMENT.name });
+  const copy = async (bytes) => (save(engine, DOCUMENT.name, Buffer.from(bytes)), desktops.copyBack(ana));
+  assert.equal((await copy("one")).path, "2-report.ods");
+  for (const bytes of ["two", "three"]) {
+    const next = await copy(bytes);
+    assert.deepEqual([next.path, next.updated, next.why], ["2-report.ods", true, undefined]);
+    assert.ok(next.previousVersion);
+  }
+  assert.deepEqual(await names(workspace, ana, ""), ["2-report.ods", "report.ods"]);
+  assert.equal((await workspace.trash(ana)).items.length, 2);
+  assert.equal(await text(workspace, ana, "report.ods"), "the report");
+
+  await workspace.write(ana, { path: "2-report.ods", content: "edited by the person" });
+  const changed = await copy("four");
+  assert.deepEqual([changed.path, changed.updated], ["3-report.ods", undefined]);
+  assert.match(changed.why, /2-report.ods, copied back before, was changed, moved or deleted/);
+  assert.equal(await text(workspace, ana, "2-report.ods"), "edited by the person");
+  await workspace.move(ana, { from: "3-report.ods", to: "kept.ods" });
+  const moved = await copy("five");
+  assert.match(moved.why, /moved or deleted/);
+  assert.equal(await text(workspace, ana, "kept.ods"), "four");
+  await workspace.delete(ana, { path: moved.path });
+  const deleted = await copy("six");
+  assert.deepEqual([deleted.path, deleted.updated], ["3-report.ods", undefined], "a free name again");
+  assert.match(deleted.why, /moved or deleted/);
+});
+
+test("another format between two copies is another file, and each format keeps its own", async (t) => {
+  const { desktops, engine, workspace } = await installation(t);
+  await desktops.open(ana, { path: DOCUMENT.name, replace: true });
+  save(engine);
+  assert.equal((await desktops.copyBack(ana)).replaced, true);
+  save(engine, "report.docx", Buffer.from("word"));
+  const word = await desktops.copyBack(ana);
+  assert.deepEqual([word.path, word.replaced], ["report.docx", false]);
+  assert.match(word.why, /saved as a .docx file this time, so it is another file/);
+  save(engine, "report.docx", Buffer.from("word again"));
+  assert.deepEqual([(await desktops.copyBack(ana)).updated, await text(workspace, ana, "report.docx")], [true, "word again"]);
+  save(engine, DOCUMENT.name, Buffer.from("the original again"));
+  assert.deepEqual([(await desktops.copyBack(ana)).replaced, await text(workspace, ana, "report.ods")], [true, "the original again"]);
+});
+
+test("a draft taken up again goes on updating the file its opening had made", async (t) => {
+  const { desktops, engine, workspace } = await installation(t);
+  await desktops.open(ana, { path: DOCUMENT.name });
+  save(engine);
+  await desktops.copyBack(ana);
+  save(engine, DOCUMENT.name, Buffer.from("saved after the copy"));
+  assert.ok((await desktops.close(ana)).draft);
+  await desktops.open(ana, { draft: "resume" });
+  const copied = await desktops.copyBack(ana);
+  assert.deepEqual([copied.path, copied.updated], ["2-report.ods", true]);
+  assert.equal(await text(workspace, ana, "2-report.ods"), "saved after the copy");
+  assert.deepEqual(await names(workspace, ana, ""), ["2-report.ods", "report.ods"]);
 });

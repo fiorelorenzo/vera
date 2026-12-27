@@ -180,7 +180,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       entry.unkept = false;
       if (entry.temporary) return ended;
       if (found?.bytes?.length && (entry.drafted?.name !== found.name || entry.drafted.sha256 !== found.sha256)) {
-        await drafts.write(owner, { name: found.name, bytes: found.bytes, source: entry.source, replace: entry.replace, as: entry.as });
+        await drafts.write(owner, { name: found.name, bytes: found.bytes, source: entry.source, replace: entry.replace, as: entry.as, out: entry.out });
         entry.drafted = { name: found.name, sha256: found.sha256 };
       } else if (!found && entry.drafted && files.some((file) => file.name === entry.drafted.name)) {
         // Saved back to what the folder holds.
@@ -205,7 +205,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       if (!kept) throw said("there is no draft of yours to take up: it may have passed its day");
       const content = await drafts.content(owner, kept);
       if (!content) throw said("that draft cannot be read any more");
-      Object.assign(entry, { document: kept.name, source: kept.source, replace: kept.replace, as: kept.as, drafted: { name: kept.name, sha256: kept.sha256 } });
+      Object.assign(entry, { document: kept.name, source: kept.source, replace: kept.replace, as: kept.as, out: kept.out, drafted: { name: kept.name, sha256: kept.sha256 } });
       if (kept.source) entry.safe.set(posix.basename(kept.source.path), kept.source.sha256);
       return content;
     }
@@ -415,7 +415,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       if (free < floorGb) return fail(`no desktop is opened now: ${free.toFixed(1)} GB of memory is free, below the ${floorGb} GB this machine keeps: try again later`);
       const entry = {
         userId: owner.userId, voice: owner.voice, token: randomBytes(32).toString("hex"), handle: null, openedAt: now(), lastUse: now(), calls: 0, ready: false, closing: null, stop: new AbortController(), opening: null,
-        document: undefined, app: undefined, source: null, replace: false, as: undefined, temporary: what.temporary === true,
+        document: undefined, app: undefined, source: null, replace: false, as: undefined, out: { made: {}, kind: null, lost: false }, temporary: what.temporary === true,
         /** Name -> the digest of bytes that are in the folder, and name -> what was last read of each file of the desktop. */
         safe: new Map(), seen: new Map(), drafted: null, queue: Promise.resolve(), looked: false, unkept: false,
       };
@@ -456,8 +456,8 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
     },
 
     /**
-     * Copies what was saved in the app into the voice's folder, by the saving rule the desktop was opened with: `{ ok: true, path, size, replaced }`, `why` where a new file was made of one
-     * that was to be replaced or was saved as something else, and `notCopied` naming other saved files of the desktop.
+     * Copies what was saved in the app into the voice's folder, by the saving rule the desktop was opened with: `{ ok: true, path, size, replaced }`, `updated` where the file an earlier copy
+     * made was written again, `why` where the result is not the file one would expect, and `notCopied` naming other saved files of the desktop.
      * @param {{ userId: string, voice: string }} owner
      * @param {{ file?: string }} [options] `file` names one of the desktop's files; else the newest one saved
      */
@@ -476,7 +476,6 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
           const answer = await copyInto(workspace, owner, entry, found);
           if (!answer.ok) return answer;
           entry.safe.set(found.name, found.sha256);
-          if (answer.replaced) entry.source = { ...entry.source, sha256: found.sha256 };
           entry.drafted = null;
           if (!entry.temporary) await drafts.remove(owner);
           return others.length ? { ...answer, notCopied: others } : answer;

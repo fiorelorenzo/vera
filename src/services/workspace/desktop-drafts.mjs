@@ -15,8 +15,10 @@ export const digest = (buffer) => createHash("sha256").update(buffer).digest("he
 const listDir = (dir) => readdir(dir).catch((error) => (error.code === "ENOENT" ? [] : Promise.reject(error)));
 
 /**
- * @typedef {{ name: string, sha256: string, savedAt: string, source: { path: string, sha256: string } | null, replace: boolean, as?: string }} Draft
- *   `name` is the file's in the desktop; `source` the file of the voice's folder the desktop was opened on, with the digest it had when last read or written.
+ * @typedef {{ name: string, sha256: string, savedAt: string, source: { path: string, sha256: string } | null, replace: boolean, as?: string,
+ *   out: { made: Record<string, { path: string, sha256: string }>, kind: string | null, lost: boolean } }} Draft
+ *   `name` is the file's in the desktop; `source` the file of the voice's folder the desktop was opened on, with the digest it had when last read or written; `out` what the opening has
+ *   copied back so far (`desktop-copy.mjs`).
  * @param {{ dir: string, tenantId: string, now?: () => number }} options `dir` is the workspace directory
  */
 export function createDrafts({ dir, tenantId, now = Date.now }) {
@@ -74,14 +76,14 @@ export function createDrafts({ dir, tenantId, now = Date.now }) {
     },
 
     /** Replaces whatever draft the owner had. */
-    write: (owner, { name, bytes, source, replace, as }) =>
+    write: (owner, { name, bytes, source, replace, as, out }) =>
       serial(async () => {
         const at = slot(owner);
         const sha256 = digest(bytes);
         await mkdir(at, { recursive: true, mode: 0o700 });
         try {
           await place(at, `content-${sha256}`, bytes);
-          await place(at, META, JSON.stringify({ name, sha256, savedAt: new Date(now()).toISOString(), source, replace, ...(as ? { as } : {}) }));
+          await place(at, META, JSON.stringify({ name, sha256, savedAt: new Date(now()).toISOString(), source, replace, out, ...(as ? { as } : {}) }));
         } catch (error) {
           // With no description there is no draft: nothing of this one is left behind.
           if (!(await readFile(join(at, META)).then(() => true, () => false))) await drop(at);
