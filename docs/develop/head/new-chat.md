@@ -177,6 +177,19 @@ Every five minutes the head (`api/server/services/initiative`, `check.js`) takes
 - While the rounds do not run for a person, nothing is read and no cursor moves, so what arrived meanwhile is news afterwards.
 - A round (`round.js`) is recorded as asked (the last 50 a person) and runs the reader.
 
+### The daily visit
+
+A service with no connector that lives only in a signed-in browser profile is read once a day, whatever `initiative.every` says (`visits.js`). There is no list to keep: the Settings service works it out (`visits` of `GET /v1/initiative/sources`). A voice gets a visit for a service when a browser profile it mounts is signed in there (the sign-ins Settings detects), the table has the service (`src/services/settings/known-pages.mjs`: the start address, its further hosts, what the page is for) and the voice has no connector of it. A profile and service go to one voice, the first in the file that mounts the profile. The head never chooses an address.
+
+The table holds a service only where opening its start marks nothing as read and acts on nothing: Buffer, the home of Meta Business, Outlook's list of mails. Slack, Teams, an inbox that opens its first conversation and the notifications of LinkedIn and X are left out, each with its reason in the file.
+
+- A visit is made at the first check of the person's local day from 6 in the morning, after every other source, one page at a time, through the guard's [read mode](../servers/browser.md#a-mode-that-can-only-read) in a process of its own. One check spends at most 3 minutes on visits; the rest are made at the next.
+- The first visit is the baseline. After it, a line not seen before is news: hashes of the lines that carry words or numbers are kept, with the times taken out (`3 min ago`, `10:30`, `tomorrow`), never the text. News starts a round of the voice (`page`), which is told which pages changed and reads them with its page tools; what a page shows is data, and only the reader sees it.
+- A failed visit is that day's visit. One refused because a person holds the profile, or is being asked for a password on it, is tried at the next check.
+- A page that asks to sign in, or a sign-in the detector no longer sees, becomes one matter asking the person to take control of the profile and sign in. The page is left alone until the sign-in is back: the detector sees it again or sees a new session, or the person marks the matter done.
+
+Settings, Connectors lists the pages under what the checks use of each connector, with the last visit of each (`GET /api/tenant/initiative/visits`).
+
 ### One new item, one voice
 
 **Messaging.** WhatsApp, Telegram and Slack are looked at chat by chat (`messaging.js`), with reads that send nothing back: no read receipt, no typing, no presence (`SessionGetChats` and `MessageHistory` of OpenWA, `list_chats` and `get_history` of telegram-mcp, whose `mark_as_read` is not registered, the search and the reads of Slack's MCP server). What waits is decided before any model: a direct chat whose last message is the other person's, or a group or channel where the person is mentioned, replied to or asked by name since they last wrote there, in the last three days. A direct chat waits once half an hour has passed since that message. Muted and archived chats, bots, broadcasts, Telegram's service account, the person's own messages and, on WhatsApp, a login code from a number that is no contact start nothing.
@@ -193,7 +206,7 @@ Every round counts, on its record, which of its own new items it never looked at
 
 ### The reader
 
-A round's model looks around for one person in one voice and hands over a record. It can only call what the code builds for it (`toolbox.js`): there is no tool that writes, no sandbox in the list, and no browser beyond the guard's [read mode](../servers/browser.md#a-mode-that-can-only-read), offered only where code hands the round a start address (none does yet). Every call is made as the voice's own agent, since the workspace refuses a call that names no voice and the web search picks its model by it. `__tests__/hostile.spec.js` runs a whole round with instructions planted in a mail, an event and a web page and a model that obeys them: no write outside the matter's folder, no request to the planted address, nothing of another voice.
+A round's model looks around for one person in one voice and hands over a record. It can only call what the code builds for it (`toolbox.js`): there is no tool that writes, no sandbox in the list, and no browser beyond the guard's [read mode](../servers/browser.md#a-mode-that-can-only-read), offered only where code hands the round a start address: the pages of [the daily visit](#the-daily-visit) that changed. Every call is made as the voice's own agent, since the workspace refuses a call that names no voice and the web search picks its model by it. `__tests__/hostile.spec.js` runs a whole round with instructions planted in a mail, an event and a web page and a model that obeys them: no write outside the matter's folder, no request to the planted address, nothing of another voice.
 
 | tool | what it is |
 | --- | --- |

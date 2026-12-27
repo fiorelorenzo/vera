@@ -11,6 +11,7 @@ import {
 import Mermaid, { MermaidErrorBoundary } from '~/components/Messages/Content/Mermaid';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { NoCodeSources, useCitedLine } from './CodeSources';
+import SafeImage from '~/components/RemoteImage/SafeImage';
 import { useCodeBlockContext, useMediaContext } from '~/Providers';
 import CodeBlock from '~/components/Messages/Content/CodeBlock';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
@@ -327,6 +328,20 @@ export const img: React.ElementType = memo(function MarkdownImage({
     return toAbsoluteFilePath(resolved, baseURL);
   }, [src, baseURL, attachmentsByName]);
 
-  return <img src={fixedSrc} alt={alt} title={title} className={className} style={style} />;
+  /* A file this turn produced is the head's own, wherever its storage serves it from. */
+  const own =
+    fixedSrc !== src ||
+    [...(attachmentsByName?.values() ?? [])].some((file) => file.filepath === src);
+
+  return (
+    <SafeImage
+      src={fixedSrc}
+      own={own}
+      alt={alt}
+      title={title}
+      className={className}
+      style={style}
+    />
+  );
 });
 img.displayName = 'MarkdownImage';

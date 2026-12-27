@@ -311,7 +311,51 @@ body { background-color: ${canvas}; }
 `;
 }
 
-function generateMarkdownHtml(content: string, contrastCSS = ''): string {
+/** The words of the line that stands for a picture of another site; `{0}` is the site. */
+export type HeldPictureLabels = { picture: string; load: string };
+
+const HELD_LABELS: HeldPictureLabels = { picture: 'Picture from {0}', load: 'Load' };
+
+/** A JSON literal that can sit inside a `<script>` element. */
+const scriptLiteral = (value: unknown): string => JSON.stringify(value).replace(/</g, '\\u003c');
+
+/**
+ * The preview document's copy of the head's rule (`components/RemoteImage`): no picture is requested until it is pressed,
+ * then with no referrer. A relative source has nothing to resolve against here, so it is its text alternative.
+ */
+const EMBEDDED_HELD_PICTURE = `const escapeHtml = (value) =>
+  String(value).replace(/[&<>"']/g, (mark) => '&#' + mark.charCodeAt(0) + ';');
+const shortAddress = (address) => {
+  if (address.length <= 72) return address;
+  const query = address.indexOf('?');
+  return address.slice(0, 44) + '…' + (query >= 44 && query < address.length - 24 ? '?…' : '') + address.slice(-24);
+};
+const heldPicture = (token) => {
+  const alt = escapeHtml(token.text || '');
+  let url;
+  try { url = new URL(token.href, 'https://relative.invalid/'); } catch (e) { return alt; }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === 'relative.invalid') return alt;
+  const href = escapeHtml(url.href);
+  return '<span class="held-picture">' + escapeHtml(LABELS.picture.replace('{0}', url.host)) + (alt ? ': ' + alt : '') +
+    ' <button type="button" data-src="' + href + '" data-alt="' + alt + '">' + escapeHtml(LABELS.load) + '</button>' +
+    '<span class="held-address" title="' + href + '">' + escapeHtml(shortAddress(url.href)) + '</span></span>';
+};
+document.addEventListener('click', (event) => {
+  const button = event.target.closest && event.target.closest('button[data-src]');
+  if (!button) return;
+  event.preventDefault();
+  const picture = document.createElement('img');
+  picture.referrerPolicy = 'no-referrer';
+  picture.alt = button.getAttribute('data-alt');
+  picture.src = button.getAttribute('data-src');
+  button.parentNode.replaceWith(picture);
+});`;
+
+function generateMarkdownHtml(
+  content: string,
+  contrastCSS = '',
+  labels: HeldPictureLabels = HELD_LABELS,
+): string {
   const normalizedContent = content.replace(/^( {2})(-|\d+\.)/gm, '    $2');
   const escapedContent = escapeForTemplateLiteral(normalizedContent);
 
@@ -321,7 +365,11 @@ function generateMarkdownHtml(content: string, contrastCSS = ''): string {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Markdown Preview</title>
-<style>${markdownCSS}${contrastCSS}</style>
+<style>${markdownCSS}
+.held-picture { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.held-picture button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+.held-address { display: block; font-family: ui-monospace, monospace; font-size: 0.75em; }
+${contrastCSS}</style>
 </head>
 <body>
 <div class="markdown-body" id="content" style="padding:2rem;margin:1rem;min-height:100vh"></div>
@@ -332,6 +380,8 @@ if (typeof marked === 'undefined') {
     '<p class="markdown-error">Markdown renderer failed to load. Check network connectivity.</p>';
 } else {
 ${EMBEDDED_IS_SAFE_URL}
+const LABELS = ${scriptLiteral(labels)};
+${EMBEDDED_HELD_PICTURE}
 marked.use({
   gfm: true,
   breaks: true,
@@ -343,7 +393,7 @@ marked.use({
     },
     image(token) {
       if (!isSafeUrl(token.href || '')) return '';
-      return false; // fall through to marked's default image renderer
+      return heldPicture(token);
     }
   }
 });
@@ -358,10 +408,15 @@ export const getMarkdownFiles = (
   content: string,
   isDarkMode = false,
   highContrast = false,
+  labels?: HeldPictureLabels,
 ): Record<string, string> => {
   const md = content || '# No content provided';
   return {
     'content.md': md,
-    'index.html': generateMarkdownHtml(md, highContrast ? contrastMarkdownCSS(isDarkMode) : ''),
+    'index.html': generateMarkdownHtml(
+      md,
+      highContrast ? contrastMarkdownCSS(isDarkMode) : '',
+      labels,
+    ),
   };
 };

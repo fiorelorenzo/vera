@@ -28,8 +28,13 @@ import { shortReading } from "./short-reading.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const NAV_TIMEOUT_MS = 15_000;
-// How long after a load the page is left to send itself elsewhere before it is looked at.
-const SETTLE_MS = 700;
+// After a load an app is often still empty: it is left until its text holds still and it asks for nothing more, at most this
+// long (`BROWSER_READ_SETTLE_MS`). The same wait lets a page that sends itself elsewhere do so before it is looked at.
+const SETTLE_CAP_MS = 12_000;
+const SETTLE_STEP_MS = 500;
+const SETTLE_STILL = 3;
+// The most of a tree one answer carries; what is over it is counted and said to be left out.
+const MAX_TREE = 40_000;
 const MAX_WAIT_MS = 10_000;
 const CHILD_TIMEOUT_MS = 20_000;
 const SANDBOX_HEADER = { name: "Content-Security-Policy", value: "sandbox allow-same-origin allow-scripts" };
@@ -53,6 +58,15 @@ export function withoutFrames(tree) {
     out.push(line);
   }
   return out.join("\n");
+}
+
+/** `tree` in at most `MAX_TREE` characters, ended at a line, with how much is not there. */
+export function bounded(tree) {
+  if (tree.length <= MAX_TREE) return tree;
+  const cut = tree.lastIndexOf("\n", MAX_TREE);
+  const shown = tree.slice(0, cut > 0 ? cut : MAX_TREE);
+  const rest = tree.slice(shown.length);
+  return `${shown}\n[left out: the last ${rest.split("\n").length - 1} lines (${rest.length} characters) of this page were not read.]`;
 }
 
 /** The address a tree says it is of: the last `url` of its first line, since a title can hold anything before it. */
@@ -331,6 +345,10 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
   function onEvent(t, method, params) {
     if (method === "Fetch.requestPaused") {
       onPaused(t, params).catch((err) => log(`a request could not be judged: ${err.message}`));
+    } else if (method === "Network.requestWillBeSent") {
+      if (params.type === "XHR" || params.type === "Fetch" || params.type === "Script") t.asking.add(params.requestId);
+    } else if (method === "Network.loadingFinished" || method === "Network.loadingFailed") {
+      t.asking.delete(params.requestId);
     } else if (method === "Page.loadEventFired") {
       t.loaded?.();
     } else if (method === "Page.javascriptDialogOpening") {
@@ -369,7 +387,7 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
       throw err;
     }
     reaper.stdin.write(`${page.id}\n`);
-    const t = { pageId, id: page.id, popups: new Set(), nav: { asked: null, refused: null }, loaded: null, signIn: false, dialog: false };
+    const t = { pageId, id: page.id, popups: new Set(), nav: { asked: null, refused: null }, loaded: null, signIn: false, dialog: false, asking: new Set() };
     try {
       t.cdp = await openCdp(page.ws.url, { headers: page.ws.headers, onEvent: (method, params) => onEvent(t, method, params) });
       await t.cdp.send("Page.enable");
@@ -390,6 +408,26 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     }, watchMs);
     t.watch.unref();
     tab = t;
+  }
+
+  /** Waits for the page to hold still: its text the same for a while and nothing of its own still being fetched. */
+  async function settle(t) {
+    let last = -1;
+    let still = 0;
+    for (const until = Date.now() + Number(env.BROWSER_READ_SETTLE_MS ?? SETTLE_CAP_MS); Date.now() < until && tab === t && !t.nav.refused; ) {
+      await new Promise((r) => setTimeout(r, SETTLE_STEP_MS));
+      let length = -1;
+      try {
+        const { executionContextId } = await t.cdp.send("Page.createIsolatedWorld", { frameId: t.frame, worldName: "vera-read" });
+        const answer = await t.cdp.send("Runtime.evaluate", { expression: "document.body ? document.body.innerText.trim().length : 0", contextId: executionContextId, returnByValue: true }, { timeoutMs: 3000 });
+        length = answer.result?.value ?? -1;
+      } catch {
+        // The page is between documents: looked at again.
+      }
+      still = length > 0 && length === last && t.asking.size === 0 ? still + 1 : 0;
+      last = length;
+      if (still >= SETTLE_STILL) return;
+    }
   }
 
   async function dropOwnTab() {
@@ -476,6 +514,7 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     }
     const t = tab;
     t.nav = { asked: address.split("#")[0], refused: null };
+    t.asking.clear();
     // Asked again here: starting the profile and the tab can take a while, long enough for a person to take the screen.
     await stillFree();
     let timer;
@@ -488,7 +527,7 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     if (went.loaderId && !went.errorText) await loaded;
     clearTimeout(timer);
     t.loaded = null;
-    await new Promise((r) => setTimeout(r, SETTLE_MS));
+    await settle(t);
     if (t.nav.refused) return refusal(t.nav.refused);
     if (went.errorText) return { isError: true, text: `The page could not be loaded (${went.errorText}).` };
     const seen = await look();
@@ -521,7 +560,7 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     if (detectChallenge(tree.slice(0, 200_000)).challenged) {
       return { isError: true, text: "Not read: the page is a bot challenge. Do not try to pass it." };
     }
-    return { text: args.verbose === true ? tree : shortReading(tree) };
+    return { text: bounded(args.verbose === true ? tree : shortReading(tree)) };
   }
 
   const run = {
