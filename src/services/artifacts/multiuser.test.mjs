@@ -350,6 +350,17 @@ test("unsharing takes access back on the next call, and everyone opens it for a 
   for (const who of [B, OWNER]) assert.equal((await s.rest(who, "GET", "/artifacts/a-share")).status, 404);
 });
 
+test("a grant on one artifact opens none of its owner's others", async (t) => {
+  const s = await start(t);
+  await s.rest(A, "POST", "/artifacts", shareBody());
+  await s.rest(A, "POST", "/artifacts", body("a-private"));
+  await s.rest(A, "POST", "/artifacts/a-share/share", { users: ["uB"] });
+  assert.equal((await s.rest(B, "GET", "/artifacts/a-share")).status, 200);
+  assert.equal((await s.rest(B, "GET", "/artifacts/a-private")).status, 404);
+  assert.equal((await s.tool(B, "get_artifact", { slug: "a-private" })).isError, true);
+  assert.deepEqual((await (await s.rest(B, "GET", "/artifacts")).json()).items.map((i) => i.slug), ["a-share"]);
+});
+
 test("a reader cannot answer, mark posted, close, share or sweep; they see the questions and answers read only", async (t) => {
   let clock = Date.parse("2026-10-01T10:00:00Z");
   const s = await start(t, { now: () => clock });

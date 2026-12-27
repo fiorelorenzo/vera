@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { randomUUID } from 'node:crypto';
-import { logger } from '@librechat/data-schemas';
+import { logger, installationWork } from '@librechat/data-schemas';
 import type { TCheckpointerConfig, MCPOptions } from 'librechat-data-provider';
 import type { AllMethods, IMongoFile } from '@librechat/data-schemas';
 import type {
@@ -326,10 +326,11 @@ async function settleInOrder(steps: Array<Promise<unknown> | undefined>): Promis
  * the final user document delete, and code environment cleanup after that commit. The cascade
  * is idempotent, so a failed attempt can be retried after the caller restores its fences.
  */
-export async function eraseUserData(
-  params: UserErasureParams,
-  deps: UserErasureDeps,
-): Promise<void> {
+export function eraseUserData(params: UserErasureParams, deps: UserErasureDeps): Promise<void> {
+  return installationWork('erasure', () => erasePerson(params, deps));
+}
+
+async function erasePerson(params: UserErasureParams, deps: UserErasureDeps): Promise<void> {
   const { userId, tenantId, checkpointer, keepTransactions = false } = params;
   const userObjectId = new mongoose.Types.ObjectId(userId);
 

@@ -77,6 +77,7 @@ test.describe('guests from outside', () => {
       const dialog = await openShareDialog(page);
 
       /** The invitation: an address and a number of days, and the link shown once. */
+      await dialog.getByTestId('audience-more').locator('summary').click();
       const section = dialog.getByTestId('guest-invite');
       await expect(section).toBeVisible();
       await section.getByTestId('guest-invite-email').fill(email);

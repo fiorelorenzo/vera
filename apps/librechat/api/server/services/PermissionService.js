@@ -4,6 +4,7 @@ const {
   tenantStorage,
   getTenantId,
   logger,
+  openListed,
   runAfterTransaction,
 } = require('@librechat/data-schemas');
 const { RetryHandlerOptions } = require('@microsoft/microsoft-graph-client');
@@ -251,7 +252,9 @@ const findAccessibleResources = async ({
     if (principalsList.length === 0) {
       return [];
     }
-    return await db.findAccessibleResources(principalsList, resourceType, requiredPermissions);
+    const ids = await db.findAccessibleResources(principalsList, resourceType, requiredPermissions);
+    openListed(resourceType, userId, ids);
+    return ids;
   } catch (error) {
     logger.error(`[PermissionService.findAccessibleResources] Error: ${error.message}`);
     // Re-throw validation errors

@@ -33,26 +33,6 @@ export const OWNER_EXCEPTIONS: readonly OwnerException[] = [
     of: 'aclentries',
     reason: 'the grant check itself: by resource and by who it opens to',
   },
-  {
-    of: 'tokens',
-    from: 'api/server/services/tenantInvites.js',
-    reason: 'an invitation is its address, with no account yet',
-  },
-  {
-    of: 'tenantinviteds',
-    from: 'api/server/services/tenantInvites.js',
-    reason: "an administrator's list of invitations",
-  },
-  {
-    of: 'tenantguests',
-    from: 'api/server/services/tenantGuests.js',
-    reason: "the lists of guests, an inviter's and an administrator's",
-  },
-  {
-    of: 'transactions',
-    from: 'api/server/routes/tenantUsage.js',
-    reason: "an administrator's usage",
-  },
 ];
 
 /** The owner of a person's or a shared collection; undefined for every other one, and where no field can name the person. */

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Link, CopyCheck } from 'lucide';
 import { Share2Icon, Users, UserCheck, AlertCircle } from 'lucide-react';
 import { AccessRoleIds, ResourceType, SystemRoles } from 'librechat-data-provider';
@@ -20,19 +20,18 @@ import {
 import type { TPrincipal } from 'librechat-data-provider';
 import {
   usePeoplePickerPermissions,
-  useResourcePermissionState,
   useCopyToClipboard,
   useCanSharePublic,
   useAuthContext,
   useLocalize,
 } from '~/hooks';
-import { computeShareChanges, dedupeNewShares, principalKey } from './shareChanges';
 import UnifiedPeopleSearch from './PeoplePicker/UnifiedPeopleSearch';
 import PeoplePickerAdminSettings from './PeoplePickerAdminSettings';
 import PublicSharingToggle from './PublicSharingToggle';
 import { SelectedPrincipalsList } from './PeoplePicker';
 import { MenuContainerContext } from './container';
 import { permissionErrorKey } from './errors';
+import useGrantDraft from './useGrantDraft';
 import { cn } from '~/utils';
 import { InlineMark, Loading } from '~/components/Loading';
 
@@ -74,7 +73,6 @@ export default function GenericGrantAccessDialog({
 
   const {
     config,
-    permissionsData,
     isLoadingPermissions,
     isFetchingPermissions,
     permissionsError,
@@ -82,28 +80,21 @@ export default function GenericGrantAccessDialog({
     updatePermissionsMutation,
     currentShares,
     currentIsPublic,
-    currentPublicRole,
     isPublic,
-    setIsPublic,
     publicRole,
-    setPublicRole,
-  } = useResourcePermissionState(resourceType, resourceDbId, isModalOpen);
-
-  /** State for unified list of all shares (existing + newly added) */
-  const [allShares, setAllShares] = useState<TPrincipal[]>([]);
-  const [hasChanges, setHasChanges] = useState(false);
-  const [defaultPermissionId, setDefaultPermissionId] = useState<AccessRoleIds | undefined>(
-    config?.defaultViewerRoleId,
-  );
-
-  // Sync all shares with current shares when modal opens, marking existing vs new
-  useEffect(() => {
-    if (permissionsData && isModalOpen) {
-      const shares = permissionsData.principals || [];
-      setAllShares(shares.map((share) => ({ ...share, isExisting: true })));
-      setHasChanges(false);
-    }
-  }, [permissionsData, isModalOpen]);
+    allShares,
+    hasChanges,
+    hasAtLeastOneOwner,
+    canSave,
+    add,
+    remove,
+    setRole,
+    setInsights,
+    togglePublic,
+    choosePublicRole,
+    save,
+    reset,
+  } = useGrantDraft(resourceType, resourceDbId, { insights: canEditAgentInsights });
 
   const resourceUrl = config?.getResourceUrl ? config?.getResourceUrl(resourceId || '') : '';
   const copyResourceUrl = useCopyToClipboard({ text: resourceUrl });
@@ -122,92 +113,12 @@ export default function GenericGrantAccessDialog({
     return null;
   }
 
-  // Handler for adding users from search (immediate add to unified list)
-  const handleAddFromSearch = (newShares: TPrincipal[]) => {
-    const sharesToAdd = dedupeNewShares(allShares, newShares);
-    if (!sharesToAdd.length) {
-      return;
-    }
-
-    const sharesWithDefaults = sharesToAdd.map((share) => ({
-      ...share,
-      accessRoleId: defaultPermissionId || config?.defaultViewerRoleId,
-      ...(canEditAgentInsights ? { viewInsights: false } : {}),
-      isExisting: false, // Mark as newly added
-    }));
-
-    setAllShares((prev) => [...prev, ...sharesWithDefaults]);
-    setHasChanges(true);
-  };
-
-  // Handler for removing individual shares
-  const handleRemoveShare = (shareKey: string) => {
-    setAllShares(allShares.filter((share) => principalKey(share) !== shareKey));
-    setHasChanges(true);
-  };
-
-  // Handler for changing individual share permissions
-  const handleRoleChange = (shareKey: string, newRole: string) => {
-    setAllShares(
-      allShares.map((share) =>
-        principalKey(share) === shareKey
-          ? { ...share, accessRoleId: newRole as AccessRoleIds }
-          : share,
-      ),
-    );
-    setHasChanges(true);
-  };
-
-  const handleInsightsChange = (shareKey: string, viewInsights: boolean) => {
-    setAllShares(
-      allShares.map((share) =>
-        principalKey(share) === shareKey ? { ...share, viewInsights } : share,
-      ),
-    );
-    setHasChanges(true);
-  };
-
-  // Handler for public access toggle
-  const handlePublicToggle = (isPublicValue: boolean) => {
-    setIsPublic(isPublicValue);
-    setHasChanges(true);
-    if (!isPublicValue) {
-      setPublicRole(config?.defaultViewerRoleId);
-    }
-  };
-
-  // Handler for public role change
-  const handlePublicRoleChange = (role: string) => {
-    setPublicRole(role as AccessRoleIds);
-    setHasChanges(true);
-  };
-
   // Save all changes (unified save handler)
   const handleSave = async () => {
-    if (!allShares.length && !isPublic && !hasChanges) {
-      return;
-    }
-
     try {
-      // Diff persisted shares against the working list. Keyed by stable `id`
-      // (falling back to idOnTheSource) so the same principal is never simultaneously
-      // granted and revoked — see computeShareChanges.
-      const { updated, removed } = computeShareChanges(currentShares, allShares);
-
-      const publicChanged = isPublic !== currentIsPublic;
-      const publicRoleChanged = isPublic && publicRole !== currentPublicRole;
-      const sendPublicUpdate = publicChanged || publicRoleChanged;
-
-      await updatePermissionsMutation.mutateAsync({
-        resourceType,
-        resourceId: resourceDbId,
-        data: {
-          updated,
-          removed,
-          ...(sendPublicUpdate ? { public: isPublic } : {}),
-          ...(sendPublicUpdate && isPublic ? { publicAccessRoleId: publicRole } : {}),
-        },
-      });
+      if (!(await save())) {
+        return;
+      }
 
       if (onGrantAccess) {
         onGrantAccess(allShares, isPublic, publicRole);
@@ -217,8 +128,6 @@ export default function GenericGrantAccessDialog({
         message: localize('com_ui_permissions_updated_success'),
         status: 'success',
       });
-
-      setHasChanges(false);
     } catch (error) {
       console.error('Error updating permissions:', error);
       showToast({
@@ -228,35 +137,14 @@ export default function GenericGrantAccessDialog({
     }
   };
 
-  const resetDraft = () => {
-    const shares = permissionsData?.principals || [];
-    setAllShares(shares.map((share) => ({ ...share, isExisting: true })));
-    setDefaultPermissionId(config?.defaultViewerRoleId);
-    setIsPublic(currentIsPublic);
-    setPublicRole(currentPublicRole || config?.defaultViewerRoleId || '');
-    setHasChanges(false);
-  };
-
   const handleModalOpenChange = (open: boolean) => {
     if (!open) {
-      resetDraft();
+      reset();
     }
     setIsModalOpen(open);
   };
 
-  // Validation and calculated values
   const totalCurrentShares = currentShares.length + (currentIsPublic ? 1 : 0);
-
-  // Check if there's at least one owner (user, group, or public with owner role)
-  const hasAtLeastOneOwner =
-    /** Product patch: a resource whose owner is not a grant needs none. */
-    config?.defaultOwnerRoleId == null ||
-    allShares.some((share) => share.accessRoleId === config?.defaultOwnerRoleId) ||
-    (isPublic && publicRole === config?.defaultOwnerRoleId);
-
-  // Check if there are any changes to save
-  const hasPublicChanges = isPublic !== currentIsPublic || publicRole !== currentPublicRole;
-  const submitButtonActive = hasChanges || hasPublicChanges;
 
   // On permissions load failure, keep a compact trigger-sized button so the layout holds,
   // surfacing the error (and a retry on click) through a tooltip.
@@ -358,20 +246,13 @@ export default function GenericGrantAccessDialog({
                   {allShares.length}
                 </span>
               </div>
-              {/** Product patch: what is already on the pages is read by whoever is added. */}
-              {resourceType === ResourceType.PROJECT && (
-                <p className="text-text-secondary px-1 pb-3 text-xs">
-                  {localize('com_ui_project_share_existing')}
-                </p>
-              )}
-
               <div className="w-full space-y-3">
                 {isLoadingPermissions ? (
                   <Loading label={localize('com_ui_loading')} className="min-h-40 p-6" />
                 ) : (
                   <>
                     <UnifiedPeopleSearch
-                      onAddPeople={handleAddFromSearch}
+                      onAddPeople={add}
                       label={localize('com_ui_search_people_placeholder')}
                       placeholder={localize('com_ui_search_people_placeholder')}
                       typeFilter={peoplePickerTypeFilter}
@@ -399,11 +280,11 @@ export default function GenericGrantAccessDialog({
                     ) : (
                       <SelectedPrincipalsList
                         principles={allShares}
-                        onRemoveHandler={handleRemoveShare}
+                        onRemoveHandler={remove}
                         resourceType={resourceType}
-                        onRoleChange={(id, newRole) => handleRoleChange(id, newRole)}
+                        onRoleChange={setRole}
                         showInsightsAccess={canEditAgentInsights}
-                        onInsightsAccessChange={handleInsightsChange}
+                        onInsightsAccessChange={setInsights}
                       />
                     )}
                   </>
@@ -415,8 +296,8 @@ export default function GenericGrantAccessDialog({
                   <PublicSharingToggle
                     isPublic={isPublic}
                     publicRole={publicRole}
-                    onPublicToggle={handlePublicToggle}
-                    onPublicRoleChange={handlePublicRoleChange}
+                    onPublicToggle={togglePublic}
+                    onPublicRoleChange={choosePublicRole}
                     resourceType={resourceType}
                   />
                 </div>
@@ -429,8 +310,8 @@ export default function GenericGrantAccessDialog({
               <PublicSharingToggle
                 isPublic={isPublic}
                 publicRole={publicRole}
-                onPublicToggle={handlePublicToggle}
-                onPublicRoleChange={handlePublicRoleChange}
+                onPublicToggle={togglePublic}
+                onPublicRoleChange={choosePublicRole}
                 resourceType={resourceType}
               />
             </section>
@@ -473,7 +354,7 @@ export default function GenericGrantAccessDialog({
             variant="submit"
             onClick={handleSave}
             loading={updatePermissionsMutation.isLoading}
-            disabled={!submitButtonActive || (hasChanges && !hasAtLeastOneOwner)}
+            disabled={!canSave}
             className="w-full sm:w-auto"
             aria-label={localize('com_ui_save')}
             aria-describedby={hasChanges && !hasAtLeastOneOwner ? ownerErrorId : undefined}
