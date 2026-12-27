@@ -1,3 +1,4 @@
+import { holdRekeyLock } from "../../install/update/state.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -254,6 +255,17 @@ test("a backup is refused while an update runs, since the update stops Hindsight
   writeFileSync(status, JSON.stringify({ outcome: "running", heartbeat: new Date().toISOString() }));
   await assert.rejects(backups.run(OWNER), (err) => err.status === 409 && /an update is running/.test(err.message));
   writeFileSync(status, JSON.stringify({ outcome: "running", heartbeat: new Date(Date.now() - 10 * 60_000).toISOString() }));
+  await assert.doesNotReject(backups.run(OWNER));
+  await backups.idle();
+});
+
+test("a backup is refused while the vault's keys are being changed, and leaves no lock of its own", async () => {
+  const fx = installation();
+  const { backups } = make(fx);
+  const release = holdRekeyLock(fx.state);
+  await assert.rejects(backups.run(OWNER), (err) => err.status === 409 && /keys are being changed/.test(err.message));
+  assert.equal(existsSync(join(fx.state, "backup-running.json")), false);
+  release();
   await assert.doesNotReject(backups.run(OWNER));
   await backups.idle();
 });

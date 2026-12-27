@@ -264,7 +264,7 @@ servers:
       kind: oauth-user
       # Required by this arm of the union: the server cannot run without a Google OAuth client
       # of the tenant's own. NOT named GOOGLE_CLIENT_ID - the fork reads that bare name for its
-      # own social login, and both containers read the same secrets.env.
+      # own social login, and every credential ref is a line of the head's secrets.env.
       clientIdRef: GOOGLE_MCP_CLIENT_ID
       clientSecretRef: GOOGLE_MCP_CLIENT_SECRET
       # `scope` deliberately unset: LibreChat's DCR request then asks for exactly the scopes the

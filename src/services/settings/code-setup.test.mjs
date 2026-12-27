@@ -44,7 +44,7 @@ const github = ({ app = 200, write = 422 } = {}) => {
 };
 
 const file = (s) => parse(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
-const value = (s, ref) => readCredential(join(s.clients, "homebase", file(s).credentials[ref]), { aad: credentialAad("homebase", ref), env: s.env });
+const value = (s, ref) => readCredential(join(s.clients, "homebase", file(s).credentials[ref]), { aad: credentialAad("homebase", ref), tenant: file(s), env: s.env });
 const trail = (s) => readFileSync(join(s.state, "audit.jsonl"), "utf8");
 const refused = (promise, status, match) => assert.rejects(promise, (error) => error.status === status && [error.message, ...(error.problems ?? []).map((problem) => problem.message)].some((text) => match.test(text)));
 

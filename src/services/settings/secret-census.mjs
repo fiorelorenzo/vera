@@ -14,9 +14,10 @@ import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
 import { hostedOf } from "../../tenant/hosted-servers.mjs";
 import { credentialRootFor } from "../../render/render-env.mjs";
-import { canonical, openSecretIndex, sealedFilesIn } from "../../secrets/secret-index.mjs";
+import { canonical, inspect, openSecretIndex, reseal, sealedFilesIn } from "../../secrets/secret-index.mjs";
+import { sealingKey } from "../../secrets/holder-keys.mjs";
 import { typedSecrets } from "../../secrets/secret-schema.mjs";
-import { credentialAad } from "../../secrets/vault.mjs";
+import { credentialAad, keyId } from "../../secrets/vault.mjs";
 import { ownKeyAad, ownKeyFile, readOwnKeyIndex } from "./own-keys.mjs";
 import { isPersonal, ownerOf } from "./personal.mjs";
 import { refsOfServer } from "./servers.mjs";
@@ -123,8 +124,34 @@ export function censusOf({ tenant, roots }) {
 }
 
 /**
- * Makes the index say what the installation holds now: the one write of the service's start, and the whole of the migration. Idempotent (an index that already says it
- * is not rewritten) and it changes no value, no envelope and no key, so what a release before read keeps opening.
+ * Seals under its owner's key every sealed value, and the index under the installation's, that is under another: what an update from a release with one key for
+ * everything leaves, what that release wrote after a rollback to it, and what a rekey did not finish. It moves values one file at a time, so it stops and resumes like
+ * one, and a release from before reads them all (`holder-keys.mjs`, the plain copies). A value that does not open, or that is under somebody else's key, stays as it is
+ * and is named. Nothing sealed, no key is made.
+ * @returns {{ moved: number, failed: { id: string, error: string }[] }}
+ */
+export function adoptHolderKeys({ tenant, env = process.env, settingsDir }) {
+  const roots = secretRoots({ tenant, env, settingsDir });
+  const records = canonical(tenant.id, censusOf({ tenant, roots })).entries;
+  const sealed = records.filter((record) => inspect(record, roots).scheme === "vault");
+  const index = openSecretIndex({ file: indexFileFor(settingsDir), tenantId: tenant.id, env });
+  const report = { moved: 0, failed: [] };
+  if (sealed.length === 0 && !index.sealing()) return report;
+  for (const record of sealed) {
+    try {
+      if (reseal(record, roots, { tenant, env }) === "rekeyed") report.moved += 1;
+    } catch (error) {
+      report.failed.push({ id: record.id, kid: inspect(record, roots).kid, error: error.message });
+    }
+  }
+  const sealing = index.sealing();
+  if (sealing && sealing.kid !== keyId(sealingKey(tenant.id, null, { env }).key)) index.rewrite(records);
+  return report;
+}
+
+/**
+ * Makes the index say what the installation holds now, at each start of the service. Idempotent (an index that already says it is not rewritten) and it changes no
+ * value.
  * @returns {{ total: number, wrote: boolean, byType: Record<string, number> }}
  */
 export function reconcileIndex({ tenant, env = process.env, settingsDir }) {

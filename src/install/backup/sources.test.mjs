@@ -65,6 +65,21 @@ test("a backup of an installation carries the hosted Google accounts' sign-ins w
   }
 });
 
+test("the keys are copied after the credential files they seal, so a value saved while those are read is not sealed with a key the copy lacks", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sources-keys-"));
+  for (const dir of ["config/vault-keys", "cred"]) mkdirSync(join(root, dir), { recursive: true });
+  writeFileSync(join(root, "config/vault.key"), "k\n");
+  writeFileSync(join(root, "cred/a.token"), "v\n");
+  const ctx = {
+    tenantId: "vera", tenant: { credentials: {} }, helperImage: "none:test", tenantsRoot: join(root, "tenants"), configHome: join(root, "config"), credentialRoot: join(root, "cred"), clientsDir: join(root, "clients"),
+    skillsDir: null, svcSkillsDir: null, artifactsDir: null, pushDir: join(root, "push"), stateDir: join(root, "state"), svcState: join(root, "svc"), dataDir: join(root, "data"),
+    mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: [], project: "vera",
+  };
+  const steps = (await installPlan(ctx, { docker: { listVolumes: async () => [], volumeLabels: async () => null, pathsPresent: async () => [] } })).map((s) => `${s.meta.kind}:${s.meta.key}`);
+  // And still before the database, the first entry a restore renders ahead of.
+  assert.deepEqual(steps, ["tree:credentials", "tree:config", "mongo:head"]);
+});
+
 test("OpenWA's and Telegram's volumes are carried, as they are while their containers run, only when the tenant hosts that server", async () => {
   const root = mkdtempSync(join(tmpdir(), "sources-chat-"));
   const base = {
