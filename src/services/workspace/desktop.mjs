@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { extname, posix } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { MEMORY_FLOOR_GB, readAvailableMemoryGB } from "../../shared/host-memory.mjs";
-import { copyInto, plainName, said, unsaved } from "./desktop-copy.mjs";
+import { copyInto, plainName, putIn, said, shownName, unsaved } from "./desktop-copy.mjs";
 import { DRAFT_MS, digest } from "./desktop-drafts.mjs";
 import { DESKTOP_DOCUMENT_BYTES, DESKTOP_KINDS, DESKTOP_PIDS, documentName } from "./desktop-shape.mjs";
 import { SANDBOX_PERSON, SANDBOX_VOICE } from "./sandbox-shape.mjs";
@@ -34,7 +34,7 @@ export const NO_DESKTOP = "no desktop of yours is open for this voice";
 const fail = (error) => ({ ok: false, error });
 /** What a caller is told of a draft of theirs. */
 const draftView = (draft) => ({
-  file: draft.source && posix.basename(draft.source.path) === draft.name ? draft.source.path : draft.name,
+  file: draft.source && posix.basename(draft.source.path) === draft.name ? draft.source.path : shownName(draft.name),
   savedAt: draft.savedAt,
   until: new Date(Date.parse(draft.savedAt) + DRAFT_MS).toISOString(),
   replaces: draft.replace ? draft.source.path : null,
@@ -180,7 +180,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       entry.unkept = false;
       if (entry.temporary) return ended;
       if (found?.bytes?.length && (entry.drafted?.name !== found.name || entry.drafted.sha256 !== found.sha256)) {
-        await drafts.write(owner, { name: found.name, bytes: found.bytes, source: entry.source, replace: entry.replace, as: entry.as, out: entry.out });
+        await drafts.write(owner, { name: found.name, bytes: found.bytes, source: entry.source, replace: entry.replace, as: entry.as, out: { ...entry.out, made: [...entry.out.made] } });
         entry.drafted = { name: found.name, sha256: found.sha256 };
       } else if (!found && entry.drafted && files.some((file) => file.name === entry.drafted.name)) {
         // Saved back to what the folder holds.
@@ -205,7 +205,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       if (!kept) throw said("there is no draft of yours to take up: it may have passed its day");
       const content = await drafts.content(owner, kept);
       if (!content) throw said("that draft cannot be read any more");
-      Object.assign(entry, { document: kept.name, source: kept.source, replace: kept.replace, as: kept.as, out: kept.out, drafted: { name: kept.name, sha256: kept.sha256 } });
+      Object.assign(entry, { document: kept.name, source: kept.source, replace: kept.replace, as: kept.as, out: { ...kept.out, made: new Map(kept.out.made) }, drafted: { name: kept.name, sha256: kept.sha256 } });
       if (kept.source) entry.safe.set(posix.basename(kept.source.path), kept.source.sha256);
       return content;
     }
@@ -247,6 +247,8 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       const taken = await ask(entry, { method: "PUT", path: `/document?${query}`, body: content, type: "application/octet-stream", timeoutMs: openMs, maxBytes: 1024 });
       if (taken.status !== 200) throw said("the desktop did not take the document");
       await healthy(entry, deadline, ({ status }) => status === 200);
+      // Spares one fetch of a file nobody touched; a desktop that does not say is asked again at every look anyway.
+      if (content !== undefined) await putIn(entry, (request) => ask(entry, request), entry.document, digest(content)).catch(() => {});
       // Left only now that the desktop asked for instead is there: an opening that failed loses nothing.
       if (what.draft === "discard" && !entry.temporary) await drafts.remove(owner);
       entry.ready = true;
@@ -341,32 +343,37 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
     return null;
   }
 
+  /** What a look started and has not finished: a desktop slow to answer holds nothing but its own. */
+  const jobs = new Set();
+  function job(promise) {
+    const run = promise.catch((error) => log({ level: "error", msg: "the look at a desktop failed", error: error.message })).finally(() => jobs.delete(run));
+    jobs.add(run);
+  }
+
+  /** One desktop's own look: ended, or saved work to keep. */
+  async function visit(key, entry) {
+    try {
+      if (await runs.exited(entry.handle)) return await retire(key, entry, "it ended");
+    } catch (error) {
+      log({ level: "warn", msg: "a desktop could not be looked at", voice: entry.voice, error: error.message });
+      return;
+    }
+    if (!entry.closing && (await serial(entry, () => keep(entry)))) await retire(key, entry, "its document was closed");
+  }
+
+  /** Starts what each desktop is due and waits for none of it: no closing, draft or deletion waits for another desktop. */
   async function tick() {
-    for (const [key, entry] of [...desktops]) {
-      if (entry.stop.signal.aborted) await retire(key, entry, "it was still to be removed");
+    for (const [key, entry] of desktops) {
+      if (entry.stop.signal.aborted) job(retire(key, entry, "it was still to be removed"));
       else if (entry.closing) continue;
-      else if (now() - entry.openedAt >= DESKTOP_MAX_MS) await retire(key, entry, "it was open for its longest time");
+      else if (now() - entry.openedAt >= DESKTOP_MAX_MS) job(retire(key, entry, "it was open for its longest time"));
       else if (!entry.ready) continue;
-      else if (entry.calls === 0 && now() - entry.lastUse >= idleMinutes * 60_000) await retire(key, entry, "idle");
-      else {
-        try {
-          if (await runs.exited(entry.handle)) await retire(key, entry, "it ended");
-        } catch (error) {
-          log({ level: "warn", msg: "a desktop could not be looked at", voice: entry.voice, error: error.message });
-        }
+      else if (entry.calls === 0 && now() - entry.lastUse >= idleMinutes * 60_000) job(retire(key, entry, "idle"));
+      else if (!entry.looking) {
+        entry.looking = true;
+        job(visit(key, entry).finally(() => (entry.looking = false)));
       }
     }
-    // Saved work is looked for after the ends, so that a desktop slow to answer delays no closing.
-    await Promise.all(
-      [...desktops]
-        .filter(([, entry]) => entry.ready && !entry.closing && !entry.stop.signal.aborted && !entry.looked)
-        .map(async ([key, entry]) => {
-          entry.looked = true;
-          const ended = await serial(entry, () => keep(entry));
-          entry.looked = false;
-          if (ended) await retire(key, entry, "its document was closed");
-        }),
-    );
     if (unswept) await sweep({ attempts: 1 }).catch((error) => log({ level: "warn", msg: "the leftover desktops could not be listed", error: error.message }));
     else for (const handle of [...leftovers]) await remove(handle);
     // An idle service that is stopped deletes no draft: it stays up while one is kept.
@@ -383,6 +390,9 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
 
   return {
     tick,
+
+    /** Resolves when what the looks so far started is over. */
+    settled: () => Promise.all(jobs),
 
     /**
      * Opens the owner's desktop on a file of their voice's folder (`path`), on an empty document (`app`) or on their draft (`draft: "resume"`). Where one is open or opening, answers that
@@ -406,6 +416,10 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
           if (!(await retire(key, held, "it was still to be removed"))) return fail("your last desktop could not be closed yet: try again in a moment");
           continue;
         }
+        // One chat keeps what it does and the other does not: they never share a desktop.
+        if (held.temporary !== (what.temporary === true)) {
+          return fail(held.temporary ? "a temporary chat's desktop is open for this voice: close it before opening one here" : "a desktop of a normal chat is open for this voice, and a temporary chat does not share it: close it there first");
+        }
         const opened = await held.opening;
         return opened.ok ? { ok: true, already: true, desktop: view(held) } : opened;
       }
@@ -415,9 +429,9 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       if (free < floorGb) return fail(`no desktop is opened now: ${free.toFixed(1)} GB of memory is free, below the ${floorGb} GB this machine keeps: try again later`);
       const entry = {
         userId: owner.userId, voice: owner.voice, token: randomBytes(32).toString("hex"), handle: null, openedAt: now(), lastUse: now(), calls: 0, ready: false, closing: null, stop: new AbortController(), opening: null,
-        document: undefined, app: undefined, source: null, replace: false, as: undefined, out: { made: {}, kind: null, lost: false }, temporary: what.temporary === true,
+        document: undefined, app: undefined, source: null, replace: false, as: undefined, out: { made: new Map(), last: null, lost: false }, temporary: what.temporary === true,
         /** Name -> the digest of bytes that are in the folder, and name -> what was last read of each file of the desktop. */
-        safe: new Map(), seen: new Map(), drafted: null, queue: Promise.resolve(), looked: false, unkept: false,
+        safe: new Map(), seen: new Map(), drafted: null, queue: Promise.resolve(), looking: false, unkept: false,
       };
       desktops.set(key, entry);
       entry.opening = start(key, entry, what);
@@ -478,7 +492,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
           entry.safe.set(found.name, found.sha256);
           entry.drafted = null;
           if (!entry.temporary) await drafts.remove(owner);
-          return others.length ? { ...answer, notCopied: others } : answer;
+          return others.length ? { ...answer, notCopied: others.map(shownName) } : answer;
         });
       } catch (error) {
         if (entry.stop.signal.aborted) return fail("the desktop was closed");

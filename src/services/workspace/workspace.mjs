@@ -82,7 +82,7 @@ export const SCRATCH = Object.freeze({ entries: 5000, files: 50, inputs: 10, dep
 /** What an offline run's files may be called to be copied back: documents, sheets, pages and pictures. */
 const SCRATCH_TYPES = /\.(?:md|txt|csv|tsv|json|css|xml|ya?ml|docx|xlsx|pptx|odt|ods|odp|pdf|png|jpe?g|gif|webp|ics|eml)$/i;
 /** Control characters and the ones that change how a name reads (bidirectional marks among them). */
-const UNREADABLE_NAME = /[\p{Cc}\p{Cf}]/u;
+export const UNREADABLE_NAME = /[\p{Cc}\p{Cf}]/u;
 
 /**
  * Walks what an offline run left. `bytes` is Infinity when something cannot be read or there are too many entries to count, so a

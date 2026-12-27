@@ -474,9 +474,10 @@ test("a file of a voice's folder goes into a real desktop and comes back", { ski
     const before = await held("money/budget.ods");
     await opened({ path: "money/budget.ods", replace: true });
     await type("left in the desktop");
-    await until(async () => (await desktops.tick(), drafted()), "no draft was taken");
+    await until(async () => (await desktops.tick(), await desktops.settled(), drafted()), "no draft was taken");
     clock.ahead += 11 * 60_000;
     await desktops.tick();
+    await desktops.settled();
     assert.equal(desktops.state(ana).open, false);
     assert.deepEqual(await held("money/budget.ods"), before);
 
@@ -498,12 +499,13 @@ test("a file of a voice's folder goes into a real desktop and comes back", { ski
     await type("closed at once");
     // The app may be gone before the answer to the keystroke is.
     await act("/keyboard/hotkey", { keys: ["ctrl", "w"] }).catch(() => {});
-    await until(async () => (await desktops.tick(), !desktops.state(ana).open), "the desktop whose document was closed is still open");
+    await until(async () => (await desktops.tick(), await desktops.settled(), !desktops.state(ana).open), "the desktop whose document was closed is still open");
     const told = await desktops.open(ana);
     assert.equal(told.draft?.file, "money/budget.ods", told.error);
     assert.deepEqual(await listing("money"), ["2-budget.ods", "budget.ods"]);
     clock.ahead += 24 * 3600_000;
     await desktops.tick();
+    await desktops.settled();
     assert.equal(drafted(), false);
   });
 

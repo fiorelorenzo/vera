@@ -16,7 +16,7 @@ const listDir = (dir) => readdir(dir).catch((error) => (error.code === "ENOENT" 
 
 /**
  * @typedef {{ name: string, sha256: string, savedAt: string, source: { path: string, sha256: string } | null, replace: boolean, as?: string,
- *   out: { made: Record<string, { path: string, sha256: string }>, kind: string | null, lost: boolean } }} Draft
+ *   out: { made: [string, { path: string, sha256: string }][], last: string | null, lost: boolean } }} Draft
  *   `name` is the file's in the desktop; `source` the file of the voice's folder the desktop was opened on, with the digest it had when last read or written; `out` what the opening has
  *   copied back so far (`desktop-copy.mjs`).
  * @param {{ dir: string, tenantId: string, now?: () => number }} options `dir` is the workspace directory
