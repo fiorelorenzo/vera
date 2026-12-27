@@ -192,7 +192,8 @@ describe('records shared by a grant', () => {
     await asViewer(async () => {
       expect(await through(gate(2), req())).toBe('open');
       for (const operation of changes) {
-        expect(isOpened('agents', operation, filter)).toBe(true);
+        const removal = operation.includes('delete') || operation.includes('Delete');
+        expect(isOpened('agents', operation, filter)).toBe(!removal);
       }
     });
   });
@@ -232,9 +233,12 @@ describe('records shared by a grant', () => {
       expect(isOpened('agents', 'find', { _id: { $in: [] } })).toBe(true);
       expect(isOpened('agents', 'find', { _id: owner._id })).toBe(false);
 
-      openSharedAssistant({ privateAssistants: true }, 'asst_private');
+      const endpoints = { assistants: {}, azureAssistants: { privateAssistants: true } };
+      openSharedAssistant(endpoints, 'azureAssistants', 'asst_private');
+      openSharedAssistant(endpoints, undefined, 'asst_private');
+      openSharedAssistant(endpoints, 'agents', 'asst_private');
       expect(isOpened('assistants', 'find', { assistant_id: 'asst_private' })).toBe(false);
-      openSharedAssistant({}, 'asst_shared');
+      openSharedAssistant(endpoints, 'assistants', 'asst_shared');
       expect(isOpened('assistants', 'updateOne', { assistant_id: 'asst_shared' })).toBe(true);
       expect(isOpened('actions', 'find', { assistant_id: 'asst_shared' })).toBe(true);
       expect(isOpened('assistants', 'find', { assistant_id: 'asst_private' })).toBe(false);

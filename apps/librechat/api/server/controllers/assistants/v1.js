@@ -14,7 +14,7 @@ const {
   createAssistantRetriever,
   openAssistant,
 } = require('@librechat/api');
-const { FileContext } = require('librechat-data-provider');
+const { FileContext, isAssistantsEndpoint } = require('librechat-data-provider');
 const {
   deleteFileByFilter,
   updateAssistantDoc,
@@ -365,10 +365,17 @@ const getAssistantDocuments = async (req, res) => {
       updatedAt: 1,
       append_current_datetime: 1,
     };
-    /* TENANT-ONLY: private ones are asked for as the person's own; otherwise the configuration makes every one everyone's. */
-    const documents = assistantsConfig?.privateAssistants
-      ? await getAssistants({ user: req.user.id }, fields)
-      : await installationWork('installation-record', () => getAssistants({}, fields));
+    /* TENANT-ONLY: private ones are asked for as the person's own; an assistants endpoint that keeps none private makes
+       every one everyone's. */
+    const everyones = () => getAssistants({}, fields);
+    let documents;
+    if (assistantsConfig?.privateAssistants) {
+      documents = await getAssistants({ user: req.user.id }, fields);
+    } else if (isAssistantsEndpoint(req.query.endpoint)) {
+      documents = await installationWork('installation-record', everyones);
+    } else {
+      documents = await everyones();
+    }
 
     const docs = filterAssistantDocs({
       documents,

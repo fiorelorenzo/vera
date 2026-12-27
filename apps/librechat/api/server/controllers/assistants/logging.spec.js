@@ -19,6 +19,7 @@ jest.mock('@librechat/api', () => ({
 }));
 jest.mock('librechat-data-provider', () => ({
   FileContext: { avatar: 'avatar' },
+  isAssistantsEndpoint: () => true,
   ToolCallTypes: {},
 }));
 jest.mock('~/server/middleware/roles/capabilities', () => ({ hasCapability: jest.fn() }));

@@ -87,7 +87,7 @@ export async function getAgentMemoryPartitionAccess({
   if (!canViewAgent) {
     return 'denied';
   }
-  openGranted(ResourceType.AGENT, { _id: agent._id, id: agentId }, PermissionBits.VIEW);
+  openGranted(ResourceType.AGENT, { _id: agent._id, id: agentId }, PermissionBits.VIEW, user.id);
   return 'allowed';
 }
 

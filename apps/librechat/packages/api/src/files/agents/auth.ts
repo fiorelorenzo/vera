@@ -68,7 +68,7 @@ export async function checkAgentUploadAuth(
   }
 
   const allowed = () => {
-    openGranted(ResourceType.AGENT, { _id: agent._id, id: agentId }, requiredPermission);
+    openGranted(ResourceType.AGENT, { _id: agent._id, id: agentId }, requiredPermission, userId);
     return { allowed: true as const };
   };
 

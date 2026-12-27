@@ -15,9 +15,9 @@ const { logger } = require('@librechat/data-schemas');
 const {
   EndpointURLs,
   EModelEndpoint,
+  PermissionBits,
   isAgentsEndpoint,
   parseCompactConvo,
-  isAssistantsEndpoint,
   getDefaultParamsEndpoint,
 } = require('librechat-data-provider');
 const azureAssistants = require('~/server/services/Endpoints/azureAssistants');
@@ -92,9 +92,8 @@ async function buildEndpointOption(req, res, next) {
   /* TENANT-ONLY: a picture drawn again with no restart replaced the file the loaded spec names, and what is said here is stamped with the spec's. */
   req.config = await withLiveSpecIcon(req.config, parsedBody.spec ?? req.body.spec);
   const appConfig = req.config;
-  if (isAssistantsEndpoint(endpoint)) {
-    openSharedAssistant(appConfig.endpoints?.[endpoint], req.body.assistant_id);
-  }
+  /* TENANT-ONLY: the chat reads a shared assistant before its author check, and only reads it. */
+  openSharedAssistant(appConfig.endpoints, endpoint, req.body.assistant_id, PermissionBits.VIEW);
   let appliedModelSpecPrivateFields = new Set();
   let enforcedModelSpecFields = new Set();
   if (appConfig.modelSpecs?.list?.length && appConfig.modelSpecs?.enforce) {

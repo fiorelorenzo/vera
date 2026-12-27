@@ -1,4 +1,5 @@
 import { logger, passOf, leaveOpen, SystemCapabilities } from '@librechat/data-schemas';
+import { PermissionBits, isAssistantsEndpoint } from 'librechat-data-provider';
 import type { RequestHandler } from 'express';
 import type { CapabilityUser, HasCapabilityFn } from '../middleware/capabilities';
 import {
@@ -149,18 +150,29 @@ export const validateAssistantId: RequestHandler = (req, res, next): void => {
   next();
 };
 
-/** TENANT-ONLY: keeps one assistant open to the rest of the request, to use and to change. */
-export function openAssistant(assistantId: string): void {
-  leaveOpen(passOf('assistant', { assistant_id: assistantId }), true);
+const USE_AND_CHANGE = PermissionBits.VIEW | PermissionBits.EDIT | PermissionBits.DELETE;
+
+/** TENANT-ONLY: keeps one assistant open to the rest of the request. */
+export function openAssistant(assistantId: string, permission: number = USE_AND_CHANGE): void {
+  leaveOpen(passOf('assistant', { assistant_id: assistantId }), permission);
 }
 
-/** An assistant that is everyone's by the endpoint's configuration is anyone's who is asking. */
+/** An assistant that is everyone's by the endpoint's configuration is anyone's who is asking. A request that names no
+ *  assistants endpoint opens nothing. */
 export function openSharedAssistant(
-  config: { privateAssistants?: boolean } | undefined,
+  endpoints: Record<string, { privateAssistants?: boolean } | undefined> | undefined,
+  endpoint: string | undefined,
   assistantId: unknown,
+  permission?: number,
 ): void {
-  if (!config?.privateAssistants && typeof assistantId === 'string' && assistantId) {
-    openAssistant(assistantId);
+  if (
+    endpoint !== undefined &&
+    isAssistantsEndpoint(endpoint) &&
+    !endpoints?.[endpoint]?.privateAssistants &&
+    typeof assistantId === 'string' &&
+    assistantId
+  ) {
+    openAssistant(assistantId, permission);
   }
 }
 
@@ -174,9 +186,8 @@ export function createAssistantAuthorValidator({
     const assistantId = resolveAssistantId(input);
     const endpoint = req.body?.endpoint ?? req.query?.endpoint;
     const assistantsConfig = endpoint === undefined ? undefined : req.config.endpoints?.[endpoint];
-    const open = () => openAssistant(assistantId);
     if (!assistantsConfig?.privateAssistants) {
-      open();
+      openSharedAssistant(req.config.endpoints, endpoint, assistantId);
       return { assistantId };
     }
 
@@ -187,7 +198,7 @@ export function createAssistantAuthorValidator({
       logger.warn('[validateAuthor] Capability check failed, denying bypass');
     }
     if (canManageAssistants) {
-      open();
+      openAssistant(assistantId);
       return { assistantId };
     }
 

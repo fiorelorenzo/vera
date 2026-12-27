@@ -71,7 +71,8 @@ router.post('/:assistant_id', async (req, res) => {
 
     const { openai } = await getOpenAIClient({ req, res });
     openSharedAssistant(
-      req.config?.endpoints?.[req.body?.endpoint ?? req.query?.endpoint],
+      req.config?.endpoints,
+      req.body?.endpoint ?? req.query?.endpoint,
       assistant_id,
     );
 
@@ -206,7 +207,8 @@ router.delete('/:assistant_id/:action_id/:model', async (req, res) => {
     req.body.model = model;
     const { openai } = await getOpenAIClient({ req, res });
     openSharedAssistant(
-      req.config?.endpoints?.[req.body?.endpoint ?? req.query?.endpoint],
+      req.config?.endpoints,
+      req.body?.endpoint ?? req.query?.endpoint,
       assistant_id,
     );
 
