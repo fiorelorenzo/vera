@@ -6,6 +6,7 @@ import {
   webSearchKeys,
   loadWebSearchConfig,
   webSearchUrlApiKeys,
+  installationWork,
 } from '@librechat/data-schemas';
 import type { AppConfig, TWebSearchKeys } from '@librechat/data-schemas';
 import type { TCustomConfig } from 'librechat-data-provider';
@@ -193,7 +194,7 @@ export async function checkCredentialDatabase(): Promise<void> {
       credentialMetadataCollection,
     );
     const [existingUser, existingMetadata] = await Promise.all([
-      User.exists({}).exec(),
+      installationWork('maintenance', () => User.exists({}).exec()),
       collection.findOne({ _id: credentialMetadataId }),
     ]);
     const hasUsers = existingUser !== null;

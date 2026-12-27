@@ -18,10 +18,11 @@ export type ChatProjectSortDirection = 'asc' | 'desc';
 import { assertChatProjectParent, oneMoveAtATime } from './chatProjectParent';
 import { cleanMemoryTags, projectMemoryTag } from './chatProjectMemory';
 import {
-  sharedChatProjects,
+  openChatProjects,
   unshareChatProjects,
   leaveUnreachableProjects,
 } from './chatProjectSharing';
+import { passOf, readThrough, leaveOpen } from '~/tenant/door';
 
 export type CreateChatProjectInput = {
   name: string;
@@ -434,15 +435,21 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     if (own) {
       return own;
     }
-    const access = (await sharedChatProjects(mongoose, user)).get(projectId);
-    if (!access) {
+    const grant = (await openChatProjects(mongoose, user)).get(projectId);
+    if (!grant) {
       return null;
     }
+    const { access, owner } = grant;
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
-    const project = await ChatProject.findById(projectId).lean<IChatProject>();
+    const pass = passOf('project', { _id: projectId, user: owner });
+    const project = await readThrough(pass, () =>
+      ChatProject.findById(projectId).lean<IChatProject>(),
+    );
     if (!project) {
       return null;
     }
+    /* A chat turn of a member reads the record again (its plan, its context). */
+    leaveOpen(pass);
     /** The owner's activity, older tags and tracker links are theirs: a member gets their own activity and no link. */
     const { trackerLinks: _links, ...record } = project;
     return { ...record, ...(await ownActivity(user, project)), access } as IChatProject;
@@ -492,7 +499,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     const sortBy = normalizeSortBy(options.sortBy);
     const sortDirection = normalizeSortDirection(options.sortDirection);
     const sortOrder: SortOrder = sortDirection === 'asc' ? 1 : -1;
-    const shared = await sharedChatProjects(mongoose, user);
+    const grants = await openChatProjects(mongoose, user);
+    const shared = new Map([...grants].map(([id, grant]) => [id, grant.access]));
+    for (const [id, { owner }] of grants) {
+      leaveOpen(passOf('project', { _id: id, user: owner }));
+    }
     const filters: FilterQuery<IChatProjectDocument>[] = [
       shared.size === 0
         ? { user }
