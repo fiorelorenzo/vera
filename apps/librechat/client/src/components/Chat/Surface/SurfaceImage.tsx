@@ -17,6 +17,7 @@ import {
 } from 'librechat-data-provider';
 import { InertContext, useSurface } from './context';
 import { usePictureSites } from './sites';
+import Address from '~/components/RemoteImage/Address';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -151,7 +152,7 @@ function Remote({
   }
   if (!asked && ((call == null && !kept) || statusOf(error) === 409)) {
     return (
-      <AltText alt={alt} className={cn(className, 'h-auto min-h-12 w-32 max-w-full')}>
+      <AltText alt={alt} className={cn(className, 'h-auto min-h-12 w-48 max-w-full')}>
         {!inert && (
           <button
             type="button"
@@ -161,6 +162,7 @@ function Remote({
             {localize('com_ui_surface_show_picture', { 0: host })}
           </button>
         )}
+        <Address href={url} />
       </AltText>
     );
   }

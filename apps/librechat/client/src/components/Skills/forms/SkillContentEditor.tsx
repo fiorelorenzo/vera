@@ -13,7 +13,7 @@ import {
   toRehypePlugins,
   useRehypeModules,
 } from '~/components/Chat/Messages/Content/rehype';
-import { codeNoExecution } from '~/components/Chat/Messages/Content/MarkdownComponents';
+import { codeNoExecution, img } from '~/components/Chat/Messages/Content/MarkdownComponents';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -23,7 +23,7 @@ const REMARK_PLUGINS: PluggableList = [
   [remarkMath, { singleDollarTextMath: false }],
 ];
 
-const MARKDOWN_COMPONENTS = { code: codeNoExecution };
+const MARKDOWN_COMPONENTS = { code: codeNoExecution, img };
 
 interface SkillContentEditorProps {
   name: string;

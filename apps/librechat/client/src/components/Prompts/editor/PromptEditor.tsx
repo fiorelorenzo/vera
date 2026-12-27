@@ -12,7 +12,7 @@ import {
   toRehypePlugins,
   useRehypeModules,
 } from '~/components/Chat/Messages/Content/rehype';
-import { codeNoExecution } from '~/components/Chat/Messages/Content/MarkdownComponents';
+import { codeNoExecution, img } from '~/components/Chat/Messages/Content/MarkdownComponents';
 import VariablesDropdown from './VariablesDropdown';
 import { PromptVariableGfm } from './Markdown';
 import { useLocalize } from '~/hooks';
@@ -127,7 +127,7 @@ const PromptEditor: React.FC<Props> = ({ name, isEditing, setIsEditing }) => {
                     /** @ts-ignore */
                     rehypePlugins={rehypePlugins}
                     /** @ts-ignore */
-                    components={{ p: PromptVariableGfm, code: codeNoExecution }}
+                    components={{ p: PromptVariableGfm, code: codeNoExecution, img }}
                     className="markdown prose light text-text-primary w-full break-words"
                   >
                     {field.value}
