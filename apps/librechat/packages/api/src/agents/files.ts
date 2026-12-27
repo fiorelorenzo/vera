@@ -349,7 +349,7 @@ export function createAgentManagementFileHandlers(deps: AgentManagementFileDeps)
     if (!(await canEditAgentFiles(user, agent, deps))) {
       return { allowed: false as const, code: 'permission_denied' as const };
     }
-    openGranted(ResourceType.AGENT, agent);
+    openGranted(ResourceType.AGENT, agent, PermissionBits.EDIT);
     return { allowed: true as const, agent, user, tenantId: user.tenantId };
   }
 

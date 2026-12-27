@@ -242,7 +242,7 @@ async function initializeReferencedAgent(
     deps.onAgentSkipped?.(agentId);
     return null;
   }
-  openGranted(params.resourceType ?? ResourceType.AGENT, agent);
+  openGranted(params.resourceType ?? ResourceType.AGENT, agent, PermissionBits.VIEW);
 
   const validateAgentModel = deps.validateAgentModel ?? defaultValidateAgentModel;
   const validation = await detachOnAbort(

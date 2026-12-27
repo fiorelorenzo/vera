@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, installationWork } from '@librechat/data-schemas';
 import { ErrorTypes } from 'librechat-data-provider';
 import type { AppConfig, UserRecord, NewUserData } from '@librechat/data-schemas';
 import type {
@@ -27,11 +27,11 @@ export async function findSocialUser({
 }: SocialUserLookup): Promise<UserRecord | null> {
   const providerKey = `${provider}Id`;
   if (providerId && typeof providerId === 'string') {
-    const user = await findUser({ [providerKey]: providerId });
+    const user = await installationWork('sign-in', () => findUser({ [providerKey]: providerId }));
     if (user) return user;
   }
 
-  const user = await findUser({ email: email?.trim() });
+  const user = await installationWork('sign-in', () => findUser({ email: email?.trim() }));
   if (user) {
     logger.warn(`[${provider}Login] User found by email: ${email} but not by ${providerKey}`);
   }

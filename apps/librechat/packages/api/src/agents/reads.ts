@@ -1,4 +1,9 @@
-import { logger, ResourceCapabilityMap } from '@librechat/data-schemas';
+import {
+  logger,
+  openGranted,
+  installationWork,
+  ResourceCapabilityMap,
+} from '@librechat/data-schemas';
 import {
   PermissionBits,
   Permissions,
@@ -165,10 +170,13 @@ export function createAgentManagementReadHandlers(deps: AgentManagementReadDeps)
       const [canUse, canManageAll, agent] = await Promise.all([
         canUseAgents(req, user, deps),
         hasManageAgentsCapability(user, deps),
-        deps.getAgentWithVersionCount({
-          id: req.params.id,
-          tenantId: user.tenantId,
-        }),
+        /* TENANT-ONLY: the record is looked up to ask for its grant. */
+        installationWork('grant-check', () =>
+          deps.getAgentWithVersionCount({
+            id: req.params.id,
+            tenantId: user.tenantId,
+          }),
+        ),
       ]);
       if (!canUse) {
         return sendError(res, 'permission_denied');
@@ -179,6 +187,7 @@ export function createAgentManagementReadHandlers(deps: AgentManagementReadDeps)
       if (!(await canViewAgent(user, agent, deps, canManageAll))) {
         return sendError(res, 'permission_denied');
       }
+      openGranted(ResourceType.AGENT, agent, PermissionBits.EDIT);
 
       return res.status(200).json(projectAgentManagementResponse(agent));
     } catch (error) {

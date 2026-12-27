@@ -222,7 +222,7 @@ function createAgentAccessMiddleware(
         return;
       }
 
-      openGranted(ResourceType.REMOTE_AGENT, agent);
+      openGranted(ResourceType.REMOTE_AGENT, agent, PermissionBits.VIEW);
       req.agent = agent;
       req.agentPermissions = permissions;
 

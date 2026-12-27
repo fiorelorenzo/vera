@@ -1,4 +1,4 @@
-import { logger, SystemCapabilities } from '@librechat/data-schemas';
+import { logger, passOf, leaveOpen, SystemCapabilities } from '@librechat/data-schemas';
 import type { RequestHandler } from 'express';
 import type { CapabilityUser, HasCapabilityFn } from '../middleware/capabilities';
 import {
@@ -159,7 +159,10 @@ export function createAssistantAuthorValidator({
     const assistantId = resolveAssistantId(input);
     const endpoint = req.body?.endpoint ?? req.query?.endpoint;
     const assistantsConfig = endpoint === undefined ? undefined : req.config.endpoints?.[endpoint];
+    /* TENANT-ONLY: an assistant that is everyone's, by the endpoint's configuration, is anyone's to use and to change. */
+    const open = () => leaveOpen(passOf('assistant', { assistant_id: assistantId }), true);
     if (!assistantsConfig?.privateAssistants) {
+      open();
       return { assistantId };
     }
 
@@ -170,6 +173,7 @@ export function createAssistantAuthorValidator({
       logger.warn('[validateAuthor] Capability check failed, denying bypass');
     }
     if (canManageAssistants) {
+      open();
       return { assistantId };
     }
 

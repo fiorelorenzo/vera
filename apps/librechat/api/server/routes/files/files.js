@@ -126,7 +126,7 @@ router.get('/agent/:agent_id', async (req, res) => {
       if (!hasEditPermission) {
         return res.status(200).json([]);
       }
-      openGranted(ResourceType.AGENT, agent);
+      openGranted(ResourceType.AGENT, agent, PermissionBits.EDIT);
     }
 
     const agentFileIds = new Set();

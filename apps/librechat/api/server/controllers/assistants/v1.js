@@ -1,5 +1,5 @@
 const fs = require('fs').promises;
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const {
   inspectContent,
   extractFileContent,
@@ -355,17 +355,18 @@ const getAssistantDocuments = async (req, res) => {
     const appConfig = req.config;
     const endpoint = req.query?.endpoint;
     const assistantsConfig = appConfig.endpoints?.[endpoint];
-    const documents = await getAssistants(
-      {},
-      {
-        user: 1,
-        assistant_id: 1,
-        conversation_starters: 1,
-        createdAt: 1,
-        updatedAt: 1,
-        append_current_datetime: 1,
-      },
-    );
+    const fields = {
+      user: 1,
+      assistant_id: 1,
+      conversation_starters: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      append_current_datetime: 1,
+    };
+    /* TENANT-ONLY: private ones are asked for as the person's own; otherwise the configuration makes every one everyone's. */
+    const documents = assistantsConfig?.privateAssistants
+      ? await getAssistants({ user: req.user.id }, fields)
+      : await installationWork('installation-record', () => getAssistants({}, fields));
 
     const docs = filterAssistantDocs({
       documents,

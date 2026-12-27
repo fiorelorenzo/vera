@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, installationWork } from '@librechat/data-schemas';
 import { ErrorTypes } from 'librechat-data-provider';
 import type { AppConfig, UserRecord } from '@librechat/data-schemas';
 import type {
@@ -61,11 +61,11 @@ export async function findSamlUser({
   nameID: string;
   email: string;
 }): Promise<LoginUserResolution> {
-  let user = await findUser({ samlId: nameID });
+  let user = await installationWork('sign-in', () => findUser({ samlId: nameID }));
   logger.info(`[samlStrategy] User ${user ? 'found' : 'not found'} by SAML identity`);
 
   if (!user) {
-    user = await findUser({ email });
+    user = await installationWork('sign-in', () => findUser({ email }));
     logger.info(`[samlStrategy] User ${user ? 'found' : 'not found'} by SAML email claim`);
   }
 

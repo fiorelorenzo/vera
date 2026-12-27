@@ -88,7 +88,7 @@ const canAccessResource = (options) => {
           `[canAccessResource] ${cap} bypass for user ${req.user.id} on ${resourceType} ${rawResourceId}`,
         );
         /* TENANT-ONLY: the capability is the grant; the route's parameter is the record's own id or its custom one. */
-        openGranted(resourceType, { _id: rawResourceId, id: rawResourceId });
+        openGranted(resourceType, { _id: rawResourceId, id: rawResourceId }, requiredPermission);
         return next();
       }
       const userId = req.user.id;
@@ -140,7 +140,7 @@ const canAccessResource = (options) => {
         logger.debug(
           `[canAccessResource] User ${userId} has permission ${requiredPermission} on ${resourceType} ${rawResourceId} (${resourceId})`,
         );
-        openGranted(resourceType, resourceInfo ?? { _id: resourceId });
+        openGranted(resourceType, resourceInfo ?? { _id: resourceId }, requiredPermission);
 
         req.resourceAccess = {
           resourceType,
