@@ -1,4 +1,3 @@
-import { digestTenant } from '~/config/installationTenant';
 import { createHash, randomUUID } from 'node:crypto';
 import { reasoningOverrideSchema } from 'librechat-data-provider';
 import {
@@ -648,7 +647,7 @@ function laneKey(input: AgentQueuedTurnConversationScope): string {
   return createHash('sha256')
     .update(
       JSON.stringify([
-        digestTenant(input.tenantId) ?? null,
+        input.tenantId ?? null,
         input.user.toString(),
         requireBoundedString(input.conversationId, 256),
       ]),

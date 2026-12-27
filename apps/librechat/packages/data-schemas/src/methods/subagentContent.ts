@@ -1,4 +1,3 @@
-import { digestTenant } from '~/config/installationTenant';
 import { createHash } from 'node:crypto';
 import type { FilterQuery, Model } from 'mongoose';
 import type { ISubagentContentChunk } from '~/models/subagentContent';
@@ -151,7 +150,7 @@ export function createSubagentContentMethods(mongoose: typeof import('mongoose')
       createHash('sha256')
         .update(
           JSON.stringify([
-            digestTenant(scope.tenantId) ?? null,
+            scope.tenantId ?? null,
             scope.user,
             scope.conversationId,
             scope.taskId,

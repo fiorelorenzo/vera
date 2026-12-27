@@ -407,7 +407,9 @@ describe('the same record written both ways', () => {
 describe('a tenant held inside a record', () => {
   it("is filled for the installation's own records and left in another tenant's", async () => {
     const db = mongoose.connection.db;
-    const consent = () => ({ consents: [{ identity: { scheduleId: 's', tenantId: null } }] });
+    const consent = () => ({
+      consents: [{ identity: { scheduleId: 's', tenantId: null } }, { server: 'bare' }],
+    });
     await db.collection('schedules').insertMany([
       { id: 'mine', mcpConsent: consent() },
       { id: 'theirs', tenantId: 'beta', mcpConsent: consent() },
@@ -419,6 +421,8 @@ describe('a tenant held inside a record', () => {
     const held = async (id) =>
       (await db.collection('schedules').findOne({ id })).mcpConsent.consents[0].identity.tenantId;
     expect([await held('mine'), await held('theirs')]).toEqual(['alpha', null]);
+    const [, bare] = (await db.collection('schedules').findOne({ id: 'mine' })).mcpConsent.consents;
+    expect(bare).toEqual({ server: 'bare' });
     const delivery = await db.collection('agenttriggerdeliveries').findOne({});
     expect(delivery.envelope.principal.tenantId).toBe('alpha');
     expect((await stampTenant(db, 'alpha')).stamped).toEqual({});

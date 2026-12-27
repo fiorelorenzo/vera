@@ -81,6 +81,8 @@ export interface AgentTriggerDeliveryFailure {
   retryable: boolean;
   attemptedAt: Date;
   status?: number;
+  /** TENANT-ONLY: the key the delivery is stored under, which an older release may have made another way. */
+  deliveryKey?: string;
 }
 
 export interface AgentTriggerDeliveryRecord {
@@ -208,6 +210,7 @@ export interface AgentTriggerDeliveryEngineDeps {
   dispatch: (
     envelope: unknown,
     options?: {
+      deliveryKey?: string;
       signal?: AbortSignal;
       attempt?: number;
       maxAttempts?: number;
@@ -420,7 +423,10 @@ export function createAgentTriggerDeliveryEngine(
           failure(new Error('Delivery attempt limit was already exhausted'), now()),
       );
       try {
-        await deps.settleSourceBeforeDeadLetter?.(delivery.envelope, recorded);
+        await deps.settleSourceBeforeDeadLetter?.(delivery.envelope, {
+          ...recorded,
+          deliveryKey: delivery.deliveryKey,
+        });
       } catch (error) {
         logger.error('[agent-triggers] source terminalization failed before dead-lettering', {
           deliveryKey: delivery.deliveryKey,
@@ -502,6 +508,7 @@ export function createAgentTriggerDeliveryEngine(
             ? delivery.envelope
             : createAgentTriggerBatchEnvelope(delivery, members);
         result = await deps.dispatch(dispatchEnvelope, {
+          ...(members.length === 0 && { deliveryKey: delivery.deliveryKey }),
           signal: controller.signal,
           attempt,
           maxAttempts,
@@ -556,7 +563,10 @@ export function createAgentTriggerDeliveryEngine(
         const recorded = normalizeFailure(failure(error, attemptedAt));
         if (!recorded.retryable || attempt >= maxAttempts) {
           try {
-            await deps.settleSourceBeforeDeadLetter?.(delivery.envelope, recorded);
+            await deps.settleSourceBeforeDeadLetter?.(delivery.envelope, {
+              ...recorded,
+              deliveryKey: delivery.deliveryKey,
+            });
           } catch (settlementError) {
             logger.error('[agent-triggers] source terminalization failed before dead-lettering', {
               deliveryKey: delivery.deliveryKey,

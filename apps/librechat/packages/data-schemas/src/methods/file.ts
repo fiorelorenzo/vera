@@ -1,4 +1,3 @@
-import { digestTenant } from '~/config/installationTenant';
 import { Types } from 'mongoose';
 import { createHash } from 'crypto';
 import { EToolResources, FileContext, FileSources, getCodeEnvRefs } from 'librechat-data-provider';
@@ -378,7 +377,7 @@ function runArtifactFileId(scope: RunArtifactScope): string {
       JSON.stringify([
         'librechat-run-artifact:v1',
         scope.userId,
-        digestTenant(scope.tenantId) ?? null,
+        scope.tenantId ?? null,
         scope.conversationId,
         scope.runId,
         scope.executionId,

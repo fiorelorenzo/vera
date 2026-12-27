@@ -1,4 +1,3 @@
-import { digestTenant } from '~/config/installationTenant';
 import { Types } from 'mongoose';
 import { createHash } from 'crypto';
 import { ResourceType, MAX_AGENT_CODE_ENVIRONMENT_CHOICES } from 'librechat-data-provider';
@@ -30,7 +29,7 @@ type CodeEnvironmentTombstone = {
 
 function tenantScope(tenantId?: string): string {
   const resolved = tenantId ?? getTenantId();
-  return resolved === SYSTEM_TENANT_ID ? '' : (digestTenant(resolved) ?? '');
+  return resolved == null || resolved === SYSTEM_TENANT_ID ? '' : resolved;
 }
 
 function tombstoneId(environmentId: string, tenantId?: string): string {

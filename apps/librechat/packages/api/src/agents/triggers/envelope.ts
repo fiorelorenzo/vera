@@ -1,4 +1,3 @@
-import { digestTenant } from '@librechat/data-schemas';
 import { createHash } from 'node:crypto';
 import type { AgentRunPrincipal, AgentRunPrincipalInput } from '../envelope';
 import type { AgentTriggerExpectedAction } from './types';
@@ -441,7 +440,7 @@ export function getAgentTriggerIdempotencyKey(envelope: AgentTriggerEnvelope): s
     .update(
       JSON.stringify([
         envelope.version,
-        digestTenant(envelope.principal.tenantId) ?? '',
+        envelope.principal.tenantId ?? '',
         envelope.principal.userId,
         envelope.event.source.type,
         envelope.event.source.id,

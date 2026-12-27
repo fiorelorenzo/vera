@@ -271,7 +271,14 @@ async function stampNested(db, tenantId, stamped) {
           [path.slice(0, path.lastIndexOf('.'))]: { $type: 'object' },
         };
     const options = within
-      ? { arrayFilters: [{ [`each.${within}.tenantId`]: { $in: [null, ''] } }] }
+      ? {
+          arrayFilters: [
+            {
+              [`each.${within}`]: { $type: 'object' },
+              [`each.${within}.tenantId`]: { $in: [null, ''] },
+            },
+          ],
+        }
       : undefined;
     /* Only a record of this tenant: another's is filled by its own stamp. */
     const { modifiedCount } = await collection.updateMany({ ...holds, tenantId }, set, options);

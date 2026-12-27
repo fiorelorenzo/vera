@@ -1,4 +1,3 @@
-import { digestTenant } from '@librechat/data-schemas';
 import { createHash } from 'node:crypto';
 import { Constants, EModelEndpoint } from 'librechat-data-provider';
 import type {
@@ -106,7 +105,7 @@ function bindingId(
 ): string {
   const digest = createHash('sha256')
     .update(
-      `librechat:agent-event-binding:v1\u0000${userId}\u0000${digestTenant(tenantId) ?? ''}\u0000${sourceKeyId}\u0000${registrationKey}`,
+      `librechat:agent-event-binding:v1\u0000${userId}\u0000${tenantId ?? ''}\u0000${sourceKeyId}\u0000${registrationKey}`,
     )
     .digest('hex');
   return `evtbind_${digest.slice(0, 48)}`;
