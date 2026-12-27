@@ -305,6 +305,8 @@ const { connectDb } = require('~/db');
     return process.stdout.write('', () => process.exit(0));
   }
   await connectDb();
+  const { tenantStorage, installationTenantId } = require('@librechat/data-schemas');
+  if (installationTenantId()) tenantStorage.enterWith({ tenantId: installationTenantId() });
   const models = require('~/models');
   const mongoose = require('mongoose');
   const db = mongoose.connection.db;
@@ -399,6 +401,8 @@ const { connectDb } = require('~/db');
       clientInfo: { client_id: 'proof', client_secret: 'invented' },
       metadata: { client_source: 'configured', server_url: 'http://127.0.0.1:9699/mcp', token_endpoint: 'http://127.0.0.1:9699/token', revocation_endpoint: 'http://127.0.0.1:9699/revoke' },
     });
+    /* What was written past the models names no tenant: it gets the installation's, as the head's start gives it. */
+    await require('/app/config/tenant-stamp').stampTenant(db, process.env.VERA_TENANT_ID);
     const both = { gone: true, bea: true };
     console.log('SEEDED:' + JSON.stringify({ projects, stores: {
       account: both, chats: both, usage: both, machines: both, channels: both, devices: both,
