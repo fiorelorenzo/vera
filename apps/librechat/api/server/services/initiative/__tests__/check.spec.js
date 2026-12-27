@@ -446,8 +446,28 @@ describe('the check for something new', () => {
     await after(HOUR);
     expect(runRound.mock.calls.map(([round]) => round.voice.id)).toEqual(['acme']);
     expect(sortItems.mock.calls[0][0].items).toEqual([{ subject: 'Sam: hello' }]);
-    held = [];
+    /** Not seen this time is not answered: it stays. Seen with nothing waiting, it goes. */
+    held = Object.assign([], { answered: ['c1'] });
     expect(await after(HOUR)).toEqual([]);
+  });
+
+  it('keeps a chat that waits when it was not read this time', async () => {
+    let held = [];
+    const { after, runRound } = setup({
+      fetchSources: async () => [{ id: 'chat', sources: [{ server: 'wa', kind: 'whatsapp' }] }],
+      readerFor: async () => async (_voice, source) => (source.kind === 'chats' ? [] : held),
+      hasMatters: async () => false,
+    });
+    await after(0);
+    held = [{ hash: 'h1', id: 'c1' }];
+    runRound.mockResolvedValueOnce({
+      ended: 'handed_over',
+      limit: 'tokens',
+      unseen: [{ kind: 'whatsapp', id: 'c1' }],
+    });
+    await after(HOUR);
+    held = [];
+    expect(await after(HOUR)).toEqual([['chat', 'new', [{ kind: 'whatsapp', count: 1 }]]]);
   });
 
   it('keeps the chats of an account it cannot reach, and goes on with the others', async () => {

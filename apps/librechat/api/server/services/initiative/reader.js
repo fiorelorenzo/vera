@@ -291,7 +291,8 @@ function soundOf(args, toolbox, known) {
  * Writes the record as the voice's matters. A matter the person used, refused or put off stays as it is.
  * @returns {Promise<{ written: number, toMake: object[] }>} `toMake`: the open matters with work worth preparing and none yet
  */
-async function keep(personId, voice, record, matters, toolbox, mayWrite, { others, shared }) {
+async function keep(personId, voice, record, matters, toolbox, mayWrite, of) {
+  const { others, shared, chatVersions } = of;
   /**
    * One thing is one matter: what rests only on items given to another voice is that voice's, and a mail, event or item another
    * voice already has a matter on is not recorded a second time here.
@@ -315,12 +316,16 @@ async function keep(personId, voice, record, matters, toolbox, mayWrite, { other
     const sources = matter.sources.map(({ kind, ref }) => ({ kind: KINDS[kind], ref }));
     /** A version only when every source has one: a partial one would look like a change the next time. */
     const versions = sources.map((source) => toolbox.versionOf(source.ref));
+    const all = versions.every((version) => version != null);
+    /** A chat's is of the message it waits since, which holds still until it is answered: it is carried whatever the rest has. */
+    const chats = sources.map(({ kind, ref }) => chatVersions?.get(`${kind}|${ref}`));
     return {
       ...matter,
       voice,
-      sources: versions.every((version) => version != null)
-        ? sources.map((source, i) => ({ ...source, version: versions[i] }))
-        : sources,
+      sources: sources.map((source, i) => {
+        const version = chats[i] ?? (all ? versions[i] : undefined);
+        return version == null ? source : { ...source, version };
+      }),
       /** Settled is what the round saw: without reading one of its sources the matter stays as it was. */
       settled: matter.status === 'settled' && sources.some((source) => toolbox.hasRead(source.ref)),
     };
@@ -383,7 +388,7 @@ async function keep(personId, voice, record, matters, toolbox, mayWrite, { other
  * @returns {Promise<{ ended: 'handed_over' | 'steps' | 'tokens' | 'time' | 'gone' | 'no_record', matters: number }>}
  */
 async function readRound(round, deps) {
-  const { person, voice, reason, news, items, others = [], shared = {} } = round;
+  const { person, voice, reason, news, items, others = [], shared = {}, chatVersions } = round;
   const signal = round.signal ?? AbortSignal.timeout(MAX_MS);
   /** Counted from the round's start: connecting and listing the tools take of the same minutes. */
   const closeAt = (round.started ?? Date.now()) + MAX_MS * 0.7;
@@ -527,7 +532,7 @@ async function readRound(round, deps) {
     deps.matters,
     toolbox,
     () => deps.mayWrite(person),
-    { others: [...others, ...handed.flatMap((one) => one.items)], shared },
+    { others: [...others, ...handed.flatMap((one) => one.items)], shared, chatVersions },
   );
   /** And after the writes, so an account deleted meanwhile keeps nothing. */
   if (await deps.accountGone(person.id)) {

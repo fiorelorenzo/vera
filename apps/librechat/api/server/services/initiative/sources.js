@@ -140,10 +140,10 @@ function createReader({ person, contextOf, agents, now }) {
     since: new Date(now - 2 * DAY_MS).toISOString(),
   };
 
-  function call(server, tool, args) {
+  function call(server, tool, args, signal) {
     const key = JSON.stringify([server, tool, args]);
     if (!answers.has(key)) {
-      answers.set(key, session.call(server, tool, args));
+      answers.set(key, session.call(server, tool, args, signal));
     }
     return answers.get(key);
   }
@@ -207,22 +207,27 @@ function createReader({ person, contextOf, agents, now }) {
     }));
   }
 
-  /** What `source` of `voice` holds now; throws when it cannot be read. */
+  /** What `source` of `voice` holds now; throws when it cannot be read. A messaging source adds `answered`. */
   async function read(voice, source) {
-    const look = () => {
+    let answered;
+    const look = async () => {
       if (source.kind === 'chats') {
         return chatItems(voice);
       }
-      return isMessaging(source.kind)
-        ? waitingChats({ source, call, tools: session.tools, now })
-        : connectorItems(source);
+      if (!isMessaging(source.kind)) {
+        return connectorItems(source);
+      }
+      const found = await waitingChats({ source, call, tools: session.tools, now });
+      answered = found.answered;
+      return found.items;
     };
     const items = await look().catch((error) => {
       throw error instanceof SourceError
         ? error
         : new SourceError('call_failed', [error?.name, error?.code].filter(Boolean).join(' '));
     });
-    return items.slice(0, MAX_ITEMS);
+    /** A messaging source says which chats it found with nothing waiting. */
+    return Object.assign(items.slice(0, MAX_ITEMS), answered && { answered });
   }
 
   /**

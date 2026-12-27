@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { initiativeReads, initiativeSources, listedByRound, toolUse } from "./initiative-sources.mjs";
+import { ENTRIES } from "./connector-catalog/entries.mjs";
 import { observe } from "../../shared/tool-watch.mjs";
 
 const google = { name: "post", hosted: { kind: "google-workspace" }, transport: { url: "http://127.0.0.1:9001/mcp" } };
@@ -141,4 +142,19 @@ test("a messaging account is a source only where every read it takes is the voic
   const [probe] = ask(tenant([{ id: "chat", servers: ["wa"] }], [chat])).voices[0].sources;
   assert.deepEqual([probe.kind, probe.server, probe.needs], ["whatsapp", "wa", undefined]);
   assert.deepEqual(ask(tenant([{ id: "chat", servers: ["wa"], deny: { wa: ["MessageHistory"] } }], [chat])).voices[0].sources, []);
+});
+
+test("a round's tools of a messaging account hold nothing that sends, marks or says the person is there", () => {
+  const listed = {
+    openwa: ["SessionFindAll", "SessionGetChats", "MessageHistory", "MessageList", "MessageSendText", "MessageReply", "MessageReact", "MessageForward", "SessionSendSeen", "SessionSendTyping", "SessionSubscribePresence", "SessionMarkChatUnread"],
+    telegram: ["get_me", "list_chats", "get_history", "send_message", "reply_to_message", "forward_message", "send_reaction", "mark_as_read", "send_typing"],
+    slack: ["slack_search_public_and_private", "slack_read_channel", "slack_read_thread", "slack_send_message", "slack_send_message_draft", "slack_schedule_message", "slack_add_reaction"],
+  };
+  for (const [kind, names] of Object.entries(listed)) {
+    const entry = ENTRIES.find((one) => one.auth?.hosted === kind || one.id === kind);
+    const server = { name: "box", hosted: kind === "slack" ? undefined : { kind }, transport: { kind: "streamable-http", url: kind === "slack" ? "https://mcp.slack.com/mcp" : "http://127.0.0.1:2785/mcp" }, auth: { kind: "header", ref: "K" }, readTools: entry.readTools };
+    const { reads } = initiativeReads(tenant([{ id: "chat", servers: ["box"] }], [server]), { email: "owner@example.com" }, { voice: "chat", tools: { box: names.map((name) => ({ name })) } });
+    assert.ok(reads.box.length > 0, kind);
+    assert.deepEqual(reads.box.filter((name) => /send|reply|react|forward|mark|typing|presence|draft|schedule/i.test(name)), [], kind);
+  }
 });
