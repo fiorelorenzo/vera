@@ -1888,7 +1888,7 @@
   "com_ui_message_edit_done": "Fatto",
   "com_ui_remote_diagram": "Questo diagramma potrebbe far chiedere file ad altri siti, quindi non è disegnato.",
   "com_ui_remote_diagram_partial": "Potrebbe chiedere indirizzi non elencati qui.",
-  "com_ui_run_page": "Esegue questa pagina, che può contattare altri siti",
+  "com_ui_run_page": "Esegui questa pagina, che può contattare altri siti",
   "com_ui_remote_diagram_draw": "Disegnalo",
   "com_ui_remote_image": "Immagine da {{0}}",
   "com_ui_remote_image_load": "Carica",
