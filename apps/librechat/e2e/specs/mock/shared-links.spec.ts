@@ -375,9 +375,8 @@ test.describe('shared chats', () => {
         ),
         dialog.getByTestId('chat-share-save').click(),
       ]);
-      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
-        'Shared with 1 person or role.',
-      );
+      const state = page.getByTestId('audience-button');
+      await expect(state).toHaveText(colleague.name);
       const { shareId } = (await created.json()) as { shareId: string };
 
       const row = colleaguePage
@@ -397,10 +396,9 @@ test.describe('shared chats', () => {
       await expect(row).toBeVisible();
       await expect(row.getByTestId('shared-chat-unread-dot')).toHaveCount(0);
 
+      await openMore(dialog);
       await dialog.getByTestId('chat-share-stop').click();
-      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
-        'Only you can see this chat.',
-      );
+      await expect(state).toHaveText('Only you');
       await colleaguePage.reload({ timeout: 10000 });
       await expect(colleaguePage.getByRole('textbox', { name: 'Message input' })).toBeVisible();
       await expect(row).toHaveCount(0);
