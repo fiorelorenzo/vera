@@ -1,6 +1,7 @@
 // A person's memory in their export (`../../erasure`): their own archive (what it remembers, what it drew from it, its summaries) and, of the shared one,
 // what they added to it, which carries their account id (`by:<id>`). Not what was drawn from it (`observation`), which may rest on more than one person.
 import { bankFor, groupBank, personalServer } from "../../tenant/memory-bank.mjs";
+import { callerOf } from "../../tenant/scope.mjs";
 import { bankClient, listAll, listBanks } from "./cleanup.mjs";
 
 const PAGE = 500;
@@ -51,7 +52,8 @@ export function memoryExporters({ tenant, hindsightUrl, hindsightKey }) {
     async memory(person, out) {
       const loaded = current();
       if (!personalServer(loaded)) return;
-      const bank = bankFor(loaded, person);
+      // The owner's archive is the bare bank, so whose it is is asked here: an export's identity carries the account and the address alone.
+      const bank = bankFor(loaded, callerOf(loaded, person));
       if (!(await listed()).includes(bank)) return;
       const call = bankClient({ hindsightUrl, hindsightKey, bank });
       if (!out.from) {
