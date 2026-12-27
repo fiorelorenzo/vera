@@ -1,5 +1,5 @@
 // A Postgres client of only what the map service needs: one connection, the simple query protocol, a password (in clear to the bundled database over the loopback, SCRAM-SHA-256 to an
-// outside one, over TLS when its URL asks or the server offers it), text results, one row at a time (so that the vectors of a whole archive are never held twice). The session is read
+// outside one, over TLS when its URL asks or the server offers it, its certificate checked for `verify-full`), text results, one row at a time (so that the vectors of a whole archive are never held twice). The session is read
 // only. No library: the product image carries none and this is the one place that speaks Postgres.
 import { connect as tcp, isIP } from "node:net";
 import { connect as tls } from "node:tls";
@@ -8,6 +8,8 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 const PROTOCOL = 196608;
 /** The code an SSLRequest carries in the place of a protocol version. */
 const SSL_REQUEST = 80877103;
+/** The most hashing a server may ask of a sign-in (Postgres makes 4096 by default): the count is the server's word, and the hashing blocks the process. */
+const MAX_ITERATIONS = 1_000_000;
 
 /**
  * The client's half of a SCRAM-SHA-256 exchange (RFC 5802, RFC 7677), with no channel binding. Postgres takes the user from the startup message, so its name here is empty.
@@ -21,6 +23,7 @@ export function scramClient(password, { nonce = randomBytes(18).toString("base64
     final(serverFirst) {
       const fields = Object.fromEntries(serverFirst.split(",").map((field) => [field[0], field.slice(2)]));
       if (!fields.r?.startsWith(nonce) || !fields.s || !(Number(fields.i) > 0)) throw new Error("postgres: a password challenge that does not answer this client");
+      if (Number(fields.i) > MAX_ITERATIONS) throw new Error(`postgres: a password challenge of ${fields.i} iterations, over ${MAX_ITERATIONS}`);
       const salted = pbkdf2Sync(password.normalize("NFKC"), Buffer.from(fields.s, "base64"), Number(fields.i), 32, "sha256");
       const keyed = (name) => createHmac("sha256", salted).update(name).digest();
       const clientKey = keyed("Client Key");
@@ -71,10 +74,11 @@ export const literal = (value) => `'${String(value).replaceAll("\0", "").replace
 
 /**
  * Connects, and resolves to `{ query(sql, onRow?), close() }`. `query` resolves to the rows, or, with `onRow`, hands each to it and resolves to nothing.
- * Queries run one at a time in the order they are made. `sslmode` is libpq's: `disable` speaks in clear, `prefer` takes TLS when the server offers it, `require` insists; neither
- * checks the server's certificate, as libpq does not for these.
+ * Queries run one at a time in the order they are made. `sslmode` is libpq's: `disable` speaks in clear, `prefer` takes TLS when the server offers it, `require` insists (neither
+ * checks the server's certificate, as libpq does not for these), `verify-full` insists and checks it, and the host's name, against the public authorities.
+ * A password is sent in clear only with `cleartext` (the bundled account on the loopback); otherwise a server that was given a password proves it knows it, or is refused.
  */
-export function connectPostgres({ host = "127.0.0.1", port = 5432, user, password, database, sslmode = "disable", timeoutMs = 120_000 }) {
+export function connectPostgres({ host = "127.0.0.1", port = 5432, user, password, database, sslmode = "disable", cleartext = false, timeoutMs = 120_000 }) {
   return new Promise((resolve, reject) => {
     const plain = tcp({ host, port });
     // The stream the protocol runs on: the TCP one, or the TLS one wrapped around it.
@@ -86,6 +90,7 @@ export function connectPostgres({ host = "127.0.0.1", port = 5432, user, passwor
     let tail = Promise.resolve();
     let scram = null;
     let proven = false;
+    let signedIn = false;
 
     // The silence that is a failure is one while something is waited for: between queries the connection may be quiet for as long as it likes.
     const waiting = (on) => socket.setTimeout(on ? timeoutMs : 0);
@@ -102,7 +107,10 @@ export function connectPostgres({ host = "127.0.0.1", port = 5432, user, passwor
     const authenticate = (body) => {
       const kind = body.readInt32BE(0);
       const data = body.subarray(4).toString("utf8");
-      if (kind === 3) socket.write(message("p", strings(password)));
+      if (kind === 3) {
+        if (cleartext) socket.write(message("p", strings(password)));
+        else fail(new Error("postgres asks for the password in clear, which only the bundled database is answered: the server needs scram-sha-256"));
+      }
       else if (kind === 10) {
         if (!data.split("\0").includes("SCRAM-SHA-256")) return fail(new Error("postgres offers no SCRAM-SHA-256 sign-in"));
         scram = scramClient(password);
@@ -115,7 +123,8 @@ export function connectPostgres({ host = "127.0.0.1", port = 5432, user, passwor
         proven = scram.proves(data);
         if (!proven) fail(new Error("postgres did not prove it knows the password: this is not the server the URL names"));
       } else if (kind === 0) {
-        if (scram && !proven) fail(new Error("postgres ended the sign-in without proving it knows the password"));
+        if (!proven && (scram || (password && !cleartext))) fail(new Error("postgres ended the sign-in without proving it knows the password"));
+        else signedIn = true;
       } else fail(new Error(`postgres asks for an authentication this client does not speak (${kind})`));
     };
 
@@ -132,6 +141,7 @@ export function connectPostgres({ host = "127.0.0.1", port = 5432, user, passwor
       } else if (type === "Z") {
         waiting(false);
         if (!ready) {
+          if (!signedIn) return fail(new Error("postgres says it is ready before the sign-in ended"));
           ready = true;
           resolve({ query, close });
           return;
@@ -179,9 +189,10 @@ export function connectPostgres({ host = "127.0.0.1", port = 5432, user, passwor
       plain.once("data", (answer) => {
         // One byte, and nothing after it: bytes that came with it were not protected by the TLS that follows.
         if (answer.length !== 1) return fail(new Error("postgres answered the TLS request with more than one byte"));
-        if (answer[0] !== 0x53) return sslmode === "require" ? fail(new Error("postgres offers no TLS, and the URL asks for sslmode=require")) : start();
+        if (answer[0] !== 0x53) return sslmode === "prefer" ? start() : fail(new Error(`postgres offers no TLS, and the URL asks for sslmode=${sslmode}`));
         waiting(false);
-        socket = tls({ socket: plain, ...(isIP(host) ? {} : { servername: host }), rejectUnauthorized: false });
+        // `host` is what the certificate's name is checked against; an address is no `servername`.
+        socket = tls({ socket: plain, host, ...(isIP(host) ? {} : { servername: host }), rejectUnauthorized: sslmode === "verify-full" });
         watch(socket);
         waiting(true);
         socket.once("secureConnect", start);

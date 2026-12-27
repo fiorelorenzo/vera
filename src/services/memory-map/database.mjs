@@ -5,7 +5,7 @@ import { connectPostgres, literal } from "./pg.mjs";
 import { DATABASE_ENV, parseDatabaseUrl } from "../memory-gate/hindsight-database.mjs";
 
 /** The account pg0 makes in Hindsight's image, reachable only on that container's loopback (docs/develop/servers/hindsight.md). */
-const BUNDLED = { host: "127.0.0.1", port: 5432, user: "hindsight", password: "hindsight", database: "hindsight", sslmode: "disable" };
+const BUNDLED = { host: "127.0.0.1", port: 5432, user: "hindsight", password: "hindsight", database: "hindsight", sslmode: "disable", cleartext: true };
 
 /** Whose database: the outside one the render names in `memory-map.env`, else the bundled one in this network namespace. */
 export function accountOf(env = process.env) {
