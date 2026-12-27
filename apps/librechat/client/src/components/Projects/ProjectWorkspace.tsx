@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRecoilValue } from 'recoil';
 import * as Ariakit from '@ariakit/react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -45,6 +45,7 @@ import {
   useProjectRepositoriesQuery,
   useConversationsInfiniteQuery,
   useGithubStatusQuery,
+  useProjectPagesQuery,
   useGetStartupConfig,
   useProjectQuery,
 } from '~/data-provider';
@@ -57,6 +58,9 @@ import useDocumentDirection from '~/hooks/useDocumentDirection';
 import { Loading } from '~/components/Loading';
 import { PAGE_LEADING, usePagePhone } from '~/components/PageShell';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
+import { forgetFirstBrief, isQuestionAside, putQuestionAside, readFirstBrief } from './firstSteps';
+import ProjectFirstQuestion from './ProjectFirstQuestion';
+import ProjectShareFailed from './ProjectShareFailed';
 import ProjectDeleteDialog from './ProjectDeleteDialog';
 import ProjectResources from './ProjectResources';
 import ProjectChatList from './ProjectChatList';
@@ -159,6 +163,25 @@ export default function ProjectWorkspace() {
       data: { updated: [], removed: grants?.principals ?? [] },
     });
   const isSmallScreen = usePagePhone();
+  /** TENANT-ONLY: the question in place of the pages of a project nobody has written in yet. */
+  const pageList = useProjectPagesQuery(projectId).data?.pages;
+  const [aside, setAside] = useState<string | null>(null);
+  const asking =
+    pagesOn &&
+    !shared &&
+    aside !== projectId &&
+    !isQuestionAside(projectId) &&
+    pageList?.some((page) => page.path === 'brief.md') === true &&
+    pageList.every((page) => page.op === 'frame');
+  const briefWritten =
+    pageList?.some((page) => page.path === 'brief.md' && page.op !== 'frame') === true;
+  /** The brief just written from the person's words is the page to open. */
+  const firstPage = readFirstBrief(projectId) != null ? 'brief.md' : undefined;
+  useEffect(() => {
+    if (briefWritten) {
+      forgetFirstBrief(projectId);
+    }
+  }, [briefWritten, projectId]);
 
   /** Panel sizes are a workspace-wide preference, so they persist per browser
    *  rather than per project; the files panel keys its own layout so hiding it
@@ -468,6 +491,29 @@ export default function ProjectWorkspace() {
   /** react-resizable-panels reads drag deltas physically, so under RTL the group
    *  stays LTR and renders these in reverse, each panel restoring the document
    *  direction for its content. */
+  const question = asking ? (
+    <ProjectFirstQuestion
+      key={project._id}
+      project={project}
+      onLinkCode={mayLinkCode ? () => startLinking() : undefined}
+      onAside={() => {
+        putQuestionAside(projectId);
+        setAside(projectId);
+      }}
+    />
+  ) : null;
+
+  /** A phone's page while the question stands: it, what was linked, and the chats there are. */
+  const phoneQuestion = question ? (
+    <>
+      {question}
+      <Code projectId={project._id} onLink={startLinking} />
+      {project.conversationCount ? (
+        <div className="flex h-[26.25rem] flex-col">{chatsSection}</div>
+      ) : null}
+    </>
+  ) : null;
+
   const workspacePanels = [
     <ResizablePanel
       key="details"
@@ -482,24 +528,28 @@ export default function ProjectWorkspace() {
         <div className="pe-3">
           {detailsHeader}
           {pagesOn ? <Meta project={project} /> : null}
+          <ProjectShareFailed key={project._id} projectId={project._id} />
         </div>
         {/** The gutter before the workspace separator lives on each section rather than
          *  this column, so the details group reaches the panel edge and its horizontal
          *  separator overlaps the vertical one. Dragging that overlap resizes both
          *  groups at once, which is what moves all three panels together. */}
         <div ref={detailsGroupRef} className="min-h-0 flex-1">
-          {pagesOn ? (
+          {question ? <div className="h-full overflow-y-auto pe-3">{question}</div> : null}
+          {!question && pagesOn ? (
             <div className="flex h-full min-h-0 flex-col gap-3 pe-3">
               <div className="min-h-0 flex-1">
                 <PagesPanel
                   key={project._id}
                   projectId={project._id}
+                  initialPath={firstPage}
                   onInstructions={shared ? undefined : () => setIsInstructionsOpen(true)}
                 />
               </div>
               {filesSection != null && <div className="h-56 shrink-0">{filesSection}</div>}
             </div>
-          ) : (
+          ) : null}
+          {!pagesOn ? (
             <ResizablePanelGroup
               orientation="vertical"
               id="project-details-panels"
@@ -530,7 +580,7 @@ export default function ProjectWorkspace() {
                 </>
               )}
             </ResizablePanelGroup>
-          )}
+          ) : null}
         </div>
       </div>
     </ResizablePanel>,
@@ -669,50 +719,58 @@ export default function ProjectWorkspace() {
          *  layout cannot give them; scroll the column instead. */
         <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-6">
           {detailsHeader}
+          <ProjectShareFailed key={project._id} projectId={project._id} />
           <ProjectPlans projectId={project._id} />
-          {pagesOn ? (
-            <>
-              <Meta project={project} />
-              <PhoneTabs
-                status={
-                  <div className="flex flex-col gap-3">
-                    <Proposals projectId={project._id} />
-                    <PagesPanel key={project._id} projectId={project._id} stacked treeHidden />
-                  </div>
-                }
-                pages={
-                  <PagesPanel
-                    key={project._id}
-                    projectId={project._id}
-                    stacked
-                    onInstructions={shared ? undefined : () => setIsInstructionsOpen(true)}
-                  />
-                }
-                work={
-                  <div className="flex flex-col gap-4">
-                    <Code projectId={project._id} onLink={startLinking} />
-                    <Work
+          {phoneQuestion ??
+            (pagesOn ? (
+              <>
+                <Meta project={project} />
+                <PhoneTabs
+                  status={
+                    <div className="flex flex-col gap-3">
+                      <Proposals projectId={project._id} />
+                      <PagesPanel
+                        key={project._id}
+                        projectId={project._id}
+                        initialPath={firstPage}
+                        stacked
+                        treeHidden
+                      />
+                    </div>
+                  }
+                  pages={
+                    <PagesPanel
+                      key={project._id}
                       projectId={project._id}
-                      readOnly={shared != null}
-                      empty={
-                        <p className="text-text-secondary text-sm">
-                          {localize('com_ui_project_work_no_tracker')}
-                        </p>
-                      }
+                      stacked
+                      onInstructions={shared ? undefined : () => setIsInstructionsOpen(true)}
                     />
-                  </div>
-                }
-                chats={<div className="flex h-[26.25rem] flex-col">{chatsSection}</div>}
-              />
-              {filesSection != null && <div className="h-72 shrink-0">{filesSection}</div>}
-            </>
-          ) : (
-            <>
-              <div className="h-72 shrink-0">{instructionsSection}</div>
-              {filesSection != null && <div className="h-72 shrink-0">{filesSection}</div>}
-              <div className="flex min-h-[26.25rem] flex-col">{chatsSection}</div>
-            </>
-          )}
+                  }
+                  work={
+                    <div className="flex flex-col gap-4">
+                      <Code projectId={project._id} onLink={startLinking} />
+                      <Work
+                        projectId={project._id}
+                        readOnly={shared != null}
+                        empty={
+                          <p className="text-text-secondary text-sm">
+                            {localize('com_ui_project_work_no_tracker')}
+                          </p>
+                        }
+                      />
+                    </div>
+                  }
+                  chats={<div className="flex h-[26.25rem] flex-col">{chatsSection}</div>}
+                />
+                {filesSection != null && <div className="h-72 shrink-0">{filesSection}</div>}
+              </>
+            ) : (
+              <>
+                <div className="h-72 shrink-0">{instructionsSection}</div>
+                {filesSection != null && <div className="h-72 shrink-0">{filesSection}</div>}
+                <div className="flex min-h-[26.25rem] flex-col">{chatsSection}</div>
+              </>
+            ))}
         </div>
       ) : (
         <ResizablePanelGroup
@@ -728,7 +786,7 @@ export default function ProjectWorkspace() {
           {reversed ? workspacePanels.reverse() : workspacePanels}
         </ResizablePanelGroup>
       )}
-      {pagesOn ? <Composer name={project.name} onAsk={askInProject} /> : null}
+      {pagesOn && !asking ? <Composer name={project.name} onAsk={askInProject} /> : null}
     </main>
   );
 }
