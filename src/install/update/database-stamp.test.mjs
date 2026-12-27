@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readDatabaseStamp, settleDatabase } from "./database-stamp.mjs";
+import { claimOf, halfRestoredDump, outsideMemory, readDatabaseStamp, settleDatabase } from "./database-stamp.mjs";
 import { writeStamp } from "./reembed.mjs";
 import { updatePaths } from "./state.mjs";
 
@@ -51,5 +51,27 @@ test("a live installation is never pointed elsewhere by a render: not to an outs
     }
     // Switched off and on again, the file gone: the stamp still says where the memory is.
     assert.throws(settle(state, null, BUNDLED_ENV), /in the database db\.example\.test/);
+  });
+});
+
+test("an installation keeps one claim on its outside database, and says where its memory is and whether it is half put back", () => {
+  withState((state) => {
+    assert.equal(outsideMemory(state), null);
+    settle(state, null, env("db.example.test"))();
+    const claim = claimOf(state);
+    settle(state, env("db.example.test"), env("db.example.test", "rotated"))();
+    assert.equal(claimOf(state), claim, "the database is marked with it: a new one would refuse the installation its own memory");
+    assert.equal(outsideMemory(state), "db.example.test:5432/memory");
+
+    mkdirSync(updatePaths(state).dir, { recursive: true });
+    const copies = (phase) => writeFileSync(updatePaths(state).data, JSON.stringify({ copies: [{ service: "hindsight", copy: "/x/dump", dump: true, done: true, phase }] }));
+    copies("copied");
+    assert.equal(halfRestoredDump(state), null);
+    copies("restoring");
+    assert.equal(halfRestoredDump(state), "/x/dump");
+  });
+  withState((state) => {
+    writeFileSync(join(state, "hindsight.env"), BUNDLED_ENV);
+    assert.equal(outsideMemory(state), null);
   });
 });

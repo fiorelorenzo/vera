@@ -90,6 +90,11 @@ test("an outside memory database is rendered with its URL and written down, and 
     assert.equal(readFileSync(map, "utf8"), "HINDSIGHT_API_DATABASE_URL=postgresql://app@db.example.test/memory?sslmode=require\n", "the map is given the URL and nothing else of Hindsight's");
     assert.equal(statSync(map).mode & 0o777, 0o600);
 
+    // Half put back by an update: only the updater, which is loading it, renders.
+    writeFileSync(join(fresh.outDir, "update", "data-copies.json"), JSON.stringify({ copies: [{ copy: "/x/dump", dump: true, phase: "restoring" }] }));
+    assert.throws(() => renderComposeProfile(outside, fresh), /half put back from \/x\/dump.*`veractl update` finishes that/);
+    renderComposeProfile(outside, { ...fresh, env: { VERA_UPDATER_RENDER: "1" } });
+
     const live = where("live");
     renderComposeProfile(bundled, live);
     assert.ok(!existsSync(join(live.outDir, "update", "hindsight-database.json")) && !existsSync(join(live.outDir, "memory-map.env")), "the bundled database leaves nothing new in the state");

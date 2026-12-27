@@ -17,8 +17,8 @@ import { COPY_LABEL, DATA_COMPONENTS, changedComponents, composeImages, copyVolu
 import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishArgs, needsReembed, parseSpace, probeArgs, readStamp, reembedArgs, reembedSummary, renderedEmbedding, spaceNeededKb, writeStamp } from "./reembed.mjs";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
-import { CLIENT_MAJOR, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
-import { readDatabaseStamp } from "./database-stamp.mjs";
+import { CLIENT_MAJOR, checkDatabase, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
+import { UPDATER_RENDER, claimOf, readDatabaseStamp } from "./database-stamp.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { checkOwnerAccount, runMigrations } from "./migrations.mjs";
 import { retireAgents } from "./retire-agents.mjs";
@@ -81,6 +81,9 @@ export const tail = (r) => {
   return lines.slice(start, end === -1 ? start + 8 : Math.min(end, start + 8)).map((l) => l.trim()).filter(Boolean).join(" | ");
 };
 const readLine = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim() : null);
+
+/** Hindsight's graph reader, in Hindsight's network namespace (compose.yml). */
+const MEMORY_MAP_CONTAINER = "vera-memory-map";
 
 /**
  * @param {{ layout: ReturnType<typeof import("../install.mjs").layoutFor> & { tenantId: string }, plan: Plan, io: Io, env?: Record<string, string>, migrations?: readonly any[] }} args
@@ -159,7 +162,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   const imageEnv = (images) => ({ ...(images.services ? { VERA_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { VERA_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { VERA_HEAD_IMAGE: images.head } : {}), ...(images.sandbox ? { VERA_SANDBOX_IMAGE_REF: images.sandbox } : {}), ...(images["sandbox-chrome"] ? { VERA_SANDBOX_CHROME_IMAGE_REF: images["sandbox-chrome"] } : {}), ...(images.runner ? { VERA_RUNNER_IMAGE_REF: images.runner } : {}), ...(images["runner-chrome"] ? { VERA_RUNNER_CHROME_IMAGE_REF: images["runner-chrome"] } : {}) });
 
   const renderWith = async (images, extraEnv = {}) => {
-    const r = await runIn(images.services, cli(["render", "all", "--tenant", L.tenantId]), { ...imageEnv(images), ...extraEnv });
+    const r = await runIn(images.services, cli(["render", "all", "--tenant", L.tenantId]), { ...imageEnv(images), ...extraEnv, [UPDATER_RENDER]: "1" });
     if (r.code !== 0) throw new UpdateError(`render failed (exit ${r.code}): ${tail(r)}`);
   };
 
@@ -330,17 +333,27 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     return mounted.code === 0 ? mounted.stdout.trim() : "";
   };
 
-  /** Refuses, before anything is stopped, an update that will dump an outside database and could not: it does not answer, its server is newer than the client tools, or the disk cannot hold the dump. */
-  async function preflightDatabase(url) {
+  /** The database is this installation's alone and nothing foreign is in it (`databaseCheckSql`); `alone`, with Hindsight and the map stopped, that nobody else is on it either. */
+  const ownDatabase = (url, { alone = false } = {}) => checkDatabase({ url, claim: claimOf(L.state), tenant: L.tenantId, project: composeVolumes(readFileSync(compose, "utf8")).project ?? "vera", alone, exec: docker });
+
+  /** Stops what of the installation is on the database: the map, which shares Hindsight's network and would leave its connections open behind it, then Hindsight. */
+  async function leaveDatabase(c) {
+    await docker(["stop", "-t", "30", MEMORY_MAP_CONTAINER]);
+    await must(["stop", "-t", "60", c.container], `stopping ${c.container} to leave its database`);
+  }
+
+  /** Why an outside database could not be dumped, or null: it does not answer, its server is newer than the client tools, or the disk cannot hold the dump. Asked before every dump, and before anything is stopped where the dump is already known. */
+  async function dumpProblem(url) {
     const probe = await docker(probeDatabaseArgs(clientUser), { env: databaseEnv(url) });
     const [bytes, version] = probe.code === 0 ? probe.stdout.trim().split("|").map(Number) : [];
-    if (!(bytes >= 0 && version > 0)) throw new UpdateError(`Hindsight's database did not answer (exit ${probe.code}): ${tail(probe)}. Nothing was changed`, { code: "refused" });
+    if (!(bytes >= 0 && version > 0)) return `Hindsight's database did not answer (exit ${probe.code}): ${tail(probe)}`;
     const major = Math.floor(version / 10_000);
-    if (major > CLIENT_MAJOR) throw new UpdateError(`Hindsight's database is PostgreSQL ${major} and this release's tools dump up to ${CLIENT_MAJOR}, so nothing could put it back. Nothing was changed`, { code: "refused" });
+    if (major > CLIENT_MAJOR) return `Hindsight's database is PostgreSQL ${major} and this release's tools dump up to ${CLIENT_MAJOR}, so nothing could put it back`;
     const disk = statfsSync(p.dir);
     const free = disk.bavail * disk.bsize;
     const need = bytes + 1024 ** 3;
-    if (free < need) throw new UpdateError(`the disk has ${(free / 1024 ** 3).toFixed(1)} GB free and the dump of Hindsight's database may take ${(need / 1024 ** 3).toFixed(1)} GB (the database's size, and one more): free room first. Nothing was changed`, { code: "refused" });
+    if (free < need) return `the disk has ${(free / 1024 ** 3).toFixed(1)} GB free and the dump of Hindsight's database may take ${(need / 1024 ** 3).toFixed(1)} GB (the database's size, and one more): free room first`;
+    return null;
   }
 
   /**
@@ -353,9 +366,11 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     const began = io.now();
     say(`${entry.service}: its database is put back from ${entry.copy}`);
     await docker(["rm", "-f", REEMBED_CONTAINER]);
-    await docker(["stop", "-t", "60", entry.container]);
+    // Marked before anything can refuse: from here the database is not the dump's until it is loaded.
     entry.phase = "restoring";
     saveCopies();
+    await leaveDatabase(entry);
+    await ownDatabase(url, { alone: true });
     await onDatabase(url, emptyDatabaseArgs(clientUser), "emptying Hindsight's database");
     await onDatabase(url, loadFileArgs(entry.copy, databaseEnv(url).PGDATABASE, clientUser), `loading ${entry.copy} (kept there) into Hindsight's database`);
     entry.phase = "copied";
@@ -402,13 +417,17 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     let entry = reembed && kept?.dump && existsSync(kept.copy) ? kept : null;
     if (entry) {
       say(`${c.service}: the dump ${entry.copy} an earlier run finished is kept (${entry.phase}); ${what} is not dumped again`);
-      await docker(["stop", "-t", "60", c.container]);
+      await leaveDatabase(c);
+      await ownDatabase(url, { alone: true });
     } else {
+      const problem = await dumpProblem(url);
+      if (problem) throw new UpdateError(problem);
       say(`${c.service}: ${c.from === c.to ? `${imageLabel(c.to)} stays, its embedding model moves` : `${imageLabel(c.from)} to ${imageLabel(c.to)}; the new image migrates the schema when it starts`}, so ${c.container} stops and ${what} is dumped first`);
       entry = { service: c.service, container: c.container, copy: dumpFile, dump: true, done: false };
       state.copies.push(entry);
       saveCopies();
-      await must(["stop", "-t", "60", c.container], `stopping ${c.container} to dump its database`);
+      await leaveDatabase(c);
+      await ownDatabase(url, { alone: true });
       rmSync(dirname(dumpFile), { recursive: true, force: true });
       mkdirSync(dirname(dumpFile), { recursive: true, mode: 0o700 });
       await onDatabase(url, dumpToFileArgs(dumpFile, clientUser), `dumping ${what}`);
@@ -547,7 +566,10 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     const url = outsideUrl();
     if (url) {
       const known = readStamp(L.state) ?? embeddingOf(hindsightEnvText());
-      if (known !== null && known !== renderedEmbedding()) await preflightDatabase(url);
+      if (known !== null && known !== renderedEmbedding()) {
+        const problem = (await dumpProblem(url)) ?? (await ownDatabase(url).then(() => null, (err) => err.message));
+        if (problem) throw new UpdateError(`${problem}. Nothing was changed`, { code: "refused" });
+      }
       return;
     }
     const image = composeImages(existsSync(compose) ? readFileSync(compose, "utf8") : null).hindsight;
@@ -908,7 +930,11 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       // A volume the update was putting back in its labelled copy when it failed is finished first: the services of the release put back start on it afterwards, and none may start on half of it.
       await finishInterrupted({ docker, image: target.images.services, journal, say });
       // Only a copy that was finished, and only when the new image may have started on the volume: the service is stopped, so nothing writes while the copy goes back.
-      if (!state.dataStarted) return;
+      // A database an earlier run left half put back is finished whatever failed now: services start on it next.
+      if (!state.dataStarted) {
+        await finishDatabaseRestore();
+        return;
+      }
       for (const c of state.copies.filter((entry) => entry.done)) {
         if (c.dump) {
           await loadDump(c);
@@ -924,6 +950,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       }
     },
     async "services-previous"() {
+      // Never Hindsight on half a database, whichever step failed: a load that fails here ends the recovery with it stopped.
+      await finishDatabaseRestore();
       const all = await listServices();
       // A service the release added has no place in the release put back: its container would be left running, unhealthy and unknown to that release's `doctor`. It goes first: the activator the
       // release added holds the addresses the request-only services listen on in the release put back.

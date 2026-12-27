@@ -23,6 +23,7 @@ import { openArchive, readEntry } from "./format.mjs";
 import { s3Access, s3Bucket } from "./s3.mjs";
 import { ContextError, installContext, HINDSIGHT_CONTAINER, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
 import { resetArgs, restoreArgs } from "./hindsight-db.mjs";
+import { outsideMemory } from "../update/database-stamp.mjs";
 import { HF_HOME } from "../../services/memory-gate/hindsight-compose.mjs";
 import { firstMismatch, validateManifest } from "./manifest.mjs";
 import { LEGACY_EMBEDDING, renderedEmbedding, writeStamp } from "../update/reembed.mjs";
@@ -187,6 +188,9 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
   if (ctx.tenantId !== manifest.tenantId) {
     throw new RestoreError(`this backup is of the tenant "${manifest.tenantId}" and this installation is "${ctx.tenantId}": install again with --id ${manifest.tenantId} (or restore onto an installation of that id)`);
   }
+  // Not even forced: this release neither backs up nor loads an outside database, so the memory would stay as it is beside everything else replaced.
+  const outside = outsideMemory(ctx.stateDir);
+  if (outside) throw new RestoreError(`the memory of this installation is in the database ${outside}, which this release does not restore into. Nothing was changed`);
   if (!force) {
     const reasons = await freshnessOf(ctx, docker, { sleep, log });
     if (reasons.length) {
