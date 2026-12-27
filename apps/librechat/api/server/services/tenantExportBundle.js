@@ -25,8 +25,11 @@ const MOST_CHARACTERS = 120;
 const segment = (text) => {
   // eslint-disable-next-line no-control-regex
   const safe = text.replace(/[\u0000-\u001f\u007f<>:"|?*]+/g, ' ');
-  const extension = safe.length > MOST_CHARACTERS ? (/\.[a-z0-9]{1,10}$/i.exec(safe)?.[0] ?? '') : '';
-  return (safe.slice(0, MOST_CHARACTERS - extension.length) + extension).replace(/[. ]+$/, '').trim();
+  const extension =
+    safe.length > MOST_CHARACTERS ? (/\.[a-z0-9]{1,10}$/i.exec(safe)?.[0] ?? '') : '';
+  return (safe.slice(0, MOST_CHARACTERS - extension.length) + extension)
+    .replace(/[. ]+$/, '')
+    .trim();
 };
 
 /** How many files an export holds, and how many left out are named: a workspace can hold a whole dependency tree. */
