@@ -121,7 +121,7 @@ function coreAnswers() {
     const answers = {};
     const owning = owners.map((who) => ({ who, owns: stamps.map((stamp) => {
       const caller = who.id === '' ? { userId: '', email: cap.normalizeEmail(who.email), isOwner: cap.normalizeEmail(who.email) === cap.ownerEmail(tenant) } : scope.callerOf(tenant, { userId: who.id, email: who.email });
-      return scope.ownsRecord(tenant, caller, stamp === null ? undefined : stamp);
+      return scope.ownsRecord(caller, stamp === null ? undefined : stamp);
     }) }));
     for (const who of people) {
       answers[who] = {
@@ -324,11 +324,11 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     }
   });
 
-  it("pins a few ownership vectors by hand: no stamp is the owner's, a stamp is its user's alone, an unreadable access fails closed", () => {
+  it("pins a few ownership vectors by hand: no stamp is nobody's, a stamp is its user's alone, an unreadable access fails closed", () => {
     const { export: exported } = coreAnswers();
     setEnv(exported);
-    expect(access.ownsRecord({ id: 'u0', email: 'rando@example.com' }, undefined)).toBe(true);
-    expect(access.ownsRecord({ id: 'x', email: 'OWNER@example.com' }, '')).toBe(true);
+    expect(access.ownsRecord({ id: 'u0', email: 'rando@example.com' }, undefined)).toBe(false);
+    expect(access.ownsRecord({ id: 'x', email: 'OWNER@example.com' }, '')).toBe(false);
     expect(access.ownsRecord({ id: 'x', email: 'sam@example.com' }, undefined)).toBe(false);
     expect(access.ownsRecord({ id: 'x', email: 'sam@example.com' }, 'x')).toBe(true);
     expect(access.ownsRecord({ id: 'x', email: 'owner@example.com' }, 'someone-else')).toBe(false);

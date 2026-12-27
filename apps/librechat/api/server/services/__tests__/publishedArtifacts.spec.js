@@ -21,7 +21,7 @@ const { IDENTITY_ENV } = require('../../../test/identity');
 
 const NOW = Date.parse('2026-10-19T10:00:00Z');
 
-/** An artifact belongs to the person it was published for; one with no stamp is the owner's. */
+/** An artifact belongs to the person it was published for; one with no stamp is nobody's. */
 const ACCESS = {
   owner: 'owner@example.com',
   ownerUserId: 'uOwner',
@@ -45,6 +45,7 @@ function publish(root, slug, over = {}) {
       question: 'Which one?',
       createdAt: '2026-10-19T08:00:00Z',
       by: 'omp',
+      userId: 'uOwner',
       ...over,
     }),
   );
@@ -441,13 +442,12 @@ describe('publishedArtifacts service', () => {
       expect((await readThumb('a-sketch', A)).equals(PNG)).toBe(true);
     });
 
-    it("treats an artifact with no stamp as the owner's and nobody else's", async () => {
-      publish(root, 'old-one');
-      expect((await listArtifacts(OWNER)).items.map((i) => i.slug)).toEqual(['old-one']);
-      expect((await listArtifacts({ id: 'x', email: 'OWNER@example.com' })).count).toBe(1);
-      expect((await listArtifacts({ id: 'uOwner' })).count).toBe(1);
-      expect((await listArtifacts(A)).count).toBe(0);
-      expect(await readManifest('old-one', A)).toBeNull();
+    it("treats an artifact with no stamp as nobody's, the owner included", async () => {
+      publish(root, 'old-one', { userId: undefined });
+      for (const user of [OWNER, { id: 'x', email: 'OWNER@example.com' }, A]) {
+        expect((await listArtifacts(user)).count).toBe(0);
+        expect(await readManifest('old-one', user)).toBeNull();
+      }
     });
 
     it('shows nothing to a call that names no user, and an unreadable manifest to nobody', async () => {
