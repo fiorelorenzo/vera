@@ -51,7 +51,7 @@ import {
 import ProjectInstructionsDialog from './ProjectInstructionsDialog';
 import { useElementSize, useHasAccess, useLocalize, useNewConvo } from '~/hooks';
 import useAskInProject from '~/hooks/useAskInProject';
-import { GenericGrantAccessDialog } from '~/components/Sharing';
+import ProjectAudience from './ProjectAudience';
 import { cn } from '~/utils';
 import useDocumentDirection from '~/hooks/useDocumentDirection';
 import { Loading } from '~/components/Loading';
@@ -586,11 +586,7 @@ export default function ProjectWorkspace() {
             <span className="hidden sm:inline">{localize('com_ui_new_chat')}</span>
           </Button>
           {pagesOn && !shared && maySharePermission ? (
-            <GenericGrantAccessDialog
-              resourceDbId={project._id}
-              resourceName={project.name}
-              resourceType={ResourceType.PROJECT}
-            />
+            <ProjectAudience key={project._id} project={project} />
           ) : null}
           <DropdownPopup
             portal={true}

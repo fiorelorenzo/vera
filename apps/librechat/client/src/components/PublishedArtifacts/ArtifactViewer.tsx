@@ -110,28 +110,32 @@ export default function ArtifactViewer({ slug }: { slug: string }) {
       leading={back}
       meta={
         data != null ? (
-          <span
-            data-testid="artifact-meta"
-            className="text-text-secondary hidden min-w-0 shrink-0 truncate text-xs md:block"
-          >
-            {[
-              data.project,
-              formatWhen(data.createdAt, lang),
-              data.expiresAt != null
-                ? localize('com_artifacts_expires_on', {
-                    date: formatDay(data.expiresAt, lang),
-                  })
-                : '',
-            ]
-              .filter(Boolean)
-              .join(' \u00b7 ')}
-          </span>
+          <>
+            {data.role === 'owner' ? <ArtifactShare key={data.slug} artifact={data} /> : null}
+            <span
+              data-testid="artifact-meta"
+              className="text-text-secondary hidden min-w-0 shrink-0 truncate text-xs md:block"
+            >
+              {[
+                data.project,
+                formatWhen(data.createdAt, lang),
+                data.expiresAt != null
+                  ? localize('com_artifacts_expires_on', {
+                      date: formatDay(data.expiresAt, lang),
+                    })
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' \u00b7 ')}
+            </span>
+          </>
         ) : undefined
       }
       actions={
         <>
           {phone ? null : back}
-          {data?.public === true ? (
+          {/* The owner reads it on the button beside the title; a reader is only told. */}
+          {data?.public === true && data.role !== 'owner' ? (
             <span
               data-testid="artifact-public"
               className="border-status-warning-border bg-status-warning-subtle text-status-warning inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold"
@@ -140,7 +144,6 @@ export default function ArtifactViewer({ slug }: { slug: string }) {
               {localize('com_artifacts_public')}
             </span>
           ) : null}
-          {data?.role === 'owner' ? <ArtifactShare artifact={data} /> : null}
           {data?.role === 'owner' ? (
             <ArtifactDelete
               slug={data.slug}

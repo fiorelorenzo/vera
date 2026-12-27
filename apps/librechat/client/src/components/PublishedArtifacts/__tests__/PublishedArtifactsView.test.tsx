@@ -18,8 +18,10 @@ jest.mock('~/hooks', () => {
   return {
     useLocalize: () => (key: string, values?: Record<string, string | number>) => {
       const table = (globalThis as { __lang?: string }).__lang === 'it' ? it : en;
-      return (table[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_match: string, name: string) =>
-        String(values?.[name] ?? ''),
+      const plural = `${key}_${values?.count === 1 ? 'one' : 'other'}`;
+      return (table[key] ?? table[plural] ?? key).replace(
+        /\{\{(\w+)\}\}/g,
+        (_match: string, name: string) => String(values?.[name] ?? ''),
       );
     },
   };
@@ -30,23 +32,8 @@ jest.mock('~/hooks/Input', () => ({ useDebounce: (value: string) => value }));
 let mockStartup: Record<string, unknown> = {};
 jest.mock('~/data-provider', () => ({ useGetStartupConfig: () => ({ data: mockStartup }) }));
 jest.mock('@librechat/client', () => ({
-  /** The card's frame, which the questions are drawn in, joins its classes with the package's `cn`. */
-  cn: (...classes: unknown[]) => classes.filter((c) => typeof c === 'string' && c !== '').join(' '),
-  Button: ({
-    children,
-    asChild,
-    loading,
-    ...props
-  }: React.ButtonHTMLAttributes<HTMLButtonElement> & { asChild?: boolean; loading?: boolean }) =>
-    asChild ? (
-      <>{children}</>
-    ) : (
-      <button aria-busy={loading || undefined} {...props}>
-        {children}
-      </button>
-    ),
+  ...jest.requireActual('@librechat/client'),
   useMediaQuery: () => false,
-  Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
   Spinner: () => <span role="progressbar" />,
   OGDialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
     open ? <div role="dialog">{children}</div> : null,
@@ -54,66 +41,6 @@ jest.mock('@librechat/client', () => ({
   OGDialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   OGDialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
   OGDialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
-  Select: ({
-    value,
-    onValueChange,
-    disabled,
-    children,
-  }: {
-    value: string;
-    onValueChange: (value: string) => void;
-    disabled?: boolean;
-    children: React.ReactNode;
-  }) => (
-    <div data-value={value} data-disabled={disabled}>
-      {/* eslint-disable-next-line @typescript-eslint/no-require-imports */}
-      {require('react').Children.map(children, (child: React.ReactElement) =>
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        require('react').cloneElement(child, { onValueChange }),
-      )}
-    </div>
-  ),
-  SelectTrigger: ({ children, ...props }: React.HTMLAttributes<HTMLButtonElement>) => (
-    <button
-      type="button"
-      role="combobox"
-      aria-expanded={false}
-      aria-controls="share-access-list"
-      {...props}
-    >
-      {children}
-    </button>
-  ),
-  SelectValue: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  SelectContent: ({
-    children,
-    onValueChange,
-  }: {
-    children: React.ReactNode;
-    onValueChange?: (value: string) => void;
-  }) => (
-    <div role="listbox">
-      {/* eslint-disable-next-line @typescript-eslint/no-require-imports */}
-      {require('react').Children.map(children, (child: React.ReactElement) =>
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        require('react').cloneElement(child, { onValueChange }),
-      )}
-    </div>
-  ),
-  SelectItem: ({
-    value,
-    children,
-    onValueChange,
-    ...props
-  }: {
-    value: string;
-    children: React.ReactNode;
-    onValueChange?: (value: string) => void;
-  } & React.HTMLAttributes<HTMLDivElement>) => (
-    <div role="option" aria-selected={false} onClick={() => onValueChange?.(value)} {...props}>
-      {children}
-    </div>
-  ),
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   ThemeContext: require('react').createContext({ resolvedMode: 'light' }),
 }));
@@ -123,12 +50,12 @@ const mockTicket = jest.fn();
 const mockAnswers = jest.fn();
 const mockShare = jest.fn((..._args: unknown[]): unknown => ({ data: undefined, isError: false }));
 const mockSave = jest.fn((..._args: unknown[]): unknown => ({
-  mutate: jest.fn(),
+  mutateAsync: jest.fn(),
   isLoading: false,
   isError: false,
 }));
 const mockPublish = jest.fn((..._args: unknown[]): unknown => ({
-  mutate: jest.fn(),
+  mutateAsync: jest.fn(),
   isLoading: false,
   isError: false,
 }));
@@ -908,7 +835,7 @@ describe('an artifact shared with the person who opens it', () => {
   it('says it is read only, offers no way to share it, and draws the questions with their answers as text and no control', () => {
     open(asked());
     expect(screen.getByTestId('artifact-read-only').textContent).toBe('Read only');
-    expect(screen.queryByTestId('artifact-share')).toBeNull();
+    expect(screen.queryByTestId('audience-button')).toBeNull();
     expect(screen.getByTestId('artifact-read-only-note').textContent).toContain(
       'only the person it belongs to answers',
     );
@@ -968,6 +895,7 @@ describe('an artifact shared with the person who opens it', () => {
 describe('sharing an artifact from its page', () => {
   const BEA = { id: 'uBea', name: 'Bea', email: 'bea@example.com' };
   const CAL = { id: 'uCal', name: 'Cal', email: 'cal@example.com' };
+  const PUBLIC_PATH = `/api/artifacts/public/vera-browser-panel/${'a'.repeat(32)}/`;
   const save = jest.fn();
   const publish = jest.fn();
 
@@ -980,6 +908,7 @@ describe('sharing an artifact from its page', () => {
       artifactExpiresAt?: string | null;
     },
     found: (typeof BEA)[] = [],
+    panel = true,
   ) => {
     mockTicket.mockReturnValue({
       data: ticket(),
@@ -989,19 +918,62 @@ describe('sharing an artifact from its page', () => {
       refetch: jest.fn(),
     });
     mockShare.mockReturnValue({ data: { publicPath: null, ...given }, isError: false });
-    mockSave.mockReturnValue({ mutate: save, isLoading: false, isError: false });
-    mockPublish.mockReturnValue({ mutate: publish, isLoading: false, isError: false });
+    mockSave.mockReturnValue({ mutateAsync: save });
+    mockPublish.mockReturnValue({ mutateAsync: publish });
     mockPeople.mockReturnValue({ data: found, isSuccess: true });
     renderAt('/artifacts/vera-browser-panel');
-    fireEvent.click(screen.getByTestId('artifact-share'));
+    if (panel) {
+      fireEvent.click(screen.getByTestId('audience-button'));
+    }
+  };
+
+  const choose = (access: 'people' | 'everyone' | 'link') =>
+    fireEvent.click(screen.getByTestId(`artifact-share-access-${access}`));
+  const press = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('artifact-share-save'));
+    });
   };
 
   beforeEach(() => {
     mockStartup = {};
-    save.mockReset();
-    publish.mockReset();
+    save.mockReset().mockResolvedValue({});
+    publish.mockReset().mockResolvedValue({});
     mockList.mockReset();
     mockTicket.mockReset();
+  });
+
+  it.each([
+    ['nobody else', { everyone: false, people: [] }, 'Only you'],
+    ['one person', { everyone: false, people: [BEA] }, 'Bea'],
+    ['two people', { everyone: false, people: [BEA, CAL] }, 'Bea and 1 other'],
+    ['everyone', { everyone: true, people: [BEA] }, 'Everyone'],
+    [
+      'a public link',
+      { everyone: false, people: [], publicPath: PUBLIC_PATH },
+      'Anyone with the link',
+    ],
+    [
+      'a public link that has stopped',
+      {
+        everyone: false,
+        people: [],
+        publicPath: PUBLIC_PATH,
+        publicExpiresAt: '2020-01-01T00:00:00.000Z',
+      },
+      'Only you',
+    ],
+  ])('reads %s on the button beside the title', (_case, given, state) => {
+    open(given, [], false);
+    expect(screen.getByTestId('audience-button').textContent).toBe(state);
+  });
+
+  it('keeps the button’s place without a state while the share is not read yet', () => {
+    mockTicket.mockReturnValue(query({ data: ticket() }));
+    mockShare.mockReturnValue({ data: undefined, isError: false });
+    renderAt('/artifacts/vera-browser-panel');
+    expect(screen.getByTestId('audience-button').textContent).toBe('');
+    expect(screen.getByTestId('audience-button').getAttribute('aria-busy')).toBe('true');
   });
 
   it('says the page’s own date when it goes before the link does, and that renewing does not move it', () => {
@@ -1010,7 +982,7 @@ describe('sharing an artifact from its page', () => {
     open({
       everyone: false,
       people: [],
-      publicPath: '/api/artifacts/public/vera-browser-panel/token/',
+      publicPath: PUBLIC_PATH,
       publicExpiresAt: inDays(90),
       artifactExpiresAt: inDays(14),
     });
@@ -1018,18 +990,83 @@ describe('sharing an artifact from its page', () => {
     expect(screen.getByTestId('artifact-share-expiry').textContent).toContain(
       'It lasts as long as the page, until',
     );
-    expect(screen.getByTestId('artifact-share-expiry-fixed')).toBeInTheDocument();
+    expect(screen.queryByTestId('artifact-share-expiry-fixed')).not.toBeNull();
   });
 
-  it('says in words who sees it now', () => {
+  it('lists who has it under the owner, in a panel named after the artifact', () => {
     open({ everyone: false, people: [] });
-    expect(screen.getByTestId('artifact-share-summary').textContent).toBe('Only you can see this.');
     expect(screen.getByTestId('artifact-share-owner').textContent).toBe('You, owner');
     expect(screen.getByTestId('artifact-share-people').querySelectorAll('li')).toHaveLength(1);
-    expect(screen.getByRole('dialog').textContent).toContain('Share \u201cPannello browser');
+    expect(screen.getByRole('dialog').textContent).toContain('Who sees Pannello browser');
   });
 
-  it('names a guest invited from the dialog in the share at once, as read only like the rest, and marks one already in it', async () => {
+  it('writes nothing before the primary press, and drops the choices when closed', () => {
+    open({ everyone: false, people: [BEA] }, [CAL]);
+    expect(screen.getByTestId('artifact-share-save').hasAttribute('disabled')).toBe(true);
+    fireEvent.change(screen.getByTestId('artifact-share-search'), { target: { value: 'ca' } });
+    fireEvent.click(screen.getByTestId('artifact-share-add-uCal'));
+    fireEvent.click(screen.getByTestId('artifact-share-remove-uBea'));
+    choose('link');
+    expect(save).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByTestId('audience-button'));
+    expect(screen.getByTestId('artifact-share-people').textContent).toContain('Bea');
+    expect(screen.getByTestId('artifact-share-people').textContent).not.toContain('Cal');
+    expect(screen.getByTestId('artifact-share-save').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('saves the people chosen, keeping the rest of the share, and offers nobody twice', async () => {
+    open({ everyone: false, people: [BEA] }, [BEA, CAL]);
+    expect(screen.queryByTestId('artifact-share-add-uBea')).toBeNull();
+    fireEvent.change(screen.getByTestId('artifact-share-search'), { target: { value: 'ca' } });
+    fireEvent.click(screen.getByTestId('artifact-share-add-uCal'));
+    await press();
+    expect(save).toHaveBeenCalledWith({ everyone: false, users: ['uBea', 'uCal'] });
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('opens the link last, after the share it narrows', async () => {
+    open({ everyone: false, people: [BEA] });
+    fireEvent.click(screen.getByTestId('artifact-share-remove-uBea'));
+    choose('link');
+    await press();
+    expect(save).toHaveBeenCalledWith({ everyone: false, users: [] });
+    expect(publish).toHaveBeenCalledWith({ enabled: true });
+    expect(save.mock.invocationCallOrder[0]).toBeLessThan(publish.mock.invocationCallOrder[0]);
+  });
+
+  it('closes the public link before it narrows the people', async () => {
+    open({ everyone: false, people: [BEA, CAL], publicPath: PUBLIC_PATH });
+    fireEvent.click(screen.getByTestId('artifact-share-remove-uCal'));
+    choose('people');
+    await press();
+    expect(publish).toHaveBeenCalledWith({ enabled: false });
+    expect(save).toHaveBeenCalledWith({ everyone: false, users: ['uBea'] });
+    expect(publish.mock.invocationCallOrder[0]).toBeLessThan(save.mock.invocationCallOrder[0]);
+  });
+
+  it('keeps the choices, says so, and writes nothing more when the link could not be closed', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    publish.mockRejectedValue(new Error('nope'));
+    open({ everyone: false, people: [BEA, CAL], publicPath: PUBLIC_PATH });
+    fireEvent.click(screen.getByTestId('artifact-share-remove-uCal'));
+    choose('people');
+    await press();
+
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByTestId('artifact-share-error').textContent).toBe(
+      'The sharing could not be saved. Try again.',
+    );
+    expect(screen.getByTestId('artifact-share-people').textContent).not.toContain('Cal');
+    expect((screen.getByTestId('artifact-share-access-people') as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect(screen.getByTestId('artifact-share-save').hasAttribute('disabled')).toBe(false);
+  });
+
+  it('names a guest invited from the panel in the share, saved with the rest, and marks one already in it', async () => {
     const OLD = { id: 'uOld', name: 'old', email: 'old@outside.test', guest: true };
     const GUEST = { id: 'uGwen', name: 'gwen', email: 'gwen@outside.test' };
     mockStartup = { guestInvites: { days: 30, maxDays: 90, perPerson: 10 } };
@@ -1057,6 +1094,8 @@ describe('sharing an artifact from its page', () => {
       days: 30,
       scope: ['artifacts'],
     });
+    expect(save).not.toHaveBeenCalled();
+    await press();
     expect(save).toHaveBeenCalledWith({ everyone: false, users: ['uBea', 'uOld', 'uGwen'] });
   });
 
@@ -1066,80 +1105,25 @@ describe('sharing an artifact from its page', () => {
     expect(screen.queryByTestId('guest-invite')).toBeNull();
   });
 
-  it('adds a found person to the people it is shared with, keeping the rest of the share, and offers nobody twice', () => {
-    open({ everyone: false, people: [BEA] }, [BEA, CAL]);
-    expect(screen.getByTestId('artifact-share-summary').textContent).toBe('Shared with 1 person.');
-    expect(screen.queryByTestId('artifact-share-add-uBea')).toBeNull();
-    fireEvent.change(screen.getByTestId('artifact-share-search'), { target: { value: 'ca' } });
-    fireEvent.click(screen.getByTestId('artifact-share-add-uCal'));
-    expect(save).toHaveBeenCalledWith({ everyone: false, users: ['uBea', 'uCal'] });
+  it('offers the three access choices and says what the others will see', () => {
+    open({ everyone: true, people: [] });
+    expect(screen.getAllByRole('radio')).toHaveLength(3);
+    expect((screen.getByTestId('artifact-share-access-everyone') as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect(screen.getByTestId('artifact-share-sees').textContent).toContain('only you answer');
+    choose('link');
+    expect(screen.getByTestId('artifact-share-sees').textContent).toContain('no sign-in');
   });
 
-  it('takes a person back out, and turns everyone on and off without touching the named people', () => {
-    open({ everyone: true, people: [BEA, CAL] });
-    expect(screen.getByTestId('artifact-share-summary').textContent).toBe('Shared with everyone.');
-    fireEvent.click(screen.getByTestId('artifact-share-remove-uBea'));
-    expect(save).toHaveBeenLastCalledWith({ everyone: true, users: ['uCal'] });
-    fireEvent.click(screen.getByTestId('artifact-share-access-people'));
-    expect(save).toHaveBeenLastCalledWith({ everyone: false, users: ['uBea', 'uCal'] });
-  });
-
-  it('marks the viewer as public while the link is on, and not otherwise', () => {
-    open({ everyone: false, people: [] });
+  it('tells a reader the link is on, and lets the owner’s button say it', () => {
+    open({ everyone: false, people: [], publicPath: PUBLIC_PATH }, [], false);
     expect(screen.queryByTestId('artifact-public')).toBeNull();
     cleanup();
-    mockTicket.mockReturnValue({
-      data: ticket({ public: true }),
-      isLoading: false,
-      isError: false,
-      error: null,
-      refetch: jest.fn(),
-    });
+    mockTicket.mockReturnValue(query({ data: ticket({ public: true, role: 'reader' }) }));
     renderAt('/artifacts/vera-browser-panel');
     expect(screen.getByTestId('artifact-public').textContent).toBe('Public link on');
-  });
-
-  it('shows one access choice for the three states, with the one-line help of the current one', () => {
-    open({ everyone: false, people: [] });
-    expect(screen.getAllByRole('combobox')).toHaveLength(1);
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Only people added',
-      'Everyone in Vera',
-      'Anyone with the link',
-    ]);
-    expect(screen.getByTestId('artifact-share-access').textContent).toBe('Only people added');
-    expect(screen.getByTestId('artifact-share-access-help').textContent).toContain(
-      'Only you and the people listed above',
-    );
-    cleanup();
-    open({ everyone: true, people: [] });
-    expect(screen.getByTestId('artifact-share-access').textContent).toBe('Everyone in Vera');
-    cleanup();
-    open({ everyone: true, people: [], publicPath: '/api/artifacts/public/x/' });
-    expect(screen.getByTestId('artifact-share-access').textContent).toBe('Anyone with the link');
-  });
-
-  it('turns the public link on from the choice and leaves the share it saves untouched', () => {
-    open({ everyone: false, people: [BEA] });
-    fireEvent.click(screen.getByTestId('artifact-share-access-link'));
-    expect(publish).toHaveBeenLastCalledWith({ enabled: true });
-    expect(save).not.toHaveBeenCalled();
-  });
-
-  it('turns the public link off when another choice is picked, and saves everyone only when it changes', () => {
-    const path = `/api/artifacts/public/vera-browser-panel/${'a'.repeat(32)}/`;
-    open({ everyone: false, people: [BEA], publicPath: path });
-    expect(screen.getByTestId('artifact-share-summary').textContent).toBe(
-      'Public: anyone with the link can view it.',
-    );
-    fireEvent.click(screen.getByTestId('artifact-share-access-people'));
-    expect(publish).toHaveBeenLastCalledWith({ enabled: false }, expect.anything());
-    const { onSuccess } = publish.mock.calls[0][1] as { onSuccess: () => void };
-    onSuccess();
-    expect(save).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId('artifact-share-access-everyone'));
-    (publish.mock.calls[1][1] as { onSuccess: () => void }).onSuccess();
-    expect(save).toHaveBeenLastCalledWith({ everyone: true, users: ['uBea'] });
+    expect(screen.queryByTestId('audience-button')).toBeNull();
   });
 
   describe('Copy link', () => {
@@ -1150,10 +1134,9 @@ describe('sharing an artifact from its page', () => {
     });
 
     it('copies the public address while the link is on', () => {
-      const path = `/api/artifacts/public/vera-browser-panel/${'a'.repeat(32)}/`;
-      open({ everyone: false, people: [], publicPath: path });
+      open({ everyone: false, people: [], publicPath: PUBLIC_PATH });
       fireEvent.click(screen.getByTestId('artifact-share-copy'));
-      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}${path}`);
+      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}${PUBLIC_PATH}`);
     });
 
     it('copies where the artifact opens in the app otherwise, and says it was copied', async () => {
@@ -1167,9 +1150,8 @@ describe('sharing an artifact from its page', () => {
     });
   });
 
-  it('says so when the share could not be saved, and says nobody was found', () => {
+  it('says nobody was found', () => {
     open({ everyone: false, people: [] }, []);
-    mockSave.mockReturnValue({ mutate: save, isLoading: false, isError: true });
     fireEvent.change(screen.getByTestId('artifact-share-search'), { target: { value: 'zz' } });
     expect(screen.getByText('Nobody found.')).not.toBeNull();
   });

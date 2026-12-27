@@ -2,10 +2,13 @@
 
 Let others read or work on something of yours. What you can share depends on your role.
 
+Beside the name of a chat, a project, an artifact and an agent, one button says who sees it: **Only you**, a person, **Marta and 2 others**, a role, **Everyone** or **Anyone with the link**. Press it to change that. Nothing changes until you press **Share** (or **Save**); close the panel to drop what you chose.
+
 ## A chat
 
-1. Open the chat menu and choose **Share**.
-2. Add people or roles, or set who has the link. **What they will see** shows the copy.
+1. Press the button in the chat's header, or choose **Share** in the chat menu.
+2. Add people or roles, or set who has the link. The line under them says what they will see; **More options** shows the copy.
+3. Press **Share**.
 
 The copy is read only. It stops working on the date shown.
 
@@ -14,13 +17,17 @@ Where the installation allows it, **Anyone with the link** lets whoever has the 
 ## A project
 
 1. Open the project.
-2. Press the share button at the top and add people.
+2. Press the button at the top, add people, and press **Share**.
 
 People you add can edit or only read. They also read what is already on the pages and what waits for your yes. Their own chats in the project stay private to them.
 
 ## An artifact
 
-Open **Artifacts**, pick one and press **Share**.
+Open **Artifacts**, pick one and press the button beside its title.
+
+## An agent
+
+Open the agent in the builder and press the button above **Save**. Whoever uses it works with their own accounts.
 
 ## Someone outside
 
