@@ -46,23 +46,25 @@ export const restoreArgs = (container = HINDSIGHT_CONTAINER) => ["exec", "-i", c
 /** What two copies of a memory have to agree on: how many memories, and every id, text and vector. */
 export const DIGEST_SQL = "SELECT count(*) || ' ' || md5(coalesce(string_agg(md5(id::text || '|' || text || '|' || coalesce(embedding::text, '')), '' ORDER BY id), '')) FROM memory_units";
 
-/** Starts the Postgres of the volume with nothing else of Hindsight, runs the steps (`[tool, ...args]`) one after another with the connection added, and stops it. */
+/**
+ * Starts the Postgres of the volume with nothing else of Hindsight, runs the steps (`[tool, ...args]`) one after another with the connection added, and stops it. Started by the image's
+ * own `pg0`, which alone knows where the libraries its server needs are.
+ */
 const RUN_STOPPED = [
   "import glob, json, os, subprocess, sys",
+  "from pg0 import Pg0",
   'home = "/home/hindsight/.pg0"',
   'info = json.load(open(home + "/instances/hindsight/instance.json"))',
   'bin = sorted(glob.glob(home + "/installation/*/bin"))[-1]',
   'env = dict(os.environ, PGPASSWORD=info["password"])',
   'conn = ["-h", "127.0.0.1", "-p", str(info["port"]), "-U", info["username"], "-d", info["database"]]',
-  'ctl = [bin + "/pg_ctl", "-D", home + "/instances/hindsight/data", "-w"]',
-  'started = subprocess.run(ctl + ["-l", "/tmp/postgres.log", "-o", "-p %s -k /tmp -c listen_addresses=127.0.0.1" % info["port"], "start"], stdin=subprocess.DEVNULL, stdout=sys.stderr)',
-  "if started.returncode:",
-  '    sys.exit("postgres did not start: " + open("/tmp/postgres.log").read()[-1500:])',
+  'pg = Pg0(name="hindsight", username=info["username"], password=info["password"], database=info["database"], port=info["port"])',
+  "pg.start()",
   "try:",
   "    for step in json.loads(sys.argv[1]):",
   '        subprocess.run([bin + "/" + step[0]] + conn + step[1:], check=True, env=env)',
   "finally:",
-  '    subprocess.run(ctl + ["stop", "-m", "fast"], check=False, stdout=sys.stderr)',
+  "    pg.stop()",
 ].join("\n");
 
 /**
