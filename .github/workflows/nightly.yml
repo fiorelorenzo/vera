@@ -9,6 +9,7 @@ name: Nightly
 #   image         the fork's base image built from this commit, then `boot` (the overlay that ships, booted with every surface requested), `det` (the deterministic scenarios) and `oidc` (company sign-in against a fake provider)
 #   install       the install proof from the registry (`deploy/install/registry-proof.sh`): the published release, installed from nothing
 #   erase         the erasure proof on an installation built from this commit (`deploy/install/erase-proof.sh`), which also finds a broken install before a release does
+#   browser-arm   the browser image built natively on arm64 and run (`deploy/browser-container/image-proof.mjs`): a page read headless, then with the window a handoff opens
 #   runner        the contract lane of the pinned omp (`runner/contract.test.mjs`): a pull request runs it only when the runner or the pin changed
 #   desktop       the desktop image (`deploy/desktop-container`, experimental) built from this commit and run under its confinement with its own test
 #
@@ -43,6 +44,7 @@ env:
     image       on
     install     on
     erase       on
+    browser-arm on
     runner      on
     desktop     on
 
@@ -395,6 +397,28 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  # Chrome for Testing is one archive per architecture, and only a native host shows that this one starts (`docs/develop/servers/browser-container.md`, "Build and run").
+  browser-arm:
+    name: browser image on arm64
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'browser-arm')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # `package.json` names pnpm, which setup-node would then look for to cache; the proof imports nothing that is installed.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: The browser image builds
+        run: docker build -t vera-browser:nightly deploy/browser-container
+
+      - name: It starts and a page is read, headless and with a window
+        run: node deploy/browser-container/image-proof.mjs vera-browser:nightly
+
   # The pinned omp against the recorded RPC transcripts, with a model stub on loopback: no account, no model, no credential.
   runner:
     name: runner contract
@@ -451,9 +475,9 @@ jobs:
   # A lane that is off is skipped, which counts as nothing.
   report:
     name: report
-    # A night someone cancelled is not a failed night.
-    if: ${{ !cancelled() }}
-    needs: [lanes, fork-lint, fork-jest, e2e, image, install, erase, runner, desktop]
+    # A night someone cancelled is not a failed night, and a manual run of another branch is not a night: it opens no issue.
+    if: ${{ !cancelled() && github.ref_name == github.event.repository.default_branch }}
+    needs: [lanes, fork-lint, fork-jest, e2e, image, install, erase, browser-arm, runner, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
