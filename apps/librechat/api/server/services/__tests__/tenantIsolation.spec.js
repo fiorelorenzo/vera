@@ -123,21 +123,22 @@ describe('every collection is judged', () => {
 });
 
 describe('every collection has one kind of owner', () => {
-  /** The `PERSON` and `SHARED` collections kept with no model, so no schema says what they hold. */
-  const NATIVE = [
-    'agent_checkpoint_deletions',
-    'agent_checkpoint_stores',
-    'agent_checkpoint_writes',
-    'agent_checkpoints',
-    'agent_paused_jobs',
-    'mcp_authorization_fence_retries',
-    'mcp_last_tool_lists',
-    'quickprompts',
-    'tenantaddresses',
-    'veragithubaccounts',
-    'veragithubflows',
-    'veraplans',
-  ];
+  /** The owner fields no schema can prove, of collections with no model or inside a `Mixed` value: read in the code that writes them. */
+  const UNPROVED = {
+    agent_checkpoint_deletions: 'userId',
+    agent_checkpoint_stores: 'owner',
+    agent_checkpoint_writes: 'lc_owner',
+    agent_checkpoints: 'lc_owner',
+    agent_paused_jobs: 'userId',
+    channelruns: 'principal.userId',
+    mcp_authorization_fence_retries: 'userId',
+    mcp_last_tool_lists: 'userId',
+    quickprompts: 'user',
+    tenantaddresses: 'userId',
+    veragithubaccounts: '_id',
+    veragithubflows: 'userId',
+    veraplans: 'by',
+  };
 
   /** The head registers these models on first use: each is used once, by the cheapest call there is. */
   async function registerLazyModels() {
@@ -180,18 +181,18 @@ describe('every collection has one kind of owner', () => {
         model.schema,
       ]),
     );
-    const native = [];
+    const unproved = {};
     const absent = [];
     for (const [collection, { field }] of Object.entries({ ...PERSON, ...SHARED })) {
       const schema = schemas.get(collection);
-      if (!schema) {
-        native.push(collection);
-      } else if (!schema.path(field) && schema.path(field.split('.')[0])?.instance !== 'Mixed') {
+      if (!schema || schema.path(field.split('.')[0])?.instance === 'Mixed') {
+        unproved[collection] = field;
+      } else if (!schema.path(field)) {
         absent.push(`${collection}.${field}`);
       }
     }
     expect(absent).toEqual([]);
-    expect(native.sort()).toEqual(NATIVE);
+    expect(unproved).toEqual(UNPROVED);
   }, 120_000);
 });
 

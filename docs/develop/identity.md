@@ -95,12 +95,12 @@ On a database with 100,000 messages the first pass took 7 s and a later one, wit
 
 Beside the tenant lists, `apps/librechat/config/record-owners.js` puts every one of those collections in one of four kinds by who owns its records, each with its reason:
 
-- **person**: one person's, with the field that names them and what it holds (an account id, an address, a hash of the account);
-- **shared**: one person's, read by others through a grant (an access list entry, a shared link), with the field and the grant;
+- **person**: one person's, with the field that names them and what it holds (an account id, an address, a hash of the account, or an encrypted value);
+- **shared**: one person's, read by others through a grant (an access list entry, a shared link), with the field and the grant; the grants themselves are here, since they are read with what they open;
 - **team**: what a group of the installation's people owns (roles, groups, their settings), with no owner field yet;
 - **installation**: the installation's own, nobody's.
 
-A spec fails when a collection is in no kind or in two, or names a field its model does not have. Nothing filters by these kinds yet: they change no query and no record.
+A spec fails when a collection is in no kind or in two, or names a field its model does not have. The fields no schema can prove, of a collection with no model or inside a free-form value, are written out in the spec. Nothing filters by these kinds yet: they change no query and no record.
 
 ## Updating from the shared secret
 

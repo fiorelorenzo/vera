@@ -80,11 +80,6 @@ const PERSON = {
     why: 'queried by owner; the schema defaults it to null',
   },
   toolfavorites: { field: 'user', holds: 'objectId', why: 'their favorites' },
-  assistants: {
-    field: 'user',
-    holds: 'objectId',
-    why: 'who made it; unsure: the documents list reads every row and narrows it by the endpoint configuration, not by a grant',
-  },
   memoryentries: {
     field: 'userId',
     holds: 'objectId',
@@ -175,11 +170,6 @@ const PERSON = {
     holds: 'string',
     why: 'their thread; `externalUserId` is them in Slack',
   },
-  aclentries: {
-    field: 'principalId',
-    holds: 'objectId',
-    why: "unsure: a grant follows its resource. A `user` row names who it opens to (the owner's own row too), a `group` row a group, a `role` row a role name, a `public` row nobody; `grantedBy` also names a person",
-  },
   skilldeletions: {
     field: 'author',
     holds: 'objectId',
@@ -242,6 +232,20 @@ const PERSON = {
 };
 
 const SHARED = {
+  assistants: {
+    field: 'user',
+    holds: 'objectId',
+    grant:
+      'the endpoint configuration (`privateAssistants`, `supportedIds`, `excludedIds`), not an ACL',
+    why: 'who made it; the documents list reads every row and narrows it afterwards',
+  },
+  aclentries: {
+    field: 'grantedBy',
+    holds: 'objectId',
+    grant:
+      'the resource it opens (`resourceType`, `resourceId`): it is read with that, or by who it opens to',
+    why: 'who gave the grant, which a row may lack; `principalId` is who it opens to, an account, a group or a role name, and a public row has none',
+  },
   agents: {
     field: 'author',
     holds: 'objectId',
@@ -355,8 +359,8 @@ const INSTALLATION = {
   tenanterasedaccounts: 'opaque ids of erased accounts',
   tenanterasurelocks: 'the one erasure lease',
   tenantoutsidekeys: "the installation's signing keys",
-  logs: 'unsure: bans and violation counts, keyed by account id or address, which an erasure removes',
-  keyv: 'unsure: the cache, where a key may name a person and the entry expires',
+  logs: 'unsure: the Mongo cache store: bans and violation counts, keyed by account id or address, which an erasure removes, and other expiring entries',
+  keyv: 'the default collection of the cache store, which writes to `logs`; nothing in the head writes here',
   librechatCredentialMetadata: 'the check of the encryption key',
   __transaction_test__: 'a probe for transactions',
   projects: "upstream's records from before access lists, read by its migrations",
