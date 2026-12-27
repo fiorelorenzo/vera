@@ -285,7 +285,8 @@ test.describe('tool approvals', () => {
       await expect(approvalDock(page)).toHaveCount(0);
     } finally {
       if (statusHandler) {
-        await page.unroute('**/api/agents/chat/status/**', statusHandler);
+        /* TENANT-ONLY: `unroute` under a status poll in flight answers it for the handler, whose own answer then fails the test. */
+        await page.unrouteAll({ behavior: 'wait' });
       }
       clearApprovalInvocations(originalValue);
       await cleanupAgent(page, agentId);

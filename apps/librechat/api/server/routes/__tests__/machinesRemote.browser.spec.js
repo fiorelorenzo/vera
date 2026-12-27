@@ -5,6 +5,7 @@ const WebSocket = require('ws');
 
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
+  runInTenant: (_tenantId, work) => work(),
 }));
 
 const ADA_KEY = `vm_${'a'.repeat(64)}`;

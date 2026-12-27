@@ -14,7 +14,8 @@
  * for as long as it lasts.
  */
 const mongoose = require('mongoose');
-const { logger } = require('@librechat/data-schemas');
+const { tenantSchema } = require('../tenantScope');
+const { logger, getTenantId } = require('@librechat/data-schemas');
 const { isEnabled } = require('@librechat/api');
 const { ViolationTypes } = require('librechat-data-provider');
 const { getUserById, recordAuditEntry } = require('~/models');
@@ -42,7 +43,7 @@ function accessModel() {
   if (mongoose.models.TenantOutsideAccess) {
     return mongoose.models.TenantOutsideAccess;
   }
-  const schema = new mongoose.Schema(
+  const schema = tenantSchema(
     {
       grantId: { type: String, required: true, unique: true },
       userId: { type: String, required: true },
@@ -127,6 +128,7 @@ async function personFor(userId) {
 
 function audit(action, record, actor, metadata) {
   return recordAuditEntry({
+    tenantId: getTenantId(),
     action,
     actor,
     target: { type: 'outside_app', id: record.grantId, name: record.name },

@@ -18,4 +18,6 @@ Apri **Impostazioni**, poi **Aggiornamenti**.
 2. L'installazione continua a rispondere mentre si aggiorna. Un controllo fallito rimette la versione precedente.
 3. Se la nuova dà problemi, premi **Torna alla** precedente. Non si perde nessun dato.
 
+L'aggiornamento che comincia a tenere separati i tenant può lasciare un buco: chi si registra o accetta un invito mentre è in corso può riuscire ad accedere solo quando è finito.
+
 Fai un backup prima di aggiornare.

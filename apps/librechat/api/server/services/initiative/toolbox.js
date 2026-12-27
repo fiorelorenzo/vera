@@ -13,7 +13,7 @@
 const mongoose = require('mongoose');
 const { withoutAsked } = require('~/server/services/outside/askedChats');
 const { createHash } = require('node:crypto');
-const { logger } = require('@librechat/data-schemas');
+const { logger, tenantCollection } = require('@librechat/data-schemas');
 const { matcherOf } = require('./asked');
 const { SourceError, createSession, textOf } = require('./session');
 const { records } = require('./sources');
@@ -230,8 +230,7 @@ async function recentChats(person, agentId, now) {
     return [];
   }
   const since = new Date(now - 7 * DAY_MS);
-  const conversations = await mongoose.connection
-    .collection('conversations')
+  const conversations = await tenantCollection(mongoose.connection.collection('conversations'))
     .find(
       {
         user: person.id,
@@ -246,8 +245,7 @@ async function recentChats(person, agentId, now) {
     .limit(MAX_CHATS)
     .toArray();
   const chats = await withoutAsked(conversations.map((c) => c.conversationId));
-  const messages = await mongoose.connection
-    .collection('messages')
+  const messages = await tenantCollection(mongoose.connection.collection('messages'))
     .find(
       {
         user: person.id,

@@ -62,6 +62,33 @@ One process serving two tenants, or a person belonging to two, is not built. It 
 - services that resolve their tenant file, state and roles from `tid` per request, with every stored record keyed by tenant;
 - a decision on whether job keys are per installation or per tenant.
 
+## Keeping tenants apart
+
+The head runs with tenant isolation strict (`TENANT_ISOLATION_STRICT=true` in `deploy/compose/compose.yml`): every query of its database names a tenant or is refused. LibreChat's own isolation plugin does it for the models, `tenantCollection` for the head's native collections, and `src/shared/tenant-db.mjs` for what the services read and write there.
+
+Which tenant a query is in:
+
+| Work | Tenant |
+| --- | --- |
+| a signed-in request | the account's membership (`user.tenantId`); an account without one is refused |
+| a request with no head session (sign-in, a machine's key, an app let in from outside, a websocket upgrade) | the installation's, `VERA_TENANT_ID` |
+| startup seeding, the timed jobs, operator scripts in `config/` | the installation's |
+| a service | the id of the tenant file it loads |
+
+The collections are listed one by one in `apps/librechat/config/tenant-stamp.js`: those whose records carry the tenant, and those that do not, each with its reason. A spec fails when a model is in neither list. Three of them are worth knowing:
+
+- **The search index holds no tenant.** Every search filters on the signed-in person's id, and what it finds is read again from the database in their tenant.
+- **The audit log is scoped by its chain, and the installation's tenant is the platform's.** Its history from before isolation is on the platform chain and cannot move, since a tenant cannot be written into an entry without breaking its hash, so the installation's tenant is written and read there for good. Another tenant has a chain of its own.
+- **System grants** carry the tenant except the `ADMIN` role's platform grants, which apply to every tenant.
+
+**Records written before** get the installation's tenant, by adding the field and nothing else: as the head starts, before it writes anything, and in an update's `migrate` step inside the head that is still running (`src/install/update/migrations.mjs`). Running it again changes nothing. A release from before reads the same records as it did, so `veractl rollback` needs nothing. A restored backup of before is stamped the same way.
+
+While the update runs, the older head still writes without a tenant where no signed-in account is involved (an account made by an invitation or a sign-up), so that person may only be able to sign in to the new head once it has started again in the older one's place.
+
+While an installation is rolled back, two things are less than they were. A record its timed jobs create (what Vera's rounds note, for one) has no tenant, so a signed-in request, which the older head already filters by the account's tenant, does not see it until a head of this release starts again. And a file it had uploaded to S3 before the update cannot be deleted there: the older head compares the record's tenant with one in the object's key, which such a key does not have. Both work again after the next update.
+
+On a database with 100,000 messages the first pass took 7 s and a later one, with nothing to do, 0.5 s. The filter costs nothing where an index already holds the tenant or the query picks its records by a person's or a chat's id (the plans and the documents examined are the same). Counting one person's messages now reads the documents instead of the index alone (28 ms against 7 ms for 10,000 messages); no request path counts them.
+
 ## Updating from the shared secret
 
 Releases before this one signed and checked with one shared secret (`v1.<claims>.<HMAC-SHA256>`), so any service could sign for anyone. `veractl update` needs no stop:

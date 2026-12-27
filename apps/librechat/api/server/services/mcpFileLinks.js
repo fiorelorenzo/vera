@@ -38,7 +38,7 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const { v4: uuid } = require('uuid');
-const { logger } = require('@librechat/data-schemas');
+const { logger, getTenantId } = require('@librechat/data-schemas');
 
 /** Key on a tool result's `artifact` that carries the files already stored for this result. */
 const FILE_LINKS_ARTIFACT = 'mcp_file_links';
@@ -752,6 +752,8 @@ async function storeFile({
   const file_id = uuid();
   const fileName = `${file_id}__${deps.sanitizeFilename(name) || 'file'}`.slice(0, 255);
   const req = { user, config: appConfig, body: { conversationId } };
+  /* A tool's account object carries no tenant: the request it runs in does. */
+  const tenantId = user.tenantId ?? getTenantId();
   let filepath;
   try {
     filepath = await saveBuffer({
@@ -759,13 +761,13 @@ async function storeFile({
       buffer,
       fileName,
       ...(size ? {} : { basePath: 'uploads' }),
-      tenantId: user.tenantId,
+      tenantId,
     });
     const record = await deps.createFile(
       {
         file_id,
         user: user.id,
-        tenantId: user.tenantId,
+        tenantId,
         conversationId,
         filename: name,
         filepath,

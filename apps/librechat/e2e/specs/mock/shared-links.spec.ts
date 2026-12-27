@@ -6,6 +6,7 @@ import type { User } from '../../types';
 import cleanupUser from '../../setup/cleanupUser';
 import { applyRuntimeEnv } from '../../setup/runtimeEnv';
 import { getSecondaryE2EUser } from '../../setup/users.mock';
+import { stampSeeded } from './db';
 import {
   MOCK_ENDPOINTS,
   NEW_CHAT_PATH,
@@ -482,6 +483,7 @@ test.describe('shared chats', () => {
           updatedAt: new Date(),
         });
         legacyResourceId = insertResult.insertedId;
+        await stampSeeded(db);
 
         await page.goto(`/share/${legacyShareId}`, { timeout: 10000 });
         await expect(

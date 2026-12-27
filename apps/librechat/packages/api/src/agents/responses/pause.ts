@@ -7,7 +7,7 @@ import type { AgentExecutionEnrollment } from '../remote/lifecycle';
 import type { GenerationJob } from '~/types/stream';
 import type { Response } from './types';
 import { hasDurableAgentInterruptCheckpoint, resolveCheckpointerConfig } from '../checkpointer';
-import { checkpointOwnerNamespacePrefix } from '~/stream/checkpoints';
+import { ownsCheckpointNamespace } from '~/stream/checkpoints';
 import { buildPendingBackgroundResponse } from './background';
 import { responseTenantId } from './scope';
 
@@ -56,7 +56,7 @@ export async function pauseResponseForReview(
     job.metadata.agent_id !== record.agentId ||
     job.metadata.endpoint !== 'responses' ||
     job.metadata.conversationId !== record.conversationId ||
-    !namespace?.startsWith(checkpointOwnerNamespacePrefix(record.userId, record.tenantId)) ||
+    !ownsCheckpointNamespace(namespace, record.userId, record.tenantId) ||
     input.partial.id !== record.responseId ||
     input.partial.model !== record.agentId ||
     !interrupt.checkpointId ||

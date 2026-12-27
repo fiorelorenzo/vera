@@ -7,13 +7,54 @@
 //
 // What a migration may touch is what an installation holds: its files under the root and its database through the head's own container. It is never given the head's
 // own API (nothing is signed in while an update starts), and it never stops a service.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { HEAD_CONTAINER } from "./head-switch.mjs";
 import { compareVersions } from "./release.mjs";
 import { readJson, updatePaths, writeJson } from "./state.mjs";
 
+/** The head's own module of which collections carry the tenant (the services image has it: `deploy/install/Dockerfile`). */
+const TENANT_STAMP = fileURLToPath(new URL("../../../apps/librechat/config/tenant-stamp.js", import.meta.url));
+
+/** What runs after that module's text, inside the head: its database and its drivers, and one line saying what changed. */
+const stampInHead = (tenantId) => `
+const mongoose = require("mongoose");
+(async () => {
+  await mongoose.connect(process.env.MONGO_URI);
+  try {
+    console.log(JSON.stringify(await stampTenant(mongoose.connection.db, ${JSON.stringify(tenantId)})));
+  } finally {
+    await mongoose.disconnect();
+  }
+})().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
+`;
+
+/**
+ * Gives every record of the head's database the installation's tenant, inside the head that is running, which may be of a release from before isolation: it adds
+ * a field that release does not read. What it writes after this, the next head gives a tenant as it starts (`server/index.js`), so a head that is not running
+ * is left to that.
+ */
+export async function stampTenantRecords({ exec, tenantId, log }) {
+  const running = await exec("docker", ["inspect", "--format", "{{.State.Running}}", HEAD_CONTAINER]);
+  if (running.code !== 0 || running.stdout.trim() !== "true") {
+    log("the head is not running: the next one gives the records their tenant as it starts");
+    return;
+  }
+  const done = await exec("docker", ["exec", "-i", HEAD_CONTAINER, "node", "-"], { input: readFileSync(TENANT_STAMP, "utf8") + stampInHead(tenantId) });
+  if (done.code !== 0) throw new Error(`giving the records their tenant failed (exit ${done.code}): ${(done.stderr || done.stdout).trim().slice(-500)}`);
+  const { stamped, refused } = JSON.parse(done.stdout.trim().split("\n").at(-1));
+  const count = (counts) => Object.values(counts).reduce((sum, each) => sum + each, 0);
+  log(`${count(stamped)} records were given their tenant${count(refused) ? `; ${count(refused)} stay without one, a unique index holding them both ways (${Object.keys(refused).join(", ")})` : ""}`);
+}
+
 /** The migrations the product has, oldest first. A migration is added here in the pull request that needs it, with a test that runs it twice. */
-export const MIGRATIONS = Object.freeze([]);
+export const MIGRATIONS = Object.freeze([
+  { id: "tenant-on-records", since: "1.0.0-rc.99", description: "give every record of the head's database the installation's tenant", run: stampTenantRecords },
+]);
 
 const appliedFile = (state) => join(updatePaths(state).dir, "migrations.json");
 export const appliedIds = (state) => (existsSync(appliedFile(state)) ? readJson(appliedFile(state))?.applied ?? [] : []);

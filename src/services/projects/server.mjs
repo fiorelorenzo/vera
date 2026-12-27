@@ -47,7 +47,7 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 
 mkdirSync(join(stateDir, "repos"), { recursive: true, mode: 0o700 });
 const access = serviceAccess({ aud: "projects" });
-const mongo = createMongo();
+const mongo = createMongo({ tenantId: loadTenant(tenantDir()).id });
 const records = createRecords({ mongo });
 const store = createStore({ root: join(stateDir, "repos") });
 let last = null;

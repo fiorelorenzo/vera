@@ -3,6 +3,7 @@
 // are what a plan covered, not what was billed; a row a person's own API key paid is theirs, not the installation's). Throws when the
 // database cannot be read: the caller logs `unmeasured`, never a zero in its place.
 import { mongoUri } from "../shared/mongo-uri.mjs";
+import { tenantDb } from "../shared/tenant-db.mjs";
 
 const CREDITS_PER_USD = 1e6;
 const SUBSCRIPTION_KINDS = ["subscription"];
@@ -15,13 +16,13 @@ export function spendPipeline(from, to) {
   ];
 }
 
-/** Which of these account ids the head still has. Throws when the database cannot be read. */
-export async function readAccounts(ids, { uri = mongoUri(), connect = async (u) => new (await import("mongodb")).MongoClient(u, { serverSelectionTimeoutMS: 10_000 }) } = {}) {
+/** Which of these account ids the head still has in the tenant. Throws when the database cannot be read. */
+export async function readAccounts(ids, { tenantId, uri = mongoUri(), connect = async (u) => new (await import("mongodb")).MongoClient(u, { serverSelectionTimeoutMS: 10_000 }) } = {}) {
   const { ObjectId } = await import("mongodb");
   const client = await connect(uri);
   try {
     await client.connect();
-    const users = client.db().collection("users");
+    const users = tenantDb(client.db(), tenantId).collection("users");
     const rows = await users.find({ _id: { $in: ids.map((id) => new ObjectId(id)) } }, { projection: { _id: 1 } }).toArray();
     // A database that holds no account at all (the wrong one, one being restored) says nothing about anybody.
     if (rows.length === 0 && !(await users.findOne({}, { projection: { _id: 1 } }))) throw new Error("the head's database holds no account");
@@ -33,14 +34,14 @@ export async function readAccounts(ids, { uri = mongoUri(), connect = async (u) 
 
 /**
  * @param {{ from: Date, to: Date }} period
- * @param {{ uri?: string, connect?: (uri: string) => Promise<{ connect: () => Promise<unknown>, db: () => any, close: () => Promise<void> }> }} [deps]
+ * @param {{ tenantId: string, uri?: string, connect?: (uri: string) => Promise<{ connect: () => Promise<unknown>, db: () => any, close: () => Promise<void> }> }} [deps]
  * @returns {Promise<Array<{ userId: string, costUsd: number }>>}
  */
-export async function readSpend({ from, to }, { uri = mongoUri(), connect = async (u) => new (await import("mongodb")).MongoClient(u, { serverSelectionTimeoutMS: 10_000 }) } = {}) {
+export async function readSpend({ from, to }, { tenantId, uri = mongoUri(), connect = async (u) => new (await import("mongodb")).MongoClient(u, { serverSelectionTimeoutMS: 10_000 }) } = {}) {
   const client = await connect(uri);
   try {
     await client.connect();
-    const rows = await client.db().collection("transactions").aggregate(spendPipeline(from, to)).toArray();
+    const rows = await tenantDb(client.db(), tenantId).collection("transactions").aggregate(spendPipeline(from, to)).toArray();
     return rows.filter((row) => row._id != null).map((row) => ({ userId: String(row._id), costUsd: row.credits / CREDITS_PER_USD }));
   } finally {
     await client.close();

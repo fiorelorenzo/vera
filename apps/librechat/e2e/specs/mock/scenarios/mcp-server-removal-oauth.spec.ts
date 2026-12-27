@@ -37,6 +37,8 @@ function suiteResults(suite: keyof typeof SUITES): JestAssertion[] {
   const { cwd, spec } = SUITES[suite];
   const result = spawnSync(JEST, [spec, '--json', '--maxWorkers=2'], {
     cwd: resolve(repoRoot, cwd),
+    /* TENANT-ONLY: these suites call the services with no request and no tenant; the head of this run is strict, they are not. */
+    env: { ...process.env, TENANT_ISOLATION_STRICT: 'false' },
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
     timeout: 240_000,

@@ -330,3 +330,16 @@ describe('stampTenantOnDocument', () => {
     expect(unscopedDocument.tenantId).toBeUndefined();
   });
 });
+
+describe('a write that names the tenant as undefined (TENANT-ONLY)', () => {
+  it('is not a change of tenant, and the field is dropped', () => {
+    const scope: TenantScope = { kind: 'scoped', tenantId: 'tenant-a' };
+    const result = sanitizeTenantMutation(
+      scope,
+      { $set: { tenantId: undefined, name: 'kept' } },
+      'guard',
+    );
+    expect(result.update).toEqual({ $set: { name: 'kept' } });
+    expect(() => sanitizeTenantMutation(scope, { $set: { tenantId: null } }, 'guard')).toThrow();
+  });
+});

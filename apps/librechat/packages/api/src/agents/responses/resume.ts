@@ -30,7 +30,7 @@ import {
 } from '../hitl/policy';
 import { hasDurableAgentInterruptCheckpoint, resolveCheckpointerConfig } from '../checkpointer';
 import { getChatProjectContextKey, resolveChatProjectContext } from '~/projects/context';
-import { checkpointOwnerNamespacePrefix } from '~/stream/checkpoints';
+import { isFromBeforeIsolation, ownsCheckpointNamespace } from '~/stream/checkpoints';
 import { getResumeAgentSnapshot } from '../hitl/inspection';
 import { preflightResumeContent } from '../hitl/preflight';
 import { getLookupConcurrency } from '~/utils/concurrency';
@@ -105,7 +105,7 @@ export function createResponseResumeValidation(deps: ResponseResumeValidationDep
       current.type !== pinned.type ||
       current.checkpointCollectionName !== pinned.checkpointCollectionName ||
       current.checkpointWritesCollectionName !== pinned.checkpointWritesCollectionName ||
-      !namespace?.startsWith(checkpointOwnerNamespacePrefix(record.userId, record.tenantId)) ||
+      !ownsCheckpointNamespace(namespace, record.userId, record.tenantId) ||
       !record.review?.checkpointId ||
       !action.interruptId ||
       !(await hasDurableAgentInterruptCheckpoint(record.conversationId, retained.data, {
@@ -307,7 +307,8 @@ export function createResponseResumeAdmission(deps: ResponseResumeAdmissionDepen
       job != null &&
       job.createdAt === record.generationCreatedAt &&
       job.metadata.userId === record.userId &&
-      responseTenantId(job.metadata.tenantId) === responseTenantId(record.tenantId) &&
+      (responseTenantId(job.metadata.tenantId) === responseTenantId(record.tenantId) ||
+        (!job.metadata.tenantId && isFromBeforeIsolation(record.tenantId))) &&
       job.metadata.agent_id === record.agentId &&
       job.metadata.endpoint === 'responses' &&
       job.metadata.conversationId === record.conversationId &&
@@ -315,11 +316,7 @@ export function createResponseResumeAdmission(deps: ResponseResumeAdmissionDepen
     let job = await deps.jobs.getJob(responseId);
     if (!matches(job)) return unavailable;
     const checkpointNamespace = job.metadata.checkpointNamespace;
-    if (
-      !checkpointNamespace?.startsWith(
-        checkpointOwnerNamespacePrefix(record.userId, record.tenantId),
-      )
-    )
+    if (!ownsCheckpointNamespace(checkpointNamespace, record.userId, record.tenantId))
       return unavailable;
     const alreadyResolved = (value: GenerationJob) =>
       value.status === 'running' &&

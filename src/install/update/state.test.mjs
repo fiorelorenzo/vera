@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HEAD_PORT, NEXT_PORT, readActive, renderSwitchCaddyfile, switchPaths, writeSwitch } from "./head-switch.mjs";
-import { MIGRATIONS, appliedIds, pendingMigrations, runMigrations } from "./migrations.mjs";
+import { MIGRATIONS, stampTenantRecords, appliedIds, pendingMigrations, runMigrations } from "./migrations.mjs";
 import { currentRecord, restoreSnapshot, snapshot, updatePaths, updateRunning, writeJson, backupLockFile, backupRunning, holdBackupLock } from "./state.mjs";
 import { REGISTRY_LOGIN, readRegistryLogin, withDockerLogin } from "./login.mjs";
 
@@ -106,7 +106,34 @@ test("a migration runs once, in order, and a failure leaves the ones before it d
     assert.deepEqual(log, ["a", "b"], "a ran once across both attempts");
     assert.deepEqual(await runMigrations({ list, state: dir, version: "1.2.5", context: {} }), []);
     assert.throws(() => pendingMigrations({ list: [list[0], list[0]], applied: [], version: "1.2.0" }), /two migrations are called a/);
-    assert.deepEqual(MIGRATIONS, [], "the product has no data migration yet");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the records get the installation's tenant inside the running head, and running it twice does it once", async () => {
+  const dir = scratch();
+  try {
+    const calls = [];
+    const logs = [];
+    let running = "true\n";
+    const exec = async (cmd, args, opts) => {
+      calls.push({ args, input: opts?.input });
+      return args[0] === "inspect" ? { code: 0, stdout: running, stderr: "" } : { code: 0, stdout: '{"stamped":{"messages":3,"users":1},"refused":{}}\n', stderr: "" };
+    };
+    const context = { exec, tenantId: "alpha", log: (line) => logs.push(line) };
+    const last = MIGRATIONS.at(-1).since;
+    assert.deepEqual(await runMigrations({ state: dir, version: last, context }), ["tenant-on-records"]);
+    assert.deepEqual(await runMigrations({ state: dir, version: last, context }), []);
+    const ran = calls.filter((call) => call.args[0] === "exec");
+    assert.equal(ran.length, 1);
+    assert.deepEqual(ran[0].args, ["exec", "-i", "vera-librechat", "node", "-"]);
+    assert.match(ran[0].input, /async function stampTenant\(db, tenantId\)[\s\S]*stampTenant\(mongoose\.connection\.db, "alpha"\)/);
+    assert.doesNotThrow(() => new Function(ran[0].input), "what is piped into the head parses");
+    assert.match(logs.join("\n"), /4 records were given their tenant/);
+    running = "false\n";
+    await stampTenantRecords(context);
+    assert.equal(calls.filter((call) => call.args[0] === "exec").length, 1, "a head that is not running is left to give them as it starts");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { getPrimaryE2EUser } from '../../../setup/users.mock';
 import { withMongo } from '../db';
+import { E2E_TENANT_ID } from '../../../setup/env';
 
 /**
  * `interface.termsOfService.modalAcceptance` is enforced by the server: a user who has not
@@ -106,7 +107,9 @@ async function startOAuth(
     {
       method,
       headers: session.headers,
-      params: mcp ? { userId: session.userId, flowId: `${session.userId}:e2e-server` } : {},
+      params: mcp
+        ? { userId: session.userId, flowId: `tenant:${E2E_TENANT_ID}:${session.userId}:e2e-server` }
+        : {},
       failOnStatusCode: false,
       maxRedirects: 0,
     },

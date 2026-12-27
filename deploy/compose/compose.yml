@@ -163,6 +163,8 @@ services:
       # Who the head signs for and with what (`src/secrets/identity.mjs`): the private key is mounted into the head alone. The keyring says whether
       # services of before still have to understand it (the release of the update).
       - VERA_TENANT_ID=${VERA_TENANT_ID:-vera}
+      # Every query of the head's database names a tenant or is refused (docs/develop/identity.md, "Keeping tenants apart").
+      - TENANT_ISOLATION_STRICT=true
       - VERA_IDENTITY_SIGNING_KEY_FILE=/run/vera/identity-head.pem
       - VERA_IDENTITY_KEYRING_FILE=/run/vera/identity.d/keyring.json
     volumes:
@@ -222,6 +224,7 @@ services:
       - PORT=${VERA_HEAD_NEXT_PORT:-3082}
       - SCHEDULES_DISABLED=true
       - VERA_TENANT_ID=${VERA_TENANT_ID:-vera}
+      - TENANT_ISOLATION_STRICT=true
       - VERA_IDENTITY_SIGNING_KEY_FILE=/run/vera/identity-head.pem
       - VERA_IDENTITY_KEYRING_FILE=/run/vera/identity.d/keyring.json
 

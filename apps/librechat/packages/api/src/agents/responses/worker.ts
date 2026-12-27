@@ -8,7 +8,7 @@ import type { TurnConversationRequest } from '~/conversations/save';
 import type { ResponseResumeAdmissionResult } from './types';
 import type { ContextRequest } from '~/middleware/tenant';
 import type { ServerRequest } from '~/types/http';
-import { checkpointOwnerNamespacePrefix } from '~/stream/checkpoints';
+import { ownsCheckpointNamespace } from '~/stream/checkpoints';
 import { responseTenantId, isResponseTenantId } from './scope';
 import { tenantContextMiddleware } from '~/middleware/tenant';
 
@@ -228,9 +228,7 @@ export function createBackgroundResponseWorkerAuth(
             record.resume.state !== 'admitted' ||
             record.status !== 'in_progress' ||
             record.cancellationRequestedAt != null ||
-            !result.checkpointNamespace.startsWith(
-              checkpointOwnerNamespacePrefix(record.userId, record.tenantId),
-            ) ||
+            !ownsCheckpointNamespace(result.checkpointNamespace, record.userId, record.tenantId) ||
             !(await deps.authorize(record, user))
           )
             return deny();

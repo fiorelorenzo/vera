@@ -7,6 +7,7 @@
  * machine's calls are.
  */
 const mongoose = require('mongoose');
+const { tenantSchema } = require('../tenantScope');
 const { logger } = require('@librechat/data-schemas');
 
 const KEPT_SECONDS = 90 * 24 * 60 * 60;
@@ -15,7 +16,7 @@ function callModel() {
   if (mongoose.models.TenantOutsideCall) {
     return mongoose.models.TenantOutsideCall;
   }
-  const schema = new mongoose.Schema(
+  const schema = tenantSchema(
     {
       userId: { type: String, required: true },
       grantId: { type: String, required: true },

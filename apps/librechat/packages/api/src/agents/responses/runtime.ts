@@ -35,7 +35,7 @@ import {
   LIBRECHAT_CHECKPOINT_NAMESPACE_KEY,
 } from '../checkpointer';
 import { combineResponseSegments, seedResponseAggregator } from './segments';
-import { checkpointOwnerNamespacePrefix } from '~/stream/checkpoints';
+import { ownsCheckpointNamespace } from '~/stream/checkpoints';
 import {
   getRunSubagentTools,
   getRunSubagentDefinitions,
@@ -769,7 +769,7 @@ export function createResponseExecutionRuntime(
           job.metadata.endpoint !== 'responses' ||
           job.metadata.responseMessageId !== record.responseId ||
           job.metadata.conversationId !== record.conversationId ||
-          !namespace?.startsWith(checkpointOwnerNamespacePrefix(record.userId, record.tenantId))
+          !ownsCheckpointNamespace(namespace, record.userId, record.tenantId)
         )
           throw new Error('Response checkpoint enrollment identity unavailable');
         const settings = resolveCheckpointerConfig(

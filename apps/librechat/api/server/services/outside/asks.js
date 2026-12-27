@@ -12,6 +12,7 @@
  */
 const { randomUUID } = require('node:crypto');
 const mongoose = require('mongoose');
+const { tenantSchema } = require('~/server/services/tenantScope');
 const { logger } = require('@librechat/data-schemas');
 const { createAgentTriggerEnvelope, GenerationJobManager } = require('@librechat/api');
 const { Constants, ContentTypes } = require('librechat-data-provider');
@@ -54,7 +55,7 @@ function askModel() {
   if (mongoose.models.TenantOutsideAsk) {
     return mongoose.models.TenantOutsideAsk;
   }
-  const schema = new mongoose.Schema(
+  const schema = tenantSchema(
     {
       askId: { type: String, required: true, unique: true },
       userId: { type: String, required: true },

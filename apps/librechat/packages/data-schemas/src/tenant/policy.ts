@@ -87,9 +87,7 @@ export function currentTenantScope(): TenantScope {
 export function resolveTenantScope(operation: string): TenantScope {
   const scope = currentTenantScope();
   if (scope.kind === 'unscoped' && isTenantIsolationStrict()) {
-    throw new TenantIsolationError(
-      `[TenantIsolation] ${operation} attempted without tenant context in strict mode`,
-    );
+    throw refusal(`[TenantIsolation] ${operation} attempted without tenant context in strict mode`);
   }
   return scope;
 }
@@ -193,14 +191,24 @@ function writeOperator(
   target[operator] = rest;
 }
 
+/**
+ * TENANT-ONLY: a refusal is logged where it is made, with where it was asked from: a caller that nothing awaits, or one that
+ * catches and answers something milder, would otherwise hide a query that runs outside its tenant.
+ */
+function refusal(message: string): TenantIsolationError {
+  const error = new TenantIsolationError(message);
+  logger.error(`${message} (refused)\n${error.stack}`);
+  return error;
+}
+
 function assertSameTenant(scope: TenantScope, value: unknown, mode: TenantMutationMode): void {
-  if (mode === 'strip') {
+  /* TENANT-ONLY: `tenantId: undefined` says nothing about the tenant (a write built from an account object that does not carry
+     it), and the field is stripped either way. */
+  if (mode === 'strip' || value === undefined) {
     return;
   }
   if (scope.kind === 'scoped' && value !== scope.tenantId) {
-    throw new TenantIsolationError(
-      '[TenantIsolation] Cross-tenant tenantId mutation is not allowed',
-    );
+    throw refusal('[TenantIsolation] Cross-tenant tenantId mutation is not allowed');
   }
 }
 
@@ -222,9 +230,7 @@ export function scopeReplacement(
   const tenantId = scope.kind === 'scoped' ? scope.tenantId : undefined;
 
   if ('tenantId' in replacement && replacement.tenantId !== tenantId) {
-    throw new TenantIsolationError(
-      '[TenantIsolation] Modifying tenantId via replacement is not allowed',
-    );
+    throw refusal('[TenantIsolation] Modifying tenantId via replacement is not allowed');
   }
 
   if (tenantId && !('tenantId' in replacement)) {
@@ -253,9 +259,7 @@ export function tenantWritePredicate(
     scope.kind !== 'system' &&
     (scope.kind !== 'scoped' || tenantId !== scope.tenantId)
   ) {
-    throw new TenantIsolationError(
-      '[TenantIsolation] Cross-tenant tenantId mutation is not allowed',
-    );
+    throw refusal('[TenantIsolation] Cross-tenant tenantId mutation is not allowed');
   }
   if (scope.kind !== 'scoped') {
     return undefined;
@@ -279,8 +283,6 @@ export function stampTenantOnDocument(scope: TenantScope, document: TenantDocume
     return;
   }
   if (isTenantIsolationStrict() && document.tenantId !== scope.tenantId) {
-    throw new TenantIsolationError(
-      '[TenantIsolation] Document tenantId does not match current tenant context',
-    );
+    throw refusal('[TenantIsolation] Document tenantId does not match current tenant context');
   }
 }

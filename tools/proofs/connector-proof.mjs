@@ -415,6 +415,8 @@ moduleAlias.addAlias('~', '/app/api');
 const { connectDb } = require('~/db');
 (async () => {
   await connectDb();
+  const { tenantStorage, installationTenantId } = require('@librechat/data-schemas');
+  if (installationTenantId()) tenantStorage.enterWith({ tenantId: installationTenantId() });
   const models = require('~/models');
   const mongoose = require('mongoose');
   if (process.env.PROOF_MODE === 'delete') {

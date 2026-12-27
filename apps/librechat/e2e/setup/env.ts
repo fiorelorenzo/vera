@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import path from 'path';
 
 const DEFAULT_BASE_URL = 'http://localhost:3080';
+/** TENANT-ONLY: the tenant the e2e head serves, with isolation strict as an installation runs it. */
+export const E2E_TENANT_ID = 'e2e';
 const DEFAULT_MONGO_URI = 'mongodb://127.0.0.1:27017/LibreChat-e2e';
 const GENERATED_CREDS_KEY = crypto.randomBytes(32).toString('hex');
 const GENERATED_CREDS_IV = crypto.randomBytes(16).toString('hex');

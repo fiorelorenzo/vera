@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const {
+  runAsSystem,
   createMethods,
   createToolFavoriteMethods,
   createPostgresFavoriteBackend,
@@ -38,7 +39,8 @@ const seedDatabase = async () => {
   await methods.initializeRoles();
   await methods.seedDefaultRoles();
   await methods.ensureDefaultCategories();
-  await methods.seedSystemGrants();
+  /* TENANT-ONLY: the ADMIN role's grants are the platform's, whichever tenant the seed runs in (`config/tenant-stamp.js`). */
+  await runAsSystem(methods.seedSystemGrants);
 };
 
 module.exports = {

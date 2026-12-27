@@ -12,7 +12,7 @@ const passport = require('passport');
 const compression = require('compression');
 const cookieParser = require('cookie-parser');
 const mongoSanitize = require('express-mongo-sanitize');
-const { logger, runAsSystem } = require('@librechat/data-schemas');
+const { logger, runAsSystem, runInTenant, runAsInstallation } = require('@librechat/data-schemas');
 const {
   unsentOnExpiry,
   isEnabled,
@@ -239,6 +239,8 @@ const startServer = async () => {
   await connectDb();
 
   logger.info('Connected to MongoDB');
+  /** TENANT-ONLY: before anything writes, records without a tenant get the installation's. */
+  await require('./services/tenantScope').stampInstallationRecords();
   startCodeEnvironmentLifecycleReconciler({ mongoose });
   indexSync().catch((err) => {
     logger.error('[indexSync] Background sync failed:', err);
@@ -265,7 +267,8 @@ const startServer = async () => {
     );
   }
 
-  await runAsSystem(seedDatabase);
+  /* TENANT-ONLY: `runAsInstallation`, so what is seeded is the installation's tenant's where isolation is strict. */
+  await runAsInstallation(seedDatabase);
   /* Recover stuck `status: 'pending'` records from a crash mid-render.
    * `runAsSystem` is required — `File` is tenant-isolated and strict
    * mode rejects unscoped queries. Lazy sweep in the preview endpoint
@@ -334,7 +337,8 @@ const startServer = async () => {
       `[toolApproval] a readCalls or askCalls rule cannot be honoured, its calls always ask: ${problem}`,
     );
   }
-  await runAsSystem(async () => {
+  /** TENANT-ONLY: as the seed above. */
+  await runAsInstallation(async () => {
     await performStartupChecks(appConfig);
     await updateInterfacePermissions({
       appConfig,
@@ -736,16 +740,20 @@ const startServer = async () => {
             'Resolve the cause logged above and restart.',
         );
       }
-      /** TENANT-ONLY: arms the quick prompts job where the tenant turned the feature on; never stops the head. */
-      require('./services/quickPrompts').startQuickPromptsJob();
-      /** TENANT-ONLY: arms the check for something new, which starts Vera's rounds; never stops the head. */
-      require('./services/initiative/start').startInitiativeCheck();
-      /** TENANT-ONLY: ends the guests whose days ran out (sessions, grants), once a minute; a request or a sign-in is refused from the first moment either way. */
-      require('./services/tenantGuests').startGuestSweep();
-      /** TENANT-ONLY: takes up the erasures a restart or a failure left unfinished, every half minute (`services/tenantErasure.js`). */
-      require('./services/tenantErasure').startErasureRunner();
-      /** TENANT-ONLY: records the end of an app's access whose day has passed, where apps may be let in. */
-      require('./services/outside/access').startOutsideSweep();
+      /* TENANT-ONLY: the timed jobs are armed inside the installation's tenant, which their timers keep: each applies this
+         installation's settings, so it works on its tenant's records and on no other's. */
+      await runInTenant(undefined, async () => {
+        /** TENANT-ONLY: arms the quick prompts job where the tenant turned the feature on; never stops the head. */
+        require('./services/quickPrompts').startQuickPromptsJob();
+        /** TENANT-ONLY: arms the check for something new, which starts Vera's rounds; never stops the head. */
+        require('./services/initiative/start').startInitiativeCheck();
+        /** TENANT-ONLY: ends the guests whose days ran out (sessions, grants), once a minute; a request or a sign-in is refused from the first moment either way. */
+        require('./services/tenantGuests').startGuestSweep();
+        /** TENANT-ONLY: takes up the erasures a restart or a failure left unfinished, every half minute (`services/tenantErasure.js`). */
+        require('./services/tenantErasure').startErasureRunner();
+        /** TENANT-ONLY: records the end of an app's access whose day has passed, where apps may be let in. */
+        require('./services/outside/access').startOutsideSweep();
+      });
       serverReady = true;
       logger.info('Server readiness checks passing.');
     } catch (initErr) {

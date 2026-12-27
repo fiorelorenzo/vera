@@ -1,7 +1,8 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Erasing a person").
  *
- * What the head keeps so an erasure touches the right things, in native collections:
+ * What the head keeps so an erasure touches the right things, in native collections. Accounts are found by address across tenants
+ * on purpose, and ids name one record in one tenant (`config/tenant-stamp.js`):
  *
  *   tenanterasedaccounts    `{ _id: <opaque id> }` of every account that is being or has been erased. Background passes ask before they
  *                           start and before their last write, so nothing writes such a person back. The opaque id names nobody.
@@ -11,6 +12,7 @@
  *                           before is never used to match. A person's rows go when they are erased.
  */
 const mongoose = require('mongoose');
+const { runAsSystem, tenantMatch } = require('@librechat/data-schemas');
 const { erasedIdOf } = require('./tenantIdentity');
 
 const ERASED = 'tenanterasedaccounts';
@@ -43,22 +45,30 @@ async function isErased(userId) {
   );
 }
 
-/** Records these projects as shared once, whatever becomes of their grants. */
+/** Records these projects as shared once, whatever becomes of their grants, each with the tenant of the context. */
 async function rememberShared(ids) {
   if (ids.length === 0) {
     return;
   }
+  const tenant = tenantMatch('Remembering shared projects');
   await collection(SHARED).bulkWrite(
     ids.map((id) => ({
-      replaceOne: { filter: { _id: String(id) }, replacement: {}, upsert: true },
+      updateOne: {
+        filter: { _id: String(id) },
+        update: { $setOnInsert: { _id: String(id), ...tenant } },
+        upsert: true,
+      },
     })),
   );
 }
 
-/** Every project that has a grant now. */
+/** Every project of the tenant that has a grant now. */
 async function rememberAllShared() {
   await rememberShared(
-    await mongoose.models.AclEntry.collection.distinct('resourceId', { resourceType: 'project' }),
+    await mongoose.models.AclEntry.collection.distinct('resourceId', {
+      resourceType: 'project',
+      ...tenantMatch('Listing shared projects'),
+    }),
   );
 }
 
@@ -85,7 +95,8 @@ async function rememberAddress(userId, email) {
 
 /** The address every account has now. */
 async function rememberAllAddresses() {
-  const accounts = await mongoose.models.User.find({}, '_id email').lean();
+  /** Across tenants: an address is matched only when no account of any tenant has had it. */
+  const accounts = await runAsSystem(async () => mongoose.models.User.find({}, '_id email').lean());
   for (const account of accounts) {
     await rememberAddress(account._id, account.email);
   }
@@ -103,9 +114,12 @@ async function exclusiveAddresses(userId, email) {
   const exclusive = [];
   const ObjectId = mongoose.Types.ObjectId;
   for (const address of mine) {
+    /** Across tenants, as above: an account of another tenant keeps the address out of the match. */
+    const account = await runAsSystem(async () =>
+      mongoose.models.User.exists({ email: address, _id: { $ne: new ObjectId(userId) } }),
+    );
     const held =
-      (await mongoose.models.User.exists({ email: address, _id: { $ne: new ObjectId(userId) } })) !=
-        null ||
+      account != null ||
       (await collection(ADDRESSES).countDocuments(
         { email: address, userId: { $ne: String(userId) } },
         { limit: 1 },

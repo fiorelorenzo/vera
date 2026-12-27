@@ -2,17 +2,17 @@
  * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "Asking a voice".
  *
  * The chats an outside app's question made (`asks.js`): what Vera learns or prepares in the background leaves them out, since
- * what they hold is the app's words and what answered them. Its own module, with no dependency, so any reader can ask it.
+ * what they hold is the app's words and what answered them. Its own module, with no dependency of Vera's own, so any reader can ask it.
  */
 const mongoose = require('mongoose');
+const { tenantCollection } = require('@librechat/data-schemas');
 
 /** `conversationIds` without the asked ones, in order. `src/shared/asked-chats.mjs` is the services' same read. */
 async function withoutAsked(conversationIds, connection = mongoose.connection) {
   if (conversationIds.length === 0) {
     return [];
   }
-  const rows = await connection
-    .collection('tenantoutsideasks')
+  const rows = await tenantCollection(connection.collection('tenantoutsideasks'))
     .find({ conversationId: { $in: conversationIds } }, { projection: { conversationId: 1 } })
     .toArray();
   const asked = new Set(rows.map((row) => row.conversationId));
@@ -24,8 +24,7 @@ async function withoutAsked(conversationIds, connection = mongoose.connection) {
  * in one is the app's question, and is said to be where it is answered outside the thread that says it.
  */
 async function appsOfChats(userId, conversationIds, connection = mongoose.connection) {
-  const asked = await connection
-    .collection('tenantoutsideasks')
+  const asked = await tenantCollection(connection.collection('tenantoutsideasks'))
     .find(
       { userId: String(userId), conversationId: { $in: conversationIds } },
       { projection: { conversationId: 1, grantId: 1 } },
@@ -34,8 +33,7 @@ async function appsOfChats(userId, conversationIds, connection = mongoose.connec
   if (asked.length === 0) {
     return new Map();
   }
-  const accesses = await connection
-    .collection('tenantoutsideaccesses')
+  const accesses = await tenantCollection(connection.collection('tenantoutsideaccesses'))
     .find(
       { grantId: { $in: asked.map((row) => row.grantId) } },
       { projection: { grantId: 1, name: 1 } },

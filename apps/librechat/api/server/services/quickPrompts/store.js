@@ -16,12 +16,12 @@
  *   cleared       the person cleared their suggestions: the set is gone and the job no longer runs for them
  */
 const mongoose = require('mongoose');
-const { buildIndexWithRetry } = require('@librechat/data-schemas');
+const { buildIndexWithRetry, tenantCollection } = require('@librechat/data-schemas');
 
 const COLLECTION = 'quickprompts';
 let indexed = null;
 
-/** The collection, with its unique index on `user` created once per process. */
+/** The collection, in the tenant of the context, with its unique index on `user` created once per process. */
 async function quickPromptsCollection() {
   const collection = mongoose.connection.collection(COLLECTION);
   indexed ??= buildIndexWithRetry(
@@ -32,7 +32,7 @@ async function quickPromptsCollection() {
     throw error;
   });
   await indexed;
-  return collection;
+  return tenantCollection(collection);
 }
 
 /** The person's document, or null. */

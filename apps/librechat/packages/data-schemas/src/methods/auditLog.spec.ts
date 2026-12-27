@@ -5,6 +5,7 @@ import type * as t from '~/types';
 import auditLogSchema, { GENESIS_HASH, PLATFORM_CHAIN_KEY } from '~/schema/auditLog';
 import { AUDIT_ACTIONS, AUDIT_ACTION_CATEGORY } from '~/types/admin';
 import { auditChainKey, createAuditLogMethods } from './auditLog';
+import { resetTenantStrictCache } from '~/tenant/policy';
 import logger from '~/config/winston';
 
 jest.mock('~/config/winston', () => ({
@@ -717,5 +718,33 @@ describe('redactAuditPerson (TENANT-ONLY)', () => {
       }),
     ).rejects.toThrow('does not verify');
     expect((await chain())[0].actor.name).toBe('grace@example.com');
+  });
+});
+
+describe("the installation's tenant and the history from before isolation (TENANT-ONLY)", () => {
+  const env = { ...process.env };
+  afterEach(() => {
+    process.env = { ...env };
+    resetTenantStrictCache();
+  });
+
+  it('lists and verifies an entry written before the accounts had a tenant', async () => {
+    const entry = {
+      action: 'role.synced' as const,
+      actor: { type: 'system' as const, name: 'test' },
+      target: { type: 'role' as const, id: 'USER' },
+    };
+    await methods.recordAuditEntry(entry);
+
+    process.env.TENANT_ISOLATION_STRICT = 'true';
+    process.env.VERA_TENANT_ID = 'home';
+    resetTenantStrictCache();
+    await methods.recordAuditEntry({ ...entry, tenantId: 'home' });
+    await methods.recordAuditEntry({ ...entry, tenantId: 'other' });
+
+    const page = await methods.listAuditLogPage('home', {});
+    expect(page.entries).toHaveLength(2);
+    expect(await methods.verifyAuditChain('home')).toMatchObject({ ok: true, checked: 2 });
+    expect((await methods.listAuditLogPage('other', {})).entries).toHaveLength(1);
   });
 });

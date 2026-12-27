@@ -10,6 +10,7 @@
 const crypto = require('node:crypto');
 const uap = require('ua-parser-js');
 const mongoose = require('mongoose');
+const { tenantSchema } = require('./tenantScope');
 const { logger } = require('@librechat/data-schemas');
 const { isEnabled, personLanguage, shouldUseSecureCookie } = require('@librechat/api');
 const { defaultMailer, mailOn } = require('./tenantMail');
@@ -26,7 +27,7 @@ function deviceModel() {
   if (mongoose.models.TenantSignInDevice) {
     return mongoose.models.TenantSignInDevice;
   }
-  const schema = new mongoose.Schema({
+  const schema = tenantSchema({
     userId: { type: String, required: true },
     hash: { type: String, required: true },
     at: { type: Date, default: Date.now, expires: DEVICE_SECONDS },

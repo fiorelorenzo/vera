@@ -10,6 +10,7 @@
  * end was told. Never the key or its hash. A key with no such record was made before the rules.
  */
 const mongoose = require('mongoose');
+const { tenantSchema } = require('../tenantScope');
 const { logger } = require('@librechat/data-schemas');
 const { outsideConfig } = require('./config');
 const { reachOf } = require('./apps');
@@ -28,7 +29,7 @@ function keyModel() {
   if (mongoose.models.TenantProgramKey) {
     return mongoose.models.TenantProgramKey;
   }
-  const schema = new mongoose.Schema(
+  const schema = tenantSchema(
     {
       keyId: { type: String, required: true, unique: true },
       userId: { type: String, required: true, index: true },
@@ -168,7 +169,7 @@ function runModel() {
   if (mongoose.models.TenantProgramRun) {
     return mongoose.models.TenantProgramRun;
   }
-  const schema = new mongoose.Schema(
+  const schema = tenantSchema(
     {
       userId: { type: String, required: true },
       conversationId: { type: String, required: true },

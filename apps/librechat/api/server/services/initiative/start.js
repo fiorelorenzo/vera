@@ -5,7 +5,7 @@
  * Whether it does anything is asked at every tick, so switching the rounds on needs no restart.
  */
 const mongoose = require('mongoose');
-const { logger } = require('@librechat/data-schemas');
+const { logger, tenantCollection } = require('@librechat/data-schemas');
 const { personLanguage } = require('@librechat/api');
 const db = require('~/models');
 const matters = require('~/server/services/matters');
@@ -29,8 +29,7 @@ const MAX_CANDIDATES = 200;
 
 /** The people with a conversation in the last 30 days: an account nobody uses is not checked. */
 async function candidates() {
-  const rows = await mongoose.connection
-    .collection('conversations')
+  const rows = await tenantCollection(mongoose.connection.collection('conversations'))
     .aggregate([
       { $match: { updatedAt: { $gte: new Date(Date.now() - ACTIVE_WINDOW_MS) } } },
       { $group: { _id: '$user' } },

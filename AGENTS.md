@@ -77,6 +77,7 @@ src/
   browsers/       a client voice's Chrome: profiles, the broker's docker calls, `for-tenant.mjs` (every call answers `NotEnabled` when `features.browser` is off),
                   cookie injection, page close, the session reader; image under `deploy/browser-container/` (docs/develop/servers/browser-container.md)
   shared/         what several parts use and none owns: tool costing, durations, push helpers, socket forwarding, the egress proxy, CA and leases,
+                  the head's database as one tenant's (`tenant-db.mjs`: a service reads and writes it only so, docs/develop/identity.md),
                   the step of a bounded research loop (`research/`),
                   and the runtime interface a service runs a program over somebody else's files through (`runtime/`)
   services/       one directory per service of an installation, each a compose service:

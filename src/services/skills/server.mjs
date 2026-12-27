@@ -67,7 +67,7 @@ const token = readFileSync(tokenFile, "utf8").trim();
 
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 
-const mongo = createMongo();
+const mongo = createMongo({ tenantId: tenant.id });
 // The team skills' API, and the identity every chat tool acts as. The tenant file is read again for every request, so a
 // role changed in Settings takes effect on the next call; the last good copy stands when the file is mid-edit.
 let lastTenant = tenant;
