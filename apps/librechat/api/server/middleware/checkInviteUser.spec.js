@@ -59,6 +59,17 @@ describe('checkInviteUser', () => {
     expect(mockDeleteTokens).not.toHaveBeenCalled();
   });
 
+  it('refuses a link of the product’s own, which this door cannot judge', async () => {
+    mockGetInvite.mockResolvedValue({ token: 'hashed', type: 'tenant_reset' });
+    const res = buildRes();
+    const next = jest.fn();
+
+    await checkInviteUser({ body: { token: 'raw-token', email: 'a@b.c' } }, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it('passes straight through when no invite token is supplied', async () => {
     const next = jest.fn();
 
