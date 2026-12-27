@@ -120,7 +120,7 @@ BEGIN
   END IF;
   SELECT v.claim, coalesce(to_jsonb(v)->>'state', 'serving') INTO marked, standing FROM public.vera_installation v LIMIT 1;
   IF marked IS NULL THEN
-    ${absent ?? (readOnly ? "RETURN;" : `INSERT INTO public.vera_installation (claim, tenant) VALUES ('\${claim}', '\${tenant}');`)}
+    ${absent ?? (readOnly ? "RETURN;" : `INSERT INTO public.vera_installation (claim, tenant) VALUES ('${claim}', '${tenant}');`)}
   ELSIF marked <> '${claim}' THEN
     RAISE EXCEPTION 'vera: the database is another installation''s memory. One database and one role per installation; if that installation is gone for good, or this one is it reinstalled, run DELETE FROM vera_installation on it';
   ELSIF standing NOT IN (${states.map((state) => `'${state}'`).join(", ")}) THEN
