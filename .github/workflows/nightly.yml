@@ -146,6 +146,11 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
+      # The pinned suite one spec of `api` runs against the head's outside server (`outsideServe.spec.js`, "the MCP conformance suite").
+      - name: Install the MCP conformance suite
+        if: matrix.workspaces == 'api'
+        run: npm ci --prefix ../../deploy/ci/mcp-conformance --ignore-scripts --no-audit --no-fund
+
       # The specs load the built packages.
       - run: npm run build:packages
 
@@ -156,6 +161,8 @@ jobs:
           JEST_TEST_TIMEOUT_MS: '120000'
           WORKSPACES: ${{ matrix.workspaces }}
           SHARD: ${{ matrix.shard }}
+          # Without it the conformance case is skipped, as on a pull request.
+          MCP_CONFORMANCE_DIR: ${{ matrix.workspaces == 'api' && format('{0}/deploy/ci/mcp-conformance', github.workspace) || '' }}
         run: |
           mkdir -p "$RUNNER_TEMP/jest"
           failed=""

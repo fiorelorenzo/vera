@@ -1,0 +1,2 @@
+# What the suite expects of a server that a server of tools alone does not offer (`outsideServe.spec.js`, "the MCP conformance suite").
+server: []

@@ -3,7 +3,9 @@
  * in-memory database and the head's own roles. The memory gate, the skills service and the projects service are one loopback
  * stand-in that records what the head asks them; each case names the rule it proves.
  */
+const { spawn } = require('node:child_process');
 const http = require('node:http');
+const { join } = require('node:path');
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
@@ -75,6 +77,7 @@ let users;
 /** What the stand-in was asked, and what it answers. */
 const asked = [];
 let answers;
+let suiteToken = null;
 
 const person = (email, role = 'USER') =>
   models.User.create({ email, name: email.split('@')[0], role, provider: 'local' });
@@ -217,6 +220,13 @@ beforeAll(async () => {
 
   const app = express();
   app.set('trust proxy', 1);
+  /* The conformance suite signs in to nothing: while its case runs, a request that carries no token is given one. */
+  app.use((req, _res, next) => {
+    if (suiteToken !== null) {
+      req.headers.authorization ??= `Bearer ${suiteToken}`;
+    }
+    next();
+  });
   app.use(require('~/server/routes/outside'));
   app.use(express.json());
   /* As `index.js` mounts it: it drops a body's keys that hold a dot. */
@@ -795,6 +805,45 @@ describe('the protocol', () => {
     expect((await post(who.token, [list, list])).status).toBe(400);
     expect((await post(who.token, { ...list, padding: 'x'.repeat(70_000) })).status).toBe(413);
   });
+});
+
+/*
+ * The official suite (`deploy/ci/mcp-conformance`, pinned; the nightly installs it) against `/mcp` with invented data: every
+ * scenario of the revision passes, but the ones listed beside it, which ask for what a server of tools alone does not offer. A
+ * listed one that starts passing fails too, so the list stays true.
+ */
+const SUITE = process.env.MCP_CONFORMANCE_DIR;
+(SUITE ? describe : describe.skip)('the MCP conformance suite', () => {
+  afterEach(() => {
+    suiteToken = null;
+  });
+
+  it.each(['2026-07-28', '2025-11-25'])(
+    'finds nothing unexpected in the revision of %s',
+    async (revision) => {
+      const who = await connect();
+      await open(everything);
+      suiteToken = who.token;
+      const suite = spawn(process.execPath, [
+        join(SUITE, 'node_modules/@modelcontextprotocol/conformance/dist/index.js'),
+        'server',
+        '--url',
+        `${origin}/mcp`,
+        '--spec-version',
+        revision,
+        '--expected-failures',
+        join(SUITE, `expected-failures.${revision}.yml`),
+      ]);
+      let said = '';
+      suite.stdout.on('data', (data) => (said += data));
+      suite.stderr.on('data', (data) => (said += data));
+      const code = await new Promise((resolve) => suite.on('close', resolve));
+      /* The summary is at the end, and says which scenario is the news. */
+      process.stdout.write(said.slice(-6000));
+      expect({ code, said: code === 0 ? '' : said.slice(-6000) }).toEqual({ code: 0, said: '' });
+    },
+    300_000,
+  );
 });
 
 describe('limits and the record', () => {

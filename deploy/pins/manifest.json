@@ -271,6 +271,17 @@
         { "file": "docs/develop/servers/browser-container.md", "pattern": "vera-browser:[0-9.]+-mcp(?<version>[0-9.]+)" }
       ]
     },
+    "mcp-conformance": {
+      "scope": "security",
+      "source": { "kind": "npm", "package": "@modelcontextprotocol/conformance" },
+      "changelog": "https://github.com/modelcontextprotocol/conformance/releases",
+      "notes": "The suite the nightly runs against the head's outside server (`outsideServe.spec.js`). A new version may add scenarios or checks: run the nightly's `fork-jest` lane on this branch and say in the two `expected-failures.*.yml` beside it what a server of tools alone does not pass.",
+      "post": [{ "cwd": "deploy/ci/mcp-conformance", "run": ["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"] }],
+      "sites": [
+        { "file": "deploy/ci/mcp-conformance/package.json", "pattern": "\"@modelcontextprotocol/conformance\": \"(?<version>[0-9.]+)\"" }
+      ]
+    },
+
     "aimock": {
       "scope": "evals",
       "source": { "kind": "npm", "package": "@copilotkit/aimock" },
