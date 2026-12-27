@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT_MAJOR, describeDatabaseArgs } from "../../install/backup/outside-db.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
+import { memoryUnsettled, unsettledWhy } from "../../install/update/database-stamp.mjs";
 
 const OLDEST_MAJOR = 17;
 /** The pgvector the pinned Hindsight runs on in the bundled database (0.8.5). */
@@ -27,19 +28,24 @@ function encryption(sslmode, encrypted) {
 export function checkMemoryDatabase({ stateDir, exec }) {
   const file = join(stateDir, "hindsight.env");
   const url = databaseUrlOf(existsSync(file) ? readFileSync(file, "utf8") : null);
-  if (!url) return null;
   const name = "memory-database";
+  // A move or a restore that did not finish, bundled or outside: nothing serves the memory until it has.
+  const unsettled = memoryUnsettled(stateDir);
+  if (unsettled) return { name, status: "fail", reason: unsettledWhy(unsettled) };
+  if (!url) return null;
   const parsed = parseDatabaseUrl(url, DATABASE_ENV);
   const where = locationOf(parsed);
   const fail = (reason) => ({ name, status: "fail", reason: `${where}: ${reason}` });
   const asked = exec("docker", describeDatabaseArgs(), { env: databaseEnv(url) });
-  const answer = /^(\d+)\|([\d.]*)\|(t|f|true|false)$/m.exec(asked.stdout.trim());
+  const answer = /^(\d+)\|([\d.]*)\|(t|f|true|false)\|([a-z]*)$/m.exec(asked.stdout.trim());
   if (asked.code !== 0 || !answer) return fail(`does not answer: ${(asked.stderr || asked.stdout).trim().split("\n").slice(-2).join(" ")}`);
-  const [, number, vector, ssl] = answer;
+  const [, number, vector, ssl, standing] = answer;
   const major = Math.floor(Number(number) / 10_000);
   const server = `PostgreSQL ${major}.${Number(number) % 10_000}`;
   if (major < OLDEST_MAJOR || major > CLIENT_MAJOR) return fail(`${server}: the memory runs on ${OLDEST_MAJOR} or ${CLIENT_MAJOR}, which is what a copy of it can be taken from and loaded into`);
   if (!vector) return fail("has no pgvector: an administrator runs CREATE EXTENSION vector on it once");
   if (older(vector, OLDEST_VECTOR)) return fail(`pgvector ${vector} is older than ${OLDEST_VECTOR.join(".")}: update the extension`);
+  if (standing === "retired") return fail("a move left this database behind and it is older than the memory in use: nothing serves it until the memory is moved back onto it");
+  if (standing === "loading") return fail("a move or a restore did not finish loading it: run it again");
   return { name, status: "pass", reason: `${where}: ${server}, pgvector ${vector}, ${encryption(parsed.sslmode, ssl.startsWith("t"))}` };
 }

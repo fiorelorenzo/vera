@@ -92,7 +92,9 @@ veractl memory move --dry-run     # checks the server, the room and the role, ch
 veractl memory move               # stops the installation, copies, compares, switches, starts
 ```
 
-The move switches only once the copy holds the same memories, ids, texts and vectors; a move that fails leaves the memory where it was and starts the installation on it. Taking `memory.database` out of `tenant.yaml` and running it again brings the memory back. What was in the place it left stays there, unused; over a database that already holds memories the move asks for `--replace`.
+The move switches only once every row of the copy is the same; a move that fails leaves the memory where it was and starts the installation on it. One that was killed (a power cut, Ctrl-C) leaves the installation serving nothing of it: running the move again finishes it, and running it with `memory.database` set back undoes it. Until then nothing renders, starts, updates or backs up the installation; the same holds for a restore that did not finish, until it is run again.
+
+Taking `memory.database` out of `tenant.yaml` and running the move again brings the memory back. What was in the place it left stays there, marked as left behind: it is older than the memory in use, so pointing the setting back at it is refused, and only a move goes back to it, with `--replace`. An update cannot be rolled back to a release that does not know the setting while the memory is outside: move it back first.
 
 While it is outside:
 

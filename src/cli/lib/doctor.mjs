@@ -666,8 +666,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const unstamped = offline ? skip("unstamped-records") : await checkUnstampedRecords({ exec: execCapture, tenantId: tenant.id });
   const recordOwners = offline ? skip("records-without-owner") : await checkRecordOwners(tenant, { exec: execCapture, svcHome: installEnv.VERA_SVC_HOME, pushDir: installEnv.VERA_PUSH_STATE });
   const fileStorage = offline ? skip("file-storage") : await checkFileStorage(tenant, { clientsDir });
-  // A row only for a memory on a database of the operator's (`memory.database.url`).
-  const memoryDatabase = offline || !tenant.memory?.database ? null : checkMemoryDatabase({ stateDir: defaultOutDir(tenant.id), exec: (command, args, { env } = {}) => execCapture(command, args, { env }) });
+  // A row for a memory on a database of the operator's (`memory.database.url`), and for one a move or a restore left unfinished.
+  const memoryDatabase = offline || !tenant.features.memory ? null : checkMemoryDatabase({ stateDir: defaultOutDir(tenant.id), exec: (command, args, { env } = {}) => execCapture(command, args, { env }) });
   const search = tenant.features.meilisearch ? [offline ? skip("meilisearch") : checkMeilisearch(compose, undefined, tenant.id)] : [];
   // gated by the server list, not a feature flag (see `checkGws`). Its own key, not
   // folded into `search`: a different service with a different reason to exist.

@@ -23,9 +23,10 @@ import { openArchive, readEntry } from "./format.mjs";
 import { s3Access, s3Bucket } from "./s3.mjs";
 import { ContextError, installContext, HINDSIGHT_CONTAINER, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
 import { resetArgs, restoreArgs } from "./hindsight-db.mjs";
-import { countMemoriesArgs, emptyDatabaseArgs, loadStreamArgs } from "./outside-db.mjs";
+import { countMemoriesArgs, emptyDatabaseArgs, loadStreamArgs, markDatabaseArgs, standingArgs } from "./outside-db.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
-import { adoptDatabase, checkRecordedDatabase, halfRestoredDump, halfRestoredWhy } from "../update/database-stamp.mjs";
+import { BUNDLED, adoptDatabase, beginLoading, checkRecordedDatabase, claimOf, endLoading, halfRestoredDump, halfRestoredWhy, memoryUnsettled, outsideMemory, unsettledWhy } from "../update/database-stamp.mjs";
+import { holdMemoryLock, memoryBusy, removeMoveDump } from "../update/state.mjs";
 import { HF_HOME } from "../../services/memory-gate/hindsight-compose.mjs";
 import { firstMismatch, validateManifest } from "./manifest.mjs";
 import { LEGACY_EMBEDDING, renderedEmbedding, writeStamp } from "../update/reembed.mjs";
@@ -171,6 +172,16 @@ const emptyDir = (dir) => {
  * @param {(ms: number) => Promise<void>} [args.sleep]
  */
 export async function restoreBackup({ open, secret, stateDir, docker, deps, force = false, dryRun = false, skipUp = false, log = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  // Held until the restore ends: nothing else renders, starts, updates or copies the installation meanwhile.
+  const lock = { release: () => {} };
+  try {
+    return await restoreLocked({ open, secret, stateDir, docker, deps, force, dryRun, skipUp, log, sleep, lock });
+  } finally {
+    lock.release();
+  }
+}
+
+async function restoreLocked({ open, secret, stateDir, docker, deps, force, dryRun, skipUp, log, sleep, lock }) {
   // 1. the archive -----------------------------------------------------------------------------------------------------------
   log("reading the backup to its end before anything is changed ...");
   const { manifest, bytes, tenantTar } = await verifyArchive({ open, secret });
@@ -192,6 +203,10 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
   }
   const half = halfRestoredDump(ctx.stateDir);
   if (half) throw new RestoreError(`${halfRestoredWhy(half)}. Nothing was changed`);
+  removeMoveDump(stateDir);
+  if (memoryBusy(stateDir)) throw new RestoreError("a move or another restore of the memory is running: try again when it has finished. Nothing was changed");
+  const unsettled = memoryUnsettled(stateDir);
+  if (unsettled?.by === "move") throw new RestoreError(`${unsettledWhy(unsettled)}. Nothing was changed`);
   if (!force) {
     const reasons = await freshnessOf(ctx, docker, { sleep, log });
     if (reasons.length) {
@@ -229,6 +244,16 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
     return { manifest, applied: [], skipped: [], bytes, dryRun: true };
   }
 
+  lock.release = holdMemoryLock(stateDir);
+  // From here until the memory is whole again nothing serves it: said before anything of it is touched.
+  const was = outsideMemory(stateDir) ?? BUNDLED;
+  const goes = memory?.database ?? BUNDLED;
+  if (backedUp !== null) {
+    const said = (place) => (place === BUNDLED ? "the bundled Postgres" : `the database ${place}`);
+    if (was !== goes) log(`this restore changes where the memory is: from ${said(was)} to ${said(goes)}`);
+    beginLoading(stateDir, { by: "restore", from: was, to: goes });
+  }
+
   // 3. stop ------------------------------------------------------------------------------------------------------------------
   log("stopping the installation ...");
   await docker.run([...ctx.composeArgs, "stop"]);
@@ -260,6 +285,7 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
     else applied.push(id);
   }
   if (!state.rendered) await boundary(state, deps, log);
+  if (backedUp !== null) endLoading(stateDir, goes);
 
   // 5. start -----------------------------------------------------------------------------------------------------------------
   if (skipUp) {
@@ -400,8 +426,9 @@ async function restoreMongo(entry, ctx, docker, { log, sleep }) {
 
 /**
  * The memory on an outside database: emptied by the application's role and loaded from the dump, with Hindsight stopped. The database is checked first as `up` checks it, so one that
- * is another installation's, holds something else or has another session on it is refused, forced or not. One that already holds memories is left as it is unless the restore is
- * forced: it outlives the machine, so what it holds is likely newer than the copy.
+ * is another installation's, holds something else or has another session on it is refused, forced or not. One that already serves memories is left as it is unless the restore is
+ * forced: it outlives the machine, so what it holds is likely newer than the copy. One left behind by a move holds older memories and is only ever replaced; one an earlier restore did
+ * not finish loading is loaded again.
  * @returns {Promise<string | null>} what was not restored and why, or null
  */
 async function restoreOutside(entry, url, ctx, docker, { log, force }) {
@@ -409,22 +436,27 @@ async function restoreOutside(entry, url, ctx, docker, { log, force }) {
   const where = locationOf(parseDatabaseUrl(url, DATABASE_ENV));
   // Hindsight's container, made and not started, brings the bridge the client containers sit on.
   await docker.must([...ctx.composeArgs, "create", "hindsight"], "making Hindsight's container");
-  await checkRecordedDatabase({ state: ctx.stateDir, url, tenant: ctx.tenantId, project: ctx.project, alone: true, exec: (args, options) => docker.run(args, options) }).catch((err) => {
+  const claim = claimOf(ctx.stateDir);
+  await checkRecordedDatabase({ state: ctx.stateDir, url, tenant: ctx.tenantId, project: ctx.project, alone: true, states: ["serving", "loading", "retired"], exec: (args, options) => docker.run(args, options) }).catch((err) => {
     throw new RestoreError(`${err.message}. Nothing in it was changed`);
   });
-  const counted = await docker.must(countMemoriesArgs(), `asking the database ${where} what it holds`, { env });
-  const held = Number(counted.stdout.trim() || NaN);
-  if (!Number.isInteger(held)) throw new RestoreError(`the database ${where} did not say what it holds: ${counted.stdout.trim().slice(0, 200)}. Nothing in it was changed`);
-  if (held > 0) {
+  const answer = async (args, what) => (await docker.must(args, what, { env })).stdout.trim();
+  const standing = await answer(standingArgs(), `asking the database ${where} how it stands`);
+  const counted = await answer(countMemoriesArgs(), `asking the database ${where} what it holds`);
+  const held = Number(counted || NaN);
+  if (!Number.isInteger(held)) throw new RestoreError(`the database ${where} did not say what it holds: ${counted.slice(0, 200)}. Nothing in it was changed`);
+  if (held > 0 && standing !== "loading") {
     if (!force) {
+      if (standing === "retired") throw new RestoreError(`the database ${where} was left behind by a move, and the ${held} memories it holds are older than the ones in use: --force replaces them with this copy's. Nothing in it was changed`);
       await entry.drain();
       return `the database ${where} holds ${held} memories, left as they are: it outlives an installation, so they may be newer than this copy (--force replaces them with it)`;
     }
     log(`the database ${where} holds ${held} memories: replaced (--force)`);
   }
   log(`loading the memory into ${where} ...`);
-  await docker.must(emptyDatabaseArgs(), `emptying the database ${where}`, { env });
+  await docker.must(emptyDatabaseArgs({ claim, tenant: ctx.tenantId }), `emptying the database ${where}`, { env });
   await docker.sink(loadStreamArgs(env.PGDATABASE), `loading the database ${where}`, entry.stream, { env });
+  await docker.must(markDatabaseArgs({ claim, tenant: ctx.tenantId, state: "serving" }), `marking the database ${where}`, { env });
   return null;
 }
 

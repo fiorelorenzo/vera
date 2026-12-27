@@ -27,7 +27,8 @@ import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-ser
 import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
 import { currentRecord } from "./update/state.mjs";
 import { ALLOW_MOVE, settleStamp } from "./update/reembed.mjs";
-import { UPDATER_RENDER, halfRestoredDump, halfRestoredWhy, settleDatabase } from "./update/database-stamp.mjs";
+import { UPDATER_RENDER, halfRestoredDump, halfRestoredWhy, memoryUnsettled, settleDatabase, unsettledWhy } from "./update/database-stamp.mjs";
+import { holdsMemoryLock, memoryBusy, removeMoveDump } from "./update/state.mjs";
 
 /**
  * The variables compose.env alone decides: a process that runs `docker compose` for the project drops them from its own environment, where they would outrank the file.
@@ -325,6 +326,13 @@ export const hindsightCredentials = (tenant, clientsDir) => (ref) => {
  * @returns {string[]} the files written.
  */
 export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirname(home), "home"), root = process.env.VERA_ROOT || dirname(home), data, pushState, clientsDir, services = [], preflight = false, env = process.env }) {
+  if (!preflight) {
+    removeMoveDump(outDir);
+    // A move or a restore of the memory renders what it needs itself; nobody else does until it has finished.
+    if (memoryBusy(outDir)) throw new Error("render: a move or a restore of the memory is running: try again when it has finished");
+    const unsettled = holdsMemoryLock(outDir) ? null : memoryUnsettled(outDir);
+    if (unsettled) throw new Error(`render: ${unsettledWhy(unsettled)}`);
+  }
   // Not while an outside database is half put back: what `up` starts after this would read it. The updater, which is putting it back, renders meanwhile.
   const half = !preflight && env[UPDATER_RENDER] !== "1" ? halfRestoredDump(outDir) : null;
   if (half) throw new Error(`render: ${halfRestoredWhy(half)}`);

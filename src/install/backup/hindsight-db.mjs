@@ -4,6 +4,7 @@
 // pg0 keeps how to connect (port, user, password, database) in `instances/hindsight/instance.json` of the volume, so the script reads it there: nothing is written down here, and the
 // password never leaves the container (no argument, no environment of the caller).
 import { HINDSIGHT_CONTAINER } from "./context.mjs";
+import { DIGEST_SQL, markSql } from "./outside-db.mjs";
 
 /** `argv[1]` is the tool (`pg_dump` or `pg_restore`), the rest its arguments; the connection is added. The image's own `python3` (its venv is first on the PATH) is what the container's healthcheck runs. */
 const RUN_TOOL = [
@@ -43,9 +44,6 @@ export const resetArgs = (container = HINDSIGHT_CONTAINER) => ["exec", container
  */
 export const restoreArgs = (container = HINDSIGHT_CONTAINER) => ["exec", "-i", container, ...inContainer("pg_restore", ["--clean", "--if-exists", "--no-owner", "--exit-on-error", "--single-transaction"])];
 
-/** What two copies of a memory have to agree on: how many memories, and every id, text and vector. */
-export const DIGEST_SQL = "SELECT count(*) || ' ' || md5(coalesce(string_agg(md5(id::text || '|' || text || '|' || coalesce(embedding::text, '')), '' ORDER BY id), '')) FROM memory_units";
-
 /**
  * Starts the Postgres of the volume with nothing else of Hindsight, runs the steps (`[tool, ...args]`) one after another with the connection added, and stops it. Started by the image's
  * own `pg0`, which alone knows where the libraries its server needs are.
@@ -76,11 +74,15 @@ export const stoppedDatabaseArgs = ({ image, volume, steps, stdin = false }) => 
   "-v", `${volume}:/home/hindsight/.pg0`, "--entrypoint", "python3", image, "-c", RUN_STOPPED, JSON.stringify(steps),
 ];
 
-export const STOPPED_DIGEST = [["psql", "--quiet", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", `--command=${DIGEST_SQL}`]];
-export const STOPPED_DUMP = [["pg_dump", "--format=custom", "--no-owner"]];
-/** Loads a dump from stdin over whatever the database holds, which is emptied first. */
-export const STOPPED_LOAD = [
-  ["psql", "--quiet", "--set=ON_ERROR_STOP=1", `--command=${RESET_SQL}`],
+const sql = (command) => ["psql", "--quiet", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", `--command=${command}`];
+export const STOPPED_DIGEST = [sql(DIGEST_SQL)];
+export const STOPPED_DUMP = [["pg_dump", "--format=custom", "--no-owner", "--exclude-table=public.vera_installation"]];
+/** Marks the bundled database (`markSql`). */
+export const stoppedMark = (mark) => [sql(markSql(mark))];
+/** Loads a dump from stdin over whatever the database holds, which is emptied first and marked `loading`. */
+export const stoppedLoad = ({ claim, tenant }) => [
+  sql(RESET_SQL),
+  ...stoppedMark({ claim, tenant, state: "loading" }),
   ["pg_restore", "--no-owner", "--no-acl", "--exit-on-error", "--single-transaction"],
-  ["psql", "--quiet", "--set=ON_ERROR_STOP=1", "--command=VACUUM ANALYZE"],
+  sql("VACUUM ANALYZE"),
 ];

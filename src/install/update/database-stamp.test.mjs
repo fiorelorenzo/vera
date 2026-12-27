@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { adoptDatabase, claimOf, halfRestoredDump, outsideMemory, readDatabaseMoved, readDatabaseStamp, settleDatabase } from "./database-stamp.mjs";
+import { adoptDatabase, beginLoading, claimOf, endLoading, halfRestoredDump, memoryUnsettled, outsideMemory, putRecordBack, readDatabaseMoved, readDatabaseStamp, settleDatabase, unsettledWhy } from "./database-stamp.mjs";
 import { writeStamp } from "./reembed.mjs";
-import { updatePaths } from "./state.mjs";
+import { holdMemoryLock, memoryBusy, memoryLockFile, moveDir, removeMoveDump, updatePaths } from "./state.mjs";
 
 const PASSWORD = ["s3", "cret"].join("");
 const BUNDLED_ENV = "HINDSIGHT_API_LLM_MODEL=m1\n";
@@ -99,5 +99,48 @@ test("a restore puts the memory where and as the backup had it, so the render th
     // And back: an outside installation restored from a bundled backup.
     adoptDatabase(state, null);
     settle(state, env("db.example.test"), BUNDLED_ENV)();
+  });
+});
+
+test("a memory being loaded stands unsettled until it is said to be served; a bundled installation keeps no record afterwards, and a record can be put back", () => {
+  withState((state) => {
+    assert.equal(memoryUnsettled(state), null);
+    const before = beginLoading(state, { by: "move", from: "bundled", to: "db.example.test:5432/memory" });
+    assert.equal(before, null);
+    assert.deepEqual(memoryUnsettled(state), { by: "move", from: "bundled", to: "db.example.test:5432/memory" });
+    assert.match(unsettledWhy(memoryUnsettled(state)), /from the bundled Postgres.*to the database db\.example\.test:5432\/memory.*veractl memory move/);
+    // A second load over the first (a resume) still knows that there was no record.
+    beginLoading(state, { by: "restore", from: "bundled", to: "bundled" });
+    endLoading(state, "bundled");
+    assert.equal(existsSync(updatePaths(state).databaseStamp), false);
+
+    beginLoading(state, { by: "move", from: "bundled", to: "db.example.test:5432/memory" });
+    endLoading(state, "db.example.test:5432/memory");
+    assert.equal(memoryUnsettled(state), null);
+    assert.equal(outsideMemory(state), "db.example.test:5432/memory");
+    const claim = claimOf(state);
+    const kept = beginLoading(state, { by: "move", from: "db.example.test:5432/memory", to: "bundled" });
+    putRecordBack(state, kept);
+    assert.equal(memoryUnsettled(state), null);
+    assert.equal(claimOf(state), claim);
+  });
+});
+
+test("the memory's lock holds off other processes, not its holder, and the dump a killed move left is removed unless one is at work", () => {
+  withState((state) => {
+    mkdirSync(moveDir(state), { recursive: true });
+    const dump = join(moveDir(state), "memory.dump");
+    writeFileSync(dump, "x");
+    writeFileSync(memoryLockFile(state), JSON.stringify({ pid: 1, heartbeat: new Date().toISOString() }));
+    assert.equal(memoryBusy(state), true);
+    removeMoveDump(state);
+    assert.equal(existsSync(dump), true);
+    assert.equal(memoryBusy(state, Date.now() + 600_000), false, "a lock whose holder died stops beating");
+    rmSync(memoryLockFile(state));
+    const release = holdMemoryLock(state);
+    assert.equal(memoryBusy(state), false);
+    release();
+    removeMoveDump(state);
+    assert.equal(existsSync(dump), false);
   });
 });
