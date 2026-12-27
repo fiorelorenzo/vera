@@ -35,6 +35,7 @@ import { CREDENTIAL_ENV_ALIASES } from "./render-env.mjs";
 import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
+import { loadedWhenDelegated } from "../shared/voice-tools.mjs";
 import { entryOf } from "../services/settings/tool-levels.mjs";
 import { CATALOG_DIRECTORIES, CATALOG_MESSAGES } from "../services/settings/connector-catalog/messages.mjs";
 import { QUESTIONS, scopeQuestions } from "../services/settings/connector-catalog/questions.mjs";
@@ -327,10 +328,9 @@ function buildServerEntry(server, tenant) {
   if (messageDirectory) entry.messageDirectory = messageDirectory;
   // The workspace server's two chat-file tools are carried out by the head (`BaseOptionsSchema.workspaceChatFiles`, `api/server/services/mcpWorkspaceChat.js`).
   if (server.name === "workspace") entry.workspaceChatFiles = true;
-  // What a voice another voice delegates to holds from its first step (`BaseOptionsSchema.loadedWhenDelegated`): the memory rule has
-  // it recall first, and its skills run through the sandbox. Without them its model searches for both before it does anything.
-  if (server.name === "workspace") entry.loadedWhenDelegated = ["run"];
-  if (server.memory === "personal") entry.loadedWhenDelegated = ["recall"];
+  // What a voice another voice delegates to holds from its first step (`BaseOptionsSchema.loadedWhenDelegated`, `voice-tools.mjs`).
+  const delegated = loadedWhenDelegated(server);
+  if (delegated.length > 0) entry.loadedWhenDelegated = delegated;
   entry.timeout = server.timeout;
   entry.chatMenu = server.chatMenu;
   // A browser's calls depend on each other (click, then type, then snapshot), so the head runs a step's calls to it in written order.
