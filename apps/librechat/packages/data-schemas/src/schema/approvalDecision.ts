@@ -46,6 +46,18 @@ const approvalDecisionSchema: Schema<IApprovalDecision> = new Schema<IApprovalDe
     ),
     immutable: true,
   },
+  message: {
+    type: new Schema(
+      {
+        channel: { type: String, maxlength: 64 },
+        count: { type: Number, required: true },
+        to: { type: String, maxlength: 80 },
+        self: { type: Boolean },
+      },
+      { _id: false },
+    ),
+    immutable: true,
+  },
   question: {
     type: new Schema(
       {

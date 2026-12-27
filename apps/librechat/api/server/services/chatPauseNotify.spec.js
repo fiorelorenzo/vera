@@ -88,6 +88,38 @@ describe('the push of a paused chat', () => {
     }
   });
 
+  it('says messages as messages, in the person’s language, never by a tool or an address', async () => {
+    const request = (chatId) => ({
+      tool_call_id: chatId,
+      name: 'MessageSendText_mcp_openwa',
+      arguments: { chatId },
+      message: {
+        label: 'WhatsApp',
+        channel: 'whatsapp',
+        fields: { to: ['chatId'] },
+        names: { 'a@c.us': 'Ada Rossi' },
+      },
+    });
+    const pause = (ids) =>
+      notifyPauseAsked({
+        user,
+        conversationId: 'convo-1',
+        language: 'it',
+        pendingAction: {
+          actionId: 'action-6',
+          payload: { type: 'tool_approval', action_requests: ids.map(request) },
+        },
+      });
+
+    await pause(['a@c.us']);
+    await pause(['a@c.us', 'b@c.us', 'c@c.us']);
+
+    expect(announcePause.mock.calls.map((call) => call[1].what)).toEqual([
+      'Messaggio a Ada Rossi su WhatsApp',
+      '3 messaggi su WhatsApp',
+    ]);
+  });
+
   it('reports the first 20 calls of a longer batch', async () => {
     const calls = Array.from({ length: 25 }, (_, i) => ({ tool_call_id: `toolu_${i}` }));
 

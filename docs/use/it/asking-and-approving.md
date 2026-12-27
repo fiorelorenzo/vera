@@ -34,4 +34,4 @@ Due cose non si fermano a una scheda di Vera:
 
 ## Se non sei davanti allo schermo
 
-Con le notifiche attive, la domanda arriva sul telefono ([Telefono e notifiche](phone-and-notifications.md)). Ogni decisione resta: premi **Approvazioni** nella barra laterale per aprire il **Registro delle approvazioni**.
+Con le notifiche attive, la domanda arriva sul telefono ([Telefono e notifiche](phone-and-notifications.md)). Ogni decisione resta: premi **Approvazioni** nella barra laterale per aprire il **Registro delle approvazioni**. Elenca quello che ti è stato chiesto con le stesse parole, un messaggio per destinatario (**Messaggio a Ada su WhatsApp**) e se è partito.

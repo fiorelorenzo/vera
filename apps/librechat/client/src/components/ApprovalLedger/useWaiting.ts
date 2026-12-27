@@ -4,6 +4,7 @@
  * question, and their artifacts with a required question unanswered. The Approvals page lists it and its icon carries the number.
  * Each source is only ever the person's own, and drops what was answered anywhere.
  */
+import type { LedgerMessage } from './types';
 import { useQuery } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { PublishedArtifact } from '~/components/PublishedArtifacts/types';
@@ -12,6 +13,8 @@ import { useTenantAsks } from '~/hooks/useTenantAsks';
 import { useActiveJobs } from '~/data-provider';
 
 export interface WaitingChat {
+  /** What the pause sends, when it holds messages. */
+  message?: LedgerMessage;
   conversationId: string;
   title: string | null;
   /** The calls an approval holds; empty for a question the voice asked. */

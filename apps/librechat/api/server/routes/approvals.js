@@ -103,6 +103,7 @@ router.get('/ledger', requireJwtAuth, requireSection('approvals'), async (req, r
         q,
         cursor,
         limit,
+        servers: req.config?.mcpConfig,
       }),
     );
   } catch (error) {
