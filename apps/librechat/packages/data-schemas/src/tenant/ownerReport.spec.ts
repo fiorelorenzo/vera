@@ -9,6 +9,7 @@ import type { OwnerReport } from './ownerReport';
 import { applyTenantIsolation } from '~/models/plugins/tenantIsolation';
 import { runAsSystem, tenantStorage } from '~/config/tenantContext';
 import { tenantCollection } from '~/config/installationTenant';
+import { attachRequestContext, CONTEXT_FREE_EVENT } from '~/config/requestLogContext';
 
 describe('the owners a filter names', () => {
   it('counts equality and `$in`, not a condition that leaves the owner open', () => {
@@ -97,6 +98,37 @@ describe('the report', () => {
     ]);
     expect(readFileSync(file, 'utf8')).not.toContain('private words');
     expect(readFileSync(file, 'utf8')).not.toContain('ada');
+  });
+
+  it('says an upsert that would insert a record with no owner', async () => {
+    await asPerson('ada', async () => {
+      await Message.updateOne(
+        { user: 'ada', text: 'u1' },
+        { $set: { text: 'u1' } },
+        { upsert: true },
+      );
+      await Message.updateOne({ text: 'u2' }, { $setOnInsert: { user: 'ada' } }, { upsert: true });
+      await Message.updateOne({ text: 'u3' }, { $set: { text: 'u3' } }, { upsert: true });
+    });
+
+    expect(reports().map(({ operation }) => operation)).toEqual([
+      'updateOne',
+      'updateOne',
+      'updateOne upsert',
+    ]);
+  });
+
+  it('logs a line with nothing of the request on it', () => {
+    const line = tenantStorage.run(
+      { tenantId: 't', userId: 'ada', requestId: 'r-1', requestPath: '/api/chats/c-9' },
+      () =>
+        attachRequestContext({
+          level: 'warn',
+          message: 'would refuse',
+          event_name: CONTEXT_FREE_EVENT,
+        }),
+    );
+    expect(Object.keys(line).sort()).toEqual(['event_name', 'level', 'message']);
   });
 
   it('says nothing of a named exception', async () => {

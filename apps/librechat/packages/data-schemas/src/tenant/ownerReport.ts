@@ -13,6 +13,7 @@ import mongoose from 'mongoose';
 import { documentOwners, filterOwners, ownerGap, ownerOf, OWNER_EXCEPTIONS } from './owner';
 import type { OwnerGap } from './owner';
 import { SYSTEM_TENANT_ID, tenantStorage } from '~/config/tenantContext';
+import { CONTEXT_FREE_EVENT } from '~/config/requestLogContext';
 import logger from '~/config/winston';
 
 export interface OwnerReport {
@@ -30,6 +31,9 @@ const SITE = Symbol.for('vera:ownerSite');
 /** The same for `create` and `insertMany`, whose documents are made after the call. */
 const callSite = new AsyncLocalStorage<Error>();
 
+/** What every line of this report is logged with, so that no person's id, request id or path goes with it. */
+const LINE = { event_name: CONTEXT_FREE_EVENT };
+
 let target: string | null | undefined;
 const seenStacks = new Set<string>();
 const seenPlaces = new Set<string>();
@@ -40,7 +44,7 @@ function reportTarget(): string | null {
     const raw = process.env.VERA_OWNER_REPORT ?? '';
     target = raw === 'true' || isAbsolute(raw) ? raw : null;
     if (raw && raw !== 'false' && target === null) {
-      logger.warn('[owner] VERA_OWNER_REPORT is neither "true" nor an absolute path: off');
+      logger.warn('[owner] VERA_OWNER_REPORT is neither "true" nor an absolute path: off', LINE);
     }
   }
   return target;
@@ -155,12 +159,13 @@ function say(
       return;
     } catch (error) {
       /* A report that cannot be written must not read as none: it is logged instead. */
-      logger.warn(`[owner] cannot write ${to}`, error);
+      logger.warn(`[owner] cannot write ${to}: ${(error as Error).message}`, LINE);
     }
   }
   logger.warn(
     `[owner] would refuse ${operation} of ${collection}: ${why}, asked by ${who} at ${report.place}` +
       (report.via ? ` via ${report.via}` : ''),
+    LINE,
   );
 }
 
@@ -198,7 +203,7 @@ function judge(
     }
     say(collection, operation, why, whoAsks(system, person), site ?? capture());
   } catch (error) {
-    logger.debug('[owner] could not report a query', error);
+    logger.debug(`[owner] could not report a query: ${(error as Error).message}`, LINE);
   }
 }
 
@@ -242,6 +247,35 @@ export function reportRecord(
   );
 }
 
+/** The owner the record an upsert inserts would get: what the update sets, else the one value the filter picks by. */
+function insertedOwners(filter: unknown, update: unknown, field: string): unknown[] | undefined {
+  const written = (update ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const set = written.$setOnInsert?.[field] ?? written.$set?.[field] ?? written[field];
+  if (set !== undefined) {
+    return documentOwners(set);
+  }
+  const picked = filterOwners(filter, field);
+  return picked?.length === 1 ? picked : undefined;
+}
+
+/** An update or a replacement that inserts when it matches nothing. An update written as a pipeline is not read. */
+export function reportUpsert(
+  collection: string,
+  operation: string,
+  filter: unknown,
+  update: unknown,
+  site?: Error,
+): void {
+  if (isOwnerReportOn() && !Array.isArray(update)) {
+    judge(
+      collection,
+      `${operation} upsert`,
+      (field) => insertedOwners(filter, update, field),
+      site,
+    );
+  }
+}
+
 /** A query of a model, from the plugin's middleware: the call site was kept when the query was built. */
 export function reportQuery(query: mongoose.Query<unknown, unknown>): void {
   if (!isOwnerReportOn()) {
@@ -249,7 +283,11 @@ export function reportQuery(query: mongoose.Query<unknown, unknown>): void {
   }
   const kept = (query as { [SITE]?: Error })[SITE];
   const { op } = query as unknown as { op: string };
-  reportFilter(collectionOf(query.model), op, query.getFilter(), kept);
+  const collection = collectionOf(query.model);
+  reportFilter(collection, op, query.getFilter(), kept);
+  if (query.getOptions().upsert) {
+    reportUpsert(collection, op, query.getFilter(), query.getUpdate(), kept);
+  }
 }
 
 /** What the `$match` stages a pipeline starts with pick together. */

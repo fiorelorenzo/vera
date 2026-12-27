@@ -7,7 +7,7 @@ import {
   sanitizeTenantMutation,
   isTenantIsolationStrict,
 } from '~/tenant/policy';
-import { isOwnerReportOn, reportFilter, reportRecord } from '~/tenant/ownerReport';
+import { isOwnerReportOn, reportFilter, reportRecord, reportUpsert } from '~/tenant/ownerReport';
 import logger from '~/config/winston';
 
 /** Resets the cached strict-mode flag. Exposed for test teardown only. */
@@ -64,13 +64,23 @@ export async function tenantSafeBulkWrite<T>(
 function reportBulkOp(collection: string, op: AnyBulkWriteOperation): void {
   const [[operation, body]] = Object.entries(op) as [
     string,
-    { filter?: unknown; document?: unknown },
+    {
+      filter?: unknown;
+      document?: unknown;
+      update?: unknown;
+      replacement?: unknown;
+      upsert?: boolean;
+    },
   ][];
   if (operation === 'insertOne') {
     reportRecord(collection, 'bulkWrite insertOne', body.document);
     return;
   }
   reportFilter(collection, `bulkWrite ${operation}`, body.filter);
+  if (body.upsert) {
+    const written = body.update ?? body.replacement;
+    reportUpsert(collection, `bulkWrite ${operation}`, body.filter, written);
+  }
 }
 
 /** Returned when all ops are dropped after sanitization. Single shared instance. */

@@ -106,7 +106,15 @@ A spec fails when a collection is in no kind or in two, or names a field its mod
 
 Before anything is refused, the head can say what would be. It is off unless `VERA_OWNER_REPORT` is set: `true` logs one warning a place (`[owner] would refuse ...`), an absolute path appends one JSON line a place to that file. A report holds the collection, the operation, the calling file and the one it was called from, why (no person named, or another one) and who asked (a signed-in person, nobody, the system). It never holds a filter or a record, and the query runs exactly as before.
 
-It covers the person and shared collections kept by a model or by `tenantCollection`, `tenantSafeBulkWrite` included. It does not see a native query written without that wrapper, a model's own `bulkWrite`, or a team's records, which have no owner field yet. It judges what a query picks from its own collection, so a `$lookup` or `$unionWith` into another one, and an owner an update or a replacement removes, go unsaid; the query a `populate` makes may name no file. The lookups that name no owner on purpose are listed with their reasons in `OWNER_EXCEPTIONS` (`packages/data-schemas/src/tenant/owner.ts`).
+An installation turns it on with `VERA_OWNER_REPORT=true` in `install.env` ([running](../operate/running.md#finding-queries-that-name-no-owner)); the head is then given the file's path. A hand edit of the head's env file does not last over a render. Prefer a path to `true`: the log is rotated away. Neither a line nor its fallback to the log carries a person's id, a request id or a request path.
+
+It covers the person and shared collections kept by a model or by `tenantCollection`, `tenantSafeBulkWrite` included, and what an upsert would insert. What it does not say, so that an empty report is not read as proof:
+
+- **Only the head is covered.** The services that read the database with their own drivers (skills, planning, projects, routine notify, Settings, the spend ledger) report nothing.
+- **Silence means nothing ran.** A path nobody used while it was on is never listed.
+- **Another person** is only told apart where the owner is an account id and somebody is signed in. Another person's email or owner hash goes unsaid, and so do the encrypted collections.
+- **Exceptions are wide.** `OWNER_EXCEPTIONS` (`packages/data-schemas/src/tenant/owner.ts`) skips all of `aclentries`, and a file exception hides any query of that collection with the file anywhere among its callers.
+- A native query written without the wrapper, a model's own `bulkWrite`, a `$lookup` or `$unionWith` into another collection, an owner an update or a replacement removes, an upsert written as a pipeline and a team's records (no owner field yet) are not judged. The query a `populate` makes may name no file.
 
 ## Updating from the shared secret
 
