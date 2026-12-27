@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { configHome } from "../tenant/install.mjs";
 import { SIGNERS, keyIdOf } from "./identity.mjs";
 import { directoryInPlaceOf } from "./key-directory.mjs";
-import { writeFileAtomic } from "./vault.mjs";
+import { writeFileAtomic } from "./envelope.mjs";
 
 export const IDENTITY_KEY_ENV = "VERA_IDENTITY_KEY";
 /** Overrides the shared secret a host service reads (a test, a second install on one box). */
