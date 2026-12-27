@@ -172,6 +172,13 @@ All `TENANT-ONLY`, in `client/src/components/Chat/Messages/Send/`. The decisions
   owner calls themselves under it. The person's own number reads "You". A lookup that does not answer claims none of this,
   and one of a tool the voice lacks or the tenant denies is not made; all of a pause's reads share one 3 s deadline. The sender (`account`) is said only when the person has more than one account of the
   channel, by its readable name or number, never by an id.
+- **An id is never shown.** A directory names its channel's id shapes (`ids`), and the client says words for them: "Group",
+  with the count where a read gave one, "Number hidden by WhatsApp", "Slack contact". The number behind a WhatsApp `@lid` is
+  read with the connector's own lookup (`numbers`); a Telegram chat shows its number or `@username`. Details that name a
+  person or a chat (a forward's source, mentions) are said the same way. **Where nothing names the destination** the card
+  cautions that it cannot say which channel (or who) this is, with the id under it: a yes is never blind. Slack's reads answer
+  in prose, so its names come from `lines`: patterns anchored at a line's start (a quoted message opens with `> `), trusted only
+  in the named reads; an id they call two things is called neither.
 - **What may have left** (`message.unknown`) is in no plain send and no typed go-ahead: its own button, which says it may arrive twice, posts `twice`. `fields.at` and `fields.details` are always drawn, read only. A message that comes back answered shows its arguments as answered, never the older draft.
 - **A question already closed** (a 409: answered or expired, maybe on another device) never reads as nothing sent: the card
   says to check the chat (the sent mail, for a mail) and typed words are ordinary again, and no draft of this device is shown as

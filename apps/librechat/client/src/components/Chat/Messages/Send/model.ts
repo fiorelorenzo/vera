@@ -4,7 +4,13 @@
  * the same card from the same description.
  */
 import { Constants, ContentTypes, editedFields, messageState } from 'librechat-data-provider';
-import type { Agents, ApprovalMessage, TMessageContentParts } from 'librechat-data-provider';
+import type { LocalizeFunction } from '~/common';
+import type {
+  Agents,
+  ApprovalMessage,
+  MessageIdKind,
+  TMessageContentParts,
+} from 'librechat-data-provider';
 import { holdsInvisible, mailboxNamed, parseRecipients, visible } from './addresses';
 import type { Mailbox } from './addresses';
 
@@ -200,6 +206,57 @@ export interface Person {
   stranger?: boolean;
   /** What its owner calls themselves: under the number, never a title. */
   alias?: string;
+  /** The value of the call, where `address` is not it. */
+  raw?: string;
+  /** An id nobody reads: `personWords` says words in its place. */
+  id?: { kind: MessageIdKind; members?: number; label: string };
+}
+
+/** WhatsApp's two ids that carry no number, for a part saved before the head said what its ids are. */
+const UNSAID_ID = /@(lid|g\.us)$/;
+
+function addressOf(raw: string, message: ApprovalMessage): Pick<Person, 'address' | 'id'> {
+  const known = message.addresses?.[raw];
+  const phone = PHONE_ID.exec(raw.trim())?.[1] ?? /^\+(\d{5,15})$/.exec(known ?? '')?.[1];
+  if (phone != null) {
+    return { address: spacedPhone(phone) };
+  }
+  if (known != null) {
+    return { address: visible(known) };
+  }
+  const suffix = UNSAID_ID.exec(raw)?.[1];
+  const unsaid = suffix == null ? undefined : ({ lid: 'hidden', 'g.us': 'group' } as const)[suffix];
+  const id = message.ids?.[raw] ?? (unsaid && { kind: unsaid });
+  return id == null
+    ? { address: visible(raw) }
+    : { address: '', id: { ...id, label: message.label } };
+}
+
+/** The words a person reads where the channel has only an id. */
+export function personWords(person: Person, localize: LocalizeFunction): Person {
+  const name = person.self ? localize('com_ui_you') : person.name;
+  if (person.id == null) {
+    return { ...person, name };
+  }
+  const { kind, members, label } = person.id;
+  if (kind === 'hidden') {
+    return { ...person, name, address: localize('com_ui_send_card_hidden_number', { 0: label }) };
+  }
+  if (kind === 'group') {
+    const counted = members != null && members > 1;
+    return {
+      ...person,
+      name,
+      address: counted
+        ? localize('com_ui_send_card_group_of', { 0: members })
+        : localize('com_ui_send_card_group'),
+    };
+  }
+  return {
+    ...person,
+    name: name ?? localize('com_ui_send_card_contact', { 0: label }),
+    address: label,
+  };
 }
 
 /** A direct chat's id is its phone number with a suffix nobody reads. */
@@ -223,11 +280,10 @@ function spacedPhone(digits: string): string {
 
 function personOf(raw: string, message: ApprovalMessage): Person {
   const known = message.names?.[raw];
-  const phone = PHONE_ID.exec(raw.trim());
-  const address = phone == null ? visible(raw) : spacedPhone(phone[1]);
   return {
     name: known == null ? undefined : visible(known),
-    address,
+    ...addressOf(raw, message),
+    raw,
     ...(message.self?.includes(raw) && { self: true }),
     ...(message.strangers?.includes(raw) && { stranger: true }),
     ...(message.aliases?.[raw] != null && { alias: visible(message.aliases[raw]) }),
@@ -295,7 +351,12 @@ const words = (arg: string): string => {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
 };
 
-function detailOf(arg: string, value: unknown, labels: ApprovalMessage['labels']): Detail[] {
+function detailOf(
+  arg: string,
+  value: unknown,
+  labels: ApprovalMessage['labels'],
+  say: (raw: unknown) => string = String,
+): Detail[] {
   const name = labels?.[arg] ?? words(arg);
   if (value == null || value === '' || (Array.isArray(value) && value.length === 0)) {
     return [];
@@ -304,15 +365,28 @@ function detailOf(arg: string, value: unknown, labels: ApprovalMessage['labels']
     return [{ name, value }];
   }
   const flat = Array.isArray(value) && value.every((each) => typeof each !== 'object');
-  const said = flat ? value.join(', ') : asText(value) || JSON.stringify(value);
+  const said = flat ? value.map(say).join(', ') : say(asText(value) || JSON.stringify(value));
   return [{ name, value: visible(said) }];
 }
 
+/** A person or a chat named among the details is said as a recipient is, never by its id. */
+const sayer =
+  (message: ApprovalMessage, localize: LocalizeFunction) =>
+  (value: unknown): string => {
+    const raw = String(value);
+    const person = personWords(personOf(raw, message), localize);
+    if (person.id == null && person.name == null && !PHONE_ID.test(raw)) {
+      return raw;
+    }
+    return [person.name, person.address].filter(Boolean).join(' \u00b7 ');
+  };
+
 /** Everything else that leaves or changes who gets it, as the call holds it: shown, never changed here. */
-export function detailsOf(item: SendItem): Detail[] {
+export function detailsOf(item: SendItem, localize?: LocalizeFunction): Detail[] {
   const args = shownArgs(item);
+  const say = localize == null ? undefined : sayer(item.message, localize);
   return (item.message.fields.details ?? []).flatMap((arg) =>
-    detailOf(arg, args[arg], item.message.labels),
+    detailOf(arg, args[arg], item.message.labels, say),
   );
 }
 
@@ -454,9 +528,9 @@ export function groupSends(items: SendItem[]): SendGroup[] {
     const recipients = recipientsOf(item);
     const key = JSON.stringify([
       serverOf(item.name),
-      recipients.to.map((each) => each.address),
-      recipients.cc.map((each) => each.address),
-      recipients.bcc.map((each) => each.address),
+      recipients.to.map((each) => each.raw ?? each.address),
+      recipients.cc.map((each) => each.raw ?? each.address),
+      recipients.bcc.map((each) => each.raw ?? each.address),
       item.message.fields.from == null ? undefined : item.args[item.message.fields.from],
     ]);
     const last = groups[groups.length - 1];
@@ -473,12 +547,21 @@ export type Warning =
   | { kind: 'mismatch'; value: string }
   | { kind: 'characters'; value: string }
   | { kind: 'hidden' }
-  | { kind: 'chosen' };
+  | { kind: 'chosen' }
+  /** Nothing names where it goes: the id is shown after all, so a yes is never blind. */
+  | { kind: 'unnamed_chat'; value: string }
+  | { kind: 'unnamed_person'; value: string };
 
 /** What is unusual about a group, said in a line each: the card is what protects the person. */
 export function warningsOf(group: SendGroup): Warning[] {
   const { to, cc, bcc } = group.recipients;
   const warnings: Warning[] = [];
+  for (const { id, name, self, raw } of to) {
+    if (id != null && name == null && !self && raw != null) {
+      const kind = id.kind === 'group' ? 'unnamed_chat' : 'unnamed_person';
+      warnings.push({ kind, value: visible(raw) });
+    }
+  }
   if (to.length === 0) {
     warnings.push({ kind: 'chosen' });
   }

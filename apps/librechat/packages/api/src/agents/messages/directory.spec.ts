@@ -137,3 +137,104 @@ describe('who a message card is for', () => {
     expect(named).toEqual({});
   });
 });
+
+describe('an id is never what a card shows', () => {
+  const LID = '100000000000001@lid';
+  const hidden: DirectoryServer = {
+    ...server,
+    messageDirectory: {
+      ...server.messageDirectory,
+      numbers: {
+        tool: 'ContactResolvePhone',
+        arguments: { sessionId: '$from', contactId: '$to' },
+        name: [],
+        number: ['phone'],
+        ending: '@lid',
+      },
+      ids: [{ pattern: '@lid$', kind: 'hidden' }],
+    },
+  };
+  const readHidden = (phone: string | null) =>
+    namesOf({
+      toolName: 'MessageSendText_mcp_whatsapp-ann',
+      message,
+      args: { sessionId: 's-1', chatId: LID },
+      calls: [],
+      directory: {
+        servers: async () => ({ 'whatsapp-ann': hidden }),
+        call: async (_server, tool) => {
+          if (tool === 'ContactResolvePhone') {
+            return framed({ contactId: LID, phone });
+          }
+          return framed(
+            tool === 'SessionFindAll'
+              ? [session]
+              : { id: LID, name: 'Ada Rossi', pushName: 'Adina', isMyContact: true },
+          );
+        },
+      },
+      read: new Map(),
+      holds: () => true,
+      deadline: AbortSignal.timeout(1000),
+    });
+
+  test('reads the number behind it', async () => {
+    expect(await readHidden('393330000002')).toEqual({
+      names: { [LID]: 'Ada Rossi' },
+      addresses: { [LID]: '+393330000002' },
+      ids: { [LID]: { kind: 'hidden' } },
+    });
+  });
+
+  test('says it is hidden, and what tells the contact apart', async () => {
+    expect(await readHidden(null)).toEqual({
+      names: { [LID]: 'Ada Rossi' },
+      aliases: { [LID]: 'Adina' },
+      ids: { [LID]: { kind: 'hidden' } },
+    });
+  });
+});
+
+describe('a name read out of prose', () => {
+  const slack: DirectoryServer = {
+    messageTools: {
+      slack_send_message: { channel: 'slack', label: 'Slack', fields: { to: ['channel_id'] } },
+    },
+    messageDirectory: {
+      lines: [
+        {
+          tools: ['search_public'],
+          pattern: '^Channel: (?<name>#[^\\n()]+?) \\((?:ID: )?(?<id>[CG][A-Z0-9]{7,})\\)',
+        },
+      ],
+      ids: [{ pattern: '^C', kind: 'group' }],
+    },
+  };
+  const found = (...lines: string[]) =>
+    namesOf({
+      toolName: 'slack_send_message_mcp_slack',
+      message: { ...message, fields: { to: ['channel_id'] } },
+      args: { channel_id: 'C0000000001' },
+      calls: lines.map((line) => ({
+        name: 'slack_search_public_mcp_slack',
+        output: JSON.stringify({ results: `# Search Results\n### Result 1 of 1\n${line}\n` }),
+      })),
+      directory: { servers: async () => ({ slack }), call: async () => undefined },
+      read: new Map(),
+      holds: () => true,
+      deadline: AbortSignal.timeout(1000),
+    });
+
+  test('takes the name beside the exact id', async () => {
+    expect((await found('Channel: #release (ID: C0000000001)')).names).toEqual({
+      C0000000001: '#release',
+    });
+  });
+
+  test('takes none from a quoted message, another id, or two that disagree', async () => {
+    expect((await found('> Channel: #fake (ID: C0000000001)')).names).toBeUndefined();
+    expect((await found('Channel: #other (ID: C0000000002)')).names).toBeUndefined();
+    const two = ['Channel: #one (ID: C0000000001)', 'Channel: #two (ID: C0000000001)'];
+    expect((await found(...two)).names).toBeUndefined();
+  });
+});

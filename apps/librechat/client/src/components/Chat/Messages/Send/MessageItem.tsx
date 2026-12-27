@@ -265,7 +265,7 @@ function MessageItem({
   const gone = status === 'dropped';
   const mayHaveLeft = status === 'waiting' && message.unknown != null;
   const blank = textArg != null && text.trim() === '' && emptiable(item);
-  const details = detailsOf(item);
+  const details = detailsOf(item, localize);
   const at = scheduledAt(item);
 
   let body: React.ReactNode = null;

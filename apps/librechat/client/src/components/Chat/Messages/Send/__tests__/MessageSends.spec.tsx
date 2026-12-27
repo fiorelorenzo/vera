@@ -517,6 +517,38 @@ describe('who a card names', () => {
     expect(header).not.toHaveTextContent('From');
   });
 
+  test.each([
+    ['100000000000001@lid', { kind: 'hidden' as const }, 'Number hidden by Pigeon post'],
+    ['100000000000001-1@g.us', { kind: 'group' as const, members: 12 }, 'Group, 12 people'],
+    ['C0000000001', { kind: 'group' as const }, 'Group'],
+    ['U0000000001', { kind: 'person' as const }, 'Pigeon post contact'],
+  ])('says words for %s, and cautions with the id when nothing names it', (id, kind, words) => {
+    expect(to(id, { ids: { [id]: kind } })).toHaveTextContent(words);
+    expect(screen.getByTestId('send-warning')).toHaveTextContent(
+      kind.kind === 'group'
+        ? `I cannot say which channel this is${id}`
+        : `I cannot say who this is${id}`,
+    );
+  });
+
+  test('shows no id once a name says where it goes', () => {
+    const id = 'C0000000001';
+    const header = to(id, { names: { [id]: '#general' }, ids: { [id]: { kind: 'group' } } });
+    expect(header).toHaveTextContent('#general');
+    expect(header).not.toHaveTextContent(id);
+    expect(screen.queryByTestId('send-warning')).not.toBeInTheDocument();
+  });
+
+  test('shows the number the head read behind an id', () => {
+    const id = '100000000000001@lid';
+    const header = to(id, {
+      names: { [id]: 'Ada' },
+      addresses: { [id]: '+393330000002' },
+      ids: { [id]: { kind: 'hidden' } },
+    });
+    expect(header).toHaveTextContent('Ada+39 333 000 0002');
+  });
+
   test('says what a stranger calls themselves under the number', () => {
     const chat = '393330000003@c.us';
     expect(to(chat, { strangers: [chat], aliases: { [chat]: 'Mamma' } })).toHaveTextContent(
