@@ -215,6 +215,7 @@ test("that access ended is heard with the same identity, only by a service with 
 test("artifacts: theirs alone goes, a shared one stays with no name, the other person's is untouched", async (t) => {
   const dir = temp(t);
   const store = createArtifactStore({ dir, access: { owns: () => true } });
+  const OWNER = "f".repeat(24);
   const put = (slug, manifest) => {
     mkdirSync(join(dir, slug), { recursive: true });
     writeFileSync(join(dir, slug, "index.html"), "<p>x</p>");
@@ -226,15 +227,16 @@ test("artifacts: theirs alone goes, a shared one stays with no name, the other p
   put("other", { userId: GRACE });
   const before = readFileSync(join(dir, "other", "artifact.json"), "utf8");
 
-  assert.deepEqual(await store.erase(ADA), { removed: 1, passedOn: 1, unnamed: 1 });
+  assert.deepEqual(await store.erase(ADA, OWNER), { removed: 1, passedOn: 1, unnamed: 1 });
   assert.equal(existsSync(join(dir, "mine")), false);
   const shared = readFileSync(join(dir, "shared", "artifact.json"), "utf8");
   assert.doesNotMatch(shared, new RegExp(`${ADA}|publicToken`));
   assert.match(shared, new RegExp(GRACE));
+  assert.equal(JSON.parse(shared).userId, OWNER, "passed on to the installation's owner");
   assert.doesNotMatch(readFileSync(join(dir, "theirs", "artifact.json"), "utf8"), new RegExp(ADA));
   assert.equal(readFileSync(join(dir, "other", "artifact.json"), "utf8"), before);
-  assert.deepEqual(await store.erase(ADA), { removed: 0, passedOn: 0, unnamed: 0 });
-  assert.throws(() => store.erase(""), /account id/);
+  assert.deepEqual(await store.erase(ADA, OWNER), { removed: 0, passedOn: 0, unnamed: 0 });
+  assert.throws(() => store.erase("", OWNER), /account id/);
 });
 
 test("delegated work: their cards, filings and preferences go, the other person's and the owner's unstamped card stay", (t) => {
@@ -257,10 +259,11 @@ test("delegated work: their cards, filings and preferences go, the other person'
 
 test("questions: their waiting questions and handoffs go, the other person's and the owner's stay", async (t) => {
   const dir = temp(t);
+  const OWNER = "f".repeat(24);
   const gates = createGateBroker({ dir: () => join(dir, "gates") });
   await gates.create({ question: "theirs?", userId: ADA });
   await gates.create({ question: "another's?", userId: GRACE });
-  await gates.create({ question: "the owner's?" });
+  await gates.create({ question: "the owner's?", userId: OWNER });
   const handoffs = [{ profile: "browser-a", userId: ADA }, { profile: "browser-g", userId: GRACE }];
   for (const record of handoffs) writeFileSync(join(dir, record.profile), "{}");
   const cancelled = [];

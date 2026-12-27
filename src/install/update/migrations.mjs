@@ -12,13 +12,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HEAD_CONTAINER } from "./head-switch.mjs";
 import { compareVersions } from "./release.mjs";
+import { ownerMismatch } from "../../erasure/owner-account.mjs";
 import { readJson, updatePaths, writeJson } from "./state.mjs";
 
 /** The head's own module of which collections carry the tenant (the services image has it: `deploy/install/Dockerfile`). */
 const TENANT_STAMP = fileURLToPath(new URL("../../../apps/librechat/config/tenant-stamp.js", import.meta.url));
 
 /** What runs after that module's text, inside the head: its database and its drivers, and one line saying what changed. */
-const inHead = (expression) => `
+export const inHead = (expression) => `
 const mongoose = require("mongoose");
 (async () => {
   await mongoose.connect(process.env.MONGO_URI);
@@ -49,6 +50,25 @@ export async function stampTenantRecords({ exec, tenantId, log }) {
   const { stamped, refused, removed = {} } = JSON.parse(done.stdout.trim().split("\n").at(-1));
   const count = (counts) => Object.values(counts).reduce((sum, each) => sum + each, 0);
   log(`${count(stamped)} records were given their tenant${count(removed) ? `; ${count(removed)} written twice and made again by Vera were removed` : ""}${count(refused) ? `; ${count(refused)} stay without one, a unique index holding them both ways (${Object.keys(refused).join(", ")})` : ""}`);
+}
+
+/**
+ * The head's account with `access.ownerUserId`, asked inside the head, against `access.owner` (`../../erasure/owner-account.mjs`). `problem` is
+ * why the id is not to be trusted, or null; `asked` is false where the head could not be asked, or there is no id to ask about.
+ */
+export async function checkOwnerAccount({ exec, tenant }) {
+  const id = tenant.access?.ownerUserId;
+  if (!id) return { asked: false, problem: null };
+  const query = `mongoose.Types.ObjectId.isValid(${JSON.stringify(id)}) ? await mongoose.connection.db.collection("users").findOne({ _id: new mongoose.Types.ObjectId(${JSON.stringify(id)}) }, { projection: { email: 1 } }) : null`;
+  const asked = await exec("docker", ["exec", "-i", HEAD_CONTAINER, "node", "-"], { input: inHead(`await (async () => { const user = ${query}; return { email: user?.email ?? null }; })()`) });
+  let answer = null;
+  try {
+    answer = asked.code === 0 ? JSON.parse(asked.stdout.trim().split("\n").at(-1)) : null;
+  } catch {
+    answer = null;
+  }
+  if (!answer || !Object.hasOwn(answer, "email")) return { asked: false, problem: null };
+  return { asked: true, problem: ownerMismatch(tenant, answer.email) };
 }
 
 /**

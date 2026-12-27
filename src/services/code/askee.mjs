@@ -21,18 +21,23 @@ export function createAskee({ store, installations, owner, userIdOf = () => null
   return {
     userOf,
     /**
-     * `{ userId?, note? }`: without `userId` the question is the owner's.
+     * `{ userId, note?, forOwner? }`: `forOwner` says the question is the owner's, asked under the owner's user id. Where the installation
+     * knows none there is no `userId`, and the question is refused where it is written.
      *
      * @param {{ person?: string, installation: string }} card
      * @param {{ publishing?: boolean }} [needs]
      */
     of({ person, installation }, { publishing = false } = {}) {
       const who = lower(person);
-      if (!who || who === lower(owner)) return {};
+      const theOwner = () => {
+        const userId = userOf(lower(owner));
+        return { ...(userId ? { userId } : {}), forOwner: true };
+      };
+      if (!who || who === lower(owner)) return theOwner();
       const listed = installations.find(({ id }) => id === installation)?.delegators?.some((each) => lower(each.person ?? each.email) === who);
       const userId = listed ? userOf(who) : null;
-      if (!userId) return {};
-      return publishing && !mayPublish(who) ? { note: why(who) } : { userId };
+      if (!userId) return theOwner();
+      return publishing && !mayPublish(who) ? { ...theOwner(), note: why(who) } : { userId };
     },
   };
 }

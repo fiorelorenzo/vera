@@ -126,7 +126,7 @@ function setup(t, { states = { started: "In Progress", review: "In Review", done
   };
   const start = () => {
     const tracker = createJira({ site: SITE, token: () => "scoped-token", projects, delegators: [ADA], words: (of) => chatStrings(of ?? "en").code.jira.status, tellOwner: (tell, subject) => told.push(`${tell}: ${subject}`), fetch: site.fetch, now: () => clock.at });
-    return createCodeService({ stateDir: dir, owner, installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: ({ from, text }) => told.push(`${from}: ${text}`), now: () => clock.at });
+    return createCodeService({ userIdOf: (email) => (email === owner ? "u-owner" : null), stateDir: dir, owner, installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: ({ from, text }) => told.push(`${from}: ${text}`), now: () => clock.at });
   };
   let service = start();
   /** A minute on, and everything that is due is done. */

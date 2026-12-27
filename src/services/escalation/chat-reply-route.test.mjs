@@ -38,14 +38,14 @@ before(async () => {
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
 beforeEach(() => {
-  writeFileSync(process.env.LIBRECHAT_PUSH_FILE, JSON.stringify(subs));
+  writeFileSync(process.env.LIBRECHAT_PUSH_FILE, JSON.stringify(subs.map((sub) => ({ ...sub, userId: CALLER.userId }))));
   rmSync(join(dir, "closed-tags.json"), { force: true });
   rmSync(join(dir, "sent-tags"), { recursive: true, force: true });
   presence({});
 });
 
 const presence = (record) => writeFileSync(process.env.LIBRECHAT_PRESENCE_FILE, JSON.stringify(record));
-const active = (deviceId, kind) => ({ [deviceId]: { kind, active: true, at: NOW - 5_000 } });
+const active = (deviceId, kind) => ({ [deviceId]: { kind, active: true, at: NOW - 5_000, userId: CALLER.userId } });
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 /** The route over the real sender, with the network and the delayed wave's process replaced. */

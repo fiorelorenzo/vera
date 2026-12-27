@@ -4,7 +4,10 @@ import http from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { useInboxTenant } from "../../shared/multi-user.fixture.mjs";
+import { USERS, useInboxTenant } from "../../shared/multi-user.fixture.mjs";
+
+/** Whose pushes these are: the installation's one person. */
+const ME = USERS.owner.uid;
 
 // The endpoint, token and subscription list are read at import, so they are pointed at a mock
 // inbox and an empty state directory before the module loads: nothing here can touch the live
@@ -30,7 +33,8 @@ before(async () => {
   process.env.LIBRECHAT_INBOX_URL = `http://127.0.0.1:${server.address().port}/api/tenant/inbox`;
   useInboxTenant(dir);
   process.env.LIBRECHAT_PUSH_FILE = join(dir, "no-subscriptions.json");
-  ({ say } = await import("./librechat-say.mjs"));
+  const real = await import("./librechat-say.mjs");
+  say = (args, deps) => real.say({ userId: ME, ...args }, deps);
 });
 
 after(() => {

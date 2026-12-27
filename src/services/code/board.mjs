@@ -81,11 +81,10 @@ const branchOf = (known, name) => (known?.attempt ? known.branch : `vera/${name.
  * @param {{ atOnce?: number, machines?: { name: string, atOnce: number }[] }} [args.limits] - `code.limits`: the most cards at once, in all
  *   and on a machine by its name in Vera. Unset, no limit but each machine's own.
  * @param {string[]} [args.architectures] - the architectures the run image is built for.
- * @param {string} [args.owner] - a card with no person is theirs.
  * @param {object} [args.strings] - what is said on a card no machine can run (`chatStrings(...).code.waits`); unset, nothing is said.
  * @param {Pick<ReturnType<typeof import("./ready.mjs").createReady>, "keeps" | "seen" | "take" | "look">} [args.ready] - the cards Vera takes by herself.
  */
-export function createBoard({ store, tracker, projects = [], limits = {}, architectures = ARCHITECTURES, owner, strings, ready, now = Date.now, heartbeatMs = HEARTBEAT_MS, place = () => ({ waits: strings }), log = () => {} }) {
+export function createBoard({ store, tracker, projects = [], limits = {}, architectures = ARCHITECTURES, strings, ready, now = Date.now, heartbeatMs = HEARTBEAT_MS, place = () => ({ waits: strings }), log = () => {} }) {
   const lease = leaseMs(heartbeatMs);
   const claims = (state) => Object.values(state.cards).filter((card) => card.claim);
   const heldBy = (state, runner) => claims(state).filter((card) => card.claim.runner === runner);
@@ -167,7 +166,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
       if (lack) return { code: "pinned-unable", pinned, lacking: [[pinned, about, lack]] };
       return hasSlot(state, pinned, about.capacity, card) ? null : { code: "machine-full", pinned };
     }
-    const person = (card.person ?? owner)?.toLowerCase();
+    const person = card.person?.toLowerCase();
     const online = Object.entries(state.reports).filter(([runner, about]) => about.person?.toLowerCase() === person && now() - (state.runners[runner] ?? 0) < RUNNER_OFFLINE_MS);
     if (!online.length) return { code: "no-machine" };
     const lacking = online.map(([runner, about]) => [runner, about, lacks(about, card)]);
@@ -216,7 +215,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
     card: card.identifier ?? card.id,
     ...(card.title ? { title: card.title } : {}),
     project: card.project,
-    person: card.person ?? owner,
+    person: card.person,
     ...(card.pr?.url ? { pr: card.pr.url } : {}),
     ...(card.first ? { first: true } : {}),
     ...(card.taken ? { taken: card.taken } : {}),
@@ -598,6 +597,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
+        if (!person && !known?.person) throw new Error("a card needs the person it belongs to");
         if (known?.deliveries.includes(delivery) || isBeingErased(state, person)) return { key, queued: false };
         // A person's delegation frees the card, and makes of one Vera had not started a delegated one.
         delete state.held?.[key];
@@ -625,6 +625,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
       const key = `${installation}:${id}`;
       store.update((state) => {
         const known = state.cards[key];
+        if (!person) throw new Error("a card needs the person it belongs to");
         if ((known && known.state !== "done") || isBeingErased(state, person)) return;
         state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch: branchOf(known, identifier ?? id), team, priority, due: due ?? undefined, position, blockedBy, createdAt, attempt: known?.attempt, replaced: known?.replaced, language: known?.language, detected: known?.detected, delegatedAt: now(), state: "queued", epoch: known?.epoch ?? 0, run: `ready-${now()}`, deliveries: known?.deliveries ?? [], taken: "ready" };
       });

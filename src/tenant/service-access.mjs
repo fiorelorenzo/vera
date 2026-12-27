@@ -3,11 +3,11 @@
 //
 //   const access = serviceAccess({ aud: "artifacts" });
 //   const who = access.authorize(req.headers);           // { ok: true, caller } | { ok: false, status, reason }
-//   access.owns(record, who.caller);                      // a record with no `userId` is the owner's
+//   access.owns(record, who.caller);                      // a record with no `userId` is nobody's
 //   { ...fields, ...access.stamp(who.caller) };           // the stamp a new record takes
 //
 // A request with no identity is a 401, a record belongs to the user it was stamped with, and a record with no stamp belongs to
-// `access.owner` (`scope.mjs`). The user comes only from the signed header: never from a body, a query string or a tool argument.
+// nobody (`scope.mjs`). The user comes only from the signed header: never from a body, a query string or a tool argument.
 import { fileSettings } from "./settings-reader.mjs";
 import { tenantDir, tenantId as servedTenantId } from "./tenant-dir.mjs";
 import { createAuthorizer } from "../secrets/identity-service.mjs";
@@ -41,9 +41,9 @@ export function serviceAccess({ aud, tenant, tenantId, now }) {
     authorize: (headers) => createAuthorizer({ tenant: read, tenantId: idOf(), aud, now })(headers),
     /**
      * The caller of a request that presented the service's operator key (a second bearer a service may hold for the tools of the
-     * box's operator, whose static config cannot carry a signed identity): the installation's owner, with the owner's head id when
-     * the tenant knows it (`access.ownerUserId`), so a record it stamps and one the head stamped for the owner are both the
-     * owner's. No owner configured: refused.
+     * box's operator, whose static config cannot carry a signed identity): the installation's owner, with the owner's head id
+     * (`access.ownerUserId`), so a record it stamps and one the head stamped for the owner are both the owner's. While the id
+     * is not known it reads and creates nothing. No owner configured: refused.
      */
     operator: () => {
       const current = read();
@@ -51,7 +51,7 @@ export function serviceAccess({ aud, tenant, tenantId, now }) {
       if (!email) return { ok: false, status: 401, reason: "this installation has no owner for the operator key to act as" };
       return { ok: true, caller: { userId: ownerUserIdOf(current), email, isOwner: true, via: "operator" } };
     },
-    owns: (record, caller) => ownsRecord(read(), caller, record?.userId),
+    owns: (record, caller) => ownsRecord(caller, record?.userId),
     stamp: (caller) => stampOf(caller),
   };
 }

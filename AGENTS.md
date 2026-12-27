@@ -362,7 +362,8 @@ services only hold the public half of, `src/secrets/identity.mjs`, `docs/develop
 work, with its own key, and otherwise forwards what the head signed) into every call to escalation, the live
 browser service and the watcher; no service reads a user id from a body, a query, a tool argument or `_meta`. A run, a gate, a
 browser question, a push subscription, a watch, a memory bank, a browser profile, a page and an artifact belongs to the user it was made for
-(`src/tenant/scope.mjs`: a record with no stamp belongs to `access.owner`, which is the whole migration), and a record that is
+(`src/tenant/scope.mjs`; `src/erasure/owners.mjs` says whose each store's records are), a record with no stamp belongs to nobody (each service
+gives the ones an earlier release wrote to the owner as it starts, `src/erasure/unowned.mjs`), and a record that is
 not yours is "not found". What a person may do is the role they hold in the tenant file (`src/tenant/capabilities.mjs`:
 `settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write`, `sharing` (the first three additions held by `settings.write`, `browsers.add` by `browser.use`; `sharing` shares one's own chats with colleagues, read only, `docs/administer/multi-user.md`), plus the voices and
 connectors a role gets); the role is read from the file by email, never from what the head sends.

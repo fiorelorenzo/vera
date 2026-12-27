@@ -132,6 +132,7 @@ function operatorIdentity(aud) {
     const tenant = loadTenant(tenantDir());
     const held = readSigningKey(signingKeyFile(tenant.id, "operator"));
     const email = tenant.access?.owner;
+    // The installation's own probe: it signs as the owner, who runs it.
     const uid = ownerUserIdOf(tenant);
     return held && email && uid ? signIdentity({ uid, email, aud }, { ...held, tenant: tenant.id }) : null;
   } catch {

@@ -13,6 +13,9 @@
 //                                              loopback also needs SETTINGS_ALLOW_NON_LOOPBACK=1: a deployment whose head
 //                                              reaches it over a private container network says so on purpose.
 //   SETTINGS_BROWSER_ACCOUNTS_SECONDS          how often each running browser profile's sign-ins are read (default 60, least 5)
+import { adoptUnowned, browserProfilesUnowned } from "../../erasure/unowned.mjs";
+import { profileRecordsFile } from "../browser-broker/profile-access.mjs";
+import { normalizeEmail } from "../../tenant/capabilities.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadInstallEnv, clientsDir } from "../../tenant/install.mjs";
@@ -128,6 +131,8 @@ const server = createServer({
   identify: access.identify,
   log,
 });
+// Before the first request: a profile made here that names nobody is the owner's (`../../erasure/unowned.mjs`).
+adoptUnowned({ tenant, log: (line) => log({ level: "info", msg: line }), as: (served) => normalizeEmail(served.access.owner), passes: [["browser profiles", (address) => browserProfilesUnowned(profileRecordsFile(id), address)]] });
 server.listen(port, host, () => log({ level: "info", msg: "settings service listening", host, port, tenant: id, repository: where.root }));
 // Every provider's model list is read at start (the ones not read within a day) and then hourly when one is due, so a model
 // added upstream is in the catalog within a day; nothing in it is offered to anyone until an administrator enables it.

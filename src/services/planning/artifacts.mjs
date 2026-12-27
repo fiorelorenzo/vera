@@ -2,16 +2,15 @@
 // written (docs/develop/servers/artifacts.md). Manifests are written whole, so a half-written one is never seen.
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { recipientOf } from "../../tenant/scope.mjs";
 
 const absent = (error) => error.code === "ENOENT" || error.code === "ENOTDIR";
 
 /**
  * @param {string} dir - the installation's artifacts directory (`artifactsDirFor`)
- * @param {object} [deps]
- * @param {string | null} [deps.owner] - the user an artifact with no stamp belongs to
  * @returns {() => Promise<{ slug: string, owner: string | null, conversationId: string, createdAt: string, postedAt: string | null, questions: object[] }[]>}
  */
-export function artifactsIn(dir, { owner = null } = {}) {
+export function artifactsIn(dir) {
   return async () => {
     let names;
     try {
@@ -34,7 +33,7 @@ export function artifactsIn(dir, { owner = null } = {}) {
       if (typeof manifest?.conversationId !== "string" || !manifest.conversationId) continue;
       found.push({
         slug: entry.name,
-        owner: typeof manifest.userId === "string" && manifest.userId ? manifest.userId : owner,
+        owner: recipientOf(manifest.userId),
         conversationId: manifest.conversationId,
         createdAt: manifest.createdAt,
         postedAt: typeof manifest.posted?.at === "string" ? manifest.posted.at : null,

@@ -17,10 +17,12 @@ function box() {
   return { root, dir, statePath, done: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
-function publish(dir, slug, { createdAt = new Date(START).toISOString(), title = `Title of ${slug}`, project = "vera", manifestSlug = slug, userId, share } = {}) {
+const OWNER = "u-owner";
+
+function publish(dir, slug, { createdAt = new Date(START).toISOString(), title = `Title of ${slug}`, project = "vera", manifestSlug = slug, userId = OWNER, share } = {}) {
   fs.mkdirSync(path.join(dir, slug), { recursive: true });
   fs.writeFileSync(path.join(dir, slug, "index.html"), "<h1>x</h1>");
-  fs.writeFileSync(path.join(dir, slug, "artifact.json"), JSON.stringify({ slug: manifestSlug, title, project, question: "q", createdAt, by: "omp", ...(userId === undefined ? {} : { userId }), ...(share === undefined ? {} : { share }) }));
+  fs.writeFileSync(path.join(dir, slug, "artifact.json"), JSON.stringify({ slug: manifestSlug, title, project, question: "q", createdAt, by: "omp", ...(userId === null ? {} : { userId }), ...(share === undefined ? {} : { share }) }));
 }
 
 const words = () => notificationsIn("en");
@@ -319,11 +321,11 @@ test("artifactTag is the artifact- prefix plus the slug", () => {
   assert.equal(artifactTag("x1"), "artifact-x1");
 });
 
-test("with several users the push and the close go to the person the manifest names, and none is the owner's (null)", async () => {
+test("with several users the push and the close go to the person the manifest names, and one that names nobody is nobody's", async () => {
   const b = box();
   try {
     publish(b.dir, "for-sam", { userId: "u-sam" });
-    publish(b.dir, "for-nobody-named");
+    publish(b.dir, "for-nobody-named", { userId: null });
     publish(b.dir, "bad-stamp", { userId: "not a user id!" });
     const pushes = [];
     const closes = [];
@@ -339,7 +341,7 @@ test("with several users the push and the close go to the person the manifest na
         close: async (tags, opts) => { closes.push([tags, opts.userId]); },
       });
     await make().tick();
-    assert.deepEqual(pushes.sort(), [["artifact-for-sam", "u-sam"], ["artifacts-bad-stamp", null]], "the two of one person are one notification");
+    assert.deepEqual(pushes.sort(), [["artifact-for-sam", "u-sam"]], "nothing for the unstamped ones");
     assert.equal(readManifests(b.dir).find((m) => m.slug === "bad-stamp").userId, undefined, "a value that is not a user id is no stamp");
     // A restart remembers whose it was: the close still reaches that person's devices.
     fs.rmSync(path.join(b.dir, "for-sam"), { recursive: true });
@@ -351,7 +353,7 @@ test("with several users the push and the close go to the person the manifest na
 });
 
 // The audience of an artifact is its owner, the people it is shared with, and, shared with everyone, every subscriber.
-function sharing(b, { subscribers = () => [], now = () => START, push, ownerUserId } = {}) {
+function sharing(b, { subscribers = () => [], now = () => START, push } = {}) {
   const pushes = [];
   const closes = [];
   const w = createArtifactsWatch({
@@ -362,7 +364,6 @@ function sharing(b, { subscribers = () => [], now = () => START, push, ownerUser
     words,
     groupMs: 0,
     subscribers,
-    ...(ownerUserId ? { ownerUserId } : {}),
     push: push ?? (async (payload, opts) => { pushes.push([payload.tag, payload.path, opts.userId]); return { sent: 1 }; }),
     close: async (tags, opts) => { closes.push([tags, opts.userId]); },
   });
@@ -424,10 +425,10 @@ test("shared with everyone it is pushed to each subscriber, and turning that off
     publish(b.dir, "for-all", { userId: "u-sam", share: { everyone: true, users: [] } });
     const { w, pushes, closes } = sharing(b, { subscribers: () => ["u-sam", "u-kim", null, "not a user id!", "u-lee"] });
     await w.tick();
-    assert.deepEqual(pushes.map((p) => p[2]).sort(), [null, "u-kim", "u-lee", "u-sam"].sort(), "each person once, the owner's own subscription not twice");
+    assert.deepEqual(pushes.map((p) => p[2]).sort(), ["u-kim", "u-lee", "u-sam"], "each person once");
     setShare(b, "for-all", null);
     await w.tick();
-    assert.deepEqual(closes.map((c) => c[1]).sort(), [null, "u-kim", "u-lee"].sort());
+    assert.deepEqual(closes.map((c) => c[1]).sort(), ["u-kim", "u-lee"]);
     assert.deepEqual(w.state.pushed["for-all"].userIds, ["u-sam"]);
   } finally {
     b.done();
@@ -454,11 +455,10 @@ test("a ledger written before sharing, with one userId, still loads: the close r
   const b = box();
   try {
     publish(b.dir, "old-shape", { userId: "u-sam" });
-    publish(b.dir, "old-unstamped");
     publish(b.dir, "old-closed", { userId: "u-lee" });
     fs.mkdirSync(path.dirname(b.statePath), { recursive: true });
     const createdAt = new Date(START).toISOString();
-    fs.writeFileSync(b.statePath, JSON.stringify({ pushed: { "old-shape": { createdAt, at: START, outcome: "sent", userId: "u-sam" }, "old-unstamped": { createdAt, at: START, outcome: "sent" }, "old-closed": { createdAt, at: START, outcome: "sent", userId: "u-lee" } } }));
+    fs.writeFileSync(b.statePath, JSON.stringify({ pushed: { "old-shape": { createdAt, at: START, outcome: "sent", userId: "u-sam" }, "old-closed": { createdAt, at: START, outcome: "sent", userId: "u-lee" } } }));
     const { w, pushes, closes } = sharing(b);
     await w.tick();
     assert.deepEqual(pushes, [], "nobody already pushed is pushed again");
@@ -468,7 +468,6 @@ test("a ledger written before sharing, with one userId, still loads: the close r
     assert.deepEqual(pushes.map((p) => p[2]), ["u-kim"]);
     assert.deepEqual(closes, [[["artifact-old-closed"], "u-lee"]]);
     assert.deepEqual(w.state.pushed["old-shape"].userIds, ["u-sam", "u-kim"]);
-    assert.deepEqual(w.state.pushed["old-unstamped"].userIds, [null]);
   } finally {
     b.done();
   }
@@ -508,18 +507,6 @@ test("a share in a manifest is read like the service reads it: ids by pattern, a
     assert.deepEqual(found.wide.users.slice(0, 2), ["u-ok", "u0"]);
     assert.equal(found.empty, undefined);
     assert.equal(found.junk, undefined);
-  } finally {
-    b.done();
-  }
-});
-
-test("the owner's id and no id are one person: pushed once, whichever the manifest, the share and the subscriptions say", async () => {
-  const b = box();
-  try {
-    publish(b.dir, "mixed", { share: { everyone: true, users: [] } });
-    const { w, pushes } = sharing(b, { ownerUserId: () => "u-owner", subscribers: () => [null, "u-owner", "u-kim"] });
-    await w.tick();
-    assert.deepEqual(pushes.map((p) => p[2]).sort(), ["u-kim", "u-owner"]);
   } finally {
     b.done();
   }
