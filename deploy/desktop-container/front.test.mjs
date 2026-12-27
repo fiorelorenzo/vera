@@ -29,7 +29,7 @@ const controller = createServer(async (req, res) => {
 const sockets = mkdtempSync(join(tmpdir(), "front-"));
 /** What the desktop holds: its one document, once it arrived. */
 const held = { state: "ready", opened: [], files: new Map() };
-const desktop = { state: () => held.state, read: (name) => held.files.get(name) ?? null, open: (document) => (held.opened.push(document), (held.state = "starting")) };
+const desktop = { state: () => held.state, read: (name) => held.files.get(name) ?? null, list: () => [...held.files].map(([name, bytes]) => ({ name, size: bytes.length, modified: 1 })), open: (document) => (held.opened.push(document), (held.state = "starting")) };
 const controllerPort = await listen(controller);
 
 /** A front of the image's own, and the service's end it connects to. */
@@ -83,6 +83,8 @@ test("a file of the documents is given back to the bearer, and nothing else", as
   assert.equal((await call("/document?name=b.ods")).status, 404);
   assert.equal((await call("/document?name=a.ods", { token: null })).status, 401);
   assert.equal((await call("/document?name=a.ods", { method: "DELETE" })).status, 405);
+  assert.deepEqual(await (await call("/documents")).json(), { files: [{ name: "a.ods", size: 5, modified: 1 }], ended: false });
+  assert.equal((await call("/documents", { token: null })).status, 401);
 });
 
 test("health takes no bearer and says ready or not, and nothing else", async () => {
