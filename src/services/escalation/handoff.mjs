@@ -45,7 +45,7 @@ import { tenantDir } from "../../tenant/tenant-dir.mjs";
 import { chatStrings, escalationText } from "../../render/chat-strings.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { pushTitle } from "../notify/librechat-say.mjs";
-import { ownsRecord, recipientOf } from "../../tenant/scope.mjs";
+import { ownedBy, ownerUserIdOf, ownsRecord, recipientOf } from "../../tenant/scope.mjs";
 import { escalationHealthy } from "./browser-gate.mjs";
 import { HANDOFF_STATUS, isOpen, canTransition, ownerReplaced, ownerVisible, openHandoffs } from "./handoff-state.mjs";
 import { redactLink } from "./handoff-link.mjs";
@@ -183,7 +183,7 @@ export function updateRecord(profile, id, patch) {
   writeRecord({ ...cur, ...safe, ...(patch.status !== undefined ? { screen: null } : {}) });
 }
 
-/** Whether the open handoff `record` was opened for the person `userId` (a record with no stamp is the owner's) and its screen is up: the one that person's own take-control attaches to. */
+/** Whether the open handoff `record` was opened for the person `userId` (a record with no stamp is nobody's) and its screen is up: the one that person's own take-control attaches to. */
 function openedFor(record, userId) {
   let served = null;
   try {
@@ -191,7 +191,7 @@ function openedFor(record, userId) {
   } catch {
     // No tenant to say who the owner is: only an exact match of the two stamps attaches.
   }
-  return Number.isInteger(record.screen?.port) && recipientOf(served, record.userId) === recipientOf(served, userId);
+  return Number.isInteger(record.screen?.port) && recipientOf(record.userId) !== null && recipientOf(record.userId) === recipientOf(userId);
 }
 
 /**
@@ -221,7 +221,7 @@ async function runLocked(payload) {
 function heldAnswer(held, { requestedBy, userId }) {
   if (requestedBy === "person" && openedFor(held, userId)) return { ok: true, attached: held };
   // A profile two people may use: another person's handoff on it is not described to this one.
-  if ((userId || held.userId) && (held.userId ?? null) !== (userId ?? null)) return { ok: false, reason: tenantText().s.slotBusy };
+  if ((held.userId ?? null) !== (userId ?? null)) return { ok: false, reason: tenantText().s.slotBusy };
   return { ok: false, reason: tenantText().s.alreadyOpen(held.profile, held.requestedBy, held.deadline, held.reason) };
 }
 
@@ -502,7 +502,7 @@ export async function requestHandoff({
       question: text.s.handoffQuestion(profileName, reasonText),
       options: text.s.handoffOptions,
       // The person who asked (a worker's handoff: the run's person): the gate is theirs to see and answer, and its push goes to them.
-      ...(userId ? { userId } : {}),
+      userId,
     });
     ({ gateId, runId } = created);
   } catch (e) {
@@ -582,7 +582,7 @@ export function handoffPathFor(gate) {
  */
 export async function endHandoff({ profile = null, requester = "vera", caller, conversationId = null } = {}) {
   // Another person's handoff is answered as no handoff at all; no `caller` is the host itself.
-  const open = openRecords().filter((r) => (!profile || r.profile === profile) && (!caller || ownsRecord(tenant(), caller, r.userId)));
+  const open = openRecords().filter((r) => (!profile || r.profile === profile) && (!caller || ownsRecord(caller, r.userId)));
   if (open.length === 0) return { closed: false, reason: profile ? tenantText().s.noneOpenOn(profile) : tenantText().s.noneOpen };
   let mine = requester === "owner" ? open : open.filter((r) => r.requestedBy === requester);
   if (mine.length === 0) {
@@ -731,6 +731,8 @@ if (process.argv[1] === THIS_FILE) {
         reason: reasonWords.join(" "),
         steps: flagArgs.flatMap((arg, i) => (arg === "--step" && flagArgs[i + 1] !== undefined ? [flagArgs[i + 1]] : [])),
         requestedBy: flag("requested-by", "cli"),
+        // Run by hand on the host: the screen is the installation owner's to take.
+        userId: ownerUserIdOf(tenant()),
         timeoutMs: timeoutMin * 60_000,
       });
       if (!result.granted) {

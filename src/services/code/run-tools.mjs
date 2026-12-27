@@ -76,6 +76,10 @@ export function createRunTools({ place, languages, appUrl, installations = [], o
         return { ok: false, say: `Not asked yet. The card is written in ${languageName(tag)}: ask again with \`cardQuestion\` and \`cardOptions\` too, and \`cardContext\` when you give a \`context\`: the same question, context and options in ${languageName(tag)}, the options as many and in the same order.` };
       }
       const whom = askee.of(card);
+      if (!whom.userId) {
+        asking.delete(claim.key);
+        return { ok: false, say: "Not asked: this installation does not know the owner's account id (access.ownerUserId), so there is nobody to ask. End your run saying what you need." };
+      }
       let gateId;
       try {
         const about = makeAbout({
@@ -92,7 +96,7 @@ export function createRunTools({ place, languages, appUrl, installations = [], o
       } finally {
         asking.delete(claim.key);
       }
-      const to = (whom.userId ? card.person : owner)?.toLowerCase();
+      const to = (whom.forOwner ? owner : card.person)?.toLowerCase();
       if (!board.asked(claim, gateId, question, { options, ...(both ? { cardOptions } : {}), sessionId: card.sessionId, to, at: now() })) {
         // The claim went while the question was made: nobody would read its answer, so it leaves the phone.
         await questions.resolve({ gateId, resolution: strings.unanswered, closed: "withdrawn" });

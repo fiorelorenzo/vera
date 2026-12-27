@@ -11,8 +11,8 @@ export function createGateNotifier({ gateBroker = defaultGateBroker } = {}) {
   return {
     /** Creates the gate; throws when it cannot, so the request is cancelled rather than left unannounced. */
     async create({ question, userId = null }) {
-      // `userId`: the person the request is for, so the gate is theirs to see and its push goes to them. Absent keeps the file as it was.
-      const created = await gateBroker.create({ runId: null, kind: "password", question, options: [], ...(userId ? { userId } : {}) });
+      // `userId`: the person the request is for, so the gate is theirs to see and its push goes to them.
+      const created = await gateBroker.create({ runId: null, kind: "password", question, options: [], userId });
       return { gateId: created.gateId };
     },
     /** Closes the gate so it does not sit pending once the request is over. */

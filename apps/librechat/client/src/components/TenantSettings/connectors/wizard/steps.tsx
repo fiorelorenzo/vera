@@ -56,7 +56,7 @@ export function AddStep({
 }: {
   subject: ReactNode;
   sentences: string[];
-  /** The job once the change was sent: the line that reads "Applying, about a minute". */
+  /** The job once the change was sent: the line that reads "Applying, about three minutes". */
   job: string | null;
   onRetry: (job: Job) => void;
   problem: string | null;

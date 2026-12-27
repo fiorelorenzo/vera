@@ -34,7 +34,7 @@ async function setup(t, options = {}) {
     questions: createGateBroker({ dir: () => join(dir, "gates") }),
     strings: chatStrings("en").code,
   });
-  service.board.enqueue({ installation: "lin", project: "app", delivery: "d", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  service.board.enqueue({ person: "ada@example.com", installation: "lin", project: "app", delivery: "d", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "u/laptop", capacity: 1 });
   const job = async () => (await service.runners.handle("job", { claim, runner: "u/laptop", person: "ada@example.com" }))[1];
   return { service, claim, job, github };

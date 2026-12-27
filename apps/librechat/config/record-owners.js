@@ -210,6 +210,11 @@ const PERSON = {
     holds: 'string',
     why: 'their erasure; `userId` and `email` are removed when it ends, `requestedBy` stays',
   },
+  tenantexports: {
+    field: 'userId',
+    holds: 'string',
+    why: 'their export: when it was asked, its state and its file',
+  },
   tenantmailsends: {
     field: 'to',
     holds: 'email',
@@ -357,6 +362,7 @@ const INSTALLATION = {
   skillsynccredentials: "the head's GitHub credentials for skill sync",
   skillsyncstatuses: "the sync of each source; its `owner` is a repository's, not a person",
   tenanterasedaccounts: 'opaque ids of erased accounts',
+  tenantexportlocks: 'the one export lease',
   tenanterasurelocks: 'the one erasure lease',
   tenantoutsidekeys: "the installation's signing keys",
   logs: 'unsure: the Mongo cache store: bans and violation counts, keyed by account id or address, which an erasure removes, and other expiring entries',

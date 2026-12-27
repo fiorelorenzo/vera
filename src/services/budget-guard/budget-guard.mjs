@@ -268,7 +268,7 @@ export async function run(deps = {}) {
     try {
       const recipients = recipientsOf(tenant, alert.reading, await d.devices());
       if (recipients.length === 0) throw new Error(alert.reading.kind === "subscription" ? "the account has no owner to tell" : "no administrator with a known user id to tell");
-      for (const userId of recipients) await d.push(payload, userId ? { userId, tenant } : { tenant });
+      for (const userId of recipients) await d.push(payload, { userId, tenant });
       log(`${stamp} alert ${alert.key} threshold=${alert.threshold} used=${alert.limit.usedFraction.toFixed(3)}`);
     } catch (err) {
       // Not remembered: the next run tries again. A window is never marked told when nobody could be.

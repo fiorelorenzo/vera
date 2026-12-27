@@ -17,7 +17,7 @@ import { COPY_LABEL, DATA_COMPONENTS, changedComponents, composeImages, copyVolu
 import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishArgs, needsReembed, parseSpace, probeArgs, readStamp, reembedArgs, reembedSummary, renderedEmbedding, spaceNeededKb, writeStamp } from "./reembed.mjs";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
-import { runMigrations } from "./migrations.mjs";
+import { checkOwnerAccount, runMigrations } from "./migrations.mjs";
 import { retireAgents } from "./retire-agents.mjs";
 import { retireTunnel } from "../retire-tunnel.mjs";
 import { composeVolumes, dropBackups, finishInterrupted, labelVolumes } from "./volume-labels.mjs";
@@ -466,6 +466,11 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         const gone = retiredProblems(tenantFile());
         if (gone.length) throw new UpdateError(`tenant.yaml names what the new release no longer has: ${gone.join("; ")}. Change it on the release that runs now (edit the file and run that release's installer again), then update. Nothing was changed`, { code: "refused" });
         await preflightRoom();
+        // The new services give what names nobody to `access.ownerUserId` as they start: an id that is not the owner's account would hide it for good.
+        const tenant = tenantFile();
+        const owner = await checkOwnerAccount({ exec: io.exec, tenant: tenant ?? {} });
+        if (owner.problem) throw new UpdateError(`${owner.problem}. Nothing was changed`, { code: "refused" });
+        if (!owner.asked && tenant?.access?.ownerUserId) say("the head could not be asked whether access.ownerUserId is the owner's account: `doctor` asks again after the update");
       }
       const door = await docker(["ps", "--filter", `name=^${SWITCH_CONTAINER}$`, "--filter", "status=running", "--format", "{{.Names}}"]);
       state.layout = door.stdout.trim() === SWITCH_CONTAINER ? "switch" : "direct";

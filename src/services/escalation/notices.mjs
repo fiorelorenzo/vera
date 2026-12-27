@@ -4,21 +4,22 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ownedBy } from "../../tenant/scope.mjs";
 
 const DIR = "notices";
 const KEPT_MS = 24 * 3600_000;
 
-/** @param {string} gatesDir - the gate store's own directory. @param {{ userId?: string, title: string, text: string }} notice - the two words of its notification */
+/** @param {string} gatesDir - the gate store's own directory. @param {{ userId: string, title: string, text: string }} notice - the two words of its notification */
 export function leaveNotice(gatesDir, { userId, title, text }, now = Date.now) {
   const dir = join(gatesDir, DIR);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, `${randomUUID()}.json`);
-  writeFileSync(`${path}.tmp`, JSON.stringify({ ...(userId ? { userId } : {}), title, text, at: now() }), { mode: 0o600 });
+  writeFileSync(`${path}.tmp`, JSON.stringify({ ...ownedBy(userId), title, text, at: now() }), { mode: 0o600 });
   renameSync(`${path}.tmp`, path);
 }
 
 /**
- * Pushes what was left. A notice with no `userId` is the owner's, as an unstamped gate is.
+ * Pushes what was left. A notice with no `userId` reaches nobody (the push says so by id) and goes after a day.
  *
  * @param {(notice: { id: string, userId?: string, title?: string, text: string }) => Promise<{ sent: number }>} push
  */

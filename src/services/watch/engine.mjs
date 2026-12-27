@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
+import { ownerOf } from "../../tenant/scope.mjs";
 import { applyFailure, applyObservation, isDue, markSent, newWatch, parseWatchInput, resume } from "./watch.mjs";
 
 /** Same ceiling OpenBot gives a person's routines: standing work should stay countable. */
@@ -33,10 +34,14 @@ export function createEngine({ store, fetchPage, alert, now = () => new Date(), 
     flushing.add(watchId);
     try {
       let watch = store.get(watchId);
+      if (watch?.pending.length > 0 && !ownerOf(watch.userId)) {
+        log({ level: "warn", msg: "alert not sent: the watch names no person", watch: watchId });
+        return false;
+      }
       while (watch && watch.pending.length > 0 && !gone(watch.userId)) {
         const next = watch.pending[0];
         try {
-          await alert({ title: watch.title, body: next.body, notification: next.notification, ...(watch.userId ? { userId: watch.userId } : {}) });
+          await alert({ title: watch.title, body: next.body, notification: next.notification, userId: watch.userId });
         } catch (error) {
           log({ level: "warn", msg: "alert not delivered, will retry", watch: watchId, error: String(error?.message ?? error) });
           return false;
@@ -59,7 +64,7 @@ export function createEngine({ store, fetchPage, alert, now = () => new Date(), 
   async function check(watchId) {
     if (running.has(watchId)) return { skipped: "already running" };
     const watch = store.get(watchId);
-    if (!watch || gone(watch.userId)) return { skipped: "unknown watch" };
+    if (!watch || !ownerOf(watch.userId) || gone(watch.userId)) return { skipped: "unknown watch" };
     if (watch.status !== "active") return { skipped: "paused" };
     running.add(watchId);
     lastHostCheck.set(hostOf(watch.url), now().getTime());
@@ -115,7 +120,7 @@ export function createEngine({ store, fetchPage, alert, now = () => new Date(), 
     },
     remove: (watchId, caller) => (ownedBy(watchId, caller) ? store.remove(watchId) : false),
     check,
-    /** Removes every watch stamped with exactly this account id (an unstamped watch is the owner's and never matches); how many there were. */
+    /** Removes every watch stamped with exactly this account id (an unstamped watch is nobody's and never matches); how many there were. */
     erase(userId) {
       const theirs = store.all().filter((w) => w.userId === userId);
       for (const watch of theirs) store.remove(watch.id);

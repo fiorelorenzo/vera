@@ -33,7 +33,7 @@ test("each person's cards ask that person, and publishing they may not do asks t
     const { gates } = await questions.list({});
     return gates.find((gate) => gate.question.includes(`About ${identifier}?`));
   };
-  assert.equal((await asked("APP-1", OWNER, "u-ada/laptop")).userId, undefined);
+  assert.equal((await asked("APP-1", OWNER, "u-ada/laptop")).userId, "u-ada");
   assert.equal((await asked("APP-2", BO, "u-bo/laptop")).userId, "u-bo");
 
   // Bo's card, at production: Bo may not publish.
@@ -41,7 +41,7 @@ test("each person's cards ask that person, and publishing they may not do asks t
   await service.tick();
   const { gates } = await questions.list({});
   const release = gates.find((gate) => gate.form.about.kind === "release");
-  assert.equal(release.userId, undefined);
+  assert.equal(release.userId, "u-ada", "the owner is asked, on their own devices");
   assert.match(release.question, /bo@example\.com delegated this card/);
   assert.equal(release.form.code, true);
 });
@@ -57,7 +57,7 @@ test("with production automatic, the merge that releases is not asked of who may
     trackers: new Map([["lin", fakeTracker()]]),
     projects: [{ id: "app", repos: [{ repo: "example/app", branch: "main" }], delivery: { merge: "ask", preview: { trigger: "none" }, production: { trigger: "workflow:deploy.yml", mode: "auto" } } }],
     questions,
-    userIdOf: () => "u-bo",
+    userIdOf: (email) => (email === OWNER ? "u-owner" : "u-bo"),
     strings: chatStrings("en").code,
     notify: () => {},
   });
@@ -65,6 +65,6 @@ test("with production automatic, the merge that releases is not asked of who may
   service.store.update((state) => Object.assign(state.cards["lin:c"], { state: "delivering", delivery: { step: "merge", repo: "example/app", base: "main", url: "https://github.com/example/app/pull/3", startedAt: 0 } }));
   await service.tick();
   const { gates } = await questions.list({});
-  assert.equal(gates[0].userId, undefined);
+  assert.equal(gates[0].userId, "u-owner");
   assert.match(gates[0].question, /delegated this card/);
 });

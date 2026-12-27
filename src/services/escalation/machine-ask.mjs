@@ -177,7 +177,7 @@ export function createMachineAsks({ gates, tenant, secretOf = () => ({ type: nul
     const { machine, id } = payload ?? {};
     if (!machineRequester(machine) || typeof id !== "string" || !GATE_ID.test(id)) return refuse(404, "no-ask", "there is no such question for this machine");
     let [gate] = (await gates.list({ gateId: id })).gates;
-    if (!gate || askedBy(gate)?.machine !== machine || !ownsRecord(tenant(), caller, gate.userId)) return refuse(404, "no-ask", "there is no such question for this machine");
+    if (!gate || askedBy(gate)?.machine !== machine || !ownsRecord(caller, gate.userId)) return refuse(404, "no-ask", "there is no such question for this machine");
     if (overdue(gate, now())) {
       await expire(gate);
       [gate] = (await gates.list({ gateId: id })).gates;

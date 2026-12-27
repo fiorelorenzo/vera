@@ -22,8 +22,8 @@ async function handedOff(t, project = {}) {
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
   const github = { seen: quiet(), watch: async () => github.seen, pull: async () => ({ merged: false }), jobLog: async () => `${"noise\n".repeat(100)}AssertionError: 2 !== 3\n` };
   const tracker = fakeTracker();
-  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [{ id: "app", installation: "lin", repos: [{ repo: "example/app", branch: "main" }], delivery: { merge: "never" }, ...project }], github: () => github, questions, strings: chatStrings("en").code, notify: () => {}, now });
-  service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", sessionId: "s1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  const service = createCodeService({ userIdOf: (email) => (email === "ada@example.com" ? "u-owner" : null), stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [{ id: "app", installation: "lin", repos: [{ repo: "example/app", branch: "main" }], delivery: { merge: "never" }, ...project }], github: () => github, questions, strings: chatStrings("en").code, notify: () => {}, now });
+  service.board.enqueue({ person: "ada@example.com", installation: "lin", project: "app", delivery: "d1", sessionId: "s1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const key = "lin:c1";
   const claim = () => service.board.assign({ runner: "u/box", capacity: 1 });
   /** The run of the claim passes its handoff, and the delivery leaves the merge to a person. */

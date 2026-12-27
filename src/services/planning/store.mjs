@@ -1,6 +1,7 @@
 // Where plans live: the `veraplans` collection of the head's database, so the backup carries them and several processes may
 // write them. A change names the revision it was made on and is made again when another landed first, so two answers, two
 // ticks or two replicas never overwrite each other.
+import { ownedBy } from "../../tenant/scope.mjs";
 import { settle } from "./plan.mjs";
 import { fromFlat } from "./tree.mjs";
 
@@ -35,6 +36,7 @@ export function createPlanStore({ collection, mongo = null, now = Date.now } = {
 
   return {
     async create(plan) {
+      ownedBy(plan.by);
       const { id, ...doc } = settle({ ...plan, revision: 1, createdAt: now(), updatedAt: now() });
       await (await plans()).insertOne({ _id: id, ...doc });
       return { id, ...doc };
@@ -62,6 +64,11 @@ export function createPlanStore({ collection, mongo = null, now = Date.now } = {
         if (matchedCount === 1) return { id, ...next };
       }
       throw new Error(`plan ${id} is being changed by too many writers`);
+    },
+    /** The plans that name nobody, given to `owner` (`../../erasure/unowned.mjs`); how many there were. */
+    async adoptUnowned(owner) {
+      const { modifiedCount } = await (await plans()).updateMany({ $or: [{ by: null }, { by: "" }] }, { $set: { by: owner } });
+      return modifiedCount;
     },
     /** What erasing a person removes here: every plan they started. */
     async erasePerson(userId) {

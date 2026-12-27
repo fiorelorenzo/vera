@@ -11,6 +11,7 @@ import { join, dirname } from "node:path";
 import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, appendFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { ownedBy } from "../../tenant/scope.mjs";
 import { HANDOFF_STATUS, isOpen, ownerIdentity, ownerReplaced, ownerVisible } from "./handoff-state.mjs";
 import { redactLink } from "./handoff-link.mjs";
 
@@ -115,7 +116,7 @@ export function acquireSlot({ profile, reason, steps, requestedBy, timeoutMs, pi
     reason,
     ...(steps ? { steps } : {}),
     requestedBy,
-    ...(userId ? { userId } : {}),
+    ...ownedBy(userId),
     pid: pid ?? null,
     status: HANDOFF_STATUS.OPEN,
     exposed: false,
