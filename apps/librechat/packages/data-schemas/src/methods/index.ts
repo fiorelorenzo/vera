@@ -779,3 +779,4 @@ export type {
 export { recordAgentEventActorReceiptMetric, setAgentEventActorReceiptMetricObserver };
 
 export { createToolFavoriteMethods } from './favorite';
+export { personAgentNameKey } from './personAgent';

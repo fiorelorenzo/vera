@@ -7,8 +7,6 @@ export type PersonAgentLevel = 'read' | 'prepare' | 'write';
 
 export interface PersonAgentConnector {
   server: string;
-  /** The catalog or hosted kind of the server, where the head knows it. */
-  kind?: string;
   level: PersonAgentLevel;
 }
 

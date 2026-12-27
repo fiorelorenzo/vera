@@ -34,6 +34,8 @@ export interface PersonAgentMethods {
   deletePersonAgentDraft: (userId: string, draft?: PersonAgentRecord) => Promise<boolean>;
   /** Deletes a live agent and the draft editing it. */
   deletePersonAgent: (userId: string, id: string) => Promise<boolean>;
+  /** Everything of theirs, for the erasure of their account. */
+  deleteUserPersonAgents: (userId: string) => Promise<void>;
 }
 
 interface StoredPersonAgent extends Omit<PersonAgentFields, 'look' | 'answer'> {
@@ -56,17 +58,13 @@ const toRecord = (stored: StoredPersonAgent): PersonAgentRecord => ({
   answer: stored.answer ?? {},
   instructions: stored.instructions,
   model: stored.model ?? null,
-  connectors: stored.connectors.map(({ server, kind, level }) => ({
-    server,
-    ...(kind && { kind }),
-    level,
-  })),
+  connectors: stored.connectors.map(({ server, level }) => ({ server, level })),
   createdAt: stored.createdAt,
   updatedAt: stored.updatedAt,
 });
 
 /** Two names that read the same are the same. */
-const nameKeyOf = (name: string) => name.normalize('NFKC').toLowerCase();
+export const personAgentNameKey = (name: string): string => name.normalize('NFKC').toLowerCase();
 
 export function createPersonAgentMethods(mongoose: typeof import('mongoose')): PersonAgentMethods {
   let indexes: Promise<void> | null = null;
@@ -153,7 +151,7 @@ export function createPersonAgentMethods(mongoose: typeof import('mongoose')): P
   ) {
     return updateOne(
       { _id: draft.id, ...ownedBy(userId), state: 'draft', updatedAt: draft.updatedAt },
-      { ...fields, state: 'live', nameKey: nameKeyOf(fields.name) },
+      { ...fields, state: 'live', nameKey: personAgentNameKey(fields.name) },
     );
   }
 
@@ -161,7 +159,7 @@ export function createPersonAgentMethods(mongoose: typeof import('mongoose')): P
     return isId(id)
       ? updateOne(
           { _id: id, ...ownedBy(userId), state: 'live' },
-          { ...fields, nameKey: nameKeyOf(fields.name) },
+          { ...fields, nameKey: personAgentNameKey(fields.name) },
         )
       : null;
   }
@@ -188,6 +186,10 @@ export function createPersonAgentMethods(mongoose: typeof import('mongoose')): P
     return true;
   }
 
+  async function deleteUserPersonAgents(userId: string) {
+    await mongoose.models.PersonAgent.deleteMany(ownedBy(userId));
+  }
+
   return {
     listPersonAgents,
     getPersonAgent,
@@ -198,5 +200,6 @@ export function createPersonAgentMethods(mongoose: typeof import('mongoose')): P
     updatePersonAgent,
     deletePersonAgentDraft,
     deletePersonAgent,
+    deleteUserPersonAgents,
   };
 }

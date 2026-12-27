@@ -33,8 +33,6 @@ router.use((_req, res, next) => {
 });
 
 router.use(requireJwtAuth, (req, res, next) => (isGuest(req.user) ? missing(res) : next()));
-/* Instructions of the longest allowed length fit, escaped. */
-router.use(express.json({ limit: '64kb' }));
 
 const answer = (work) => async (req, res) => {
   try {

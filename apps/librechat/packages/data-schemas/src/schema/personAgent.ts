@@ -4,7 +4,6 @@ import type { IPersonAgent } from '~/types';
 const connectorSchema = new Schema(
   {
     server: { type: String, required: true },
-    kind: { type: String },
     level: { type: String, enum: ['read', 'prepare', 'write'], required: true },
   },
   { _id: false },

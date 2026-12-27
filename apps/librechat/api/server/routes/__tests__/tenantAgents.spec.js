@@ -20,9 +20,10 @@ const mockConfigs = jest.fn();
 jest.mock('~/server/services/MCP', () => ({
   resolveAllMcpConfigs: (...args) => mockConfigs(...args),
 }));
+const mockGranted = new Set(['acme/granted']);
 jest.mock('~/server/services/tenantModel', () => ({
   resolveRef: (ref) => (ref.startsWith('acme/') ? { id: ref } : null),
-  mayPick: async (_user, ref) => ref === 'acme/granted',
+  mayPick: async (_user, ref) => mockGranted.has(ref),
 }));
 const mockPeople = new Map();
 jest.mock('~/server/middleware', () => ({
@@ -36,6 +37,8 @@ const router = require('../tenantAgents');
 const { GUEST_ROLE } = require('~/server/services/guestRole');
 
 const app = express();
+/* As the head does before any route. */
+app.use(express.json({ limit: '3mb' }));
 app.use('/api/tenant/agents', router);
 
 const person = (name, role = 'USER') => {
@@ -93,6 +96,7 @@ beforeEach(async () => {
   });
   await mongoose.models.PersonAgent.deleteMany({});
   mockPeople.clear();
+  mockGranted.add('acme/granted');
   person('ada');
   person('bea');
   person('root', 'ADMIN');
@@ -185,6 +189,21 @@ it('holds an agent to thirty connectors', async () => {
   expect(res.body.code).toBe('too_many_connectors');
 });
 
+it('refuses a list of servers too long to name back', async () => {
+  await as('ada').post('/draft', { empty: true });
+  const connectors = Array.from({ length: 101 }, (_, n) => ({ server: `nowhere-${n}` }));
+  const res = await as('ada').put({ connectors }).expect(400);
+  expect(res.body.code).toBe('too_many_connectors');
+});
+
+it('judges the model again at the save', async () => {
+  await as('ada').post('/draft', { empty: true });
+  await as('ada').put({ name: 'Scout', model: 'acme/granted' }).expect(200);
+  mockGranted.delete('acme/granted');
+  expect((await as('ada').save().expect(400)).body.code).toBe('unknown_model');
+  expect((await as('ada').get()).body.agents).toEqual([]);
+});
+
 it('refuses a save with no name and a second agent of the same name, not another person’s', async () => {
   const ada = as('ada');
   await ada.post('/draft', { empty: true });
@@ -215,6 +234,17 @@ it('copies an agent under a free name, and edits one in place', async () => {
   expect((await ada.get()).body.agents).toHaveLength(1);
 });
 
+it('copies under a name no agent reads as, never cutting a character in two', async () => {
+  const ada = as('ada');
+  const cafe = await ada.make('Caf\u00e9');
+  await ada.make('Cafe\u0301 2');
+  const copy = await ada.post('/draft', { from: cafe.id }).expect(200);
+  expect(copy.body.draft.name).toBe('Caf\u00e9 3');
+  const long = await ada.make(`${'x'.repeat(37)}\u{1F98A}y`);
+  const cut = await ada.post('/draft', { from: long.id }).expect(200);
+  expect(cut.body.draft.name).toBe(`${'x'.repeat(37)} 2`);
+});
+
 it('keeps one draft, discards it, and deletes an agent with the draft editing it', async () => {
   const ada = as('ada');
   const scout = await ada.make('Scout');
@@ -227,6 +257,52 @@ it('keeps one draft, discards it, and deletes an agent with the draft editing it
   await ada.remove('/draft').expect(200);
   expect((await ada.get()).body.draft).toBeNull();
   expect((await ada.put({ name: 'x' }).expect(404)).body.code).toBe('no_draft');
+});
+
+it('keeps each person to their own draft, an administrator too', async () => {
+  await as('ada').post('/draft', { empty: true });
+  await as('ada').put({ name: 'Hers' });
+  for (const user of ['bea', 'root']) {
+    expect((await as(user).get()).body.draft).toBeNull();
+    expect((await as(user).put({ name: 'x' }).expect(404)).body.code).toBe('no_draft');
+    expect((await as(user).save().expect(404)).body.code).toBe('no_draft');
+    await as(user).remove('/draft').expect(200);
+    await as(user).post('/draft', { empty: true }).expect(200);
+    await as(user).put({ name: user }).expect(200);
+  }
+  expect((await as('ada').get()).body.draft.name).toBe('Hers');
+  expect((await as('bea').get()).body.draft.name).toBe('bea');
+});
+
+it('leaves the draft of another agent when one is deleted', async () => {
+  const ada = as('ada');
+  const scout = await ada.make('Scout');
+  const other = await ada.make('Other');
+  await ada.post('/draft', { edit: other.id });
+  await ada.remove(`/${scout.id}`).expect(200);
+  expect((await ada.get()).body.draft.draftOf).toBe(other.id);
+});
+
+it('publishes or drops a draft only as it was read', async () => {
+  const db = require('~/models');
+  const { id } = mockPeople.get('ada');
+  await as('ada').post('/draft', { empty: true });
+  const read = await db.getPersonAgentDraft(id);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await db.updatePersonAgentDraft(id, { name: 'Changed' });
+  expect(await db.publishPersonAgentDraft(id, read, { ...read, name: 'Stale' })).toBeNull();
+  expect(await db.deletePersonAgentDraft(id, read)).toBe(false);
+  expect((await db.getPersonAgentDraft(id)).name).toBe('Changed');
+});
+
+it('answers a code, never a failure, to many drafts asked at once', async () => {
+  const answers = await Promise.all(
+    Array.from({ length: 6 }, () => as('ada').post('/draft', { empty: true })),
+  );
+  for (const res of answers) {
+    expect([200, 409]).toContain(res.status);
+  }
+  expect(await mongoose.models.PersonAgent.countDocuments({ state: 'draft' })).toBe(1);
 });
 
 it('finds nothing of another person’s, for an administrator too', async () => {

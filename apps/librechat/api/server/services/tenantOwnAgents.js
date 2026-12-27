@@ -5,8 +5,7 @@
  * agent document is written from it and no turn reads it.
  *
  * What a body says is never taken as it is: a look or an answer holds only ids the head knows, a connector only one the person
- * reaches now (the others are dropped and named), and a connector's kind is never the caller's to say. A refusal is an
- * `AgentRefusal` with a code.
+ * reaches now (the others are dropped and named). A refusal is an `AgentRefusal` with a code.
  */
 const {
   LOOK_VALUES,
@@ -17,11 +16,14 @@ const {
 } = require('./tenantAgentParts');
 const { canReachConnector, isServiceServer, tenantAccess } = require('./tenantAccess');
 const { resolveRef, mayPick } = require('./tenantModel');
+const { personAgentNameKey } = require('@librechat/data-schemas');
 const db = require('~/models');
 
 const LIMITS = Object.freeze({
   agents: 20,
   connectors: 30,
+  /* What one body may ask for, so that the names dropped and sent back are bounded. */
+  askedConnectors: 100,
   name: 40,
   description: 160,
   instructions: 8000,
@@ -111,6 +113,9 @@ function reachableOnly(asked, reachable) {
   if (!Array.isArray(asked)) {
     throw invalid('invalid', 'connectors is a list');
   }
+  if (asked.length > LIMITS.askedConnectors) {
+    throw invalid('too_many_connectors', `an agent has at most ${LIMITS.connectors} connectors`);
+  }
   const kept = new Map();
   const dropped = new Set();
   for (const connector of asked) {
@@ -188,15 +193,39 @@ const EMPTY = Object.freeze({
   connectors: [],
 });
 
+/** The longest start of `name` within `length`, never half a character. */
+function truncate(name, length) {
+  let kept = '';
+  for (const char of name) {
+    if (kept.length + char.length > length) {
+      break;
+    }
+    kept += char;
+  }
+  return kept.trimEnd();
+}
+
 /** The first free `<name> <n>` for a copy of an agent. */
 function copyName(name, agents) {
-  const taken = new Set(agents.map((agent) => agent.name.toLowerCase()));
+  const taken = new Set(agents.map((agent) => personAgentNameKey(agent.name)));
   for (let n = 2; ; n += 1) {
     const suffix = ` ${n}`;
-    const candidate = `${name.slice(0, LIMITS.name - suffix.length).trimEnd()}${suffix}`;
-    if (!taken.has(candidate.toLowerCase())) {
+    const candidate = `${truncate(name, LIMITS.name - suffix.length)}${suffix}`;
+    if (!taken.has(personAgentNameKey(candidate))) {
       return candidate;
     }
+  }
+}
+
+/** Puts `fields` in the draft's place; more asks at once than the method retries are a refusal. */
+async function replaceDraft(user, fields, draftOf) {
+  try {
+    return await db.replacePersonAgentDraft(user.id, fields, draftOf);
+  } catch (error) {
+    if (error?.code === 11000) {
+      throw conflict('draft_changed', 'another draft was made meanwhile: ask again');
+    }
+    throw error;
   }
 }
 
@@ -214,7 +243,7 @@ async function makeDraft(user, body) {
     throw new AgentRefusal(501, 'not_built', 'a draft from a sentence is not built yet');
   }
   if (kind === 'empty') {
-    return { draft: await db.replacePersonAgentDraft(user.id, EMPTY), dropped: [] };
+    return { draft: await replaceDraft(user, EMPTY), dropped: [] };
   }
   const source = typeof body[kind] === 'string' && (await db.getPersonAgent(user.id, body[kind]));
   if (!source) {
@@ -225,11 +254,7 @@ async function makeDraft(user, body) {
   if (kind === 'from') {
     fields.name = copyName(source.name, await db.listPersonAgents(user.id));
   }
-  const draft = await db.replacePersonAgentDraft(
-    user.id,
-    fields,
-    kind === 'edit' ? source.id : undefined,
-  );
+  const draft = await replaceDraft(user, fields, kind === 'edit' ? source.id : undefined);
   return { draft, dropped };
 }
 
