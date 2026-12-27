@@ -56,7 +56,7 @@ export const STORES = [
   },
   {
     id: "grants", export: "their groups and role grants and the guests they invited; what others shared with them is the others'", by: "head", how: "erase",
-    holds: "what was shared with them, their group memberships and role grants, the guests they invited",
+    holds: "what was shared with them and when they opened a chat of it, their group memberships and role grants, the guests they invited",
     models: ["AclEntry", "Group", "SystemGrant", "TenantGuest"],
     collections: ["groups", "tokens", "pluginauths", "users"],
   },

@@ -322,7 +322,7 @@ const SHARED = {
     field: 'user',
     holds: 'string',
     grant: 'ACL `sharedLink`, a public one included',
-    why: 'a link of before may have no `user`',
+    why: 'a link of before may have no `user`; `seenBy` names the readers who opened it and when, erased with them',
   },
 };
 

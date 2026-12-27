@@ -2438,6 +2438,8 @@
   "com_ui_message_show_less": "Mostra meno",
   "com_ui_run_step_again": "Esegui di nuovo il passaggio",
   "com_ui_run_step_again_request": "La domanda su cui eri in attesa è andata persa. Esegui di nuovo quel passaggio, senza ripetere quello che è già stato fatto.",
+  "com_ui_shared_chat_by": "{{title}}, condivisa da {{name}}",
+  "com_ui_shared_with_you": "Condivise con te",
   "com_ui_surface_attachments": "Allegati",
   "com_ui_surface_card": "Scheda",
   "com_ui_surface_choose": "Scegli",

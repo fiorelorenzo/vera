@@ -160,6 +160,11 @@ jest.mock('~/components/Conversations/ProjectsSection', () => ({
   default: () => <div data-testid="projects-stub" />,
 }));
 
+jest.mock('~/components/Conversations/SharedWithMeSection', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 jest.mock('~/components/Conversations/PinnedSection', () => {
   const { memo } = jest.requireActual('react');
   /** Mirrors the real merged section closely enough for the streaming test:

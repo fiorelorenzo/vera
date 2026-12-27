@@ -55,10 +55,12 @@ const {
   backfillSharedLinkFiles,
   getMessages,
   getRoleByName,
+  markSharedLinkSeen,
 } = require('~/models');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { cleanFileName, getContentDisposition } = require('~/server/utils/files');
 const canAccessSharedLink = require('~/server/middleware/canAccessSharedLink');
+const { listSharedWithMe } = require('~/server/middleware/canAccessSharedLink');
 const { forkSharedConversation } = require('~/server/utils/import/fork');
 const { createForkLimiters, createShareLimiters } = require('~/server/middleware/limiters');
 const optionalShareFileAuth = require('~/server/middleware/optionalShareFileAuth');
@@ -217,6 +219,22 @@ const SAFE_INLINE_TYPES = new Set([
   'image/x-icon',
   'application/pdf',
 ]);
+
+/**
+ * TENANT-ONLY: a colleague opened the copy, which clears the dot in their list. Never the owner's own opening nor one from another
+ * tenant, and a failure to write it down never fails the view.
+ */
+const recordOpening = async (req) => {
+  const viewer = req.user;
+  if (!viewer || viewer.id === req.shareOwnerId || viewer.tenantId !== req.shareTenantId) {
+    return;
+  }
+  try {
+    await markSharedLinkSeen(req.shareResourceId, viewer.id);
+  } catch (error) {
+    logger.warn('[share] Could not record that a shared chat was opened', error);
+  }
+};
 
 /**
  * Resolve a snapshotted file for a shared link. A file_id absent from the
@@ -391,6 +409,18 @@ if (allowSharedLinks) {
   const { forkIpLimiter, forkUserLimiter } = createForkLimiters();
   const { shareIpLimiter, shareUserLimiter } = createShareLimiters();
 
+  /** TENANT-ONLY: the chats shared with the signed-in person. Two segments, so it is never a shared link and no guest route. */
+  router.get('/with-me/chats', requireJwtAuth, async (req, res) => {
+    try {
+      const chats = await listSharedWithMe(req.user);
+      res.set('Cache-Control', 'private, no-store');
+      res.status(200).json({ chats });
+    } catch (error) {
+      logger.error('Error listing the chats shared with a person:', error);
+      res.status(500).json({ message: 'Error listing the chats shared with you' });
+    }
+  });
+
   router.get(
     '/:shareId/config',
     optionalJwtAuth,
@@ -443,6 +473,7 @@ if (allowSharedLinks) {
           langfuseSessionPromise,
         ]);
         if (share) {
+          await recordOpening(req);
           res.set('Cache-Control', 'private, no-store');
           res
             .status(200)

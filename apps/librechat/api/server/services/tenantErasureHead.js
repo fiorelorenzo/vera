@@ -436,6 +436,13 @@ function createHeadEraser(deps) {
     await modelOf('AclEntry').collection.updateMany(either(['grantedBy']), {
       $unset: { grantedBy: '' },
     });
+    /** When they opened what a colleague shared with them, kept on the colleague's link, which stays. */
+    const Links = modelOf('SharedLink').collection;
+    const openings = await Links.updateMany(
+      { 'seenBy.user': userId },
+      { $pull: { seenBy: { user: userId } } },
+    );
+    await removed('openings', openings.modifiedCount ?? 0);
     const Guests = raw('tenantguests');
     await removed('guests', await gone(Guests, { userId }));
     const theirGuests = await Guests.updateMany(
@@ -443,7 +450,9 @@ function createHeadEraser(deps) {
       { $set: { inviterId: opaque, inviterEmail: '' } },
     );
     await removed('guests', theirGuests.modifiedCount ?? 0);
-    results.grants = done(tally.grants + (tally.groups ?? 0) + (tally.guests ?? 0));
+    results.grants = done(
+      tally.grants + (tally.groups ?? 0) + (tally.guests ?? 0) + (tally.openings ?? 0),
+    );
 
     results.usage = done(tally.usage);
     results.machines = done(tally.machines);
@@ -480,6 +489,7 @@ function createHeadEraser(deps) {
       grants:
         (await countStore('grants')) +
         (await Group.countDocuments({ memberIds: userId })) +
+        (await Links.countDocuments({ 'seenBy.user': userId })) +
         (await modelOf('AclEntry').collection.countDocuments(either(['grantedBy']))) +
         (await Guests.countDocuments({ $or: [{ userId }, { inviterId: userId }] })),
       usage: await countStore('usage'),

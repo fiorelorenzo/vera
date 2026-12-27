@@ -839,6 +839,8 @@
   "com_ui_review_send_message": "Send a message",
   "com_ui_run_step_again": "Run the step again",
   "com_ui_run_step_again_request": "The question you were waiting on was lost. Run that step again, without repeating what was already done.",
+  "com_ui_shared_chat_by": "{{title}}, shared by {{name}}",
+  "com_ui_shared_with_you": "Shared with you",
   "com_ui_slack_workspaces_title": "Slack",
   "com_ui_slack_popup_blocked": "Your browser blocked the Slack window. Allow pop-ups for this site and try again.",
   "com_ui_slack_row_description": "Connect agents to your Slack workspace.",

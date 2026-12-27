@@ -738,6 +738,26 @@ describe('the head’s own records', () => {
     expect(push).toHaveBeenLastCalledWith(ADA);
   });
 
+  it('takes when they opened a colleague’s shared chat off that link, which stays with the others’', async () => {
+    await seed(ADA, 'ada@example.com');
+    const GRACE = 'b'.repeat(24);
+    const links = mongoose.models.SharedLink.collection;
+    await links.insertOne({
+      user: GRACE,
+      shareId: 'theirs',
+      seenBy: [
+        { user: ADA, at: new Date() },
+        { user: 'c'.repeat(24), at: new Date() },
+      ],
+    });
+
+    const results = await eraser()(person());
+
+    const link = await links.findOne({ shareId: 'theirs' });
+    expect(link.seenBy.map((entry) => entry.user)).toEqual(['c'.repeat(24)]);
+    expect(results.grants.state).toBe('done');
+  });
+
   it('passes a project that was ever shared to the owner, though nobody can read it now', async () => {
     const { shared } = await seed(ADA, 'ada@example.com');
     await records.rememberShared([shared]);

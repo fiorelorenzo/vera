@@ -25,6 +25,7 @@ import {
   useScrollFade,
 } from '~/hooks';
 import { chatFacetParamsAtom, useFreshLocalDay } from '~/components/Conversations/facets';
+import SharedWithMeSection from '~/components/Conversations/SharedWithMeSection';
 import ProjectsSection from '~/components/Conversations/ProjectsSection';
 import ChatFilterMenu from '~/components/Conversations/ChatFilterMenu';
 import PinnedSection from '~/components/Conversations/PinnedSection';
@@ -272,6 +273,9 @@ const ConversationsSection = memo(() => {
                  enough to prune the stored order against. */
                   membershipUpdatedAt={pinnedUpdatedAt}
                 />
+              )}
+              {!search.query && (
+                <SharedWithMeSection toggleNav={toggleNav} isAuthenticated={isAuthenticated} />
               )}
               <Conversations
                 conversations={conversations}
