@@ -129,7 +129,11 @@ export function desktopRuntime({ client, root, hostRoot, tenantId }) {
           // No agent: a pooled connection would be keyed by the descriptor's number, which the next desktop's socket reuses.
           const req = request({ socketPath: `/proc/self/fd/${at.fd}`, method, path, headers, signal, agent: false }, resolve);
           req.on("error", reject);
-          req.on("close", () => at.close().catch(() => {}));
+          req.on("close", () => {
+            at.close().catch(() => {});
+            // An answer that switches protocols closes the connection with neither a response nor an error.
+            reject(new Error("the desktop's front did not answer"));
+          });
           req.end(body);
         });
       },

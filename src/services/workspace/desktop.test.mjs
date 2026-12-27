@@ -354,6 +354,8 @@ test("an answer that is too long, or one that never ends, is bounded", async (t)
   assert.deepEqual(await desktops.call(ana, { path: "/screenshot/", timeoutMs: 200 }), { ok: false, error: "the desktop did not answer in time" });
   container.behaviour = (req, res) => res.write("half of");
   assert.deepEqual(await desktops.call(ana, { path: "/screenshot/", timeoutMs: 200 }), { ok: false, error: "the desktop did not answer in time" });
+  container.behaviour = (req) => req.socket.end("HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n");
+  assert.deepEqual(await desktops.call(ana, { path: "/screenshot/" }), { ok: false, error: "the desktop did not answer" });
   assert.equal(desktops.state(ana).open, true, "a slow desktop is not a dead one");
   for (const bad of [{ path: "screenshot" }, { path: "/a b" }, { method: "DELETE", path: "/x" }, { path: "/x", body: "x".repeat(1024 ** 2 + 1) }]) assert.equal((await desktops.call(ana, bad)).ok, false);
 });
