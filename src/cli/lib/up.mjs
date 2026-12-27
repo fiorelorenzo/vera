@@ -53,6 +53,24 @@ function composeProjectArgs(compose, outDir) {
 }
 
 const CONFIG_HASH_LABEL = "com.docker.compose.config-hash";
+/** The label of a head image that reads who holds which role from `live/access.json` (`deploy/overlay/Dockerfile`). */
+const LIVE_ACCESS_LABEL = "com.vera.live-access";
+
+/**
+ * The `TENANT_ACCESS` the running head started with, when it reads members live: the label is its image's, the file is mounted
+ * into it and the environment names it. Null otherwise, and whenever it cannot be told.
+ */
+export function runningHeadAccess(spawn = spawnSync) {
+  const inspected = spawn("docker", ["inspect", "-f", "{{json .Config}}", HEAD_CONTAINER], { encoding: "utf8" });
+  if (inspected.status !== 0) return null;
+  try {
+    const { Labels, Env } = JSON.parse(inspected.stdout);
+    const variable = (name) => Env.find((each) => each.startsWith(`${name}=`))?.slice(name.length + 1);
+    return Labels?.[LIVE_ACCESS_LABEL] === "1" && variable("VERA_ACCESS_FILE") ? JSON.parse(variable("TENANT_ACCESS")) : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The `docker compose` calls (after the project's own arguments) that bring the project up. The door (`head-switch`, the head's address on 3080) is not left to compose's own

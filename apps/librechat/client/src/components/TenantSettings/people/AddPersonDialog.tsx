@@ -52,7 +52,7 @@ function emailWords(t: Translate, problem: EmailProblem | null, email: string) {
 
 /**
  * Add a person to a role in four steps: their email, their role, what will change, then their link. Saving puts them in the
- * role; once the change is applied (the head restarts its agents meanwhile) Vera makes the one-time link they set their own
+ * role; once the change is applied (somebody who was in no role restarts nothing) Vera makes the one-time link they set their own
  * password from, and shows it once. Closing before that leaves them in the role: their row offers the link later.
  * With company sign-in there is no link: the last step says they sign in with their company account and that their row waits for it.
  */

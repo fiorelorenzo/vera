@@ -22,7 +22,15 @@ const OPERATOR = (as) => ({ email: as ?? "operator@localhost", name: as ?? "oper
 export async function runConfig({ tenant: tenantId, subcommand, file, commit, as, limit, json = false, dryRun = false }, log = console.log, injected = {}) {
   const { tenant, tenantDir } = resolveTenant(tenantId);
   const wired = await wireSettings({ tenant, tenantDir, can: () => true, executor: injected.executor });
-  const { settings, store, jobs } = wired;
+  try {
+    return await configCommand(wired, { tenantDir, subcommand, file, commit, as, limit, json, dryRun }, log);
+  } finally {
+    // With the database as the settings source a connection is open, which would keep the command from ending.
+    await wired.close();
+  }
+}
+
+async function configCommand({ settings, store, jobs }, { tenantDir, subcommand, file, commit, as, limit, json, dryRun }, log) {
   const caller = OPERATOR(as);
 
   if (subcommand === "export") {

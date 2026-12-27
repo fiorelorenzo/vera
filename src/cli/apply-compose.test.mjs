@@ -3,12 +3,16 @@
 import "./scratch-home.fixture.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildTenant, tenantFiles } from "../install/scaffold.mjs";
 import { composeFileFor } from "./lib/doctor.mjs";
 import { runApply } from "./lib/apply.mjs";
+import { runRender } from "./lib/render.mjs";
+import { runningHeadAccess } from "./lib/up.mjs";
+import { accessForHead } from "../tenant/access-export.mjs";
+import { loadTenant } from "../tenant/tenant.mjs";
 import { markAvatarsPending } from "./lib/avatars.mjs";
 
 const PRODUCT = "/opt/product";
@@ -131,4 +135,62 @@ test("a picture job whose sync failed uploads the picture when it is tried again
     saved === undefined ? delete process.env.VERA_TENANT_DIR : (process.env.VERA_TENANT_DIR = saved);
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("apply --class access writes what the head reads and converges the roles with nothing restarted, and brings up a head that cannot take it as it runs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "apply-access-"));
+  const saved = process.env.VERA_TENANT_DIR;
+  try {
+    for (const [rel, text] of Object.entries(tenantFiles(buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test" })))) {
+      mkdirSync(dirname(join(dir, "tenant", rel)), { recursive: true });
+      writeFileSync(join(dir, "tenant", rel), text);
+    }
+    process.env.VERA_TENANT_DIR = join(dir, "tenant");
+    const started = JSON.parse(JSON.stringify(accessForHead(loadTenant(join(dir, "tenant")))));
+    const apply = async (running) => {
+      const calls = [];
+      const deps = { stateDir: join(dir, "state"), headAccess: () => running, render: async ({ target }) => calls.push(`render ${target}`), syncRoles: () => calls.push("roles"), up: async () => (calls.push("up"), { exitCode: 0 }) };
+      await runApply({ repoRoot: PRODUCT, tenant: "vera", class: "access" }, () => {}, deps);
+      return calls;
+    };
+    // Members apart, the head started with what the file says.
+    assert.deepEqual(await apply({ ...started, roles: started.roles.map((role) => ({ ...role, members: ["gone@example.test"] })) }), ["render access", "roles"]);
+    // A head of an earlier release, or one an earlier change never reached.
+    assert.deepEqual(await apply(null), ["up"]);
+    assert.deepEqual(await apply({ ...started, serverOwners: { calendar: "ann@example.test" } }), ["up"]);
+  } finally {
+    saved === undefined ? delete process.env.VERA_TENANT_DIR : (process.env.VERA_TENANT_DIR = saved);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("render access writes who holds which role where compose mounts it, and nothing else", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-access-"));
+  const saved = process.env.VERA_TENANT_DIR;
+  try {
+    for (const [rel, text] of Object.entries(tenantFiles(buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test" })))) {
+      mkdirSync(dirname(join(dir, "tenant", rel)), { recursive: true });
+      writeFileSync(join(dir, "tenant", rel), text);
+    }
+    process.env.VERA_TENANT_DIR = join(dir, "tenant");
+    const out = join(dir, "state");
+    await runRender({ repoRoot: PRODUCT, tenant: "vera", target: "access", out }, () => {});
+    const written = JSON.parse(readFileSync(join(out, "live", "access.json"), "utf8"));
+    assert.equal(written.tenantId, "vera");
+    assert.equal(written.access.owner, "admin@vera.example.test");
+    assert.ok(Array.isArray(written.access.roles) && written.revision);
+    assert.deepEqual(readdirSync(out), ["live"]);
+  } finally {
+    saved === undefined ? delete process.env.VERA_TENANT_DIR : (process.env.VERA_TENANT_DIR = saved);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the running head's own settings are read from its container only when its image reads members live", () => {
+  const container = (labels, env) => () => ({ status: 0, stdout: JSON.stringify({ Labels: labels, Env: env }) });
+  const env = ["VERA_ACCESS_FILE=/run/vera/live/access.json", `TENANT_ACCESS=${JSON.stringify({ owner: "a@example.test" })}`];
+  assert.deepEqual(runningHeadAccess(container({ "com.vera.live-access": "1" }, env)), { owner: "a@example.test" });
+  assert.equal(runningHeadAccess(container({}, env)), null);
+  assert.equal(runningHeadAccess(container({ "com.vera.live-access": "1" }, env.slice(1))), null);
+  assert.equal(runningHeadAccess(() => ({ status: 1, stdout: "" })), null);
 });

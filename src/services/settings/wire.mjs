@@ -22,6 +22,10 @@ import { executorFor } from "./executors.mjs";
 import { createJobs } from "./jobs.mjs";
 import { createSettings } from "./settings.mjs";
 import { openStore } from "./store.mjs";
+import { openDatabaseStore } from "./database-store.mjs";
+import { settingsSource } from "../../tenant/install.mjs";
+import { serviceValues } from "../../install/service-spec.mjs";
+import { existsSync } from "node:fs";
 import { catalog } from "./connector-catalog/index.mjs";
 import { parse as parseYaml } from "yaml";
 import { createSettingsEraser } from "./erase.mjs";
@@ -48,7 +52,22 @@ const browserProfilesFor = async (tenant) => (await import("../../browsers/for-t
 export async function wireSettings({ tenant, tenantDir, can, env = process.env, executor, resolveHost }) {
   const stateRoot = env.VERA_STATE_DIR ?? defaultStateDir(tenant.id);
   const state = join(stateRoot, "settings");
-  const store = openStore({ tenantDir });
+  // The head's database is reached on the first use: with the file source `veractl config` never does.
+  let database = null;
+  const close = async () => database?.close();
+  const mongo = {
+    db: async () => {
+      if (database === null) {
+        // A shell on the box is not given the password file a service is; it reads the installation's own.
+        const password = serviceValues(tenant, { clientsDir: clientsDir(env) }).mongoPasswordFile;
+        database = createMongo({ uri: mongoUri(password && existsSync(password) ? { MONGO_PASSWORD_FILE: password, ...env } : env), tenantId: tenant.id });
+      }
+      return database.db();
+    },
+  };
+  const store = settingsSource(env) === "database"
+    ? openDatabaseStore({ tenantDir, checkoutFile: join(state, "checkout.json"), db: mongo.db })
+    : openStore({ tenantDir });
   const where = await store.init();
   const audit = openAudit({ file: join(state, "audit.jsonl"), keyFile: env.VERA_AUDIT_KEY_FILE || join(configHome(env), "audit", `${tenant.id}.key`) });
   const runner = executor ?? executorFor({ tenantId: tenant.id, env });
@@ -143,9 +162,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   });
   // The last result of the installation's own check: a read of the file the check leaves.
   const health = createHealth({ stateDir: stateRoot, audit, can, tenantNow });
-  // GitHub sign-ins and the repositories projects link. The head's database is reached on the first use: `veractl config` never does.
-  let database = null;
-  const mongo = { db: async () => (database ??= createMongo({ uri: mongoUri(env), tenantId: tenant.id })).db() };
+  // GitHub sign-ins and the repositories projects link.
   const person = personIn(mongo);
   const credential = (current, name) => credentialReader(current, env)(name);
   const github = createGitHubAccounts({ tenantNow, credential, mongo, person, can, keepApp: settings.codeSetup.githubAppMade, audit, env });
@@ -183,5 +200,5 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     clientsDir: clientsDir(env),
     fileOfCredential: (current, ref) => (current?.credentials?.[ref] === undefined ? null : resolveCredentialPath(clientsDir(env), current, current.credentials[ref])),
   });
-  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, githubTracker, store, audit, jobs, where, stateRoot, eraser };
+  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, githubTracker, store, audit, jobs, where, stateRoot, eraser, close };
 }

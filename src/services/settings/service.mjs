@@ -61,7 +61,12 @@ try {
 const { readServiceIdentityKey } = await import("../../secrets/identity-service.mjs");
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readServiceIdentityKey(tenant.id) });
 
-const { settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, where, eraser } = await wireSettings({ tenant, tenantDir, can: access.can });
+const { settings, store, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, where, eraser } = await wireSettings({ tenant, tenantDir, can: access.can });
+// With the database as the settings source the tenant folder follows it, a change made elsewhere included, within seconds.
+if (store.pull) {
+  await store.republish().catch((error) => log({ level: "warn", msg: "the settings' view for the head was not made again", error: error.message }));
+  setInterval(() => store.pull(), 2000).unref();
+}
 const erase = createErasureRoute({
   tenant: () => {
     try {

@@ -16,7 +16,7 @@ Usage, as the parser prints it:
 
 ```
 veractl <render [librechat|env|compose|avatars|all]|sync|doctor|up> --tenant <id> [--out <dir>] [--compose <path>] [--write] [--record] [--json] [--dry-run] [--offline] [--preflight]
-veractl apply --tenant <id> --class <sync|render|doctor> [--roles] [--skip-doctor] [--skip-sync] [--compose <path>] [--dry-run]
+veractl apply --tenant <id> --class <sync|render|access|doctor> [--roles] [--skip-doctor] [--skip-sync] [--compose <path>] [--dry-run]
 veractl config <export|import|history|undo> --tenant <id> [--file <path>] [--commit <id>] [--as <email>] [--limit <n>] [--json] [--dry-run]
 veractl browser <reset|token> --tenant <id> [--voice <name>]
 veractl self-monitor --tenant <id> [--compose <path>] [--json]
@@ -114,7 +114,7 @@ Read-only. It proves the deployment works, not that it looks configured:
 
 Credential values are never printed. `--json` prints the report as JSON. `--offline` replaces the checks that need live infrastructure (3, 4, 5 and the sign-in discovery) with `skipped (offline)` lines, for a tenant that is not stood up yet.
 
-## `apply --class <sync|render|doctor>`
+## `apply --class <sync|render|access|doctor>`
 
 What the Settings service asks the host to do after it committed a change, as one command so the service never composes host steps itself.
 
@@ -122,13 +122,14 @@ What the Settings service asks the host to do after it committed a change, as on
 | --- | --- |
 | `sync` | `sync --write`, restart the head's `api` container behind the door without a gap (`head-roll.mjs`), wait for it |
 | `render` | exactly `up`: render, recreate, sync, restart, doctor |
+| `access` | people were added to roles and nothing else: writes `live/access.json`, which the running head reads, and converges the roles, with nothing restarted. A head made by an earlier release is brought up as for `render` |
 | `doctor` | only the health check |
 
 `--skip-doctor` makes `render` do everything `up` does except its doctor (the Settings service runs the doctor last, after it installed the units a feature switch added). `--skip-sync` stops `render` once the head runs what was rendered, so the Settings service can restart the units a change names and then run `--class sync`. `--roles` also runs the role sync (`src/render/sync-roles.mjs --write`), once: `up` already runs it, so `--class render` without `--skip-sync` adds nothing. `--dry-run` prints the steps. An operator can run it by hand.
 
 ## `config <export|import|history|undo>`
 
-`tenant.yaml` as import and export, and the same history the Settings area shows, without the service running.
+`tenant.yaml` as import and export, and the same history the Settings area shows, without the service running. With `VERA_SETTINGS_SOURCE=database` the history is the database's and the commands are the same ([tenant settings](../develop/tenant-settings.md)).
 
 - `export` prints the file, or writes `--file`.
 - `import --file <path>` validates a whole file with the loader, applies it as one change credited to `--as` (default `operator@localhost`) and runs the steps its restart class needs. `--dry-run` only validates.

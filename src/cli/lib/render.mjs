@@ -3,7 +3,9 @@
 // (render-librechat.mjs/render-env.mjs) and in src/install (the compose project): this only resolves
 // the tenant, decides where the result lands, and writes it. It never shells out to docker.
 import { clientsDir as installClientsDir, installEnvFile, subscriptionProxyPort } from "../../tenant/install.mjs";
-import { chmodSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync, existsSync, readFileSync, renameSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { accessForHead } from "../../tenant/access-export.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { renderLibrechat } from "../../render/render-librechat.mjs";
@@ -36,7 +38,22 @@ export function rememberedAgentIds(outDir, env = process.env) {
   }
 }
 
-export const RENDER_TARGETS = ["librechat", "env", "compose", "avatars", "all"];
+export const RENDER_TARGETS = ["librechat", "env", "compose", "avatars", "access", "all"];
+
+/**
+ * `<out dir>/live/access.json`: who holds which role, as the running head reads it (`services/tenantSettings.js`). Written with
+ * the head's environment, which holds the same at its start, and by itself when people are added to roles. The directory
+ * is what compose mounts, so the file is replaced by a rename.
+ */
+function writeLiveAccess(tenant, outDir) {
+  const access = accessForHead(tenant);
+  const dir = join(outDir, "live");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "access.json");
+  writeFileSync(`${path}.tmp`, `${JSON.stringify({ tenantId: tenant.id, revision: createHash("sha1").update(JSON.stringify(access)).digest("hex"), access })}\n`);
+  renameSync(`${path}.tmp`, path);
+  return path;
+}
 
 // Which `features` flags gate a `deploy/compose/compose.yml` service behind a Compose profile
 // (`meilisearch`; `subscriptionProxy`, a container with no unit). Keyed by feature name,
@@ -168,6 +185,8 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
       log(`oauth redirect URL to register for ${server.name}: ${effective}`);
     }
   }
+
+  if (target === "access" || target === "env" || target === "all") wrote.push(writeLiveAccess(tenant, outDir));
 
   if (target === "env" || target === "all") {
     const envPath = join(outDir, "librechat.env");

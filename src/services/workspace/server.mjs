@@ -24,6 +24,7 @@ import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { serverTokenFile } from "../../tenant/tenant-dir.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
+import { fileSettings } from "../../tenant/settings-reader.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace, DEFAULTS } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
@@ -71,15 +72,8 @@ if (!sandbox) log({ level: "warn", msg: "DOCKER_HOST is not set: workspace_run i
 // A run the last service did not live to end left its container behind: it is removed first. The files do not wait for it: a daemon that is not there only costs the runs.
 sandbox?.sweep().catch((error) => log({ level: "warn", msg: "the leftover sandbox containers could not be swept", error: error.message }));
 // The file a browser mount saves (`POST /v1/save`, save.mjs) and a link `workspace_import` fetches are judged against the tenant file as it is now, so a voice or a mount taken away stops at once; the last copy that loaded is kept while the file is mid-edit.
-let currentTenant = tenant;
-const freshTenant = () => {
-  try {
-    currentTenant = loadTenant(process.env.VERA_TENANT_DIR);
-  } catch {
-    /* the file is mid-edit: keep the last one that loaded */
-  }
-  return currentTenant;
-};
+const settings = fileSettings(process.env.VERA_TENANT_DIR);
+const freshTenant = () => settings.current() ?? tenant;
 const filesAccess = serviceAccess({ aud: "workspace-files" });
 const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: filesAccess.authorize, importLink: createImporter({ workspace, tenant: freshTenant }) });
 const egressControl = () => (egressRoot ? controlClient({ dir: egressRoot }) : null);

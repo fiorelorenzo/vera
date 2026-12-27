@@ -167,8 +167,13 @@ services:
       - TENANT_ISOLATION_STRICT=true
       - VERA_IDENTITY_SIGNING_KEY_FILE=/run/vera/identity-head.pem
       - VERA_IDENTITY_KEYRING_FILE=/run/vera/identity.d/keyring.json
+      # What changes while the head runs (`services/tenantSettings.js`): the members of each role, from the file below, or all of it from the database.
+      - VERA_ACCESS_FILE=/run/vera/live/access.json
+      - VERA_SETTINGS_SOURCE=${VERA_SETTINGS_SOURCE:-file}
     volumes:
       - ${VERA_STATE}/librechat.yaml:/app/librechat.yaml:ro
+      # The directory, not the file, so a rewritten file is seen.
+      - ${VERA_STATE}/live:/run/vera/live:ro
       # The connector tools nobody has looked at, which ask: written by the sync and the self check, read per call (docs/develop/write-approval-gate.md).
       - ${VERA_STATE}/tool-watch:/app/tool-watch:ro
       - ${VERA_DATA:?set by veractl render}/images:/app/client/public/images
@@ -227,6 +232,8 @@ services:
       - TENANT_ISOLATION_STRICT=true
       - VERA_IDENTITY_SIGNING_KEY_FILE=/run/vera/identity-head.pem
       - VERA_IDENTITY_KEYRING_FILE=/run/vera/identity.d/keyring.json
+      - VERA_ACCESS_FILE=/run/vera/live/access.json
+      - VERA_SETTINGS_SOURCE=${VERA_SETTINGS_SOURCE:-file}
 
   # The one address everything reaches the head at (127.0.0.1:3080) on the compose profile: the services, the ingress, a proxy of your own. It forwards to whichever head
   # `head-switch/active` names (3081, or 3082 while an update checks the next head) and is moved by reloading its configuration, which opens no new connection and drops none
@@ -1374,6 +1381,8 @@ services:
       VERA_DATA: ${VERA_DATA:-/nonexistent}
       # The docker CLI (the compose plugin and the browser harness) talks to the settings guard, never to the daemon.
       DOCKER_HOST: unix:///run/docker-guard/docker.sock
+      # Where the history of the settings is kept (`install.env`): this service is the one that writes it.
+      VERA_SETTINGS_SOURCE: ${VERA_SETTINGS_SOURCE:-file}
     depends_on:
       docker-guard-settings:
         condition: service_started

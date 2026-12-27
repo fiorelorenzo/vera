@@ -12,6 +12,10 @@
  *      (the first role that lists the email wins);
  *   3. everyone else holds `member`.
  *
+ * Who holds which role is read live (`tenantSettings.js`): the members of each role follow a change with no restart, and the rest
+ * of `TENANT_ACCESS` is the start's. With the database as the settings source, a tenant other than the installation's has no
+ * `TENANT_ACCESS` of its own and takes its whole view from the database.
+ *
  * The person is `req.user` (the verified session), by email, never a name taken from a body, a query or a tool
  * argument. The Settings grants (`settings.*`, `credentials.write`, `users.manage`) are read from `TENANT_ACCESS`, as the host
  * reads them.
@@ -21,7 +25,10 @@
  * `TENANT_ACCESS` unset the head is plain upstream LibreChat and this file checks no one.
  */
 
+const { isDeepStrictEqual } = require('node:util');
+const { getTenantId } = require('@librechat/data-schemas');
 const { isGuest } = require('./guestRole');
+const settings = require('./tenantSettings');
 
 /** In a `voices` or `connectors` list: every voice, every server. */
 const ALL = '*';
@@ -88,7 +95,7 @@ const allows = (list, id) => list.includes(ALL) || list.includes(id);
 let parsed = { raw: undefined, access: null };
 
 /** The rendered `TENANT_ACCESS` object, parsed once per value, or null when absent or not an object. */
-function tenantAccess() {
+function startAccess() {
   const raw = process.env.TENANT_ACCESS;
   if (parsed.raw === raw) {
     return parsed.access;
@@ -104,6 +111,42 @@ function tenantAccess() {
   }
   parsed = { raw, access };
   return access;
+}
+
+/**
+ * The start's access with each role's members as they are now, made once per pair. A role defined differently now than at
+ * start (a change not applied to this head yet) keeps the members it had then: a new one would get the old definition.
+ */
+let merged = { base: null, view: null, access: null };
+
+function withLiveMembers(base, view) {
+  if (!view || !base || !Array.isArray(base.roles)) {
+    return base;
+  }
+  if (merged.base !== base || merged.view !== view) {
+    const live = new Map(view.access.roles.map((role) => [role.name, role]));
+    const roles = base.roles.map((role) => {
+      const { members, ...definition } = live.get(role.name) ?? {};
+      const { members: _start, ...started } = role;
+      return members && isDeepStrictEqual(definition, started) ? { ...role, members } : role;
+    });
+    merged = { base, view, access: { ...base, roles } };
+  }
+  return merged.access;
+}
+
+/**
+ * The access of a tenant as it is now, or null when it cannot be read. With the file source there is one tenant, the
+ * installation's; with the database source it is `tenantId`, else the request's.
+ * @param {string} [tenantId]
+ */
+function tenantAccess(tenantId) {
+  const installation = process.env.VERA_TENANT_ID;
+  const tenant = settings.inDatabase() ? (tenantId ?? getTenantId() ?? installation) : installation;
+  if (tenant !== installation) {
+    return settings.current(tenant)?.access ?? null;
+  }
+  return withLiveMembers(startAccess(), settings.current(installation));
 }
 
 /** Whether the tenant layer is active: `TENANT_ACCESS` is set (to anything, readable or not). */
@@ -228,7 +271,7 @@ function roleAccess(access, user) {
  * for the voice's own model only;
  * `sections` is `null` for every section (a role that lists none). `none` is the fail-closed answer for an active tenant
  * layer whose `TENANT_ACCESS` cannot be read; with the layer inactive everyone holds the plain upstream answer (`PLAIN`).
- * @param {{ email?: string } | null | undefined} user the verified session's user
+ * @param {{ email?: string, tenantId?: string } | null | undefined} user the verified session's user
  */
 function accessOf(user) {
   if (isGuest(user)) {
@@ -237,7 +280,7 @@ function accessOf(user) {
   if (!tenantActive()) {
     return PLAIN;
   }
-  const access = tenantAccess();
+  const access = tenantAccess(user?.tenantId);
   return access ? roleAccess(access, user) : NOBODY;
 }
 
@@ -253,7 +296,7 @@ function holdsGrant(user, whos) {
   if (email === '') {
     return false;
   }
-  const role = (tenantAccess()?.roles ?? []).find((each) =>
+  const role = (tenantAccess(user?.tenantId)?.roles ?? []).find((each) =>
     (each.members ?? []).some((member) => normalizeEmail(member) === email),
   );
   return whos.includes(email) || whos.includes(`role:${role?.name ?? 'member'}`);
@@ -287,7 +330,7 @@ function canUseVoice(user, voiceId) {
     return false;
   }
   if (tenantActive()) {
-    const owners = tenantAccess()?.voiceOwners ?? {};
+    const owners = tenantAccess(user?.tenantId)?.voiceOwners ?? {};
     const owner = Object.hasOwn(owners, String(voiceId))
       ? normalizeEmail(owners[String(voiceId)])
       : '';
@@ -322,7 +365,7 @@ function canReachConnector(user, serverName) {
   if (!tenantActive()) {
     return true;
   }
-  const access = tenantAccess();
+  const access = tenantAccess(user?.tenantId);
   const owners = access?.serverOwners ?? {};
   const owner = Object.hasOwn(owners, serverName) ? normalizeEmail(owners[serverName]) : '';
   if (owner) {
@@ -435,7 +478,7 @@ function isOwner(user) {
   if (!tenantActive()) {
     return true;
   }
-  const access = tenantAccess();
+  const access = tenantAccess(user?.tenantId);
   if (access == null) {
     return false;
   }
@@ -627,7 +670,7 @@ function bankOf(user) {
   if (isGuest(user)) {
     return null;
   }
-  const identity = tenantAccess()?.memoryServer?.identity;
+  const identity = tenantAccess(user?.tenantId)?.memoryServer?.identity;
   if (typeof identity !== 'string' || identity === '') {
     return null;
   }

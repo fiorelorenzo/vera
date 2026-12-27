@@ -16,6 +16,7 @@ import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadTenant } from "../../tenant/tenant.mjs";
+import { fileSettings } from "../../tenant/settings-reader.mjs";
 import { createJobLedger } from "../../providers/job-ledger.mjs";
 import { createPersonJobs } from "../../providers/person-jobs.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
@@ -70,15 +71,8 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 const mongo = createMongo({ tenantId: tenant.id });
 // The team skills' API, and the identity every chat tool acts as. The tenant file is read again for every request, so a
 // role changed in Settings takes effect on the next call; the last good copy stands when the file is mid-edit.
-let lastTenant = tenant;
-const currentTenant = () => {
-  try {
-    lastTenant = loadTenant(tenantDirFor(tenantId));
-  } catch {
-    /* mid-edit: keep the last one that loaded */
-  }
-  return lastTenant;
-};
+const settings = fileSettings(() => tenantDirFor(tenantId));
+const currentTenant = () => settings.current() ?? tenant;
 // The learner runs each pass on the `skills` job's model for the person whose conversation or library it is, on their own account
 // (`providers/person-jobs.mjs`); nobody waits for it, so it is held while their plan is nearly used up. No learner model listed, no learner.
 const jobs = createPersonJobs({ tenant: currentTenant, aud: "skills", bearer: () => token, ledger: createJobLedger({ token: () => token, log }) });

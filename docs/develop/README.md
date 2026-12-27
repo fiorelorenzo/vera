@@ -11,6 +11,7 @@ Start with [AGENTS.md](../../AGENTS.md) (what the repository is, its layout, the
 - [Evals: replaying past plans](evals-planning-replay.md)
 - [The LibreChat fork](fork.md)
 - [The signed identity](identity.md)
+- [A tenant's settings: what is read at start, and what is read live](tenant-settings.md)
 - [Italian locale: contribution path and the duplicated files](i18n.md)
 - [Outside doors: who may enter, and what each door refuses](outside-doors.md)
 - [The overlay image: brand and config on top of the fork's code](overlay.md)

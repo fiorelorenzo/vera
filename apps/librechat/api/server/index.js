@@ -241,6 +241,8 @@ const startServer = async () => {
   logger.info('Connected to MongoDB');
   /** TENANT-ONLY: before anything writes, records without a tenant get the installation's. */
   await require('./services/tenantScope').stampInstallationRecords();
+  /** TENANT-ONLY: with the database as the settings source, the current settings are read before anything is served. */
+  await require('./services/tenantSettings').start({ db: () => mongoose.connection.db });
   startCodeEnvironmentLifecycleReconciler({ mongoose });
   indexSync().catch((err) => {
     logger.error('[indexSync] Background sync failed:', err);

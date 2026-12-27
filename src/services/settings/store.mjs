@@ -19,7 +19,7 @@ import { dirname, join, relative, sep } from "node:path";
 
 export const STORE_PATHS = ["tenant.yaml", "prompts", "legal", "brand"];
 const SERVICE = { name: "Vera Settings", email: "settings@vera.invalid" };
-const HASH = /^[0-9a-f]{7,40}$/;
+export const HASH = /^[0-9a-f]{7,40}$/;
 
 export class StoreError extends Error {
   constructor(message, { code = "store", status = 500 } = {}) {
@@ -30,7 +30,7 @@ export class StoreError extends Error {
   }
 }
 
-function run(git, args, { cwd, env = {}, input, allowCodes = [] } = {}) {
+export function run(git, args, { cwd, env = {}, input, allowCodes = [] } = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile(
       git,
@@ -48,7 +48,46 @@ function run(git, args, { cwd, env = {}, input, allowCodes = [] } = {}) {
   });
 }
 
-const clean = (value) => String(value ?? "").replace(/[<>\r\n\0]+/g, " ").trim().slice(0, 120);
+export const clean = (value) => String(value ?? "").replace(/[<>\r\n\0]+/g, " ").trim().slice(0, 120);
+
+const isText = (buf) => !buf.includes(0);
+const same = (a, b) => (a === null || b === null ? a === b : a.equals(b));
+
+async function merge(git, ours, base, theirs) {
+  const tmp = await mkdtemp(join(tmpdir(), "settings-merge-"));
+  try {
+    const [a, b, c] = ["ours", "base", "theirs"].map((n) => join(tmp, n));
+    await Promise.all([writeFile(a, ours), writeFile(b, base), writeFile(c, theirs)]);
+    const res = await run(git, ["merge-file", "-p", a, b, c], { cwd: tmp, allowCodes: Array.from({ length: 127 }, (_, i) => i + 1) });
+    return { content: res.stdout, conflicts: res.code };
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}
+
+/**
+ * An undo's three-way merge per file, for either store: `made(rel)` is what the change being undone left, `before(rel)` what it
+ * found and `now(rel)` what is there today, each the bytes or null.
+ * @returns {Promise<{ files: Map<string, Buffer|null>, conflicts: string[] }>}
+ */
+export async function planRestore({ git = "git", names, made, before, now }) {
+  const files = new Map();
+  const conflicts = [];
+  for (const rel of names) {
+    const base = await made(rel);
+    const theirs = await before(rel);
+    const ours = await now(rel);
+    if (same(ours, base)) files.set(rel, theirs); // untouched since: back to the way it was
+    else if (same(ours, theirs)) continue; // already the way it was
+    else if (ours === null || base === null || theirs === null || !isText(ours) || !isText(base) || !isText(theirs)) conflicts.push(rel);
+    else {
+      const merged = await merge(git, ours, base, theirs);
+      if (merged.conflicts > 0) conflicts.push(rel);
+      else files.set(rel, merged.content);
+    }
+  }
+  return { files, conflicts };
+}
 
 /**
  * @param {{ tenantDir: string, git?: string }} options
@@ -213,23 +252,9 @@ export function openStore({ tenantDir, git = "git" }) {
     }
   }
 
-  const isText = (buf) => !buf.includes(0);
-
-  async function merge(ours, base, theirs) {
-    const tmp = await mkdtemp(join(tmpdir(), "settings-merge-"));
-    try {
-      const [a, b, c] = ["ours", "base", "theirs"].map((n) => join(tmp, n));
-      await Promise.all([writeFile(a, ours), writeFile(b, base), writeFile(c, theirs)]);
-      const res = await g(["merge-file", "-p", a, b, c], { allowCodes: Array.from({ length: 127 }, (_, i) => i + 1) });
-      return { content: res.stdout, conflicts: res.code };
-    } finally {
-      await rm(tmp, { recursive: true, force: true });
-    }
-  }
-
   /**
-   * What undoing `hash` would write, merged with everything changed since (a three-way merge per file). Returns the
-   * files to write (`null` deletes) and the files whose later changes overlap so much that the undo is refused.
+   * What undoing `hash` would write, merged with everything changed since (`planRestore`). Returns the files to write
+   * (`null` deletes) and the files whose later changes overlap so much that the undo is refused.
    */
   async function planUndo(hash) {
     const full = await assertOurs(hash);
@@ -240,23 +265,8 @@ export function openStore({ tenantDir, git = "git" }) {
       throw new StoreError("this is the first version; there is nothing before it to go back to", { code: "conflict", status: 409 });
     }
     const names = (await text(["diff", "--relative", "--name-only", "--no-renames", parent, full, ...only()])).split("\n").filter(Boolean);
-    const files = new Map();
-    const conflicts = [];
-    const same = (a, b) => (a === null || b === null ? a === b : a.equals(b));
-    for (const rel of names) {
-      const base = await fileAt(full, rel); // what the commit made it
-      const theirs = await fileAt(parent, rel); // what it was before
-      const ours = await readWork(rel); // what it is now
-      if (same(ours, base)) files.set(rel, theirs); // untouched since: back to the way it was
-      else if (same(ours, theirs)) continue; // already the way it was
-      else if (ours === null || base === null || theirs === null || !isText(ours) || !isText(base) || !isText(theirs)) conflicts.push(rel);
-      else {
-        const merged = await merge(ours, base, theirs);
-        if (merged.conflicts > 0) conflicts.push(rel);
-        else files.set(rel, merged.content);
-      }
-    }
-    return { commit: full, files, conflicts };
+    const plan = await planRestore({ git, names, made: (rel) => fileAt(full, rel), before: (rel) => fileAt(parent, rel), now: readWork });
+    return { commit: full, ...plan };
   }
 
   /** Restores the worktree files of `paths` to what the last commit holds (a failed change's rollback). */

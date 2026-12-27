@@ -15,6 +15,9 @@
 ARG BASE=vera-librechat:tenant
 FROM ${BASE}
 
+# This head reads who holds which role from a file while it runs (`services/tenantSettings.js`), which `veractl apply --class access` looks for.
+LABEL com.vera.live-access="1"
+
 COPY --chown=node:node build/assets/ /app/client/dist/assets/
 # The status/navigation bars of the installed Android PWA are painted from the manifest, not
 # from CSS - `render-brand.mjs` always emits a dark twin (identical to the light one when the
