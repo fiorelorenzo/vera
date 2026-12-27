@@ -1246,6 +1246,9 @@ const FeaturesSchema = z
     // docs/develop/servers/workspace.md). Default false. Needs a `workspace` server entry (the loopback URL the
     // service binds) and the `WORKSPACE_API_KEY` credential (its bearer). Its files live under the install's data directory.
     workspace: z.boolean().default(false),
+    // EXPERIMENTAL: the workspace service may open a throwaway LibreOffice desktop for one person, voice and tenant, with no network
+    // (docs/develop/servers/desktop-container.md). Default false. Needs `workspace`; its limits are the `desktop` block.
+    desktop: z.boolean().default(false),
     // The head's Artifacts page (`/artifacts`): the sketches, options and diagrams an agent
     // publishes into the tenant's artifacts directory (`artifacts.dir`), opened full screen in a
     // sandboxed frame, plus the push for a new one. On: render mounts that directory read-only into
@@ -1716,6 +1719,15 @@ const WorkspaceChecksSchema = z
   .strict();
 
 const WorkspaceSchema = z.object({ jobs: WorkspaceJobsSchema.prefault({}), checks: WorkspaceChecksSchema.prefault({}) }).strict();
+
+// The throwaway desktops of the workspace service (`features.desktop`, docs/develop/servers/desktop-container.md). One desktop at once by default: each may take `memoryMb` of the box.
+const DesktopSchema = z
+  .object({
+    memoryMb: z.number().int().min(768).max(8192).default(1536).describe("Memory one desktop may use, in MiB. It has no swap: a desktop past it is stopped."),
+    idleMinutes: z.number().int().min(1).max(120).default(10).describe("Minutes without a call of its owner after which a desktop is closed."),
+    atOnce: z.number().int().min(1).max(8).default(1).describe("Desktops open at once in this installation. Another is refused until one has closed."),
+  })
+  .strict();
 
 // The refill units LibreChat accepts for `balance.refillIntervalUnit`, copied from the fork's
 // own enum (`packages/data-provider/src/balance.ts:1-8` on branch `product`) rather than
@@ -2478,6 +2490,8 @@ export const TenantSchema = z
     sandbox: SandboxSchema.prefault({}),
     // What the workspace service's sandbox runs may use (`features.workspace`).
     workspace: WorkspaceSchema.prefault({}),
+    // The limits of the desktops (`features.desktop`).
+    desktop: DesktopSchema.prefault({}),
     // The connect service of a hosted Vera (docs/develop/servers/connect.md): where the servers that sign in with Vera's app (`auth.connect`) end their sign-ins.
     // Unset, the default of an installation at home: every server signs in with its own client, directly.
     connect: z
@@ -3007,6 +3021,9 @@ export const TenantSchema = z
     if (tenant.features.codeReader) {
       if (!credentialRefs.has("CODE_READER_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.codeReader requires the credential "CODE_READER_API_KEY" (the bearer token of the code reader)' });
       if (!tenant.features.settings) ctx.addIssue({ code: "custom", path: ["features", "codeReader"], message: "features.codeReader requires features.settings, which holds the access to GitHub" });
+    }
+    if (tenant.features.desktop && !tenant.features.workspace) {
+      ctx.addIssue({ code: "custom", path: ["features", "desktop"], message: "features.desktop requires features.workspace, whose service opens the desktops" });
     }
     if (tenant.features.codeChecks) {
       if (!tenant.features.codeReader) ctx.addIssue({ code: "custom", path: ["features", "codeChecks"], message: "features.codeChecks requires features.codeReader, which makes the copy a check runs on" });

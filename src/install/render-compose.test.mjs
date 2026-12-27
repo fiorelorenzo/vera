@@ -177,6 +177,22 @@ test("the sandbox image of compose.env is the tenant's own, else the release's (
   }
 });
 
+test("the desktop image of compose.env is the one the environment or install.env names, and only where desktops are on", () => {
+  const config = mkdtempSync(join(tmpdir(), "render-desktop-"));
+  try {
+    const tenant = composeTenant({ features: "full", browserEgress: ["example.com"] });
+    const linesFor = (t, env) => composeProfileLines(t, { home: "/h", tenantDir: "/t", clientsDir: "/c", env, values: valuesOf(t) }).lines.filter((l) => l.startsWith("VERA_DESKTOP_IMAGE="));
+    const on = { ...tenant, features: { ...tenant.features, desktop: true } };
+    assert.deepEqual(linesFor(on, { VERA_CONFIG_HOME: config, VERA_DESKTOP_IMAGE_REF: "vera-desktop:1" }), ["VERA_DESKTOP_IMAGE=vera-desktop:1"]);
+    assert.deepEqual(linesFor(tenant, { VERA_CONFIG_HOME: config, VERA_DESKTOP_IMAGE_REF: "vera-desktop:1" }), []);
+    assert.deepEqual(linesFor(on, { VERA_CONFIG_HOME: config }), [], "no image named, none written: no desktop opens");
+    writeFileSync(join(config, "install.env"), "VERA_DESKTOP_IMAGE_REF=vera-desktop:2\n");
+    assert.deepEqual(linesFor(on, { VERA_CONFIG_HOME: config }), ["VERA_DESKTOP_IMAGE=vera-desktop:2"]);
+  } finally {
+    rmSync(config, { recursive: true, force: true });
+  }
+});
+
 test("rendering writes the Caddyfile for acme, nothing for no proxy, and creates the head's bind sources", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-compose-"));
   try {

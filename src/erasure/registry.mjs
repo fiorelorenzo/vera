@@ -73,7 +73,8 @@ export const STORES = [
     holds: "their own memory archive (Hindsight bank), the cleanup's themes, conflicts, map and state of it, and their memory pause",
     services: ["memory-gate", "memory-map", "hindsight", "hindsight-relay", "hindsight-loopback"], backup: ["hindsight", "compose:hindsight-data"], volumes: ["hindsight-data"], state: ["memory-cleanup", "memory-pause", "themes", "conflicts", "map", "marks", "state.json", "digest.json"],
   },
-  { id: "files", by: "workspace", how: "erase", holds: "their workspace files and their trash, the home of their sandbox runs; runs in progress are stopped", services: ["workspace"], backup: ["workspace"], state: ["meta.json"] },
+  // `desktops` is the directory of their open desktops' documents, which no backup holds (`coding-data.mjs`, `BACKUP_LEFT_OUT`).
+  { id: "files", by: "workspace", how: "erase", holds: "their workspace files and their trash, the home of their sandbox runs, the documents of their open desktops; runs in progress are stopped and desktops closed", services: ["workspace"], backup: ["workspace"], state: ["meta.json", "desktops"] },
   { id: "sandbox-logs", by: "workspace", how: "erase", holds: "which addresses their sandbox runs reached (the egress proxy's logs and socket)", services: ["sandbox-egress"], state: ["sandbox-egress"] },
   { id: "artifacts", by: "artifacts", how: "pass-on", holds: "artifacts they published (those shared with others stay, the owner's), their name in others' readers, their opening times", services: ["artifacts", "planning"], backup: ["artifacts"], state: ["artifact.json", "artifacts-pushed.json", "manifest.json"] },
   { id: "pages", by: "pages", how: "erase", holds: "saved drafts and documents", services: ["pages"], backup: ["svc-state"], state: ["pages.json"] },
@@ -142,8 +143,9 @@ export const covered = (field) => unique(STORES.flatMap((store) => store[field] 
 
 /**
  * Where the head asks each service of `ERASURE_SERVICES` this tenant runs (`TENANT_ERASURE`, written by `render-env.mjs`). A service the tenant does not run
- * has no address: the Settings service then says whether it left files behind.
- * @returns {{ services: Record<string, string>, stores: Record<string, string[]>, byAddress: string[] }}
+ * has no address: the Settings service then says whether it left files behind. `accessEnded` is where the head says that a person's access has ended
+ * (`ACCESS_ENDED_PATH`), to each service that has something of theirs running then: the workspace's open desktops.
+ * @returns {{ services: Record<string, string>, stores: Record<string, string[]>, byAddress: string[], accessEnded?: string[] }}
  */
 export function erasureTargets(tenant) {
   const features = featuresFromTenant(tenant);
@@ -173,5 +175,6 @@ export function erasureTargets(tenant) {
     services: Object.fromEntries(ERASURE_SERVICES.filter((name) => addresses[name]).map((name) => [name, addresses[name]])),
     stores: Object.fromEntries(["head", ...ERASURE_SERVICES].map((by) => [by, storesOf(by)])),
     byAddress: STORES.filter((store) => store.byAddress).map((store) => store.id),
+    ...(tenant.features?.desktop && addresses.workspace ? { accessEnded: [`${addresses.workspace}/access-ended`] } : {}),
   };
 }
