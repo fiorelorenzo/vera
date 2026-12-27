@@ -54,7 +54,6 @@ jest.mock('~/hooks/MCP', () => ({ useMCPServerTitles: () => new Map<string, stri
 jest.mock('~/data-provider', () => ({
   useSubmitToolApprovalMutation: () => ({ mutate: jest.fn() }),
   useSubmitAskAnswerMutation: () => ({ mutate: jest.fn() }),
-  useGetStartupConfig: () => ({ data: undefined }),
 }));
 
 let mockPhone = false;

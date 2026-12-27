@@ -45,9 +45,6 @@ jest.mock('~/hooks/MCP', () => ({ useMCPServerTitles: () => new Map<string, stri
 jest.mock('~/data-provider', () => ({
   useSubmitToolApprovalMutation: () => ({ mutate: jest.fn() }),
   useSubmitAskAnswerMutation: () => ({ mutate: jest.fn() }),
-  useGetStartupConfig: () => ({
-    data: { modelSpecs: { list: [{ name: 'studio', label: 'Nova', softDefault: true }] } },
-  }),
 }));
 let mockAsks: Array<{ status: string; profile: string | null }> = [];
 jest.mock('~/hooks/useTenantAsks', () => ({ useTenantAsks: () => ({ asks: mockAsks }) }));
@@ -224,7 +221,7 @@ function Wiring({ client, jotai }: { client: QueryClient; jotai: ReturnType<type
   return null;
 }
 
-function mount(spec?: string) {
+function mount() {
   const client = new QueryClient();
   client.setQueryData([QueryKeys.startupConfig, true, 'default'], { browserPanelEnabled: true });
   client.setQueryData([QueryKeys.messages, CONVO], [assistant([])]);
@@ -239,9 +236,7 @@ function mount(spec?: string) {
         <JotaiProvider store={jotai}>
           <AuthContext.Provider value={{ token: 'tok' } as never}>
             <ApprovalProvider pendingAction={jotai.get(pendingApprovalActionFamily(CONVO))}>
-              <ChatContext.Provider
-                value={{ conversation: { conversationId: CONVO, spec } } as never}
-              >
+              <ChatContext.Provider value={{ conversation: { conversationId: CONVO } } as never}>
                 <RightPanelProvider>
                   <BrowserLiveProvider>
                     <Wiring client={client} jotai={jotai} />
@@ -500,7 +495,7 @@ describe('the head brings the panel forward for a question', () => {
   });
 });
 
-describe('the step under way is said in words, with the voice as its subject', () => {
+describe('the step under way is said in words, with no subject', () => {
   const fill: Call = {
     id: 'call-3',
     name: 'fill_mcp_browser',
@@ -511,10 +506,10 @@ describe('the step under way is said in words, with the voice as its subject', (
   const line = () => screen.getByTestId('browser-live-step').textContent;
 
   it('says the kind of step under the picture, with a still dot, and nothing of the page', async () => {
-    mount('studio');
+    mount();
     await step(() => controls.submitting(true));
     await step(() => controls.messages([assistant([fill])]));
-    expect(line()).toBe('Nova fills in a field');
+    expect(line()).toBe('Filling in a field');
     expect(screen.getByTestId('browser-live-step').innerHTML).not.toMatch(
       /hunter2|bank\.example|7_41/,
     );
@@ -529,9 +524,9 @@ describe('the step under way is said in words, with the voice as its subject', (
     mount();
     await step(() => controls.submitting(true));
     await step(() => controls.messages([assistant([navigate])]));
-    expect(line()).toBe('Vera opens a page');
+    expect(line()).toBe('Opening a page');
     await step(() => controls.messages([assistant([done(navigate)])]));
-    expect(line()).toBe('Vera opens a page');
+    expect(line()).toBe('Opening a page');
     await step(() => controls.submitting(false));
     // The head closed what it opened; a panel the person opens now has nothing under way to say.
     await step(() => controls.person('browser'));
@@ -540,15 +535,15 @@ describe('the step under way is said in words, with the voice as its subject', (
 
   it('says in the strip the step a helper takes, and keeps the name of the strip stable', async () => {
     mockPhone = true;
-    mount('studio');
+    mount();
     await step(() => controls.submitting(true));
     await step(() => controls.messages([assistant([navigate])]));
     const strip = screen.getByTestId('browser-strip');
     const name = strip.getAttribute('aria-label');
-    expect(strip.textContent).toContain('Nova opens a page');
+    expect(strip.textContent).toContain('Opening a page');
     await step(() => controls.messages([assistant([done(navigate), helper])]));
     await step(() => controls.helper('sub-1', 1, [{ id: 'h1', name: 'fill_form_mcp_browser' }]));
-    expect(strip.textContent).toContain('Nova fills in a form');
+    expect(strip.textContent).toContain('Filling in a form');
     expect(strip.getAttribute('aria-label')).toBe(name);
     expect(strip.querySelector('[aria-live], [role="status"]')).toBeNull();
     expect(strip.querySelector('[class*="animate-mark-draw"]')).toBeNull();
@@ -563,9 +558,9 @@ describe('the step under way is said in words, with the voice as its subject', (
     await step(() =>
       controls.helper('sub-2', 1, [{ id: 'h2', name: 'take_snapshot_mcp_browser-work' }]),
     );
-    expect(line()).toBe('Vera clicks on the page');
+    expect(line()).toBe('Clicking on the page');
     fireEvent.click(screen.getByRole('tab', { name: /Work/ }));
-    expect(line()).toBe('Vera reads the page');
+    expect(line()).toBe('Reading the page');
   });
 
   it('says only that a browser is in use where nothing of the chat is on it', async () => {
@@ -577,12 +572,12 @@ describe('the step under way is said in words, with the voice as its subject', (
   });
 
   it('says once a turn that the voice started, in a region that was there before its words', async () => {
-    mount('studio');
+    mount();
     const region = screen.getByTestId('browser-step-announcer');
     expect(region.textContent).toBe('');
     await step(() => controls.submitting(true));
     await step(() => controls.messages([assistant([navigate])]));
-    expect(region.textContent).toBe('Nova is working here');
+    expect(region.textContent).toBe('Working in the browser');
     const said: string[] = [];
     const observer = new MutationObserver(() => said.push(region.textContent ?? ''));
     observer.observe(region, { childList: true, characterData: true, subtree: true });
@@ -609,6 +604,6 @@ describe('the step under way is said in words, with the voice as its subject', (
     expect(strip.getAttribute('data-kind')).toBe('attention');
     await step(() => view.refeed(feedOf({ name: 'browser', movedMs: 100 })));
     expect(strip.getAttribute('data-kind')).toBe('driving');
-    expect(strip.textContent).toContain('Vera opens a page');
+    expect(strip.textContent).toContain('Opening a page');
   });
 });
