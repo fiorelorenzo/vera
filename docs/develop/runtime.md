@@ -29,9 +29,9 @@ Outside the interface, because none of them runs untrusted code or a person's br
 
 An adapter is made with `defineRuntime(can, verbs)` and has `create`, `destroy` and the verbs of what `can` says, no others, so a caller asks instead of catching an error. A spec names whose the runtime is (`owner`: tenant, person or `null`, use) and is refused without it. `can.takes`, `can.limits` and `can.secrets` list the fields, limits and secrets an adapter takes: a spec with any other is refused, never silently cut. Outbound traffic is closed unless the spec opens it in one of the forms the adapter takes.
 
-A caller reaches an instance without a port it chose or a directory it shares with it, so that the same caller works on a host that has neither: an adapter that `can.call` answers one HTTP request to what the instance serves to its caller alone (`call`), and one that `can.files` puts one new file among the instance's own documents and reads one back (`put`, `read`, each bounded, following no link) and says how much the instance has written (`used`). For a desktop the Docker adapter does the first on a Unix socket, which it connects to through a descriptor of the socket itself, and the second on the desktop's own directory. A file run's files still go in and out as directory mounts.
+A caller reaches an instance without a port it chose or a directory it shares with it, so that the same caller works on a host that has neither: an adapter that `can.call` answers one HTTP request to what the instance serves to its caller alone (`call`), and whatever goes in or comes out goes that way. For a desktop the Docker adapter does it over connections the desktop's front opens to a socket the service listens on. A file run's files still go in and out as directory mounts.
 
-| Adapter | `job` | `attach` | `service` | `suspend` | `disks` | `sweep` | `call`, `files` | `port` | way out |
+| Adapter | `job` | `attach` | `service` | `suspend` | `disks` | `sweep` | `call` | `port` | way out |
 | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |
 | `sandboxRuntime` (`src/services/workspace/docker-api.mjs`) | yes | | | | | yes | | | `proxy` |
 | `browserRuntime` (`src/browsers/docker.mjs`) | | | yes | yes | yes | | | yes | `allow` |
