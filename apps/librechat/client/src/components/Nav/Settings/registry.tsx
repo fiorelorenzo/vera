@@ -42,6 +42,7 @@ import UrgentPushSwitch from '../SettingsTabs/General/UrgentPushSwitch';
 import AdvancedPrompts from '../SettingsTabs/Chat/AdvancedPrompts';
 import DuringRunAction from '../SettingsTabs/Chat/DuringRunAction';
 import DeleteAccount from '../SettingsTabs/Account/DeleteAccount';
+import DataExport from '../SettingsTabs/Account/DataExport';
 import StatefulWorkspaceDefault from './StatefulWorkspaceDefault';
 import { ForkSettings } from '../SettingsTabs/Chat/ForkSettings';
 import LinksSettings from '~/components/Channels/LinksSettings';
@@ -727,6 +728,14 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_ui_picture_sites',
     keywords: ['images', 'pictures', 'sites', 'cards', 'privacy', 'immagini', 'siti'],
     Component: PictureSites,
+  },
+  {
+    id: 'dataExport',
+    tab: DATA,
+    section: 'data',
+    labelKey: 'com_export_title',
+    keywords: ['export', 'download', 'my data', 'privacy', 'esporta', 'scarica', 'i miei dati'],
+    Component: DataExport,
   },
   // Data controls · API keys
   {

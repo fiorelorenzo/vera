@@ -27,6 +27,7 @@ import { createErasureRoute } from "../../erasure/route.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
 import { readDerivationKey } from "../../secrets/identity-service.mjs";
 import { createService } from "./service.mjs";
+import { skillsExporters } from "./export.mjs";
 import { serveMcp } from "./mcp-http.mjs";
 import { TEMPORARY_READS } from "./tools.mjs";
 import { createTeamRoutes } from "./team-http.mjs";
@@ -121,7 +122,7 @@ const libraryRoutes = createLibraryRoutes({ store: service.store, authorize: nam
 // What the memory gate's cleanup asks: a person's rules and skills in full, a proposal opened as the cleanup, and the edit a person's answer makes (the gate holds this service's bearer, never an identity).
 const maintenanceRoutes = createMaintenanceRoutes({ store: service.store, log });
 
-const erase = createErasureRoute({ tenant: currentTenant, tenantId, log, erased, erase: (person) => service.erasePerson(person), remaining: (person) => service.personRemaining(person) });
+const erase = createErasureRoute({ tenant: currentTenant, tenantId, log, erased, erase: (person) => service.erasePerson(person), remaining: (person) => service.personRemaining(person), exporters: skillsExporters({ dir }) });
 
 const server = serveMcp({
   erase,

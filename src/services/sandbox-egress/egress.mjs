@@ -24,7 +24,7 @@
 // anything, whatever token it brought; what it can still do is say a little by which public files it asks for. The socket remembers what it refused, so that a run that was short of
 // something is given no verdict.
 import { createHash, randomBytes } from "node:crypto";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { createServer, isIP } from "node:net";
 import { join } from "node:path";
@@ -505,6 +505,16 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
       const theirs = readdirSync(logDir).filter((file) => file === `${name}.log` || file.startsWith(`${name}.log.`) || file === `${name}.deny.log` || file.startsWith(`${name}.deny.log.`));
       for (const file of theirs) rmSync(join(logDir, file), { force: true });
       return theirs.length;
+    },
+
+    /** What the person's runs reached, as the logs hold it, for their export (`../workspace/export.mjs`): `[{ name, text }]`. */
+    async logs(userId) {
+      if (typeof userId !== "string" || !PERSON_ID.test(userId)) throw new Error("not a person id");
+      const made = await people.get(userId)?.catch(() => null);
+      made?.log.flush({ all: true });
+      const name = sandboxEgressDirName(userId);
+      const theirs = readdirSync(logDir).filter((file) => file === `${name}.log` || file.startsWith(`${name}.log.`) || file === `${name}.deny.log` || file.startsWith(`${name}.deny.log.`));
+      return theirs.sort().map((file) => ({ name: file.slice(name.length + 1), text: readFileSync(join(logDir, file), "utf8") }));
     },
 
     /** The person's own proxy objects, for a test: what keys it holds and the log's path. */

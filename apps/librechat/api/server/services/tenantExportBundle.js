@@ -1,0 +1,224 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("A person's own export").
+ *
+ * The files of one export while it is prepared, and the archive made of them. A file is kept under a number, never under its name, so no name can
+ * write outside the folder; its name in the archive is made here, where nothing of it can leave the folder a person unpacks into, and two files never
+ * take the same one. The export has a size limit: what does not fit is left out and named.
+ *
+ * `readBundle` reads what a service answers `POST /export` with (`src/erasure/bundle.mjs`): a line of JSON per file and its bytes, and last the results.
+ */
+const fs = require('fs');
+const path = require('path');
+const { once } = require('events');
+const { finished, pipeline } = require('stream/promises');
+
+const MAX_LINE = 64 * 1024;
+/** How long a source may give nothing before it is given up, so one that stalls does not hold the installation's one preparation. */
+const IDLE_MS = 10 * 60_000;
+/** Already compressed: packed as they are. */
+const STORED =
+  /\.(zip|gz|tgz|bz2|xz|7z|rar|jpe?g|png|gif|webp|heic|mp3|m4a|ogg|mp4|mov|webm|docx|xlsx|pptx|odt)$/i;
+
+/** One segment of a name, as every file system takes it. */
+const segment = (text) =>
+  text
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f<>:"|?*]+/g, ' ')
+    .slice(0, 120)
+    .replace(/[. ]+$/, '')
+    .trim();
+
+/** How many files an export holds, and how many left out are named: a workspace can hold a whole dependency tree. */
+const MOST_FILES = 50_000;
+const MOST_NAMED = 10_000;
+
+/**
+ * @param {string} dir an empty folder
+ * @param {{ limit: number, most?: number }} options `limit`: the bytes the export's files may take together; `most`: how many of them
+ */
+function createStaging(dir, { limit, most = MOST_FILES }) {
+  const files = [];
+  const skipped = [];
+  const taken = new Set();
+  const folders = new Set();
+  const next = new Map();
+  let unnamed = 0;
+  let bytes = 0;
+  let made = 0;
+
+  /** The name `wanted` gets in the archive: its segments made safe, and a number added where another file or folder has it. */
+  function place(wanted) {
+    const parts = String(wanted)
+      .split(/[/\\]+/)
+      .map(segment)
+      .filter((part) => part !== '' && part !== '.' && part !== '..');
+    const last = parts.pop() ?? 'file';
+    let folder = '';
+    for (const part of parts) {
+      let name = `${folder}${part}`;
+      while (taken.has(name.toLowerCase())) {
+        name += '_';
+      }
+      folders.add(name.toLowerCase());
+      folder = `${name}/`;
+    }
+    const dot = last.lastIndexOf('.');
+    const [stem, extension] = dot > 0 ? [last.slice(0, dot), last.slice(dot)] : [last, ''];
+    let name = `${folder}${last}`;
+    const key = name.toLowerCase();
+    let n = next.get(key) ?? 2;
+    for (; taken.has(name.toLowerCase()) || folders.has(name.toLowerCase()); n += 1) {
+      name = `${folder}${stem} (${n})${extension}`;
+    }
+    next.set(key, n);
+    taken.add(name.toLowerCase());
+    return name;
+  }
+
+  const real = () => path.join(dir, String((made += 1)));
+  const add = (name, source, size) => {
+    files.push({ name: place(name), source, size });
+    bytes += size;
+  };
+  const skip = (name, size) => {
+    if (skipped.length < MOST_NAMED) {
+      skipped.push({ name: String(name), size });
+    } else {
+      unnamed += 1;
+    }
+  };
+  const full = (size) => files.length >= most || bytes + size > limit;
+
+  async function file(name, content) {
+    const data = Buffer.isBuffer(content) ? content : Buffer.from(String(content));
+    if (full(data.length)) {
+      return skip(name, data.length);
+    }
+    const source = real();
+    await fs.promises.writeFile(source, data, { mode: 0o600 });
+    add(name, source, data.length);
+  }
+
+  /** A file from a stream or an async iterable, read to its end whatever becomes of it. */
+  async function stream(name, readable) {
+    const source = real();
+    const out = fs.createWriteStream(source, { mode: 0o600 });
+    /** Listened to from the start: a write that fails (a full disk, the folder removed) is this file's failure, never the process's. */
+    const written = finished(out);
+    written.catch(() => undefined);
+    const idle = setTimeout(() => readable.destroy?.(new Error('no data in time')), IDLE_MS);
+    idle.unref?.();
+    let size = 0;
+    let over = false;
+    try {
+      for await (const chunk of readable) {
+        idle.refresh();
+        size += chunk.length;
+        over = over || full(size);
+        if (!over && !out.write(chunk)) {
+          await once(out, 'drain');
+        }
+      }
+    } finally {
+      clearTimeout(idle);
+      out.end();
+      await written;
+    }
+    if (over) {
+      await fs.promises.rm(source, { force: true });
+      return skip(name, size);
+    }
+    add(name, source, size);
+  }
+
+  /** The page about the rest: written whatever the limit, and first in the archive. */
+  async function front(name, content) {
+    const source = real();
+    await fs.promises.writeFile(source, content, { mode: 0o600 });
+    files.unshift({ name: place(name), source, size: Buffer.byteLength(content) });
+  }
+
+  return {
+    files,
+    skipped,
+    skippedCount: () => skipped.length + unnamed,
+    skip,
+    file,
+    front,
+    json: (name, value) => file(name, `${JSON.stringify(value, null, 2)}\n`),
+    stream,
+    left: () => limit - bytes,
+  };
+}
+
+/** Writes a service's answer into `staging`; answers its results per store. An answer cut anywhere before its last line throws. */
+async function readBundle(response, staging) {
+  const chunks = response[Symbol.asyncIterator]();
+  let buffer = Buffer.alloc(0);
+  async function more() {
+    const { value, done } = await chunks.next();
+    if (done) {
+      throw new Error('the answer was cut');
+    }
+    const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value);
+    buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk;
+  }
+  async function line() {
+    let end = buffer.indexOf(10);
+    while (end < 0) {
+      if (buffer.length > MAX_LINE) {
+        throw new Error('the answer is not an export');
+      }
+      await more();
+      end = buffer.indexOf(10);
+    }
+    const value = JSON.parse(buffer.subarray(0, end).toString('utf8'));
+    buffer = buffer.subarray(end + 1);
+    return value;
+  }
+  async function* take(length) {
+    let left = length;
+    while (left > 0) {
+      if (buffer.length === 0) {
+        await more();
+      }
+      const part = buffer.subarray(0, left);
+      buffer = buffer.subarray(part.length);
+      left -= part.length;
+      yield part;
+    }
+  }
+  for (;;) {
+    const entry = await line();
+    if (entry.end) {
+      return entry.end;
+    }
+    if (entry.s !== undefined) {
+      staging.skip(entry.s, entry.n);
+    } else if (typeof entry.f === 'string' && Number.isSafeInteger(entry.n) && entry.n >= 0) {
+      await staging.stream(entry.f, take(entry.n));
+    } else {
+      throw new Error('the answer is not an export');
+    }
+  }
+}
+
+/** The archive of the staged files at `target`, written whole or not at all. */
+async function zip(files, target) {
+  const { ZipFile } = require('yazl');
+  const archive = new ZipFile();
+  const part = `${target}.part`;
+  /** `on`, not `once`: the archiver may report one failure per file. */
+  const failed = new Promise((_resolve, reject) => archive.on('error', reject));
+  for (const { name, source } of files) {
+    archive.addFile(source, name, { compress: !STORED.test(name), mode: 0o100644 });
+  }
+  archive.end();
+  await Promise.race([
+    pipeline(archive.outputStream, fs.createWriteStream(part, { mode: 0o600 })),
+    failed,
+  ]);
+  await fs.promises.rename(part, target);
+}
+
+module.exports = { createStaging, readBundle, zip };
