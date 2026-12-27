@@ -18,7 +18,7 @@ import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishA
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
 import { CLIENT_MAJOR, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, markDatabaseArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
-import { UPDATER_RENDER, checkRecordedDatabase, claimOf, memoryUnsettled, readDatabaseMoved, readDatabaseStamp, unsettledWhy } from "./database-stamp.mjs";
+import { UPDATER_RENDER, checkRecordedDatabase, claimOf, memoryUnsettled, outsideMemory, readDatabaseMoved, readDatabaseStamp, unsettledWhy } from "./database-stamp.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { checkOwnerAccount, runMigrations } from "./migrations.mjs";
 import { retireAgents } from "./retire-agents.mjs";
@@ -624,6 +624,12 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         // A volume an update was putting back from its copy is not whole (or is not there): a rollback makes no volume again, and the services it starts would run on what is left of it.
         const unfinished = Object.entries(journal.read().volumes).filter(([, entry]) => entry.phase === "restoring").map(([name]) => name);
         if (unfinished.length) throw new UpdateError(`the update that made ${unfinished.join(", ")} again with the project's labels stopped while its data was put back: run \`veractl update\` again to finish it before going back (the copy is kept). Nothing was changed`, { code: "refused" });
+        // A release from before the setting cannot say where an outside memory is: it would refuse the tenant file, or, with the setting taken out, serve the old bundled copy.
+        const outside = outsideMemory(L.state);
+        const earlier = join(p.previousDir, "product/deploy/compose/compose.yml");
+        if (outside && !(existsSync(earlier) && /DOCKER_GUARD_IMAGES:.*\bpostgres:/.test(readFileSync(earlier, "utf8")))) {
+          throw new UpdateError(`the release this goes back to cannot keep the memory in the database ${outside}: move it back first (take memory.database out of tenant.yaml and run \`veractl memory move\`), then roll back. Nothing was changed`, { code: "refused" });
+        }
         rmSync(p.rollbackSource, { recursive: true, force: true });
         cpSync(p.previousDir, p.rollbackSource, { recursive: true });
         // The compose file of the release being gone back to says whether it knows the next head and the door: one that does not is from before this existed.

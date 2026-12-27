@@ -118,9 +118,11 @@ test("a memory being loaded stands unsettled until it is said to be served; a bu
     endLoading(state, "db.example.test:5432/memory");
     assert.equal(memoryUnsettled(state), null);
     assert.equal(outsideMemory(state), "db.example.test:5432/memory");
+    const claim = claimOf(state);
     const kept = beginLoading(state, { by: "move", from: "db.example.test:5432/memory", to: "bundled" });
     putRecordBack(state, kept);
     assert.equal(memoryUnsettled(state), null);
+    assert.equal(claimOf(state), claim);
   });
 });
 

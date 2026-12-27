@@ -6,7 +6,6 @@ import { basename, dirname } from "node:path";
 import { HINDSIGHT_NETWORK } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
 import { HELPER_LABEL, newHelperName } from "./helper.mjs";
-import { DIGEST_SQL } from "./hindsight-db.mjs";
 
 /** Pinned by digest; its `pg_dump` reads servers up to its own major. */
 export const POSTGRES_CLIENT_IMAGE = "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5";
@@ -26,18 +25,6 @@ const client = (tool, user, args, { volumes = [], flags = [] } = {}) => [
 
 /** Prints `<size in bytes>|<server_version_num>`: that the database answers, how much a dump of it could be, and whether these tools can take one. */
 export const probeDatabaseArgs = (user) => client("psql", user, ["--no-psqlrc", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", "--command=select pg_database_size(current_database()), current_setting('server_version_num')"]);
-
-/** One query or command, run as the application's role; what it prints is on stdout. */
-const sqlArgs = (sql) => client("psql", STREAM_USER, ["--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", `--command=${sql}`]);
-/** Whether pgvector is there, or the role could make it: without it Hindsight cannot migrate, and a dump cannot be loaded. */
-export const vectorArgs = () => sqlArgs("select exists(select 1 from pg_extension where extname = 'vector') or (select rolsuper from pg_roles where rolname = current_user)");
-export const digestArgs = () => sqlArgs(DIGEST_SQL);
-export const analyzeArgs = () => sqlArgs("VACUUM ANALYZE");
-/** Writes this installation's mark over whatever the loaded dump carried (`databaseCheckSql`). `claim` and `tenant` as it takes them. */
-export function markDatabaseArgs({ claim, tenant }) {
-  if (!/^[0-9a-f-]{36}$/.test(claim) || !/^[A-Za-z0-9_.-]+$/.test(tenant)) throw new Error("memory: the database claim or the tenant id is not one");
-  return sqlArgs(`BEGIN; CREATE TABLE IF NOT EXISTS public.vera_installation (claim text PRIMARY KEY, tenant text NOT NULL, claimed_at timestamptz NOT NULL DEFAULT now()); DELETE FROM public.vera_installation; INSERT INTO public.vera_installation (claim, tenant) VALUES ('${claim}', '${tenant}'); COMMIT;`);
-}
 
 /** Prints how many memories the database holds, 0 for one Hindsight never made its tables in. */
 export const countMemoriesArgs = () => client("psql", STREAM_USER, ["--no-psqlrc", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1",
@@ -59,6 +46,15 @@ const MARK_TABLE = [
 ];
 const STATES = ["serving", "loading", "retired"];
 
+/**
+ * What two copies of a memory have to agree on: how many memories, and every row of every table (memories with their tags, links, mental models, bank settings, pending work), the
+ * mark's own table aside. Read with the settings that decide how a value is written fixed.
+ */
+export const DIGEST_SQL = "SET timezone = 'UTC'; SET datestyle = 'ISO, YMD'; SET intervalstyle = 'postgres'; SET extra_float_digits = 1; "
+  + "SELECT (xpath('/row/c/text()', query_to_xml('select count(*) as c from public.memory_units', false, true, '')))[1]::text || ' ' || md5(coalesce(string_agg(t.tablename || ':' || "
+  + "(xpath('/row/d/text()', query_to_xml(format('select count(*) || '' '' || md5(coalesce(string_agg(h,  order by h), )) as d from (select md5(r::text) as h from public.%I as r) as hashed', t.tablename), false, true, '')))[1]::text, "
+  + "';' ORDER BY t.tablename), '')) FROM pg_tables t WHERE t.schemaname = 'public' AND t.tablename <> 'vera_installation'";
+
 /** Writes this installation's mark, as `state`. `claim` is a UUID and `tenant` an id (`database-stamp.mjs`). */
 export function markSql({ claim, tenant, state }) {
   if (!/^[0-9a-f-]{36}$/.test(claim) || !/^[A-Za-z0-9_.-]+$/.test(tenant) || !STATES.includes(state)) throw new Error("memory: the database claim, the tenant id or the state is not one");
@@ -68,6 +64,10 @@ export function markSql({ claim, tenant, state }) {
 /** One query or command, run as the application's role; what it prints is on stdout, and several statements are one transaction. */
 const sqlArgs = (sql) => client("psql", STREAM_USER, ["--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", `--command=${sql}`]);
 export const markDatabaseArgs = (mark) => sqlArgs(markSql(mark));
+/** Whether pgvector is there, or the role could make it: without it Hindsight cannot migrate, and a dump cannot be loaded. */
+export const vectorArgs = () => sqlArgs("select exists(select 1 from pg_extension where extname = 'vector') or (select rolsuper from pg_roles where rolname = current_user)");
+export const digestArgs = () => sqlArgs(DIGEST_SQL);
+export const analyzeArgs = () => sqlArgs("VACUUM ANALYZE");
 /** Prints how the database is marked, nothing when it has no mark. */
 export const standingArgs = () => sqlArgs("select case when to_regclass('public.vera_installation') is not null then (xpath('/row/s/text()', query_to_xml('select coalesce(to_jsonb(v)->>''state'', ''serving'') as s from public.vera_installation v limit 1', false, true, '')))[1]::text end");
 

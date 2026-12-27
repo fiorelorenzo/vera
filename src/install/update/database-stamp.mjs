@@ -3,7 +3,7 @@
 // and nothing that says so. `<state>/update/hindsight-database.json` names the outside database the memory is in; the bundled one, every installation's until it names another, writes
 // nothing. Every render goes through `settleDatabase` and refuses any other place than the one recorded.
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DATABASE_ENV, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
 import { HINDSIGHT_NETWORK } from "../../services/memory-gate/hindsight-compose.mjs";
@@ -91,10 +91,10 @@ export function endLoading(state, database) {
   else writeJson(file, { database, claim: claimOf(state), state: "serving" });
 }
 
+/** The record as `beginLoading` found it, keeping the claim it made: a target that was marked with it is still this installation's. */
 export function putRecordBack(state, before) {
-  const file = updatePaths(state).databaseStamp;
-  if (before === null) rmSync(file, { force: true });
-  else writeFileSync(file, before);
+  const { claim } = readJson(updatePaths(state).databaseStamp) ?? {};
+  writeJson(updatePaths(state).databaseStamp, { ...(before === null ? {} : JSON.parse(before)), ...(claim ? { claim } : {}) });
 }
 
 /**
