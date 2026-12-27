@@ -4,14 +4,43 @@
  * What makes the head bring the browser panel forward by itself, as a pure function of the activity
  * state. The decision row of 2026-12-01 (`docs/develop/decisions.md`, "Browsers"):
  *
- *   - it opens on the first browser call of a turn, on that profile;
+ *   - it opens on the first browser call of a turn, the voice's own or a helper's, on that profile;
  *   - it comes forward for a handoff the person is asked to take, on that profile; a yes is asked in the chat, and no
  *     approval opens it (decided by the owner, 26 December 2026);
  *   - at the end of the turn it closes at once, unless something still drives a browser (someone other than this chat) or
  *     waits for the person (there is no grace, no countdown and no pin);
  *   - a panel the person opened never closes by itself, and a close the person made during a turn holds until the next one.
  */
+import { Constants } from 'librechat-data-provider';
 import type { ActivityFeed, ActivityState } from '~/hooks/Activity/activityModel';
+
+/**
+ * One turn of one chat: `turn` counts from 0 in each conversation, so it says nothing without it. `run` is when its
+ * generation started (this page's clock), which is all that a new chat keeps when it takes its id mid-turn.
+ */
+export interface TurnMark {
+  conversationId: string;
+  turn: number;
+  run: number | null;
+}
+
+/** The last turn something was done in, by conversation. */
+export type TurnMarks = Map<string, TurnMark>;
+
+/** Whether `marks` already holds this turn, under its conversation or under the new chat it was before it had an id. */
+export function marked(marks: ReadonlyMap<string, TurnMark>, now: TurnMark): boolean {
+  const own = marks.get(now.conversationId);
+  // Every new chat is `new` until it has an id: its turns are told apart by their run too.
+  if (
+    own != null &&
+    own.turn === now.turn &&
+    (now.conversationId !== Constants.NEW_CONVO || own.run === now.run)
+  ) {
+    return true;
+  }
+  const before = marks.get(Constants.NEW_CONVO);
+  return now.conversationId !== Constants.NEW_CONVO && now.run != null && before?.run === now.run;
+}
 
 /**
  * What the feed said, when the turn ended, of each profile the chat drove: when its tabs last moved (the service's clock),
@@ -34,7 +63,7 @@ export function baselineOf(
 /** What the activity asks of the panel: which profile, and why. */
 export interface AutoWant {
   profile: string;
-  /** `driving`: the chat made its first call of the turn on it. `attention`: the person is asked to take its screen. */
+  /** `driving`: this chat's turn is on it (`ActivityState.drives`). `attention`: the person is asked to take its screen. */
   kind: 'driving' | 'attention';
   /** A handoff opens the profile's screen for the person to take. */
   control: boolean;
@@ -62,11 +91,9 @@ export function wantOf(
       ? null
       : { profile, kind: 'attention', control: true, key: `handoff:${profile}` };
   }
-  const { activity } = state;
-  if (state.approvals.length === 0 && activity.kind === 'browser' && activity.by === 'chat') {
-    return { profile: activity.profile, kind: 'driving', control: false, key: null };
-  }
-  return null;
+  return state.drives == null
+    ? null
+    : { profile: state.drives, kind: 'driving', control: false, key: null };
 }
 
 /**

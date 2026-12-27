@@ -145,6 +145,9 @@ const SUBAGENT_RESULT_MARKER = 'E2E_SUBAGENT_RESULT:';
 const SUBAGENT_CHILD_MARKER = 'E2E_SUBAGENT_CHILD:';
 const SUBAGENT_ACTIVITY_MARKER = 'E2E_SUBAGENT_ACTIVITY:';
 const SUBAGENT_ACTIVITY_CHILD_MARKER = 'E2E_SUBAGENT_ACTIVITY_CHILD:';
+/** TENANT-ONLY: a voice that hands a browser step to a helper (`browser-helper.spec.ts`). */
+const HELPER_BROWSER_MARKER = 'E2E_HELPER_BROWSER:';
+const HELPER_BROWSER_CHILD_MARKER = 'E2E_HELPER_BROWSER_CHILD:';
 const RUN_FILES_MARKER = 'E2E_RUN_FILES:';
 const RUN_FILES_CHILD_MARKER = 'E2E_RUN_FILES_CHILD:';
 const RUN_FILES_FOLLOWUP_MARKER = 'E2E_RUN_FILES_FOLLOWUP:';
@@ -2300,6 +2303,56 @@ function subagentResultResponses(text) {
   };
 }
 
+/**
+ * TENANT-ONLY. The parent hands the work to a foreground helper, which reads a page and then writes slowly, so the turn is
+ * still streaming while the spec looks. The browser tool is not mounted: the call is what the head reads, not its result.
+ */
+function helperBrowserResponses(text) {
+  const value = getMarkerValue(text, HELPER_BROWSER_MARKER);
+  const separator = value.indexOf(':');
+  if (separator <= 0 || separator === value.length - 1) {
+    return null;
+  }
+  const childId = value.slice(0, separator);
+  const label = value.slice(separator + 1);
+  const childPrompt = `${HELPER_BROWSER_CHILD_MARKER}${label}`;
+  const callId = `call_e2e_helper_${label}`;
+  const stepId = `call_e2e_helper_step_${label}`;
+  return {
+    responses: [''],
+    sleep: 200,
+    overrideSubagentModel: true,
+    disableHumanInTheLoop: true,
+    resolveInvocation: (messages) => {
+      if (findLastToolMessage(messages, stepId)) {
+        return { response: 'still reading '.repeat(60) };
+      }
+      if (getLatestUserText(messages).includes(childPrompt)) {
+        return {
+          response: '',
+          toolCalls: [
+            { id: stepId, name: 'take_snapshot_mcp_browser', args: {}, type: 'tool_call' },
+          ],
+        };
+      }
+      if (findLastToolMessage(messages, callId)) {
+        return { response: `E2E helper done ${label}` };
+      }
+      return {
+        response: '',
+        toolCalls: [
+          {
+            id: callId,
+            name: 'subagent',
+            args: { description: childPrompt, subagent_type: childId },
+            type: 'tool_call',
+          },
+        ],
+      };
+    },
+  };
+}
+
 function findRunFile(value, filename) {
   if (!value || typeof value !== 'object') {
     return null;
@@ -3851,6 +3904,11 @@ function resolveResponses({ graph, messages, text, toolNames }) {
   const subagentResult = subagentResultResponses(text);
   if (subagentResult) {
     return subagentResult;
+  }
+
+  const helperBrowser = helperBrowserResponses(text);
+  if (helperBrowser) {
+    return helperBrowser;
   }
 
   const batchApprovalLabel = getMarkerValue(text, TOOL_APPROVAL_BATCH_MARKER);

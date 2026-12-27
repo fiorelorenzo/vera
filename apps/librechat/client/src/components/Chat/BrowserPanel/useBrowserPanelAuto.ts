@@ -9,8 +9,8 @@
  *
  *   - What it opens is marked (`store.rightPanelAuto`), and neither its opening nor its closing is written to the remembered
  *     choice: the person's own persisted open or closed stays what they last chose.
- *   - A person who closes the panel while a turn runs is obeyed until the next turn: nothing reopens it, and the header's
- *     browser button turns amber where the person is waited for.
+ *   - A person who closes the panel while a turn runs is obeyed until the next turn: nothing reopens it, a reload of the
+ *     page included, and the header's browser button turns amber where the person is waited for.
  *   - It never takes the slot from a subagent's thread: the header's button says the browser is in use.
  *   - On a phone nothing rises by itself: a strip above the composer says a browser is in use, and a tap opens the sheet.
  */
@@ -18,20 +18,28 @@ import { useContext, useEffect, useRef } from 'react';
 import { Constants } from 'librechat-data-provider';
 import { useRecoilState, useRecoilValue, useSetRecoilState } from 'recoil';
 import { useAtomValue } from 'jotai';
-import { activeSubagentPanel } from '@librechat/chat/react';
+import { activeSubagentPanel, submissionStartFamily } from '@librechat/chat/react';
 import { useActivity } from '~/hooks/Activity';
 import { useOptionalRightPanel } from '~/components/RightPanel/RightPanelContext';
 import store from '~/store';
 import { announceAutoPanelChange } from '~/store/rightPanel';
 import { BrowserLiveContext } from './BrowserLiveContext';
-import { baselineOf, browserWorkOver, waitingKeys, wantOf } from './autoModel';
-import type { TurnBaseline } from './autoModel';
+import { baselineOf, browserWorkOver, marked, waitingKeys, wantOf } from './autoModel';
+import type { TurnBaseline, TurnMarks } from './autoModel';
+
+/**
+ * When the person last closed the panel during a turn of a conversation, kept for this tab: a reload resumes the turn and
+ * must not undo the close. It covers a run that started before it, so a later generation is not held by it.
+ */
+const closedKey = (conversationId: string) => `browserPanelClosedAt:${conversationId}`;
 
 export default function useBrowserPanelAuto(): void {
   const live = useContext(BrowserLiveContext);
   const mode = useOptionalRightPanel()?.mode;
   const conversationId = useRecoilValue(store.conversationIdByIndex(0)) ?? Constants.NEW_CONVO;
   const state = useActivity(conversationId);
+  /** When the run on screen started, by this page's clock: a send sets it, and so does the resume of one after a reload. */
+  const run = useAtomValue(submissionStartFamily(0));
   const [panel, setPanel] = useRecoilState(store.rightPanel);
   const [auto, setAuto] = useRecoilState(store.rightPanelAuto);
   const setIntent = useSetRecoilState(store.rightPanelIntent);
@@ -43,15 +51,16 @@ export default function useBrowserPanelAuto(): void {
   const open = panel === 'browser';
   /** The questions the person opened hold the slot as a subagent's thread does: the browser does not take it from under them. */
   const answering = panel === 'questions';
-  /** The turn the person closed the panel in, while it ran; nothing opens it again until the next turn. */
-  const held = useRef<number | null>(null);
-  const handledDrive = useRef<number | null>(null);
+  /** The turn the person closed the panel in, by conversation; nothing opens it again until that one's next turn. */
+  const held = useRef<TurnMarks>(new Map());
+  /** The turn the panel was already brought forward in for a drive, by conversation. */
+  const handledDrive = useRef<TurnMarks>(new Map());
   const handledAttention = useRef(new Set<string>());
   /** The head's own close is on its way: the next open to closed change is not the person's. */
   const selfClose = useRef(false);
   const wasOpen = useRef(open);
-  const latest = useRef(state);
-  latest.current = state;
+  const latest = useRef({ state, conversationId, run });
+  latest.current = { state, conversationId, run };
   /** The feed's word on this chat's own profiles when its last turn ended; read during the render the turn ends in. */
   const baseline = useRef<TurnBaseline | null>(null);
   const feed = live?.activity ?? null;
@@ -66,8 +75,10 @@ export default function useBrowserPanelAuto(): void {
     if (wasOpen.current && !open) {
       if (selfClose.current) {
         selfClose.current = false;
-      } else if (latest.current.submitting) {
-        held.current = latest.current.turn;
+      } else if (latest.current.state.submitting) {
+        const { conversationId: id, state: current, run: started } = latest.current;
+        held.current.set(id, { conversationId: id, turn: current.turn, run: started });
+        sessionStorage.setItem(closedKey(id), String(Date.now()));
       }
     }
     wasOpen.current = open;
@@ -76,9 +87,18 @@ export default function useBrowserPanelAuto(): void {
   // The turn ended: what the person closed during it is theirs no more than that turn.
   useEffect(() => {
     if (!state.submitting) {
-      held.current = null;
+      held.current.delete(conversationId);
     }
-  }, [state.submitting]);
+  }, [state.submitting, conversationId]);
+
+  // A new chat takes its id in the middle of its first turn: a close made before is kept under the id a reload will ask for.
+  useEffect(() => {
+    const mark = held.current.get(Constants.NEW_CONVO);
+    const at = sessionStorage.getItem(closedKey(Constants.NEW_CONVO));
+    if (conversationId !== Constants.NEW_CONVO && at != null && run != null && mark?.run === run) {
+      sessionStorage.setItem(closedKey(conversationId), at);
+    }
+  }, [conversationId, run]);
 
   // Opening: the first browser call of a turn, a handoff for the person.
   useEffect(() => {
@@ -92,11 +112,12 @@ export default function useBrowserPanelAuto(): void {
     if (want == null) {
       return;
     }
+    const turn = { conversationId, turn: state.turn, run };
     if (want.kind === 'driving') {
-      if (handledDrive.current === state.turn) {
+      if (marked(handledDrive.current, turn)) {
         return;
       }
-      handledDrive.current = state.turn;
+      handledDrive.current.set(conversationId, turn);
     } else if (want.key != null) {
       handledAttention.current.add(want.key);
     }
@@ -104,7 +125,10 @@ export default function useBrowserPanelAuto(): void {
       return;
     }
     // The person closed it during this turn, or is reading a subagent or answering: the browser button says so instead.
-    if (held.current === state.turn || ((reading || answering) && mode !== 'sheet')) {
+    const closedAt = sessionStorage.getItem(closedKey(conversationId));
+    const closed =
+      marked(held.current, turn) || (closedAt != null && run != null && Number(closedAt) >= run);
+    if (closed || ((reading || answering) && mode !== 'sheet')) {
       return;
     }
     if (mode === 'sheet') {
@@ -135,7 +159,14 @@ export default function useBrowserPanelAuto(): void {
 
   // What the head opened is closed the moment the browser work is over; one the person opened never is.
   const headOpened = (open && auto) || strip != null;
-  const settled = headOpened && browserWorkOver(state, feed, baseline.current ?? new Map());
+  // A new chat that has just taken its id has no activity derived under it yet: that is not work that is over.
+  const takingItsId =
+    state.turn === 0 &&
+    run != null &&
+    conversationId !== Constants.NEW_CONVO &&
+    handledDrive.current.get(Constants.NEW_CONVO)?.run === run;
+  const settled =
+    headOpened && !takingItsId && browserWorkOver(state, feed, baseline.current ?? new Map());
   useEffect(() => {
     if (!settled) {
       return;
