@@ -9,7 +9,7 @@ export default function HeldPage({ source, onRun }: { source: string; onRun: () 
       <Button
         type="button"
         variant="outline"
-        size="roomy"
+        size="row"
         className="h-auto max-w-full shrink-0 text-start whitespace-normal"
         onClick={onRun}
       >
