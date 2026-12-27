@@ -169,7 +169,7 @@ and every call that names `docker` lives in `src/browsers`, `src/install` or `sr
 ## How the deployment runs
 
 `veractl render all --tenant <id>` writes `~/.local/state/vera/<id>/{librechat.yaml,
-librechat.env, secrets.env (0600), compose.env, agents.json, caddy/, svc/}` plus
+librechat.env, secrets.env (0600), meilisearch.env, gws.env, compose.env, agents.json, caddy/, svc/}` plus
 `<tenantDir>/build/avatars`, always outside a git checkout. `deploy/compose/compose.yml` is
 parametric (`name: vera`, `VERA_STATE`, `VERA_DATA`, `VERA_REPO`,
 `VERA_PUSH_STATE`, `LIBRECHAT_IMAGE`, `TENANT_DOMAIN`) and runs with `--project-directory <state>

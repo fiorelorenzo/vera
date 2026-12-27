@@ -10,7 +10,9 @@ map for moving services from a rendered file to asking for a value when they use
 
 | File | What is in clear | Who reads it |
 | --- | --- | --- |
-| `<state>/secrets.env` | every `credentials:` value the head needs, under its own name and the names the head's clients read (`TENANT_MEMORY_API_KEY`, the S3 or Azure keys of file storage, `TENANT_MAIL_PASSWORD_B64`, `TENANT_INBOX_TOKENS`, a provider's native variable), and the bearers the head presents to the services (browser gate, memory gate, code, subscription proxy, the old shared identity secret) | `api` and `api-next` (the head) through `env_file`, **and `meilisearch` and `gws`, third-party containers given the whole file** |
+| `<state>/secrets.env` | every `credentials:` value the head needs, under its own name and the names the head's clients read (`TENANT_MEMORY_API_KEY`, the S3 or Azure keys of file storage, `TENANT_MAIL_PASSWORD_B64`, `TENANT_INBOX_TOKENS`, a provider's native variable), and the bearers the head presents to the services (browser gate, memory gate, code, subscription proxy, the old shared identity secret) | `api` and `api-next` (the head) through `env_file`, and nothing else |
+| `<state>/meilisearch.env` | the search engine's master key | `meilisearch`, a third party's container (`env_file`) |
+| `<state>/gws.env` | the tenant's Google OAuth client | `gws`, a third party's container (`env_file`) |
 | `<state>/compose.env` | the database password, in `VERA_DB_PASSWORD` and `VERA_DB_URI` | `docker compose` (the administrator and Settings), `mongodb` and the head through interpolation, `backup` and `restore`, `veractl vault rekey` |
 | `<state>/hindsight.env` | Hindsight's API key and the key of the memory model's provider | `hindsight` (`env_file`) |
 | `<state>/openwa.env` | OpenWA's first admin key | `openwa` (`env_file`) |
@@ -56,5 +58,5 @@ The copies under `svc/` (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`):
 A service asks for a value when it uses it instead of being given a file. It is not a change of one service alone yet: a service that opened its own envelope
 would need the whole credentials folder and the tenant's wrapping key mounted, which is more than the copy it holds today. The secrets broker is where asking
 belongs (it already opens values for a lease, [servers/secrets-broker.md](servers/secrets-broker.md)), with a route per service limited to the names
-`SERVICE_CREDENTIALS` lists for it. The order that shrinks the most first: stop giving `meilisearch` and `gws` the head's `secrets.env`; then the services that
-read provider keys at each call (`websearch`, `memory-gate`, `skills`, `projects`, `planning`); then the rest of `svc/`.
+`SERVICE_CREDENTIALS` lists for it. The order that shrinks the most first: the services that read provider keys at each call (`websearch`, `memory-gate`, `skills`,
+`projects`, `planning`); then the rest of `svc/`.

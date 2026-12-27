@@ -107,7 +107,7 @@ import { createServer } from "node:net";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { OIDC_SESSION_SECRET_REF, loadTenant } from "../src/tenant/tenant.mjs";
 import { renderLibrechat } from "../src/render/render-librechat.mjs";
-import { renderEnv, DEFAULT_TEMPLATE_PATH, CREDENTIAL_ENV_ALIASES, resolveCredentialPath } from "../src/render/render-env.mjs";
+import { renderEnv, DEFAULT_TEMPLATE_PATH, CREDENTIAL_ENV_ALIASES, resolveCredentialPath, writeThirdPartyEnv } from "../src/render/render-env.mjs";
 import { renderLegal, legalPage } from "../src/render/render-legal.mjs";
 import { textIn } from "../src/render/tenant-text.mjs";
 import { renderAvatars } from "../src/render/brand/render-avatars.mjs";
@@ -529,6 +529,7 @@ export function writeStandInSecrets(stateDir, tenant) {
   const path = join(stateDir, "secrets.env");
   writeFileSync(path, `${lines.join("\n")}\n`, { mode: 0o600 });
   chmodSync(path, 0o600);
+  writeThirdPartyEnv(stateDir, lines);
 }
 
 function hex(bytes) {
