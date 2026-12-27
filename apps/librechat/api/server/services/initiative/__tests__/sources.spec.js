@@ -226,3 +226,13 @@ it('names a notificationâ€™s card beside its id, where its entry holds the cardâ
     ['n2', undefined],
   ]);
 });
+
+it('looks at a messaging account once for all the voices that read it', async () => {
+  const read = reader();
+  mockInvoke.mockResolvedValue(answer('[]'));
+  const source = { kind: 'whatsapp', server: 'post', account: 'one' };
+  await read('chat', source).catch(() => {});
+  const calls = mockInvoke.mock.calls.length;
+  await read('acme', source).catch(() => {});
+  expect(mockInvoke.mock.calls.length).toBe(calls);
+});

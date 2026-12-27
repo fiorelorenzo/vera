@@ -40,8 +40,9 @@ const CODE_CHARS = 160;
 const isLoginCode = ({ body = '', contact }) =>
   !contact?.name && body.length < CODE_CHARS && CODE_WORD.test(body) && CODE_DIGITS.test(body);
 
-/** By account: the chats the last look left unread. Lost with the process, which only restarts the round of them. */
-const unreadLast = new Map();
+/** By account: when each chat was last read, as a count of reads. Lost with the process, which only starts the turns again. */
+const turns = new Map();
+let reads = 0;
 
 const hashOf = (value) => createHash('sha256').update(value).digest('base64url').slice(0, 22);
 
@@ -78,21 +79,22 @@ function jsonIn(raw) {
 }
 
 /**
- * Reads up to `READ_CHATS` chats one by one while the account's time lasts, those the last look left first. `examine` answers
+ * Reads up to `READ_CHATS` chats one by one while the account's time lasts, the least recently read first. `examine` answers
  * the chat's item, `'answered'` where nothing waits, or null where something may yet: one that cannot be read is left as it was.
  */
 async function examined(open, idOf, examine, { signal, account }) {
-  const left = unreadLast.get(account);
-  const order = [...open].sort((a, b) => Number(!left?.has(idOf(a))) - Number(!left?.has(idOf(b))));
+  const last = turns.get(account) ?? new Map();
+  turns.set(account, last);
+  const order = [...open].sort((a, b) => (last.get(idOf(a)) ?? 0) - (last.get(idOf(b)) ?? 0));
   const items = [];
   const answered = [];
-  let read = 0;
   let failed = 0;
   for (const chat of order.slice(0, READ_CHATS)) {
     if (signal.aborted) {
       break;
     }
-    read += 1;
+    reads += 1;
+    last.set(idOf(chat), reads);
     try {
       const found = await examine(chat);
       if (found === 'answered') {
@@ -104,7 +106,6 @@ async function examined(open, idOf, examine, { signal, account }) {
       failed += 1;
     }
   }
-  unreadLast.set(account, new Set(order.slice(read).map(idOf)));
   if (failed > 0) {
     logger.info(`[initiative] ${failed} chats could not be read and are left for the next check`);
   }
@@ -304,8 +305,8 @@ async function slack({ call, tools, since, now, ...limits }) {
     const inChannel = await wroteIn(channel);
     const waiting = [];
     for (const result of results) {
-      /** Answered in its thread as often as below it; a message with no thread may have none to read. */
-      const inThread = await wroteIn(channel, result.thread ?? result.ts).catch(() => 0);
+      /** Answered in its thread as often as below it: a thread that cannot be read leaves the chat not looked at. */
+      const inThread = await wroteIn(channel, result.thread ?? result.ts);
       if (Math.max(inChannel, inThread) < Number(result.ts)) {
         waiting.push(result);
       }

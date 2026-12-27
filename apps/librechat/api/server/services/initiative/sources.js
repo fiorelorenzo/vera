@@ -134,6 +134,8 @@ function itemsOf(raw, pattern) {
 function createReader({ person, contextOf, agents, now }) {
   const session = createSession({ person, contextOf });
   const answers = new Map();
+  /** The look at each messaging account. */
+  const looks = new Map();
   const instants = {
     now: new Date(now).toISOString(),
     week: new Date(now + 7 * DAY_MS).toISOString(),
@@ -217,8 +219,12 @@ function createReader({ person, contextOf, agents, now }) {
       if (!isMessaging(source.kind)) {
         return connectorItems(source);
       }
-      const account = `${person.id}|${source.server}`;
-      const found = await waitingChats({ source, call, tools: session.tools, now, account });
+      /** One look at an account for every voice that reads it, so they see the same chats and take no turn from each other. */
+      const account = `${person.id}|${source.kind}|${source.account ?? source.server}`;
+      if (!looks.has(account)) {
+        looks.set(account, waitingChats({ source, call, tools: session.tools, now, account }));
+      }
+      const found = await looks.get(account);
       answered = found.answered;
       return found.items;
     };

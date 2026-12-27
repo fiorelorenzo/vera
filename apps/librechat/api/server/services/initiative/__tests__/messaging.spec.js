@@ -152,13 +152,58 @@ describe('WhatsApp chats that wait', () => {
     expect(found.answered).toEqual([]);
   });
 
-  it('reads first what the last look left', async () => {
-    const chats = Array.from({ length: 25 }, (_, i) => chat(`c${i}@c.us`));
-    const histories = Object.fromEntries(chats.map(({ id }) => [id, [message(id)]]));
-    const first = await wa(chats, histories);
-    const second = await wa(chats, histories);
-    expect(first.ids).toHaveLength(20);
-    expect(second.ids.slice(0, 5)).toEqual(chats.slice(20).map(({ id }) => id));
+  it('reaches every chat of a slow account, the least recently read first', async () => {
+    const chats = Array.from({ length: 20 }, (_, i) => chat(`slow${i}@c.us`));
+    const look = async () => {
+      let read = 0;
+      const { items } = await waitingChats({
+        source: { kind: 'whatsapp', server: 'box' },
+        account: 'slow',
+        now: NOW,
+        /** The account's time is over after five chats. */
+        signal: {
+          get aborted() {
+            return read >= 5;
+          },
+        },
+        tools: async () => [],
+        call: async (_server, tool, { chatId }) => {
+          if (tool === 'SessionFindAll') {
+            return answer([{ id: 's1', status: 'ready', phone: '39000' }]);
+          }
+          if (tool === 'SessionGetChats') {
+            return framed(chats);
+          }
+          read += 1;
+          return framed([message(chatId)]);
+        },
+      });
+      return items.map(({ id }) => id);
+    };
+    const seen = [];
+    for (let i = 0; i < 5; i += 1) {
+      seen.push(await look());
+    }
+    expect(seen.slice(0, 4).flat()).toEqual(chats.map(({ id }) => id));
+    expect(seen[4]).toEqual(seen[0]);
+  });
+
+  it('leaves a Slack chat whose thread cannot be read as it was', async () => {
+    const found = await read(
+      'slack',
+      {
+        slack_search_public_and_private: ({ channel_types }) =>
+          answer(
+            channel_types === 'im'
+              ? '# Search Results for: q\n'
+              : `# Search Results for: q\n### Result 1 of 1\nChannel: #c (ID: C9)\nMessage_ts: ${at(2)}.000\n`,
+          ),
+        slack_read_channel: answer({ messages: '' }),
+      },
+      [{ name: 'slack_search_public_and_private', description: 'user_id is U0ME' }],
+    );
+    expect(found.items).toEqual([]);
+    expect(found.answered).toEqual([]);
   });
 
   it('reads an answer handed as a file, and leaves a chat it cannot read as it was', async () => {
