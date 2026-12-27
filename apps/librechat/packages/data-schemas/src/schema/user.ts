@@ -282,6 +282,15 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
           type: VeraSchema,
           default: undefined,
         },
+        /**
+         * TENANT-ONLY: the first minutes (`docs/develop/head/new-chat.md`): the screen a new account is at, until it finishes or
+         * leaves them. Written only as an account is made and absent otherwise, so no default: a default would reach the
+         * accounts of before.
+         */
+        firstMinutes: {
+          type: String,
+          maxlength: 16,
+        },
       },
       default: {},
     },

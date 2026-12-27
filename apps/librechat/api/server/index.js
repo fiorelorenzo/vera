@@ -621,6 +621,8 @@ const startServer = async () => {
   app.use('/api/tenant/initiative', routes.tenantInitiative);
   /** TENANT-ONLY: a person's own version of the first agent. */
   app.use('/api/tenant/vera', routes.tenantVera);
+  /** TENANT-ONLY: the screens a new account walks before its first chat. */
+  app.use('/api/tenant/first-minutes', routes.tenantFirstMinutes);
   /** TENANT-ONLY: what the Settings People view needs from the head: profiles (`settings.read`) and memory counts (`users.manage`). */
   app.use('/api/tenant/people', routes.tenantPeople);
   /** TENANT-ONLY: every person's machines, for the administrators (`users.manage`); `/api/machines` is the person's own. */

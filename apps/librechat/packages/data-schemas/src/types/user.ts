@@ -110,6 +110,8 @@ export interface IUser extends Document {
     initiativePush?: boolean;
     /** TENANT-ONLY: this person's own version of the first agent; absent parts are the installation's. */
     vera?: IUserVera;
+    /** TENANT-ONLY: the screen of the first minutes a new account is at; absent once finished or left, and on older accounts. */
+    firstMinutes?: string;
   };
   favorites?: TUserFavorite[];
   /** Display order for the sidebar's Pinned section: favorite and pinned-chat

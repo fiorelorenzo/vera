@@ -6,7 +6,8 @@ import { EModelEndpoint } from 'librechat-data-provider';
 import { BirthdayIcon, TooltipAnchor } from '@librechat/client';
 import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/Providers';
 import Description from '~/components/ui/Description';
-import GetStarted from '~/components/Chat/GetStarted';
+import StillMissing from '~/components/Chat/StillMissing';
+import { useFirstChatGreeting } from '~/components/FirstMinutes/account';
 import ConversationStarters from '~/components/Chat/Input/ConversationStarters';
 import Initiative from '~/components/Chat/Initiative/Initiative';
 import HeldMatters from '~/components/Chat/Initiative/HeldMatters';
@@ -96,6 +97,8 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
       : undefined;
 
   const scheduledGreeting = useGreeting(user?.name);
+  /** TENANT-ONLY: the first chat after the first minutes greets by the first name, with no supposed history. */
+  const firstChatGreeting = useFirstChatGreeting();
   /** The voice's face, large above its greeting: it takes the icon's place where the voice has a look and this person sees it. */
   const voiceFace = useVoiceLook({ voiceId: conversation?.spec, agentId: conversation?.agent_id });
   const faceOnLanding = voiceFace != null && !isTemporary && !identityPending;
@@ -135,7 +138,7 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
   const description = isTemporary ? localize('com_ui_temporary_description') : '';
   const greetingText = isTemporary
     ? localize('com_ui_temporary')
-    : (resolvedWelcome ?? scheduledGreeting);
+    : (resolvedWelcome ?? firstChatGreeting ?? scheduledGreeting);
 
   useEffect(() => {
     const element = textRef.current;
@@ -277,7 +280,7 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
             className="animate-fadeIn text-text-secondary mt-4 max-w-md text-center text-sm font-normal"
           />
         )}
-        <GetStarted />
+        <StillMissing />
         {matters?.held ? <HeldMatters count={matters.held} /> : null}
         <Initiative fallback={<ConversationStarters />} />
       </div>

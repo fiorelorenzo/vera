@@ -221,11 +221,11 @@ jobs:
           if [ ! -s "$RUNNER_TEMP/lint-files" ]; then echo "no lintable file changed"; exit 0; fi
           xargs -a "$RUNNER_TEMP/lint-files" npx eslint --pass-on-unpruned-suppressions
 
-      # This spec reads the client's sources as text, so no import ties it to the file that breaks it and `--changedSince` below never picks it. It takes seconds and builds nothing.
-      - name: Dates and numbers are written in one place
+      # These specs read the client's sources as text, so no import ties them to the file that breaks them and `--changedSince` below never picks them. They take seconds and build nothing.
+      - name: Dates and numbers are written in one place, and pictures drawn through one
         if: steps.fork.outputs.changed == 'true'
         working-directory: apps/librechat/client
-        run: npm run test:ci -- --coverage=false src/utils/format.guard.spec.ts
+        run: npm run test:ci -- --coverage=false src/utils/format.guard.spec.ts src/components/RemoteImage/__tests__/surfaces.spec.ts
 
       # These read files outside jest's roots (`src/tenant`, the fork's `config/`), so `--changedSince` never picks them either: twice in a day a change turned them red on `main`.
       - name: The head and the services say the same of people and owners
