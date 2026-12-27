@@ -194,6 +194,9 @@ export function isSvgArtifactType(type: string): boolean {
   return normalizeArtifactType(type) === 'image/svg+xml';
 }
 
+/** A drawing loads nothing from another origin: no picture, style sheet, font or request that would carry its text out. */
+const DRAWING_CSP = "default-src 'self' 'unsafe-inline' data: blob:; img-src data: blob:";
+
 /**
  * Files for an `image/svg+xml` (or `image/svg`) artifact. The Sandpack
  * `static` template always loads `index.html`; a bare SVG in that slot
@@ -218,6 +221,7 @@ export function getSvgFiles(content: string): Record<string, string> {
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta http-equiv="Content-Security-Policy" content="${DRAWING_CSP}"/>
 <style>
 html,body{margin:0;height:100%;overflow:hidden}
 body>svg{display:block;width:100%;height:100%}
