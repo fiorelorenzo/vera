@@ -23,6 +23,11 @@ const SUBSCRIPTION_NO_MODEL = 'subscription_no_model';
 const SUBSCRIPTION_ACCOUNT_UNAVAILABLE = 'subscription_account_unavailable';
 /** The same file's `SUBSCRIPTION_AWAY_CODE`: the services that serve the subscriptions did not come back in time. */
 const SUBSCRIPTION_SERVICE_AWAY = 'subscription_service_away';
+/** A turn refused over the person's own API key (`OWN_KEY_REFUSALS`, packages/api/src/utils/ownKey.ts): codes of the tenant head. */
+const OWN_KEY_OFF = 'own_key_off';
+const OWN_KEY_REFUSED = 'own_key_refused';
+const OWN_KEY_NO_CREDIT = 'own_key_no_credit';
+const OWN_KEY_AWAY = 'own_key_service_away';
 
 /**
  * The `type` of the payload a scheduled run stores when it stopped because it could not wait for an approval
@@ -57,6 +62,10 @@ export const errorCopy: Record<string, TranslationKeys> = {
   [SUBSCRIPTION_NO_MODEL]: 'com_error_subscription_no_model',
   [SUBSCRIPTION_ACCOUNT_UNAVAILABLE]: 'com_error_subscription_account_unavailable',
   [SUBSCRIPTION_SERVICE_AWAY]: 'com_error_subscription_service_away',
+  [OWN_KEY_OFF]: 'com_error_own_key_off',
+  [OWN_KEY_REFUSED]: 'com_error_own_key_refused',
+  [OWN_KEY_NO_CREDIT]: 'com_error_own_key_no_credit',
+  [OWN_KEY_AWAY]: 'com_error_own_key_service_away',
   [SCHEDULED_RUN_CANNOT_PAUSE]: 'com_error_scheduled_run_cannot_pause',
   [AGENT_STATE_NOT_SAVED]: 'com_error_agent_state_not_saved',
   [ErrorTypes.MODEL_RATE_LIMIT]: 'com_error_model_rate_limit',

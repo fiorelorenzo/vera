@@ -10,6 +10,10 @@ Con quali modelli risponde Vera e chi paga. Apri **Impostazioni**, poi **Modelli
 
 Una chiave incollata si salva sigillata e non viene più mostrata. Premi **Prova il fornitore** prima di salvare.
 
+## Chi ha una chiave propria
+
+Una persona il cui ruolo ha **Una chiave API di modello propria** può aggiungere in **Impostazioni**, **Account** la sua chiave di uno dei tuoi fornitori. Le sue chat spendono quella al posto della tua, e tu vedi solo che ne ha una. Quello che paga la sua chiave non conta per nessun tuo limite di spesa, budget o avviso; **Spesa** lo mostra a parte.
+
 ## Il resto della pagina
 
 - **Il modello di ogni lavoro**: quale modello fa i piccoli lavori, per esempio i titoli.

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import calculateSlot from 'cluster-key-slot';
 import { logger } from '@librechat/data-schemas';
+import type { MCPClientCapabilityProfile } from '../capabilities';
 import type { MCPLastToolLists } from '../lastTools';
 import { CacheKeys, Time } from 'librechat-data-provider';
 import type { LCAvailableTools } from '../types';
@@ -243,6 +244,8 @@ export interface GuardedToolsOptions extends CachedToolsOptions {
   serverName: string;
   configGeneration: string;
   publicationGeneration: string;
+  /** TENANT-ONLY: the profile the list was read with (`../lastTools.ts`). */
+  capabilityProfile?: MCPClientCapabilityProfile;
   /** TENANT-ONLY: set by the writer, who knows the server's configuration (`../lastTools.ts`, `isKeptAcrossRestarts`). */
   keepAcrossRestarts?: boolean;
   /** TENANT-ONLY: the server signs the person in (`../lastTools.ts`, `signsInByOAuth`). */

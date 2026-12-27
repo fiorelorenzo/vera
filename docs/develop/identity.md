@@ -28,7 +28,7 @@ The keys are not in backups. A restore makes new ones at its render, and the onl
 | Process | Signs | Checks (audiences) | Given |
 | --- | --- | --- | --- |
 | head (`api`, `api-next`) | the signed-in person, any audience; its schedules run in the head and are signed as their owner; an erasure (`aud: erasure`) | nothing | `<tenant>.head.pem`, keyring, shared secret in `secrets.env` |
-| `settings` | nothing | `settings`; a job's `websearch`, `skills`, `projects`, `memory`; repository lists `code-read`, `planning`, `projects`; `erasure` | the whole install folder (it renders, so it can read every key; it also drives Docker) |
+| `settings` | nothing | `settings`; `own-key` (the head reading a person's own API key); a job's `websearch`, `skills`, `projects`, `memory`; repository lists `code-read`, `planning`, `projects`; `erasure` | the whole install folder (it renders, so it can read every key; it also drives Docker) |
 | `skills` | its own jobs (the learner), `aud: skills` | `skills`, `erasure` | `<tenant>.skills.pem`, keyring, shared secret |
 | `projects` | its own jobs (ingest), `aud: projects` | `projects`, `erasure` | `<tenant>.projects.pem`, keyring, shared secret |
 | `memory-gate` | a person's memory jobs, `aud: memory` | `memory`, `erasure` | `<tenant>.memory.pem`, keyring, shared secret |

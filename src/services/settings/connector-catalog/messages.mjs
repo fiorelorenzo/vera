@@ -135,14 +135,38 @@ export const CATALOG_DIRECTORIES = {
   whatsapp: {
     // `name` is what the person saved, `pushName` what the other side calls themselves.
     people: [
-      { tool: "GroupFindOne", arguments: { sessionId: "$from", groupId: "$to" }, name: ["name"], ending: "@g.us" },
+      { tool: "GroupFindOne", arguments: { sessionId: "$from", groupId: "$to" }, name: ["name"], members: ["participants"], ending: "@g.us" },
       { tool: "ContactFindOne", arguments: { sessionId: "$from", contactId: "$to" }, name: ["name"], alias: ["pushName"] },
     ],
     // A session's `name` is its slug, never a person's: the profile's name is `pushName`.
     accounts: { tool: "SessionFindAll", arguments: {}, name: ["pushName"] },
+    // `@lid` is WhatsApp's own id for someone whose number it hides.
+    numbers: { tool: "ContactResolvePhone", arguments: { sessionId: "$from", contactId: "$to" }, name: [], number: ["phone"], ending: "@lid" },
+    ids: [
+      { pattern: "@g\\.us$", kind: "group" },
+      { pattern: "@lid$", kind: "hidden" },
+      { pattern: "@newsletter$", kind: "group" },
+    ],
   },
   telegram: {
-    people: [{ tool: "get_chat", arguments: { chat_id: "$to", account: "$from" }, name: ["name", "title"] }],
+    people: [{ tool: "get_chat", arguments: { chat_id: "$to", account: "$from" }, name: ["name", "title"], number: ["phone"], handle: ["username"], members: ["participants"] }],
     accounts: { tool: "get_me", arguments: { account: "$from" }, name: ["name"] },
+    ids: [
+      { pattern: "^-\\d+$", kind: "group" },
+      { pattern: "^\\d+$", kind: "person" },
+    ],
+  },
+  slack: {
+    // Slack's reads answer in prose. Each line is anchored at its start, since a quoted message opens with `> `.
+    lines: [
+      { tools: ["search_public", "search_public_and_private", "read_channel", "read_thread"], pattern: "^Channel: (?<name>#[^\\n()]+?) \\((?:ID: )?(?<id>[CG][A-Z0-9]{7,})\\)" },
+      { tools: ["search_public", "search_public_and_private", "read_channel", "read_thread"], pattern: "^(?:From: |=== Message from )(?<name>[^<>()\\n]+?) (?:<[^<>\\n]*> )?\\((?:ID: )?(?<id>[UW][A-Z0-9]{7,})\\)" },
+      { tools: ["search_users"], pattern: "^\\d+\\. (?<name>[^\\n]+?) - (?<id>[UW][A-Z0-9]{7,}) - " },
+      { tools: ["search_channels"], pattern: "^Name: (?<name>#[^\\n]+)\\n(?:(?!Name:|###|---)[^\\n]*\\n)*?Permalink: \\[link\\]\\(https://[^/\\s)]+/archives/(?<id>[CG][A-Z0-9]{7,})\\)" },
+    ],
+    ids: [
+      { pattern: "^[CG][A-Z0-9]{7,}$", kind: "group" },
+      { pattern: "^[UWDB][A-Z0-9]{7,}$", kind: "person" },
+    ],
   },
 };

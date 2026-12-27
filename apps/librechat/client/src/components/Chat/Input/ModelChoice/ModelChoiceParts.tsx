@@ -92,12 +92,14 @@ export const groupLabelClasses = 'px-2.5 pb-1 pt-2 text-xs font-medium text-text
 
 /**
  * The group's second line: for a plan account `<plan name> · <address>` (the address is left out when there is none or it is the
- * heading already), for a key the words "API key". Empty when there is nothing to say.
+ * heading already), for a key the words "API key", or "Your API key" for the person's own. Empty when there is nothing to say.
  */
-export function useGroupSubtitle(group: Pick<ModelGroup, 'kind' | 'service' | 'label' | 'detail'>) {
+export function useGroupSubtitle(
+  group: Pick<ModelGroup, 'kind' | 'service' | 'label' | 'detail' | 'own'>,
+) {
   const localize = useLocalize();
   if (group.kind !== 'subscription') {
-    return localize('com_ui_model_api_key');
+    return localize(group.own === true ? 'com_ui_accounts_key_yours' : 'com_ui_model_api_key');
   }
   let plan: string | null = null;
   if (group.service === 'claude') {

@@ -196,6 +196,7 @@ describe('the spend ledger', () => {
           subscriptionRows: 0,
           agentCostUsd: 0,
           agentSubscriptionCostUsd: 0,
+          ownKeyCostUsd: 0,
         },
         {
           key: 'a2',
@@ -209,6 +210,7 @@ describe('the spend ledger', () => {
           subscriptionRows: 2,
           agentCostUsd: 0,
           agentSubscriptionCostUsd: 0,
+          ownKeyCostUsd: 0,
         },
       ]);
       expect(report.totals).toEqual({
@@ -222,6 +224,7 @@ describe('the spend ledger', () => {
         subscriptionRows: 2,
         agentCostUsd: 0,
         agentSubscriptionCostUsd: 0,
+        ownKeyCostUsd: 0,
       });
     });
 
@@ -316,6 +319,28 @@ describe('the spend ledger', () => {
       });
       expect(report.groups.map((g) => g.key)).toEqual(['2026-03-01', '2026-03-02', '2026-03-03']);
     });
+  });
+
+  it('keeps what a person’s own key paid apart from what the installation was billed', async () => {
+    const at = new Date('2026-08-05T10:00:00Z');
+    const row = (tokenValue: number, extra: Record<string, unknown> = {}) => ({
+      user: alice,
+      tokenType: 'completion',
+      rawAmount: -10,
+      tokenValue,
+      createdAt: at,
+      agentId: 'a1',
+      ...extra,
+    });
+    await Transaction.collection.insertMany([row(-1000), row(-4000, { ownKey: true })]);
+    for (const groupBy of ['person', 'voice'] as const) {
+      const { totals } = await ledger.aggregateUsage({
+        from: new Date('2026-08-01T00:00:00Z'),
+        to: new Date('2026-09-01T00:00:00Z'),
+        groupBy,
+      });
+      expect([totals.costUsd, totals.ownKeyCostUsd]).toEqual([0.005, 0.004]);
+    }
   });
 
   describe('rows written before the tags existed', () => {

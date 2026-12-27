@@ -56,7 +56,7 @@
 
 import { serviceGate } from "./service-servers.mjs";
 
-export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect", "accounts.google", "accounts.services", "accounts.whatsapp", "accounts.telegram", "accounts.machine", "accounts.plan", "accounts.github"]);
+export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect", "accounts.google", "accounts.services", "accounts.whatsapp", "accounts.telegram", "accounts.machine", "accounts.plan", "accounts.github", "accounts.key"]);
 
 /** What a grant holds besides itself: the additions that `settings.write` and `browser.use` already allowed before they were capabilities of their own. */
 export const IMPLIED = Object.freeze({
@@ -72,7 +72,7 @@ const withImplied = (grants) => {
 };
 
 /** The kinds of account a person connects for themselves, each under a permission an administrator gives. Each is theirs alone: nobody else's chat reaches it. */
-export const ACCOUNT_KINDS = Object.freeze(["google", "services", "whatsapp", "telegram", "browser", "machine", "plan", "github"]);
+export const ACCOUNT_KINDS = Object.freeze(["google", "services", "whatsapp", "telegram", "browser", "machine", "plan", "github", "key"]);
 
 /** The permission of each kind: the grants that are given for it, the last of them the one that is asked. A browser of one's own is using it and making it. */
 export const ACCOUNT_GRANTS = Object.freeze({
@@ -84,6 +84,7 @@ export const ACCOUNT_GRANTS = Object.freeze({
   machine: Object.freeze(["accounts.machine"]),
   plan: Object.freeze(["accounts.plan"]),
   github: Object.freeze(["accounts.github"]),
+  key: Object.freeze(["accounts.key"]),
 });
 
 /** The kinds that are a connector of the tenant file (the rest are not servers). */

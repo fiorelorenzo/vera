@@ -16,7 +16,7 @@ import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAtomValue } from 'jotai';
 import { useSetRecoilState } from 'recoil';
-import { EyeOff, Monitor } from 'lucide-react';
+import { EyeOff, Globe, Monitor } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Constants } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
@@ -48,6 +48,7 @@ import {
 import type { LiveHistory, LiveProfile, LiveState, LiveTab, LiveWithheld } from './liveModel';
 import BlankTabIcon from './BlankTabIcon';
 import PanelActivity from './PanelActivity';
+import StepLine from './StepLine';
 import ScreenView from './ScreenView';
 import { preloadScreenClient } from './useScreenSession';
 
@@ -520,7 +521,7 @@ export default function BrowserPanelBody({
   const conversationId =
     useContext(ChatContext)?.conversation?.conversationId ?? Constants.NEW_CONVO;
   const pendingAction = useAtomValue(pendingApprovalActionFamily(conversationId));
-  const { driven, approvals, handoffs } = useActivity(conversationId);
+  const { driven, working, approvals, handoffs } = useActivity(conversationId);
   const chipsId = useId();
   const panelId = useId();
   const chipRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -777,15 +778,17 @@ export default function BrowserPanelBody({
               'focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none',
             )}
           >
-            <span
-              aria-hidden="true"
-              data-testid="browser-live-chip-dot"
-              className={cn(
-                'motion-safe:duration-motion-fast size-1.5 shrink-0 rounded-full motion-safe:transition-colors',
-                waiting && 'bg-status-warning',
-                !waiting && (candidate.running ? 'bg-status-success' : 'bg-border-heavy'),
-              )}
-            />
+            <span aria-hidden="true" className="relative shrink-0">
+              <Globe className="size-4" />
+              <span
+                data-testid="browser-live-chip-dot"
+                className={cn(
+                  'ring-surface-primary motion-safe:duration-motion-fast absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 motion-safe:transition-colors',
+                  waiting && 'bg-status-warning',
+                  !waiting && (candidate.running ? 'bg-status-success' : 'bg-border-heavy'),
+                )}
+              />
+            </span>
             <span aria-hidden="true">
               {candidate.running
                 ? `${label} · ${candidate.tabs.length}`
@@ -948,6 +951,8 @@ export default function BrowserPanelBody({
               </p>
             )}
           </div>
+
+          <StepLine step={working[profile.name]} />
 
           <section
             aria-labelledby={`${chipsId}-tabs`}

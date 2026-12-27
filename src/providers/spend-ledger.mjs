@@ -1,7 +1,7 @@
 // What a pay-per-use provider billed each person over a period, read from the head's `transactions` ledger. The same rows
 // and the same dollars as `GET /api/tenant/usage` (a credit row is never a spend; a million credits is a dollar; a subscription's rows
-// are what a plan covered, not what was billed). Throws when the database cannot be read: the caller logs `unmeasured`, never a
-// zero in its place.
+// are what a plan covered, not what was billed; a row a person's own API key paid is theirs, not the installation's). Throws when the
+// database cannot be read: the caller logs `unmeasured`, never a zero in its place.
 import { mongoUri } from "../shared/mongo-uri.mjs";
 import { tenantDb } from "../shared/tenant-db.mjs";
 
@@ -11,7 +11,7 @@ const SUBSCRIPTION_KINDS = ["subscription"];
 /** The aggregation: billable US dollars per user over `[from, to)`. Exported for the test. */
 export function spendPipeline(from, to) {
   return [
-    { $match: { createdAt: { $gte: from, $lt: to }, tokenType: { $in: ["prompt", "completion"] }, providerKind: { $nin: SUBSCRIPTION_KINDS } } },
+    { $match: { createdAt: { $gte: from, $lt: to }, tokenType: { $in: ["prompt", "completion"] }, providerKind: { $nin: SUBSCRIPTION_KINDS }, ownKey: { $ne: true } } },
     { $group: { _id: "$user", credits: { $sum: { $abs: "$tokenValue" } } } },
   ];
 }

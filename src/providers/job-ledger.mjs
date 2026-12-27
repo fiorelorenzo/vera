@@ -15,7 +15,7 @@ const tokensOf = (usage) => ({ input: usage?.inputTokens ?? 0, output: usage?.ou
  * @param {string} [deps.url] - the head, on the loopback.
  * @param {typeof fetch} [deps.fetch]
  * @param {(event: object) => void} [deps.log]
- * @returns {{ record: (row: { job: "memory" | "skills" | "research", userId?: string | null, projectId?: string, providerId: string, providerKind: string, model: string, accountId?: string | null, usage: object }) => Promise<number | null> }}
+ * @returns {{ record: (row: { job: "memory" | "skills" | "research", userId?: string | null, projectId?: string, providerId: string, providerKind: string, model: string, accountId?: string | null, ownKey?: true, usage: object }) => Promise<number | null> }}
  *   `userId` is left out where the person is not known: the row is then the installation's, never somebody's by guess. Resolves to the row's cost in US dollars,
  *   or null where it is not known.
  */

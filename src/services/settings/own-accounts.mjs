@@ -25,7 +25,7 @@ export const entryIsOpen = (tenant, email, entry) => {
   return kind !== "database" && accountAccess(tenant, email, kind) === "open";
 };
 
-const NAMES = { google: "a Google account", services: "a service from the list", whatsapp: "WhatsApp", telegram: "Telegram", browser: "a browser", machine: "a machine", plan: "a Claude or ChatGPT plan", github: "GitHub" };
+const NAMES = { google: "a Google account", services: "a service from the list", whatsapp: "WhatsApp", telegram: "Telegram", browser: "a browser", machine: "a machine", plan: "a Claude or ChatGPT plan", github: "GitHub", key: "an API key of your own" };
 
 /** What a person with no permission for `kind` is told: that there is one, and who gives it. */
 export const refusedMessage = (tenant, kind) => `Connecting ${NAMES[kind]} takes a permission: ask your administrator (${ownerEmail(tenant)}).`;

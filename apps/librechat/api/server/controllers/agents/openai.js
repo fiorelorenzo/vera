@@ -1209,6 +1209,7 @@ const executeOpenAIChatCompletion = async (envelope, { req, res }) => {
                 agentId: agent.id,
                 endpoint: agent.endpoint ?? agent.provider,
                 endpointByAgentId,
+                ownKeyProviders: req.user?.ownKeyAnswered, // TENANT-ONLY
               },
               model: primaryConfig.model || agent.model_parameters?.model,
               endpointTokenConfig: primaryConfig.endpointTokenConfig,

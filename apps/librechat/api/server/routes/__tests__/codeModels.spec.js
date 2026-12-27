@@ -13,6 +13,9 @@ jest.mock('@librechat/api', () => ({
   getBalanceConfig: () => mockBalance,
   getTransactionsConfig: () => ({ enabled: true }),
   ledgerTags: () => ({}),
+  ownKeyFor: async () => mockOwnKey,
+  /* The provider of the `gpt` model is the one a key of the person's own answered for, when they have one. */
+  ownKeyRecordOf: () => (mockOwnKey ? ['client'] : []),
   getProviderConfig: () => ({
     getOptions: async () => ({ llmConfig: { apiKey: 'client-key' }, configOptions: {} }),
   }),
@@ -22,6 +25,7 @@ jest.mock('~/server/services/Config/app', () => ({ getAppConfig: async () => ({}
 let mockBalance = { enabled: false };
 const mockSpend = jest.fn(async () => {});
 let mockCredits = 100;
+let mockOwnKey;
 jest.mock('~/models', () => ({
   spendStructuredTokens: (...args) => mockSpend(...args),
   findBalanceByUser: async () => ({ tokenCredits: mockCredits }),
@@ -81,6 +85,7 @@ beforeEach(() => {
   run = { key: 'lin:c', machine: 'laptop', person: 'Ada@example.com', project: 'app', pays: null };
   mockBalance = { enabled: false };
   mockCredits = 100;
+  mockOwnKey = undefined;
   mockHidden = null;
   mockDoors = {};
   router.options.recheckMs = 5000;
@@ -236,6 +241,17 @@ describe('the models of a Vera Code run', () => {
       ),
     );
     server.close();
+  });
+
+  it('stops no call the person’s own key pays at the allowance, and keeps the provider’s words about it here', async () => {
+    mockBalance = { enabled: true };
+    mockCredits = 0;
+    mockOwnKey = 'sk-own-123';
+    upstream = () =>
+      Response.json({ error: { message: 'Incorrect API key sk-own-123' } }, { status: 401 });
+    const res = await ask('gpt', '/models/openai/v1/responses');
+    expect([res.status, res.body]).toEqual([401, { code: 'OWN_KEY_REFUSED' }]);
+    expect(toModel()).toHaveLength(1);
   });
 
   it('refuses a person whose allowance is spent or who no longer sees the machines', async () => {

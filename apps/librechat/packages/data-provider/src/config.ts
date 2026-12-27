@@ -4106,6 +4106,8 @@ export type TModelChoiceGroup = {
   /** A `subscription` provider's service: `claude` or `codex`. */
   service?: string;
   models: Array<{ id: string; label: string; ref: string; endpoint: string; alsoOn?: string[] }>;
+  /** The person's own API key of this provider pays for these models. */
+  own?: boolean;
 };
 export type TMCPAppOperationLimits = {
   maxBytes: number;
@@ -4311,6 +4313,8 @@ export type TStartupConfig = {
   teamSkillsEnabled?: boolean;
   /** Product patch: the subscription proxy is behind this deployment, so Settings has an Accounts area for plan sign-ins. */
   subscriptionProxyEnabled?: boolean;
+  /** Product patch: a person may bring their own API key of a model provider. */
+  ownKeysEnabled?: boolean;
   /** Product patch: projects keep pages in the projects service, and nest. */
   projectPagesEnabled?: boolean;
   /** Product patch: `{ <agent id>: <voice id> }`, for binding a project to a voice. */

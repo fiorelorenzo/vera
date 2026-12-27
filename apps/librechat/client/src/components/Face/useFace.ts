@@ -112,6 +112,11 @@ function useVoice({ voiceId, agentId, iconURL }: VoiceRef) {
   return spec && { id: spec.name, label: spec.label, isRoot: spec === root };
 }
 
+/** The name of the voice a surface draws, as the picker shows it, faces on or off; `Vera` where it is none. */
+export function useVoiceName(ref: VoiceRef): string {
+  return useVoice(ref)?.label ?? 'Vera';
+}
+
 export interface VoiceFace {
   look: FaceLook;
   faceStyle: FaceStyle;

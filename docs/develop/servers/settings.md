@@ -447,7 +447,11 @@ every `/v1` call, `POST /v1/sign-in/callback` excepted, which takes the bearer a
 | `GET /v1/google-accounts/sign-ins/:id` | `{ flow }`; reading it hands Google's redirect to the account when the sign-in browser's tab holds it; the caller's own only |
 | `POST /v1/google-accounts/sign-ins/:id/address` | `{ address }` the address the person's own browser ended on: `{ flow }` |
 | `DELETE /v1/google-accounts/sign-ins/:id` | cancels the sign-in: `{ flow }` |
-| `GET /v1/accounts` | `{ proxy: { state: "up" \| "down" \| "off" }, services[], accounts[] }`: the Claude and ChatGPT accounts of the caller, everyone's for an administrator, each with its windows (see "Accounts") |
+| `GET /v1/accounts` | `{ proxy: { state: "up" \| "down" \| "off" }, services[], accounts[], keys }`: the Claude and ChatGPT accounts of the caller, everyone's for an administrator, each with its windows (see "Accounts"), and `keys`, the caller's own API keys (see "A person's own API keys") |
+| `POST /v1/accounts/keys` | `{ provider, key }` adds the caller's own API key of a provider: `{ provider }`; 403 without `accounts.key`, 422 `own_key_<why>` when the provider refuses the one small call it is tried with |
+| `DELETE /v1/accounts/keys/:provider` | removes the caller's own key: `{ removed, provider }`; 404 where they have none |
+| `GET /v1/accounts/own-key?provider=` | what a call of the caller's on that provider spends: `{ provider, own: false }`, `{ …, own: true, key }` or `{ …, own: true, off: true, reason }`. It returns the raw key, so the askers are a closed list: the head's model client, with an identity signed for `own-key` alone, and the host services that do a job for one person, each with its own bearer and signed identity |
+| `GET /v1/accounts/own-key-holders` | `{ holders: [{ userId, providers }] }`: who keeps a key of their own, ids only. The head's bearer alone; the head asks at its start to note the people its record lacks |
 | `POST /v1/accounts/sign-in` | `{ service: "claude" \| "codex" }` starts the caller's sign-in: `{ state, url, expiresIn }`; 409 `sign_in_busy` while another person's is open |
 | `POST /v1/accounts/sign-in/complete` | `{ state, redirectUrl }` hands the address the person pasted back to the proxy: `{ status: "wait" \| "error", error? }` |
 | `GET /v1/accounts/sign-in?state=` | `{ status: "wait" \| "ok" \| "error" \| "cancelled" \| "confirm", error?, accountId?, account?, canShare? }`; `ok` only once the account is the caller's; `confirm` when it is held by someone else |
@@ -605,6 +609,12 @@ by the service for the person: target the account, outcome `ok`, `failed`, or `r
 `account.signin.confirm` (target the account, detail the choice), `account.signin.cancel`, `account.give` (target the account, detail its
 service and the emails it is given to) and `account.remove` (target the account, detail its service and owner's id). The address a person
 pastes carries a one-time code and is never recorded. `route` and `next` are reads, not entries.
+
+## A person's own API keys
+
+`own-keys.mjs`. A person whose role holds `accounts.key` adds their own key of a provider of the kinds `anthropic`, `openai`, `google` or `openai-compatible` whose models their role reaches. It is tried with one call to that provider's own address (a redirect is not followed) and refused with the reason, never the provider's words. It is kept in `<credential root>/own-keys/`: `<user id>.<provider id>.secret`, sealed by the vault and bound to the person and the provider, and `own-keys.json`, which holds no key: user id, address, provider, when it was added, and the kind and address of the provider then. A key whose provider's kind or address has changed since is off.
+
+While a key is on, `choices`, `model` and `jobs` offer the person every model of the provider (the group carries `own: true`), and `own-key` hands the key to the head's model client and to a service doing their job, at each call. Off (the permission gone, the provider moved) refuses those calls until it is removed. `GET /v1/accounts` answers `keys: { offered, mine, holders? }`; `holders`, in an administrator's answer only, is the addresses of the others who have a key, and nothing else about it. Erasing a person removes their keys first; the secret census lists each one, so `vault rekey` moves it. Audit entries (`account.key.add`, `account.key.remove`) name the outcome, never the provider or a key: the trail is the administrators' to read.
 
 ## Linked accounts
 

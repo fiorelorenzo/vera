@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CardButton, CardFolded, CardFrame } from '@librechat/chat/components';
 import type { CardState } from '@librechat/chat/components';
-import { groupSends, isBlank, recipientsOf } from './model';
+import { groupSends, isBlank, personWords, recipientsOf } from './model';
 import type { SendGroup, SendItem } from './model';
 import GroupHeader from './GroupHeader';
 import MessageItem from './MessageItem';
@@ -96,8 +96,9 @@ function Fold({ items, titleId }: { items: SendItem[]; titleId: string }) {
   const people = [
     ...new Set(
       spoken.flatMap((item) =>
-        recipientsOf(item).to.map((person) => {
-          const name = person.self ? localize('com_ui_you') : person.name;
+        recipientsOf(item).to.map((each) => {
+          const person = personWords(each, localize);
+          const { name } = person;
           if (name == null) {
             return person.address;
           }

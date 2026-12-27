@@ -76,6 +76,17 @@ export class ProviderCallError extends Error {
   }
 }
 
+/**
+ * How a provider refused the key of a failed call: `auth` (unknown, revoked or not allowed), `no_credit` (nothing left to spend), or null for any
+ * other failure. Read from the status and the few words providers use; "exceeded your current quota" alone is also said of a per-minute limit.
+ */
+export function keyRefusalOf(error) {
+  if (!(error instanceof ProviderCallError) || !error.status) return null;
+  if (error.status === 402 || /credit balance|insufficient[_ ](quota|balance)/i.test(error.message)) return "no_credit";
+  if (error.status === 401 || error.status === 403 || /api[ _]key[ _](not[ _]valid|invalid)|invalid[ _]api[ _]key/i.test(error.message)) return "auth";
+  return null;
+}
+
 const textOf = (content) => (typeof content === "string" ? content : (content ?? []).filter((b) => b?.type === "text").map((b) => b.text).join("\n"));
 const resultText = (content) => (typeof content === "string" ? content : (content ?? []).map((b) => (b?.type === "text" ? b.text : JSON.stringify(b))).join("\n"));
 const asBlocks = (content) => (typeof content === "string" ? [{ type: "text", text: content }] : (content ?? []));

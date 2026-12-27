@@ -17,6 +17,8 @@ export interface TransactionData {
   providerId?: string | null;
   providerKind?: string | null;
   runId?: string | null;
+  /** TENANT-ONLY: the person's own API key paid. */
+  ownKey?: boolean;
   inputTokenCount?: number;
   rateDetail?: Record<string, number>;
 }

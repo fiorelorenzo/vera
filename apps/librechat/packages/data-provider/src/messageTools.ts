@@ -54,13 +54,20 @@ const messageLookupSchema = z
     tool: z.string().min(1).max(128),
     arguments: z.record(argument, z.string().max(64)),
     /** Where the record says the name, most trusted first. */
-    name: z.array(argument).min(1),
+    name: z.array(argument),
     /** Where it says the name the other side chose for themselves: never a title. */
     alias: z.array(argument).optional(),
+    /** Where it says a phone number, a public handle, and how many are in a group. */
+    number: z.array(argument).optional(),
+    handle: z.array(argument).optional(),
+    members: z.array(argument).optional(),
     /** Only recipients ending so: a group and a person are read by different tools. */
     ending: z.string().min(1).max(32).optional(),
   })
   .strict();
+
+/** What kind of thing an id nobody reads stands for. */
+export type MessageIdKind = 'person' | 'hidden' | 'group';
 
 /** Where a channel says the names on its cards (`messageDirectory`, written by the renderer from the connector catalog). */
 export const messageDirectorySchema = z
@@ -69,6 +76,31 @@ export const messageDirectorySchema = z
     people: z.array(messageLookupSchema).optional(),
     /** The accounts the server holds: the sender's name and the person's own number. */
     accounts: messageLookupSchema.optional(),
+    /** Where a read that answers in prose writes a name beside its exact id: groups `name` and `id`, on one record. */
+    lines: z
+      .array(
+        z
+          .object({
+            /** The reads it is trusted in, by the end of their names. */
+            tools: z.array(z.string().min(1).max(64)).min(1),
+            pattern: z.string().min(1).max(300),
+          })
+          .strict(),
+      )
+      .optional(),
+    /** The number behind an id that hides it. */
+    numbers: messageLookupSchema.optional(),
+    /** The shapes of the channel's ids, which are never shown to a person; the first that fits says what one stands for. */
+    ids: z
+      .array(
+        z
+          .object({
+            pattern: z.string().min(1).max(80),
+            kind: z.enum(['person', 'hidden', 'group']),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 
@@ -91,6 +123,10 @@ export interface ApprovalMessage extends Omit<MessageTool, 'labels'> {
   strangers?: string[];
   /** Recipient value to the name its owner chose, for one the person has not named. */
   aliases?: Record<string, string>;
+  /** Recipient id to the number or `@handle` a person reads in its place. */
+  addresses?: Record<string, string>;
+  /** Recipient values that are ids: a card says words for them, never the id. */
+  ids?: Record<string, { kind: MessageIdKind; members?: number }>;
   /** Who it goes from, in readable words; only when the person has more than one account of the channel. */
   account?: string;
   /** It was approved and did not leave: why. It waits again. */

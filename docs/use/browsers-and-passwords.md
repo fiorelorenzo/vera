@@ -12,6 +12,7 @@ A browser is yours alone: your chats use it, and so can your own connected machi
 ## While she browses
 
 - A card in the chat shows the page and each step.
+- The browser panel shows the page live and says what she is doing, for example "Vera fills in a field". On a phone, a strip above the message box says the same: tap it to see the page. **In use now** means that something other than this chat is moving that browser.
 - A risky step, such as paying, sending or deleting, asks you first: see [Asking for something to be done](asking-and-approving.md).
 - To do a part yourself, such as signing in, press **Take control** in the browser panel, do it, then hand control back.
 

@@ -8,7 +8,7 @@ A project keeps the chats, files and notes of one piece of work together.
 2. Press **New project** and give it a name.
 3. Press **New chat** inside the project. Chats started there see the project's instructions and pages.
 
-On the project page you can write **Instructions**, add **Files** and, where the installation keeps pages, open **Pages**. A page Vera proposes to change waits under **Waiting for your yes** until you accept or discard it.
+On the project page you can write **Instructions**, add **Files** and, where the installation keeps pages, open **Pages**. A page Vera proposes to change waits under **Waiting for your yes** until you accept or discard it. Deleting a project keeps its chats and deletes its pages and their history, for everybody it was shared with: there is no undo.
 
 ## Plan a piece of work
 

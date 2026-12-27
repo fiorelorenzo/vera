@@ -10,13 +10,12 @@ export const MAX_PENDING = 20;
 export function createProposals({ root, now = () => new Date() }) {
   const fileOf = (id) => join(root, `${id}.json`);
   const list = (id) => (existsSync(fileOf(id)) ? JSON.parse(readFileSync(fileOf(id), "utf8")) : []);
+  /** The projects that have a file of proposals. */
+  const ids = () => (existsSync(root) ? readdirSync(root).filter((file) => file.endsWith(".json")).map((file) => file.slice(0, -5)) : []);
   /** Each project's proposals, with the ones that are not this person's. */
   const split = ({ userId, addresses }) => {
-    if (!existsSync(root)) return [];
-    return readdirSync(root)
-      .filter((file) => file.endsWith(".json"))
-      .map((file) => {
-        const id = file.slice(0, -5);
+    return ids()
+      .map((id) => {
         const entries = list(id);
         return [id, entries, entries.filter((entry) => entry.for !== userId && !addresses.includes(entry.actor?.email?.toLowerCase()))];
       });
@@ -28,6 +27,7 @@ export function createProposals({ root, now = () => new Date() }) {
     renameSync(temp, fileOf(id));
   }
   return {
+    ids,
     list,
     /**
      * `{ path, content, base, reason, actor }`, a whole new page: the newest waiting one for a page replaces the earlier one of the

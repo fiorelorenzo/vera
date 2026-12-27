@@ -249,6 +249,7 @@ describe('AgentClient - recordCollectedUsage', () => {
         agentId: 'agent-123',
         projectId: 'project-9',
         endpoint: EModelEndpoint.openAI,
+        ownKeyProviders: [],
       });
     });
 
@@ -263,6 +264,7 @@ describe('AgentClient - recordCollectedUsage', () => {
         agentId: 'agent-123',
         projectId: null,
         endpoint: EModelEndpoint.openAI,
+        ownKeyProviders: [],
       });
     });
 

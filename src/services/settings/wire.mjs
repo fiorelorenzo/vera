@@ -11,6 +11,7 @@ import { credentialRootFor, resolveCredentialPath, subscriptionProxyAuthDir } fr
 import { defaultDataDir } from "../../cli/lib/render.mjs";
 import { keptDoc, keptTenant } from "./tenant-read.mjs";
 import { createAccounts } from "./accounts.mjs";
+import { createOwnKeys } from "./own-keys.mjs";
 import { createBackups } from "./backups.mjs";
 import { createUpdates } from "./updates.mjs";
 import { createLinkedAccounts } from "./linked-accounts.mjs";
@@ -55,10 +56,24 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   // What an undo may not put back: the entries of erased accounts (`erased-entries.mjs`).
   const erasedEntries = createErasedEntries({ file: join(state, "erased-entries.json"), key: () => readIdentityKey(env[IDENTITY_KEY_FILE_ENV] ?? identityKeyFile(tenant.id, configHome(env))) });
   const settings = createSettings({ tenantId: tenant.id, tenantDir, store, audit, jobs, erasedEntries, executor: runner, scratchDir: state, stateDir: stateRoot, can, env, resolveHost, browserProfilesFor, connectorCatalog: catalog, challengeCounts: () => challengeCounts(defaultChallengeFile()) });
+  // Each person's own API keys, sealed in the credential root.
+  const ownKeys = createOwnKeys({
+    audit,
+    env,
+    tenantNow: async () => {
+      try {
+        return keptTenant(await readFile(join(tenantDir, "tenant.yaml"), "utf8"));
+      } catch {
+        return null;
+      }
+    },
+    credentialRoot: (current) => credentialRootFor(current, clientsDir(env)),
+  });
   // The accounts a person signs in to (the subscription proxy's): the tenant file is read fresh, like the settings core does.
   const accounts = createAccounts({
     audit,
     can,
+    ownKeys,
     tenantNow: async () => {
       try {
         return keptTenant(await readFile(join(tenantDir, "tenant.yaml"), "utf8"));

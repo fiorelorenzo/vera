@@ -855,7 +855,13 @@ describe('AgentClient - detached subagent usage', () => {
       endpointTokenConfig: { input: 3, output: 4 },
       endpointTokenConfigByAgentId: expect.any(Map),
       /** The detached child's rows say which voice and project started it. */
-      ledger: { agentId: 'agent-voice', projectId: 'project-1', endpoint: null },
+      ledger: {
+        agentId: 'agent-voice',
+        projectId: 'project-1',
+        endpoint: null,
+        /** The request's own list, read when the child's rows are written: a key that answers later is on it. */
+        ownKeyProviders: [],
+      },
     });
     expect(billing.endpointTokenConfigByAgentId.get('agent-child')).toBe(childTokenConfig);
     expect(mockDetachedUsageRecorder).toHaveBeenCalledWith(usage);

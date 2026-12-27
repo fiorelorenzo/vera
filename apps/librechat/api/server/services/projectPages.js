@@ -5,6 +5,7 @@
  * through the voice of the agent, under the service's bearer (`PROJECTS_API_KEY`). The caller (`@librechat/api`, `projects/pages.ts`)
  * treats a failure as no pages.
  */
+const { logger } = require('@librechat/data-schemas');
 const { setProjectPagesProvider } = require('@librechat/api');
 const { identityHeaders, voiceOfAgent } = require('./tenantIdentity');
 const { registerProjectPageApproval } = require('./projectPageApproval');
@@ -42,6 +43,32 @@ async function fetchProjectPages({ projectId, user, agentId, tools }) {
   return typeof block === 'string' ? block : '';
 }
 
+/** Tells the service a project was deleted, so its pages go now; one that does not hear it looks again when it starts. */
+async function forgetProjectPages(user, projectId) {
+  const service = projectsService();
+  if (!service) {
+    return;
+  }
+  try {
+    const response = await fetch(
+      `${service.url}/v1/projects/${encodeURIComponent(projectId)}/gone`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${service.token}`,
+          ...identityHeaders(user, { aud: 'projects' }),
+        },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+    if (!response.ok) {
+      throw new Error(`the projects service answered ${response.status}`);
+    }
+  } catch (error) {
+    logger.warn(`[projects] the pages of a deleted project were not removed yet: ${error.message}`);
+  }
+}
+
 /** Registers the provider with `@librechat/api`, only where the service exists. */
 function registerProjectPages() {
   if (projectsService()) {
@@ -50,4 +77,9 @@ function registerProjectPages() {
   }
 }
 
-module.exports = { projectsService, fetchProjectPages, registerProjectPages };
+module.exports = {
+  projectsService,
+  fetchProjectPages,
+  forgetProjectPages,
+  registerProjectPages,
+};

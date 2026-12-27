@@ -54,6 +54,7 @@ jest.mock('~/hooks/MCP', () => ({ useMCPServerTitles: () => new Map<string, stri
 jest.mock('~/data-provider', () => ({
   useSubmitToolApprovalMutation: () => ({ mutate: jest.fn() }),
   useSubmitAskAnswerMutation: () => ({ mutate: jest.fn() }),
+  useGetStartupConfig: () => ({ data: undefined }),
 }));
 
 let mockPhone = false;
@@ -335,6 +336,24 @@ describe('the panel: profiles', () => {
       'bg-border-heavy',
     );
     expect(chips[2].getAttribute('aria-label')).toBe('Riserva, spento');
+  });
+
+  it('keeps the chips in the same order when a profile starts or stops', () => {
+    const order = () => screen.getAllByRole('tab').map((chip) => chip.getAttribute('data-profile'));
+    const running = (on: boolean[]) =>
+      parseLiveState({
+        ...RAW,
+        profiles: RAW.profiles.map((profile, at) => ({ ...profile, running: on[at] })),
+      }) as LiveState;
+    const { unmount } = renderPanel(body({ state: running([false, true, false]) }));
+    const before = order();
+    unmount();
+    renderPanel(body({ state: running([true, false, true]) }));
+    expect(order()).toEqual(before);
+    // Each chip says it is a browser by its icon, not by a bare dot.
+    for (const chip of screen.getAllByRole('tab')) {
+      expect(chip.querySelector('svg.lucide-globe')).not.toBeNull();
+    }
   });
 
   it('reads in English too, and takes the label of the reader language', () => {

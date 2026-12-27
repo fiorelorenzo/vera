@@ -408,3 +408,87 @@ describe('adding an account', () => {
     expect(dialog).toHaveTextContent('Step 1 of 3');
   });
 });
+
+describe('a key of one’s own', () => {
+  const keys = (over: Record<string, unknown> = {}) => ({
+    offered: [{ provider: 'claude-key', label: 'Anthropic', kind: 'anthropic' }],
+    mine: [] as unknown[],
+    ...over,
+  });
+
+  it('is added from the same Add button: pick it, paste it, and it is sent once and held nowhere', async () => {
+    mockChoices = [];
+    mockGet.mockResolvedValue(answer({ keys: keys() }));
+    mockPost.mockResolvedValue({ provider: 'claude-key' });
+    wrap();
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Add account' }))[0]);
+    const dialog = screen.getByRole('dialog');
+    /* With no plan on offer the two plans are not drawn. */
+    expect(within(dialog).queryByRole('radio', { name: /Claude plan/ })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Anthropic API key/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }));
+    fireEvent.change(within(dialog).getByLabelText('Your Anthropic API key'), {
+      target: { value: 'sk-own' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check and save' }));
+    expect(await within(dialog).findByText(/The key works and is saved/)).toBeInTheDocument();
+    expect(mockPost.mock.calls).toEqual([
+      ['/api/tenant/accounts/keys', { provider: 'claude-key', key: 'sk-own' }],
+    ]);
+  });
+
+  it('that the provider refuses stays unsaved, with the reason in words', async () => {
+    mockGet.mockResolvedValue(answer({ keys: keys() }));
+    mockPost.mockRejectedValue({
+      response: { status: 422, data: { code: 'own_key_no_credit', message: 'english' } },
+    });
+    wrap();
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Add account' }))[0]);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Anthropic API key/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }));
+    fireEvent.change(within(dialog).getByLabelText('Your Anthropic API key'), {
+      target: { value: 'sk-empty' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check and save' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('no credit or quota left');
+  });
+
+  it('that is switched off says why, and can be removed', async () => {
+    mockGet.mockResolvedValue(
+      answer({
+        keys: keys({
+          offered: [],
+          mine: [
+            {
+              provider: 'claude-key',
+              label: 'Anthropic',
+              kind: 'anthropic',
+              state: 'off',
+              reason: 'permission',
+              addedAt: '2026-12-01T10:00:00.000Z',
+            },
+          ],
+        }),
+      }),
+    );
+    mockDelete.mockResolvedValue({ removed: true });
+    wrap();
+    const row = await screen.findByTestId('own-key-row');
+    expect(row).toHaveTextContent('the permission to use your own key was taken away');
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove Anthropic API key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
+    await waitFor(() =>
+      expect(mockDelete).toHaveBeenCalledWith('/api/tenant/accounts/keys/claude-key'),
+    );
+  });
+
+  it('of somebody else is, for an administrator, only the fact that they have one', async () => {
+    mockGet.mockResolvedValue(answer({ keys: keys({ holders: ['bea@example.com'] }) }));
+    wrap();
+    expect(await screen.findByTestId('key-holders')).toHaveTextContent(
+      'Others with an API key of their own: bea@example.com.',
+    );
+    expect(screen.queryByTestId('own-key-row')).toBeNull();
+  });
+});

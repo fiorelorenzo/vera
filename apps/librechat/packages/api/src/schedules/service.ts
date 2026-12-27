@@ -61,6 +61,7 @@ import { waitUntilDeadline } from '~/mcp/utils';
 import { startScheduleEngine } from './engine';
 import { withCapacitySlot } from './capacity';
 import { isEnabled } from '../utils/common';
+import { ownKeyHoldings } from '../utils/ownKey'; // TENANT-ONLY
 
 /** Recordable terminal/paused run outcome, as accepted by `recordRunOutcome`. */
 type ScheduleRunOutcomeStatus = Parameters<ScheduleMethods['recordRunOutcome']>[0]['status'];
@@ -717,6 +718,10 @@ export function createSchedulesService(
       const appConfig = await deps.getAppConfig(getAppConfigOptionsFromUser(user));
       const balanceConfig = getBalanceConfig(appConfig);
       if (balanceConfig?.enabled !== true) {
+        return false;
+      }
+      /** TENANT-ONLY: a run may be paid by the person's own key, which no allowance covers: the run's own admission decides. */
+      if ((await ownKeyHoldings(user.id))?.length) {
         return false;
       }
       let record = await deps.findBalance(user.id, { applyReset: false });

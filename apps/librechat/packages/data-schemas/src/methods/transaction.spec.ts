@@ -87,6 +87,29 @@ beforeEach(async () => {
 });
 
 describe('Regular Token Spending Tests', () => {
+  test('a row the person’s own key paid is written and takes nothing from their allowance', async () => {
+    const userId = new mongoose.Types.ObjectId();
+    await Balance.create({ user: userId, tokenCredits: 1000 });
+    const txData = {
+      user: userId,
+      conversationId: 'own-key-conversation',
+      model: 'gpt-3.5-turbo',
+      context: 'test',
+      ownKey: true,
+      balance: { enabled: true },
+    };
+
+    await spendTokens(txData, { promptTokens: 100, completionTokens: 50 });
+    await spendStructuredTokens(txData, {
+      promptTokens: { input: 10, write: 0, read: 0 },
+      completionTokens: 5,
+    });
+
+    expect((await Balance.findOne({ user: userId }))?.tokenCredits).toBe(1000);
+    const rows = await Transaction.find({ user: userId }).lean();
+    expect(rows.map((row) => row.ownKey)).toEqual([true, true, true, true]);
+  });
+
   test('Balance should decrease when spending tokens with spendTokens', async () => {
     // Arrange
     const userId = new mongoose.Types.ObjectId();

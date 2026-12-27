@@ -12,6 +12,7 @@ import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createHttp } from "./http.mjs";
 import { createProjects } from "./projects.mjs";
+import { createRemoved } from "./removed.mjs";
 import { createProposals } from "./proposals.mjs";
 import { createRecords } from "./records.mjs";
 import { createStore } from "./store.mjs";
@@ -41,7 +42,7 @@ function database(data) {
       return cursor;
     },
   });
-  return { db: async () => ({ collection }), close: async () => {} };
+  return { db: async () => ({ collection }), everyTenant: async () => ({ collection }), close: async () => {} };
 }
 
 test("a shared page is edited by a member under their own name, hidden from others, and gone at the next request once the grant is", async (t) => {
@@ -98,4 +99,74 @@ test("a shared page is edited by a member under their own name, hidden from othe
   data.aclentries.length = 0;
   assert.equal((await grace("GET", `/${PROJECT}/pages`)).status, 404);
   assert.equal((await rest(ADA, "ada@example.com", "GET", `/${PROJECT}/pages`)).status, 200);
+});
+
+/** A state directory with a folder for each id, and what reads the database: `hidden` are the records the tenant's own reads do not see. */
+async function orphans(t, { ids, records: kept, users = [{ _id: new ObjectId(ADA) }] }) {
+  const data = { chatprojects: kept.map((id) => ({ _id: new ObjectId(id), name: "Rollout", user: ADA })), users, aclentries: [], tenantsharedprojects: [] };
+  const dir = mkdtempSync(join(tmpdir(), "projects-gone-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const store = createStore({ root: join(dir, "repos") });
+  const proposals = createProposals({ root: join(dir, "proposals") });
+  const whole = database(data);
+  const hidden = new Set();
+  const state = { down: false, at: new Date("2026-12-01T00:00:00Z") };
+  const scoped = database({ ...data, get chatprojects() { return data.chatprojects.filter((doc) => !hidden.has(String(doc._id))); } });
+  const records = createRecords({ mongo: { db: scoped.db, everyTenant: async () => (state.down ? Promise.reject(new Error("unreachable")) : whole.db()) } });
+  const logged = [];
+  const removed = createRemoved({ stateDir: dir, records, log: (event) => logged.push(event), now: () => state.at });
+  const projects = createProjects({ store, records, proposals, removed });
+  const person = { kind: "person", email: "ada@example.com" };
+  for (const id of ids) await store.write(id, [{ path: "status.md", content: "x" }], person);
+  const sweep = () => removed.sweep([...store.ids(), ...proposals.ids()]);
+  return { data, store, proposals, removed, projects, hidden, state, logged, sweep };
+}
+const id = (n) => String(n).repeat(24);
+
+test("the folder of a project the head no longer has is set aside, put back when it is seen again, and removed after thirty days", async (t) => {
+  const w = await orphans(t, { ids: [id(2), id(3), `frame-${ADA}`], records: [id(2)] });
+  w.proposals.add(id(3), { path: "brief.md", content: "x", actor: {} });
+  assert.deepEqual(await w.sweep(), { moved: 1, restored: 0, expired: 0 });
+  assert.deepEqual(w.store.ids().sort(), [id(2), `frame-${ADA}`].sort());
+  assert.deepEqual([w.removed.store.ids(), w.removed.proposals.ids(), w.proposals.ids()], [[id(3)], [id(3)], []]);
+
+  w.data.chatprojects.push({ _id: new ObjectId(id(3)), name: "Back", user: ADA });
+  assert.equal((await w.projects.read({ userId: ADA, email: "ada@example.com" }, id(3), "status.md")).content.toString(), "x", "read again, put back");
+  assert.deepEqual([w.removed.ids(), w.proposals.ids()], [[], [id(3)]]);
+
+  w.data.chatprojects.pop();
+  await w.sweep();
+  w.state.at = new Date("2026-12-30T00:00:00Z");
+  assert.equal((await w.sweep()).expired, 0);
+  w.state.at = new Date("2027-01-02T00:00:00Z");
+  assert.equal((await w.sweep()).expired, 1);
+  assert.deepEqual([w.removed.ids(), w.removed.store.ids()], [[], []]);
+});
+
+test("a record the tenant's own reads do not see is not taken for deleted", async (t) => {
+  const w = await orphans(t, { ids: [id(2)], records: [id(2)] });
+  w.hidden.add(id(2));
+  assert.deepEqual(await w.sweep(), { moved: 0, restored: 0, expired: 0 });
+  assert.equal(await w.projects.removeGone(id(2)), 0);
+  assert.deepEqual(w.store.ids(), [id(2)]);
+});
+
+test("nothing moves while the database cannot say, or when most folders look deleted at once", async (t) => {
+  const w = await orphans(t, { ids: [id(2), id(3), id(4), id(5)], records: [id(2)] });
+  w.state.down = true;
+  await assert.rejects(w.sweep(), /unreachable/);
+  w.state.down = false;
+  w.data.users.length = 0;
+  assert.equal((await w.sweep()).moved, 0, "a database with nobody in it confirms nothing");
+  w.data.users.push({ _id: new ObjectId(ADA) });
+  assert.equal((await w.sweep()).moved, 0, "three of four");
+  assert.equal(w.logged.at(-1).level, "error");
+  assert.equal(w.store.ids().length, 4);
+});
+
+test("a person's own delete removes at once, set aside or not", async (t) => {
+  const w = await orphans(t, { ids: [id(2), id(3)], records: [id(2)] });
+  assert.equal(await w.projects.removeGone(id(2)), 0, "a project still there is not removed, whoever says so");
+  assert.equal(await w.projects.removeGone(id(3)), 1);
+  assert.deepEqual([w.store.ids(), w.removed.ids()], [[id(2)], []]);
 });
