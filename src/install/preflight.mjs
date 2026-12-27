@@ -10,6 +10,7 @@
 import { statfsSync } from "node:fs";
 import { dirname } from "node:path";
 import { ANTHROPIC_API_URL, GOOGLE_API_URL, OPENAI_API_URL } from "../providers/provider-client.mjs";
+import { canKeepHostOff } from "../browsers/docker.mjs";
 import { EMBEDDING_MODEL_HOST } from "../services/memory-gate/hindsight-compose.mjs";
 
 const GIB = 2 ** 30;
@@ -45,7 +46,7 @@ function describe(features) {
  * What the engine and the filesystem say of the host. Every field is `null` when it could not be read.
  *
  * @param {{ io: { exec: Function }, root: string, env: NodeJS.ProcessEnv }} args
- * @returns {Promise<{ arch: string | null, memoryBytes: number | null, cpus: number | null, rootFreeBytes: number | null, dockerFreeBytes: number | null }>}
+ * @returns {Promise<{ arch: string | null, memoryBytes: number | null, cpus: number | null, rootFreeBytes: number | null, dockerFreeBytes: number | null, docker: string | null }>}
  */
 export async function readHostFacts({ io, root, env }) {
   let info = {};
@@ -73,6 +74,7 @@ export async function readHostFacts({ io, root, env }) {
     cpus: positive(Number(info.NCPU)),
     rootFreeBytes,
     dockerFreeBytes: dockerFreeKb === null ? null : dockerFreeKb * 1024,
+    docker: typeof info.ServerVersion === "string" && info.ServerVersion ? info.ServerVersion : null,
   };
 }
 
@@ -86,6 +88,9 @@ export function judgeHost({ features, facts, root }) {
   const warnings = [];
   if (facts.arch !== null && !SUPPORTED_ARCHITECTURES.includes(facts.arch)) {
     warnings.push(`the engine reports the architecture ${facts.arch}, and the product's images are published for amd64 and arm64 only: a pull may find no image for this host`);
+  }
+  if (features.browser && facts.docker !== null && !canKeepHostOff(facts.docker)) {
+    warnings.push(`this is Docker ${facts.docker}, and only 28 and later can keep this host off a browser's network: until then a program inside a browser reaches what listens here beyond 127.0.0.1, unless a firewall stops it`);
   }
   const needMemory = memoryNeedGiB(features);
   if (facts.memoryBytes !== null && facts.memoryBytes < needMemory * GIB * MEMORY_TOLERANCE) {

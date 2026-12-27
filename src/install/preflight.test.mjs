@@ -10,7 +10,7 @@ import { presetFeatures } from "./scaffold.mjs";
 const GIB = 2 ** 30;
 const standard = presetFeatures("standard");
 const minimal = presetFeatures("minimal");
-const roomy = { arch: "x86_64", memoryBytes: 32 * GIB, cpus: 8, rootFreeBytes: 100 * GIB, dockerFreeBytes: 100 * GIB };
+const roomy = { docker: "29.5.3", arch: "x86_64", memoryBytes: 32 * GIB, cpus: 8, rootFreeBytes: 100 * GIB, dockerFreeBytes: 100 * GIB };
 const judge = (features, facts) => judgeHost({ features, facts: { ...roomy, ...facts }, root: "/srv/vera" });
 
 test("a 2 GB host with the standard preset is warned, and told how to run with less", () => {
@@ -43,7 +43,9 @@ test("disk is judged where Docker keeps its images and under the root, each agai
   assert.match(docker[0], /6\.0 GiB is free where Docker keeps its images/);
   const root = judge(minimal, { rootFreeBytes: 1 * GIB });
   assert.match(root[0], /1\.0 GiB is free under \/srv\/vera.*--root/);
-  assert.deepEqual(judge(standard, { arch: null, memoryBytes: null, rootFreeBytes: null, dockerFreeBytes: null }), []);
+  assert.deepEqual(judge(minimal, { docker: "26.1.5+dfsg1" }), [], "no browser, nothing to say of its network");
+  assert.match(judge({ ...minimal, browser: true }, { docker: "26.1.5+dfsg1" })[0], /Docker 26\.1\.5\+dfsg1, and only 28 and later can keep this host off a browser's network/);
+  assert.deepEqual(judge(standard, { docker: null, arch: null, memoryBytes: null, rootFreeBytes: null, dockerFreeBytes: null }), []);
 });
 
 test("the places the install calls out to follow the features and the providers, one entry per host", () => {

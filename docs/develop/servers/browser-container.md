@@ -58,7 +58,7 @@ or voice name, so two different pairs cannot name one container), with:
 | `--cap-drop ALL`, `no-new-privileges:true` | every Linux capability, and any gain of privilege |
 | `--read-only`, `--tmpfs /tmp` | the image cannot change; only `/tmp` and the two volumes are writable |
 | `--pids-limit 512`, `--memory 2g`, `--memory-swap` equal, `--shm-size 1g`, optional `--cpus` | a runaway page is that instance's problem; Chrome needs more than Docker's 64 MB `/dev/shm` |
-| `--network <name>--net` (an `--internal` network), `--dns 192.0.2.1`, no `-p` | the browser's only network has no route out; it publishes nothing itself; see "Egress" |
+| `--network <name>--net` (an `--internal` network the host has no address on), `--dns 192.0.2.1`, no `-p` | the browser's only network has no route out, nor to the host; it publishes nothing itself; see "Egress" |
 | `-v <name>-profile:/data/profile`, `-v <name>-workspace:/data/workspace` | named volumes: the profile (cookies, logins) and the workspace (downloads, screenshots) |
 | non-root user (uid 10001), `--init` | no root inside; zombies reaped |
 | `--runtime runsc` (when `containerBrowser.runtime` names it) | optional gVisor between Chrome and the host kernel; a daemon-level install, so unset by default |
@@ -115,6 +115,15 @@ Why this and not iptables/nftables rules in `DOCKER-USER`: those need root on th
 set the product installs is state outside the repo that nobody audits. An internal network and a
 container are created by the same unprivileged `docker` call (the installing user is in the `docker`
 group, no sudo), and the daemon enforces the network for every container on it.
+
+**The host is not on that network either.** An `--internal` network closes the way out and still puts the
+host on its first address, so a program in the browser could reach whatever the host listens on beyond
+loopback. The network is made with Docker's `isolated` gateway mode, which gives the host no address on
+it; the loopback port is the sidecar's, which is also on the default bridge, so the broker reaches the
+browser as before. The mode needs Docker 28: an older engine makes the plain network, which the
+installer's preflight warns of. A network an older release or engine made is replaced on the profile's
+next start, with its two containers and never a volume. `deploy/install/browser-isolation-proof.sh` tries
+the host from inside a browser where no firewall would hide it.
 
 ### `egress: public`: any public site
 
