@@ -1,3 +1,4 @@
+import { getTenantId } from '@librechat/data-schemas';
 import { DEFAULT_HOOK_TIMEOUT_MS } from '@librechat/agents';
 import { normalizeServerName, stripServerNamePrefix } from 'librechat-data-provider';
 import type { ScheduledMCPIdentity, ScheduledMCPReadOnlyPolicy } from 'librechat-data-provider';
@@ -39,6 +40,13 @@ export interface ScheduleMCPExecution {
   readonly checkEnrollment: () => Promise<void>;
   readonly bind: (agentId: string | undefined, selectionName: string) => ScheduledMCPInvocation;
 }
+
+/**
+ * The tenant of who calls a tool. A run carries `createSafeUser`'s copy of the person, which has no tenant; the one the request
+ * was authenticated in answers then, so a copy without one is neither refused nor taken on trust.
+ */
+export const callerTenant = (user?: { tenantId?: string | null }): string | null =>
+  user?.tenantId ?? getTenantId() ?? null;
 
 const executions = new WeakMap<RequestScopedMCPConnectionStore, ScheduleMCPExecution>();
 
@@ -146,7 +154,7 @@ export function createScheduleMCPExecution(deps: ScheduleMCPExecutionDeps): {
             if (
               !agentId ||
               user?.id !== capturedIdentity.ownerId ||
-              (user.tenantId ?? null) !== capturedIdentity.tenantId
+              callerTenant(user) !== capturedIdentity.tenantId
             )
               deny('binding_mismatch');
             if (!enrolled) {
