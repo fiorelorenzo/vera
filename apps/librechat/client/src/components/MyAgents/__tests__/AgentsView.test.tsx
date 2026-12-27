@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RecoilRoot } from 'recoil';
+import { forgetVeraChoices, setVeraOwner } from '~/data-provider/Vera';
 import AgentsView from '../AgentsView';
 
 const mockToast = jest.fn();
@@ -97,6 +98,7 @@ function writes(url: string, body: Record<string, any>) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  forgetVeraChoices();
   mockPhone = false;
   mockPut.mockImplementation(writes);
   mockServer = {
@@ -156,8 +158,109 @@ it('sends a walked choice at once as they leave the group or the page', async ()
   expect(mockPut.mock.calls[1][1]).toEqual({ length: 'full' });
 });
 
+/** The head answers no write until `release`. */
+function held() {
+  const answers: Array<() => void> = [];
+  mockPut.mockImplementation(
+    (url: string, body: Record<string, any>) =>
+      new Promise((resolve) => answers.push(() => resolve(writes(url, body)))),
+  );
+  return async () => {
+    while (answers.length > 0) {
+      answers.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  };
+}
+
+const bodies = () => mockPut.mock.calls.map(([, body]) => body);
+
+/** A closed or hidden page: what `fetch` was asked to send, while `act` runs. */
+async function leaving(act: () => Promise<void>) {
+  const sent = jest.fn(async (_url: string, _options: RequestInit) => ({ ok: true }));
+  const { fetch } = global;
+  global.fetch = sent as unknown as typeof global.fetch;
+  try {
+    await act();
+    return sent.mock.calls.map(([, options]) => JSON.parse(options.body as string));
+  } finally {
+    global.fetch = fetch;
+  }
+}
+
+const choose = async (name: string) => {
+  fireEvent.click(radio(name));
+  await waitFor(() => expect(radio(name)).toBeChecked());
+};
+
+it('sends what still waits behind a slower write as the page closes, and not again', async () => {
+  const release = held();
+  open();
+  await screen.findByTestId('vera-sheet');
+  await choose('com_vera_answer_direct');
+  await choose('com_vera_answer_full');
+  expect(bodies()).toEqual([{ tone: 'direct' }]);
+  const away = await leaving(async () => {
+    fireEvent(window, new Event('pagehide'));
+  });
+  expect(away).toEqual([{ length: 'full' }]);
+  await release();
+  expect(bodies()).toEqual([{ tone: 'direct' }]);
+});
+
+it('never sends an older value after the one a hidden tab sent', async () => {
+  const release = held();
+  open();
+  await screen.findByTestId('vera-sheet');
+  await choose('com_vera_answer_direct');
+  await choose('com_vera_answer_full');
+  await arrow('com_vera_answer_full', 'com_vera_answer_brief');
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+  const away = await leaving(async () => {
+    fireEvent(document, new Event('visibilitychange'));
+  });
+  Reflect.deleteProperty(document, 'visibilityState');
+  expect(away).toEqual([{ length: 'brief' }]);
+  await release();
+  expect(bodies()).toEqual([{ tone: 'direct' }]);
+});
+
+it('keeps the order of writes when the page is left and opened again', async () => {
+  const release = held();
+  const { unmount } = open();
+  await screen.findByTestId('vera-sheet');
+  await choose('com_vera_answer_direct');
+  unmount();
+  open();
+  await screen.findByTestId('vera-sheet');
+  await choose('com_vera_answer_warm');
+  expect(bodies()).toEqual([{ tone: 'direct' }]);
+  await release();
+  expect(bodies()).toEqual([{ tone: 'direct' }, { tone: 'warm' }]);
+});
+
+it.each([
+  ['signs out', () => forgetVeraChoices()],
+  ['is replaced by another account', () => setVeraOwner('second')],
+])('drops what was not sent when the person %s', async (_how, end) => {
+  setVeraOwner('first');
+  const release = held();
+  open();
+  await screen.findByTestId('vera-sheet');
+  await choose('com_vera_answer_direct');
+  await choose('com_vera_answer_full');
+  end();
+  const away = await leaving(async () => {
+    fireEvent(window, new Event('pagehide'));
+    await release();
+  });
+  expect(away).toEqual([]);
+  expect(bodies()).toEqual([{ tone: 'direct' }]);
+  expect(mockToast).not.toHaveBeenCalled();
+});
+
 it('sends a walked choice by a request that outlives the page as it is closed', async () => {
-  const sent = jest.fn(async () => ({}));
+  const sent = jest.fn(async () => ({ ok: true }));
   const { fetch } = global;
   global.fetch = sent as unknown as typeof global.fetch;
   open();

@@ -176,7 +176,7 @@ function createInitiativeCheck({
   const citedSorter = (person, ref, read, boxes, voice) => async (cited) => {
     const theirs = new Map();
     let cost = null;
-    for (const [, { source, voices, kind }] of boxes) {
+    for (const [key, { source, voices, kind }] of boxes) {
       const ids = cited.filter((item) => item.kind === kind).map(({ id }) => id);
       if (ids.length === 0 || voices.size < 2 || !voices.has(voice) || !source.head) {
         continue;
@@ -196,7 +196,7 @@ function createInitiativeCheck({
       found.forEach((id, index) => {
         const owner = sort.voices[index];
         if (owner !== voice) {
-          theirs.set(owner, [...(theirs.get(owner) ?? []), { kind, id }]);
+          theirs.set(owner, [...(theirs.get(owner) ?? []), { kind, id, from: key }]);
         }
       });
     }

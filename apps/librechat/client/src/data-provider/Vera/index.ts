@@ -5,11 +5,16 @@
  * change of her look also re-reads the startup config, which is where every surface takes the face from. A choice the arrow
  * keys are still walking over is shown at once and sent when the person stops, and never lost: leaving the group, the page
  * or the tab sends it.
+ *
+ * What is chosen and not yet sent is kept here, outside any component, the latest value of each thing: one queue writes it to
+ * the head in order, reading it as it sends, and a page or tab that goes away takes all of it at once. It is dropped when the
+ * session ends.
  */
-import { useCallback, useEffect, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, getTokenHeader, QueryKeys, request } from 'librechat-data-provider';
 import type { TFaceLook } from 'librechat-data-provider';
+import type { QueryClient } from '@tanstack/react-query';
 
 export type VeraLook = Partial<TFaceLook>;
 
@@ -68,7 +73,7 @@ function send(change: VeraChange): Promise<VeraChoices> {
 }
 
 /** As `send`, by a request the browser finishes even if the page is gone. */
-function sendAway(change: VeraChange): Promise<unknown> {
+function sendAway(change: VeraChange): Promise<Response> {
   const { path, body } = requestOf(change);
   return fetch(url(path), {
     method: body ? 'PUT' : 'DELETE',
@@ -127,113 +132,164 @@ function takeBack(data: VeraData, change: VeraChange, before: VeraData): VeraDat
 /** How long after the last arrow key a choice is sent. */
 export const SETTLE_MS = 500;
 
-type Waiting = { change: VeraChange; before: VeraData };
+type Unsent = {
+  change: VeraChange;
+  /** What the head held before it: a refusal puts that back. */
+  before: VeraData;
+  /** The arrow keys are past it: the queue may send it. */
+  due: boolean;
+  client: QueryClient;
+  onSaved: () => void;
+  onFailed: () => void;
+};
+
+const unsent = new Map<string, Unsent>();
+let sending = false;
+let rest: number | undefined;
+/** Counts the sessions that ended: the answer to a write of an earlier one is nobody's to hear. */
+let session = 0;
+let owner: string | undefined;
+
+/** The session ended: what was not sent is dropped, so it never goes out as the next person's. */
+export function forgetVeraChoices(): void {
+  window.clearTimeout(rest);
+  unsent.clear();
+  session += 1;
+  owner = undefined;
+}
+
+/** Who is signed in: another account than the last, with no sign-out between, drops the last one's choices. */
+export function setVeraOwner(userId?: string | null): void {
+  if (!userId) {
+    return;
+  }
+  if (owner !== undefined && owner !== userId) {
+    forgetVeraChoices();
+  }
+  owner = userId;
+}
+
+/** Writes what is due, one at a time and oldest first, each as it reads at the moment it is sent. */
+async function drain(): Promise<void> {
+  if (sending) {
+    return;
+  }
+  sending = true;
+  for (;;) {
+    const next = Array.from(unsent).find(([, one]) => one.due);
+    if (!next) {
+      break;
+    }
+    const [key, { change, before, client, onSaved, onFailed }] = next;
+    unsent.delete(key);
+    const of = session;
+    try {
+      await send(change);
+      if (of !== session) {
+        continue;
+      }
+      if (change.part === 'look') {
+        client.invalidateQueries([QueryKeys.startupConfig]);
+      }
+      onSaved();
+    } catch {
+      if (of !== session) {
+        continue;
+      }
+      /* A newer choice of the same thing stands, and is sent next. */
+      if (!unsent.has(key)) {
+        client.setQueryData<VeraData>(VERA_KEY, (data) => data && takeBack(data, change, before));
+      }
+      onFailed();
+    }
+    /* Once nothing else is to be saved, the head's own record is read again. */
+    if (unsent.size === 0) {
+      client.invalidateQueries(VERA_KEY);
+    }
+  }
+  sending = false;
+}
+
+/** Makes everything chosen due now. */
+function flush(): void {
+  window.clearTimeout(rest);
+  for (const one of unsent.values()) {
+    one.due = true;
+  }
+  void drain();
+}
+
+/** The page or the tab is going: everything unsent leaves at once, and the queue no longer holds it. */
+function sendAllAway(): void {
+  window.clearTimeout(rest);
+  const left = Array.from(unsent.values());
+  unsent.clear();
+  for (const { change, client, onFailed } of left) {
+    const read = () => {
+      client.invalidateQueries(VERA_KEY);
+      client.invalidateQueries([QueryKeys.startupConfig]);
+    };
+    sendAway(change).then(
+      (answer) => {
+        if (!answer.ok) {
+          onFailed();
+        }
+        read();
+      },
+      () => {
+        onFailed();
+        read();
+      },
+    );
+  }
+}
+
+window.addEventListener('pagehide', sendAllAway);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    sendAllAway();
+  }
+});
 
 /**
  * Saves the person's choices: `save(change)` at once, `save(change, true)` for one the arrow keys may still walk past, which
  * goes after `SETTLE_MS` of rest or on `flush()`. Writes reach the head in the order they were made.
  */
 export function useVeraSave({ onSaved, onFailed }: { onSaved: () => void; onFailed: () => void }) {
-  const queryClient = useQueryClient();
-  const waiting = useRef(new Map<string, Waiting>());
-  const timer = useRef<number>();
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const { mutate } = useMutation(
-    ({ change }: Waiting) => {
-      const next = queue.current.then(
-        () => send(change),
-        () => send(change),
-      );
-      queue.current = next;
-      return next;
-    },
-    {
-      mutationKey: VERA_KEY,
-      onError: (_error, { change, before }) => {
-        queryClient.setQueryData<VeraData>(
-          VERA_KEY,
-          (data) => data && takeBack(data, change, before),
-        );
-        onFailed();
-      },
-      onSuccess: (_choices, { change }) => {
-        if (change.part === 'look') {
-          queryClient.invalidateQueries([QueryKeys.startupConfig]);
+  const client = useQueryClient();
+
+  useEffect(() => flush, []);
+
+  const save = (change: VeraChange, later = false) => {
+    client.cancelQueries(VERA_KEY);
+    const data = client.getQueryData<VeraData>(VERA_KEY);
+    if (!data) {
+      return;
+    }
+    if ('reset' in change) {
+      /* Putting a whole part back leaves nothing of it to send. */
+      for (const key of unsent.keys()) {
+        if (key.startsWith(`${change.part}.`)) {
+          unsent.delete(key);
         }
-        onSaved();
-      },
-      onSettled: () => {
-        /* Once nothing else is being saved, the head's own record is read again. */
-        if (waiting.current.size === 0 && queryClient.isMutating({ mutationKey: VERA_KEY }) <= 1) {
-          queryClient.invalidateQueries(VERA_KEY);
-        }
-      },
-    },
-  );
-
-  /** Takes what waits to be sent, oldest first. */
-  const take = useCallback(() => {
-    window.clearTimeout(timer.current);
-    const taken = [...waiting.current.values()];
-    waiting.current.clear();
-    return taken;
-  }, []);
-
-  const flush = useCallback(() => take().forEach((one) => mutate(one)), [mutate, take]);
-
-  useEffect(() => {
-    const away = () => {
-      for (const { change } of take()) {
-        sendAway(change).then(() => {
-          queryClient.invalidateQueries(VERA_KEY);
-          queryClient.invalidateQueries([QueryKeys.startupConfig]);
-        });
       }
-    };
-    const hidden = () => document.visibilityState === 'hidden' && away();
-    window.addEventListener('pagehide', away);
-    document.addEventListener('visibilitychange', hidden);
-    return () => {
-      window.removeEventListener('pagehide', away);
-      document.removeEventListener('visibilitychange', hidden);
+    }
+    let key = `${change.part}.`;
+    if (change.part === 'tools') {
+      key += change.server;
+    } else if ('key' in change) {
+      key += change.key;
+    }
+    const before = unsent.get(key)?.before ?? data;
+    unsent.set(key, { change, before, due: !later, client, onSaved, onFailed });
+    client.setQueryData<VeraData>(VERA_KEY, applyChange(data, change));
+    window.clearTimeout(rest);
+    if (later) {
+      rest = window.setTimeout(flush, SETTLE_MS);
+    } else {
       flush();
-    };
-  }, [flush, take, queryClient]);
-
-  const save = useCallback(
-    (change: VeraChange, later = false) => {
-      queryClient.cancelQueries(VERA_KEY);
-      const data = queryClient.getQueryData<VeraData>(VERA_KEY);
-      if (!data) {
-        return;
-      }
-      if ('reset' in change) {
-        /* Putting a whole part back leaves nothing of it to send. */
-        for (const key of waiting.current.keys()) {
-          if (key.startsWith(`${change.part}.`)) {
-            waiting.current.delete(key);
-          }
-        }
-      }
-      let key = `${change.part}.`;
-      if (change.part === 'tools') {
-        key += change.server;
-      } else if ('key' in change) {
-        key += change.key;
-      }
-      /* The first step of a walk keeps what the head held: a refusal puts that back. */
-      const before = waiting.current.get(key)?.before ?? data;
-      waiting.current.set(key, { change, before });
-      queryClient.setQueryData<VeraData>(VERA_KEY, applyChange(data, change));
-      window.clearTimeout(timer.current);
-      if (later) {
-        timer.current = window.setTimeout(flush, SETTLE_MS);
-      } else {
-        flush();
-      }
-    },
-    [flush, queryClient],
-  );
+    }
+  };
 
   return { save, flush };
 }

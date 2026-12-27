@@ -655,7 +655,10 @@ describe('the check for something new', () => {
       ]);
     });
     await built.after(0);
-    expect(sorted.others).toEqual([{ voice: 'chat', items: [{ kind: 'mail', id: 'here' }] }]);
+    /* Handed between voices, an item still names the box it came from, so a waiting round can drop it. */
+    expect(sorted.others).toEqual([
+      { voice: 'chat', items: [{ kind: 'mail', id: 'here', from: 'mail|acc' }] },
+    ]);
   });
 
   it('looks at what cannot wait at every check, rounds or not', async () => {
