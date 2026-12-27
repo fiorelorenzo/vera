@@ -309,10 +309,12 @@ form of the same tree (`guard/short-reading.mjs`), wherever a tree reaches it: `
 `includeSnapshot`.
 
 - **Left out**: the texts and pictures under a link, button, heading, cell or other element that takes its name from its content, **all of
-  them together and only where, joined in their order, they are exactly that name** (white space aside); where the name says anything else
-  (a label of its own, a comma the texts do not have, another order) all of them stay. Also: boxes with no name and no state (`generic`,
-  `ignored` and the like, and a paragraph of one thing), whose content moves up a level; pictures with no name; blank texts and line breaks.
-  The name of the page, of a table or of a dialog is a label of its own and takes nothing from inside.
+  them together and only where, joined in their order, they are exactly that name** (white space aside). An element with nothing under it
+  (a heading the server writes without its text) counts in the spelling and stays. Where the name says anything else (a label of its own,
+  a comma the texts do not have, another order) all of them stay. A picture's description that only repeats its name is no state. Also:
+  boxes with no name and no state (`generic`, `ignored` and the like, and a paragraph of one thing), whose content moves up a level;
+  pictures with no name; blank texts and line breaks. The name of the page, of a table or of a dialog is a label of its own and takes
+  nothing from inside.
 - **Kept**: every control with its uid, role, name, value and states, every heading with its level, every text, in the server's order, and
   what the server nests. A line with a uid and words alone is text (`StaticText` is not written); it keeps its uid, since text is often what
   a page makes clickable. A level of nesting is one space. Line breaks in a name become a space, and in a value they are written `\n`.
@@ -331,9 +333,10 @@ not show still withholds the result.
 
 **A page can write a line that looks like a record**, since the server escapes nothing: the raw tree shows it too, and no reader of that
 text can tell it from a real one. So that it cannot make real lines go, a text is left out only under an element that has all of what is
-under it as its name, with a uid numbered before theirs, and nothing is left out where one uid appears twice. On the first snapshot of a
-page no number is left for such a line to take; on a later one a page that guesses an unused one and repeats the following words exactly
-can have those words read as its element's name, and never make them disappear.
+under it as its name, with a uid numbered before theirs, and where neither its uid nor one of theirs is written twice. Chrome writes one
+uid for several texts it generates (a bullet, an asterisk), so a repeated uid holds back the elements that carry it and no other. On the
+first snapshot of a page no number is left for a forged line to take; on a later one a page that guesses an unused one and repeats the
+following words exactly can have those words read as its element's name, and never make them disappear.
 
 A record whose quotes cannot be told from its attributes is passed on as the server wrote it, and a text that is not a tree, one over
 1,000,000 characters, one that takes more than half a second or anything that fails is passed on whole: a page is never lost to this. It

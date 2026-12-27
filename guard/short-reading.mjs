@@ -136,58 +136,73 @@ function records(lines, inTime) {
   return out;
 }
 
+const uid = (record) => `${record.snapshot}_${record.node}`;
 const later = (a, b) => a.snapshot > b.snapshot || (a.snapshot === b.snapshot && a.node > b.node);
 
 // Leaves out the texts and pictures under an element that only spell its name: all of them together, where joined in their
 // order they are exactly the name, white space aside, and otherwise none. The server escapes nothing, so a page can write a
 // line that looks like a record: it takes nothing with it unless it has the whole of what follows as its name, and a
-// uid that stands before theirs and is nobody else's, as the server's own numbering has it.
+// uid that stands before theirs, as the server's own numbering has it, and nothing is taken where its uid or one of
+// theirs is written twice. Chrome itself writes one uid for several texts it generates (a bullet, a required field's
+// asterisk), so that holds back that element alone, never the page.
 function dropRepeats(list, inTime) {
   // What says something, in order, and how much of it, and how much that cannot be checked, comes before each record.
   const said = [];
   const before = new Uint32Array(list.length + 1);
   const length = new Uint32Array(list.length + 1);
   const unknown = new Uint32Array(list.length + 1);
-  const uids = new Set();
+  const uids = new Map();
   for (let i = 0; i < list.length; i++) {
     inTime();
     const record = list[i];
-    uids.add(`${record.snapshot}_${record.node}`);
+    uids.set(uid(record), (uids.get(uid(record)) ?? 0) + 1);
     let text = "";
     let doubt = 0;
+    let drop = false;
     if (record.role === "StaticText" || record.role === "image") {
+      drop = true;
       if (record.end > i + 1 || !stateless(record)) doubt = 1;
       else text = record.name.replace(SPACES, "");
+    } else if (record.end === i + 1 && record.name) {
+      // An element with nothing under it, such as a heading the server writes without its text: its name is a part of
+      // the spelling, and it stays.
+      text = record.name.replace(SPACES, "");
     }
-    if (text) said.push({ record, text });
+    if (text) said.push({ record, text, drop });
     before[i + 1] = said.length;
     length[i + 1] = length[i] + text.length;
     unknown[i + 1] = unknown[i] + doubt;
   }
-  if (uids.size < list.length) return;
+  const once = (record) => uids.get(uid(record)) === 1;
   let done = 0;
   for (let i = 0; i < list.length; i++) {
     inTime();
     const holder = list[i];
     // The server numbers its snapshots from 1.
-    if (i < done || !holder.snapshot || !holder.name || !NAMED_BY_CONTENT.has(holder.role)) continue;
+    if (i < done || !holder.snapshot || !holder.name || !NAMED_BY_CONTENT.has(holder.role) || !once(holder)) continue;
     const name = holder.name.replace(SPACES, "");
     if (unknown[holder.end] !== unknown[i + 1] || length[holder.end] - length[i + 1] !== name.length) continue;
     let at = 0;
     let next = before[i + 1];
     for (; next < before[holder.end]; next++) {
       const { record, text } = said[next];
-      if (!name.startsWith(text, at) || !later(record, holder)) break;
+      if (!name.startsWith(text, at) || !later(record, holder) || !once(record)) break;
       at += text.length;
     }
     if (next < before[holder.end]) continue;
-    for (let k = before[i + 1]; k < next; k++) said[k].record.kept = false;
+    for (let k = before[i + 1]; k < next; k++) if (said[k].drop) said[k].record.kept = false;
     done = holder.end;
   }
 }
 
-// Whether a record has no state: a picture's address is not one.
-const stateless = (record) => record.name !== null && (record.tail === "" || (record.role === "image" && /^url="[^"]*"$/.test(record.tail)));
+// Whether a record has no state. A picture's address is not one, nor a description that only says its name again.
+function stateless(record) {
+  if (record.name === null) return false;
+  if (record.role !== "image") return record.tail === "";
+  const description = ` description="${record.name}"`;
+  const tail = ` ${record.tail}`;
+  return /^(?: url="[^"]*")?$/.test(tail.startsWith(description) ? tail.slice(description.length) : tail);
+}
 
 function shorten(list, inTime) {
   const first = list[0];

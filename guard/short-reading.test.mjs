@@ -48,6 +48,40 @@ test("the texts under an element are left out all together, where joined they ar
   );
 });
 
+test("a name in pieces, a link with a description, a picture that only names itself again and a heading with no text of its own", () => {
+  assert.deepEqual(
+    under(
+      "  uid=1_1 link \"[1]\" description=\"Note 1\"",
+      "    uid=1_2 StaticText \"[\"",
+      "    uid=1_3 StaticText \"1\"",
+      "    uid=1_4 StaticText \"]\"",
+      "  uid=1_5 link \"A flag Riots Today\"",
+      "    uid=1_6 image \"A flag\" description=\"A flag\" url=\"https://other.example.test/flag.jpg\"",
+      "    uid=1_7 heading \"Riots\" level=\"2\"",
+      "    uid=1_8 StaticText \"Today\"",
+    ),
+    [" uid=1_1 link \"[1]\" description=\"Note 1\"", " uid=1_5 link \"A flag Riots Today\"", "  uid=1_7 heading \"Riots\" level=\"2\""],
+  );
+  // A description that says something of its own stays with its picture, and so does what is beside it.
+  assert.equal(under("  uid=1_1 link \"A flag\"", "    uid=1_2 image \"A flag\" description=\"Taken in May\"").length, 2);
+});
+
+test("a uid written twice holds back the elements that carry it and no other", () => {
+  assert.deepEqual(
+    under(
+      // Chrome writes one uid for the texts it generates.
+      "  uid=1_1 StaticText \"* \"",
+      "  uid=1_1 StaticText \"* \"",
+      "  uid=1_2 link \"Docs\"",
+      "    uid=1_3 StaticText \"Docs\"",
+      "  uid=1_4 link \"* Name\"",
+      "    uid=1_1 StaticText \"* \"",
+      "    uid=1_5 StaticText \"Name\"",
+    ),
+    [" uid=1_1 \"* \"", " uid=1_1 \"* \"", " uid=1_2 link \"Docs\"", " uid=1_4 link \"* Name\"", "  uid=1_1 \"* \"", "  uid=1_5 \"Name\""],
+  );
+});
+
 test("a name that says anything else takes nothing from inside", () => {
   for (const [name, ...texts] of [
     ["Buy now", "3 left in stock", "€ 40"], // a label of the element's own
@@ -76,7 +110,7 @@ test("a line a page writes in its own text, shaped like a record, takes no real 
     assert.match(short, /uid=1_3 "Do not pay"/);
   }
   // The whole of what follows, under a number the server never gave after theirs, or one that something else has.
-  for (const uid of ["9_1", "1_9", "0_1", "1_0"]) {
+  for (const uid of ["9_1", "1_9", "0_1", "1_0", "1_1"]) {
     const short = shortReading(page(`  uid=1_1 StaticText "note"\n  uid=${uid} link "Do not pay fee 900"`, ...real.map((line) => `  ${line}`)));
     assert.match(short, /uid=1_3 "Do not pay"\n {2}uid=1_4 "fee 900"/, uid);
   }
@@ -272,7 +306,8 @@ const CONTROLS = ["link", "button", "textbox", "checkbox", "combobox", "option",
 const BOXES = ["generic", "ignored", "paragraph", "cell", "row", "table", "list", "listitem", "heading", "region", "dialog", "image", "LineBreak", "StaticText", "StaticText", "StaticText"];
 const WORDS = ["a", "1", "10", "Flag", "bay", "(x)", "\"q\"", "€", "[y]", "stock,"];
 
-const spelled = (node) => (node.role === "StaticText" || node.role === "image" ? [node.name] : node.kids.flatMap(spelled)).filter(Boolean);
+// What a browser makes a name of: the texts and pictures under an element, and the names of the elements with nothing under them.
+const spelled = (node) => (node.kids.length ? node.kids.flatMap(spelled) : [node.name]).filter(Boolean);
 
 /** A tree as the server writes it, its names spelled by what is inside them as a browser makes them, and now and then not. */
 function generate(seed) {
@@ -330,7 +365,7 @@ test("over generated trees every control, its uid and every word survive in orde
       if (!node.name?.trim()) continue;
       left++;
       // Its words are in the name of an element around it, which what is under that element spells and nothing else.
-      assert.ok(around.some((above) => above !== root && shown.has(above.uid) && squeezed(above.name) === squeezed(spelled({ ...above, role: "" }).join(""))), `the words of ${node.uid} are nowhere around it, ${why}`);
+      assert.ok(around.some((above) => above !== root && shown.has(above.uid) && squeezed(above.name) === squeezed(spelled(above).join(""))), `the words of ${node.uid} are nowhere around it, ${why}`);
     }
   }
   assert.ok(left > 500, `the generated trees hardly repeat anything: ${left}`);
