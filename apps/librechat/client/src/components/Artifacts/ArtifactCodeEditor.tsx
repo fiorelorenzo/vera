@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback, useContext } from 'react';
 import debounce from 'lodash/debounce';
-import MonacoEditor from '@monaco-editor/react';
+import MonacoEditor, { loader } from '@monaco-editor/react';
 import {
   ThemeContext,
   highContrastDarkTheme,
@@ -21,6 +21,7 @@ import {
 import { normalizeArtifactType } from '~/utils/artifacts';
 import { getResponseStatus } from '~/utils/errors';
 import { useArtifactsContext } from '~/Providers';
+import { useLocalize } from '~/hooks';
 import { useEditArtifact } from '~/data-provider';
 
 /** Monaco's font size, in baseline pixels. */
@@ -242,6 +243,7 @@ export const ArtifactCodeEditor = function ArtifactCodeEditor({
   monacoRef: React.MutableRefObject<editor.IStandaloneCodeEditor | null>;
   readOnly?: boolean;
 }) {
+  const localize = useLocalize();
   const { resolvedMode, highContrast } = useContext(ThemeContext);
   const { isSubmitting } = useArtifactsContext();
   const readOnly = (externalReadOnly ?? false) || isSubmitting;
@@ -804,8 +806,35 @@ export const ArtifactCodeEditor = function ArtifactCodeEditor({
     [readOnly, remScale],
   );
 
+  /* Monaco itself comes from a CDN: a failure there is this panel's to say, not the page's to reload for. */
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    loader.init().catch((error: { type?: string } | undefined) => {
+      if (mounted && error?.type !== 'cancelation') {
+        setFailed(true);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   if (!artifact.content) {
     return null;
+  }
+
+  if (failed) {
+    return (
+      <div className="bg-surface-primary flex h-full w-full flex-col gap-2 p-3">
+        <p role="alert" className="text-text-primary text-sm">
+          {localize('com_ui_code_editor_failed')}
+        </p>
+        <pre className="text-text-secondary flex-1 overflow-auto font-mono text-xs whitespace-pre-wrap">
+          {restoredCode ?? artifact.content}
+        </pre>
+      </div>
+    );
   }
 
   return (

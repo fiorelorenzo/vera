@@ -1,12 +1,14 @@
 /** TENANT-ONLY: a person in several roles holds them all on the head, and only the role sync's writes say which. */
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { PrincipalType } from 'librechat-data-provider';
-import type { IRole, IUser } from '~/types';
+import { PrincipalType, PrincipalModel } from 'librechat-data-provider';
+import type { IRole, IUser, AppConfig } from '~/types';
 import { createUserGroupMethods, type UserGroupMethods } from '~/methods/userGroup';
 import { createRoleMethods, type RoleMethods } from '~/methods/role';
 import { createUserMethods, type UserMethods } from '~/methods/user';
 import { EXTRA_ROLES_WRITER, rolesHeld } from './rolesHeld';
+import { createConfigMethods } from '~/methods/config';
+import { mergeConfigOverrides } from '~/app/resolution';
 import { createModels } from '~/models';
 
 let server: MongoMemoryServer;
@@ -37,16 +39,21 @@ afterAll(async () => {
 beforeEach(async () => {
   await User.deleteMany({});
   await Role.deleteMany({});
+  await mongoose.models.Config.deleteMany({});
 });
 
 /** An account holding `role`, with `extraRoles` written as the role sync writes them. */
 async function person(role: string, extraRoles: string[]): Promise<string> {
   const user = await User.create({ email: `${role}@example.com`, role, provider: 'local' });
-  await User.updateOne({ _id: user._id }, { $set: { extraRoles } }).setOptions({
-    [EXTRA_ROLES_WRITER]: true,
-  });
+  await User.updateOne({ _id: user._id }, { $set: { extraRoles, extraRolesFor: role } }).setOptions(
+    { [EXTRA_ROLES_WRITER]: true },
+  );
   return String(user._id);
 }
+
+/** A write past the model, as an older head's or another program's. */
+const writeRaw = (id: string, set: Record<string, unknown>) =>
+  User.collection.updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: set });
 
 const extraRolesOf = async (id: string) =>
   (await User.findById(id).select('extraRoles').lean())?.extraRoles;
@@ -72,6 +79,19 @@ describe('principals of a person in several roles', () => {
   it('counts the extra roles only beside the role the account holds now', async () => {
     const id = await person('support', ['sales']);
     expect(await rolePrincipals(id, 'other')).toEqual(['other']);
+  });
+
+  it('leaves them aside once an older head has changed the role, which keeps them stored', async () => {
+    const id = await person('support', ['sales']);
+    await writeRaw(id, { role: 'USER' });
+    expect(await extraRolesOf(id)).toEqual(['sales']);
+    expect(await rolePrincipals(id)).toEqual(['USER']);
+  });
+
+  it('gives a guest its one role whatever is stored', async () => {
+    const id = await person('support', ['sales']);
+    await writeRaw(id, { role: 'GUEST', extraRolesFor: 'GUEST' });
+    expect(await rolePrincipals(id)).toEqual(['GUEST']);
   });
 
   it('gives an older head, which reads `role` alone, less and never more', async () => {
@@ -101,12 +121,59 @@ describe('who writes extraRoles', () => {
     expect(await extraRolesOf(id)).toBeUndefined();
   });
 
+  it('adds none through a path, a rename, a pipeline, a bulk write, an insert or a replacement', async () => {
+    const user = await User.create({ email: 'raw@example.com', role: 'USER', provider: 'local' });
+    const _id = user._id;
+    await User.updateOne({ _id }, { $set: { 'extraRoles.0': 'sales', extraRolesFor: 'USER' } });
+    await User.updateOne({ _id }, { $set: { nickname: ['sales'] } }, { strict: false });
+    await User.updateOne({ _id }, { $rename: { nickname: 'extraRoles' } }, { strict: false });
+    await expect(
+      User.updateOne({ _id }, [{ $set: { extraRoles: ['sales'], extraRolesFor: 'USER' } }]),
+    ).rejects.toThrow(/role sync alone/);
+    await User.bulkWrite([
+      { updateOne: { filter: { _id }, update: { $addToSet: { extraRoles: 'sales' } } } },
+      { updateMany: { filter: { _id }, update: { $set: { extraRolesFor: 'USER' } } } },
+    ]);
+    const extras = { extraRoles: ['sales'], extraRolesFor: 'USER' };
+    await User.replaceOne(
+      { _id },
+      { email: 'raw@example.com', role: 'USER', provider: 'local', ...extras },
+    );
+    await User.insertMany([
+      { email: 'many@example.com', role: 'USER', provider: 'local', ...extras },
+    ]);
+    const stored = await User.collection.find({ extraRoles: { $exists: true } }).toArray();
+    const marked = await User.collection.find({ extraRolesFor: { $exists: true } }).toArray();
+    expect([stored, marked]).toEqual([[], []]);
+  });
+
   it('keeps them through a sign-in that writes the same role, and drops them when the role changes', async () => {
     const id = await person('support', ['sales']);
     await users.updateUser(id, { role: 'support', extraRoles: ['stale'] });
     expect(await extraRolesOf(id)).toEqual(['sales']);
     await users.updateUser(id, { role: 'USER' });
     expect(await extraRolesOf(id)).toBeUndefined();
+  });
+
+  it('merges the configuration of their own role over the others where the two disagree', async () => {
+    const userId = await person('support', ['sales']);
+    const config = createConfigMethods(mongoose);
+    const layer = (name: string, overrides: Record<string, unknown>) =>
+      config.upsertConfig(PrincipalType.ROLE, name, PrincipalModel.ROLE, overrides, 10);
+    /* `sales` is written last, so identity order alone would let it win. */
+    await layer('support', { interface: { modelSelect: false, parameters: true } });
+    await layer('sales', { interface: { modelSelect: true, parameters: false, sidePanel: false } });
+    const principals = await principalsOf({ userId, role: 'support' });
+    const merged = mergeConfigOverrides(
+      { interfaceConfig: {} } as AppConfig,
+      await config.getApplicableConfigs(principals),
+    );
+    /* False over true and true over false alike: the own role's, and what only the other sets. */
+    expect(merged.interfaceConfig).toMatchObject({
+      modelSelect: false,
+      parameters: true,
+      sidePanel: false,
+    });
   });
 
   it('drops them from a document whose role is saved', async () => {

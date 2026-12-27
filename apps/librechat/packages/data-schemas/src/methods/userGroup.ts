@@ -7,7 +7,7 @@ import { buildUserSearchFilter, scoreSearchMatch, buildGroupSearchFilter } from 
 import { isValidObjectIdString } from '~/utils/objectId';
 import { runAfterTransaction } from '~/utils/postCommit';
 import { scopedCacheKey } from '~/config/tenantContext';
-import { rolesHeld } from '~/tenant/rolesHeld';
+import { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from '~/tenant/rolesHeld';
 import { escapeRegExp } from '~/utils/string';
 
 export interface UserGroupDeps {
@@ -761,15 +761,15 @@ export function createUserGroupMethods(
 
     /* TENANT-ONLY: with the tenant layer the account is also read for the person's extra roles, which no caller passes (tenant/rolesHeld.ts). */
     const sumsRoles = Boolean(process.env.TENANT_ACCESS) && Boolean(userRole);
-    let account: Pick<IUser, 'role' | 'idOnTheSource' | 'extraRoles'> | null = null;
+    let account: (RoleAccount & Pick<IUser, 'idOnTheSource'>) | null = null;
     /** Single fallback lookup, for whichever identity fields the caller omitted (and the extra roles). */
     if (userRole === undefined || memberIdOnTheSource === undefined || sumsRoles) {
       const User = mongoose.models.User as Model<IUser>;
-      const query = User.findById(userId).select('role idOnTheSource extraRoles');
+      const query = User.findById(userId).select(`idOnTheSource ${EXTRA_ROLE_FIELDS}`);
       if (session) {
         query.session(session);
       }
-      account = await query.lean<Pick<IUser, 'role' | 'idOnTheSource' | 'extraRoles'>>();
+      account = await query.lean<RoleAccount & Pick<IUser, 'idOnTheSource'>>();
       if (userRole === undefined) {
         userRole = account?.role;
       }

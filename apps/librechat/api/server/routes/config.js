@@ -65,6 +65,7 @@ const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts'
 const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles');
 const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
 const { liveTenantFace, liveIcons } = require('~/server/services/tenantFace');
+const { withPersonalLook } = require('~/server/services/tenantVera');
 const { isGuest } = require('~/server/services/guestRole');
 const { mailResetOn } = require('~/server/middleware/tenantMailReset');
 
@@ -577,8 +578,15 @@ router.get('/', async function (req, res) {
       payload.projectVoices = projectVoices(payload.modelSpecs?.list);
     }
 
-    /** TENANT-ONLY: the faces (the root voice's palette entry and lines, the looks of this person's voices), when the tenant has them on. */
-    const face = await liveTenantFace(req.user, appConfig?.modelSpecs);
+    /**
+     * TENANT-ONLY: the faces (the root voice's palette entry and lines, the looks of this person's voices, the first one
+     * wearing what this person chose), when the tenant has them on.
+     */
+    const face = withPersonalLook(
+      req.user,
+      await liveTenantFace(req.user, appConfig?.modelSpecs),
+      appConfig?.modelSpecs,
+    );
     if (face) {
       payload.face = face;
     }

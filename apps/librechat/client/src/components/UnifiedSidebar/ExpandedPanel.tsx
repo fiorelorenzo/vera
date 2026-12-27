@@ -194,6 +194,9 @@ function ExpandedPanel({
     if (id === 'insights') {
       return isInsightsRoute;
     }
+    if (id === 'my-agents') {
+      return location.pathname.startsWith('/agents');
+    }
     if (id === 'workspace-files') {
       return location.pathname.startsWith('/files');
     }

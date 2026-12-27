@@ -104,13 +104,15 @@ test("a shared page is edited by a member under their own name, hidden from othe
 test("a project shared with a role reaches who holds it as a second head role", async () => {
   const data = {
     chatprojects: [{ _id: new ObjectId(PROJECT), name: "Rollout", user: ADA }],
-    users: [{ _id: new ObjectId(GRACE), role: "USER" }, { _id: new ObjectId(EVE), role: "support", extraRoles: ["sales"] }],
+    users: [{ _id: new ObjectId(GRACE), role: "USER", extraRoles: ["sales"], extraRolesFor: "support" }, { _id: new ObjectId(EVE), role: "support", extraRoles: ["sales"], extraRolesFor: "support" }],
     aclentries: [{ resourceType: "project", resourceId: new ObjectId(PROJECT), principalType: "role", principalId: "sales", permBits: 1 }],
     tenantsharedprojects: [],
   };
   const records = createRecords({ mongo: database(data) });
   assert.deepEqual((await records.list(EVE)).map((project) => [project.name, project.access]), [["Rollout", "viewer"]]);
-  assert.deepEqual(await records.list(GRACE), []);
+  assert.deepEqual(await records.list(GRACE), [], "the extra roles of another role than the one they hold now count for nothing");
+  Object.assign(data.users[1], { role: "GUEST", extraRolesFor: "GUEST" });
+  assert.deepEqual(await records.list(EVE), [], "a guest holds no other role");
 });
 
 /** A state directory with a folder for each id, and what reads the database: `hidden` are the records the tenant's own reads do not see. */

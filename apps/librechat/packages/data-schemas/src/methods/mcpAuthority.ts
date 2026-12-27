@@ -60,6 +60,7 @@ interface UserProjection {
   tenantId?: string;
   role?: string;
   extraRoles?: string[];
+  extraRolesFor?: string;
   provider?: string;
   idOnTheSource?: string;
   openidIssuer?: string;
@@ -1115,7 +1116,7 @@ export function createMCPAuthorityMethods(
 
     const User = mongoose.models.User as Model<IUser>;
     const userQuery = User.findOne({ _id: new Types.ObjectId(userId), ...tenantScope }).select(
-      '_id tenantId role extraRoles provider idOnTheSource openidIssuer googleId facebookId openidId samlId ldapId githubId discordId appleId createdAt updatedAt',
+      '_id tenantId role extraRoles extraRolesFor provider idOnTheSource openidIssuer googleId facebookId openidId samlId ldapId githubId discordId appleId createdAt updatedAt',
     );
     const user = await pinAuthoritativeRead(userQuery, session).lean<UserProjection>();
     if (!user) {

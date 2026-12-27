@@ -18,6 +18,7 @@ const { initiativeFor } = require('.');
 const { triage } = require('./triage');
 const { ofRounds } = require('./feed');
 const { createInitiativeCheck } = require('./check');
+const { withoutOffSources } = require('~/server/services/tenantVera');
 const { askedRefs } = require('./asked');
 const { pushUrgent } = require('./urgent');
 const { createReader } = require('./sources');
@@ -136,7 +137,9 @@ function startInitiativeCheck() {
       loadPerson,
       gone: require('~/server/services/tenantErasureRecords').isErased,
       fetchInitiative,
-      fetchSources: fetchInitiativeSources,
+      /** The first voice reads for its rounds no service its person turned off for it. */
+      fetchSources: async (person) =>
+        withoutOffSources(person, await fetchInitiativeSources(person)),
       initiativeFor,
       zoneOf,
       readerFor,

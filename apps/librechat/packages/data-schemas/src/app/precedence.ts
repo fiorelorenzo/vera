@@ -5,6 +5,8 @@ import { BASE_CONFIG_PRINCIPAL_ID } from '~/admin/capabilities';
  * The order config overrides merge in, lowest precedence first, so the last layer wins:
  *
  * 1. Base (`role` / `__base__`) always merges first, whatever its stored priority.
+ *    TENANT-ONLY: then the roles a person holds beside their own (`heldBeside`, tenant/rolesHeld.ts), so wherever their
+ *    layer and their own role's disagree, their own role's wins: a key has no order that says which value restricts.
  * 2. Then ascending `priority`.
  * 3. On equal priority, by principal type: role, then group, then user.
  * 4. Then by document identity (`_id`), ascending.
@@ -19,6 +21,8 @@ export interface ConfigPrecedenceKey {
   principalId: { toString(): string };
   priority: number;
   _id?: { toString(): string } | null;
+  /** TENANT-ONLY: the layer of a role the person holds beside their own. */
+  heldBeside?: boolean;
 }
 
 /** Tie-break rank on equal priority: a narrower principal merges later and wins. */
@@ -79,6 +83,9 @@ export function compareConfigPrecedence(
   const leftBase = isBaseConfigPrincipal(left);
   if (leftBase !== isBaseConfigPrincipal(right)) {
     return leftBase ? -1 : 1;
+  }
+  if (Boolean(left.heldBeside) !== Boolean(right.heldBeside)) {
+    return left.heldBeside ? -1 : 1;
   }
   if (left.priority !== right.priority) {
     return left.priority - right.priority;

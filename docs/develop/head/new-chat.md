@@ -37,6 +37,27 @@ A voice the work is handed to shows its face only when it is one of the picker's
 
 **The rig** (`Face/rig`, a chunk of its own, loaded when the first face mounts; until then a face is a plain disc of the same size). Characters are data (`characters.js`), every pose is a set of numbers on springs, and blinks, gaze, small gestures at rest and the hair's swing go on by themselves. `rig/index.ts` holds the one clock: one `requestAnimationFrame` for every face, none when no face on screen moves or the tab is hidden; a face off screen does no work and is not prepared, and six are prepared per frame; a still face, and every face under `prefers-reduced-motion`, is drawn once per change and not again when it scrolls back into view, and when many are due at once (a grid of them) each frame draws what fits in a few milliseconds and leaves the rest for the next; the theme is the app's own `dark` class; a change of size or pixel ratio is drawn again. Under 34 px the eyes are simpler. The PWA icon and the favicon are not drawn here.
 
+## Each person's Vera
+
+`TENANT-ONLY`. The first agent (the spec marked `softDefault`, or the only one) is one for the installation; each person has their own version of it (`api/server/services/tenantVera.js`). Nothing of a person's choice is written into the agent.
+
+**Stored** on the person, `personalization.vera`: `look` (`character`, `color`, `accessory`, `glasses`), `answer` (`length`: `brief` or `full`; `tone`: `warm` or `direct`; `address`: `informal` or `formal`) and `off` (server names). Every part is optional and absent means the installation's. The head writes only ids it knows, and of the characters only the women's. It is part of the user document, so a person's export carries it and their erasure removes it.
+
+**Routes** (`/api/tenant/vera`, the signed-in person alone, refused to a guest; 404 for a person who may not use the first agent): `GET` answers `{ agentId, look: { own, starting } | null, answer, off, services }`, each service `{ name, title, mine }`; `PUT /look` and `PUT /answer` take one field (`null` puts it back), `PUT /tools` takes `{ server, on }`; `DELETE /look` and `DELETE /answer` put a whole part back.
+
+**Effect, from the next message.**
+
+- *Look*: merged over the voice's in the `face` of `/api/config`, for that person alone. Everyone else, a guest and a reader of a shared chat see their own config.
+- *How to answer*: `addAnswerNote` appends a fixed instruction built from the three values to the turn's `additional_instructions`, next to the reach note and outside the cached prompt. It says that a request in the chat wins and that it is not about what she writes to others.
+- *Services off*: `loadAgentTools` leaves their tools out and `loadToolsForExecution` refuses a call naming one, for the first agent and for her own helpers (the agents of category `helper` in its `subagents.agent_ids`, resolved once a request), so an added conversation or a handoff back to her is narrowed the same way. Any other agent keeps its own tools, on purpose: agents are separate. So a turn of hers that delegates or hands off to an agent holding an off service can still bring what that agent finds into the chat. That agent is not advertised for the off service, though: those servers are dropped from the "other voices" lines of a turn of hers. The reach note names the services turned off, and nothing her role leaves out.
+  Also narrowed: a schedule's MCP preflight does not check an off service; `/api/tenant/plan-tracker` refuses one for a plan made in her voice; her own rounds and daily visits read none, and a round that waits drops what came from one at the next check.
+  Not narrowed: an MCP App card already shown in a chat can still call its server's tools, since the card's requests name the server and not the agent that showed it.
+- The answer note also reaches her in a chat that hands off to her or adds her as a second agent.
+
+The installation's own services (`serviceServers` of `TENANT_ACCESS`: memory, escalation, the workspace, skills, artifacts and the rest) cannot be turned off and are not listed.
+
+**The page** is `/agents` (`client/src/components/MyAgents`), in the rail for everyone but a guest: at the left the agents the person can start a chat with, the first one first under the installation's label for it, at the right her sheet or another agent, each with a button that starts a chat. With the voice picker off only the start voice is listed. On a phone the list is a page and each agent another, and focus goes to the agent's heading and back to its row. A press saves at once; a choice the arrow keys are walking over is saved after half a second of rest, on leaving the group, or as the page is left. A refused change is put back.
+
 ## Quick prompts: suggested first messages under the greeting
 
 For a person whose rounds are on ("Initiative" below: the installation's switch and their own) the job computes no set and calls no model, and a set it wrote before is not shown; the tenant's fixed prompts still show to a person with no history.

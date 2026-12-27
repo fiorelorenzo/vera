@@ -564,6 +564,27 @@ describe('GET /api/config', () => {
         }
       });
 
+      it("should dress the main voice as the person chose, and leave everybody else's as it was", async () => {
+        mockGetAppConfig.mockResolvedValue({
+          ...baseAppConfig,
+          modelSpecs: { list: [{ name: 'chat', softDefault: true }, { name: 'acme' }] },
+        });
+        const looks = { chat: { character: 'bob' }, acme: { character: 'fox' } };
+        process.env.TENANT_FACE = JSON.stringify({ ...face, looks });
+        const chooser = {
+          ...mockUser,
+          personalization: { vera: { look: { character: 'nora', color: 'plum' } } },
+        };
+
+        const sent = (await request(createApp(chooser)).get('/api/config')).body.face.looks;
+        expect(sent).toEqual({
+          chat: { character: 'nora', color: 'plum' },
+          acme: { character: 'fox' },
+        });
+        const other = (await request(createApp(mockUser)).get('/api/config')).body.face.looks;
+        expect(other).toEqual(looks);
+      });
+
       it("should tell each person the looks of their own voices, never of somebody else's, and a guest the main one's", async () => {
         process.env.TENANT_ACCESS = JSON.stringify({
           owner: 'owner@example.com',
