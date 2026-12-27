@@ -9,7 +9,11 @@ export const DATABASE_ENV = "HINDSIGHT_API_DATABASE_URL";
 export const DATABASE_POOL_MAX = 20;
 
 /** `sslmode` is the one parameter every reader of the URL (asyncpg, psycopg2, the Postgres client tools) takes alike. */
-const SSL_MODES = ["disable", "prefer", "require"];
+const SSL_MODES = ["disable", "prefer", "require", "verify-full"];
+/** What the recommended mode is, and what the weaker ones do not prove: said wherever a URL is refused or described. */
+export const SSLMODE_ADVICE = "verify-full (recommended: the server's certificate is checked against the public authorities and its name against the host), require (encrypted, but whoever answers is accepted), prefer (encrypted only if the server offers it, which is also what no sslmode means) or disable";
+/** The system's certificate authorities as Hindsight's image keeps them: what its drivers check a `verify-full` server against. */
+export const SYSTEM_CA = "/etc/ssl/certs/ca-certificates.crt";
 
 /** The credential that names this tenant's outside database, or null for the bundled one. */
 export const databaseRefOf = (tenant) => (tenant.features?.memory === true ? tenant.memory?.database?.url ?? null : null);
@@ -43,7 +47,7 @@ export function parseDatabaseUrl(text, name) {
   const extra = [...url.searchParams.keys()].filter((key) => key !== "sslmode");
   if (extra.length) refuse(`has the parameter ${extra.join(", ")}; only sslmode is taken, so take the others off`);
   const sslmode = url.searchParams.get("sslmode");
-  if (sslmode !== null && !SSL_MODES.includes(sslmode)) refuse(`has an sslmode that is not ${SSL_MODES.join(", ")}`);
+  if (sslmode !== null && !SSL_MODES.includes(sslmode)) refuse(`has an sslmode that is not ${SSLMODE_ADVICE}`);
   return { host, port: Number(url.port || 5432), database, user, password, sslmode };
 }
 
@@ -62,5 +66,6 @@ export function databaseUrlOf(envText) {
 /** The environment the Postgres client tools read a URL from, so that the password is in no command line. */
 export function databaseEnv(url) {
   const { host, port, database, user, password, sslmode } = parseDatabaseUrl(url, DATABASE_ENV);
-  return { PGHOST: host, PGPORT: String(port), PGUSER: user, PGPASSWORD: password, PGDATABASE: database, ...(sslmode ? { PGSSLMODE: sslmode } : {}) };
+  // libpq reads no certificate authority by itself: `system` is the store of the client's image.
+  return { PGHOST: host, PGPORT: String(port), PGUSER: user, PGPASSWORD: password, PGDATABASE: database, ...(sslmode ? { PGSSLMODE: sslmode } : {}), ...(sslmode === "verify-full" ? { PGSSLROOTCERT: "system" } : {}) };
 }

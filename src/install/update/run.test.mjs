@@ -1485,14 +1485,16 @@ const DB_LINE = `HINDSIGHT_API_DATABASE_URL=postgresql://app:${DB_PASSWORD}@db.e
 
 /**
  * Hindsight on an outside database: the rendered files name its URL, a throwaway container of Postgres's image answers for `psql`, `pg_dump` (which writes the dump where it was
- * told to) and `pg_restore`, and every call keeps the environment it was given. `fail` names the client tools that fail ("reembed" too).
+ * told to) and `pg_restore`, and every call keeps the environment it was given. `fail` names the client tools that fail ("reembed" too; "alone" is the check made with Hindsight stopped,
+ * which finds another session). `bytes` is the size the database says it has.
  */
-function outsideWorld({ from = "1.2.1", to = "1.2.1", was = LEGACY_ENV, rendered = ONNX_ENV, stamp = "local:default", fail = new Set(), server = "180004", doctor } = {}) {
+function outsideWorld({ from = "1.2.1", to = "1.2.1", was = LEGACY_ENV, rendered = ONNX_ENV, stamp = "local:default", fail = new Set(), server = "180004", bytes = 1000, doctor } = {}) {
   const w = dataWorld({ from: ["0.34.0", from], to: ["0.34.0", to], doctor });
   const envFile = join(w.L.state, "hindsight.env");
   writeFileSync(envFile, was + DB_LINE);
   writeFileSync(w.p.embeddingStamp, JSON.stringify({ model: stamp }));
   const envs = [];
+  let lastCheck = "";
   const exec = w.io.exec;
   w.io.exec = async (cmd, args, o) => {
     const line = `${cmd} ${args.join(" ")}`;
@@ -1504,6 +1506,16 @@ function outsideWorld({ from = "1.2.1", to = "1.2.1", was = LEGACY_ENV, rendered
       return ok();
     }
     const tool = args.includes("--entrypoint") ? args[args.indexOf("--entrypoint") + 1] : "";
+    // The check of the database is a detached container: started, waited for, its log read, removed.
+    if (args[0] === "run" && args[1] === "-d" && tool === "psql") {
+      const what = line.includes("pg_stat_activity") ? "alone" : "check";
+      w.calls.push(line);
+      envs.push({ what, env: o?.env });
+      lastCheck = what;
+      return ok();
+    }
+    if (args[0] === "wait" && args[1].startsWith("vera-memory-check-")) return ok(fail.has(lastCheck) ? "3\n" : "0\n");
+    if (args[0] === "logs" && args[1].startsWith("vera-memory-check-")) return ok("psql: ERROR:  vera: 1 other session(s) of the role app are on the database with Hindsight stopped\n");
     if (args[0] === "run" && ["psql", "pg_dump", "pg_restore"].includes(tool)) {
       const what = tool === "psql" && line.includes("DROP OWNED") ? "empty" : tool === "psql" ? "probe" : tool;
       w.calls.push(line);
@@ -1513,7 +1525,7 @@ function outsideWorld({ from = "1.2.1", to = "1.2.1", was = LEGACY_ENV, rendered
         const dir = /-v (\S+):\/dump /.exec(line)[1];
         writeFileSync(join(dir, args.find((a) => a.startsWith("--file=/dump/")).slice("--file=/dump/".length)), "dump");
       }
-      return ok(what === "probe" ? `1000|${server}\n` : "");
+      return ok(what === "probe" ? `${bytes}|${server}\n` : "");
     }
     if (args[0] === "run" && args.includes("vera-hindsight-reembed")) {
       w.calls.push(line);
@@ -1527,6 +1539,8 @@ function outsideWorld({ from = "1.2.1", to = "1.2.1", was = LEGACY_ENV, rendered
   return { ...w, envs, dump };
 }
 const clientCall = (calls, what, from = 0) => indexOfCall(calls, what === "empty" ? /--entrypoint psql .*DROP OWNED BY CURRENT_USER/ : new RegExp(`^docker run .*--entrypoint ${what} `), from);
+/** What brings Hindsight up: a `compose up` or a start that names it. */
+const startsHindsight = (line) => /compose .* up -d .* hindsight( |$)|^docker start .*vera-hindsight( |$)/.test(line);
 
 test("an update that moves the embedding model of an outside database dumps it with Hindsight stopped, re-embeds it over its URL, copies no volume, and removes the dump once it stays", async () => {
   const w = outsideWorld();
@@ -1580,6 +1594,7 @@ test("a dump that could not be loaded back is kept, refuses a rollback, and is l
     assert.equal(first.outcome, "failed");
     assert.equal(existsSync(w.dump), true, "the one good copy of the memory as it was");
     assert.equal(savedCopies(w)[0].phase, "restoring");
+    assert.ok(!w.calls.slice(clientCall(w.calls, "empty")).some(startsHindsight), "Hindsight stays stopped on the database the load did not fill");
 
     mkdirSync(w.p.previousDir, { recursive: true });
     writeFileSync(w.p.previousRelease, JSON.stringify({ version: "0.9.0", images: images("c"), overlay: "vera-librechat:older" }));
@@ -1607,6 +1622,38 @@ test("an update that only moves Hindsight's image dumps an outside database and 
       assert.equal(reembeds(w.calls).length, 0);
       assert.equal(clientCall(w.calls, "pg_restore") > 0, loads, outcome);
       assert.equal(copies(w.calls).filter(({ l }) => l.includes("hindsight")).length, 0);
+    } finally {
+      w.cleanup();
+    }
+  }
+});
+
+test("a database that somebody else is on once Hindsight has stopped is neither dumped nor rewritten", async () => {
+  const w = outsideWorld({ fail: new Set(["alone"]) });
+  try {
+    const result = await update(w, "o5");
+    assert.equal(result.outcome, "rolled-back");
+    assert.match(result.message, /is refused: 1 other session/);
+    const map = indexOfCall(w.calls, /^docker stop -t 30 vera-memory-map$/);
+    const stop = indexOfCall(w.calls, /^docker stop -t 60 vera-hindsight$/);
+    assert.ok(map > 0 && map < stop, "the map, which shares Hindsight's network, closes its connections first");
+    assert.equal(clientCall(w.calls, "pg_dump"), -1);
+    assert.equal(reembeds(w.calls).length, 0);
+    assert.equal(clientCall(w.calls, "empty"), -1);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a disk that cannot hold the dump refuses it before Hindsight is stopped, also for an update that only moves the image", async () => {
+  for (const [options, outcome] of [[{}, "failed"], [{ to: "1.3.0", was: ONNX_ENV, stamp: ONNX }, "rolled-back"]]) {
+    const w = outsideWorld({ ...options, bytes: 1e18 });
+    try {
+      const result = await update(w, "o6");
+      assert.equal(result.outcome, outcome);
+      assert.match(result.message, /the dump of Hindsight's database may take/);
+      assert.equal(indexOfCall(w.calls, /^docker stop .*vera-hindsight$/), -1);
+      assert.equal(clientCall(w.calls, "pg_dump"), -1);
     } finally {
       w.cleanup();
     }

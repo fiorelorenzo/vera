@@ -25,6 +25,11 @@ import { parseEnvFile } from "../../install/install.mjs";
 import { realExec } from "../../install/cli.mjs";
 import { HEAD_CONTAINER, leftoverLocalAccounts, leftoverMessage } from "../../install/oidc-accounts.mjs";
 import { bindOwner } from "../../install/owner-binding.mjs";
+import { checkDatabase } from "../../install/backup/outside-db.mjs";
+import { claimOf } from "../../install/update/database-stamp.mjs";
+import { composeVolumes } from "../../install/update/volume-labels.mjs";
+import { HINDSIGHT_NETWORK } from "../../services/memory-gate/hindsight-compose.mjs";
+import { databaseUrlOf } from "../../services/memory-gate/hindsight-database.mjs";
 import { credentialRootFor, settingsKeyPath } from "../../render/render-env.mjs";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { DOOR_SERVICE } from "../../install/update/plan.mjs";
@@ -169,6 +174,31 @@ export function composeUp({ compose, outDir, log = console.log, spawn = spawnSyn
   return result;
 }
 
+/**
+ * An outside memory database (`memory.database.url`) is checked, and marked as this installation's, before Hindsight starts on it (`checkDatabase`): a second installation, a role
+ * that does not own it or a database that holds something else stops `up` with the reason. Nothing to do for the bundled one.
+ */
+export async function claimMemoryDatabase({ tenantId, compose, outDir }, log = console.log, { spawn = spawnSync } = {}) {
+  const envFile = join(outDir, "hindsight.env");
+  const url = databaseUrlOf(existsSync(envFile) ? readFileSync(envFile, "utf8") : null);
+  if (!url) return;
+  const exec = async (args, { env } = {}) => {
+    const result = spawn("docker", args, { encoding: "utf8", env: { ...process.env, ...env } });
+    return { code: result.status ?? 1, stdout: String(result.stdout ?? ""), stderr: String(result.stderr ?? result.error?.message ?? "") };
+  };
+  // Hindsight's bridge is there once a container on it has been made, which the check's needs before the first `up`.
+  if ((await exec(["network", "inspect", HINDSIGHT_NETWORK.name])).code !== 0) {
+    const made = await exec([...composeProjectArgs(compose, outDir), "create", "hindsight"]);
+    if (made.code !== 0) throw new CliError(`docker compose create hindsight failed (exit ${made.code}): ${made.stderr.trim().slice(-300)}`, { exitCode: 1 });
+  }
+  log("checking the memory's database ...");
+  try {
+    await checkDatabase({ url, claim: claimOf(outDir), tenant: tenantId, project: composeVolumes(readFileSync(compose, "utf8")).project ?? "vera", exec });
+  } catch (err) {
+    throw new CliError(`${err.message}. Nothing was started`, { exitCode: 1 });
+  }
+}
+
 /** The head's compose service. No other service depends on it, so the others can be brought up without it. */
 const HEAD_SERVICE = "api";
 
@@ -267,6 +297,8 @@ async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir
   const startedBefore = (deps.startedAt ?? headStartedAt)(compose, outDir);
   const drawn = avatarDigests(tenantDir);
   await (deps.render ?? runRender)({ repoRoot, tenant: tenantId, target: "all", out: outDir }, log);
+
+  await (deps.database ?? claimMemoryDatabase)({ tenantId, compose, outDir }, log);
 
   // The directories of Unix sockets exist, owned by the administrator's uid (the services', 1000), before compose bind-mounts them: a source the daemon finds missing is made as root.
   const root = parseEnvFile(readFileSync(join(outDir, "compose.env"), "utf8")).VERA_ROOT;

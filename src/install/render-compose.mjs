@@ -26,7 +26,7 @@ import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-ser
 import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
 import { currentRecord } from "./update/state.mjs";
 import { ALLOW_MOVE, settleStamp } from "./update/reembed.mjs";
-import { settleDatabase } from "./update/database-stamp.mjs";
+import { UPDATER_RENDER, halfRestoredDump, halfRestoredWhy, settleDatabase } from "./update/database-stamp.mjs";
 
 /**
  * The variables compose.env alone decides: a process that runs `docker compose` for the project drops them from its own environment, where they would outrank the file.
@@ -312,6 +312,9 @@ export function dropForeignEmpty(dir, uid = process.getuid()) {
  * @returns {string[]} the files written.
  */
 export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirname(home), "home"), root = process.env.VERA_ROOT || dirname(home), data, pushState, clientsDir, services = [], preflight = false, env = process.env }) {
+  // Not while an outside database is half put back: what `up` starts after this would read it. The updater, which is putting it back, renders meanwhile.
+  const half = !preflight && env[UPDATER_RENDER] !== "1" ? halfRestoredDump(outDir) : null;
+  if (half) throw new Error(`render: ${halfRestoredWhy(half)}`);
   const wrote = [];
   // The directories compose bind-mounts are the box's, made by a real render. A preflight (the Settings service asking whether a change renders) makes none of them.
   if (!preflight) {

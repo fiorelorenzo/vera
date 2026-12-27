@@ -13,7 +13,7 @@
 import { splitModelRef, providerOfRef, credentialOf } from "../../providers/model-providers.mjs";
 import { isAnthropicBedrockModel } from "../../providers/bedrock-invoke.mjs";
 import { HINDSIGHT_RELAY } from "../../shared/sockets.mjs";
-import { DATABASE_ENV, DATABASE_POOL_MAX, databaseRefOf, parseDatabaseUrl } from "./hindsight-database.mjs";
+import { DATABASE_ENV, DATABASE_POOL_MAX, SYSTEM_CA, databaseRefOf, parseDatabaseUrl } from "./hindsight-database.mjs";
 
 /** The image, by tag and digest. A tag only says what was meant; the digest is what runs (the same string as `services.hindsight.image` in compose.yml, which a test keeps equal). */
 export const HINDSIGHT_IMAGE = "ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31";
@@ -252,8 +252,10 @@ export function hindsightEnv(tenant, { read, offlineModel = false }) {
   const database = databaseRefOf(tenant);
   if (database) {
     const url = read(database);
-    parseDatabaseUrl(url, database);
+    const { sslmode } = parseDatabaseUrl(url, database);
     lines.push(envLine(DATABASE_ENV, url), envLine("HINDSIGHT_API_DB_POOL_MAX_SIZE", DATABASE_POOL_MAX));
+    // Neither of Hindsight's drivers reads an authority unless told where.
+    if (sslmode === "verify-full") lines.push(envLine("PGSSLROOTCERT", SYSTEM_CA));
   }
   return `${lines.join("\n")}\n`;
 }

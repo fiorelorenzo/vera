@@ -192,8 +192,12 @@
         "tag": "18-alpine"
       },
       "changelog": "https://www.postgresql.org/docs/release/",
-      "notes": "The `psql`, `pg_dump` and `pg_restore` an update and a backup run against an outside memory database (`src/install/backup/outside-db.mjs`). The tag is the major, and its digest moves with patch releases. `pg_dump` reads servers up to its own major: a new major is a change of the tag and of `CLIENT_MAJOR` by hand.",
+      "notes": "The `psql`, `pg_dump` and `pg_restore` an `up`, an update and a backup run against an outside memory database (`src/install/backup/outside-db.mjs`). The tag is the major, and its digest moves with patch releases. `pg_dump` reads servers up to its own major: a new major is a change of the tag and of `CLIENT_MAJOR` by hand.",
       "sites": [
+        {
+          "file": "deploy/compose/compose.yml",
+          "pattern": "DOCKER_GUARD_IMAGES: [^\\n]*postgres:18-alpine@sha256:(?<digest>[0-9a-f]{64})"
+        },
         {
           "file": "src/install/backup/outside-db.mjs",
           "pattern": "postgres:18-alpine@sha256:(?<digest>[0-9a-f]{64})"
