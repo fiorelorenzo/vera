@@ -12,7 +12,19 @@
 # What is pinned: the base image by digest (the same line `deploy/install/Dockerfile` carries, one pin entry in `deploy/pins/manifest.json`), pnpm and Chrome by exact
 # version, Chrome also by the sha256 of its archive, the Python libraries by version (`requirements.txt`, which holds uv too). The Debian packages float with the base image's own repository.
 # Nothing in the image holds a secret: a run is given a token of its own when it names keys, and the broker judges every lease.
+# The Chrome variant's archive, one stage per architecture: `TARGETARCH` picks it.
+ARG CHROME_VERSION=158.0.8127.36
 ARG NODE_IMAGE=node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+
+FROM scratch AS chrome-amd64
+ARG CHROME_VERSION
+ADD https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip /chrome.zip
+
+FROM scratch AS chrome-arm64
+ARG CHROME_VERSION
+ADD https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux-arm64/chrome-linux-arm64.zip /chrome.zip
+
+FROM chrome-${TARGETARCH} AS chrome-archives
 
 FROM ${NODE_IMAGE} AS base
 ARG PNPM_VERSION=9.15.9
@@ -52,8 +64,9 @@ CMD ["bash"]
 
 # The Chrome variant: Chrome for Testing at the version the browser image runs, with the libraries it needs.
 FROM base AS chrome
-ARG CHROME_VERSION=158.0.8127.36
+ARG TARGETARCH
 ARG CHROME_SHA256=dba9cc838e1ce269c33ea68170881127bd15d078fc3ca5891c90802819a4d7c7
+ARG CHROME_SHA256_ARM64=f811b64a50cbc73f94fda7b3f3b3bf62be5d9409b3207e6ead9b61e6706afffe
 USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -61,11 +74,15 @@ RUN apt-get update \
         libgbm1 libglib2.0-0 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 \
         libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
     && rm -rf /var/lib/apt/lists/*
-ADD https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip /tmp/chrome.zip
-RUN echo "${CHROME_SHA256}  /tmp/chrome.zip" | sha256sum -c \
-    && unzip -q /tmp/chrome.zip -d /opt \
-    && mv /opt/chrome-linux64 /opt/chrome \
-    && rm /tmp/chrome.zip \
+RUN --mount=type=bind,from=chrome-archives,target=/tmp/archives \
+    case "${TARGETARCH}" in \
+      amd64) platform=linux64; sum="${CHROME_SHA256}" ;; \
+      arm64) platform=linux-arm64; sum="${CHROME_SHA256_ARM64}" ;; \
+      *) echo "Chrome for Testing has no pin for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && echo "${sum}  /tmp/archives/chrome.zip" | sha256sum -c \
+    && unzip -q /tmp/archives/chrome.zip -d /opt \
+    && mv "/opt/chrome-${platform}" /opt/chrome \
     && ln -s /opt/chrome/chrome /usr/local/bin/chrome \
     && ln -s /opt/chrome/chrome /usr/local/bin/google-chrome
 # Chrome refuses its own sandbox inside an unprivileged container: the container is the sandbox, so a run starts it with `chrome --no-sandbox --headless`.
