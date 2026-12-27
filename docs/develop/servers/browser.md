@@ -342,6 +342,38 @@ A record whose quotes cannot be told from its attributes is passed on as the ser
 1,000,000 characters, one that takes more than half a second or anything that fails is passed on whole: a page is never lost to this. It
 costs about 40 ms for a tree of 400,000 characters.
 
+### A long page
+
+A reading whose short tree has more than **40,000 characters** is not handed over whole (`guard/long-reading.mjs`). The figure
+is over the 90th percentile of the readings of 30 days (29,003 characters, unshortened), so most pages never meet it; the long ones
+measured on public sites were 90,000 to 125,000 shortened. It applies to `take_snapshot`, `wait_for` and every action called with
+`includeSnapshot`. `BROWSER_READING_LIMIT` in the shim's environment changes it (the eval does).
+
+- **What is written**: a first line that says it is not the whole page and how much is left out; an open dialog; the focused element;
+  the outline (headings with their level, landmarks, dialogs, tables, lists, forms); the start of the main content; and, for each
+  run of elements left out, one line with its controls, texts and characters, the heading it is under and the uid to ask for it.
+  Short runs are written instead of named. Every element is written or inside exactly one named part.
+- **`within: "<uid>"`** gives that part, or that element with all under it; a part still over the limit comes cut the same way.
+- **`find: "<words>"`** gives the elements whose name, text or value holds every word, with what is around each and the part it is in:
+  20 at most, then how many more there are.
+- **`full: true`** gives the whole short tree, as before. `verbose: true` without `within` or `find` is still the server's own.
+
+The three arguments are the guard's: it adds them to the schema of `take_snapshot` (about 290 tokens of a voice's eager budget) and
+never sends them to the browser server. The guard's lines are those that do not start with `uid=` after their indent: a page's own
+words are always on a line that does, and where a guard line quotes a page's heading it is in quotation marks.
+
+**The tree held.** `within` and `find` are answered from the last tree read of that tab, with no new look and the same uids, and say
+how old it is. It is held in this process's memory only, one a tab, 12 and 4,000,000 characters at most, an hour at most, for the
+conversation that read it. It is answered from only while nothing the guard can see says the page has moved on; otherwise the call
+is a **new `take_snapshot`**, asked and checked like any other, cut down the same way and marked as a new reading. That is when any
+call that could change a page was made through this guard, a person holds or held the screen (or the service did not look), a
+password is held or asked for, the tab's address is not the tree's, or 60 seconds have passed. **What it cannot see**: a page that
+redraws itself at the same address within that minute, or a person typing in that Chrome with no handoff; the answer says its age.
+An answer from the tree held is not a look for the handoff rules, goes through the same password filter over the whole tree, and is
+never given while the browser is held.
+
+In read mode `take_snapshot` takes the same three; a scroll or a load drops the tree.
+
 ### How long each phase of a browser action takes
 
 A click's duration as the head measures it starts when the call is dispatched, so it counts the wait behind the other calls sent with it and says nothing of where the time went. The shim therefore times every `tools/call` itself (`guard/call-times.mjs`) and, once the answer is written, posts one record to `POST /browser-gate/times`. Nothing waits for that post, and a service that cannot take it costs the figure and nothing else. A call the client gives up on is recorded at that moment, as failed.
@@ -498,7 +530,7 @@ holds as reads, it does not.
 | tool | what it does |
 | --- | --- |
 | `open_page` | loads an address of the start's site in the round's own tab; with no `url`, the start |
-| `take_snapshot` (`verbose`) | the open page's tree, shortened as for a chat unless `verbose` |
+| `take_snapshot` (`verbose`, `within`, `find`, `full`) | the open page's tree, shortened and, where long, in parts as for a chat (below) |
 | `wait_for` (`text`, `timeout` at most 10 s) | waits for a text, then the tree |
 | `scroll_page` (`down`, `up`) | one fixed script of the guard's, in a world the page's scripts do not reach |
 | `close_page` | closes the round's tab |
