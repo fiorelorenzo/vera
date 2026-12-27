@@ -101,9 +101,12 @@ Without a page, "who approved this and when" means opening the conversation.
   sentence in the cards: a manager cannot open
   someone else's chat in LibreChat, so no link is offered. An own row opens `/c/<id>` while the conversation
   exists and says "Conversazione eliminata" after.
-- **What a row says.** The tool column is the tool's name as a title; the summary cell leads with the stored facts
-  ("3 recipients at acme.com, gmail.com · Amount 120 €") when the row has them, and under it says what became of the
-  call: `done`, `failed`, `unknown`, replayed, refused, or no outcome kept for a tool that
+- **What a row says.** Its headline is the sentence the call was asked with (`asked`), or the tool's name as a title on a
+  row from before the sentence was kept. A message is "Message to Ada Rossi on WhatsApp" (`message`: the channel, how many,
+  and a saved name; never an address, a number, an id or a word of it), and under it says sent, not sent or maybe sent; an
+  older message row says its channel only. The push of a paused chat and the waiting list word messages the same way
+  (`agents/messages/said.ts`). Under any other headline come the stored facts ("3 recipients at acme.com, gmail.com ·
+  Amount 120 €") when there is no sentence, then what became of the call: `done`, `failed`, `unknown`, replayed, refused, or no outcome kept for a tool that
   does not pass the receipts; an edit adds "Argomenti modificati prima dell'esecuzione"; a reject shows its
   reason (typed by the person, 500 characters at most, two lines on the page). The object that ran is in the
   conversation the row opens. Decision state is derived from the stored code, outcome and decision time, never stored:

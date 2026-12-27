@@ -34,4 +34,4 @@ Two things do not stop at a Vera card:
 
 ## If you are not at the screen
 
-With notifications on, the question reaches your phone ([Phone and notifications](phone-and-notifications.md)). Every decision is kept: press **Approvals** in the side bar to open the **Approval ledger**.
+With notifications on, the question reaches your phone ([Phone and notifications](phone-and-notifications.md)). Every decision is kept: press **Approvals** in the side bar to open the **Approval ledger**. It lists what you were asked in the same words, a message by who it goes to (**Message to Ada on WhatsApp**) and whether it was sent.
