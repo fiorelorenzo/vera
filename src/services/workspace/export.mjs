@@ -3,8 +3,6 @@
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { shownName } from "./desktop-copy.mjs";
-import { createDrafts } from "./desktop-drafts.mjs";
-import { DRAFT_DIR } from "./desktop-shape.mjs";
 
 const folders = async (dir) =>
   (await readdir(dir, { withFileTypes: true }).catch((error) => {
@@ -14,8 +12,8 @@ const folders = async (dir) =>
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
 
-/** @param {{ dir: string, egress?: () => ({ logs: Function } | null) }} deps */
-export const workspaceExporters = ({ dir, egress = () => null }) => ({
+/** @param {{ dir: string, drafts: ReturnType<typeof import("./desktop-drafts.mjs").createDrafts>, egress?: () => ({ logs: Function } | null) }} deps */
+export const workspaceExporters = ({ dir, drafts, egress = () => null }) => ({
   async files({ userId }, out) {
     const person = join(dir, "people", `u-${userId}`);
     await out.tree("files", join(person, "files"));
@@ -30,15 +28,8 @@ export const workspaceExporters = ({ dir, egress = () => null }) => ({
         else if (item?.isFile()) await out.copy(name, join(path, "item"));
       }
     }
-    const owned = join(dir, DRAFT_DIR, `u-${userId}`);
-    for (const tenantId of await folders(owned)) {
-      const drafts = createDrafts({ dir, tenantId });
-      for (const voice of await folders(join(owned, tenantId))) {
-        const draft = await drafts.read({ userId, voice });
-        const content = draft && (await drafts.content({ userId, voice }, draft));
-        if (content) await out.file(`files/not copied back/${voice}/${shownName(draft.name)}`, content);
-      }
-    }
+    // Through the service's own drafts, one at a time with their writing: a second reader would take one being written for half a draft, and remove it.
+    for (const draft of await drafts.owned(userId)) await out.file(`files/not copied back/${draft.voice}/${shownName(draft.name)}`, draft.bytes);
   },
   async "sandbox-logs"({ userId }, out) {
     const service = egress();

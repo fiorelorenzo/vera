@@ -176,8 +176,9 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
     try {
       // One that ended holds nothing any more, and a request to it would only wait.
       if (await runs.exited(entry.handle)) return false;
+      // Throws where the file that should be kept cannot be had: the draft of before stays.
       const { found, files, ended } = await unsaved(entry, (request) => ask(entry, request));
-      entry.unkept = false;
+      entry.unkept = null;
       if (entry.temporary) return ended;
       if (found?.bytes?.length && (entry.drafted?.name !== found.name || entry.drafted.sha256 !== found.sha256)) {
         await drafts.write(owner, { name: found.name, bytes: found.bytes, source: entry.source, replace: entry.replace, as: entry.as, out: { ...entry.out, made: [...entry.out.made] } });
@@ -190,7 +191,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       return ended;
     } catch (error) {
       log({ level: "warn", msg: "what was saved in a desktop could not be kept", voice: entry.voice, error: error.message });
-      entry.unkept = true;
+      entry.unkept = error.said ? `: ${error.message}` : "";
       return false;
     }
   }
@@ -431,7 +432,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
         userId: owner.userId, voice: owner.voice, token: randomBytes(32).toString("hex"), handle: null, openedAt: now(), lastUse: now(), calls: 0, ready: false, closing: null, stop: new AbortController(), opening: null,
         document: undefined, app: undefined, source: null, replace: false, as: undefined, out: { made: new Map(), last: null, lost: false }, temporary: what.temporary === true,
         /** Name -> the digest of bytes that are in the folder, and name -> what was last read of each file of the desktop. */
-        safe: new Map(), seen: new Map(), drafted: null, queue: Promise.resolve(), looking: false, unkept: false,
+        safe: new Map(), seen: new Map(), drafted: null, queue: Promise.resolve(), looking: false, unkept: null,
       };
       desktops.set(key, entry);
       entry.opening = start(key, entry, what);
@@ -510,7 +511,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       if (!entry) return fail(NO_DESKTOP);
       if (!(await retire(keyOf(owner), entry, "closed by its owner"))) return fail("the desktop could not be removed yet: the service keeps trying");
       const kept = entry.temporary ? null : await drafts.read(owner);
-      const lost = entry.unkept && !entry.temporary ? { warning: "what was saved in the app last could not be kept as a draft" } : {};
+      const lost = entry.unkept !== null && !entry.temporary ? { warning: `what was saved in the app last could not be kept as a draft${entry.unkept}` } : {};
       return { ok: true, ...(kept ? { draft: draftView(kept) } : {}), ...lost };
     },
 

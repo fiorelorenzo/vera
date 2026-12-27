@@ -54,6 +54,11 @@ export function createDrafts({ dir, tenantId, now = Date.now }) {
     return null;
   }
 
+  async function held(owner, draft) {
+    const bytes = await readFile(join(slot(owner), `content-${draft.sha256}`)).catch(() => null);
+    return bytes && digest(bytes) === draft.sha256 ? bytes : null;
+  }
+
   /** Written whole: a finished temporary file renamed into place, the description last, so the one before stays until the new one is there. */
   async function place(at, name, data) {
     const temp = join(at, `.tmp-${randomBytes(6).toString("hex")}`);
@@ -66,14 +71,23 @@ export function createDrafts({ dir, tenantId, now = Date.now }) {
   }
 
   return {
+    /** Every draft of one person here, with its bytes, read at once: none is half written and none is being replaced. */
+    owned: (userId) =>
+      serial(async () => {
+        const all = [];
+        for (const voice of await listDir(join(base, `u-${userId}`, tenantId))) {
+          const draft = await load(slot({ userId, voice }));
+          const bytes = draft && (await held({ userId, voice }, draft));
+          if (bytes) all.push({ voice, name: draft.name, bytes });
+        }
+        return all;
+      }),
+
     /** @returns {Promise<Draft | null>} */
     read: (owner) => serial(() => load(slot(owner))),
 
     /** The bytes of a draft `read` answered; null when they are not those any more. */
-    async content(owner, draft) {
-      const bytes = await readFile(join(slot(owner), `content-${draft.sha256}`)).catch(() => null);
-      return bytes && digest(bytes) === draft.sha256 ? bytes : null;
-    },
+    content: held,
 
     /** Replaces whatever draft the owner had. */
     write: (owner, { name, bytes, source, replace, as, out }) =>

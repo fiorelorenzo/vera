@@ -722,8 +722,9 @@ function watched(engine, hold, index = 0) {
   return { asked, held, release: () => ((hold = () => false), held.splice(0).forEach((answer) => answer())) };
 }
 const eventually = async (done) => {
-  for (let i = 0; !done(); i++) {
-    assert.ok(i < 500, "it did not happen");
+  // A generous bound, for a loaded machine: it is only reached where the test fails.
+  for (const end = Date.now() + 60_000; !(await done()); ) {
+    assert.ok(Date.now() < end, "it did not happen");
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 };
@@ -756,25 +757,26 @@ test("a desktop slow to answer holds no other desktop's look, closing or draft e
   await desktops.open(ana, { path: DOCUMENT.name });
   await desktops.open(ben, { path: DOCUMENT.name });
   running(engine)[0].save(DOCUMENT.name, EDITED);
-  let late;
-  running(engine)[0].behaviour = (req, res, container) =>
-    req.url.startsWith("/document?") ? (late = setTimeout(() => engine.front(req, res, container), 25_000)) : engine.front(req, res, container);
-  t.after(() => clearTimeout(late));
+  // Held for as long as the test goes: far longer than anything here takes.
+  const slow = watched(engine, (url) => url.startsWith("/document?"));
   await desktops.tick();
-  await eventually(() => late);
+  let over = false;
+  desktops.settled().then(() => (over = true));
+  await eventually(() => slow.held.length === 1);
 
   running(engine)[1].save(DOCUMENT.name, EDITED);
-  await desktops.tick();
-  await eventually(() => existsSync(join(root, "drafts", `u-${BEN}`, "acme", "studio", "draft.json")));
+  // Looked at again and again: a look of theirs that was still going takes the next tick to see what was saved since.
+  await eventually(async () => (await desktops.tick(), existsSync(join(root, "drafts", `u-${BEN}`, "acme", "studio", "draft.json"))));
   running(engine)[1].ended = true;
-  await desktops.tick();
-  await eventually(() => !desktops.state(ben).open);
+  await eventually(async () => (await desktops.tick(), !desktops.state(ben).open));
   clock.now += DAY;
   await desktops.tick();
   assert.deepEqual(draftsOf(root), [], "the old draft is deleted on time");
-  assert.equal(late.hasRef(), true, "and the slow one has still not answered");
-  clearTimeout(late);
-  running(engine)[0].close();
+  assert.equal(over, false, "and the slow one has still not answered");
+  slow.release();
+  await desktops.settled();
+  // The one look, and the last of the close that its eight hours brought: the ticks it was busy through queued no other behind them.
+  assert.deepEqual(slow.asked, ["/documents", "/document", "/documents", "/documents"]);
 });
 
 test("a copy back and the look on a close wait their turn at the desktop", async (t) => {
@@ -804,17 +806,43 @@ test("a copy back and the look on a close wait their turn at the desktop", async
   assert.deepEqual(draftsOf(root), []);
 });
 
-test("a file too large or unreadable never blocks the good one, and other files are named without being fetched", async (t) => {
+test("a document too large is never swapped for another file: the draft stays, and the copy and the close say which", async (t) => {
+  const { desktops, engine, root } = await installation(t);
+  await desktops.open(ana, { path: DOCUMENT.name });
+  save(engine, "report.pdf", Buffer.from("an export"));
+  save(engine);
+  await look(desktops);
+  save(engine, DOCUMENT.name, Buffer.alloc(DESKTOP_DOCUMENT_BYTES + 1));
+  await look(desktops);
+  assert.match((await desktops.copyBack(ana)).error, /^"report.ods": the saved file is over/);
+  const closed = await desktops.close(ana);
+  assert.equal(closed.draft.file, "report.ods");
+  assert.match(closed.warning, /could not be kept as a draft: "report.ods": the saved file is over/);
+  await desktops.open(ana, { draft: "resume" });
+  assert.equal((await desktops.read(ana)).content.toString(), EDITED.toString(), "the last good version");
+});
+
+test("a file below the one copied blocks nothing and is named without being fetched", async (t) => {
   const { desktops, engine } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
+  save(engine, "older.odt", Buffer.alloc(DESKTOP_DOCUMENT_BYTES + 1));
   save(engine, "report.docx", Buffer.from("good"));
-  save(engine, "huge.odt", Buffer.alloc(DESKTOP_DOCUMENT_BYTES + 1));
-  save(engine, "report.pdf", Buffer.from("an export"));
+  save(engine, "huge.pdf", Buffer.alloc(DESKTOP_DOCUMENT_BYTES + 1));
   const front = watched(engine, () => false);
   const copied = await desktops.copyBack(ana);
-  assert.deepEqual([copied.path, copied.notCopied], ["report.docx", ["huge.odt", "report.pdf"]]);
+  assert.deepEqual([copied.path, copied.notCopied], ["report.docx", ["older.odt", "huge.pdf"]]);
   assert.equal(front.asked.filter((path) => path === "/document").length, 1, "only the copied one was downloaded");
-  assert.match((await desktops.copyBack(ana, { file: "huge.odt" })).error, /over the .* bytes a file can be/);
+  assert.match((await desktops.copyBack(ana, { file: "huge.pdf" })).error, /over the .* bytes a file can be/);
+});
+
+test("a file still being saved is waited for, never passed over for an older one", async (t) => {
+  const { desktops, engine, workspace } = await installation(t);
+  await desktops.open(ana, { path: DOCUMENT.name });
+  save(engine, "older.odt", Buffer.from("older"));
+  save(engine);
+  running(engine)[0].behaviour = (req, res, container) => (req.url === "/document?name=report.ods" ? res.end("half") : engine.front(req, res, container));
+  assert.match((await desktops.copyBack(ana)).error, /still being saved/);
+  assert.deepEqual(await names(workspace, ana, ""), ["report.ods"]);
 });
 
 test("two documents made in one desktop keep a file each, and a name that reads as another is refused", async (t) => {
@@ -829,4 +857,35 @@ test("two documents made in one desktop keep a file each, and a name that reads 
   assert.equal(await text(workspace, ana, "invoice.odt"), "invoice");
   assert.match((await copy("invoice\u202Efdp.odt", "x")).error, /change how it reads/);
   assert.deepEqual(await names(workspace, ana, ""), ["invoice.odt", "letter.odt", "report.ods"]);
+});
+
+test("a joiner is part of a name; a mark that turns it around is refused, and is not shown", async (t) => {
+  const { desktops, engine, workspace } = await installation(t);
+  const family = "\u{1F468}\u200D\u{1F469}.ods";
+  await workspace.save(ana, { path: family, buffer: DOCUMENT.content });
+  await desktops.open(ana, { path: family });
+  save(engine, family);
+  assert.equal((await desktops.copyBack(ana)).path, `2-${family}`);
+  await desktops.close(ana);
+  assert.match((await desktops.open(ana, { path: DOCUMENT.name, as: "a\u202Eb.ods" })).error, /plain file name/);
+
+  await desktops.open(ana, { path: DOCUMENT.name });
+  save(engine, "x\u202Efdp.odt", Buffer.from("turned"));
+  save(engine);
+  assert.deepEqual((await desktops.copyBack(ana)).notCopied, ["x?fdp.odt"]);
+  save(engine, "y\u202Efdp.odt", Buffer.from("turned again"));
+  assert.equal((await desktops.close(ana)).draft.file, "y?fdp.odt");
+});
+
+test("an original found changed is never replaced again by that opening, even once it reads as before", async (t) => {
+  const { desktops, engine, workspace } = await installation(t);
+  await desktops.open(ana, { path: DOCUMENT.name, replace: true });
+  await workspace.write(ana, { path: DOCUMENT.name, content: "another's" });
+  save(engine);
+  assert.equal((await desktops.copyBack(ana)).path, "2-report.ods");
+  await workspace.write(ana, { path: DOCUMENT.name, content: DOCUMENT.content.toString() });
+  save(engine, DOCUMENT.name, Buffer.from("later"));
+  const later = await desktops.copyBack(ana);
+  assert.deepEqual([later.path, later.replaced, later.updated], ["2-report.ods", false, true]);
+  assert.equal(await text(workspace, ana, DOCUMENT.name), "the report");
 });

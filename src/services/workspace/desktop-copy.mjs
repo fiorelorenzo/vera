@@ -54,14 +54,14 @@ async function fetched(ask, file) {
   if (answer.status !== 200) throw said("a file of the desktop could not be read");
   // A file that is being written has not the length it was listed with, or another time right after.
   if (answer.body.length !== file.size || !(await listOf(ask)).files.some((now) => now.name === file.name && markOf(now) === markOf(file))) {
-    throw said("the document is still being saved: try again in a moment", { unfinished: true });
+    throw said("the document is still being saved: try again in a moment");
   }
   return answer.body;
 }
 
 /**
- * The file that was saved in the desktop and is not in the voice's folder: the newest document whose bytes are not the ones put in or last copied back. One that cannot be fetched (too large,
- * unreadable) is passed over for the next; only when there is no other is that the answer. One still being written is waited for, never passed over.
+ * The file that was saved in the desktop and is not in the voice's folder: the newest document whose bytes are not the ones put in or last copied back. When that one cannot be had (too large,
+ * unreadable, still being written) this throws, naming it: an older or lower file never stands in for it. A file after the chosen one is never fetched, so it blocks nothing.
  * `entry.safe` (name -> digest) says which bytes are in the folder; `entry.seen` (name -> what was last read of it) spares fetching a file that has not changed.
  * @param {(request: object) => Promise<{ status: number, body: Buffer }>} ask one request to the desktop's front
  * @param {{ only?: string, fresh?: boolean }} [options] `only` looks at one file of the desktop, by name
@@ -74,7 +74,6 @@ export async function unsaved(entry, ask, { only, fresh = false } = {}) {
     .filter((file) => only === undefined || file.name === only)
     .sort((a, b) => Number(EXPORTED.test(a.name)) - Number(EXPORTED.test(b.name)) || b.modified - a.modified);
   let found = null;
-  let problem = null;
   const others = [];
   let looked = 0;
   for (const file of candidates) {
@@ -94,16 +93,13 @@ export async function unsaved(entry, ask, { only, fresh = false } = {}) {
     try {
       bytes = await fetched(ask, file);
     } catch (error) {
-      if (error.unfinished) throw error;
-      problem ??= error;
-      others.push(file.name);
-      continue;
+      if (error.said) error.message = `${JSON.stringify(shownName(file.name))}: ${error.message}`;
+      throw error;
     }
     const sha256 = digest(bytes);
     entry.seen.set(file.name, { mark: markOf(file), sha256 });
     if (entry.safe.get(file.name) !== sha256) found = { name: file.name, sha256, bytes };
   }
-  if (!found && problem) throw problem;
   return { found, files, others, ended };
 }
 

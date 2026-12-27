@@ -110,7 +110,7 @@ const erase = createErasureRoute({
   remaining: (person) => workspaceRemaining({ workspace, egress: egressControl() }, person),
   // A person whose access ended keeps their files and loses their open desktop; a draft of it is kept like a file of theirs, until erased or its day is over.
   ended: (person) => desktops?.closePerson(person.userId),
-  exporters: workspaceExporters({ dir, egress: egressControl }),
+  exporters: workspaceExporters({ dir, drafts, egress: egressControl }),
 });
 
 const server = serveMcp({
