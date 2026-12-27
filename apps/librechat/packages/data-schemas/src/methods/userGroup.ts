@@ -759,10 +759,11 @@ export function createUserGroupMethods(
     let userRole = role;
     let memberIdOnTheSource = idOnTheSource;
 
-    /* TENANT-ONLY: also read for the person's extra roles, which no caller passes (tenant/rolesHeld.ts). */
+    /* TENANT-ONLY: with the tenant layer the account is also read for the person's extra roles, which no caller passes (tenant/rolesHeld.ts). */
+    const sumsRoles = Boolean(process.env.TENANT_ACCESS) && Boolean(userRole);
     let account: Pick<IUser, 'role' | 'idOnTheSource' | 'extraRoles'> | null = null;
-    /** Single lookup, for whichever identity fields the caller omitted and the extra roles. */
-    if (userRole !== null || memberIdOnTheSource === undefined) {
+    /** Single fallback lookup, for whichever identity fields the caller omitted (and the extra roles). */
+    if (userRole === undefined || memberIdOnTheSource === undefined || sumsRoles) {
       const User = mongoose.models.User as Model<IUser>;
       const query = User.findById(userId).select('role idOnTheSource extraRoles');
       if (session) {

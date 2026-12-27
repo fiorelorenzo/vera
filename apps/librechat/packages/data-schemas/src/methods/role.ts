@@ -770,7 +770,6 @@ export function createRoleMethods(
       }
       const role = { ...partitioned, _id: target._id };
       const isStillTargeted = async () => (await Role.exists(role)) != null;
-      await dropExtraRole(roleName, 'deleteRoleByName');
       const reassignedUserIds = await reassignMembersToUser(roleName, isStillTargeted);
       let deleted: IRole | null;
       try {
@@ -779,6 +778,7 @@ export function createRoleMethods(
         throw new RoleDeletionError('delete_failed', reassignedUserIds, error);
       }
       if (deleted) {
+        await dropExtraRole(roleName, 'deleteRoleByName');
         return { role: deleted, reassignedUserIds };
       }
       if (reassignedUserIds.length > 0) {
@@ -805,10 +805,10 @@ export function createRoleMethods(
   async function updateUsersByRole(oldRole: string, newRole: string): Promise<void> {
     const User = mongoose.models.User as Model<IUser>;
     const affectedUserIds = await findUserIdsByRole(oldRole);
-    await dropExtraRole(oldRole, 'updateUsersByRole');
     await User.updateMany(roleMembersFilter(oldRole, 'updateUsersByRole'), {
       $set: { role: newRole },
     });
+    await dropExtraRole(oldRole, 'updateUsersByRole');
     await invalidateAuthUserDocCache(affectedUserIds);
   }
 
