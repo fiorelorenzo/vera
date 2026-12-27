@@ -4,7 +4,7 @@
  * The third screen: a row for each kind of help with the products this person has or may connect. A press opens the flow the
  * Connections page uses, in this screen's place, and comes back to the rows when it ends.
  */
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CircleCheck } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
 import { useSearchParams } from 'react-router-dom';
@@ -128,6 +128,21 @@ export default function ToolsStep({ rows, state }: { rows: HelpRow[]; state: Con
   const door = doorOf(params, state);
   useResumeWizard();
 
+  /* Opening a connection takes away the button that was pressed, and closing it the wizard's own: the focus goes to what
+     took their place. */
+  const frame = useRef<HTMLDivElement>(null);
+  const wizard = useRef<HTMLDivElement>(null);
+  const connecting = door != null;
+  const wasConnecting = useRef(connecting);
+  useEffect(() => {
+    if (wasConnecting.current === connecting) {
+      return;
+    }
+    wasConnecting.current = connecting;
+    const heading = frame.current?.querySelector<HTMLElement>('[data-step-heading]');
+    (connecting ? wizard.current : heading)?.focus();
+  }, [connecting]);
+
   const open = (action: HelpAction) => {
     if (action.type === 'link') {
       setLinking(action.server);
@@ -138,16 +153,24 @@ export default function ToolsStep({ rows, state }: { rows: HelpRow[]; state: Con
 
   return (
     <PersonalScope>
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-5">
+      <div ref={frame} className="mx-auto flex w-full max-w-xl flex-col gap-5">
         {jobId ? <JobStatus id={jobId} /> : null}
         {door ? (
-          <DoorWizard
-            door={door}
-            state={state}
-            lang={lang}
-            onByAddress={() => open({ type: 'wizard', door: 'custom', extra: {} })}
-            onJob={setJobId}
-          />
+          <div
+            ref={wizard}
+            tabIndex={-1}
+            role="region"
+            aria-label={localize('com_welcome_tools_title')}
+            className="focus-visible:outline-hidden"
+          >
+            <DoorWizard
+              door={door}
+              state={state}
+              lang={lang}
+              onByAddress={() => open({ type: 'wizard', door: 'custom', extra: {} })}
+              onJob={setJobId}
+            />
+          </div>
         ) : (
           <>
             <Title

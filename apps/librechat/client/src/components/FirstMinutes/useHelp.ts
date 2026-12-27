@@ -35,8 +35,9 @@ export default function useHelp(wanted: boolean) {
     enabled &&
     (entries?.some((e) => e.auth.kind === 'messaging') === true || mine.some(isMessagingAccount));
   const linked = useLinkedAccounts(linkedWanted);
-  const { connectionStatus } = useMCPConnectionStatus({
-    enabled: enabled && (state?.signIns.length ?? 0) + (state?.mine.length ?? 0) > 0,
+  const statusWanted = enabled && (state?.signIns.length ?? 0) + (state?.mine.length ?? 0) > 0;
+  const { connectionStatus, isInitialLoading: statusLoading } = useMCPConnectionStatus({
+    enabled: statusWanted,
   });
 
   const rows = useMemo(
@@ -61,7 +62,8 @@ export default function useHelp(wanted: boolean) {
       connections.isInitialLoading ||
       (catalogWanted && catalog.isInitialLoading) ||
       (googleWanted && google.isInitialLoading) ||
-      (linkedWanted && linked.isInitialLoading));
+      (linkedWanted && linked.isInitialLoading) ||
+      (statusWanted && statusLoading));
 
   return { rows, state, loading };
 }

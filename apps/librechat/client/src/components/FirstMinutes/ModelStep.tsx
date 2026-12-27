@@ -1,8 +1,9 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("The first minutes").
  *
- * Before the first screen, for whoever administers an installation where no model can answer: the one screen with no way on
- * into a chat that would fail. It leads to Models and accounts, which leads back.
+ * Before the first screen, for whoever administers an installation where no model can answer: the one step with no Skip, so
+ * nobody is walked on into a chat that would fail, though one can always leave. It leads to Models and accounts, which leads
+ * back.
  */
 import { useId } from 'react';
 import { Button } from '@librechat/client';

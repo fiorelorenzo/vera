@@ -82,6 +82,7 @@ export default function VeraAnswerSection({
   onSettle,
   labelledBy,
   labels,
+  reset = true,
 }: {
   answer: VeraAnswerStyle;
   /** Her face beside the example, where faces are on. */
@@ -93,6 +94,8 @@ export default function VeraAnswerSection({
   labelledBy?: string;
   /** The page's own words for some of the rows, where she is the one asking. */
   labels?: Partial<Record<Key, TranslationKeys>>;
+  /** Whether the way back to how she was set up, or the line saying she is still so, is shown. */
+  reset?: boolean;
 }) {
   const localize = useLocalize();
   const headingId = useId();
@@ -143,20 +146,22 @@ export default function VeraAnswerSection({
           </p>
         </div>
       </figure>
-      <div className="flex flex-wrap items-center gap-2">
-        {chosen ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="min-h-11"
-            onClick={() => onChange({ part: 'answer', reset: true })}
-          >
-            {localize('com_vera_answer_reset')}
-          </Button>
-        ) : (
-          <p className="text-text-secondary text-xs">{localize('com_vera_answer_unset')}</p>
-        )}
-      </div>
+      {reset ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {chosen ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-11"
+              onClick={() => onChange({ part: 'answer', reset: true })}
+            >
+              {localize('com_vera_answer_reset')}
+            </Button>
+          ) : (
+            <p className="text-text-secondary text-xs">{localize('com_vera_answer_unset')}</p>
+          )}
+        </div>
+      ) : null}
     </section>
   );
 }

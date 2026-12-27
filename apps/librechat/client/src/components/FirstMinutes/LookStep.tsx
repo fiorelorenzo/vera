@@ -48,6 +48,7 @@ export default function LookStep({
         />
         <VeraLookSection
           labelledBy={headingId}
+          reset={false}
           look={look}
           own={own}
           starting={starting}

@@ -35,6 +35,7 @@ export default function AnswerStep({
       />
       <VeraAnswerSection
         labelledBy={headingId}
+        reset={false}
         labels={{ length: 'com_welcome_answer_length', address: 'com_welcome_answer_address' }}
         answer={answer}
         look={look}

@@ -5,24 +5,26 @@
  * is made, so every screen can be skipped; the screen a person is at is in the address and on their record, so a reload and a
  * second device stay where they were. A screen with nothing to offer this person is not one of theirs, and the count follows.
  */
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, X } from 'lucide-react';
 import { Button, useToastContext } from '@librechat/client';
-import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { FirstMinutesStep } from '~/data-provider';
 import {
   useVeraSave,
+  settleVera,
   useVeraQuery,
   FIRST_MINUTES_STEPS,
   useGetStartupConfig,
   saveFirstMinutesStep,
   useFirstMinutesQuery,
 } from '~/data-provider';
+import { errorStatus } from '~/components/TenantSettings/useTenantSettings';
 import useVeraFace from '~/components/MyAgents/useVeraFace';
 import { doorOf } from '~/components/Connections/door';
 import useAuthRedirect from '~/routes/useAuthRedirect';
-import { useEndFirstMinutes } from './account';
+import { firstName, useEndFirstMinutes } from './account';
 import { NotificationSeverity } from '~/common';
 import { Loading } from '~/components/Loading';
 import { firstQuestion } from './question';
@@ -34,15 +36,8 @@ import ToolsStep from './ToolsStep';
 import LookStep from './LookStep';
 import useHelp from './useHelp';
 
-/** The first name to greet the person by: none where their record holds only what their address says. */
-function firstName(name: string | undefined, email: string | undefined): string | undefined {
-  const full = name?.trim() ?? '';
-  const first = full.split(/\s+/)[0];
-  if (!first || first.includes('@') || full === email?.split('@')[0]) {
-    return undefined;
-  }
-  return first;
-}
+/** How long leaving waits for what is still being saved: the person is let in either way. */
+const SAVE_WAIT_MS = 4000;
 
 /** The page: the way to leave at the top, one screen in the middle, the steps at the foot. */
 function Page({
@@ -104,9 +99,17 @@ export default function FirstMinutes() {
   const end = useEndFirstMinutes();
 
   const saved = status.data?.step ?? null;
+  /* The head says they are over, on an account this page still holds as in them: another device or tab ended them. */
+  const over = status.data != null && saved == null;
   const modelFirst = status.data?.ready === false && status.data.admin;
-  const loading =
+  /* The first load alone waits: a read asked again after it failed must not take the open screen, and its fields, away. */
+  const reading =
     status.data == null || startup.isInitialLoading || vera.isInitialLoading || help.loading;
+  const loaded = useRef(false);
+  loaded.current ||= !reading;
+  const loading = !loaded.current;
+  /* Whether she is theirs could not be told: where they are is left on the record as it was. */
+  const veraUnread = vera.data == null && vera.isError && errorStatus(vera.error) !== 404;
 
   /* A screen with nothing to offer is none of theirs. */
   const screens = FIRST_MINUTES_STEPS.filter((each) => {
@@ -124,6 +127,13 @@ export default function FirstMinutes() {
   const index = screens.indexOf(current);
   const shown = !loading && saved != null && !modelFirst;
 
+  /* Cleared on the page's own record too, or the app would send them back here. */
+  useEffect(() => {
+    if (over) {
+      end('/c/new');
+    }
+  }, [over, end]);
+
   useEffect(() => {
     if (shown && step !== current) {
       navigate({ pathname: `/welcome/${current}`, search }, { replace: true });
@@ -132,13 +142,13 @@ export default function FirstMinutes() {
 
   const kept = useRef<FirstMinutesStep>();
   useEffect(() => {
-    if (!shown || current === (kept.current ?? saved)) {
+    if (!shown || veraUnread || current === (kept.current ?? saved)) {
       return;
     }
     kept.current = current;
     /* One the head does not take is written again with the next screen. */
     saveFirstMinutesStep(current).catch(() => undefined);
-  }, [shown, current, saved]);
+  }, [shown, veraUnread, current, saved]);
 
   /* The new screen's question takes the focus; the first screen drawn leaves it where the page put it. */
   const drawn = useRef<FirstMinutesStep>();
@@ -152,14 +162,26 @@ export default function FirstMinutes() {
     drawn.current = current;
   }, [shown, current]);
 
-  const leave = useCallback(() => {
-    flush();
-    end('/c/new');
-  }, [flush, end]);
+  /* The chat opens once what was chosen is on the head and her face has been read again. */
+  const [closing, setClosing] = useState(false);
+  const closed = useRef(false);
+  const close = useCallback(
+    async (to: string) => {
+      if (closed.current) {
+        return;
+      }
+      closed.current = true;
+      setClosing(true);
+      await Promise.race([
+        settleVera(),
+        new Promise((resolve) => setTimeout(resolve, SAVE_WAIT_MS)),
+      ]);
+      end(to);
+    },
+    [end],
+  );
+  const leave = useCallback(() => void close('/c/new'), [close]);
 
-  if (status.data != null && saved == null) {
-    return <Navigate to="/c/new" replace={true} />;
-  }
   if (status.isError && status.data == null) {
     return (
       <Page onLeave={leave}>
@@ -177,7 +199,7 @@ export default function FirstMinutes() {
       </Page>
     );
   }
-  if (loading) {
+  if (loading || over) {
     return (
       <Page onLeave={leave}>
         <div className="flex justify-center">
@@ -204,9 +226,8 @@ export default function FirstMinutes() {
       go(next);
       return;
     }
-    flush();
     const question = localize(firstQuestion(help.rows, new Date().getHours()));
-    end(`/c/new?prompt=${encodeURIComponent(question)}`);
+    void close(`/c/new?prompt=${encodeURIComponent(question)}`);
   };
 
   const body = () => {
@@ -265,10 +286,22 @@ export default function FirstMinutes() {
             <p className="text-text-secondary text-sm">
               {localize('com_welcome_progress', { 0: index + 1, 1: screens.length })}
             </p>
-            <Button type="button" variant="ghost" className="ml-auto min-h-11" onClick={forward}>
+            <Button
+              type="button"
+              variant="ghost"
+              className="ml-auto min-h-11"
+              disabled={closing}
+              onClick={forward}
+            >
               {localize('com_ui_skip')}
             </Button>
-            <Button type="button" variant="primary" className="min-h-11" onClick={forward}>
+            <Button
+              type="button"
+              variant="primary"
+              className="min-h-11"
+              loading={closing}
+              onClick={forward}
+            >
               {localize(index === screens.length - 1 ? 'com_welcome_start' : 'com_welcome_next')}
             </Button>
           </>

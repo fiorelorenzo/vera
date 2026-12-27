@@ -9,7 +9,7 @@ const { logger } = require('@librechat/data-schemas');
 const { rootSpec } = require('./tenantVera');
 const db = require('~/models');
 
-/** The four screens, in order. The client's list is the same (`client/src/components/FirstMinutes/steps.ts`). */
+/** The four screens, in order. The client's list is the same (`client/src/data-provider/FirstMinutes/index.ts`). */
 const STEPS = Object.freeze(['look', 'answer', 'tools', 'notify']);
 
 /** What kind of provider `agent`'s model is on (`TENANT_MODEL_PROVIDERS`), when the tenant declares it. */

@@ -48,6 +48,7 @@ export default function VeraLookSection({
   onChange,
   onSettle,
   labelledBy,
+  reset = true,
 }: {
   /** What she wears now: the starting look with this person's parts over it. */
   look: FaceLook;
@@ -58,6 +59,8 @@ export default function VeraLookSection({
   onSettle: () => void;
   /** A heading of the page's own, in place of the section's. */
   labelledBy?: string;
+  /** Whether the way back to how she was set up is offered. */
+  reset?: boolean;
 }) {
   const localize = useLocalize();
   const headingId = useId();
@@ -124,7 +127,7 @@ export default function VeraLookSection({
             )}
           />
         </Button>
-        {Object.keys(own).length > 0 ? (
+        {reset && Object.keys(own).length > 0 ? (
           <Button
             type="button"
             variant="ghost"

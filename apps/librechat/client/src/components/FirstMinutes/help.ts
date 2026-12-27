@@ -28,6 +28,9 @@ const PRODUCTS = {
 export type HelpKind = keyof typeof PRODUCTS;
 export const HELP_KINDS = Object.keys(PRODUCTS) as HelpKind[];
 
+/** A catalog name that says two products in English, as the two names the person's language joins. */
+const NAMES: Partial<Record<string, string[]>> = { atlassian: ['Jira', 'Confluence'] };
+
 /** A connector a person only signs in to, told by its address where the catalog is not theirs to read. */
 const HOSTS: Record<string, string> = {
   'mcp.linear.app': 'linear',
@@ -153,7 +156,10 @@ export function helpRows(sources: HelpSources, lang: string): HelpRow[] {
       if (!connected && own.length > 0) action = finishing(own[0], sources);
       else if (!connected && entry) action = adding(entry, sources);
       if (!connected && !action) return [];
-      const name = entry?.name ?? serverTitle(own[0], lang);
+      const parts = entry && NAMES[id];
+      const name = parts
+        ? new Intl.ListFormat(lang).format(parts)
+        : (entry?.name ?? serverTitle(own[0], lang));
       const logo: LogoRef = entry
         ? { kind: 'catalog', id: entry.id }
         : { kind: 'connector', name: String(own[0].name) };

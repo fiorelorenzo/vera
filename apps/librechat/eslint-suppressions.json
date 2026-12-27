@@ -73,11 +73,6 @@
       "count": 1
     }
   },
-  "client/src/components/Chat/GetStarted.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
   "client/src/components/Chat/Input/CodeApprovalMenu.tsx": {
     "design/disabled-recipe": {
       "count": 1
