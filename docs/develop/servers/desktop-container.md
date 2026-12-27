@@ -67,7 +67,7 @@ What was saved in the app and not copied back outlives the desktop for **24 hour
 - It does not count in the person's quota: a person can hold up to 25 MiB for each voice outside it, for at most 24 hours.
 - The next opening by the same person and voice is told of it (which file, when it was saved, until when, whether it replaces the original) and does nothing else until it is taken up (`draft: "resume"`) or left (`draft: "discard"`, which deletes it once the desktop asked for is there). Taken up, it keeps the saving rule of its first opening.
 - It is deleted when it is copied back or left, when the file is saved back to what the folder holds, and after its day, also when nobody opens anything (the service stays up while a draft is kept; one stopped by hand deletes it at its next start, and never offers an old one).
-- Ending a person's access closes their desktops and keeps the draft, like their files, for what is left of its day. Erasing them deletes it.
+- Ending a person's access closes their desktops and keeps the draft, like their files, for what is left of its day. Erasing them deletes it, and their export holds it while it is kept.
 - **A temporary chat keeps none**: the caller says so (`temporary: true`) and no draft is written, offered or removed. It never shares a desktop with a normal chat: an opening whose `temporary` differs from the open desktop's is refused. The head's mark (`vera/temporary`) does not reach a desktop yet: the tools that will open one have to pass it on. A copy back writes into the folder, as `workspace_write` does in a temporary chat.
 
 ## Run
