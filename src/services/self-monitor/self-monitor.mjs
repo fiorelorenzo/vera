@@ -355,6 +355,7 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
 
   const events = owed(state, { now: at.getTime(), quietUntil: quiet });
   if (events.length > 0) {
+    // The installation's health is its owner's to hear.
     const owner = ownerUserIdOf(tenant);
     if (owner === null) {
       log(`${events.length} change${events.length === 1 ? "" : "s"} to tell, and the tenant has no access.ownerUserId to tell them to: set it (the installer does once the first administrator exists)`);
@@ -368,7 +369,7 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
             state = settle(state, message.covers);
             continue;
           }
-          const result = await push(message.payload, { tenant, now: at.getTime() });
+          const result = await push(message.payload, { userId: owner, tenant, now: at.getTime() });
           if (reached(result)) {
             state = settle(state, message.covers, message.payload.tag);
             log(`told the owner: ${message.payload.from}`);

@@ -9,7 +9,10 @@ import http from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { useInboxTenant } from "../../shared/multi-user.fixture.mjs";
+import { USERS, useInboxTenant } from "../../shared/multi-user.fixture.mjs";
+
+/** Whose pushes these are: the installation's one person. */
+const ME = USERS.owner.uid;
 
 let dir;
 let server;
@@ -35,7 +38,9 @@ before(async () => {
   useInboxTenant(dir);
   process.env.LIBRECHAT_PUSH_FILE = join(dir, "subscriptions.json");
   process.env.LIBRECHAT_PRESENCE_FILE = join(dir, "presence.json");
-  ({ say, sayQuietly } = await import("./librechat-say.mjs"));
+  const real = await import("./librechat-say.mjs");
+  say = (args, deps) => real.say({ userId: ME, ...args }, deps);
+  sayQuietly = (args) => real.sayQuietly({ userId: ME, ...args });
 });
 after(() => {
   server.close();
@@ -45,7 +50,7 @@ beforeEach(() => {
   posted.length = 0;
   status = 202;
   body = { messageId: "held-1", conversationId: "conv-9", deferred: true };
-  writeFileSync(process.env.LIBRECHAT_PUSH_FILE, JSON.stringify([{ endpoint: "https://push/phone", keys: {}, deviceId: "phone", kind: "mobile" }]));
+  writeFileSync(process.env.LIBRECHAT_PUSH_FILE, JSON.stringify([{ endpoint: "https://push/phone", keys: {}, deviceId: "phone", kind: "mobile", userId: ME }]));
   writeFileSync(process.env.LIBRECHAT_PRESENCE_FILE, "{}");
 });
 

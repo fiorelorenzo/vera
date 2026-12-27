@@ -262,7 +262,7 @@ export function createStore({ root, limits: overrides } = {}) {
     const count = Math.min(Math.max(Number(limit) || 30, 1), limits.historyEntries);
     let raw;
     try {
-      raw = await git(id, ["log", `-n${count}`, "--no-renames", "--name-only", "--format=%x1e%H%x1f%cI%x1f%an%x1f%s%x1f%(trailers:only,unfold)%x1d", ...(path ? ["--", checkPath(path, limits)] : [])]);
+      raw = await git(id, ["log", `-n${count}`, "--no-renames", "--name-only", "-z", "--format=%x1e%H%x1f%cI%x1f%an%x1f%s%x1f%(trailers:only,unfold)%x1d", ...(path ? ["--", checkPath(path, limits)] : [])]);
     } catch {
       return [];
     }
@@ -283,7 +283,7 @@ export function createStore({ root, limits: overrides } = {}) {
           chat: t.Chat ?? null,
           op: t.Op ?? null,
           undoes: t.Undoes ?? null,
-          paths: names.split("\n").filter(Boolean),
+          paths: names.split("\0").map((name) => name.replace(/^\n/, "")).filter(Boolean),
         };
       });
   }
@@ -335,7 +335,7 @@ export function createStore({ root, limits: overrides } = {}) {
       }
       // The commit that started a project holds every starting page at once, and nothing seeds them again.
       if ((await git(id, ["show", "-s", "--format=%(trailers:key=Op,valueonly)", sha])).trim() === "frame") throw new ProjectError("invalid", "the starting pages cannot be undone: edit or delete them one by one");
-      const paths = (await git(id, ["show", "--no-renames", "--name-only", "--format=", sha])).split("\n").filter(Boolean);
+      const paths = (await git(id, ["show", "--no-renames", "--name-only", "-z", "--format=", sha])).split("\0").filter(Boolean);
       try {
         await git(id, ["revert", "--no-commit", sha]);
         const staged = await git(id, ["diff", "--cached", "--name-only"]);

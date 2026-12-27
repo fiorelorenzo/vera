@@ -115,7 +115,7 @@ function noSubscriptionsReason() {
 }
 /** Written by the api container through a bind mount, read here: the sender holds the VAPID
  * private key and the container never does. */
-const subscriptionFile = () => process.env.LIBRECHAT_PUSH_FILE ?? path.join(pushStateDir(), "subscriptions.json");
+export const subscriptionFile = () => process.env.LIBRECHAT_PUSH_FILE ?? path.join(pushStateDir(), "subscriptions.json");
 /** Which devices are looking at the chat right now, posted by every open page (push-routing.mjs). */
 const presenceFile = () => process.env.LIBRECHAT_PRESENCE_FILE ?? path.join(path.dirname(subscriptionFile()), "presence.json");
 const MOBILE_DELAY_MS = Number(process.env.PUSH_MOBILE_DELAY_MS ?? DEFAULT_MOBILE_DELAY_MS);
@@ -132,15 +132,17 @@ function routingTenant(deps) {
   return loadTenant(tenantDir());
 }
 
-/** Keeps what belongs to the push recipient. An entry with no `userId` belongs to the owner. */
-function forRecipient(tenant, userId) {
-  const recipient = recipientOf(tenant, userId);
-  const owner = ownerUserIdOf(tenant);
-  const keep = (entry) => {
-    const id = entry?.userId === undefined || entry?.userId === null || entry?.userId === "" ? owner : entry.userId;
-    return recipient !== null && id === recipient;
-  };
+/** Keeps what belongs to the push recipient. A push that names nobody, and an entry that names nobody, match nothing. */
+function forRecipient(userId) {
+  const recipient = recipientOf(userId);
+  const keep = (entry) => recipient !== null && entry?.userId === recipient;
   return { recipient, keep };
+}
+
+/** A push that names no person reaches nobody, said by the tag it would have had and never by its words. */
+function unaddressed(payload) {
+  logPush(`not sent: this push names no person (tag ${payload?.tag ?? "none"})`);
+  return { sent: 0, failed: [], dropped: 0, reason: "the push names no person" };
 }
 
 /** Presence entries (`{ [deviceId]: { ..., userId } }`) of the recipient alone. */
@@ -149,12 +151,12 @@ const presenceOf = (presence, scope) => Object.fromEntries(Object.entries(presen
 /** The inbox token of the recipient: the sender entry whose `userId` is the recipient's, else their own notice token, never another
  * user's (a recipient with neither is refused, saying who). */
 function tokenFor(tenant, userId) {
-  const recipient = recipientOf(tenant, userId);
+  const recipient = recipientOf(userId);
   const sender = recipient === null ? undefined : (tenant.inbox?.senders ?? []).find((s) => s.userId === recipient);
   if (!sender) {
     const own = recipient === null ? null : noticeToken(recipient, tenant.id);
     if (own) return own;
-    throw new Error(`no inbox sender for user ${recipient ?? "(the owner, unknown)"}: this installation has several users and a message is posted only with the recipient's own sender token or notice token`);
+    throw new Error(`no inbox sender for user ${recipient ?? "(none named)"}: this installation has several users and a message is posted only with the recipient's own sender token or notice token`);
   }
   const file = resolveCredentialPath(clientsDir(), tenant, tenant.credentials[sender.tokenRef]);
   try {
@@ -336,7 +338,8 @@ async function deliver(subscriptions, payload, send) {
  */
 export async function pushToSubscribers(payload, { now = Date.now(), send = sendPush, schedule = scheduleEscalation, userId, tenant: given } = {}) {
   const message = stamped(payload, now);
-  const scope = forRecipient(routingTenant({ tenant: given }), userId);
+  const scope = forRecipient(userId);
+  if (scope.recipient === null) return unaddressed(message);
   const subscriptions = readJson(subscriptionFile(), []);
   const mine = Array.isArray(subscriptions) ? subscriptions.filter(scope.keep) : [];
   if (mine.length === 0) {
@@ -363,7 +366,8 @@ export async function pushToSubscribers(payload, { now = Date.now(), send = send
  */
 export async function pushToEveryDevice(payload, { send = sendPush, now = Date.now(), userId, tenant: given } = {}) {
   const message = stamped(payload, now);
-  const scope = forRecipient(routingTenant({ tenant: given }), userId);
+  const scope = forRecipient(userId);
+  if (scope.recipient === null) return unaddressed(message);
   const subscriptions = readJson(subscriptionFile(), []);
   const mine = Array.isArray(subscriptions) ? subscriptions.filter(scope.keep) : [];
   if (mine.length === 0) {
@@ -376,18 +380,18 @@ export async function pushToEveryDevice(payload, { send = sendPush, now = Date.n
 
 /** Whether a page of the recipient is in front of them now: what would be pushed is then on their screen. */
 export function isLooking({ userId, now = Date.now(), tenant: given } = {}) {
-  const scope = forRecipient(routingTenant({ tenant: given }), userId);
+  const scope = forRecipient(userId);
   return !shouldEscalate(presenceOf(readJson(presenceFile(), {}), scope), now);
 }
 
 /**
- * The user ids that have a push subscription, one each (null for the owner's: an entry with no `userId`), read from the same file
+ * The user ids that have a push subscription, one each, read from the same file
  * `pushToSubscribers` sends to. Who an artifact shared with everyone is pushed to (`src/services/escalation/artifacts-watch.mjs`).
  */
 export function subscriberIds() {
   const stored = readJson(subscriptionFile(), []);
   const ids = new Set();
-  for (const entry of Array.isArray(stored) ? stored : []) ids.add(entry?.userId === undefined || entry?.userId === null || entry?.userId === "" ? null : String(entry.userId));
+  for (const entry of Array.isArray(stored) ? stored : []) if (recipientOf(entry?.userId)) ids.add(entry.userId);
   return [...ids];
 }
 
@@ -429,7 +433,7 @@ function scheduleEscalation(job) {
  * the test; `deps` as in `pushToSubscribers`. */
 export async function escalate(job, { now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), send = sendPush, tenant: given } = {}) {
   await sleep(job.delayMs);
-  const scope = forRecipient(routingTenant({ tenant: given }), job.userId);
+  const scope = forRecipient(job.userId);
   if (!shouldEscalate(presenceOf(readJson(presenceFile(), {}), scope), now())) {
     logPush("escalation skipped: he is looking at the chat");
     return { sent: 0, skipped: true };
@@ -466,9 +470,9 @@ export async function escalate(job, { now = () => Date.now(), sleep = (ms) => ne
 export async function closeNotifications({ tags = [], conversationId, exceptEndpoint, at, userId } = {}, { send = sendPush, now = Date.now(), tenant: given } = {}) {
   const request = parseCloseRequest({ tags, conversationId, exceptEndpoint, at: at ?? now }, now);
   if (!request) return { sent: 0, failed: [], dropped: 0, reason: "nothing to close" };
-  /** A close that names its recipient (`userId`, null = the owner's) reaches only that person's devices; one that does not, only the
+  /** A close that names its recipient (`userId`) reaches only that person's devices; one that does not, only the
    * devices the ledger says took the push. */
-  const keep = userId === undefined ? () => true : forRecipient(routingTenant({ tenant: given }), userId).keep;
+  const keep = userId === undefined ? () => true : forRecipient(userId).keep;
   recordClosed(closedFile(), request, request.at, now);
   const stored = readJson(subscriptionFile(), []);
   const subscriptions = Array.isArray(stored) ? stored.filter(keep) : [];
@@ -588,8 +592,10 @@ async function main() {
   }
   const args = parseArgs(process.argv.slice(2));
 
+  // Run by hand on the host, for nobody in particular: it speaks to the installation's owner.
+  const userId = ownerUserIdOf(routingTenant());
   if (args.probe) {
-    const result = await probe().then((status) => ({ ok: true, status }), (error) => ({ ok: false, error: String(error.message ?? error) }));
+    const result = await probe({ userId }).then((status) => ({ ok: true, status }), (error) => ({ ok: false, error: String(error.message ?? error) }));
     console.log(JSON.stringify(result));
     process.exit(result.ok ? 0 : 1);
   }
@@ -600,7 +606,7 @@ async function main() {
       ? fs.readFileSync(0, "utf8")
       : fs.readFileSync(args.textFile, "utf8");
   }
-  const result = await say({ text, from: args.from, conversationId: args.conversationId });
+  const result = await say({ text, from: args.from, conversationId: args.conversationId, userId });
   console.log(args.json ? JSON.stringify(result) : result.notified ? `notified ${result.push.sent} device(s): no conversation to post into` : `${result.deferred ? "queued" : "posted"} ${result.messageId} into ${result.conversationId}`);
 }
 

@@ -4,8 +4,8 @@
 // A profile is usable when it is one of the tenant's browser mounts, or one the Settings area made (`<state>/settings/
 // browser-profiles.json`, one record per profile with its owner) and the box's own registry still lists. A profile of the
 // machine that is neither is nobody's here, as in `src/services/settings/browsers.mjs`, unless the tenant set
-// `browserPanel.machineProfiles`: then it is listed too, and it is the installation owner's. A mount is reached by
-// `canReachServer` and a made profile by the person it was made for (a record with no owner is the installation owner's);
+// `browserPanel.machineProfiles`: then it is listed too, and it is the installation's, the owner's to use. A mount is reached by
+// `canReachServer` and a made profile by the person it was made for (a record of one with no owner is nobody's);
 // no role overrides an owner.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,8 +66,8 @@ export function allProfiles({ mounts, registry, records, machine = false }) {
     if ((!record?.createdBy && !machine) || !Number.isInteger(port) || taken.has(r.name) || taken.has(port)) continue;
     taken.add(r.name).add(port);
     // The registry's own name, as typed: the chip says `e2e-scratch`, not a prettified guess. A machine profile has no record, so
-    // no owner: the installation owner's.
-    out.push({ name: r.name, port, pictures: true, label: { it: storedLabel(r.name) ?? r.name, en: storedLabel(r.name) ?? r.name }, handoffName: r.name, mount: null, owner: normalizeEmail(record?.owner) || null });
+    // no owner: the installation's (`machine`).
+    out.push({ name: r.name, port, pictures: true, label: { it: storedLabel(r.name) ?? r.name, en: storedLabel(r.name) ?? r.name }, handoffName: r.name, mount: null, owner: normalizeEmail(record?.owner) || null, ...(record?.createdBy ? {} : { machine: true }) });
   }
   return out;
 }
@@ -75,12 +75,14 @@ export function allProfiles({ mounts, registry, records, machine = false }) {
 /** Whether `caller` may use `profile` (an entry of `allProfiles`). */
 export function mayUseProfile(tenant, caller, profile) {
   if (profile.mount) return canReachServer(tenant, caller, profile.mount);
-  return profile.owner ? profile.owner === normalizeEmail(caller?.email) : caller?.isOwner === true;
+  // A profile of the box's own is the installation's, its owner's to use; one made here with no owner is nobody's.
+  if (profile.machine) return caller?.isOwner === true;
+  return Boolean(profile.owner) && profile.owner === normalizeEmail(caller?.email);
 }
 
 /**
  * Whether `caller` may use the profile the HOST calls `name` (a handoff's, a screen's): the mount that drives it, a profile
- * Settings made, or with `browserPanel.machineProfiles` any other (the installation owner's). Only the records are read, so it
+ * Settings made, or with `browserPanel.machineProfiles` any other (the installation's). Only the records are read, so it
  * needs no browser: whether the profile exists is the handoff's own question.
  */
 export function mayUseProfileNamed(tenant, caller, name, records) {
@@ -89,7 +91,7 @@ export function mayUseProfileNamed(tenant, caller, name, records) {
   const record = Object.hasOwn(records, name) ? records[name] : null;
   if (!record?.createdBy) return tenant.browserPanel?.machineProfiles === true && caller?.isOwner === true;
   const owner = normalizeEmail(record.owner) || null;
-  return owner ? owner === normalizeEmail(caller?.email) : caller?.isOwner === true;
+  return owner !== null && owner === normalizeEmail(caller?.email);
 }
 
 /** The entry that `name` names, by its panel name or by the registry's own: what `?browser=<name>` and a handoff resolve through. */

@@ -42,25 +42,16 @@ after(() => rmSync(home, { recursive: true, force: true }));
 test("broker: a gate made with a user carries it, and list({ userId }) keeps that person's gates only", async () => {
   const a = await broker.create({ runId: "task-a", question: "Ship it?", options: ["ship", "hold"], userId: USERS.alice.uid });
   const b = await broker.create({ runId: "task-b", question: "Merge it?", options: ["merge", "hold"], userId: USERS.bob.uid });
-  const old = await broker.create({ runId: "task-old", question: "Old?", options: ["yes", "no"] });
   const ids = async (filter) => (await broker.list({ status: "pending", ...filter })).gates.map((g) => g.id).sort();
 
   assert.deepEqual(await ids({ userId: USERS.alice.uid }), [a.gateId]);
   assert.deepEqual(await ids({ userId: USERS.bob.uid }), [b.gateId]);
-  assert.deepEqual(await ids({ userId: null }), [old.gateId], "null asks for the unstamped ones");
-  assert.deepEqual(await ids({}), [a.gateId, b.gateId, old.gateId].sort(), "no filter is the service's own view of everything");
-  const listed = (await broker.list({ gateId: a.gateId })).gates[0];
-  assert.equal(listed.userId, USERS.alice.uid);
-  assert.equal("userId" in (await broker.list({ gateId: old.gateId })).gates[0], false);
+  assert.deepEqual(await ids({}), [a.gateId, b.gateId].sort(), "no filter is the service's own view of everything");
+  assert.equal((await broker.list({ gateId: a.gateId })).gates[0].userId, USERS.alice.uid);
 });
 
-test("broker: a gate made with no user is written exactly as before, with no userId in the file", async () => {
-  const made = await broker.create({ runId: null, kind: "password", question: "Type it", options: ["Cancel"] });
-  const record = JSON.parse(readFileSync(join(gatesDir, `${made.gateId}.json`), "utf8"));
-  assert.deepEqual(Object.keys(record).sort(), ["createdAt", "id", "kind", "options", "question", "runId"]);
-  const stamped = await broker.create({ runId: null, kind: "handoff", question: "Take over", options: ["Done"], userId: USERS.bob.uid });
-  assert.equal(JSON.parse(readFileSync(join(gatesDir, `${stamped.gateId}.json`), "utf8")).userId, USERS.bob.uid);
-  await assert.rejects(() => broker.create({ question: "x", userId: "  " }), /userId/);
+test("broker: a gate for nobody is not written", async () => {
+  for (const userId of [undefined, null, "  "]) await assert.rejects(() => broker.create({ question: "x", userId }), /userId/);
 });
 
 // --- delivery: whose devices ------------------------------------------------------------------------------
@@ -95,13 +86,10 @@ test("delivery: a screen handoff is pushed as a head path (no link), to the pers
   assert.deepEqual([outcome.decisionId, outcome.userId], ["head", USERS.bob.uid]);
 });
 
-test("delivery: an unstamped gate is pushed with no recipient argument", async () => {
+test("delivery: an unstamped gate is pushed to no named person, which reaches nobody", async () => {
   const solo = delivery();
   await solo.deliver(gateOf());
-  assert.equal(solo.pushes[0].length, 1);
-  const none = delivery();
-  await none.deliver(gateOf({ kind: "password" }));
-  assert.equal(none.pushes[0].length, 1);
+  assert.deepEqual(solo.pushes[0][1], { userId: null });
 });
 
 test("closing: each person's answered gates are closed on that person's devices", async () => {

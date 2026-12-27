@@ -194,6 +194,7 @@ export function createSecretStore({
     if (!NONCE.test(String(nonce))) return refuse("badRequest", "the field reference is malformed");
     if (!ASKERS.includes(initiator)) return refuse("initiatorNotAllowed", "only a person's conversation or a dispatched worker may ask for a password, never a scheduled, memory or unidentified run");
     if (!profile) return refuse("unknownProfile", "the browser profile could not be identified");
+    if (typeof userId !== "string" || !userId) return refuse("unknownProfile", "nobody is known to own this browser profile, so nobody can be asked for its password");
     if (!Number.isInteger(cdpPort)) return refuse("badRequest", "no browser profile was named");
     if (typeof claimKey !== "string" || !KEY_CHARS.test(claimKey)) return refuse("badRequest", "the request carries no claim key");
     const text = { label: clean(label, 80), reason: clean(reason, 200), title: clean(title, 100) };
@@ -218,7 +219,7 @@ export function createSecretStore({
     const id = randomUUID();
     const t = now();
     const e = {
-      id, claimKeyHash: tokenHash(claimKey), gateId: null, userId: typeof userId === "string" && userId ? userId : null, origin: pinned, nonce, uid: typeof uid === "string" ? uid.slice(0, 40) : null,
+      id, claimKeyHash: tokenHash(claimKey), gateId: null, userId, origin: pinned, nonce, uid: typeof uid === "string" ? uid.slice(0, 40) : null,
       ...text, profile, cdpPort, initiator, runId: runId ? String(runId).slice(0, 80) : null,
       status: SECRET_STATUS.PENDING, createdAt: t, expiresAt: t + requestTtlMs, valueExpiresAt: null, value: null, length: 0,
     };

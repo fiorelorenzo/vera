@@ -5,8 +5,8 @@
 // renders it or fetches anything it mentions.
 //
 // Whose it is: a page carries the `userId` of the person whose conversation created it
-// (the signed identity of the call, `access.stamp`), and a page with none is the owner's, which is how every page written
-// before there were several users stays the owner's. Every call that serves a person takes its caller last and sees only
+// (the signed identity of the call, `access.stamp`), and a page with none is nobody's: none is created without one,
+// and the ones an earlier release wrote are given to the owner as the service starts (`../../erasure/unowned.mjs`). Every call that serves a person takes its caller last and sees only
 // the pages that person owns: another person's id is "no page with id" like one that never existed, a parent has to be
 // one's own, and the count and size caps are each person's own, so one person filling theirs never refuses another.
 import { newId } from "./store.mjs";

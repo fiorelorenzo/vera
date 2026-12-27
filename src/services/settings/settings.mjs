@@ -206,7 +206,10 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   /** The probes of the voices the caller may use (`initiative-sources.mjs`); none while the configuration does not load. */
   async function initiativeProbes(caller) {
     const { tenant } = await current();
-    return tenant === null ? { voices: [] } : initiativeSources(tenant, caller);
+    if (tenant === null) return { voices: [] };
+    /** A browser side that cannot be asked costs the visits of this answer and nothing else. */
+    const signIns = await browsers.signInsByMount().catch(() => ({}));
+    return initiativeSources(tenant, caller, signIns);
   }
 
   /** Which of the listed tools a round may call (`initiative-sources.mjs`); none while the configuration does not load. */

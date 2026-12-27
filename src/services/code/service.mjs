@@ -45,7 +45,7 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
   const place = (card) => chatStrings(languages.of(card)).code;
   // The board asks it what became of a ready card, and it offers the board new ones.
   let ready;
-  const board = createBoard({ place, store, tracker, projects, limits, architectures, owner, strings: strings?.waits, ready: { keeps: (card, fresh) => ready.keeps(card, fresh), seen: (key, fresh) => ready.seen(key, fresh), take: (key) => ready.take(key), look: () => ready.look() }, now, log });
+  const board = createBoard({ place, store, tracker, projects, limits, architectures, strings: strings?.waits, ready: { keeps: (card, fresh) => ready.keeps(card, fresh), seen: (key, fresh) => ready.seen(key, fresh), take: (key) => ready.take(key), look: () => ready.look() }, now, log });
   ready = createReady({ place, languages, store, board, tracker, installations, projects, owner, now, log });
   const askee = createAskee({ store, installations, owner, userIdOf, mayPublish, why: (who) => strings.question.forOwner(who) });
   const outbox = createOutbox({ store, tracker, now, log });
@@ -53,7 +53,7 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
   const tools = createRunTools({ place, languages, appUrl, installations, owner, store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
   const intake = createLinearIntake({ languages, questions, store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), ready, flush: () => outbox.flush(), now, log });
   const findings = createFindings({ place, store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
-  const filed = createFiled({ store, words, notify: (notice, person) => notify(notice, person, person ? askee.userOf(person) : null), owner, zone, now });
+  const filed = createFiled({ store, words, notify: (notice, person) => notify(notice, person, person ? askee.userOf(person) : null), zone, now });
   const rounds = createRounds({ place, store, board, projects, github, tracker, questions, askee, strings, now, log });
   const jira = createJiraIntake({ languages, owner, store, board, tracker, installations, projects, questions, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), tellOwner: (tell, subject) => notify(words.codeNotice({ kind: JIRA_NOTICES[tell], subject }), undefined), now, log });
   const jobs = createJobs({ languages, board, projects, agent, images, tracker, app, language: strings?.languageName, log });
@@ -99,11 +99,11 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
     /** A person's export of what this service holds of them (`export.mjs`). */
     exporters: codeExporters({ store }),
     /** What the head asks for a person (`head-api.mjs`), and what a voice reads and proposes in their name (`mcp.mjs`). */
-    head: createHeadApi({ place, store, board, filed, tracker, owner, administers: mayPublish, now }),
+    head: createHeadApi({ place, store, board, filed, tracker, administers: mayPublish, now }),
     filed,
-    find: ({ email, card }) => find({ board: store.state, email, owner, card, now: now() })?.told ?? null,
+    find: ({ email, card }) => find({ board: store.state, email, card, now: now() })?.told ?? null,
     async ticket({ email, card }) {
-      const found = find({ board: store.state, email, owner, card, now: now() });
+      const found = find({ board: store.state, email, card, now: now() });
       if (!found) return null;
       const held = store.state.cards[found.key];
       return tracker(held.installation).describeCard(held.id);
@@ -113,7 +113,7 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
     /** What brings a card back after its handoff (`rounds.mjs`). */
     rounds,
     /** What the runners ask, through the head (`runner-api.mjs`). */
-    runners: createRunnerApi({ board, tools, findings, jobs, owner }),
+    runners: createRunnerApi({ board, tools, findings, jobs }),
     /** What the head's model route asks about a run's token: who the run is for, on which machine, and how its project pays. */
     runs: {
       /** With `model`, one call of the run is counted: `{ spent: true }` when it may make no more. */

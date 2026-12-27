@@ -58,6 +58,15 @@ test("a page written, edited from a stale version, undone and read again from a 
   assert.deepEqual((await restored.history(PROJECT)).map((c) => c.op), ["undo", "write", "write"]);
 });
 
+test("a page with a quote in its name keeps it in the history and in an undo", async (t) => {
+  const store = createStore({ root: tempDir(t) });
+  const path = 'notes/Plan "B".md';
+  await store.write(PROJECT, [{ path, content: "One\n" }, { path: "status.md", content: "Now\n" }], me);
+  const [{ commit, paths }] = await store.history(PROJECT);
+  assert.deepEqual([...paths].sort(), [path, "status.md"].sort());
+  assert.deepEqual([...(await store.undo(PROJECT, commit, me)).paths].sort(), [path, "status.md"].sort());
+});
+
 test("an undo that a later change stands on is refused and leaves the page as it was", async (t) => {
   const store = createStore({ root: tempDir(t) });
   const first = await store.write(PROJECT, [{ path: "people.md", content: "Ada\n" }], me);

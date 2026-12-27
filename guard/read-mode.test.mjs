@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { freePort } from "./free-port.fixture.mjs";
 import { onLines } from "./lines.mjs";
 import { actsWhenOpened } from "./gate-rules.mjs";
-import { withoutFrames } from "./read-mode.mjs";
+import { bounded, withoutFrames } from "./read-mode.mjs";
 import { refusedAddress } from "./read-rules.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -167,4 +167,12 @@ test("a round reads only the start's origin and the hosts code named, never a si
   assert.equal(why("https://billing.client.example/", { hosts: ["billing.client.example"] }), "closed");
   assert.equal(why("https://app.client.example/x", { title: "Home banking" }), "closed");
   assert.equal(why("https://app.client.example/conto", { money: [/\/conto/] }), "closed");
+});
+
+test("a page over the limit is cut at a line, and says how much was not read", () => {
+  const tree = Array.from({ length: 5000 }, (_, i) => `  uid=1_${i} StaticText "row number ${i}"`).join("\n");
+  const cut = bounded(tree);
+  assert.ok(cut.length < 40_200);
+  assert.match(cut, /\n\[left out: the last \d+ lines \(\d+ characters\) of this page were not read\.\]$/);
+  assert.equal(bounded("short"), "short");
 });

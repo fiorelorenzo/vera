@@ -33,12 +33,12 @@ test("a service with no tenant refuses every request: no tenant, no identity, no
   }
 });
 
-test("the person comes from the signed header, a record with no stamp is the owner's, a stamped one its user's", (t) => {
+test("the person comes from the signed header, a record with no stamp is nobody's, a stamped one its user's", (t) => {
   withKey(t);
   const access = serviceAccess({ aud: "pages", tenant: multi, tenantId: "t" });
   const owner = access.authorize(as("uOwner", "owner@example.com")).caller;
   const sam = access.authorize(as("uSam", "sam@example.com")).caller;
-  assert.equal(access.owns({}, owner), true);
+  assert.equal(access.owns({}, owner), false, "a record with no stamp is nobody's");
   assert.equal(access.owns({}, sam), false);
   assert.equal(access.owns({ userId: "uSam" }, sam), true);
   assert.equal(access.owns({ userId: "uSam" }, owner), false, "the owner does not read another person's records");
@@ -67,7 +67,8 @@ test("the operator caller is the owner with the owner's head id and refused with
   const access = serviceAccess({ aud: "artifacts", tenant: multi, tenantId: "t" });
   const who = access.operator();
   assert.deepEqual(who.caller, { userId: "uOwner", email: "owner@example.com", isOwner: true, via: "operator" });
-  assert.equal(access.owns({}, who.caller), true);
+  assert.equal(access.owns({}, who.caller), false);
+  assert.equal(access.owns({ userId: "uOwner" }, who.caller), true);
   assert.equal(access.owns({ userId: "uOwner" }, who.caller), true);
   assert.equal(access.owns({ userId: "uSam" }, who.caller), false);
   assert.equal(serviceAccess({ aud: "artifacts", tenant: { roles: [] }, tenantId: "t" }).operator().ok, false);

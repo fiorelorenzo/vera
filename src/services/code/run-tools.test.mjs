@@ -19,9 +19,9 @@ async function setup(t) {
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
   const pull = { number: 7, url: "https://github.com/acme/app/pull/7", head: HEAD, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }], required: [], changesWorkflows: false };
   const project = { id: "app", checks: [], proofs: {}, ci: true, repos: [{ repo: "acme/app", branch: "main" }], delivery: { merge: "never", preview: { trigger: "none" }, production: { trigger: "none" } } };
-  const open = () => createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => ({ facts: async () => ({ head: HEAD, pull }) }), questions, strings: chatStrings("en").code, now });
+  const open = () => createCodeService({ userIdOf: (email) => (email === "ada@example.com" ? "u-owner" : null), owner: "ada@example.com", stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => ({ facts: async () => ({ head: HEAD, pull }) }), questions, strings: chatStrings("en").code, now });
   const service = open();
-  service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", sessionId: "linear-session", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  service.board.enqueue({ person: "ada@example.com", installation: "lin", project: "app", delivery: "d1", sessionId: "linear-session", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "laptop", capacity: 1 });
   const said = () => tracker.data.applied.map((entry) => (entry.kind === "link" ? entry.url : (entry.content?.body ?? entry.body)));
   return { service, open, claim, clock, tracker, questions, said };

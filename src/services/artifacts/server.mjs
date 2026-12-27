@@ -31,6 +31,8 @@ import { createArtifactStore } from "./store.mjs";
 import { createQuestionRecords } from "./records.mjs";
 import { gateBroker } from "../escalation/gate-store.mjs";
 import { createChromeThumbnailer } from "./thumbnail.mjs";
+import { adoptUnowned, artifactsUnowned } from "../../erasure/unowned.mjs";
+import { ownerUserIdOf } from "../../tenant/scope.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createErasureRoute, outcome } from "../../erasure/route.mjs";
 import { artifactsExporters } from "./export.mjs";
@@ -101,11 +103,13 @@ const currentTenant = () => {
     return null;
   }
 };
+// Before the first request: what an earlier release left naming nobody is the owner's from here (`../../erasure/unowned.mjs`).
+adoptUnowned({ tenant: currentTenant(), log: (line) => log({ level: "info", msg: line }), passes: [["artifacts", (owner) => artifactsUnowned(dir, owner)]] });
 const erase = createErasureRoute({
   tenant: currentTenant,
   log,
   erase: async ({ userId }) => {
-    const done = await store.erase(userId);
+    const done = await store.erase(userId, ownerUserIdOf(currentTenant()));
     return { artifacts: outcome(done.removed + done.unnamed, done.passedOn) };
   },
   remaining: async ({ userId }) => ({ artifacts: await store.countOf(userId) }),

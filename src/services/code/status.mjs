@@ -1,5 +1,5 @@
 // What `code_status` answers: the cards delegated by one person, as they are now on the service's board, so that a chat says where the work stands from the service
-// and not from memory. Read only, and one person's alone: a card nobody's name is on is the owner's.
+// and not from memory. Read only, and one person's alone: a card nobody's name is on is nobody's.
 
 import { ordered } from "./queue.mjs";
 
@@ -21,10 +21,10 @@ function stateOf(card) {
 const stoppable = (card) => card.state !== "done" && (card.state !== "delivering" || (card.delivery.step === "merge" && !card.delivery.merged && !card.delivery.stop));
 
 /** One card of the person's by its identifier, finished long ago or not: `{ key, told }`, or null. */
-export function find({ board, email, owner, card: wanted, now }) {
+export function find({ board, email, card: wanted, now }) {
   const who = email.toLowerCase();
   const name = String(wanted ?? "").trim().toLowerCase();
-  const found = Object.entries(board.cards).find(([, card]) => (card.identifier ?? card.id).toLowerCase() === name && (card.person ?? owner)?.toLowerCase() === who);
+  const found = Object.entries(board.cards).find(([, card]) => (card.identifier ?? card.id).toLowerCase() === name && card.person?.toLowerCase() === who);
   if (!found) return null;
   const [key, card] = found;
   // What a stop is checked against: the delegation it was, and whether there is still something to stop.
@@ -61,14 +61,13 @@ function told(card, at, reports) {
  * @param {{ cards: object }} args.board - the board's state (`store.state`)
  * @param {{ runners: object[], trackers: object[], error: string | null }} args.status - `service.status()`
  * @param {string} args.email - who asks
- * @param {string} [args.owner]
  * @param {string} [args.project] - one project of `code.projects`
  * @param {number} args.now
  * @param {(id: string, problem: string) => string} args.trackerDown - what to tell of a tracker that does not answer, and what to do.
  */
-export function overview({ board, status, email, owner, project, now, trackerDown }) {
+export function overview({ board, status, email, project, now, trackerDown }) {
   const who = email.toLowerCase();
-  const mine = (person) => (person ?? owner)?.toLowerCase() === who;
+  const mine = (person) => person?.toLowerCase() === who;
   // The queued cards are told in the order they are taken.
   const places = new Map(ordered(board.cards).map(({ key }, at) => [key, at]));
   const all = Object.entries(board.cards)
