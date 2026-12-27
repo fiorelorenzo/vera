@@ -461,9 +461,20 @@ const SINGULAR_MONEY = /^(pagamento|payment|bonifico|ordine|order|acquisto|purch
 // matched the `//` of the scheme.
 const ACTION_PATH = /(^|\/)(checkout|check-out|cassa|payouts?|withdraw(als?)?|transfers?|bonific[oi]|giroconto|refunds?|rimbors[oi]|delete-account|elimina-(account|profilo)|close-account|cancel-subscription|subscriptions?\/cancel|pay|pay-now|pagamento\/conferma|payments?\/(confirm|new|create)|confirm-payment|place-order|ordine\/(riepilogo|conferma)|order\/(summary|review)|danger-zone|settings\/danger|api-?keys?|chiavi-api|go-live)(\/|$|[?#.-])/i;
 
+/**
+ * `text` with its percent escapes read, one run of them at a time: a run that does not decode (a stray `%ff`) keeps only its
+ * bytes above ASCII as written, so one bad escape anywhere never leaves the rest of an address unread.
+ */
+export const unescapeRuns = (text) => String(text).replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+  try {
+    return decodeURIComponent(run);
+  } catch {
+    return run.replace(/%[0-7][0-9a-f]/gi, (one) => decodeURIComponent(one));
+  }
+});
 const pathOf = (url) => {
   try {
-    return decodeURIComponent(new URL(String(url)).pathname).toLowerCase();
+    return unescapeRuns(new URL(String(url)).pathname).toLowerCase();
   } catch {
     return String(url ?? "").toLowerCase();
   }
@@ -472,6 +483,30 @@ const pathOf = (url) => {
 const CODE_HOSTS = /^((gist\.)?github\.com|gitlab\.com|bitbucket\.org|linear\.app|[a-z0-9-]+\.atlassian\.net)$/i;
 export const isCodeHost = (url) => CODE_HOSTS.test(siteOf(url).split("/")[0]);
 export const isActionPage = (url) => ACTION_PATH.test(pathOf(url)) && (!isCodeHost(url) || /^\/(.*\/)?settings\//.test(pathOf(url)));
+// Words that, in an address, make opening it the act itself: a one-click unsubscribe or approval link, a sign-out. Read
+// off the path and the query, word by word, so `/log-out`, `?action=markAsRead` and `/users/sign_out` count and `/deleted` does not.
+const ACTS_WHEN_OPENED = /^(log(out|off)|sign(out|off)|delete|remove|destroy|erase|trash|unsubscribe|optout|subscribe|activate|deactivate|enable|disable|revoke|cancel|confirm|verify|approve|reject|decline|accept|pay|paynow|mark(all)?(as)?(read|seen)|esci|disconnetti|elimina|cancella|annulla|disiscrivi|disiscriviti|conferma|verifica|approva|rifiuta|accetta|paga)$/;
+/** The words of an address's path and query: each word, each segment joined whole, and each pair and triple of neighbours. */
+export function addressWords(url) {
+  let text;
+  try {
+    const u = new URL(String(url));
+    text = `${u.pathname}${u.search}${u.hash}`;
+  } catch {
+    text = String(url ?? "");
+  }
+  const out = [];
+  for (const segment of unescapeRuns(text).split(/[/?&=;,:#+!]+/)) {
+    // A `%` left over is an escape that could not be read: the words beside it still are.
+    const words = segment.split(/[-_.%\s]+|(?<=[a-z])(?=[A-Z])/).filter(Boolean).map((w) => w.toLowerCase());
+    out.push(...words);
+    for (const size of [2, 3]) for (let i = 0; i + size <= words.length; i++) out.push(words.slice(i, i + size).join(""));
+    if (words.length > 3) out.push(words.join(""));
+  }
+  return out;
+}
+/** An address that acts by being opened: an action page's path, or a word above anywhere in its path or query. */
+export const actsWhenOpened = (url) => isActionPage(url) || addressWords(url).some((word) => ACTS_WHEN_OPENED.test(word));
 // The title a bank's own page carries, alone or after its name; a search for those words or an article ends otherwise.
 const BANK_TITLE = /(^|[|–—:-]\s*)(home|internet|online)[\s-]*banking\s*$/i;
 /**

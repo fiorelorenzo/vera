@@ -3,7 +3,8 @@
  *
  * Everything a round's reader can call, built here in code: the voice's tools that only read (the Settings service says which),
  * its memory's `recall` with the voice's own tags, the person's recent chats with the voice, and the web's search and page
- * reader. Nothing else exists for the model: no tool that writes, no browser, no sandbox.
+ * reader, and, only where code hands the round a start address, the pages of that site in a signed-in browser profile, through
+ * the guard's read mode. Nothing else exists for the model: no tool that writes, no other use of a browser, no sandbox.
  *
  * A page is opened only at an address the search provider cited, compared whole, taken from the answer's data and never from its
  * words. No other argument of any call may carry a host, an address or a long code taken from what was read: nothing a stranger
@@ -287,8 +288,11 @@ async function recentChats(person, agentId, now) {
  * @param {Array<{ ref: string, artifact?: true }>} [args.asked] what already asks the person (`asked.js`): an answer that
  * names one says so
  * @param {AbortSignal} [args.signal] the round's time, which connecting counts in
+ * @param {Array<{ server: string, start: string, hosts?: string[] }>} [args.pages] browser mounts whose site the round may
+ * read, each from the address code chose, with the further hosts it named; none unless code hands one
  * @returns {Promise<{ definitions: object[], use: (name: string, args: object, signal?: AbortSignal) => Promise<string>,
- *   cited: (url: string) => boolean, hasRead: (ref: string) => boolean, versionOf: (ref: string) => string | null }>}
+ *   cited: (url: string) => boolean, hasRead: (ref: string) => boolean, versionOf: (ref: string) => string | null,
+ *   close: () => Promise<void> }>} `close` ends what reads the pages
  */
 async function createToolbox({
   person,
@@ -300,6 +304,7 @@ async function createToolbox({
   news = [],
   asked = [],
   signal,
+  pages = [],
 }) {
   const asking = matcherOf(asked);
   /** Only what an answer itself names is said of it: a ref of another voice's work reaches no round that did not read it. */
@@ -514,6 +519,53 @@ async function createToolbox({
     );
   }
 
+  /** The tools that decide for themselves what may be asked of them, and so are not held to `leaks`. */
+  const selfJudged = new Set(['web_fetch', 'web_search']);
+  const starts = new Set();
+  /** Last of what is awaited: nothing after a page's process is started may fail the toolbox and leave it running. */
+  for (const { server, start, hosts } of pages) {
+    let browser;
+    try {
+      browser = await session.browse(server, start, hosts);
+    } catch (error) {
+      logger.warn(
+        `[initiative] the pages of ${server} cannot be read (${error instanceof SourceError ? error.message : (error?.name ?? 'Error')})`,
+      );
+      continue;
+    }
+    starts.add(start);
+    /** As with the web's pages: only an address code gave or the site itself showed is opened, never one composed here. */
+    const linked = new Set([start]);
+    for (const tool of browser.tools) {
+      const name = `${server}__${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+      const opens = tool.name === 'open_page';
+      if (opens) {
+        selfJudged.add(name);
+      }
+      add(
+        name,
+        opens
+          ? `${tool.description} The start page is ${start}; any other url must be one a snapshot showed.`
+          : tool.description,
+        tool.inputSchema,
+        async (args, signal) => {
+          if (opens && args.url != null && !linked.has(args.url)) {
+            throw new SourceError('address_not_allowed');
+          }
+          const { text, isError } = await browser.use(tool.name, args, signal);
+          if (isError) {
+            /** The guard's own words: it relays nothing of a page or of the browser server in a refusal. */
+            throw new SourceError(text);
+          }
+          for (const [, url] of text.matchAll(/ url="([^"]*)"/g)) {
+            linked.add(url);
+          }
+          return text;
+        },
+      );
+    }
+  }
+
   /** Notes when the items of an answer last changed. */
   function note(text) {
     try {
@@ -553,7 +605,9 @@ async function createToolbox({
     definitions,
     /** The connectors' tools, a line each, for the instructions: too long for one tool's description on some providers. */
     catalog: connectors.map((name) => lineOf(tools.get(name).definition)).join('\n'),
-    cited: (url) => listedPages.has(url),
+    /** A start page read is a page to record a matter from; `web_fetch` still opens only what the search listed. */
+    cited: (url) => listedPages.has(url) || starts.has(url),
+    close: () => session.close(),
     asked: asking.covers,
     remember: (text) => recorded.push(text.toLowerCase()),
     hasRead: (ref) => sawSource(answers, ref),
@@ -601,12 +655,8 @@ async function createToolbox({
       if (!tool) {
         return 'error: there is no such tool';
       }
-      /** The web's two tools check their one argument themselves. */
-      if (
-        name !== 'web_fetch' &&
-        name !== 'web_search' &&
-        leaks(args, [...read, ...recorded], listedPages)
-      ) {
+      /** The web's two tools and a page's opening check their one argument themselves. */
+      if (!selfJudged.has(name) && leaks(args, [...read, ...recorded], listedPages)) {
         return 'error: an argument may carry no address and no code taken from what was read';
       }
       try {
