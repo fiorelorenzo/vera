@@ -6,13 +6,37 @@ import { bankClient, listAll, listBanks } from "./cleanup.mjs";
 const PAGE = 500;
 const TYPES = ["world", "experience", "observation"];
 
-async function memoriesOf(call, types = TYPES) {
-  const found = [];
-  for (const type of types) found.push(...(await listAll(call, "/memories/list", { query: { type }, key: "items", page: PAGE })));
-  return found;
-}
+const readable = (memory) => `- ${String(memory.text ?? "").replace(/\s+/g, " ").trim()}${memory.date ? ` (${memory.date})` : ""}\n`;
 
-const readable = (memories) => `${memories.map((memory) => `- ${String(memory.text ?? "").replace(/\s+/g, " ").trim()}${memory.date ? ` (${memory.date})` : ""}`).join("\n")}\n`;
+/**
+ * The memories of a bank as `<name>.json` and `<name>.md`, written page by page: nothing is held of them beyond one page, something moves all the time,
+ * and after a lost answer it goes on from the last page the head has. Newest first, so what is remembered meanwhile can at most repeat one, never lose one.
+ */
+async function writeMemories(call, out, name, { types = TYPES, mine = () => true } = {}) {
+  let { type = 0, offset = 0, written = 0 } = out.from ?? {};
+  for (; type < types.length; type += 1, offset = 0) {
+    for (;;) {
+      const answer = await call("GET", "/memories/list", { query: { type: types[type], limit: PAGE, offset } });
+      const items = answer?.items ?? [];
+      const found = items.filter(mine);
+      if (found.length > 0) {
+        if (written === 0) {
+          await out.file(`${name}.json`, "[");
+          await out.file(`${name}.md`, "");
+        }
+        await out.append(`${name}.json`, found.map((memory, i) => `${written + i > 0 ? "," : ""}\n${JSON.stringify(memory)}`).join(""));
+        await out.append(`${name}.md`, found.map(readable).join(""));
+        written += found.length;
+      }
+      offset += items.length;
+      if (items.length < PAGE) break;
+      await out.checkpoint({ type, offset, written });
+    }
+    await out.checkpoint({ type: type + 1, offset: 0, written });
+  }
+  if (written > 0) await out.append(`${name}.json`, "\n]\n");
+  return written;
+}
 
 /** @param {{ tenant: () => object | null, hindsightUrl: string, hindsightKey: string }} deps */
 export function memoryExporters({ tenant, hindsightUrl, hindsightKey }) {
@@ -29,22 +53,19 @@ export function memoryExporters({ tenant, hindsightUrl, hindsightKey }) {
       const bank = bankFor(loaded, person);
       if (!(await listed()).includes(bank)) return;
       const call = bankClient({ hindsightUrl, hindsightKey, bank });
-      const res = await fetch(`${hindsightUrl.replace(/\/+$/, "")}/v1/default/banks`, { headers: { authorization: `Bearer ${hindsightKey}` }, signal: AbortSignal.timeout(120_000) });
-      if (!res.ok) throw new Error(`Hindsight answered ${res.status}`);
-      const about = ((await res.json()).banks ?? []).find((each) => each.bank_id === bank);
-      await out.json("memory/archive.json", { name: about?.name ?? null, mission: about?.mission ?? null });
-      const memories = await memoriesOf(call);
-      await out.json("memory/memories.json", memories);
-      await out.file("memory/memories.md", readable(memories));
+      if (!out.from) {
+        const res = await fetch(`${hindsightUrl.replace(/\/+$/, "")}/v1/default/banks`, { headers: { authorization: `Bearer ${hindsightKey}` }, signal: AbortSignal.timeout(120_000) });
+        if (!res.ok) throw new Error(`Hindsight answered ${res.status}`);
+        const about = ((await res.json()).banks ?? []).find((each) => each.bank_id === bank);
+        await out.json("memory/archive.json", { name: about?.name ?? null, mission: about?.mission ?? null });
+      }
+      await writeMemories(call, out, "memory/memories");
       await out.json("memory/summaries.json", await listAll(call, "/mental-models", { query: { detail: "content" }, key: "items", page: PAGE }));
     },
     async "shared-memory"({ userId }, out) {
       const bank = groupBank(current());
       if (!bank || !(await listed()).includes(bank)) return;
-      const mine = (await memoriesOf(bankClient({ hindsightUrl, hindsightKey, bank }), ["world", "experience"])).filter((memory) => memory.tags?.includes(`by:${userId}`));
-      if (mine.length === 0) return;
-      await out.json("memory/added to the shared memory.json", mine);
-      await out.file("memory/added to the shared memory.md", readable(mine));
+      await writeMemories(bankClient({ hindsightUrl, hindsightKey, bank }), out, "memory/added to the shared memory", { types: ["world", "experience"], mine: (memory) => memory.tags?.includes(`by:${userId}`) });
     },
   };
 }

@@ -24,7 +24,6 @@ const { createStaging, readBundle, zip } = require('./tenantExportBundle');
 const { indexPage } = require('./tenantExportIndex');
 
 const KEPT_MS = 3 * 24 * 60 * 60_000;
-const AFTER_FAILURE_MS = 60 * 60_000;
 const MAX_BYTES = 4 * 1024 ** 3;
 /** Disk the export leaves free: the database and the files of the installation share it. */
 const RESERVE_BYTES = 2 * 1024 ** 3;
@@ -40,6 +39,21 @@ const LOCK = 'export';
 const OPEN = ['queued', 'preparing'];
 /** The header `src/erasure/route.mjs` reads the bytes left from. */
 const BUDGET_HEADER = 'x-vera-export-budget';
+/** And where it goes on from, after an answer that was lost. */
+const RESUME_HEADER = 'x-vera-export-resume';
+
+/** An error that says which part of an export it is of, and which kind: what the person is told. */
+const failureOf = (part, code, error) =>
+  Object.assign(new Error(`${part}: ${code}: ${error?.message ?? error}`), { part, code });
+const codeOf = (error) => {
+  if (/too large to hold/.test(error?.message)) {
+    return 'large';
+  }
+  if (error?.code === 'ENOSPC') {
+    return 'space';
+  }
+  return /no (answer|data) in time/.test(error?.message) ? 'silent' : 'cut';
+};
 
 function exportModel() {
   if (mongoose.models.TenantExport) {
@@ -65,6 +79,8 @@ function exportModel() {
     /** The hash of the one-time address the archive may be fetched at, and until when. */
     ticket: { type: String },
     ticketUntil: { type: Date },
+    /** The part that stopped it, and how (`failureOf`). */
+    failure: { type: mongoose.Schema.Types.Mixed },
   });
   /** One a person: asking twice is the same export. */
   schema.index({ userId: 1 }, { unique: true });
@@ -169,8 +185,9 @@ function createExports(deps) {
     (job.expiresAt.getTime() <= now() || !fs.existsSync(archiveOf(job.ref)));
   /** When the next one may be asked for, after this one. */
   const nextOf = (job) => {
+    /** One that failed may be asked again at once. */
     if (job.state === 'failed') {
-      return new Date(job.finishedAt.getTime() + AFTER_FAILURE_MS);
+      return new Date(0);
     }
     return new Date(Math.min(job.expiresAt.getTime(), now()));
   };
@@ -190,6 +207,7 @@ function createExports(deps) {
         ? { readyAt: job.readyAt, expiresAt: job.expiresAt, bytes: job.bytes, skipped: job.skipped }
         : {}),
       ...(next && next.getTime() > now() ? { next } : {}),
+      ...(state === 'failed' && job.failure ? { failure: job.failure } : {}),
     };
   }
 
@@ -232,6 +250,7 @@ function createExports(deps) {
             finishedAt: '',
             bytes: '',
             skipped: '',
+            failure: '',
             ticket: '',
             ticketUntil: '',
           },
@@ -260,32 +279,56 @@ function createExports(deps) {
       ...(account.tenantId ? { tenantId: account.tenantId } : {}),
     };
     const work = workOf(job.ref);
-    await gone(work);
     await fs.promises.mkdir(work, { recursive: true, mode: 0o700 });
+    /** What an attempt before this one got, up to the last point it could be sure of. */
+    const stateFile = path.join(work, 'state.json');
+    const kept = await fs.promises.readFile(stateFile, 'utf8').then(JSON.parse, (error) => {
+      if (error.code === 'ENOENT') {
+        return null;
+      }
+      throw error;
+    });
     /** The files are kept twice for a moment, staged and packed, and the disk is never filled. */
     const { bavail, bsize } = await fs.promises.statfs(work);
     const room = Math.floor((bavail * bsize - reserve) / 2);
     if (room <= 0) {
       throw new Error('not enough free disk for an export');
     }
-    const staging = createStaging(work, { limit: Math.min(limit, room) });
+    const staging = createStaging(work, { limit: Math.min(limit, room), from: kept?.staging });
+    await staging.trim();
     /** Store → `done`, `nothing`, or `off` where the service that holds it does not run. */
-    const parts = new Map();
+    const parts = new Map(kept?.parts);
     const say = (id, state) => (parts.get(id) === 'done' ? parts : parts.set(id, state));
+    /** The head's stores and the services that are through, and where each other service's answer stands. */
+    const done = new Set(kept?.done);
+    const at = { ...kept?.at };
+    const checkpoint = async () => {
+      await fs.promises.writeFile(
+        `${stateFile}.part`,
+        JSON.stringify({ parts: [...parts], done: [...done], at, staging: staging.snapshot() }),
+        { mode: 0o600 },
+      );
+      await fs.promises.rename(`${stateFile}.part`, stateFile);
+    };
 
     const context = deps.contextOf(person);
-    for (const id of targets.stores.head) {
+    for (const id of targets.stores.head.filter((each) => !done.has(each))) {
       const exporter = deps.exporters[id];
       if (!exporter) {
         throw new Error(`nothing writes ${id}`);
       }
       await fence();
       const before = staging.files.length;
-      await exporter(context, staging);
+      await exporter(context, staging).catch((error) => {
+        const code = codeOf(error);
+        throw failureOf(id, code === 'cut' ? 'error' : code, error);
+      });
       say(id, staging.files.length > before ? 'done' : 'nothing');
+      done.add(id);
+      await checkpoint();
     }
     for (const [name, ids] of Object.entries(targets.stores)) {
-      if (name === 'head') {
+      if (name === 'head' || done.has(name)) {
         continue;
       }
       const url = targets.services[name];
@@ -300,24 +343,57 @@ function createExports(deps) {
       if (!headers) {
         throw new Error('the export identity cannot be signed');
       }
-      const response = await fetchFn(url, {
-        headers: { ...headers, [BUDGET_HEADER]: String(staging.left()) },
-      });
-      if (response.statusCode !== 200) {
-        response.resume();
-        throw new Error(`${name} answered ${response.statusCode}`);
+      /** The store the answer is at, for what the person is told should it stop there. */
+      let current = at[name]?.store ?? ids[0];
+      let results;
+      try {
+        const response = await fetchFn(url, {
+          headers: {
+            ...headers,
+            [BUDGET_HEADER]: String(staging.left()),
+            ...(at[name]
+              ? { [RESUME_HEADER]: Buffer.from(JSON.stringify(at[name])).toString('base64url') }
+              : {}),
+          },
+        });
+        if (response.statusCode !== 200) {
+          response.resume();
+          throw new Error(`${name} answered ${response.statusCode}`);
+        }
+        results = await readBundle(response, staging, {
+          part: (store) => (current = store),
+          checkpoint: async (value) => {
+            at[name] = value;
+            await fence();
+            await checkpoint();
+          },
+        });
+      } catch (error) {
+        if (error.lost) {
+          throw error;
+        }
+        throw failureOf(current, codeOf(error), `${name}: ${error?.message ?? error}`);
       }
-      const results = await readBundle(response, staging);
       for (const [id, result] of Object.entries(results)) {
         if (result?.state !== 'done' && result?.state !== 'nothing') {
-          throw new Error(`${name}: ${id}: ${result?.detail ?? 'failed'}`);
+          throw failureOf(
+            id,
+            /too large/.test(result?.detail) ? 'large' : 'error',
+            `${name}: ${result?.detail ?? 'failed'}`,
+          );
         }
         say(id, result.state);
       }
       const unanswered = ids.filter((id) => !(id in results));
       if (unanswered.length > 0) {
-        throw new Error(`${name} did not answer for ${unanswered.join(', ')}`);
+        throw failureOf(
+          unanswered[0],
+          'error',
+          `${name} did not answer for ${unanswered.join(', ')}`,
+        );
       }
+      done.add(name);
+      await checkpoint();
     }
     await fence();
     await staging.front(
@@ -393,10 +469,14 @@ function createExports(deps) {
           return;
         }
         logger.error(`[tenant/export] ${ref}: ${error?.message ?? error}`);
+        const failure = error.part ? { part: error.part, code: error.code } : null;
+        if (failure) {
+          await Jobs.updateOne({ ref, state: 'preparing' }, { $set: { failure } });
+        }
         if (job.attempts >= ATTEMPTS) {
           return fail();
         }
-        await gone(workOf(ref));
+        /** What it got stays: the next attempt goes on from it. */
         await Jobs.updateOne(
           { ref, state: 'preparing' },
           {
