@@ -1,0 +1,56 @@
+// A person's projects in their export (`../../erasure`): pages with their history. A page nobody else wrote a version of, and that holds no line somebody else
+// wrote elsewhere in the project (a page moved or copied, a removal taken back), is theirs whole, every version of it; of any other page only the lines they
+// added that nobody else had written are theirs, so only those are given.
+import { safeName } from "../../erasure/bundle.mjs";
+
+const lower = (text) => String(text ?? "").toLowerCase();
+/** A voice or a machine that wrote for somebody is named `<what> for <address>` (`store.mjs`). */
+const madeBy = (version, theirs) => theirs.has(lower(version.email)) || theirs.has(lower(version.author.replace(/^.* for /, "")));
+const stamp = (version) => `${version.at.replace(/[:.]/g, "-")}-${version.commit.slice(0, 7)}`;
+/** A line long enough to be somebody's words; a shorter one is a heading, a bullet or a rule anybody writes. */
+const wording = (line) => (line.trim().length >= 12 ? line.trim() : null);
+
+async function giveProject({ store }, id, folder, theirs, out) {
+  const versions = await store.versions(id);
+  const mine = versions.filter((version) => madeBy(version, theirs));
+  if (mine.length === 0) return;
+  const others = versions.filter((version) => !madeBy(version, theirs));
+  const shared = new Set(others.flatMap((version) => version.paths));
+  const elses = new Set();
+  for (const version of others) for (const path of version.paths) for (const line of await store.addedLines(id, version.commit, path)) elses.add(wording(line));
+  elses.delete(null);
+  /** What each of their versions added that nobody else wrote, by page; a page where any line of theirs is somebody else's is not whole theirs either. */
+  const wrote = [];
+  for (const version of [...mine].reverse()) {
+    for (const path of version.paths) {
+      const lines = await store.addedLines(id, version.commit, path);
+      const own = lines.filter((line) => !elses.has(wording(line)));
+      if (own.length < lines.length) shared.add(path);
+      wrote.push({ version, path, own });
+    }
+  }
+  const now = new Set((await store.files(id)).map((file) => file.path));
+  const added = new Map();
+  for (const { version, path, own } of wrote) {
+    if (shared.has(path)) {
+      if (own.length > 0) added.set(path, `${added.get(path) ?? ""}## ${version.at}\n\n${own.join("\n")}\n\n`);
+      continue;
+    }
+    const content = await store.blobAt(id, version.commit, path);
+    if (content !== null) await out.file(`${folder}/history/${path}/${stamp(version)}.md`, content);
+  }
+  for (const path of now) if (!shared.has(path)) await out.file(`${folder}/pages/${path}`, (await store.read(id, path)).content);
+  for (const [path, text] of added) await out.file(`${folder}/your lines in shared pages/${path}`, text);
+}
+
+/** @param {{ records: { list: Function }, store: { ids: Function, versions: Function, files: Function, read: Function, blobAt: Function, addedLines: Function } }} deps */
+export const projectsExporters = ({ records, store }) => ({
+  async projects({ userId, addresses }, out) {
+    const theirs = new Set([userId, ...addresses].map(lower));
+    // A project's name is its owner's: one they only wrote in is told apart by its id.
+    const named = new Map((await records.list(userId)).filter((record) => record.userId === userId).map((record) => [record.id, record.name]));
+    named.set(`frame-${userId}`, "starting pages");
+    // Every repository: one they wrote in and can no longer open still holds what they wrote.
+    for (const id of store.ids()) await giveProject({ store }, id, `projects/${named.has(id) ? `${safeName(named.get(id))} (${id})` : `shared project (${id})`}`, theirs, out);
+  },
+});

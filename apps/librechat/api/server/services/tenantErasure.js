@@ -933,6 +933,7 @@ function defaultErasures() {
         redactAudit: (person) => require('~/models').redactAuditPerson(person),
         search: createSearchEraser(),
         files: createFileEraser({ folders: { images: paths.imageOutput, uploads: paths.uploads } }),
+        exports: require('./tenantExport').defaultExports(),
         decrypt: decryptV3,
       }),
     });

@@ -35,6 +35,7 @@ import { createTransport } from "./transport.mjs";
 import { createHttp } from "./http.mjs";
 import { createPlans } from "./plans.mjs";
 import { createPlanStore } from "./store.mjs";
+import { planningExporters } from "./export.mjs";
 import { TEMPORARY_READS, createTools } from "./tools.mjs";
 
 const TICK_MS = 2000;
@@ -112,6 +113,7 @@ const erase = createErasureRoute({
   log,
   erase: async (person) => ({ plans: outcome(await plans.erasePerson(person.userId)) }),
   remaining: async (person) => ({ plans: (await store.find({ by: person.userId }, { all: true })).length }),
+  exporters: planningExporters({ plans: store }),
 });
 
 const server = serveMcp({

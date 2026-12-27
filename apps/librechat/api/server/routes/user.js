@@ -42,6 +42,8 @@ router.patch('/preferences', requireJwtAuth, configMiddleware, updateUserPrefere
 router.get('/terms', requireJwtAuth, getTermsStatusController);
 router.post('/terms/accept', requireJwtAuth, acceptTermsController);
 router.post('/plugins', requireJwtAuth, updateUserPluginsController);
+/** TENANT-ONLY: a person's own data, prepared for them to take away (`routes/tenantExport.js`). */
+router.use('/export', require('./tenantExport'));
 /** TENANT-ONLY: in a tenant, deleting one's account erases the person everywhere (`routes/tenantErasure.js`). */
 const tenantErasure = require('./tenantErasure');
 router.get('/delete', requireJwtAuth, canDeleteAccount, tenantErasure.selfStatus);

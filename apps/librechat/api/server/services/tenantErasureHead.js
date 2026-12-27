@@ -124,6 +124,7 @@ function names(value, wanted) {
  *   records: typeof import('./tenantErasureRecords'),
  *   search: { erase: (userId: string) => Promise<number>, count: (userId: string) => Promise<number> },
  *   files: { erase: Function, count: Function },
+ *   exports: { erase: (userId: string) => Promise<number>, count: (userId: string) => Promise<number> },
  *   decrypt: (value: string) => string,
  * }} deps `eraseAccount` runs the upstream cascade and answers whether there was an account; `revokeConnectorTokens` answers how many
  *   providers would not take a revocation and how many grants were left because another person uses them
@@ -412,6 +413,9 @@ function createHeadEraser(deps) {
 
     await removed('files', await deps.files.erase(userId, { tenantId, kept }));
     results.chats = done(tally.chats + (tally.files ?? 0) + (tally.indexed ?? 0));
+    /** The copy of their data they asked for, if one waits or is being made. */
+    await removed('exports', await deps.exports.erase(userId));
+    results['data-export'] = done(tally.exports ?? 0);
 
     await scrubCreations({ userId, addresses, opaque }, either);
     const remaining = await made();
@@ -472,6 +476,7 @@ function createHeadEraser(deps) {
       usage: await countStore('usage'),
       machines: await countStore('machines'),
       channels: await countStore('channels'),
+      'data-export': await deps.exports.count(userId),
       devices: await deps.forgetPushState(userId),
       'head-audit': await deps.redactAudit({ userId, addresses, opaque }),
     };

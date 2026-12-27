@@ -5,20 +5,32 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { BACKUP_KEYS, COMPOSE_VOLUMES, DATA_PATHS } from "../install/backup/sources.mjs";
 import { HOSTED_CONTAINERS, SERVICES } from "../install/service-spec.mjs";
-import { ERASURE_SERVICES, STORES, covered, erasureTargets, storesOf } from "./registry.mjs";
+import { ERASURE_SERVICES, STORES, covered, erasureTargets, exportTargets, exporterOf, storesOf } from "./registry.mjs";
+import { artifactsExporters } from "../services/artifacts/export.mjs";
+import { codeExporters } from "../services/code/export.mjs";
+import { escalationExporters } from "../services/escalation/export.mjs";
+import { memoryExporters } from "../services/memory-gate/export.mjs";
+import { pagesExporters } from "../services/pages/export.mjs";
+import { planningExporters } from "../services/planning/export.mjs";
+import { projectsExporters } from "../services/projects/export.mjs";
+import { settingsExporters } from "../services/settings/export.mjs";
+import { skillsExporters } from "../services/skills/export.mjs";
+import { watchExporters } from "../services/watch/export.mjs";
+import { workspaceExporters } from "../services/workspace/export.mjs";
 
 const json = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const compose = parse(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
 const missing = (all, known) => all.filter((each) => !known.includes(each));
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 
-/** Every source file under `dir`, tests, fixtures and built output aside. */
+/** Every source file under `dir`, tests, fixtures and built output aside; an `export.mjs` names the files of a person's export, which no service keeps. */
 function sources(dir) {
-  const skip = /node_modules|\/dist(\/|$)|__tests__|__mocks__|[.-](spec|test|fixture)\.[cm]?[jt]sx?$|test-support|\.d\.ts$|dry-run|\/tenant\/harness\.ts$|\/test\//;
+  const skip = /node_modules|\/dist(\/|$)|__tests__|__mocks__|[.-](spec|test|fixture)\.[cm]?[jt]sx?$|test-support|\.d\.ts$|dry-run|\/tenant\/harness\.ts$|\/test\/|\/export\.mjs$/;
   return readdirSync(join(repo, dir), { withFileTypes: true }).flatMap((entry) => {
     const path = `${dir}/${entry.name}`;
     if (skip.test(path)) return [];
@@ -131,6 +143,35 @@ test("every store is answered for, and says why when something of it stays", () 
   for (const service of ERASURE_SERVICES) assert.ok(storesOf(service).length > 0, `${service} is asked and answers for nothing`);
 });
 
+// The export is the erasure's mirror: a store listed for erasure cannot be forgotten by it.
+test("every store says what a person's export gives of it or why nothing, what gives it is written, and the export's page has its words", () => {
+  const require = createRequire(import.meta.url);
+  const { EXPORTERS } = require("../../apps/librechat/api/server/services/tenantExportHead.js");
+  const { TEXTS } = require("../../apps/librechat/api/server/services/tenantExportIndex.js");
+  assert.deepEqual(STORES.filter((store) => Boolean(store.export) === Boolean(store.noExport)).map((store) => store.id), []);
+  const written = {
+    head: EXPORTERS,
+    "memory-gate": memoryExporters({}),
+    workspace: workspaceExporters({}),
+    artifacts: artifactsExporters({}),
+    pages: pagesExporters({}),
+    projects: projectsExporters({}),
+    skills: skillsExporters({}),
+    watch: watchExporters({}),
+    planning: planningExporters({}),
+    escalation: escalationExporters({}),
+    code: codeExporters({}),
+    settings: settingsExporters({}),
+  };
+  const listed = {};
+  for (const store of STORES.filter((each) => each.export)) (listed[exporterOf(store)] ??= []).push(store.id);
+  assert.deepEqual(Object.fromEntries(Object.entries(written).map(([by, exporters]) => [by, Object.keys(exporters).sort()])), Object.fromEntries(Object.entries(listed).map(([by, ids]) => [by, ids.sort()])));
+  for (const language of ["en", "it"]) {
+    assert.deepEqual(Object.keys(TEXTS[language].STORES).sort(), STORES.filter((store) => store.export).map((store) => store.id).sort(), language);
+    assert.deepEqual(Object.keys(TEXTS[language].WITHHELD).sort(), STORES.filter((store) => store.noExport).map((store) => store.id).sort(), language);
+  }
+});
+
 test("every store a person is told about has its words, in every language", () => {
   const told = STORES.filter((store) => store.by === "head" || ERASURE_SERVICES.includes(store.by)).map((store) => `com_erase_store_${store.id}`);
   for (const language of ["en", "it"]) {
@@ -148,4 +189,7 @@ test("the head is told where each service the tenant runs erases, and no address
   assert.equal(all.services.settings, "http://127.0.0.1:8328/erase");
   assert.equal(all.services.workspace, undefined);
   assert.deepEqual(all.stores.head, storesOf("head"));
+  const exported = exportTargets({ features: { memory: true, settings: true, artifacts: true }, servers: [], settings: { port: 8328 } });
+  assert.equal(exported.services.settings, "http://127.0.0.1:8328/export");
+  assert.equal(exported.services.workspace, undefined, "a part the tenant does not run is not asked");
 });

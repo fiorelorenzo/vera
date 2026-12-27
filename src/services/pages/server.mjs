@@ -19,6 +19,7 @@ import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createPages } from "./pages.mjs";
 import { createPageStore } from "./store.mjs";
+import { pagesExporters } from "./export.mjs";
 import { createTools } from "./tools.mjs";
 import { createErasureRoute, outcome } from "../../erasure/route.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
@@ -39,7 +40,8 @@ const token = readFileSync(tokenFile, "utf8").trim();
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 
 const access = serviceAccess({ aud: "pages" });
-const pages = createPages({ store: createPageStore(join(stateDir, "pages.json")), access });
+const pageStore = createPageStore(join(stateDir, "pages.json"));
+const pages = createPages({ store: pageStore, access });
 const tools = createTools({ pages, authorize: access.authorize });
 /** The tenant file as it is now (who the owner is), or null while it does not load. */
 const currentTenant = () => {
@@ -57,7 +59,7 @@ const server = serveMcp({
   probes: ["page_list"],
   tools: tools.definitions,
   call: tools.call,
-  erase: createErasureRoute({ tenant: currentTenant, log, erase: async ({ userId }) => ({ pages: outcome(await pages.erase(userId)) }), remaining: ({ userId }) => ({ pages: pages.countOf(userId) }) }),
+  erase: createErasureRoute({ tenant: currentTenant, log, erase: async ({ userId }) => ({ pages: outcome(await pages.erase(userId)) }), remaining: ({ userId }) => ({ pages: pages.countOf(userId) }), exporters: pagesExporters({ store: pageStore, tenant: currentTenant }) }),
   status: () => pages.stats(),
   onListening: (addr) => log({ level: "info", msg: "pages MCP server listening", host: addr.address, port: addr.port }),
 });

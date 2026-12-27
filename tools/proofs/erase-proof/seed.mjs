@@ -32,7 +32,7 @@ const kinds = {
   async pages() {
     const file = join(given("pages", "VERA_STATE_DIR"), "pages.json");
     const doc = read(file, { version: 1, pages: [] });
-    for (const p of people) doc.pages.push({ id: "page-" + p.name, userId: p.id, title: mark(p, "pages"), content: mark(p, "pages") });
+    for (const p of people) doc.pages.push({ id: "page-" + p.name, userId: p.id, title: mark(p, "pages"), content: mark(p, "pages"), revision: 1, history: [], updatedAt: new Date().toISOString() });
     put(file, JSON.stringify(doc));
     done.pages = both;
   },
@@ -257,6 +257,30 @@ if (step === "list") {
 process.stdout.write('', () => process.exit(0));
 `;
 
+/**
+ * Every secret value the secret census lists (\`secret-census.mjs\`), opened, run inside the Settings service. A person's export must hold none. Prints
+ * \`SECRETS:<json>\`; the proof keeps them in memory and never logs one.
+ */
+export const SECRETS_SCRIPT = `
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+const load = (path) => import("/opt/vera/src/" + path);
+const { loadTenant } = await load("tenant/tenant.mjs");
+const { tenantDirFor } = await load("tenant/install.mjs");
+const { censusOf, secretRoots, settingsDirOf } = await load("services/settings/secret-census.mjs");
+const { readCredential } = await load("secrets/vault.mjs");
+const tenant = loadTenant(tenantDirFor(process.env.VERA_TENANT ?? "vera"));
+const roots = secretRoots({ tenant, settingsDir: settingsDirOf(tenant.id) });
+const values = new Set();
+for (const record of censusOf({ tenant, roots })) {
+  if (record.store.kind !== "sealed-file") continue;
+  const path = join(roots[record.store.root], record.store.path);
+  if (existsSync(path)) values.add(String(readCredential(path, { aad: record.store.aad }) ?? "").trim());
+}
+console.log("SECRETS:" + JSON.stringify([...values]));
+process.stdout.write('', () => process.exit(0));
+`;
+
 /** One run of the usage guard, with the environment its own container starts it with. */
 export const BUDGET_SCRIPT = `
 import { spawnSync } from "node:child_process";
@@ -293,7 +317,24 @@ const { connectDb } = require('~/db');
     const text = await res.text();
     let answer = text;
     try { answer = JSON.parse(text); } catch {}
-    console.log('ANSWER:' + JSON.stringify({ status: res.status, body: answer }));
+    const cookies = res.headers.getSetCookie().map((each) => each.split(';')[0]);
+    console.log('ANSWER:' + JSON.stringify({ status: res.status, body: answer, ...(cookies.length > 0 ? { cookies } : {}) }));
+    return process.stdout.write('', () => process.exit(0));
+  }
+  if (mode === 'expire') {
+    const { id } = JSON.parse(process.env.SEED);
+    await connectDb();
+    const mongoose = require('mongoose');
+    const found = await mongoose.connection.db.collection('tenantexports').findOneAndUpdate({ userId: id }, { $set: { expiresAt: new Date(0) } });
+    console.log('EXPIRED:' + JSON.stringify({ ref: found?.ref ?? null }));
+    return process.stdout.write('', () => process.exit(0));
+  }
+  if (mode === 'export-ref') {
+    const { id } = JSON.parse(process.env.SEED);
+    await connectDb();
+    const mongoose = require('mongoose');
+    const found = await mongoose.connection.db.collection('tenantexports').findOne({ userId: id });
+    console.log('REF:' + JSON.stringify({ ref: found?.ref ?? null }));
     return process.stdout.write('', () => process.exit(0));
   }
   if (mode === 'leftover') {

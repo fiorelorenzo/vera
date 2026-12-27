@@ -49,6 +49,7 @@ import { createErasureRoute } from "../../erasure/route.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
 import { readDerivationKey } from "../../secrets/identity-service.mjs";
 import { createMemoryEraser, memoryRemaining } from "./erase.mjs";
+import { memoryExporters } from "./export.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -132,6 +133,7 @@ const erase = createErasureRoute({
   erased,
   erase: createMemoryEraser({ tenant: tenantNow, hindsightUrl, hindsightKey, cleanupDir, pauses, cleanup }),
   remaining: (person) => memoryRemaining({ tenant: tenantNow, hindsightUrl, hindsightKey, cleanupDir, pauses }, person),
+  exporters: memoryExporters({ tenant: tenantNow, hindsightUrl, hindsightKey }),
 });
 
 const gate = await startGate({

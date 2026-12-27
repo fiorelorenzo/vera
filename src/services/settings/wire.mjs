@@ -25,6 +25,7 @@ import { openStore } from "./store.mjs";
 import { catalog } from "./connector-catalog/index.mjs";
 import { parse as parseYaml } from "yaml";
 import { createSettingsEraser } from "./erase.mjs";
+import { settingsExporters } from "./export.mjs";
 import { createErasedEntries } from "./erased-entries.mjs";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { installContext } from "../../install/backup/context.mjs";
@@ -183,5 +184,6 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     clientsDir: clientsDir(env),
     fileOfCredential: (current, ref) => (current?.credentials?.[ref] === undefined ? null : resolveCredentialPath(clientsDir(env), current, current.credentials[ref])),
   });
-  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, githubTracker, store, audit, jobs, where, stateRoot, eraser };
+  const exporters = settingsExporters({ accounts, browsers: settings.browsers, repositories, plans: createPlanStore({ mongo }), tenantNow, dataDir: env.VERA_DATA ?? defaultDataDir(tenant) });
+  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, githubTracker, store, audit, jobs, where, stateRoot, eraser, exporters };
 }

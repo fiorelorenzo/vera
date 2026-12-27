@@ -751,6 +751,8 @@ const startServer = async () => {
         require('./services/tenantGuests').startGuestSweep();
         /** TENANT-ONLY: takes up the erasures a restart or a failure left unfinished, every half minute (`services/tenantErasure.js`). */
         require('./services/tenantErasure').startErasureRunner();
+        /** TENANT-ONLY: prepares the exports people asked for and removes the expired ones (`services/tenantExport.js`). */
+        require('./services/tenantExport').startExportRunner();
         /** TENANT-ONLY: records the end of an app's access whose day has passed, where apps may be let in. */
         require('./services/outside/access').startOutsideSweep();
       });

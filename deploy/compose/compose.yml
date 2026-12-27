@@ -173,6 +173,8 @@ services:
       - ${VERA_STATE}/tool-watch:/app/tool-watch:ro
       - ${VERA_DATA:?set by veractl render}/images:/app/client/public/images
       - ${VERA_DATA:?set by veractl render}/uploads:/app/uploads
+      # A person's own export while it waits to be fetched, a few days (docs/administer/multi-user.md, "A person's own export"). No backup carries it.
+      - ${VERA_DATA:?set by veractl render}/exports:/app/exports
       - ${VERA_DATA:?set by veractl render}/logs:/app/api/logs
       # Push subscriptions: written by the api when a browser subscribes, read by the host's
       # dispatch layer, which signs and sends. The VAPID private key never enters this

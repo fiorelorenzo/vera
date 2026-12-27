@@ -61,7 +61,7 @@ try {
 const { readServiceIdentityKey } = await import("../../secrets/identity-service.mjs");
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readServiceIdentityKey(tenant.id) });
 
-const { settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, where, eraser } = await wireSettings({ tenant, tenantDir, can: access.can });
+const { settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, where, eraser, exporters } = await wireSettings({ tenant, tenantDir, can: access.can });
 const erase = createErasureRoute({
   tenant: () => {
     try {
@@ -75,6 +75,7 @@ const erase = createErasureRoute({
   remaining: eraser.remaining,
   cancel: eraser.release,
   done: eraser.done,
+  exporters,
   log,
 });
 

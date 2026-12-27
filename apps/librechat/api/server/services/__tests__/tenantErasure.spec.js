@@ -589,6 +589,7 @@ describe('the head’s own records', () => {
         folders: { images: path.join(root, 'images'), uploads: path.join(root, 'uploads') },
         env: {},
       }),
+      exports: { erase: async () => 0, count: async () => 0 },
       decrypt: (value) => value,
       ownerAccountId: async () => OWNER,
       /** Stands for upstream's cascade, which its own specs cover: the account and the chat projects still under its name. */
