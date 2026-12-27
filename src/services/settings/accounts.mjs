@@ -1020,6 +1020,23 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     return listed.filter((note) => Object.values(notes(note, person)).some(Boolean)).length + (Object.hasOwn(readPreferences(), person.userId) ? 1 : 0) + ((await ownKeys?.count(person.userId)) ?? 0);
   }
 
+  /**
+   * What a person's export says of their own plans and keys (`export.mjs`): each by its name and how many people they lend it to, never a token. A plan is
+   * theirs by the account id in its note.
+   */
+  async function exportPerson(person) {
+    const tenant = await tenantNow();
+    if (tenant === null) throw new Error("the configuration does not load");
+    const proxy = await proxyOf(tenant);
+    if (proxy.state === "down") throw new Error("the subscription proxy does not answer");
+    const listed = proxy.state === "off" ? storedNotes(tenant) : proxy.accounts.map((account) => account.note);
+    return {
+      plans: listed.filter((note) => notes(note, person).owns).map((note) => ({ name: poolOfNote(note)?.name ?? null, lentTo: poolOfNote(note)?.grants.length ?? 0 })),
+      keys: ownKeys ? ownKeys.view(tenant, person, { admin: false }).mine.map(({ label, kind, addedAt }) => ({ provider: label, kind, addedAt })) : [],
+      preference: readPreferences()[person.userId] ?? null,
+    };
+  }
+
   // ---- removing ------------------------------------------------------------------------------------------------------
 
   /** Removes one account: the caller's own, or anyone's for an administrator. The name that reaches the proxy is the proxy's own, never the request's. */
@@ -1267,5 +1284,5 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     closed = true;
   }
 
-  return { list, choices, model, turnModels, jobs, setJobModel, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, erasePerson, countPerson, give, route, next, preferences, setPreferences, close, keys: ownKeys };
+  return { list, choices, model, turnModels, jobs, setJobModel, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, erasePerson, countPerson, exportPerson, give, route, next, preferences, setPreferences, close, keys: ownKeys };
 }

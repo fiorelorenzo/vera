@@ -29,6 +29,7 @@ import { createStore, ProjectError } from "./store.mjs";
 import { TEMPORARY_READS, createTools } from "./tools.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
 import { eraseProjectsPerson, projectsRemaining } from "./erase.mjs";
+import { projectsExporters } from "./export.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
 import { readDerivationKey } from "../../secrets/identity-service.mjs";
 
@@ -104,7 +105,7 @@ async function repositories(headers, project) {
 const tools = createTools({ projects, authorize: access.authorize, repositories });
 const chatsOf = async (userId) => (await (await mongo.db()).collection("conversations").find({ user: userId }, { projection: { conversationId: 1 } }).toArray()).map((chat) => chat.conversationId);
 const erasureDeps = { records, store, proposals, removed, pass, chatsOf };
-const erase = createErasureRoute({ tenant, log, erased, erase: (person) => eraseProjectsPerson(erasureDeps, person), remaining: (person) => projectsRemaining(erasureDeps, person) });
+const erase = createErasureRoute({ tenant, log, erased, erase: (person) => eraseProjectsPerson(erasureDeps, person), remaining: (person) => projectsRemaining(erasureDeps, person), exporters: projectsExporters({ records, store }) });
 
 const server = serveMcp({
   port: PORT,

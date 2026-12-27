@@ -1,0 +1,581 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("A person's own export").
+ *
+ * A person's own data, prepared for them in the background as one archive of open formats. The job is kept in the database, so a restart
+ * does not lose it: one cut half way starts over once its lease runs out. The head writes what it keeps (`tenantExportHead.js`), each
+ * service the tenant runs sends its part, asked with an identity only the head signs for this (`tenantIdentity.exportHeaders`), and the
+ * page that explains it all is written last. Which stores there are and who gives what is `TENANT_EXPORT`, which the render writes from
+ * `src/erasure/registry.mjs`.
+ *
+ * Bounded: one export is prepared at a time in the installation, a person has one at a time, its files take at most `MAX_BYTES`
+ * together, and a new one may be asked for once the last has expired (`KEPT_MS`), or an hour after one failed. The archive is offered to
+ * the person alone, after a fresh proof of who they are (`routes/tenantExport.js`), and then removed.
+ */
+const fs = require('fs');
+const http = require('node:http');
+const https = require('node:https');
+const path = require('path');
+const { createHash, randomBytes, randomUUID } = require('node:crypto');
+const mongoose = require('mongoose');
+const { logger, runAsSystem } = require('@librechat/data-schemas');
+const { exportHeaders } = require('./tenantIdentity');
+const { tenantSchema } = require('./tenantScope');
+const { createStaging, readBundle, zip } = require('./tenantExportBundle');
+const { indexPage } = require('./tenantExportIndex');
+
+const KEPT_MS = 3 * 24 * 60 * 60_000;
+const AFTER_FAILURE_MS = 60 * 60_000;
+const MAX_BYTES = 4 * 1024 ** 3;
+/** Disk the export leaves free: the database and the files of the installation share it. */
+const RESERVE_BYTES = 2 * 1024 ** 3;
+const ATTEMPTS = 5;
+const BACKOFF_MS = [30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000];
+const LEASE_MS = 2 * 60_000;
+const TICKET_MS = 5 * 60_000;
+const TICK_MS = 30_000;
+/** How long a service may say nothing before it is given up. */
+const SILENCE_MS = 10 * 60_000;
+const LOCK = 'export';
+/** A job in one of these is not over. */
+const OPEN = ['queued', 'preparing'];
+/** The header `src/erasure/route.mjs` reads the bytes left from. */
+const BUDGET_HEADER = 'x-vera-export-budget';
+
+function exportModel() {
+  if (mongoose.models.TenantExport) {
+    return mongoose.models.TenantExport;
+  }
+  const schema = tenantSchema({
+    ref: { type: String, required: true, unique: true },
+    userId: { type: String, required: true },
+    state: {
+      type: String,
+      enum: ['queued', 'preparing', 'ready', 'failed', 'expired'],
+      required: true,
+    },
+    attempts: { type: Number, default: 0 },
+    nextAttemptAt: { type: Date },
+    requestedAt: { type: Date, required: true },
+    readyAt: { type: Date },
+    expiresAt: { type: Date },
+    finishedAt: { type: Date },
+    bytes: { type: Number },
+    /** How many files did not fit under the size limit. */
+    skipped: { type: Number },
+    /** The hash of the one-time address the archive may be fetched at, and until when. */
+    ticket: { type: String },
+    ticketUntil: { type: Date },
+  });
+  /** One a person: asking twice is the same export. */
+  schema.index({ userId: 1 }, { unique: true });
+  return mongoose.model('TenantExport', schema);
+}
+
+/** `TENANT_EXPORT`: `{ services: { <name>: url }, stores: { head: [ids], <name>: [ids] }, withheld: [ids] }`, or null. */
+function targetsFromEnv(env = process.env) {
+  try {
+    const value = JSON.parse(env.TENANT_EXPORT ?? '');
+    return value?.services && value?.stores?.head ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One request with no body whose answer is read as a stream, given up when the service says nothing for a long while. */
+function send(url, { headers }) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const transport = target.protocol === 'https:' ? https : http;
+    const request = transport.request(
+      target,
+      { method: 'POST', headers: { ...headers, 'content-length': '0' } },
+      resolve,
+    );
+    request.setTimeout(SILENCE_MS, () => request.destroy(new Error('no answer in time')));
+    request.on('error', reject);
+    request.end();
+  });
+}
+
+const hashOf = (ticket) => createHash('sha256').update(ticket).digest('hex');
+const gone = (file) => fs.promises.rm(file, { recursive: true, force: true });
+
+/**
+ * @param {{
+ *   Jobs?: import('mongoose').Model<any>,
+ *   targets: () => ReturnType<typeof targetsFromEnv>,
+ *   dir: string,
+ *   exporters: Record<string, (ctx: object, out: object) => Promise<void>>,
+ *   contextOf: (person: { userId: string }) => object,
+ *   accountOf: (userId: string) => Promise<{ email: string, tenantId?: string, language?: string } | null>,
+ *   addressesOf: (userId: string, email: string) => Promise<string[]>,
+ *   fetchFn?: typeof send, sign?: typeof exportHeaders, now?: () => number, limit?: number, reserve?: number,
+ * }} deps `accountOf` answers nothing for an account that may no longer be given anything: gone, erased or with its access ended
+ */
+function createExports(deps) {
+  const Jobs = deps.Jobs ?? exportModel();
+  const { dir } = deps;
+  const fetchFn = deps.fetchFn ?? send;
+  const sign = deps.sign ?? exportHeaders;
+  const now = deps.now ?? Date.now;
+  const limit = deps.limit ?? MAX_BYTES;
+  const reserve = deps.reserve ?? RESERVE_BYTES;
+  const archiveOf = (ref) => path.join(dir, `${ref}.zip`);
+  const workOf = (ref) => path.join(dir, `${ref}.work`);
+  const removeFiles = (ref) =>
+    Promise.all([gone(archiveOf(ref)), gone(`${archiveOf(ref)}.part`), gone(workOf(ref))]);
+  const locks = () => mongoose.connection.collection('tenantexportlocks');
+  const until = () => new Date(now() + LEASE_MS);
+
+  /** Runs `fn` holding the installation's one export lease, renewed while it works; nothing while another run holds it. */
+  async function alone(fn) {
+    const holder = randomUUID();
+    try {
+      await locks().updateOne(
+        { _id: LOCK, until: { $lt: new Date(now()) } },
+        { $set: { holder, until: until() } },
+        { upsert: true },
+      );
+    } catch (error) {
+      if (error?.code === 11000) {
+        return;
+      }
+      throw error;
+    }
+    const renew = async () =>
+      (await locks().updateOne({ _id: LOCK, holder }, { $set: { until: until() } }))
+        .matchedCount === 1;
+    const beat = setInterval(() => renew().catch(() => undefined), Math.floor(LEASE_MS / 4));
+    beat.unref?.();
+    /** Before each part: a run that lost the lease to another stops where it is. */
+    const fence = async () => {
+      if (!(await renew())) {
+        throw Object.assign(new Error('another run holds the export lease'), { lost: true });
+      }
+    };
+    try {
+      await fn(fence);
+    } finally {
+      clearInterval(beat);
+      await locks()
+        .deleteOne({ _id: LOCK, holder })
+        .catch(() => undefined);
+    }
+  }
+
+  /** A ready one whose days are over, or whose file is gone (a restore or a move carries the job and not the archive). */
+  const expired = (job) =>
+    job.state === 'ready' &&
+    (job.expiresAt.getTime() <= now() || !fs.existsSync(archiveOf(job.ref)));
+  /** When the next one may be asked for, after this one. */
+  const nextOf = (job) => {
+    if (job.state === 'failed') {
+      return new Date(job.finishedAt.getTime() + AFTER_FAILURE_MS);
+    }
+    return new Date(Math.min(job.expiresAt.getTime(), now()));
+  };
+
+  /** What the person is told of theirs. */
+  async function view(userId) {
+    const job = await Jobs.findOne({ userId }).lean();
+    if (!job) {
+      return { state: 'none' };
+    }
+    const state = expired(job) ? 'expired' : job.state;
+    const next = state === 'failed' || state === 'expired' ? nextOf(job) : undefined;
+    return {
+      state,
+      requestedAt: job.requestedAt,
+      ...(state === 'ready'
+        ? { readyAt: job.readyAt, expiresAt: job.expiresAt, bytes: job.bytes, skipped: job.skipped }
+        : {}),
+      ...(next && next.getTime() > now() ? { next } : {}),
+    };
+  }
+
+  /**
+   * The person asks for their data. One already being prepared or waiting for them is the answer; another is refused until it may be.
+   * @returns {Promise<{ ok: true, ref: string } | { ok: false, status: number, code: string, next?: Date }>}
+   */
+  async function request(userId) {
+    if (!deps.targets()) {
+      return { ok: false, status: 503, code: 'not_configured' };
+    }
+    await Jobs.init();
+    const job = await Jobs.findOne({ userId }).lean();
+    if (job) {
+      if (OPEN.includes(job.state) || (job.state === 'ready' && !expired(job))) {
+        return { ok: true, ref: job.ref };
+      }
+      const next = nextOf(job);
+      if (next.getTime() > now()) {
+        return { ok: false, status: 429, code: 'too_soon', next };
+      }
+    }
+    const ref = randomUUID();
+    const fresh = {
+      ref,
+      state: 'queued',
+      attempts: 0,
+      requestedAt: new Date(now()),
+      nextAttemptAt: new Date(now()),
+    };
+    if (job) {
+      await removeFiles(job.ref);
+      await Jobs.updateOne(
+        { userId, ref: job.ref },
+        {
+          $set: fresh,
+          $unset: {
+            readyAt: '',
+            expiresAt: '',
+            finishedAt: '',
+            bytes: '',
+            skipped: '',
+            ticket: '',
+            ticketUntil: '',
+          },
+        },
+      );
+    } else {
+      await Jobs.create({ userId, ...fresh }).catch((error) => {
+        if (error?.code !== 11000) {
+          throw error;
+        }
+      });
+    }
+    return { ok: true, ref: (await Jobs.findOne({ userId }, 'ref').lean()).ref };
+  }
+
+  /** The head's part and every service's into `work`, then the page about them and the archive. */
+  async function prepare(job, account, fence) {
+    const targets = deps.targets();
+    if (!targets) {
+      throw new Error('not configured');
+    }
+    const person = {
+      userId: job.userId,
+      email: account.email,
+      addresses: await deps.addressesOf(job.userId, account.email),
+      ...(account.tenantId ? { tenantId: account.tenantId } : {}),
+    };
+    const work = workOf(job.ref);
+    await gone(work);
+    await fs.promises.mkdir(work, { recursive: true, mode: 0o700 });
+    /** The files are kept twice for a moment, staged and packed, and the disk is never filled. */
+    const { bavail, bsize } = await fs.promises.statfs(work);
+    const room = Math.floor((bavail * bsize - reserve) / 2);
+    if (room <= 0) {
+      throw new Error('not enough free disk for an export');
+    }
+    const staging = createStaging(work, { limit: Math.min(limit, room) });
+    /** Store → `done`, `nothing`, or `off` where the service that holds it does not run. */
+    const parts = new Map();
+    const say = (id, state) => (parts.get(id) === 'done' ? parts : parts.set(id, state));
+
+    const context = deps.contextOf(person);
+    for (const id of targets.stores.head) {
+      const exporter = deps.exporters[id];
+      if (!exporter) {
+        throw new Error(`nothing writes ${id}`);
+      }
+      await fence();
+      const before = staging.files.length;
+      await exporter(context, staging);
+      say(id, staging.files.length > before ? 'done' : 'nothing');
+    }
+    for (const [name, ids] of Object.entries(targets.stores)) {
+      if (name === 'head') {
+        continue;
+      }
+      const url = targets.services[name];
+      if (!url) {
+        for (const id of ids.filter((each) => !parts.has(each))) {
+          say(id, 'off');
+        }
+        continue;
+      }
+      await fence();
+      const headers = sign(person);
+      if (!headers) {
+        throw new Error('the export identity cannot be signed');
+      }
+      const response = await fetchFn(url, {
+        headers: { ...headers, [BUDGET_HEADER]: String(staging.left()) },
+      });
+      if (response.statusCode !== 200) {
+        response.resume();
+        throw new Error(`${name} answered ${response.statusCode}`);
+      }
+      const results = await readBundle(response, staging);
+      for (const [id, result] of Object.entries(results)) {
+        if (result?.state !== 'done' && result?.state !== 'nothing') {
+          throw new Error(`${name}: ${id}: ${result?.detail ?? 'failed'}`);
+        }
+        say(id, result.state);
+      }
+      const unanswered = ids.filter((id) => !(id in results));
+      if (unanswered.length > 0) {
+        throw new Error(`${name} did not answer for ${unanswered.join(', ')}`);
+      }
+    }
+    await fence();
+    await staging.front(
+      'index.html',
+      indexPage({
+        language: account.language,
+        date: new Date(now()),
+        parts: [...parts].map(([id, state]) => ({ id, state })),
+        withheld: targets.withheld,
+        files: staging.files,
+        skipped: staging.skipped,
+        unnamed: staging.skippedCount() - staging.skipped.length,
+      }),
+    );
+    await zip(staging.files, archiveOf(job.ref));
+    return { skipped: staging.skippedCount() };
+  }
+
+  /** Runs the job `ref` as far as it goes now, unless another export is being prepared: then the runner takes it up later. */
+  async function run(ref) {
+    await alone(async (fence) => {
+      const job = await Jobs.findOneAndUpdate(
+        { ref, state: { $in: OPEN } },
+        { $set: { state: 'preparing' }, $inc: { attempts: 1 } },
+        { new: true },
+      ).lean();
+      if (!job) {
+        return;
+      }
+      const fail = async () => {
+        await removeFiles(ref);
+        await Jobs.updateOne(
+          { ref, state: 'preparing' },
+          {
+            $set: { state: 'failed', finishedAt: new Date(now()) },
+            $unset: { nextAttemptAt: '' },
+          },
+        );
+      };
+      /** Every attempt cut short, the head with it: it is not tried for ever. */
+      if (job.attempts > ATTEMPTS) {
+        return fail();
+      }
+      try {
+        const account = await deps.accountOf(job.userId);
+        if (!account) {
+          await removeFiles(ref);
+          await Jobs.deleteOne({ ref });
+          return;
+        }
+        const { skipped } = await prepare(job, account, fence);
+        const { size } = await fs.promises.stat(archiveOf(ref));
+        const written = await Jobs.updateOne(
+          { ref, state: 'preparing' },
+          {
+            $set: {
+              state: 'ready',
+              readyAt: new Date(now()),
+              expiresAt: new Date(now() + KEPT_MS),
+              bytes: size,
+              skipped,
+            },
+            $unset: { nextAttemptAt: '' },
+          },
+        );
+        /** Erased while it was being prepared. */
+        if (written.matchedCount === 0) {
+          await removeFiles(ref);
+        }
+        await gone(workOf(ref));
+      } catch (error) {
+        if (error.lost) {
+          return;
+        }
+        logger.error(`[tenant/export] ${ref}: ${error?.message ?? error}`);
+        if (job.attempts >= ATTEMPTS) {
+          return fail();
+        }
+        await gone(workOf(ref));
+        await Jobs.updateOne(
+          { ref, state: 'preparing' },
+          {
+            $set: {
+              state: 'queued',
+              nextAttemptAt: new Date(
+                now() + BACKOFF_MS[Math.min(job.attempts, BACKOFF_MS.length) - 1],
+              ),
+            },
+          },
+        );
+      }
+    });
+  }
+
+  /** Removes the archives whose days ran out, and any file no job holds. */
+  async function expire() {
+    /** Outside the lease: nothing writes a ready one, and a preparation that takes long must not keep an expired archive on disk. */
+    const due = await Jobs.find(
+      { state: 'ready', expiresAt: { $lte: new Date(now()) } },
+      'ref',
+    ).lean();
+    for (const { ref } of due) {
+      await removeFiles(ref);
+      await Jobs.updateOne(
+        { ref, state: 'ready' },
+        { $set: { state: 'expired' }, $unset: { ticket: '', ticketUntil: '' } },
+      );
+    }
+    await alone(async () => {
+      const entries = await fs.promises.readdir(dir).catch((error) => {
+        if (error.code === 'ENOENT') {
+          return [];
+        }
+        throw error;
+      });
+      if (entries.length === 0) {
+        return;
+      }
+      /** Across tenants: a file is nobody's only when no job anywhere holds it. */
+      const held = await runAsSystem(async () =>
+        Jobs.find({ state: { $in: [...OPEN, 'ready'] } }, 'ref').lean(),
+      );
+      const refs = new Set(held.map((job) => job.ref));
+      for (const entry of entries) {
+        if (!refs.has(entry.split('.')[0])) {
+          await gone(path.join(dir, entry));
+        }
+      }
+    });
+  }
+
+  /** The jobs whose turn has come, one after the other. Expiry runs even where no export can be asked any more. */
+  async function tick() {
+    await expire();
+    if (!deps.targets()) {
+      return;
+    }
+    const due = await Jobs.find(
+      { state: { $in: OPEN }, nextAttemptAt: { $lte: new Date(now()) } },
+      'ref',
+    ).lean();
+    for (const { ref } of due) {
+      await run(ref).catch((error) =>
+        logger.error(`[tenant/export] ${ref}: ${error?.message ?? error}`),
+      );
+    }
+  }
+
+  /** A key to the archive waiting for them, good for a few minutes, or null when none waits. */
+  async function ticket(userId) {
+    const job = await Jobs.findOne({ userId }).lean();
+    if (job?.state !== 'ready' || expired(job)) {
+      return null;
+    }
+    const value = randomBytes(32).toString('base64url');
+    const { matchedCount } = await Jobs.updateOne(
+      { userId, ref: job.ref, state: 'ready' },
+      { $set: { ticket: hashOf(value), ticketUntil: new Date(now() + TICKET_MS) } },
+    );
+    return matchedCount === 1 ? value : null;
+  }
+
+  /** The archive a ticket opens, or null. The request has no session: whose it is, is the job's to say. */
+  async function open(value) {
+    if (typeof value !== 'string' || value === '') {
+      return null;
+    }
+    const job = await runAsSystem(async () =>
+      Jobs.findOne({
+        ticket: hashOf(value),
+        ticketUntil: { $gt: new Date(now()) },
+        state: 'ready',
+        expiresAt: { $gt: new Date(now()) },
+      }).lean(),
+    );
+    if (!job || !(await runAsSystem(async () => deps.accountOf(job.userId)))) {
+      return null;
+    }
+    const file = archiveOf(job.ref);
+    return fs.existsSync(file)
+      ? { file, name: `vera-data-${job.readyAt.toISOString().slice(0, 10)}.zip` }
+      : null;
+  }
+
+  /** Removes their export, job and files, for the erasure; how many there were. */
+  async function erase(userId) {
+    const jobs = await runAsSystem(async () => Jobs.find({ userId }, 'ref').lean());
+    for (const { ref } of jobs) {
+      await removeFiles(ref);
+    }
+    await runAsSystem(async () => Jobs.deleteMany({ userId }));
+    return jobs.length;
+  }
+
+  const count = async (userId) => runAsSystem(async () => Jobs.countDocuments({ userId }));
+
+  return { request, view, run, tick, ticket, open, erase, count };
+}
+
+let shared;
+/** The head's own instance, built on first use so requiring this file touches no database. */
+function defaultExports() {
+  if (!shared) {
+    const { EXPORTERS } = require('./tenantExportHead');
+    const { createFileReader } = require('./tenantErasureFiles');
+    const records = require('./tenantErasureRecords');
+    const { isAccessEnded } = require('./accessEnded');
+    const paths = require('~/config/paths');
+    const files = createFileReader({
+      folders: { images: paths.imageOutput, uploads: paths.uploads },
+    });
+    shared = createExports({
+      targets: targetsFromEnv,
+      dir: paths.exports,
+      exporters: EXPORTERS,
+      contextOf: (person) => ({
+        userId: person.userId,
+        ids: [person.userId, new mongoose.Types.ObjectId(person.userId)],
+        db: mongoose.connection.db,
+        models: (name) => mongoose.models[name].collection.collectionName,
+        files: { list: () => files.list(person.userId, person.tenantId) },
+      }),
+      accountOf: async (userId) => {
+        const user = await mongoose.models.User.findById(userId).lean();
+        if (!user || isAccessEnded(user) || (await records.isErased(userId))) {
+          return null;
+        }
+        const reader = await require('./tenantAccountMail')
+          .defaultAccountMail()
+          .readerAt(user.email);
+        return { email: user.email, tenantId: user.tenantId, language: reader.language };
+      },
+      addressesOf: async (userId, email) => {
+        await records.rememberAllAddresses();
+        return records.exclusiveAddresses(userId, email);
+      },
+    });
+  }
+  return shared;
+}
+
+/** Takes up what was left unfinished and removes what expired, at start and every half minute. */
+function startExportRunner() {
+  const tick = () =>
+    defaultExports()
+      .tick()
+      .catch((error) => logger.error(`[tenant/export] ${error?.message ?? error}`));
+  tick();
+  const timer = setInterval(tick, TICK_MS);
+  timer.unref?.();
+  return timer;
+}
+
+module.exports = {
+  KEPT_MS,
+  TICKET_MS,
+  createExports,
+  defaultExports,
+  startExportRunner,
+  targetsFromEnv,
+};

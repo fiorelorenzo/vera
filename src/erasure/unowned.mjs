@@ -8,31 +8,51 @@
 //
 // Every function takes the store's path and `owner`: the stamp to give, or null to count and write nothing. It answers how many records named nobody.
 import { randomBytes } from "node:crypto";
-import { closeSync, fsyncSync, lstatSync, openSync, readFileSync, readdirSync, renameSync, statSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, lstatSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { ownerOf, ownerUserIdOf } from "../tenant/scope.mjs";
 
-/** The file as JSON, or null when it is not there or does not parse: a damaged file is its service's to report. */
-function readJson(path) {
+/** The file's text, or null when it is not there. */
+function readText(path) {
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    return readFileSync(path, "utf8");
   } catch (error) {
-    if (error.code === "ENOENT" || error instanceof SyntaxError) return null;
+    if (error.code === "ENOENT") return null;
     throw error;
   }
 }
 
-/** Replaces `path` whole, with the mode it had. The temporary name is one each store's own housekeeping sweeps or passes over. */
-function rewrite(path, text) {
-  const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
-  const fd = openSync(tmp, "wx", statSync(path).mode & 0o777);
-  try {
-    writeSync(fd, text);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
+/** How often a file another process writes is read again before it is left for the next start. */
+const ATTEMPTS = 5;
+
+/**
+ * Writes what `stamp(json)` changed back over `path`, atomically and with the mode it had, and answers how many records `stamp` found. `stamp`
+ * returns that count and changes the records only when `write`. The file is read again right before the rename: one another process wrote
+ * meanwhile (the head writes the push subscriptions) is stamped afresh from what it holds now, so nothing of that write is lost. The temporary
+ * name is one each store's own housekeeping sweeps or passes over.
+ */
+function restamp(path, stamp, write, format) {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    const text = readText(path);
+    if (text === null) return 0;
+    const json = JSON.parse(text);
+    const count = stamp(json);
+    if (!write || count === 0) return count;
+    const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
+    const fd = openSync(tmp, "wx", statSync(path).mode & 0o777);
+    try {
+      writeSync(fd, format(json));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    if (readText(path) === text) {
+      renameSync(tmp, path);
+      return count;
+    }
+    rmSync(tmp, { force: true });
   }
-  renameSync(tmp, path);
+  throw new Error(`${path} kept changing while it was read`);
 }
 
 const namesIn = (dir) => {
@@ -44,22 +64,33 @@ const namesIn = (dir) => {
   }
 };
 
+const line = (json) => `${JSON.stringify(json)}\n`;
+
 /** Records listed inside one file: `list(json)` picks them, `field` names each one's person, `of` keeps those that are a person's. */
-function inFile(path, { list, field = "userId", of = () => true, write = (json) => `${JSON.stringify(json)}\n` }, owner) {
-  const json = readJson(path);
-  if (json === null) return 0;
-  const unowned = list(json).filter((record) => record && of(record) && !ownerOf(record[field]));
-  if (owner && unowned.length > 0) {
-    for (const record of unowned) record[field] = owner;
-    rewrite(path, write(json));
-  }
-  return unowned.length;
+function inFile(path, { list, field = "userId", of = () => true, write = line }, owner) {
+  const stamp = (json) => {
+    const unowned = list(json).filter((record) => record && of(record) && !ownerOf(record[field]));
+    if (owner) for (const record of unowned) record[field] = owner;
+    return unowned.length;
+  };
+  return restamp(path, stamp, Boolean(owner), write);
 }
 
-/** One record per file: the files `paths` of a store. */
+/**
+ * One record per file: the files `paths` of a store. One that cannot be read or written does not stop the others: what is thrown at the end says
+ * how many were left, and carries the records counted as `count`.
+ */
 function perFile(paths, owner, write = JSON.stringify) {
   let count = 0;
-  for (const path of paths) count += inFile(path, { list: (record) => [record], write }, owner);
+  const failed = [];
+  for (const path of paths) {
+    try {
+      count += inFile(path, { list: (record) => [record], write }, owner);
+    } catch (error) {
+      failed.push(error.message);
+    }
+  }
+  if (failed.length > 0) throw Object.assign(new Error(`${failed.length} file(s) could not be read or written and are left as they are, ${count} record(s) in the others named nobody: ${failed[0]}`), { count });
   return count;
 }
 
@@ -103,28 +134,29 @@ export function artifactsUnowned(dir, owner) {
  * read as pushed to nobody and the owner would be told of the same artifact again.
  */
 export function artifactPushesUnowned(path, owner) {
-  const json = readJson(path);
-  let count = 0;
-  for (const record of Object.values(json?.pushed ?? {})) {
-    const legacy = record.outcome === "sent" && !Array.isArray(record.userIds) && !ownerOf(record.userId);
-    const lists = ["userIds", "gaveUp"].filter((list) => record[list]?.includes(null));
-    const tagged = record.tags && Object.hasOwn(record.tags, "null");
-    if (!legacy && lists.length === 0 && !tagged) continue;
-    count += 1;
-    if (!owner) continue;
-    if (legacy) record.userId = owner;
-    for (const list of lists) record[list] = [...new Set(record[list].map((id) => id ?? owner))];
-    if (tagged) {
-      record.tags[owner] ??= record.tags.null;
-      delete record.tags.null;
+  const stamp = (json) => {
+    let count = 0;
+    for (const record of Object.values(json?.pushed ?? {})) {
+      const legacy = record.outcome === "sent" && !Array.isArray(record.userIds) && !ownerOf(record.userId);
+      const lists = ["userIds", "gaveUp"].filter((list) => record[list]?.includes(null));
+      const tagged = record.tags && Object.hasOwn(record.tags, "null");
+      if (!legacy && lists.length === 0 && !tagged) continue;
+      count += 1;
+      if (!owner) continue;
+      if (legacy) record.userId = owner;
+      for (const list of lists) record[list] = [...new Set(record[list].map((id) => id ?? owner))];
+      if (tagged) {
+        record.tags[owner] ??= record.tags.null;
+        delete record.tags.null;
+      }
     }
-  }
-  if (owner && count > 0) rewrite(path, pretty(json));
-  return count;
+    return count;
+  };
+  return restamp(path, stamp, Boolean(owner), pretty);
 }
 
-/** Vera Code's cards in `board.json` (`../services/code/store.mjs`): a card names its person by address, so `owner` is the owner's. */
-export const cardsUnowned = (path, owner) => inFile(path, { list: (json) => Object.values(json.cards ?? {}), field: "person" }, owner);
+/** Vera Code's cards, waiting findings and old plans in `board.json` (`../services/code/store.mjs`): each names its person by address, so `owner` is the owner's. */
+export const cardsUnowned = (path, owner) => inFile(path, { list: (json) => ["cards", "findings", "plans"].flatMap((part) => Object.values(json[part] ?? {})), field: "person" }, owner);
 
 /** The browser profiles made in Settings (`browser-profiles.json`), owned by address. A record of a profile this product did not make has no person. */
 export const browserProfilesUnowned = (path, owner) => inFile(path, { list: (json) => Object.values(json), field: "owner", of: (record) => Boolean(record.createdBy), write: pretty }, owner);

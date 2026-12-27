@@ -51,6 +51,7 @@ import { artifactsLedger, createArtifactsWatch } from "./artifacts-watch.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
 import { eraseEscalationPerson, escalationRemaining } from "./erase.mjs";
+import { escalationExporters } from "./export.mjs";
 import { STATE_DIR as HANDOFF_STATE_DIR, listRecords as listHandoffRecords, profileFile as handoffFile } from "./handoff-lock.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, hasOpenHandoffIn, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, handoffNoticeOf, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
@@ -479,6 +480,7 @@ const erasureRoute = createErasureRoute({
   log: (line) => log(JSON.stringify(line)),
   erase: (person) => eraseEscalationPerson(escalationStores, person),
   remaining: (person) => escalationRemaining(escalationStores, person),
+  exporters: escalationExporters({ gates: gateBroker }),
 });
 
 const server = createServer(async (req, res) => {

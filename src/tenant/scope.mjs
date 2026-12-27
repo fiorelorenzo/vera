@@ -49,7 +49,10 @@ export function userIdOfEmail(tenant, email) {
 export const ownerOf = (userId) => (typeof userId === "string" && userId !== "" ? { kind: "person", id: userId } : null);
 
 /** The person a push about a record stamped `userId` is for, or null when it names none: it then reaches nobody. */
-export const recipientOf = (userId) => ownerOf(userId)?.id ?? null;
+export function recipientOf(userId) {
+  if (arguments.length > 1) throw new TypeError("recipientOf takes the stamped userId alone");
+  return ownerOf(userId)?.id ?? null;
+}
 
 /** The stamp of a new record. A record with no owner is never written. */
 export function ownedBy(userId) {
@@ -92,6 +95,8 @@ export const stampOf = (caller) => ownedBy(caller?.userId);
 
 /** Whether `caller` owns a record stamped `userId`. A record with no stamp is nobody's. */
 export function ownsRecord(caller, userId) {
+  // The older shape, with the tenant first, would answer false in silence.
+  if (arguments.length > 2) throw new TypeError("ownsRecord takes the caller and the stamped userId");
   const owner = ownerOf(userId);
   return owner !== null && caller?.userId === owner.id;
 }

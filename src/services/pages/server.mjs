@@ -19,6 +19,7 @@ import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createPages } from "./pages.mjs";
 import { createPageStore } from "./store.mjs";
+import { pagesExporters } from "./export.mjs";
 import { createTools } from "./tools.mjs";
 import { adoptUnowned, pagesUnowned } from "../../erasure/unowned.mjs";
 import { createErasureRoute, outcome } from "../../erasure/route.mjs";
@@ -50,7 +51,8 @@ const currentTenant = () => {
 };
 // Before the store is read: what an earlier release left naming nobody is the owner's from here (`../../erasure/unowned.mjs`).
 adoptUnowned({ tenant: currentTenant(), log: (line) => log({ level: "info", msg: line }), passes: [["pages", (owner) => pagesUnowned(join(stateDir, "pages.json"), owner)]] });
-const pages = createPages({ store: createPageStore(join(stateDir, "pages.json")), access });
+const pageStore = createPageStore(join(stateDir, "pages.json"));
+const pages = createPages({ store: pageStore, access });
 const tools = createTools({ pages, authorize: access.authorize });
 const server = serveMcp({
   port: PORT,
@@ -59,7 +61,7 @@ const server = serveMcp({
   probes: ["page_list"],
   tools: tools.definitions,
   call: tools.call,
-  erase: createErasureRoute({ tenant: currentTenant, log, erase: async ({ userId }) => ({ pages: outcome(await pages.erase(userId)) }), remaining: ({ userId }) => ({ pages: pages.countOf(userId) }) }),
+  erase: createErasureRoute({ tenant: currentTenant, log, erase: async ({ userId }) => ({ pages: outcome(await pages.erase(userId)) }), remaining: ({ userId }) => ({ pages: pages.countOf(userId) }), exporters: pagesExporters({ store: pageStore }) }),
   status: () => pages.stats(),
   onListening: (addr) => log({ level: "info", msg: "pages MCP server listening", host: addr.address, port: addr.port }),
 });

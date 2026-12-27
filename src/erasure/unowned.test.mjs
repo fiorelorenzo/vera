@@ -14,6 +14,7 @@ import { createPages } from "../services/pages/pages.mjs";
 import { createPageStore } from "../services/pages/store.mjs";
 import { createPlanStore } from "../services/planning/store.mjs";
 import { createWatchStore } from "../services/watch/store.mjs";
+import { ownerMismatch } from "./owner-account.mjs";
 import { ownsRecord, stampOf } from "../tenant/scope.mjs";
 import { adoptUnowned, artifactPushesUnowned, artifactsUnowned, browserProfilesUnowned, cardsUnowned, gatesUnowned, handoffsUnowned, noticesUnowned, pagesUnowned, subscriptionsUnowned, watchesUnowned } from "./unowned.mjs";
 
@@ -135,4 +136,25 @@ test("with no owner id nothing is written and it is said once; a store that fail
   assert.equal(read(path).watches[0].userId, "u-owner");
   assert.match(lines[1], /pages: .*disk full/);
   assert.deepEqual(readdirSync(dir), ["watch.json"], "no temporary file is left");
+});
+
+test("one damaged or locked record does not stop the others", (t) => {
+  const dir = scratch(t);
+  const gate = (n) => `gate-00000000-0000-4000-8000-00000000000${n}.json`;
+  put(join(dir, gate(1)), "{ torn");
+  const good = put(join(dir, gate(2)), { id: "g", question: "q" });
+  assert.throws(() => gatesUnowned(dir, "u-owner"), (error) => error.count === 1 && /1 file\(s\)/.test(error.message));
+  assert.equal(read(good).userId, "u-owner");
+});
+
+test("waiting findings and old plans of the code board are adopted with the cards", (t) => {
+  const board = put(join(scratch(t), "board.json"), { cards: {}, findings: { f: { status: "new" } }, plans: { p: { status: "asking" } } });
+  assert.equal(cardsUnowned(board, OWNER.email), 2);
+  assert.deepEqual([read(board).findings.f.person, read(board).plans.p.person], [OWNER.email, OWNER.email]);
+});
+
+test("the owner id is trusted only as the account of access.owner", () => {
+  const tenant = { access: { owner: "Owner@homebase.example", ownerUserId: "u-owner" } };
+  assert.equal(ownerMismatch(tenant, "owner@homebase.example"), null);
+  for (const email of [null, "other@homebase.example"]) assert.match(ownerMismatch(tenant, email), /nothing is given to it/);
 });

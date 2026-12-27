@@ -35,6 +35,7 @@ import { adoptUnowned, artifactsUnowned } from "../../erasure/unowned.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createErasureRoute, outcome } from "../../erasure/route.mjs";
+import { artifactsExporters } from "./export.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -112,6 +113,7 @@ const erase = createErasureRoute({
     return { artifacts: outcome(done.removed + done.unnamed, done.passedOn) };
   },
   remaining: async ({ userId }) => ({ artifacts: await store.countOf(userId) }),
+  exporters: artifactsExporters({ store }),
 });
 const server = createArtifactsServer({ store, key, operatorKey, maxBytes, retentionDays, baseUrl: process.env.ARTIFACTS_BASE_URL ?? "", access, strings: chatStrings(tenantLocale()).artifact, erase });
 

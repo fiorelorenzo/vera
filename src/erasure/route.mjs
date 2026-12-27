@@ -11,15 +11,25 @@
 //   POST /erase/done   the whole erasure is over: whatever the service held against their address while it ran is dropped.
 //
 // Asking again is always safe: what is gone is "nothing".
+//
+// The same door gives a person their own data, with an identity of its own audience (`export`), which only the head signs too:
+//
+//   POST /export       their part of this service, as the stream of `bundle.mjs`; it ends with `{ <store>: { state: "done" | "nothing" | "failed" } }`, one
+//                      entry per store this service gives. The installation's owner is given theirs like anybody.
 import { IDENTITY_HEADER, verifyIdentity } from "../secrets/identity.mjs";
 import { readDerivationKey, readServiceIdentityKey } from "../secrets/identity-service.mjs";
 import { normalizeEmail, ownerEmail } from "../tenant/capabilities.mjs";
 import { opaqueIdOf } from "./forget.mjs";
+import { BUNDLE_TYPE, createBundle } from "./bundle.mjs";
 
 export const ERASE_PATH = "/erase";
 export const ERASE_DONE_PATH = `${ERASE_PATH}/done`;
 export const ACCESS_ENDED_PATH = `${ERASE_PATH}/access-ended`;
 export const ERASURE_AUDIENCE = "erasure";
+export const EXPORT_PATH = "/export";
+export const EXPORT_AUDIENCE = "export";
+/** How many bytes of files the head still takes for this export. */
+export const EXPORT_BUDGET_HEADER = "x-vera-export-budget";
 /** The head's account ids, which is all a person is ever erased by. */
 export const ACCOUNT_ID = /^[0-9a-f]{24}$/;
 
@@ -44,6 +54,40 @@ export function erasurePerson(headers, { tenant, key, secret, now }) {
   if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
   if (userId === tenant.access?.ownerUserId || email === normalizeEmail(ownerEmail(tenant))) return { ok: false, status: 403, reason: "the installation's owner is not erased" };
   return { ok: true, person: { userId, email, addresses, opaque: secret ? opaqueIdOf(userId, secret) : "erased-unnamed" } };
+}
+
+/**
+ * The person a request asks to be given their data, or why nobody is.
+ * @returns {{ ok: true, person: { userId: string, email: string, addresses: string[] } } | { ok: false, status: number, reason: string }}
+ */
+export function exportPerson(headers, { tenant, key, now }) {
+  const checked = verifyIdentity(headers?.[IDENTITY_HEADER], key, { aud: EXPORT_AUDIENCE, ...(now ? { now } : {}) });
+  if (!checked.ok) return { ok: false, status: 401, reason: checked.reason };
+  const { userId, email, addresses = [email] } = checked.identity;
+  if (!ACCOUNT_ID.test(userId)) return { ok: false, status: 400, reason: "not an account id" };
+  // Without the tenant file the services cannot tell whose a record is.
+  if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
+  return { ok: true, person: { userId, email, addresses } };
+}
+
+/** Writes each store's part into `res`; one that throws is reported failed, and the head asks the service again. */
+async function give(res, exporters, person, { budget, log }) {
+  res.writeHead(200, { "content-type": BUNDLE_TYPE, "cache-control": "no-store" });
+  const bundle = createBundle(res, { budget });
+  const results = {};
+  for (const [store, run] of Object.entries(exporters)) {
+    const part = bundle.part();
+    try {
+      await run(person, part);
+      results[store] = outcome(part.count);
+    } catch (error) {
+      if (bundle.broken()) throw error;
+      log({ level: "error", msg: "export failed", store, error: String(error?.message ?? error).slice(0, 300) });
+      results[store] = failed(error?.message ?? error);
+    }
+  }
+  await bundle.end(results);
+  res.end();
 }
 
 /** Each store that says done or nothing, against what the service still finds of them: anything left, or no answer, is a failure. */
@@ -74,9 +118,11 @@ export async function verified(results, remaining, person) {
  *   erased?: { add: (userId: string) => void, remove: (userId: string) => void },
  *   cancel?: (person: object) => unknown, done?: (person: object) => unknown, ended?: (person: object) => unknown,
  *   log?: (line: object) => void, now?: () => number, key?: () => object | null, secret?: () => string | null,
- * }} options `erased` is the service's set of erased accounts (`erased.mjs`), for a service with background passes; `ended` for one that has something of a person running
+ *   exporters?: Record<string, (person: object, part: object) => Promise<void>>,
+ * }} options `erased` is the service's set of erased accounts (`erased.mjs`), for a service with background passes; `ended` for one that has something of a person running; `exporters` writes the
+ *   service's part of a person's export, by store (`export.mjs`)
  */
-export function createErasureRoute({ tenant, tenantId, erase, remaining, erased, cancel, done, ended, log = () => {}, now, key, secret }) {
+export function createErasureRoute({ tenant, tenantId, erase, remaining, erased, cancel, done, ended, exporters, log = () => {}, now, key, secret }) {
   // One erasure at a time in a service: two runs over the same files would each work from what the other was changing.
   let tail = Promise.resolve();
   const queued = (fn) => {
@@ -111,12 +157,33 @@ export function createErasureRoute({ tenant, tenantId, erase, remaining, erased,
   const paths = [ERASE_PATH, ERASE_DONE_PATH, ...(ended ? [ACCESS_ENDED_PATH] : [])];
 
   return async function erasureRoute(req, res) {
-    if (!paths.includes(req.url)) return false;
+    const exporting = req.url === EXPORT_PATH && Boolean(exporters);
+    if (!paths.includes(req.url) && !exporting) return false;
     req.resume();
     const send = (status, body) => {
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
       res.end(JSON.stringify(body));
     };
+    if (exporting) {
+      if (req.method !== "POST") {
+        send(405, { error: "not this method" });
+        return true;
+      }
+      const current = tenant();
+      const asked = exportPerson(req.headers, { tenant: current, key: key ? key() : readServiceIdentityKey(current?.id ?? tenantId), now: now?.() });
+      if (!asked.ok) {
+        send(asked.status, { error: asked.reason });
+        return true;
+      }
+      const budget = Number(req.headers[EXPORT_BUDGET_HEADER] ?? Infinity);
+      try {
+        await give(res, exporters, asked.person, { budget: budget >= 0 ? budget : Infinity, log });
+      } catch (error) {
+        log({ level: "error", msg: "export cut", error: String(error?.message ?? error).slice(0, 300) });
+        res.destroy();
+      }
+      return true;
+    }
     const step = steps[`${req.method} ${req.url}`];
     if (!step) {
       send(405, { error: "not this method" });

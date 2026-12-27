@@ -25,6 +25,7 @@ import { createRunTools } from "./run-tools.mjs";
 import { createRunnerApi } from "./runner-api.mjs";
 import { createStore } from "./store.mjs";
 import { codeRemaining, eraseCodePerson, holdPerson } from "./erase.mjs";
+import { codeExporters } from "./export.mjs";
 
 const ARCHIVE_EVERY_MS = 3600_000;
 const TOKEN_CHECK_EVERY_MS = 2 * 60_000;
@@ -95,6 +96,8 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
     eraseRemaining: (person) => codeRemaining({ store }, person),
     /** The erasure is over, or taken back. */
     eraseOver: (person) => holdPerson({ store }, person, { release: true }),
+    /** A person's export of what this service holds of them (`export.mjs`). */
+    exporters: codeExporters({ store }),
     /** What the head asks for a person (`head-api.mjs`), and what a voice reads and proposes in their name (`mcp.mjs`). */
     head: createHeadApi({ place, store, board, filed, tracker, administers: mayPublish, now }),
     filed,

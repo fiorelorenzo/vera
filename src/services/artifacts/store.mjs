@@ -456,7 +456,8 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
     const taken = async () => Boolean(await fs.lstat(final).catch(() => null));
     // Fail before the render when it is plain that this will be refused; the check that counts is the one under the lock.
     if (!input.replace && (await taken())) throw fail(409, "exists", `${slug} already exists; close it first or publish with replace`);
-    // Refused before the work: an artifact is always somebody's.
+    // Refused before the work: an artifact is always somebody's. The operator key has no id to publish under until the owner's is recorded.
+    if (!caller?.userId) throw fail(409, "no_owner_id", "this installation does not know the account id to publish this under (access.ownerUserId): nothing was published");
     const stamp = access.stamp(caller);
     const warnings = [];
     if (EXTERNAL_URL.test(input.html)) warnings.push("index.html references an external URL; an artifact must be self-contained and the head may block it");
@@ -780,5 +781,8 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
     });
   }
 
-  return { dir, retentionDays, maxBytes, list, get, thumb, publish, close, seen, answer, markPosted, share, setPublic, sweep, erase, countOf };
+  /** The files of one artifact (`export.mjs`, which has already asked whose it is). */
+  const files = (slug) => filesOf(path.join(dir, checkSlug(slug)));
+
+  return { dir, retentionDays, maxBytes, list, get, thumb, publish, close, seen, answer, markPosted, share, setPublic, sweep, erase, countOf, files };
 }

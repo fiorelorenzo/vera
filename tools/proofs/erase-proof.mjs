@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Erasing a person, proven on a throwaway installation in a Docker-in-Docker host: `install.sh` on the compose profile from the images of this checkout, two
-// invented people (Ada and Bea) with items in every store, made through the product's own routes where a person has one. A project is shared and written by
-// both, Ada's access is ended, then she is erased through the head's own route while a service is stopped, and the head and Settings are restarted in the
-// middle of it. Every file, git object, database document, search document and memory bank is then searched for Ada, and Bea's is compared. Last, an undo of
+// invented people (Ada and Bea) with items in every store, made through the product's own routes where a person has one. Each first takes their own export
+// (Ada's cut half way by a restart of the head, then expired and asked again), which is unpacked with `unzip` and searched (`erase-proof/export-checks.mjs`).
+// A project is shared and written by both, Ada's access is ended, then she is erased through the head's own route while a service is stopped, and the head and
+// Settings are restarted in the middle of it. Every file, git object, database document, search document and memory bank is then searched for Ada, and Bea's is compared. Last, an undo of
 // an older change is refused and the address is added again as a new person who sees nothing of before.
 //
 //   deploy/install/erase-proof.sh [--keep] [--log <file>] [--head-image <ref>]
@@ -13,7 +14,7 @@
 // are searched through their own answers, not their files, which keep deleted pages. No request reaches an outside provider: Google's revocation is a double,
 // Anthropic's addresses lead nowhere, and the WhatsApp session is never started.
 import { execFileSync, spawn } from "node:child_process";
-import { createWriteStream, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -25,8 +26,9 @@ import { sandboxTagFor } from "../../src/install/install.mjs";
 import { STORES } from "../../src/erasure/registry.mjs";
 import { ACCOUNT_GRANTS, ACCOUNT_KINDS } from "../../src/tenant/capabilities.mjs";
 import { DIND_IMAGE } from "./isolation-image.mjs";
-import { gone, judge, keptIn, linesIn } from "./erase-proof/checks.mjs";
-import { ACCOUNTS_SCRIPT, BUDGET_SCRIPT, HEAD_SCRIPT, MEMORY_DUMP, SEED_SCRIPT, TENANT_SCRIPT } from "./erase-proof/seed.mjs";
+import { gone, judge, keptIn, linesIn, scanTree } from "./erase-proof/checks.mjs";
+import { EXPECTED, EXPORT_UNPROVEN, judgeExport } from "./erase-proof/export-checks.mjs";
+import { ACCOUNTS_SCRIPT, BUDGET_SCRIPT, HEAD_SCRIPT, MEMORY_DUMP, SECRETS_SCRIPT, SEED_SCRIPT, TENANT_SCRIPT } from "./erase-proof/seed.mjs";
 
 /** What this proof cannot show, and why: a whole store, or a `part` of one. A store not listed here that cannot be filled fails the proof. */
 export const UNPROVEN = [
@@ -248,6 +250,101 @@ async function roleIndex(name) {
   return after(text, "ROLES:", "the tenant file").indexOf(name);
 }
 
+// ---- a person's own export -------------------------------------------------------------------------------------------------------------
+
+const exportState = (token) => ask("GET", "/api/user/export", { token });
+const exportDir = async () => `${/^VERA_DATA=(.+)$/m.exec((await dx(["cat", `${ROOT}/admin/.local/state/vera/vera/compose.env`])).stdout)?.[1]}/exports`;
+const exportFiles = async () => (await dx(["ls", "-A", await exportDir()])).stdout.split("\n").filter(Boolean);
+const exportRef = async (person) => after((await head("export-ref", { SEED: JSON.stringify({ id: person.id }) })).stdout, "REF:", "the head").ref;
+const ready = (who, token, seconds = 420) => until(`${who}'s export is ready`, async () => {
+  const state = await exportState(token);
+  if (state.state === "failed") throw new Error(`${who}'s export failed`);
+  return state.state === "ready" && state;
+}, seconds);
+
+/** Every secret of the installation and of the two: what no export may hold. Values long enough that a match is no accident. */
+async function secretValues(sessions, people) {
+  const census = after((await inService("vera-settings", SECRETS_SCRIPT)).stdout, "SECRETS:", "the secret census");
+  const env = (await dx(["cat", `${ROOT}/admin/.local/state/vera/vera/secrets.env`])).stdout.split("\n").map((line) => line.slice(line.indexOf("=") + 1).trim());
+  const planted = ["an-invented-value-of-the-proof", "zzada-linked-accounts-item-token", "zzbea-linked-accounts-item-token", "sk-ant-oat01-proof-invented", "sk-ant-ort01-proof-invented", "proof-oauth-access", "proof-oauth-refresh"];
+  return [...new Set([...census, ...env, ...planted, ...people.map((person) => person.password), ...Object.values(sessions).map((session) => session.token)])].filter((value) => value.length >= 12 && !/^(https?:|\/)/.test(value));
+}
+
+/** The person's archive fetched with a fresh proof, unpacked with `unzip`, on this machine. */
+async function download(person, token, work) {
+  const wrong = await http("POST", "/api/user/export/ticket", { token, body: { password: `${person.password}-wrong` } });
+  expect(wrong.status === 403, `a wrong password got ${person.name}'s export: ${wrong.status}`);
+  const proven = await http("POST", "/api/user/export/ticket", { token, body: { password: person.password } });
+  if (proven.status !== 200) throw new Error(`${person.name}'s proof answered ${proven.status} ${JSON.stringify(proven.body)}`);
+  const cookie = `Cookie: ${proven.cookies.find((each) => each.startsWith("vera_export="))}`;
+  const url = `http://127.0.0.1:3080${proven.body.url}`;
+  expect((await dx(["wget", "-q", "-O", "/dev/null", url], { must: false })).code !== 0, `${person.name}'s export opens without the cookie of the proof`);
+  await dx(["wget", "-q", "--header", cookie, "-O", `/root/proof/${person.name}.zip`, url]);
+  const zip = join(work, `${person.name}.zip`);
+  await docker(["cp", `${name}:/root/proof/${person.name}.zip`, zip]);
+  const into = join(work, person.name);
+  await run("unzip", ["-q", "-o", zip, "-d", into]);
+  return { fetch: ["wget", "-q", "--header", cookie, "-O", "/dev/null", url], cookie: proven.cookies.find((each) => each.startsWith("vera_export=")).slice("vera_export=".length), into };
+}
+
+/** Both take their export; Ada's is cut half way by a restart of the head, expires and is asked again. Answers what to check once she is erased. */
+async function exports_(people, sessions) {
+  heading("each one's export: Ada's asked twice and cut half way by a restart of the head");
+  const [ada, bea] = people;
+  const work = mkdtempSync(join(tmpdir(), `${name}-exports-`));
+  try {
+    // A service that hangs keeps the preparation where the restart can cut it.
+    await dx(["docker", "pause", "vera-projects"]);
+    const first = await ask("POST", "/api/user/export", { token: sessions[ada.email].token, body: {} });
+    const again = await ask("POST", "/api/user/export", { token: sessions[ada.email].token, body: {} });
+    expect(first.requestedAt === again.requestedAt, "asking twice made two exports");
+    await until("Ada's export is being prepared", async () => (await exportState(sessions[ada.email].token)).state === "preparing", 60, 2);
+    await sleep(10_000);
+    await dx(["docker", "restart", "-t", "1", HEAD]);
+    await healthy();
+    const cut = await exportState(sessions[ada.email].token);
+    expect(cut.state === "preparing" || cut.state === "queued", `the cut preparation reads ${cut.state}`);
+    await dx(["docker", "unpause", "vera-projects"]);
+    await ready("Ada", sessions[ada.email].token);
+    await ask("POST", "/api/user/export", { token: sessions[bea.email].token, body: {} });
+    await ready("Bea", sessions[bea.email].token);
+
+    heading("the downloads, unpacked and searched");
+    const secrets = await secretValues(sessions, people);
+    out(`${secrets.length} secret values looked for`);
+    let adasDownload = [];
+    for (const person of people) {
+      const { fetch, cookie, into } = await download(person, sessions[person.email].token, work);
+      if (person === ada) adasDownload = fetch;
+      secrets.push(cookie);
+      const other = person === ada ? bea : ada;
+      const others = person === ada ? ["zzbea-", other.email, other.id] : ["zzada-", "keptada-", other.email, other.id];
+      const needles = [...new Set([...others, ...secrets, ...(person === ada ? ["zzada-", "keptada-"] : ["zzbea-"])])];
+      const hits = scanTree([into], [...new Set([...needles, ...Object.values(EXPECTED).flat()])]);
+      const text = (needle) => hits.filter((hit) => hit.text.includes(needle)).map((hit) => hit.location.slice(into.length + 1));
+      failures.push(...judgeExport({ stores: STORES, text, who: person.name, others, secrets }));
+      const files = readdirSync(into, { recursive: true });
+      expect(files.includes("index.html"), `${person.name}'s export has no index.html`);
+      expect(files.some((file) => file.startsWith("chats/") && file.endsWith(".md")) && files.some((file) => file.startsWith("chats/") && file.endsWith(".json")), `${person.name}'s export has no chat as Markdown and JSON`);
+      out(`${person.name}: ${files.length} entries`);
+    }
+    for (const [store, why] of Object.entries(EXPORT_UNPROVEN)) out(`export, not proven: ${store}: ${why}`);
+
+    heading("Ada's export expires, and she asks again");
+    const expired = await exportRef(ada);
+    await head("expire", { SEED: JSON.stringify({ id: ada.id }) });
+    await until("the expired archive is removed", async () => !(await exportFiles()).some((file) => file.startsWith(expired)), 90);
+    expect((await exportState(sessions[ada.email].token)).state === "expired", "the expired export does not read so");
+    expect((await dx(adasDownload, { must: false })).code !== 0, "an expired export still opens with its proof");
+    await ask("POST", "/api/user/export", { token: sessions[ada.email].token, body: {} });
+    await ready("Ada", sessions[ada.email].token);
+    return { ada: await exportRef(ada), bea: await exportRef(bea), files: await exportFiles() };
+  } finally {
+    await dx(["docker", "unpause", "vera-projects"], { must: false });
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 // ---- what each person does themselves --------------------------------------------------------------------------------------------------
 
 /** What a person does with their own session, through the routes the product gives them. Each part is tried on its own. */
@@ -286,9 +383,10 @@ async function proof() {
   await install(invited);
 
   heading("Ada and Bea: accounts, and their items");
-  for (const { email, name: who } of invited) {
-    const args = createUserArgs({ container: HEAD, email, name: who }).slice(3);
-    await dx(["docker", "exec", "-i", HEAD, ...args], { input: `proof-${randomBytes(12).toString("hex")}\n` });
+  for (const person of invited) {
+    const args = createUserArgs({ container: HEAD, email: person.email, name: person.name }).slice(3);
+    person.password = `proof-${randomBytes(12).toString("hex")}`;
+    await dx(["docker", "exec", "-i", HEAD, ...args], { input: `${person.password}\n` });
   }
   const sessions = after((await head("mint", { PROOF_EMAILS: [ADMIN, ...emails].join(",") })).stdout, "MINT:", "the head");
   const admin = sessions[ADMIN].token;
@@ -333,6 +431,8 @@ async function proof() {
   const havePlans = await attempt("the plans and Google accounts", () => accounts("plans", people));
   heading("the usage guard's run");
   await attempt("the usage guard", () => inService("vera-budget-guard", BUDGET_SCRIPT));
+
+  const exported = await attempt("the exports", () => exports_(people, sessions));
 
   // A change that takes Ada out of her role, made before the erasure: undoing it after would give her access back.
   const removal = await attempt("the change to undo later", async () => {
@@ -502,6 +602,15 @@ async function proof() {
     ...[bea.email, "zzbea-roster-"].map((needle) => check(linesIn(before, tenantFile, needle).length > 0 && entries(before, needle) === entries(afterwards, needle), `the tenant file's lines naming ${needle} are not as they were`)),
   ] };
   seeded["config-history"] = { bea: true };
+  // The export each had waiting when Ada was erased: hers goes with her, Bea's stays.
+  if (exported) {
+    const files = await exportFiles();
+    seeded["data-export"] = { beaChecked: true, checks: [
+      check(exported.files.includes(`${exported.ada}.zip`) && exported.files.includes(`${exported.bea}.zip`), "one of them had no export waiting before"),
+      check(!files.some((file) => file.startsWith(exported.ada)), "Ada's export is still on disk"),
+      check(files.includes(`${exported.bea}.zip`), "Bea's export is gone"),
+    ] };
+  } else seeded["data-export"] = { unfilled: "the exports could not be made" };
   expect(before.some((hit) => hit.text.includes(gone("chats"))), "the search found nothing before the erasure: it proves nothing after it");
 
   const verdict = judge({ stores: STORES, seeded, unproven: UNPROVEN, before, after: afterwards, record: record.stores, ids: [ada.id, ada.email], lostCommits: commitsBefore.filter((c) => !commitsAfter.has(c)) });

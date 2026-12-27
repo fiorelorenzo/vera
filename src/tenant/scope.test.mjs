@@ -58,6 +58,7 @@ test("a record belongs to its user; an unstamped one to nobody", () => {
   assert.equal(ownsRecord(sam, "u-owner"), false);
   assert.equal(ownsRecord(owner, "u-sam"), false, "an administrator does not read another person's records");
   for (const nobody of [null, undefined, ""]) assert.equal(ownsRecord(owner, nobody), false, "a record with no stamp is nobody's, the owner's included");
+  assert.throws(() => ownsRecord(multi, sam, "u-sam"), TypeError, "the older shape is refused loudly, not answered false");
   assert.deepEqual(stampOf(sam), { userId: "u-sam" });
   assert.throws(() => stampOf({ userId: "" }), /needs the person/, "nothing is created for a caller with no id");
   assert.deepEqual(ownerOf("u-sam"), { kind: "person", id: "u-sam" });

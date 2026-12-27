@@ -7,7 +7,7 @@ import { artifactPushesUnowned, artifactsUnowned, browserProfilesUnowned, cardsU
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { HEAD_CONTAINER } from "../../install/update/head-switch.mjs";
-import { inHead } from "../../install/update/migrations.mjs";
+import { checkOwnerAccount, inHead } from "../../install/update/migrations.mjs";
 
 /** The plans of the head's database with nobody's name, asked inside the head, whose database and login it has. */
 const PLANS = `await mongoose.connection.db.collection("veraplans").countDocuments({ tenantId: TENANT, $or: [{ by: null }, { by: "" }] })`;
@@ -40,7 +40,8 @@ export async function checkRecordOwners(tenant, { exec, svcHome = process.env.VE
     try {
       const n = count();
       if (n > 0) found.push(`${store} ${n}`);
-    } catch {
+    } catch (error) {
+      if (error.count > 0) found.push(`${store} ${error.count}`);
       unread.push(store);
     }
   }
@@ -48,6 +49,8 @@ export async function checkRecordOwners(tenant, { exec, svcHome = process.env.VE
   const plans = asked.code === 0 ? Number(asked.stdout.trim().split("\n").at(-1)) : NaN;
   if (Number.isNaN(plans)) unread.push("plans");
   else if (plans > 0) found.push(`plans ${plans}`);
+  const owner = await checkOwnerAccount({ exec, tenant });
+  if (owner.problem) return { name, status: "warn", reason: `${owner.problem}${found.length > 0 ? `; records that name nobody: ${found.join(", ")}` : ""}` };
   if (found.length > 0) return { name, status: "warn", reason: `records that name nobody, answered to nobody: ${found.join(", ")}${tenant.access.ownerUserId ? "; a restart of their service gives them to the owner" : "; access.ownerUserId is not set, so nothing can give them to the owner"}` };
   if (unread.length > 0) return { name, status: "skipped", reason: `not readable from here: ${unread.join(", ")}` };
   return { name, status: "pass" };

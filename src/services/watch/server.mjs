@@ -26,6 +26,7 @@ import { serveMcp } from "../skills/mcp-http.mjs";
 import { createEngine } from "./engine.mjs";
 import { fetchPage } from "./fetch-page.mjs";
 import { createWatchStore } from "./store.mjs";
+import { watchExporters } from "./export.mjs";
 import { createTools } from "./tools.mjs";
 import { createErasureRoute, outcome } from "../../erasure/route.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
@@ -73,9 +74,10 @@ const authorize = (headers) => createAuthorizer({ tenant: currentTenant, tenantI
 const erased = erasedSet({ file: join(stateDir, "erased-accounts.json"), key: () => readDerivationKey(tenantId) });
 // Before the store is read: what an earlier release left naming nobody is the owner's from here (`../../erasure/unowned.mjs`).
 adoptUnowned({ tenant: currentTenant(), log: (line) => log({ level: "info", msg: line }), passes: [["watches", (owner) => watchesUnowned(join(stateDir, "watch.json"), owner)]] });
+const watches = createWatchStore(join(stateDir, "watch.json"));
 const engine = createEngine({
   gone: (userId) => erased.has(userId),
-  store: createWatchStore(join(stateDir, "watch.json")),
+  store: watches,
   fetchPage,
   // An alert goes to the user who made the watch (`userId`), through that user's own inbox sender and devices.
   alert: ({ title, body, notification, userId }) => say({ text: `${title}: ${body}`, from: strings.from, userId, notification }, { tenant: currentTenant() }),
@@ -93,7 +95,7 @@ const server = serveMcp({
   probes: ["watch_list"],
   tools: tools.definitions,
   call: tools.call,
-  erase: createErasureRoute({ tenant: currentTenant, tenantId, log, erased, erase: async ({ userId }) => ({ watches: outcome(engine.erase(userId)) }), remaining: ({ userId }) => ({ watches: engine.countOf(userId) }) }),
+  erase: createErasureRoute({ tenant: currentTenant, tenantId, log, erased, erase: async ({ userId }) => ({ watches: outcome(engine.erase(userId)) }), remaining: ({ userId }) => ({ watches: engine.countOf(userId) }), exporters: watchExporters({ store: watches }) }),
   status: () => ({ watches: engine.list().map((w) => ({ id: w.id, status: w.status, failures: w.failures, nextCheckAt: w.nextCheckAt, pending: w.pending.length })) }),
   onListening: (addr) => log({ level: "info", msg: "watch MCP server listening", host: addr.address, port: addr.port }),
 });

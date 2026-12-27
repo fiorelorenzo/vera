@@ -4,6 +4,7 @@ import { capKey } from '../labels';
 import { problemText, useSaveChange } from '../useTenantSettings';
 import { Callout, CONTROL, FormRow, StepButtons, StepDialog } from '../ui';
 import type { PickOption } from '../ui';
+import { RESTART_TEXT } from '../reach';
 import { DraftReach, GrantsPicker } from './Pickers';
 import {
   addRoleRequest,
@@ -179,7 +180,7 @@ export function AddRoleDialog({ open, onClose, config, revision, options, onJob 
               })}
             </li>
           </ul>
-          <Callout tone="info">{t('com_tenant_settings_people_apply_time')}</Callout>
+          <Callout tone="info">{t(RESTART_TEXT.render)}</Callout>
           {save.error ? (
             <Callout tone="error">
               {problemText(save.error) || t('com_tenant_settings_error')}

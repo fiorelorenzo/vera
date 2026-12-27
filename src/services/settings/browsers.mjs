@@ -824,5 +824,13 @@ export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audi
     });
   }
 
-  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner, erasePerson, countPerson };
+  /** The profiles of one person, by name and purpose, for their export (`export.mjs`): the caller is the person, and no login is read. */
+  async function listPerson(addresses) {
+    const tenant = await tenantNow();
+    if (tenant === null) throw new Error("the configuration does not load");
+    const { names, records } = await profilesOf(tenant, addresses);
+    return names.map((name) => ({ name, purpose: records[name]?.purpose ?? null }));
+  }
+
+  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner, erasePerson, countPerson, listPerson };
 }
