@@ -5,6 +5,7 @@
 //                 compose profiles (one per enabled service, plus the ingress) that decide what starts
 //   caddy/Caddyfile   the proxy's configuration, for ingress kinds `acme`, `internal` and `private`
 //   hindsight.env Hindsight's own configuration (its API key and the tenant's memory model with that provider's key, 0600), for a tenant with memory
+//   memory-map.env the URL of an outside memory database for the map service (0600), only for a tenant that names one
 //
 // The pure parts (`composeProfileLines`, `profilesFor`) are tested on their own; `renderComposeProfile` is the one
 // function that writes.
@@ -21,7 +22,7 @@ import { renderCaddyfile } from "./caddy.mjs";
 import { identityStamp } from "./identity-stamp.mjs";
 import { HOSTED_CONTAINERS, INPUT_SERVICES, INPUT_DIGESTS, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
 import { DEFAULT_MONGO_URI, MONGO_USER } from "../shared/mongo-uri.mjs";
-import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, MEMORY_PAYER_DIR, MEMORY_PAYER_FILE, MEMORY_PAYER_SOURCE, hindsightEnv, loopbackPortsOf, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
+import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, MEMORY_MAP_ENV_FILE, MEMORY_PAYER_DIR, MEMORY_PAYER_FILE, MEMORY_PAYER_SOURCE, hindsightEnv, loopbackPortsOf, memoryMapEnv, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-servers.mjs";
 import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
 import { currentRecord } from "./update/state.mjs";
@@ -403,6 +404,14 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     writeFileSync(path, next, { mode: 0o600 });
     chmodSync(path, 0o600);
     wrote.push(path);
+    const mapPath = join(outDir, MEMORY_MAP_ENV_FILE);
+    const mapEnv = memoryMapEnv(tenant, { read });
+    if (mapEnv === null) rmSync(mapPath, { force: true });
+    else {
+      writeFileSync(mapPath, mapEnv, { mode: 0o600 });
+      chmodSync(mapPath, 0o600);
+      wrote.push(mapPath);
+    }
     const payerDir = join(outDir, MEMORY_PAYER_DIR);
     mkdirSync(payerDir, { recursive: true });
     chmodSync(payerDir, 0o755);
@@ -412,6 +421,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
   } else {
     // Memory switched off (or never on): the file with the keys goes with it.
     rmSync(hindsightEnvPath(outDir), { force: true });
+    rmSync(join(outDir, MEMORY_MAP_ENV_FILE), { force: true });
     rmSync(join(outDir, MEMORY_PAYER_DIR), { recursive: true, force: true });
   }
   return wrote;

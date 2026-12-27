@@ -86,10 +86,13 @@ test("an outside memory database is rendered with its URL and written down, and 
     renderComposeProfile(outside, fresh);
     assert.match(readFileSync(join(fresh.outDir, "hindsight.env"), "utf8"), /^HINDSIGHT_API_DATABASE_URL=postgresql:\/\/app@db\.example\.test\/memory\?sslmode=require$/m);
     assert.match(readFileSync(join(fresh.outDir, "update", "hindsight-database.json"), "utf8"), /db\.example\.test:5432\/memory/);
+    const map = join(fresh.outDir, "memory-map.env");
+    assert.equal(readFileSync(map, "utf8"), "HINDSIGHT_API_DATABASE_URL=postgresql://app@db.example.test/memory?sslmode=require\n", "the map is given the URL and nothing else of Hindsight's");
+    assert.equal(statSync(map).mode & 0o777, 0o600);
 
     const live = where("live");
     renderComposeProfile(bundled, live);
-    assert.ok(!existsSync(join(live.outDir, "update", "hindsight-database.json")), "the bundled database leaves nothing new in the state");
+    assert.ok(!existsSync(join(live.outDir, "update", "hindsight-database.json")) && !existsSync(join(live.outDir, "memory-map.env")), "the bundled database leaves nothing new in the state");
     const before = readFileSync(join(live.outDir, "hindsight.env"), "utf8");
     assert.throws(() => renderComposeProfile(outside, live), /does not move a memory/);
     assert.equal(readFileSync(join(live.outDir, "hindsight.env"), "utf8"), before);

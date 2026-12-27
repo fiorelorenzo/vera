@@ -1,9 +1,19 @@
-// What the map service reads of Hindsight's own database (the pinned image's bundled Postgres, on the loopback of Hindsight's container): per bank, which memories there are, their
-// project tag, type, day and vector, and the nearest ones to a new memory through Hindsight's own vector index. Never a memory's text, context or entities: no query here names them.
+// What the map service reads of Hindsight's own database (the pinned image's bundled Postgres on the loopback of Hindsight's container, or the outside one of `memory.database.url`):
+// per bank, which memories there are, their project tag, type, day and vector, and the nearest ones to a new memory through Hindsight's own vector index. Never a memory's text,
+// context or entities: no query here names them.
 import { connectPostgres, literal } from "./pg.mjs";
+import { DATABASE_ENV, parseDatabaseUrl } from "../memory-gate/hindsight-database.mjs";
 
 /** The account pg0 makes in Hindsight's image, reachable only on that container's loopback (docs/develop/servers/hindsight.md). */
-const ACCOUNT = { host: "127.0.0.1", port: 5432, user: "hindsight", password: "hindsight", database: "hindsight" };
+const BUNDLED = { host: "127.0.0.1", port: 5432, user: "hindsight", password: "hindsight", database: "hindsight", sslmode: "disable" };
+
+/** Whose database: the outside one the render names in `memory-map.env`, else the bundled one in this network namespace. */
+export function accountOf(env = process.env) {
+  const url = env[DATABASE_ENV];
+  if (!url) return BUNDLED;
+  const { sslmode, ...parts } = parseDatabaseUrl(url, DATABASE_ENV);
+  return { ...parts, sslmode: sslmode ?? "prefer" };
+}
 
 /** The kinds of memory, in the order their number stands for. Hindsight keeps one vector index per kind and bank. */
 export const TYPES = ["world", "experience", "observation"];
@@ -36,7 +46,7 @@ function readVector(value, into, at) {
  *
  * @param {{ connect?: typeof connectPostgres, account?: object }} [options]
  */
-export function createArchiveDatabase({ connect = connectPostgres, account = ACCOUNT } = {}) {
+export function createArchiveDatabase({ connect = connectPostgres, account = accountOf() } = {}) {
   let session = null;
   const run = async (sql, onRow) => {
     session ??= connect(account);

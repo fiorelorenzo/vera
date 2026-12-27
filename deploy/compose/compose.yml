@@ -983,6 +983,10 @@ services:
     tmpfs: ["/tmp"]
     working_dir: /opt/vera
     command: ["node", "src/services/memory-map/server.mjs"]
+    # There only for a memory on an outside database: its URL (`memory.database.url`).
+    env_file:
+      - path: ${VERA_STATE:?set by compose.env in the state dir}/memory-map.env
+        required: false
     environment:
       MEMORY_MAP_DIR: /run/vera/memory-map
       MEMORY_THEMES_DIR: /run/vera/memory-themes
