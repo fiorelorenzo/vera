@@ -1,4 +1,8 @@
+import { usePageVisitsQuery } from '~/data-provider/Initiative';
+import type { PageVisit } from '~/data-provider/Initiative';
+import { useTranslation } from 'react-i18next';
 import { useLocalize } from '~/hooks';
+import { formatWhen } from '~/utils/format';
 import { Block } from '../ui';
 
 /** What Vera's own checks do with a connector's tools, from what it was last listed with. */
@@ -58,6 +62,49 @@ export function ToolUse({
           <li key={server} data-testid={`tool-use-${server}`} className="py-2">
             <p className="font-medium">{titleOf(server)}</p>
             <Use use={use[server]} />
+          </li>
+        ))}
+      </ul>
+    </Block>
+  );
+}
+
+const VISIT = {
+  read: 'com_tenant_settings_page_visit_read',
+  failed: 'com_tenant_settings_page_visit_failed',
+  signed_out: 'com_tenant_settings_page_visit_signed_out',
+} as const;
+
+function lastVisit({ at, outcome }: PageVisit, t: ReturnType<typeof useLocalize>, lang: string) {
+  if (outcome == null) {
+    return t('com_tenant_settings_page_visit_never');
+  }
+  return t(VISIT[outcome], { 0: at ? formatWhen(at, lang) : '-' });
+}
+
+/** The pages of the person's browser Vera looks at once a day, one line each. Information only, as above. */
+export function PageVisits() {
+  const t = useLocalize();
+  const { i18n } = useTranslation();
+  const visits = usePageVisitsQuery().data?.visits ?? [];
+  if (visits.length === 0) {
+    return null;
+  }
+  return (
+    <Block
+      title={t('com_tenant_settings_page_visits_title')}
+      help={t('com_tenant_settings_page_visits_help')}
+    >
+      <ul className="divide-border-light divide-y text-sm">
+        {visits.map((visit) => (
+          <li key={visit.key} data-testid={`page-visit-${visit.key}`} className="py-2">
+            <p className="font-medium">
+              {visit.name} ({visit.profile})
+            </p>
+            <p className="text-text-secondary">{lastVisit(visit, t, i18n.language)}</p>
+            {visit.truncated && (
+              <p className="text-text-secondary">{t('com_tenant_settings_page_visit_truncated')}</p>
+            )}
           </li>
         ))}
       </ul>

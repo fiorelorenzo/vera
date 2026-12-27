@@ -199,3 +199,14 @@ test('what the head takes for a read is nothing the guard holds as changing a pa
   );
   expect([...MOUNT_READS].filter((tool) => mutating.includes(tool))).toEqual([]);
 });
+
+test('a matter of a page rests on that profile’s ref, under a name of its own, and is settled once read', async () => {
+  const ref = `${START}#page:work`;
+  const box = await toolbox([{ server: 'browser-acme', start: START, ref }]);
+  expect(box.cited(`${ref}/failed-post`)).toBe(true);
+  expect(box.cited(`${START}#page:other/failed-post`)).toBe(false);
+  expect(box.hasRead(`${ref}/failed-post`)).toBe(false);
+  await box.use('browser-acme__take_snapshot', {});
+  expect(box.hasRead(`${ref}/failed-post`)).toBe(true);
+  await box.close();
+});

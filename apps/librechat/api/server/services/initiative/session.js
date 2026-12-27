@@ -198,6 +198,8 @@ function createSession({ person, contextOf, agentId }) {
     const { tools: listed } = await client.listTools(undefined, { timeout: CALL_TIMEOUT_MS });
     return {
       tools: listed,
+      /** Ends this one process, and with it the tab it opened. */
+      close: () => client.close().catch(() => {}),
       async use(name, args, signal) {
         const raw = await client.callTool({ name, arguments: args }, undefined, {
           signal,
