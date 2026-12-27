@@ -57,6 +57,16 @@ test("an installation from before the stamp is stamped with what its file named,
   assert.equal(settleStamp({ state, previousEnv: NEXT, nextEnv: NEXT, allowMove: true }), null);
 }));
 
+test("with an outside database the re-embed is given its URL by name on Hindsight's bridge, and starts no Postgres of the volume's", () => {
+  const password = ["s3", "cret"].join("");
+  const args = reembedArgs({ image: "i", volume: "vera_hindsight-data", nextEnv: `${NEXT}HINDSIGHT_API_DATABASE_URL=postgresql://app:${password}@db.example.test/memory\n` });
+  const line = args.join(" ");
+  assert.ok(line.includes("--network vera-memory -e HINDSIGHT_API_DATABASE_URL "), "the name alone: the value is in the docker client's environment");
+  assert.ok(!line.includes(password) && !line.includes("db.example.test"));
+  assert.ok(args.includes("-v") && line.includes("vera_hindsight-data:/home/hindsight/.pg0"), "the volume still holds the model's cache");
+  assert.ok(!args.at(-1).includes("pg_ctl") && args.at(-1).includes("hindsight-admin reembed --all-schemas"));
+});
+
 test("the re-embed runs the new settings over the old volume in a container of the image that made the data, with no key", () => {
   const args = reembedArgs({ image: "ghcr.io/x/hindsight:1.2.1@sha256:abc", volume: "vera_hindsight-data", nextEnv: NEXT });
   const line = args.join(" ");

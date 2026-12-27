@@ -5,8 +5,8 @@
 // It runs in a container of the release being put in place (`veractl update --apply`), started by `veractl update` or by the Settings service, with the installation's root
 // and the engine's socket mounted at the paths they have on the machine, like the installer. The steps that depend on the release (the product's files, the head's image, the render,
 // the sync, `doctor`) run in a container of the target's services image, so a rollback renders with the code of the release it goes back to.
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { browserGateKeyFile, readBrowserGateKey } from "../../secrets/browser-gate-key.mjs";
 import { DEFAULT_IMAGE as DEFAULT_BROWSER_IMAGE } from "../../browsers/config.mjs";
@@ -16,6 +16,9 @@ import { containerArgs } from "./container.mjs";
 import { COPY_LABEL, DATA_COMPONENTS, changedComponents, composeImages, copyVolumeArgs, imageLabel, snapshotVolume } from "./data.mjs";
 import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishArgs, needsReembed, parseSpace, probeArgs, readStamp, reembedArgs, reembedSummary, renderedEmbedding, spaceNeededKb, writeStamp } from "./reembed.mjs";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
+import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
+import { CLIENT_MAJOR, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
+import { readDatabaseStamp } from "./database-stamp.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { checkOwnerAccount, runMigrations } from "./migrations.mjs";
 import { retireAgents } from "./retire-agents.mjs";
@@ -298,10 +301,14 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     read: () => ({ volumes: readJson(p.volumeLabels)?.volumes ?? {} }),
     write: (value) => (Object.keys(value.volumes).length ? writeJson(p.volumeLabels, value) : rmSync(p.volumeLabels, { force: true })),
   };
-  /** Removes the copies this run or an earlier one made, except `keep`: the finished copy of Hindsight's volume that an update killed in the middle of a re-embed left, the one good copy of what the volume was. */
+  /** Removes the copies this run or an earlier one made, except `keep`: the finished copy of Hindsight's data that an update killed in the middle of a re-embed left, the one good copy of what it was. A copy is a volume, or (an outside database) a dump file. */
   async function dropCopies({ keep = null } = {}) {
-    const named = new Set([...state.copies.map((c) => c.copy), ...(readJson(p.data)?.copies ?? []).map((c) => c.copy)]);
-    for (const copy of named) if (copy !== keep?.copy) await docker(["volume", "rm", "-f", copy]);
+    const named = new Map([...state.copies, ...(readJson(p.data)?.copies ?? [])].map((c) => [c.copy, c]));
+    for (const [copy, entry] of named) {
+      if (copy === keep?.copy) continue;
+      if (entry.dump) rmSync(copy, { force: true });
+      else await docker(["volume", "rm", "-f", copy]);
+    }
     state.copies = keep ? [keep] : [];
     if (keep) saveCopies();
     else rmSync(p.data, { force: true });
@@ -312,6 +319,108 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     return volumes.find((v) => v.key === "hindsight-data")?.name ?? (project ? `${project}_hindsight-data` : null);
   };
   const hindsightEnvText = () => (existsSync(join(L.state, "hindsight.env")) ? readFileSync(join(L.state, "hindsight.env"), "utf8") : null);
+
+  // Hindsight on an outside database (`memory.database.url`): the memory is there, and its volume holds only the model's cache.
+  const outsideUrl = () => databaseUrlOf(hindsightEnvText());
+  const dumpFile = join(p.dir, "hindsight-dump", "hindsight.pre-update.dump");
+  const clientUser = `${process.getuid()}:${process.getgid()}`;
+  const onDatabase = (url, args, what) => must(args, what, { env: databaseEnv(url) });
+  const mountedVolume = async (c) => {
+    const mounted = await docker(["inspect", "--format", `{{range .Mounts}}{{if eq .Destination "${c.mount}"}}{{.Name}}{{end}}{{end}}`, c.container]);
+    return mounted.code === 0 ? mounted.stdout.trim() : "";
+  };
+
+  /** Refuses, before anything is stopped, an update that will dump an outside database and could not: it does not answer, its server is newer than the client tools, or the disk cannot hold the dump. */
+  async function preflightDatabase(url) {
+    const probe = await docker(probeDatabaseArgs(clientUser), { env: databaseEnv(url) });
+    const [bytes, version] = probe.code === 0 ? probe.stdout.trim().split("|").map(Number) : [];
+    if (!(bytes >= 0 && version > 0)) throw new UpdateError(`Hindsight's database did not answer (exit ${probe.code}): ${tail(probe)}. Nothing was changed`, { code: "refused" });
+    const major = Math.floor(version / 10_000);
+    if (major > CLIENT_MAJOR) throw new UpdateError(`Hindsight's database is PostgreSQL ${major} and this release's tools dump up to ${CLIENT_MAJOR}, so nothing could put it back. Nothing was changed`, { code: "refused" });
+    const disk = statfsSync(p.dir);
+    const free = disk.bavail * disk.bsize;
+    const need = bytes + 1024 ** 3;
+    if (free < need) throw new UpdateError(`the disk has ${(free / 1024 ** 3).toFixed(1)} GB free and the dump of Hindsight's database may take ${(need / 1024 ** 3).toFixed(1)} GB (the database's size, and one more): free room first. Nothing was changed`, { code: "refused" });
+  }
+
+  /**
+   * Puts an outside database back as the dump of `entry` has it. Marked before the database is emptied: a run that fails or dies in between is finished by the next update before
+   * anything else reads the database.
+   */
+  async function loadDump(entry) {
+    const url = outsideUrl();
+    if (!url) throw new UpdateError(`${entry.copy} is a dump of an outside database and hindsight.env names none to load it into`);
+    const began = io.now();
+    say(`${entry.service}: its database is put back from ${entry.copy}`);
+    await docker(["rm", "-f", REEMBED_CONTAINER]);
+    await docker(["stop", "-t", "60", entry.container]);
+    entry.phase = "restoring";
+    saveCopies();
+    await onDatabase(url, emptyDatabaseArgs(clientUser), "emptying Hindsight's database");
+    await onDatabase(url, loadFileArgs(entry.copy, databaseEnv(url).PGDATABASE, clientUser), `loading ${entry.copy} (kept there) into Hindsight's database`);
+    entry.phase = "copied";
+    saveCopies();
+    say(`${entry.service}: its database is as it was before the update (${Math.round((io.now() - began) / 1000)} s)`);
+  }
+
+  /** A dump an earlier update did not finish loading back: loaded before anything else, over the database it left half emptied. */
+  async function finishDatabaseRestore() {
+    const saved = readJson(p.data)?.copies ?? [];
+    const half = saved.find((c) => c.dump && c.phase === "restoring");
+    if (!half) return;
+    state.copies = saved;
+    await loadDump(half);
+  }
+
+  /** Re-embeds Hindsight's vectors, in a container of the image that made them: `volume` holds them (the bundled database) or the model's cache alone (an outside one). `what` names what is rewritten. */
+  async function reembedData(c, entry, volume, what) {
+    // The vectors are rewritten in place from here: a failure from now on puts the copy back (`restore-data`) even though no service has started on it.
+    state.dataStarted = true;
+    if (entry.phase === "reembedded" || entry.phase === "finished") {
+      state.reembedded = true;
+      say(`${c.service}: the vectors of ${what} are already re-embedded`);
+      return;
+    }
+    const began = io.now();
+    say(`${c.service}: re-embedding the vectors of ${what} with ${state.move.to} (minutes: every memory is embedded again, and the model is downloaded once, into the volume)`);
+    const url = outsideUrl();
+    const done = await must(reembedArgs({ image: c.from, volume, nextEnv: hindsightEnvText() ?? "" }), `re-embedding ${what}`, url ? { env: { [DATABASE_ENV]: url } } : undefined);
+    entry.phase = "reembedded";
+    saveCopies();
+    state.reembedded = true;
+    say(`${c.service}: ${reembedSummary(done.stdout)} (${Math.round((io.now() - began) / 1000)} s)`);
+  }
+
+  /**
+   * Hindsight's data on an outside database, for an update that moves its image or its embedding model: dumped with Hindsight stopped, which is what undoing the update loads back.
+   * The volume holds only the model's cache, so nothing of it is copied.
+   */
+  async function moveOutside(c, url, { reembed, kept }) {
+    const what = `the database ${locationOf(parseDatabaseUrl(url, DATABASE_ENV))}`;
+    if (reembed) await docker(["rm", "-f", REEMBED_CONTAINER]);
+    // The dump an update killed in the middle of the re-embed left is the database as it was: never dumped again from one that is half rewritten.
+    let entry = reembed && kept?.dump && existsSync(kept.copy) ? kept : null;
+    if (entry) {
+      say(`${c.service}: the dump ${entry.copy} an earlier run finished is kept (${entry.phase}); ${what} is not dumped again`);
+      await docker(["stop", "-t", "60", c.container]);
+    } else {
+      say(`${c.service}: ${c.from === c.to ? `${imageLabel(c.to)} stays, its embedding model moves` : `${imageLabel(c.from)} to ${imageLabel(c.to)}; the new image migrates the schema when it starts`}, so ${c.container} stops and ${what} is dumped first`);
+      entry = { service: c.service, container: c.container, copy: dumpFile, dump: true, done: false };
+      state.copies.push(entry);
+      saveCopies();
+      await must(["stop", "-t", "60", c.container], `stopping ${c.container} to dump its database`);
+      rmSync(dirname(dumpFile), { recursive: true, force: true });
+      mkdirSync(dirname(dumpFile), { recursive: true, mode: 0o700 });
+      await onDatabase(url, dumpToFileArgs(dumpFile, clientUser), `dumping ${what}`);
+      if (!existsSync(dumpFile) || statSync(dumpFile).size === 0) throw new UpdateError(`dumping ${what} left nothing at ${dumpFile}`);
+      chmodSync(dumpFile, 0o600);
+      Object.assign(entry, { done: true, phase: "copied" });
+      saveCopies();
+    }
+    if (!reembed) return;
+    const volume = (await mountedVolume(c)) || hindsightVolume();
+    await reembedData(c, entry, volume, what);
+  }
 
   /**
    * How many times longer than `healthSeconds` a browser is given on a box this loaded: its Chrome starts slower the more the machine has to do (the three updates of 2026-12-01 ran at a
@@ -435,6 +544,12 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   async function preflightRoom() {
     // The copy an earlier run finished is already on the disk, and the `data` step uses it instead of making another.
     if ((readJson(p.data)?.copies ?? []).some((c) => c.service === "hindsight" && c.done)) return;
+    const url = outsideUrl();
+    if (url) {
+      const known = readStamp(L.state) ?? embeddingOf(hindsightEnvText());
+      if (known !== null && known !== renderedEmbedding()) await preflightDatabase(url);
+      return;
+    }
     const image = composeImages(existsSync(compose) ? readFileSync(compose, "utf8") : null).hindsight;
     if (!image) return;
     const mounted = await docker(["inspect", "--format", '{{range .Mounts}}{{if eq .Destination "/home/hindsight/.pg0"}}{{.Name}}{{end}}{{end}}', "vera-hindsight"]);
@@ -476,6 +591,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       state.layout = door.stdout.trim() === SWITCH_CONTAINER ? "switch" : "direct";
       if (plan.kind === "rollback") {
         if (!existsSync(join(p.previousDir, "release.json"))) throw new UpdateError("there is no earlier release to go back to", { code: "refused" });
+        const half = (readJson(p.data)?.copies ?? []).find((c) => c.dump && c.phase === "restoring");
+        if (half) throw new UpdateError(`Hindsight's database is half put back from ${half.copy}: \`veractl update\` finishes that, and a rollback would start Hindsight on what is left. Nothing was changed`, { code: "refused" });
         // A volume an update was putting back from its copy is not whole (or is not there): a rollback makes no volume again, and the services it starts would run on what is left of it.
         const unfinished = Object.entries(journal.read().volumes).filter(([, entry]) => entry.phase === "restoring").map(([name]) => name);
         if (unfinished.length) throw new UpdateError(`the update that made ${unfinished.join(", ")} again with the project's labels stopped while its data was put back: run \`veractl update\` again to finish it before going back (the copy is kept). Nothing was changed`, { code: "refused" });
@@ -538,7 +655,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       const update = plan.kind === "update";
       // The model the vectors in the volume belong to is written down before the render can change what Hindsight is configured with (`settleStamp`, in the render itself, does it when
       // an earlier `hindsight.env` names it). An installation with neither a stamp nor that file may still own a volume: memory switched off, and on again.
-      if (update && readStamp(L.state) === null && hindsightEnvText() === null) {
+      if (update && readStamp(L.state) === null && hindsightEnvText() === null && readDatabaseStamp(L.state) === null) {
         const volume = hindsightVolume();
         if (volume && (await docker(["volume", "inspect", volume])).code === 0) {
           writeStamp(L.state, LEGACY_EMBEDDING);
@@ -553,6 +670,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
 
     async data() {
+      await finishDatabaseRestore();
       const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
       const changed = changedComponents(read(join(p.previousDir, "product/deploy/compose/compose.yml")), read(compose));
       // Hindsight's data is also moved when only its embedding model is: the image is the same and the vectors in the volume are not the ones the new settings read.
@@ -563,7 +681,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         if (state.move) throw new UpdateError(`Hindsight's embedding model moves from ${state.move.from} to ${state.move.to}, and this release's compose file has no Hindsight whose vectors could be re-embedded; it would start on vectors of the other model`);
         return;
       }
-      // A finished copy that an update killed in the middle of the re-embed left is the one good copy of the volume as it was: it is kept, never copied over again from a volume that is half rewritten.
+      // A finished copy that an update killed in the middle of the re-embed left is the one good copy of the data as it was: it is kept, never copied over again from data that is half rewritten.
       const kept = state.move ? (readJson(p.data)?.copies ?? []).find((e) => e.service === "hindsight" && e.done) ?? null : null;
       await dropCopies({ keep: kept });
       const all = await listServices();
@@ -573,8 +691,12 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
           continue;
         }
         const reembed = c.service === "hindsight" && state.move !== null;
-        const mounted = await docker(["inspect", "--format", `{{range .Mounts}}{{if eq .Destination "${c.mount}"}}{{.Name}}{{end}}{{end}}`, c.container]);
-        let volume = mounted.code === 0 ? mounted.stdout.trim() : "";
+        const url = c.service === "hindsight" ? outsideUrl() : null;
+        if (url) {
+          await moveOutside(c, url, { reembed, kept });
+          continue;
+        }
+        let volume = await mountedVolume(c);
         // A container that is gone leaves its volume: the project's own name for it.
         if (!volume && reembed && hindsightVolume() && (await docker(["volume", "inspect", hindsightVolume()])).code === 0) volume = hindsightVolume();
         if (!volume) {
@@ -604,22 +726,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
           saveCopies();
           say(`${c.service}: ${volume} copied to ${entry.copy} in ${Math.round((io.now() - startedAt) / 1000)} s`);
         }
-        if (!reembed) continue;
-        // The vectors are rewritten in place from here: a failure from now on puts the copy back (`restore-data`) even though no service has started on it. The image that made the data is the one
-        // that rewrites it: the new one has not migrated it yet.
-        state.dataStarted = true;
-        if (entry.phase === "reembedded" || entry.phase === "finished") {
-          state.reembedded = true;
-          say(`${c.service}: the vectors of ${volume} are already re-embedded`);
-          continue;
-        }
-        const reembedStarted = io.now();
-        say(`${c.service}: re-embedding the vectors of ${volume} with ${state.move.to} (minutes: every memory is embedded again, and the model is downloaded once, into the volume)`);
-        const done = await must(reembedArgs({ image: c.from, volume, nextEnv: hindsightEnvText() ?? "" }), `re-embedding ${volume}`);
-        entry.phase = "reembedded";
-        saveCopies();
-        state.reembedded = true;
-        say(`${c.service}: ${reembedSummary(done.stdout)} (${Math.round((io.now() - reembedStarted) / 1000)} s)`);
+        // The image that made the data is the one that rewrites it: the new one has not migrated it yet.
+        if (reembed) await reembedData(c, entry, volume, volume);
       }
     },
 
@@ -802,6 +910,10 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       // Only a copy that was finished, and only when the new image may have started on the volume: the service is stopped, so nothing writes while the copy goes back.
       if (!state.dataStarted) return;
       for (const c of state.copies.filter((entry) => entry.done)) {
+        if (c.dump) {
+          await loadDump(c);
+          continue;
+        }
         const startedAt = io.now();
         say(`${c.service}: ${c.volume} is put back from ${c.copy}`);
         // A re-embed container still at work on the volume would write into it while the copy goes back.

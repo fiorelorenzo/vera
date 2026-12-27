@@ -80,6 +80,15 @@ test("hindsight.env: the embeddings are a small multilingual ONNX model pinned b
   for (const key of ["HINDSIGHT_API_EMBEDDINGS_PROVIDER", "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID", "HINDSIGHT_API_EMBEDDINGS_ONNX_FILE", "HF_HOME"]) assert.ok(EMBEDDING_KEYS.includes(key), `${key} is one the re-embed hands its container`);
 });
 
+test("hindsight.env: an outside database adds its URL and a pool cap after everything else, and without the setting not one line differs", () => {
+  const without = hindsightEnv(tenant(), { read });
+  const url = "postgresql://app@db.example.test/memory";
+  const withOne = hindsightEnv(tenant({}, { memory: { database: { url: "MEMORY_DB" } } }), { read: (ref) => (ref === "MEMORY_DB" ? url : read(ref)) });
+  assert.equal(withOne, `${without}HINDSIGHT_API_DATABASE_URL=${url}\nHINDSIGHT_API_DB_POOL_MAX_SIZE=20\n`);
+  assert.ok(!/DATABASE|DB_POOL/.test(without), "the bundled database: Hindsight is told nothing about one");
+  assert.equal(hindsightEnv(tenant({}, { memory: { loopbackPorts: undefined } }), { read }), without, "a memory block that names no database reads as none");
+});
+
 test("which embedding model a hindsight.env makes Hindsight write vectors with: the old render's default, the new one, and a file that is none", () => {
   const rendered = hindsightEnv(tenant(), { read });
   const legacy = "HINDSIGHT_API_EMBEDDINGS_PROVIDER=local\nHINDSIGHT_API_RERANKER_MAX_CANDIDATES=100\n";

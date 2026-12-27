@@ -26,6 +26,7 @@ import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-ser
 import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
 import { currentRecord } from "./update/state.mjs";
 import { ALLOW_MOVE, settleStamp } from "./update/reembed.mjs";
+import { settleDatabase } from "./update/database-stamp.mjs";
 
 /**
  * The variables compose.env alone decides: a process that runs `docker compose` for the project drops them from its own environment, where they would outrank the file.
@@ -394,8 +395,11 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     const path = hindsightEnvPath(outDir);
     mkdirSync(outDir, { recursive: true });
     const next = hindsightEnv(tenant, { read, offlineModel: embeddingIsLocal(outDir) });
-    // Which model the vectors in the volume belong to is written down before the file can change it, and a render that would configure another one is refused (the update's own is not).
-    settleStamp({ state: outDir, previousEnv: existsSync(path) ? readFileSync(path, "utf8") : null, nextEnv: next, allowMove: process.env[ALLOW_MOVE] === "1" });
+    // Which database the memory is in, and which model its vectors belong to, are written down before the file can change them, and a render that would configure another is refused
+    // (of the model, the update's own render is not). The database first: it reads the other stamp as the sign of a Hindsight rendered before.
+    const previousEnv = existsSync(path) ? readFileSync(path, "utf8") : null;
+    settleDatabase({ state: outDir, previousEnv, nextEnv: next });
+    settleStamp({ state: outDir, previousEnv, nextEnv: next, allowMove: process.env[ALLOW_MOVE] === "1" });
     writeFileSync(path, next, { mode: 0o600 });
     chmodSync(path, 0o600);
     wrote.push(path);

@@ -1477,3 +1477,150 @@ test("the second process pulls no run image either", async () => {
     w.cleanup();
   }
 });
+
+// ---- the memory on an outside database ------------------------------------------------------------------------
+// Built at run time so the secret scan does not read a test value as a credential.
+const DB_PASSWORD = ["s3", "cret"].join("");
+const DB_LINE = `HINDSIGHT_API_DATABASE_URL=postgresql://app:${DB_PASSWORD}@db.example.test:5432/memory?sslmode=require\n`;
+
+/**
+ * Hindsight on an outside database: the rendered files name its URL, a throwaway container of Postgres's image answers for `psql`, `pg_dump` (which writes the dump where it was
+ * told to) and `pg_restore`, and every call keeps the environment it was given. `fail` names the client tools that fail ("reembed" too).
+ */
+function outsideWorld({ from = "1.2.1", to = "1.2.1", was = LEGACY_ENV, rendered = ONNX_ENV, stamp = "local:default", fail = new Set(), server = "180004", doctor } = {}) {
+  const w = dataWorld({ from: ["0.34.0", from], to: ["0.34.0", to], doctor });
+  const envFile = join(w.L.state, "hindsight.env");
+  writeFileSync(envFile, was + DB_LINE);
+  writeFileSync(w.p.embeddingStamp, JSON.stringify({ model: stamp }));
+  const envs = [];
+  const exec = w.io.exec;
+  w.io.exec = async (cmd, args, o) => {
+    const line = `${cmd} ${args.join(" ")}`;
+    const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
+    const failed = { code: 1, stdout: "", stderr: "boom" };
+    if (args[0] === "run" && args.includes("render")) {
+      w.calls.push(line);
+      writeFileSync(envFile, (args.some((a) => String(a).includes(images("b").services)) ? rendered : was) + DB_LINE);
+      return ok();
+    }
+    const tool = args.includes("--entrypoint") ? args[args.indexOf("--entrypoint") + 1] : "";
+    if (args[0] === "run" && ["psql", "pg_dump", "pg_restore"].includes(tool)) {
+      const what = tool === "psql" && line.includes("DROP OWNED") ? "empty" : tool === "psql" ? "probe" : tool;
+      w.calls.push(line);
+      envs.push({ what, env: o?.env });
+      if (fail.has(what)) return failed;
+      if (what === "pg_dump") {
+        const dir = /-v (\S+):\/dump /.exec(line)[1];
+        writeFileSync(join(dir, args.find((a) => a.startsWith("--file=/dump/")).slice("--file=/dump/".length)), "dump");
+      }
+      return ok(what === "probe" ? `1000|${server}\n` : "");
+    }
+    if (args[0] === "run" && args.includes("vera-hindsight-reembed")) {
+      w.calls.push(line);
+      envs.push({ what: "reembed", env: o?.env });
+      return fail.has("reembed") ? failed : ok("  public: swapped, 12 rows embedded\n");
+    }
+    if (args[0] === "exec" && args.includes("hindsight-admin")) { w.calls.push(line); return ok("  public: finished\n"); }
+    return exec(cmd, args, o);
+  };
+  const dump = join(w.p.dir, "hindsight-dump", "hindsight.pre-update.dump");
+  return { ...w, envs, dump };
+}
+const clientCall = (calls, what, from = 0) => indexOfCall(calls, what === "empty" ? /--entrypoint psql .*DROP OWNED BY CURRENT_USER/ : new RegExp(`^docker run .*--entrypoint ${what} `), from);
+
+test("an update that moves the embedding model of an outside database dumps it with Hindsight stopped, re-embeds it over its URL, copies no volume, and removes the dump once it stays", async () => {
+  const w = outsideWorld();
+  try {
+    assert.deepEqual(await update(w, "o1"), { outcome: "done", message: null });
+    const c = w.calls;
+    const stop = indexOfCall(c, /^docker stop -t 60 vera-hindsight$/);
+    const dump = clientCall(c, "pg_dump");
+    const [re] = reembeds(c);
+    const services = indexOfCall(c, /compose .* up -d --no-deps .*escalation/);
+    assert.ok(clientCall(c, "psql") < stop, "asked whether it can be dumped before anything is stopped");
+    assert.ok(stop < dump && dump < re.i && re.i < services && services < indexOfCall(c, /reembed --all-schemas --finish/));
+    assert.match(re.l, /--network vera-memory -e HINDSIGHT_API_DATABASE_URL /);
+    assert.equal(copies(c).filter(({ l }) => l.includes("hindsight")).length, 0, "the volume holds no memory: nothing of it is copied");
+    assert.ok(!c.some((l) => l.includes(DB_PASSWORD)), "the password is in no command line");
+    assert.equal(w.envs.find((e) => e.what === "pg_dump").env.PGPASSWORD, DB_PASSWORD);
+    assert.match(w.envs.find((e) => e.what === "reembed").env.HINDSIGHT_API_DATABASE_URL, /@db\.example\.test:5432\/memory/);
+    assert.equal(clientCall(c, "pg_restore"), -1);
+    assert.equal(existsSync(w.dump), false);
+    assert.equal(existsSync(w.p.data), false);
+    assert.equal(readJson(w.p.embeddingStamp).model, ONNX);
+    assert.equal(readJson(w.p.release).reembedded, true);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a re-embed of an outside database that fails loads the dump back into the emptied database before the previous release's services start", async () => {
+  const w = outsideWorld({ fail: new Set(["reembed"]) });
+  try {
+    const result = await update(w, "o2");
+    assert.equal(result.outcome, "rolled-back");
+    const c = w.calls;
+    const emptied = clientCall(c, "empty");
+    const loaded = clientCall(c, "pg_restore");
+    const back = c.findLastIndex((l) => /compose .* up -d --no-deps/.test(l));
+    assert.ok(reembeds(c)[0].i < emptied && emptied < loaded && loaded < back);
+    assert.match(c[loaded], /--exit-on-error --single-transaction --dbname=memory \/dump\/hindsight\.pre-update\.dump/);
+    assert.equal(readJson(w.p.embeddingStamp).model, "local:default");
+    assert.equal(existsSync(w.dump), false);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a dump that could not be loaded back is kept, refuses a rollback, and is loaded by the next update before that update dumps or re-embeds anything", async () => {
+  const fail = new Set(["reembed", "pg_restore"]);
+  const w = outsideWorld({ fail });
+  try {
+    const first = await update(w, "o3a");
+    assert.equal(first.outcome, "failed");
+    assert.equal(existsSync(w.dump), true, "the one good copy of the memory as it was");
+    assert.equal(savedCopies(w)[0].phase, "restoring");
+
+    mkdirSync(w.p.previousDir, { recursive: true });
+    writeFileSync(w.p.previousRelease, JSON.stringify({ version: "0.9.0", images: images("c"), overlay: "vera-librechat:older" }));
+    const back = await runUpdate({ layout: w.L, plan: { id: "o3r", kind: "rollback", target: target("0.9.0", "c"), options: FAST }, io: w.io });
+    assert.match(back.message, /half put back.*`veractl update` finishes that/);
+
+    fail.clear();
+    const from = w.calls.length;
+    assert.equal((await update(w, "o3b")).outcome, "done");
+    const loaded = clientCall(w.calls, "pg_restore", from);
+    assert.ok(loaded > 0 && loaded < reembeds(w.calls).at(-1).i, "loaded before anything else reads the database");
+    assert.equal(clientCall(w.calls, "pg_dump", from), -1, "the dump that was just loaded is the one that stands: the database is not dumped again");
+    assert.equal(existsSync(w.dump), false);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update that only moves Hindsight's image dumps an outside database and re-embeds nothing; an undone one loads the dump back", async () => {
+  for (const [doctor, outcome, loads] of [[[0], "done", false], [[1, 1, 1], "rolled-back", true]]) {
+    const w = outsideWorld({ to: "1.3.0", was: ONNX_ENV, stamp: ONNX, doctor });
+    try {
+      assert.equal((await update(w, "o4")).outcome, outcome);
+      assert.ok(clientCall(w.calls, "pg_dump") > 0);
+      assert.equal(reembeds(w.calls).length, 0);
+      assert.equal(clientCall(w.calls, "pg_restore") > 0, loads, outcome);
+      assert.equal(copies(w.calls).filter(({ l }) => l.includes("hindsight")).length, 0);
+    } finally {
+      w.cleanup();
+    }
+  }
+});
+
+test("an outside server newer than the client tools is refused before anything is stopped or changed: it could not be dumped", async () => {
+  const w = outsideWorld({ server: "190001" });
+  try {
+    const result = await update(w, "o5");
+    assert.match(result.message, /PostgreSQL 19.*up to 18.*Nothing was changed/);
+    assert.equal(indexOfCall(w.calls, /^docker stop /), -1);
+    assert.equal(w.calls.filter((l) => /render|copyProductParts/.test(l)).length, 0);
+  } finally {
+    w.cleanup();
+  }
+});

@@ -63,6 +63,13 @@ export const IngressSchema = z
 // (`src/services/memory-gate/cleanup.mjs`); every field has a default, so a tenant that never names it is cleaned weekly.
 export const MemorySchema = z
   .object({
+    database: z
+      .object({
+        url: z.string().min(1).describe("The name, in the credentials, of the database's connection URL (postgresql://user:password@host:5432/database?sslmode=require)."),
+      })
+      .strict()
+      .optional()
+      .describe("A PostgreSQL of your own for the memory, instead of the one inside Hindsight's container. Needs features.memory; unset, the memory stays where it is. It is chosen for a new installation: a memory that exists is not moved by changing this."),
     loopbackPorts: z
       .object({
         api: z.number().int().min(1024).max(65535).describe("The host loopback port Hindsight's API is published on (8888 is where a devbox's Hindsight listens)."),
@@ -123,4 +130,7 @@ export function checkComposeProfile(tenant, ctx) {
   if (tenant.memory?.loopbackPorts && !tenant.features?.memory) {
     issue(["memory", "loopbackPorts"], "memory.loopbackPorts publishes the install's own Hindsight: it needs features.memory on");
   }
+  const database = tenant.memory?.database;
+  if (database && !tenant.features?.memory) issue(["memory", "database"], "memory.database is where the install's own Hindsight keeps the memory: it needs features.memory on");
+  if (database && tenant.credentials[database.url] === undefined) issue(["memory", "database", "url"], `memory.database.url names "${database.url}", which is not in credentials`);
 }

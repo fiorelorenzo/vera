@@ -67,6 +67,37 @@ test("hindsight.env is written for a tenant with memory, 0600, with Hindsight's 
   }
 });
 
+test("an outside memory database is rendered with its URL and written down, and a render that would move a live memory to one writes nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-database-"));
+  try {
+    const bundled = composeTenant({ features: "standard", ingress: { kind: "none" } });
+    const outside = composeTenant({ features: "standard", ingress: { kind: "none" } }, (t) => {
+      t.memory = { database: { url: "MEMORY_DB_URL" } };
+      t.credentials.MEMORY_DB_URL = "memory-db.secret";
+    });
+    const creds = join(dir, "creds", bundled.id);
+    mkdirSync(creds, { recursive: true });
+    writeFileSync(join(creds, "hindsight.token"), "hs-token-value\n");
+    writeFileSync(join(creds, "anthropic-api-key.secret"), "sk-ant-value\n");
+    writeFileSync(join(creds, "memory-db.secret"), "postgresql://app@db.example.test/memory?sslmode=require\n");
+    const where = (name) => ({ outDir: join(dir, name), home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") });
+
+    const fresh = where("fresh");
+    renderComposeProfile(outside, fresh);
+    assert.match(readFileSync(join(fresh.outDir, "hindsight.env"), "utf8"), /^HINDSIGHT_API_DATABASE_URL=postgresql:\/\/app@db\.example\.test\/memory\?sslmode=require$/m);
+    assert.match(readFileSync(join(fresh.outDir, "update", "hindsight-database.json"), "utf8"), /db\.example\.test:5432\/memory/);
+
+    const live = where("live");
+    renderComposeProfile(bundled, live);
+    assert.ok(!existsSync(join(live.outDir, "update", "hindsight-database.json")), "the bundled database leaves nothing new in the state");
+    const before = readFileSync(join(live.outDir, "hindsight.env"), "utf8");
+    assert.throws(() => renderComposeProfile(outside, live), /does not move a memory/);
+    assert.equal(readFileSync(join(live.outDir, "hindsight.env"), "utf8"), before);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a render refuses a model other than the one Hindsight's vectors belong to, unless it is the update's own, and a render that is refused writes nothing", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-stamp-"));
   const saved = process.env.VERA_ALLOW_EMBEDDING_MOVE;
