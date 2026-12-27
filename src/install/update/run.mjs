@@ -17,8 +17,8 @@ import { COPY_LABEL, DATA_COMPONENTS, changedComponents, composeImages, copyVolu
 import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishArgs, needsReembed, parseSpace, probeArgs, readStamp, reembedArgs, reembedSummary, renderedEmbedding, spaceNeededKb, writeStamp } from "./reembed.mjs";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
-import { CLIENT_MAJOR, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
-import { UPDATER_RENDER, checkRecordedDatabase, readDatabaseMoved, readDatabaseStamp } from "./database-stamp.mjs";
+import { CLIENT_MAJOR, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, markDatabaseArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
+import { UPDATER_RENDER, checkRecordedDatabase, claimOf, memoryUnsettled, readDatabaseMoved, readDatabaseStamp, unsettledWhy } from "./database-stamp.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { checkOwnerAccount, runMigrations } from "./migrations.mjs";
 import { retireAgents } from "./retire-agents.mjs";
@@ -29,7 +29,7 @@ import { DOOR_SERVICE, checkVerdict, drained, establishedOn, failureKeepsRelease
 import { installationPulls, updateRefusal } from "./release.mjs";
 import { holdMaintenance } from "../../shared/maintenance.mjs";
 import { retiredProblems } from "../../tenant/retired-fields.mjs";
-import { appendLog, backupRunning, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
+import { appendLog, backupRunning, memoryBusy, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
 
 /** The longest one request to the browser broker waits for its answer (ms), under the five minutes after which the engine's `fetch` gives up on a silent connection. */
 const ASK_MS = 240_000;
@@ -334,7 +334,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   };
 
   /** The database is this installation's alone and nothing foreign is in it (`databaseCheckSql`); `alone`, with Hindsight and the map stopped, that nobody else is on it either. */
-  const ownDatabase = (url, { alone = false } = {}) => checkRecordedDatabase({ state: L.state, url, tenant: L.tenantId, project: composeVolumes(readFileSync(compose, "utf8")).project ?? "vera", alone, exec: docker });
+  const ownDatabase = (url, { alone = false, states } = {}) => checkRecordedDatabase({ state: L.state, url, tenant: L.tenantId, project: composeVolumes(readFileSync(compose, "utf8")).project ?? "vera", alone, states, exec: docker });
 
   /** Stops what of the installation is on the database: the map, which shares Hindsight's network and would leave its connections open behind it, then Hindsight. */
   async function leaveDatabase(c) {
@@ -370,9 +370,12 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     entry.phase = "restoring";
     saveCopies();
     await leaveDatabase(entry);
-    await ownDatabase(url, { alone: true });
-    await onDatabase(url, emptyDatabaseArgs(clientUser), "emptying Hindsight's database");
+    // Marked `loading` by the emptying of an earlier run that did not finish: that is what is being finished.
+    await ownDatabase(url, { alone: true, states: ["serving", "loading"] });
+    const mark = { claim: claimOf(L.state), tenant: L.tenantId };
+    await onDatabase(url, emptyDatabaseArgs({ ...mark, user: clientUser }), "emptying Hindsight's database");
     await onDatabase(url, loadFileArgs(entry.copy, databaseEnv(url).PGDATABASE, clientUser), `loading ${entry.copy} (kept there) into Hindsight's database`);
+    await onDatabase(url, markDatabaseArgs({ ...mark, state: "serving" }), "marking Hindsight's database");
     entry.phase = "copied";
     saveCopies();
     say(`${entry.service}: its database is as it was before the update (${Math.round((io.now() - began) / 1000)} s)`);
@@ -595,6 +598,9 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     async resolve() {
       // A backup stops Hindsight and the head while it reads their volumes, and an update changes them: not at the same time (the backup refuses the other way round).
       if (backupRunning(L.state, io.now())) throw new UpdateError("a backup is running: it reads the volumes this would change. Try again when it has finished. Nothing was changed", { code: "refused" });
+      if (memoryBusy(L.state, io.now())) throw new UpdateError("a move or a restore of the memory is running: try again when it has finished. Nothing was changed", { code: "refused" });
+      const unsettled = memoryUnsettled(L.state);
+      if (unsettled) throw new UpdateError(`${unsettledWhy(unsettled)}. Nothing was changed`, { code: "refused" });
       if (plan.kind === "update") {
         // The release that runs now may be updated to itself when its Hindsight vectors belong to another model than it renders: that update is what re-embeds them.
         const why = updateRefusal(before.version, target, { allowSame: needsReembed(L.state) });

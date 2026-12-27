@@ -95,6 +95,15 @@ test("an outside memory database is rendered with its URL and written down, and 
     assert.throws(() => renderComposeProfile(outside, fresh), /half put back from \/x\/dump.*`veractl update` finishes that/);
     renderComposeProfile(outside, { ...fresh, env: { VERA_UPDATER_RENDER: "1" } });
 
+    // Not while another command moves or restores the memory, nor over one that did not finish.
+    rmSync(join(fresh.outDir, "update", "data-copies.json"));
+    writeFileSync(join(fresh.outDir, "memory-moving.json"), JSON.stringify({ pid: 1, heartbeat: new Date().toISOString() }));
+    assert.throws(() => renderComposeProfile(outside, fresh), /a move or a restore of the memory is running/);
+    rmSync(join(fresh.outDir, "memory-moving.json"));
+    const stamp = join(fresh.outDir, "update", "hindsight-database.json");
+    writeFileSync(stamp, JSON.stringify({ ...JSON.parse(readFileSync(stamp, "utf8")), state: "loading", by: "restore" }));
+    assert.throws(() => renderComposeProfile(outside, fresh), /a restore did not finish loading the memory/);
+
     const live = where("live");
     renderComposeProfile(bundled, live);
     assert.ok(!existsSync(join(live.outDir, "update", "hindsight-database.json")) && !existsSync(join(live.outDir, "memory-map.env")), "the bundled database leaves nothing new in the state");

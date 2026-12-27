@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
 import { dumpStreamArgs } from "./outside-db.mjs";
-import { halfRestoredDump, halfRestoredWhy, outsideMemory, readDatabaseClaim } from "../update/database-stamp.mjs";
+import { checkRecordedDatabase, halfRestoredDump, halfRestoredWhy, memoryUnsettled, outsideMemory, readDatabaseClaim, readDatabaseMoved, unsettledWhy } from "../update/database-stamp.mjs";
+import { memoryBusy, removeMoveDump } from "../update/state.mjs";
 import { readStamp } from "../update/reembed.mjs";
 import { BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL, HINDSIGHT_CONTAINER } from "./context.mjs";
 import { dumpArgs } from "./hindsight-db.mjs";
@@ -191,8 +192,14 @@ export async function installPlan(ctx, { docker, visible }) {
   const steps = [];
   const add = (step) => { if (step) steps.push(step); };
 
+  // Only a memory that stands as served is copied: not one half put back, half moved or half restored.
+  removeMoveDump(ctx.stateDir);
+  if (memoryBusy(ctx.stateDir)) throw new Error("backup: a move or a restore of the memory is running: try again when it has finished");
   const half = halfRestoredDump(ctx.stateDir);
   if (half) throw new Error(`backup: ${halfRestoredWhy(half)}`);
+  const unsettled = memoryUnsettled(ctx.stateDir);
+  if (unsettled) throw new Error(`backup: ${unsettledWhy(unsettled)}`);
+  if (readDatabaseMoved(ctx.stateDir)) throw new Error("backup: the memory's database was given another address and its mark has not been found there yet: run `veractl up` first");
 
   add(await historyStep({ tenantsRoot: ctx.tenantsRoot, id: ctx.tenantId }, deps));
   add(await treeStep({ key: "tenant", base: ctx.tenantsRoot, paths: [ctx.tenantId], excludes: [".git"] }, deps));
@@ -227,6 +234,12 @@ export async function installPlan(ctx, { docker, visible }) {
       const outside = url ? null : outsideMemory(ctx.stateDir);
       if (outside) throw new Error(`backup: the memory of this installation is in the database ${outside} and ${join(ctx.stateDir, "hindsight.env")} does not name it: run \`veractl up\` first`);
       // The Hindsight that made the schema is the one that runs, else the release's.
+      if (url) {
+        // The mark is asked of the database that is about to be dumped: another's, a retired one or a half-loaded one is not this installation's memory.
+        await checkRecordedDatabase({ state: ctx.stateDir, url, tenant: ctx.tenantId, project: ctx.project, readOnly: true, exec: (args, options) => docker.run(args, options) }).catch((err) => {
+          throw new Error(`backup: ${err.message}`);
+        });
+      }
       if (url) add(outsideDatabaseStep({ url, embedding, claim: readDatabaseClaim(ctx.stateDir), hindsightImage: (await docker.stateOf(HINDSIGHT_CONTAINER))?.image ?? ctx.hindsightImage }, deps));
       else add(await hindsightStep({ volume, logical, embedding, image }, deps));
     } else {
