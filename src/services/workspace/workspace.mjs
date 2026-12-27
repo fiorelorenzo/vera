@@ -8,6 +8,7 @@
 // voice folder, and a path starts with the voice's name. No path argument can name another person or, for a voice, another
 // voice. A path that leaves the folder (`..`, an absolute path) or crosses a symlink is refused, and so is a write that
 // would take the person's files past the quota. Every answer is `{ ok: true, ... }` or `{ ok: false, error }`.
+import { DESKTOP_DIR } from "./desktop-shape.mjs";
 import { SANDBOX_CHECK_MARK, SANDBOX_SCRATCH } from "./sandbox-shape.mjs";
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { chmod, link, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
@@ -109,8 +110,8 @@ async function walkTree(dir, { reopen = false, maxEntries = SCRATCH.entries } = 
   return seen;
 }
 
-/** Removes a tree an offline run had its hands on. */
-async function removeTree(dir) {
+/** Removes a tree an offline run or a desktop had its hands on, once its container is gone. */
+export async function removeTree(dir) {
   await walkTree(dir, { reopen: true });
   await rm(dir, { recursive: true, force: true });
 }
@@ -304,6 +305,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
   }
 
   const scratchRoot = join(root, SANDBOX_SCRATCH);
+  const personDirs = (userId) => [join(root, "people", `u-${userId}`), join(root, DESKTOP_DIR, `u-${userId}`)];
 
   const decode = (content, encoding) => {
     if (typeof content !== "string") return fail("content must be a string");
@@ -318,17 +320,23 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
   };
 
   return {
-    /** Removes everything a person has here (their folders, trash, sandbox home and snapshots), by account id; true when there was anything. */
+    /** Removes everything a person has here (their folders, trash, sandbox home, snapshots and what a desktop of theirs left), by account id; true when there was anything. */
     async erasePerson(userId) {
       if (typeof userId !== "string" || !/^[A-Za-z0-9._:-]{1,64}$/.test(userId) || userId === "." || userId === "..") throw new Error("erasing needs an account id");
-      const person = join(root, "people", `u-${userId}`);
-      const there = await lstat(person).then(() => true, () => false);
-      if (there) await rm(person, { recursive: true, force: true });
-      return there;
+      let found = false;
+      for (const person of personDirs(userId)) {
+        if (!(await lstat(person).then(() => true, () => false))) continue;
+        await removeTree(person);
+        found = true;
+      }
+      return found;
     },
 
     /** Whether anything of this account is still here. */
-    holdsPerson: (userId) => lstat(join(root, "people", `u-${userId}`)).then(() => true, () => false),
+    async holdsPerson(userId) {
+      for (const person of personDirs(userId)) if (await lstat(person).then(() => true, () => false)) return true;
+      return false;
+    },
 
     /** Waits for a run `{ ended, endsBy }` to end within the same bound as a voice's own write: null when it did, else the seconds waited. */
     waitForEnd,

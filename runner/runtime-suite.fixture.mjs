@@ -4,7 +4,8 @@
 //
 //   runtime                the adapter
 //   spec(program)          a spec it runs, with no way out asked: "exit" prints `out` and ends with 3, "sleep" runs until stopped, "echo"
-//                          reads one line, prints `got <line>` and ends with 3; a service ignores it
+//                          reads one line, prints `got <line>` and ends with 3; a service ignores it. One that is called answers
+//                          `GET /health` with 200 once it is ready
 //   instances()            what the engine holds of this harness's, running or not
 //   running(handle)        whether it runs
 //   closed(handle)         whether nothing outside is reached from it
@@ -128,6 +129,36 @@ export function conformance(title, setup, { skip = false, timeout = 180_000 } = 
       await h.runtime.kill(handle);
       assert.notEqual(await ended, 0);
       assert.equal(await h.running(handle), false);
+    });
+
+    test("one that is called answers its caller, and nobody once it is destroyed", async (t) => {
+      const h = await open(t);
+      if (!h.runtime.can.call) return t.skip("nothing here is called");
+      const { handle } = await running(h);
+      const health = () =>
+        h.runtime.call(handle, { method: "GET", path: "/health", signal: AbortSignal.timeout(2000) }).then(
+          (answer) => (answer.resume(), answer.statusCode),
+          () => null,
+        );
+      await until(async () => (await health()) === 200);
+      await h.runtime.destroy(handle);
+      assert.equal(await health(), null);
+    });
+
+    test("a file put in is read out, never over another, and nothing but a plain file of the size asked is", async (t) => {
+      const h = await open(t);
+      if (!h.runtime.can.files) return t.skip("this adapter moves no file");
+      const handle = await h.runtime.create(h.spec("sleep"));
+      h.defer(() => h.runtime.destroy(handle));
+      await h.runtime.put(handle, "note.txt", Buffer.from("hello"));
+      assert.deepEqual(await h.runtime.read(handle, "note.txt"), Buffer.from("hello"));
+      for (const name of ["other.txt", "../documents/note.txt", "/etc/hostname", "."]) assert.equal(await h.runtime.read(handle, name), null, name);
+      assert.equal(await h.runtime.read(handle, "note.txt", { maxBytes: 4 }), null);
+      await assert.rejects(h.runtime.put(handle, "note.txt", Buffer.from("again")));
+      await assert.rejects(h.runtime.put(handle, "../note.txt", Buffer.from("out")));
+      assert.ok((await h.runtime.used(handle)) > 0);
+      await h.runtime.destroy(handle);
+      assert.equal(await h.runtime.read(handle, "note.txt"), null);
     });
 
     test("one that stays up answers on its port, is suspended with its disks kept, and goes on", async (t) => {

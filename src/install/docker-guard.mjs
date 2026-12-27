@@ -26,6 +26,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, normalize } from "node:path";
 import { chmodSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { loadInstallEnv } from "../tenant/install.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { DEFAULT_IMAGE, DEFAULT_PREFIX, createdOf } from "../browsers/config.mjs";
@@ -35,6 +36,10 @@ import { badBackupDir } from "./backup/sink.mjs";
 import { HELPER_LABEL, HELPER_NAME, HELPER_PREFIX, TARGET_AT, VOLUME_AT, VOLUME_READ, targetCommandOf } from "./backup/helper.mjs";
 import { SANDBOX_CHECK_ENV, SANDBOX_CHECK_LABEL, SANDBOX_REGISTRIES_NAME, SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_LEASE_TOKEN, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_OFFLINE_ENV, SANDBOX_OFFLINE_LABEL, SANDBOX_SCRATCH, SANDBOX_SCRATCH_NAME, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
 import { UPDATER_LABEL, UPDATER_NAME, UPDATER_PREFIX, updaterCreateProblem, updaterWhy } from "./update/helper.mjs";
+import {
+  DESKTOP_HANDLE, DESKTOP_HOST_KEYS, DESKTOP_ID_LABEL, DESKTOP_KINDS, DESKTOP_LABEL, DESKTOP_NANO_CPUS, DESKTOP_PERSON_LABEL, DESKTOP_PIDS, DESKTOP_PREFIX, DESKTOP_TENANT_LABEL,
+  DESKTOP_TOKEN, DESKTOP_TOP_KEYS, DESKTOP_USER, DESKTOP_VOICE_LABEL, desktopCreateBody, desktopHandle, desktopLabels, desktopName, documentName,
+} from "../services/workspace/desktop-shape.mjs";
 
 /** The deny-by-default shape of what this guard lets through, built from the tenant. */
 export function policyFromTenant(tenant) {
@@ -256,10 +261,14 @@ const SANDBOX_LOG_SIZE = /^(\d{1,5})m$/;
  * person, read-only, at `/run/vera/egress`. That directory holds the one socket of that person's proxy, so a run reaches the internet only through the proxy of the person it runs for, and no
  * run is ever given the root (another person's directory, the control socket) or a socket of its own making. Without `egressRoot` the guard allows two binds and a run has no way out.
  *
- * @param {{ id: string, workspace?: { jobs: { cpus: number, memoryMb: number, outputMb: number } } }} tenant
- * @param {{ image?: string, workspaceRoot: string, egressRoot?: string }} options `image` is the release's sandbox image or the tenant's own; without one no run is allowed.
+ * With `features.desktop` and a desktop image the same service may also keep desktops open (`src/services/workspace/desktop-shape.mjs`, `checkDesktopCreate`); without either, the guard
+ * refuses every call about one.
+ *
+ * @param {{ id: string, workspace?: { jobs: { cpus: number, memoryMb: number, outputMb: number } }, features?: { desktop?: boolean }, desktop?: { memoryMb: number } }} tenant
+ * @param {{ image?: string, workspaceRoot: string, egressRoot?: string, desktopImage?: string }} options `image` is the release's sandbox image or the tenant's own; without one no run is allowed.
+ *   `desktopImage` is never the sandbox image: a file run must not be able to use it.
  */
-export function sandboxPolicyFromTenant(tenant, { image, workspaceRoot, egressRoot }) {
+export function sandboxPolicyFromTenant(tenant, { image, workspaceRoot, egressRoot, desktopImage }) {
   if (!workspaceRoot) throw new Error("docker-guard: the sandbox policy needs VERA_WORKSPACE_HOST_DIR");
   if (!tenant.workspace?.jobs) throw new Error(`docker-guard: tenant ${tenant.id} has no workspace.jobs caps to hold a sandbox run to`);
   const root = normalize(workspaceRoot).replace(/\/+$/, "");
@@ -272,7 +281,54 @@ export function sandboxPolicyFromTenant(tenant, { image, workspaceRoot, egressRo
     }
   }
   // An installation whose release names no sandbox image still runs this guard (the workspace service waits for it): it allows no run, and says why.
-  return { kind: "sandbox", tenantId: tenant.id, image: image || null, prefix: SANDBOX_PREFIX(tenant.id), label: SANDBOX_LABEL, workspace: root, egress, caps: capsOf(tenant.workspace.jobs), ids: new Map() };
+  const desktop = tenant.features?.desktop && desktopImage && desktopImage !== image ? { image: desktopImage, memory: tenant.desktop.memoryMb * 1024 ** 2, prefix: DESKTOP_PREFIX(tenant.id) } : null;
+  return { kind: "sandbox", tenantId: tenant.id, image: image || null, prefix: SANDBOX_PREFIX(tenant.id), label: SANDBOX_LABEL, workspace: root, egress, desktop, caps: capsOf(tenant.workspace.jobs), ids: new Map() };
+}
+
+/**
+ * One desktop's container-create body against the confined shape, as strictly as a run's: the desktop image, uid 1000, no capability, no privilege gain, Docker's own seccomp profile, a
+ * read-only root with one bounded tmpfs, no network at all, bounded memory (no swap), processes, CPU, file size and log, the image's own command, a fixed set of environment names, and
+ * the two directories of ONE person, voice and desktop, which are the ones its labels and its name say.
+ * @returns {string | null}
+ */
+export function checkDesktopCreate(policy, name, body) {
+  if (!policy.desktop) return "this installation opens no desktop: features.desktop is off or it has no desktop image";
+  if (!objectOrNull(body)) return "the create body is not an object";
+  const folded = foldCollision(body);
+  if (folded) return folded;
+  const stray = unknownKey(body, DESKTOP_TOP_KEYS);
+  if (stray) return `field ${stray} is not one a desktop sends (it sends ${[...DESKTOP_TOP_KEYS].join(", ")}): a command, an entrypoint, a stdin, a volume or a network is refused`;
+  if (body.Image !== policy.desktop.image) return `image ${JSON.stringify(body.Image)} is not the desktop image ${policy.desktop.image}`;
+  if (body.User !== DESKTOP_USER) return `a desktop is ${DESKTOP_USER}`;
+  const labels = objectOrNull(body.Labels) ? body.Labels : {};
+  const [person, voice, id] = [labels[DESKTOP_PERSON_LABEL], labels[DESKTOP_VOICE_LABEL], labels[DESKTOP_ID_LABEL]];
+  const owned = typeof person === "string" && typeof voice === "string" && typeof id === "string" && DESKTOP_HANDLE.test(desktopHandle(person, voice, id));
+  const wanted = owned ? desktopLabels({ tenant: policy.tenantId, person, voice, id }) : null;
+  if (!wanted || Object.keys(labels).length !== Object.keys(wanted).length || Object.entries(wanted).some(([key, value]) => labels[key] !== value)) {
+    return `a desktop is labelled with this tenant (${policy.tenantId}), its person, its voice and its id, and nothing else`;
+  }
+  if (name !== desktopName({ tenant: policy.tenantId, person, voice, id })) return "a desktop is named after its own tenant, person, voice and id";
+  const env = Array.isArray(body.Env) ? body.Env.map(String) : [];
+  const [token, opens] = env;
+  const kind = /^DESKTOP_APP=(.*)$/s.exec(opens ?? "")?.[1];
+  const file = /^DESKTOP_DOCUMENT=(.*)$/s.exec(opens ?? "")?.[1];
+  if (env.length !== 2 || !DESKTOP_TOKEN.test(/^DESKTOP_TOKEN=(.*)$/s.exec(token)?.[1] ?? "") || !(DESKTOP_KINDS.includes(kind) || documentName(file))) {
+    return "a desktop's environment is DESKTOP_TOKEN and one of DESKTOP_APP or DESKTOP_DOCUMENT, nothing else";
+  }
+  const host = body.HostConfig ?? {};
+  if (!objectOrNull(host)) return "HostConfig is not an object";
+  if (host.Privileged) return "a privileged container is refused";
+  const strayHost = unknownKey(host, DESKTOP_HOST_KEYS);
+  if (strayHost) return `host setting ${strayHost} is refused: a desktop sets only ${[...DESKTOP_HOST_KEYS].join(", ")}`;
+  const expected = desktopCreateBody({ image: body.Image, tenant: policy.tenantId, person, voice, id, hostRoot: policy.workspace, token: "", app: "writer", memory: 1 }).HostConfig;
+  // Every other host setting is the one the service builds, key for key.
+  for (const key of ["Binds", "NetworkMode", "AutoRemove", "Init", "CapDrop", "SecurityOpt", "ReadonlyRootfs", "Tmpfs", "Ulimits", "LogConfig"]) {
+    if (!isDeepStrictEqual(host[key], expected[key])) return `a desktop's ${key} is ${JSON.stringify(expected[key])}`;
+  }
+  if (!Number.isFinite(host.PidsLimit) || host.PidsLimit <= 0 || host.PidsLimit > DESKTOP_PIDS) return `a process limit of at most ${DESKTOP_PIDS} is required`;
+  if (!Number.isFinite(host.Memory) || host.Memory <= 0 || host.Memory > policy.desktop.memory || host.MemorySwap !== host.Memory) return `a memory limit of at most ${policy.desktop.memory} bytes, with no swap, is required`;
+  if (!Number.isFinite(host.NanoCpus) || host.NanoCpus <= 0 || host.NanoCpus > DESKTOP_NANO_CPUS) return `a CPU limit of at most ${DESKTOP_NANO_CPUS / 1e9} CPUs is required`;
+  return null;
 }
 
 /**
@@ -397,17 +453,23 @@ export function decideSandbox(policy, { method, path, query = new URLSearchParam
   if (method === "GET" && p === "/version") return { allow: true };
   if (method === "GET" && (m = p.match(/^\/images\/(.+)\/json$/))) return policy.image && decodeURIComponent(m[1]) === policy.image ? { allow: true } : no("image is not the sandbox image");
   if (method === "GET" && p === "/containers/json") {
-    // The leftovers of a run whose service died: the containers carrying the sandbox label, and no other list.
+    // The leftovers of a service that died: the containers carrying the sandbox label, or this tenant's desktops, and no other list.
     let filters = null;
     try {
       filters = JSON.parse(query.get("filters") ?? "null");
     } catch {
       // not JSON: refused below
     }
-    return JSON.stringify(filters) === JSON.stringify({ label: [`${policy.label}=true`] }) ? { allow: true } : no(`the one list a sandbox run's service may ask for is the containers labelled ${policy.label}=true`);
+    const lists = [[`${policy.label}=true`], ...(policy.desktop ? [[`${DESKTOP_LABEL}=true`, `${DESKTOP_TENANT_LABEL}=${policy.tenantId}`]] : [])];
+    return lists.some((label) => JSON.stringify(filters) === JSON.stringify({ label })) ? { allow: true } : no(`the one list a sandbox run's service may ask for is the containers labelled ${policy.label}=true, or, with desktops, this tenant's`);
   }
+  const desktopRef = (name) => policy.desktop !== null && typeof name === "string" && name.startsWith(policy.desktop.prefix);
   if (method === "POST" && p === "/containers/create") {
     const name = query.get("name");
+    if (desktopRef(name)) {
+      const why = checkDesktopCreate(policy, name, body);
+      return why ? no(why) : { allow: true };
+    }
     if (!runName(name)) return no(`container name ${JSON.stringify(name)} is not ${policy.prefix} and 12 hex digits`);
     const why = checkSandboxCreate(policy, name, body);
     return why ? no(why) : { allow: true };
@@ -416,6 +478,12 @@ export function decideSandbox(policy, { method, path, query = new URLSearchParam
     const ref = decodeURIComponent(m[1]);
     const name = policy.ids.get(ref) ?? ref;
     const verb = m[2];
+    if (desktopRef(name)) {
+      // Every verb, the ones that read included (an inspect shows the desktop's bearer), on a container this tenant's service made and no other.
+      const owns = { kind: "container", name: ref, label: [DESKTOP_TENANT_LABEL, policy.tenantId] };
+      if ((method === "GET" && (verb === "json" || verb === "logs")) || (method === "POST" && verb === "start") || (method === "DELETE" && verb === "")) return { allow: true, owns };
+      return no(`${method} ${p} is not a call a desktop's service makes`);
+    }
     if (!runName(name)) return no(`container ${ref} is not one of this harness's`);
     if (method === "GET" && (verb === "json" || verb === "logs")) return { allow: true };
     if (method === "POST" && ["wait", "attach", "resize"].includes(verb)) return { allow: true };
@@ -1351,7 +1419,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const mode = process.env.DOCKER_GUARD_MODE;
   // The lazy guard serves no tenant: the containers it may touch are the ones its compose entry names.
   const tenant = mode === "lazy" ? null : loadTenant(process.env.VERA_TENANT_DIR);
-  const policy = mode === "lazy" ? lazyPolicy({ containers: String(process.env.DOCKER_GUARD_LAZY_CONTAINERS ?? "").split(",").map((s) => s.trim()).filter(Boolean) }) : mode === "sandbox" ? sandboxPolicyFromTenant(tenant, { image: process.env.VERA_SANDBOX_IMAGE, workspaceRoot: process.env.VERA_WORKSPACE_HOST_DIR, egressRoot: process.env[SANDBOX_SOCKETS_ENV] }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
+  const policy = mode === "lazy" ? lazyPolicy({ containers: String(process.env.DOCKER_GUARD_LAZY_CONTAINERS ?? "").split(",").map((s) => s.trim()).filter(Boolean) }) : mode === "sandbox" ? sandboxPolicyFromTenant(tenant, { image: process.env.VERA_SANDBOX_IMAGE, workspaceRoot: process.env.VERA_WORKSPACE_HOST_DIR, egressRoot: process.env[SANDBOX_SOCKETS_ENV], desktopImage: process.env.VERA_DESKTOP_IMAGE }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
   serve({ policy, socket: process.env.DOCKER_GUARD_SOCKET ?? "/var/run/docker-guard/docker.sock", upstream: process.env.DOCKER_GUARD_UPSTREAM ?? "/var/run/docker.sock" });
 }
 

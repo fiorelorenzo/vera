@@ -82,7 +82,20 @@ export function dockerClient({ socketPath }) {
     });
   }
 
+  /** The containers carrying every `key=value` of `labels`, running or not, as the daemon lists them. */
+  const listed = (...labels) => call("GET", `/containers/json?all=1&filters=${encodeURIComponent(JSON.stringify({ label: labels }))}`);
+
   return {
+    listed,
+    /** The container as the daemon describes it, or null when there is none. */
+    async inspect(id) {
+      try {
+        return await call("GET", `/containers/${id}/json`);
+      } catch (error) {
+        if (error.status !== 404) throw error;
+        return null;
+      }
+    },
     /** Creates the container `name` from `body` and returns its id. */
     async create(name, body) {
       const out = await call("POST", `/containers/create?name=${encodeURIComponent(name)}`, body);
@@ -104,10 +117,7 @@ export function dockerClient({ socketPath }) {
       }
     },
     /** The ids of the containers carrying `label=value`, running or not. */
-    async labelled(label) {
-      const filters = encodeURIComponent(JSON.stringify({ label: [label] }));
-      return (await call("GET", `/containers/json?all=1&filters=${filters}`)).map((c) => c.Id);
-    },
+    labelled: async (label) => (await listed(label)).map((c) => c.Id),
     /**
      * What the container printed, as the last `tailBytes` of each stream and how much there was in all. The log is read as it streams and never held whole.
      * @returns {Promise<{ stdout: Buffer, stderr: Buffer, stdoutBytes: number, stderrBytes: number }>}

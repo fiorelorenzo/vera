@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkSandboxCreate, decide, sandboxPolicyFromTenant } from "./docker-guard.mjs";
 import { SANDBOX_PREFIX, capsOf, sandboxBinds, sandboxCreateBody } from "../services/workspace/sandbox-shape.mjs";
+import { desktopCreateBody, desktopName } from "../services/workspace/desktop-shape.mjs";
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const ROOT = "/srv/vera/data/workspace";
@@ -325,4 +326,119 @@ test("a project's check is given its own directory and at most the registries' s
   // A person's own run is never given the registries' socket in place of its person's.
   const run = sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "true", binds: [...sandboxBinds(ROOT, PERSON, "chat"), registries], caps: capsOf(JOBS) });
   assert.match(checkSandboxCreate(withEgress, NAME, run), /egress socket directory/);
+});
+
+// --- desktops: the other shape the workspace service may create ------------------------------------------------------------------------------------------------------------------------
+
+const DESKTOP_IMAGE = "vera-desktop:test";
+const ID = "c".repeat(32);
+const OTHER = "65f0a1b2c3d4e5f6a7b8c9d1";
+const withDesktops = (settings = {}, options = {}) =>
+  sandboxPolicyFromTenant({ id: "vera", workspace: { jobs: JOBS }, features: { desktop: true }, desktop: { memoryMb: 1536 }, ...settings }, { image: IMAGE, desktopImage: DESKTOP_IMAGE, workspaceRoot: ROOT, egressRoot: SOCKETS, ...options });
+const desktopPolicy = withDesktops();
+const desktopBody = (extra = {}) => desktopCreateBody({ image: DESKTOP_IMAGE, tenant: "vera", person: PERSON, voice: "chat", id: ID, hostRoot: ROOT, token: "d".repeat(64), document: "report.ods", memory: 1536 * 1024 ** 2, ...extra });
+const DESKTOP = desktopName({ tenant: "vera", person: PERSON, voice: "chat", id: ID });
+const createOf = (policyUsed, name, body) => decide(policyUsed, { method: "POST", path: "/v1.54/containers/create", query: new URLSearchParams({ name }), body });
+const refusedDesktop = (mutate, name = DESKTOP) => {
+  const body = clone(desktopBody());
+  mutate(body);
+  const verdict = createOf(desktopPolicy, name, body);
+  assert.equal(verdict.allow, false, "the guard allowed a desktop it must refuse");
+  return verdict.reason;
+};
+
+test("the desktop the service builds is allowed, on a document or an empty one, and with less memory than the tenant gives", () => {
+  assert.deepEqual(createOf(desktopPolicy, DESKTOP, desktopBody()), { allow: true });
+  assert.deepEqual(createOf(desktopPolicy, DESKTOP, desktopBody({ document: undefined, app: "impress" })), { allow: true });
+  assert.deepEqual(createOf(desktopPolicy, DESKTOP, desktopBody({ memory: 1024 ** 3 })), { allow: true });
+  assert.equal(desktopBody().HostConfig.NetworkMode, "none");
+});
+
+test("with the feature off, no desktop image, or the sandbox image for one, nothing about a desktop is allowed", () => {
+  for (const off of [withDesktops({ features: {} }), withDesktops({}, { desktopImage: "" }), withDesktops({}, { desktopImage: IMAGE }), policy]) {
+    assert.equal(createOf(off, DESKTOP, desktopBody()).allow, false);
+    assert.equal(decide(off, { method: "POST", path: `/v1.54/containers/${DESKTOP}/start` }).allow, false);
+    assert.equal(decide(off, { method: "GET", path: "/v1.54/containers/json", query: new URLSearchParams({ filters: JSON.stringify({ label: ["com.vera.desktop=true", "com.vera.desktop.tenant=vera"] }) }) }).allow, false);
+  }
+});
+
+test("a desktop is exactly the confined shape: image, user, no network, no capability, no command of its own, the tenant's caps", () => {
+  assert.match(refusedDesktop((b) => (b.Image = IMAGE)), /desktop image/);
+  assert.match(refusedDesktop((b) => (b.Image = "alpine")), /desktop image/);
+  assert.match(refusedDesktop((b) => (b.User = "0:0")), /1000:1000/);
+  assert.match(refusedDesktop((b) => (b.Cmd = ["sh"])), /not one a desktop sends/);
+  assert.match(refusedDesktop((b) => (b.Entrypoint = ["sh"])), /not one a desktop sends/);
+  assert.match(refusedDesktop((b) => (b.NetworkingConfig = {})), /not one a desktop sends/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.NetworkMode = "bridge")), /NetworkMode/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.NetworkMode = "host")), /NetworkMode/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.Privileged = true)), /privileged/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.CapAdd = ["SYS_ADMIN"])), /refused/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.CapDrop = [])), /CapDrop/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.SecurityOpt = ["no-new-privileges:true", "seccomp=unconfined"])), /SecurityOpt/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.ReadonlyRootfs = false)), /ReadonlyRootfs/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.Init = false)), /Init/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.Tmpfs = { "/tmp": "rw,size=8g" })), /Tmpfs/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.Ulimits = [])), /Ulimits/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.LogConfig.Config["max-size"] = "1g")), /LogConfig/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.PortBindings = { "8932/tcp": [{ HostPort: "8932" }] })), /refused/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.Mounts = [])), /refused/);
+  assert.match(refusedDesktop((b) => ((b.HostConfig.Memory += 1), (b.HostConfig.MemorySwap += 1))), /memory limit/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.MemorySwap = b.HostConfig.Memory * 2)), /no swap/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.PidsLimit = 100_000)), /process limit/);
+  assert.match(refusedDesktop((b) => (b.HostConfig.NanoCpus = 0)), /CPU limit/);
+  assert.match(refusedDesktop((b) => b.Env.push("LD_PRELOAD=/x")), /environment/);
+  assert.match(refusedDesktop((b) => (b.Env[0] = "DESKTOP_TOKEN=short")), /environment/);
+  assert.match(refusedDesktop((b) => (b.Env[1] = "DESKTOP_DOCUMENT=../../../etc/passwd")), /environment/);
+  assert.match(refusedDesktop((b) => (b.Env[1] = "DESKTOP_APP=paint")), /environment/);
+});
+
+test("the two directories of a desktop are of ONE person, voice and desktop, which are the ones its labels and its name say", () => {
+  const dir = `${ROOT}/desktops/u-${PERSON}/chat/${ID}`;
+  const binds = (b) => b.HostConfig.Binds;
+  for (const [index, source] of [
+    [0, `${ROOT}/desktops/u-${OTHER}/chat/${ID}/documents:/data/documents`],
+    [0, `${ROOT}/desktops/u-${PERSON}/studio/${ID}/documents:/data/documents`],
+    [0, `${ROOT}/desktops/u-${PERSON}/chat/${"e".repeat(32)}/documents:/data/documents`],
+    [0, `${ROOT}/people/u-${PERSON}/files/chat:/data/documents`],
+    [0, `${ROOT}/desktops/u-${PERSON}:/data/documents`],
+    [1, `${ROOT}/desktops/u-${OTHER}/chat/${ID}/sock:/run/desktop`],
+    [1, `${SOCKETS}/u-${PERSON}:/run/desktop`],
+    [1, "/var/run/docker.sock:/run/desktop"],
+    [1, `${dir}/sock:/run/desktop:ro`],
+  ]) {
+    assert.match(refusedDesktop((b) => (binds(b)[index] = source)), /Binds/, source);
+  }
+  assert.match(refusedDesktop((b) => binds(b).push(`${ROOT}/people/u-${PERSON}/files/chat:/work`)), /Binds/);
+  assert.match(refusedDesktop((b) => binds(b).pop()), /Binds/);
+  // Another person's labels with their own directories is another desktop's: the name must say the same, and the tenant is this one's only.
+  const theirs = desktopBody({ person: OTHER });
+  assert.equal(createOf(desktopPolicy, DESKTOP, theirs).allow, false);
+  assert.match(refusedDesktop((b) => (b.Labels["com.vera.desktop.tenant"] = "other")), /labelled with this tenant/);
+  assert.match(refusedDesktop((b) => (b.Labels["com.vera.sandbox"] = "true")), /labelled with this tenant/);
+  assert.match(refusedDesktop((b) => (b.Labels["com.vera.desktop.person"] = "../..")), /labelled with this tenant/);
+  assert.equal(createOf(desktopPolicy, desktopName({ tenant: "other", person: PERSON, voice: "chat", id: ID }), desktopBody({ tenant: "other" })).allow, false);
+});
+
+test("a file run can use neither the desktop image nor a desktop's directory, and a desktop no voice's folder", () => {
+  assert.match(checkSandboxCreate(desktopPolicy, NAME, { ...clone(BODY), Image: DESKTOP_IMAGE }), /sandbox image/);
+  const run = clone(BODY);
+  run.HostConfig.Binds[0] = `${ROOT}/desktops/u-${PERSON}/chat/${ID}/documents:/work`;
+  assert.match(checkSandboxCreate(desktopPolicy, NAME, run), /one voice's folder/);
+  assert.equal(createOf(desktopPolicy, NAME, desktopBody()).allow, false, "a desktop under a run's name is judged as a run");
+  assert.equal(createOf(desktopPolicy, DESKTOP, BODY).allow, false, "a run under a desktop's name is judged as a desktop");
+});
+
+test("on a desktop the service may only look, start and remove, on one its own tenant made", () => {
+  const owns = { kind: "container", name: DESKTOP, label: ["com.vera.desktop.tenant", "vera"] };
+  for (const [method, verb] of [["GET", "/json"], ["GET", "/logs"], ["POST", "/start"], ["DELETE", ""]]) {
+    assert.deepEqual(decide(desktopPolicy, { method, path: `/v1.54/containers/${DESKTOP}${verb}` }), { allow: true, owns }, `${method} ${verb}`);
+  }
+  for (const [method, verb] of [["POST", "/attach"], ["POST", "/kill"], ["POST", "/exec"], ["GET", "/archive"], ["PUT", "/archive"]]) {
+    assert.equal(decide(desktopPolicy, { method, path: `/v1.54/containers/${DESKTOP}${verb}` }).allow, false, `${method} ${verb}`);
+  }
+  assert.equal(decide(desktopPolicy, { method: "GET", path: `/v1.54/containers/${desktopName({ tenant: "other", person: PERSON, voice: "chat", id: ID })}/json` }).allow, false);
+  const list = (label) => decide(desktopPolicy, { method: "GET", path: "/v1.54/containers/json", query: new URLSearchParams({ filters: JSON.stringify({ label }) }) }).allow;
+  assert.equal(list(["com.vera.desktop=true", "com.vera.desktop.tenant=vera"]), true);
+  assert.equal(list(["com.vera.desktop=true", "com.vera.desktop.tenant=other"]), false);
+  assert.equal(list(["com.vera.desktop=true"]), false);
 });

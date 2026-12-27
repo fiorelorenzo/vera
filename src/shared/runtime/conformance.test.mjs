@@ -1,6 +1,6 @@
 // Every adapter of the runtime interface against the one suite (`runner/runtime-suite.fixture.mjs`): each against a fake of its engine, and
-// against a real one where its image is named (`VERA_TEST_SANDBOX_IMAGE`, `VERA_TEST_BROWSER_IMAGE`, `VERA_TEST_RUNNER_IMAGE`). The real
-// containers have throwaway names.
+// against a real one where its image is named (`VERA_TEST_SANDBOX_IMAGE`, `VERA_TEST_BROWSER_IMAGE`, `VERA_TEST_RUNNER_IMAGE`,
+// `VERA_TEST_DESKTOP_IMAGE`). The real containers have throwaway names.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -19,6 +19,8 @@ import { browserRuntime, createDocker, DockerError, FRONT_PORT } from "../../bro
 import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
 import { dockerClient, sandboxRuntime } from "../../services/workspace/docker-api.mjs";
 import { sandboxMounts } from "../../services/workspace/sandbox-shape.mjs";
+import { fakeEngine } from "../../services/workspace/desktop-engine.fixture.mjs";
+import { desktopRuntime } from "../../services/workspace/desktop-runtime.mjs";
 
 const run = promisify(execFile);
 const MIB = 1024 ** 2;
@@ -365,4 +367,70 @@ conformance(
     };
   },
   { skip: optIn("VERA_TEST_SANDBOX_IMAGE", "a built sandbox image (deploy/sandbox/Dockerfile)") },
+);
+
+// -- desktops: the Engine API, a front on a socket and files of their own -------------------------------------------------------------------------
+
+const desktopSpec = (tenant, image) => () => ({
+  owner: { tenant, person: "uA", use: "desktop" },
+  name: "chat",
+  image,
+  env: { DESKTOP_APP: "writer" },
+  secrets: { DESKTOP_TOKEN: randomBytes(32).toString("hex") },
+  limits: { memory: 1536 * MIB, pids: 512 },
+});
+
+/** The directories of the desktops there are under `root`. */
+const desktopDirs = (root) => {
+  const list = (dir) => (existsSync(dir) ? readdirSync(dir) : []);
+  const base = join(root, "desktops");
+  return list(base).flatMap((person) => list(join(base, person)).flatMap((voice) => list(join(base, person, voice)).map((id) => join(base, person, voice, id))));
+};
+
+conformance("the desktop adapter, against a fake daemon", async (defer) => {
+  const root = scratch(defer);
+  const engine = fakeEngine();
+  await engine.listen(join(root, "d.sock"));
+  defer(() => engine.close());
+  const tenant = unique();
+  const runtime = desktopRuntime({ client: dockerClient({ socketPath: join(root, "d.sock") }), root, hostRoot: root, tenantId: tenant });
+  const of = (handle) => engine.containers.get(`vera-desktop-${tenant}--uA--chat--${handle.split("/").at(-1)}`);
+  return {
+    runtime,
+    spec: desktopSpec(tenant, "desktop:fake"),
+    instances: async () => [...engine.containers.keys(), ...desktopDirs(root)],
+    running: async (handle) => of(handle)?.running === true,
+    closed: async (handle) => of(handle).body.HostConfig.NetworkMode === "none",
+    limits: async (handle) => ({ memory: of(handle).body.HostConfig.Memory, pids: of(handle).body.HostConfig.PidsLimit }),
+  };
+});
+
+const DESKTOP_IMAGE = process.env.VERA_TEST_DESKTOP_IMAGE;
+
+conformance(
+  "the desktop adapter, in real containers behind the real guard",
+  async (defer) => {
+    const root = scratch(defer);
+    const tenant = unique();
+    const socket = join(root, "guard.sock");
+    const policy = sandboxPolicyFromTenant({ id: tenant, workspace: { jobs: { cpus: 1, memoryMb: 256, outputMb: 1 } }, features: { desktop: true }, desktop: { memoryMb: 1536 } }, { desktopImage: DESKTOP_IMAGE, workspaceRoot: root });
+    await listening(defer, serve({ policy, socket, upstream: "/var/run/docker.sock", log: () => {} }));
+    const names = async () => lines(await docker("ps", "--all", "--format", "{{.Names}}", "--filter", `name=vera-desktop-${tenant}--`));
+    defer(async () => {
+      for (const name of await names()) await docker("rm", "--force", name);
+    });
+    const nameOf = (handle) => `vera-desktop-${tenant}--uA--chat--${handle.split("/").at(-1)}`;
+    return {
+      runtime: desktopRuntime({ client: dockerClient({ socketPath: socket }), root, hostRoot: root, tenantId: tenant }),
+      spec: desktopSpec(tenant, DESKTOP_IMAGE),
+      instances: async () => [...(await names()), ...desktopDirs(root)],
+      running: async (handle) => (await inspect(nameOf(handle))).State.Running,
+      closed: async (handle) => docker("exec", nameOf(handle), "python3", "-c", "import socket; socket.create_connection(('1.1.1.1', 443), 3)").then(() => false, () => true),
+      limits: async (handle) => {
+        const { HostConfig } = await inspect(nameOf(handle));
+        return { memory: HostConfig.Memory, pids: HostConfig.PidsLimit };
+      },
+    };
+  },
+  { skip: optIn("VERA_TEST_DESKTOP_IMAGE", "a built desktop image (deploy/desktop-container/Dockerfile)") },
 );
