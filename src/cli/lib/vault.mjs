@@ -9,14 +9,15 @@
 //                          finishes the same rotation.
 //   rekey --wrapping       a new wrapping key, and every key wrapped again under it. No value changes. The earlier wrapping key stays until `drop-old-keys`.
 //   drop-old-keys          removes the earlier keys, when no value and not the index needs one (refuses, naming what does, when one does).
-//   rename --from --to     a person's address changed by hand in the tenant file: their key goes by the new one. Changing it in Settings does this itself.
+//   rename --from --to     a person's address changed by hand in the tenant file: their key goes by the new one. Changing it in Settings does this itself. `--join`
+//                          where the new address already has a key (a secret was typed again under it): both then go by it.
 //
 // Safe beside the running services: each value and each key record is replaced atomically, a value opens with whichever of the keys it names, and a file a service wrote
 // meanwhile is left for the next run.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseEnvFile } from "../../install/install.mjs";
-import { backupRunning } from "../../install/update/state.mjs";
+import { backupRunning, holdRekeyLock } from "../../install/update/state.mjs";
 import { canonical, openSecretIndex } from "../../secrets/secret-index.mjs";
 import { dropRetiredKeys, rekey, vaultStatus } from "../../secrets/secret-rekey.mjs";
 import { INSTALLATION, liveHolders, nameOf, readHolders, renameAddress, rotateWrappingKey } from "../../secrets/holder-keys.mjs";
@@ -27,13 +28,13 @@ import { normalizeEmail } from "../../tenant/capabilities.mjs";
 import { CliError } from "./errors.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 
-const USAGE = "usage: veractl vault status --tenant <id> [--json]\n       veractl vault rekey --tenant <id> [--drop-old | --wrapping] [--json]\n       veractl vault drop-old-keys --tenant <id>\n       veractl vault rename --tenant <id> --from <address> --to <address>";
+const USAGE = "usage: veractl vault status --tenant <id> [--json]\n       veractl vault rekey --tenant <id> [--drop-old | --wrapping] [--json]\n       veractl vault drop-old-keys --tenant <id>\n       veractl vault rename --tenant <id> --from <address> --to <address> [--join]";
 const SUBCOMMANDS = ["status", "rekey", "drop-old-keys", "rename"];
 
 function parse(argv) {
   const [sub, ...rest] = argv;
   if (!SUBCOMMANDS.includes(sub)) throw new CliError(`vault: unknown subcommand "${sub ?? ""}".\n${USAGE}`, { exitCode: 2 });
-  const flags = { sub, tenant: undefined, json: false, dropOld: false, wrapping: false, from: undefined, to: undefined };
+  const flags = { sub, tenant: undefined, json: false, dropOld: false, wrapping: false, from: undefined, to: undefined, join: false };
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
     if (arg === "--tenant") flags.tenant = rest[++i];
@@ -42,6 +43,7 @@ function parse(argv) {
     else if (arg === "--wrapping" && sub === "rekey") flags.wrapping = true;
     else if (arg === "--from" && sub === "rename") flags.from = rest[++i];
     else if (arg === "--to" && sub === "rename") flags.to = rest[++i];
+    else if (arg === "--join" && sub === "rename") flags.join = true;
     else throw new CliError(`vault ${sub}: unexpected argument "${arg}".\n${USAGE}`, { exitCode: 2 });
   }
   if (!flags.tenant) throw new CliError(`vault ${sub}: --tenant <id> is required.\n${USAGE}`, { exitCode: 2 });
@@ -85,9 +87,9 @@ export async function runVaultCommand(argv, { out = console.log, env = process.e
   const { tenant } = resolveTenant(flags.tenant);
   if (flags.sub === "rename") {
     const [from, to] = [normalizeEmail(flags.from), normalizeEmail(flags.to)];
-    const change = renameAddress(tenant.id, from, to, { env });
+    const change = renameAddress(tenant.id, from, to, { env, join: flags.join });
     change.finish();
-    out(change.renamed ? `the key of ${from} goes by ${to} now` : `nothing changed: no key goes by ${from}, or somebody else's already goes by ${to}`);
+    out(change.renamed ? `the key of ${from} goes by ${to} now` : `nothing changed: no key goes by ${from}, or another already goes by ${to} (if that one is this person's too, add --join)`);
     return change.renamed ? 0 : 1;
   }
   const settingsDir = settingsDirOf(tenant.id, env);
@@ -114,9 +116,23 @@ export async function runVaultCommand(argv, { out = console.log, env = process.e
     return status.counts.unknownKey > 0 || status.counts.damaged > 0 ? 1 : 0;
   }
 
-  // A backup copies the keys first and the values after: a value moved in between would be under a key the copy lacks.
-  if (flags.sub === "rekey" && backupRunning(dirname(settingsDir))) throw new CliError("vault rekey: a backup is running, and a key changed now would leave its copy unreadable. Try again when it has finished. Nothing was changed", { exitCode: 1 });
+  return changeKeys({ flags, tenant, settingsDir, roots, records, index, env, out, database });
+}
 
+/** `rekey` and `drop-old-keys`, refused while a backup runs and refusing one meanwhile: it copies what is sealed before the keys, and a key dropped in between would leave that copy unreadable. */
+async function changeKeys({ flags, tenant, settingsDir, roots, records, index, env, out, database }) {
+  const stateDir = dirname(settingsDir);
+  // The lock first, then the look at the backup: one that starts at the same moment sees the lock, and each refuses the other.
+  const release = holdRekeyLock(stateDir);
+  try {
+    if (backupRunning(stateDir)) throw new CliError(`vault ${flags.sub}: a backup is running, and a key changed now would leave its copy unreadable. Try again when it has finished. Nothing was changed`, { exitCode: 1 });
+    return await rotate({ flags, tenant, stateDir, roots, records, index, env, out, database });
+  } finally {
+    release();
+  }
+}
+
+async function rotate({ flags, tenant, stateDir, roots, records, index, env, out, database }) {
   if (flags.wrapping) {
     const report = await rotateWrappingKey({ env });
     if (flags.json) out(JSON.stringify(report, null, 2));
@@ -125,7 +141,7 @@ export async function runVaultCommand(argv, { out = console.log, env = process.e
     return 0;
   }
 
-  const others = signInMover(tenant, env, dirname(settingsDir), database);
+  const others = signInMover(tenant, env, stateDir, database);
   if (flags.sub === "drop-old-keys") {
     const { dropped, wrapping, blocked } = await dropRetiredKeys({ tenantId: tenant.id, records, roots, env, index, others });
     if (blocked.length) {

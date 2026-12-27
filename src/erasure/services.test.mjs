@@ -1,6 +1,6 @@
 // Each service's erasure with two people: everything of the one asked goes or is passed on, the other keeps everything. And the door they all open
 // (`route.mjs`), which refuses whoever is not the head asking for an account that is not the owner's.
-import { openSealed, sealFor } from "../secrets/vault.mjs";
+import { openSealed, readCredential, sealFor, writeVaultCredential } from "../secrets/vault.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -488,7 +488,7 @@ function settingsRig(t, { config, tenant = { servers: [], features: {}, credenti
   const state = temp(t);
   const tenants = temp(t);
   const dataDir = join(state, "data");
-  const env = { VERA_VAULT_KEY_FILE: join(temp(t), "vault.key") };
+  const env = { VERA_VAULT_KEY_FILE: join(temp(t), "vault.key"), VERA_CLIENTS_DIR: join(state, "clients") };
   const git = (...args) => execFileSync("git", ["-c", "user.email=owner@example.com", "-c", "user.name=owner", ...args], { cwd: tenants, encoding: "utf8" });
   git("init", "-q", "-b", "main");
   writeFileSync(join(tenants, "tenant.yaml"), `members: [${ada.email}, nada@example.com]\n`);
@@ -570,7 +570,7 @@ test("settings: their own key is destroyed last, only once everything else of th
   let proxy = () => {
     throw new Error("the subscription proxy does not answer");
   };
-  const r = settingsRig(t, { config: STAFF, accounts: () => proxy() });
+  const r = settingsRig(t, { config: STAFF, accounts: () => proxy(), tenant: { id: "t", servers: [], features: {}, credentials: {} } });
   const aad = (userId) => `t/own-keys/${userId}.anthropic`;
   const theirs = sealFor("theirs", { aad: aad(ADA), env: r.env, also: { email: ada.email } });
   const graces = sealFor("graces", { aad: aad(GRACE), env: r.env });
@@ -584,6 +584,18 @@ test("settings: their own key is destroyed last, only once everything else of th
   assert.throws(() => openSealed(theirs, { aad: aad(ADA), env: r.env }), /was destroyed/);
   assert.equal(openSealed(graces, { aad: aad(GRACE), env: r.env }), "graces");
   assert.equal((await r.erase.remaining(ada))["sealing-keys"], 0);
+});
+
+test("settings: what they shared and is still sealed with their key is moved off it before the key is destroyed", async (t) => {
+  const shared = { id: "t", features: {}, credentials: { NOTES: "notes.token" }, servers: [{ name: "notes", auth: { kind: "token", ref: "NOTES" }, transport: { kind: "streamable-http", url: "https://notes.example.test/mcp" } }] };
+  const r = settingsRig(t, { config: STAFF, tenant: shared });
+  // Sealed while the connector was theirs; nothing has moved it since it became everybody's.
+  const theirs = { ...shared, servers: [{ ...shared.servers[0], owner: ada.email }] };
+  const file = join(r.env.VERA_CLIENTS_DIR, "t", "notes.token");
+  writeVaultCredential(file, "still-used", { aad: "t/NOTES", tenant: theirs, env: r.env });
+
+  assert.deepEqual((await r.erase.erase(ada))["sealing-keys"], { state: "done", count: 1 });
+  assert.equal(readCredential(file, { aad: "t/NOTES", tenant: shared, env: r.env }), "still-used");
 });
 
 test("settings: the configuration's history holds the same commits after an erasure, and says it is kept", async (t) => {

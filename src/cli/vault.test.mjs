@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { credentialAad, envelopeInfo, keyId, loadKeyRing, loadVaultKey, openSealed, seal, vaultRingDir } from "../secrets/vault.mjs";
-import { holdBackupLock } from "../install/update/state.mjs";
+import { holdBackupLock, rekeyRunning } from "../install/update/state.mjs";
 import { INSTALLATION, readHolders } from "../secrets/holder-keys.mjs";
 import { memoryMongo } from "../services/settings/mongo.fixture.mjs";
 import { makeTenantDir } from "../services/settings/test-support.mjs";
@@ -100,7 +100,8 @@ test("a rekey is refused while a backup runs, and changes nothing", async (t) =>
   const release = holdBackupLock(env.VERA_STATE_DIR);
   t.after(release);
   const before = readFileSync(file, "utf8");
-  for (const flag of [[], ["--wrapping"]]) await assert.rejects(run("rekey", "--tenant", "homebase", ...flag), (err) => err instanceof CliError && /a backup is running/.test(err.message));
+  for (const argv of [["rekey"], ["rekey", "--wrapping"], ["drop-old-keys"]]) await assert.rejects(run(...argv, "--tenant", "homebase"), (err) => err instanceof CliError && /a backup is running/.test(err.message));
+  assert.equal(rekeyRunning(env.VERA_STATE_DIR), false, "a refused command lets go of its own lock");
   assert.equal(readFileSync(file, "utf8"), before);
   assert.equal(readHolders("homebase", { env }), null);
   release();

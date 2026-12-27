@@ -17,7 +17,7 @@ import { basename, join } from "node:path";
 import { countTree, fieldReplacer, opaqueAddress, redactText, redactTree } from "../../erasure/forget.mjs";
 import { ERASURE_SERVICES, erasureTargets, storesOf } from "../../erasure/registry.mjs";
 import { failed, kept, outcome } from "../../erasure/route.mjs";
-import { countPersonKeys, destroyPersonKeys } from "../../secrets/holder-keys.mjs";
+import { countPersonKeys, destroyPersonKeys, personKeyIds } from "../../secrets/holder-keys.mjs";
 import { secretFilePath } from "../../secrets/secret-files.mjs";
 import { writeFileAtomic } from "../../secrets/vault.mjs";
 import { slotsOf } from "../../tenant/address-slots.mjs";
@@ -25,6 +25,7 @@ import { normalizeEmail } from "../../tenant/capabilities.mjs";
 import { sandboxEgressDirName } from "../workspace/sandbox-shape.mjs";
 import { hostedOf } from "../../tenant/hosted-servers.mjs";
 import { eraseConfigOps } from "./erase-config.mjs";
+import { adoptHolderKeys } from "./secret-census.mjs";
 import { accessEndedSubject, addressChangedSubject } from "./text.mjs";
 
 /** Who the changes of an erasure are made as: nobody, so no record of them names a person. */
@@ -353,13 +354,28 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     if (["linked-accounts", "browsers", "connectors", "roster", "records"].some((id) => results[id].state === "failed")) results["sealing-keys"] = failed("waits_config");
     else {
       try {
-        results["sealing-keys"] = outcome((await destroyPersonKeys(context().tenantId, person, { env })).holders.length);
+        results["sealing-keys"] = outcome((await destroyKey(person)).holders.length);
       } catch (error) {
         results["sealing-keys"] = failed(words(error));
       }
     }
     if (await namedBySharedAddress(person)) for (const id of ["linked-accounts", "browsers", "connectors", "roster"]) if (results[id].state !== "failed") results[id] = kept("shared_address", results[id].count);
     return results;
+  }
+
+  /**
+   * Destroys their key, after moving off it whatever is no longer theirs alone: a connector they shared is still sealed with it until the next start. One that
+   * cannot be moved keeps the key, so nothing somebody else uses is lost with it.
+   */
+  async function destroyKey(person) {
+    const tenant = await tenantNow();
+    const tenantId = context().tenantId;
+    const theirs = new Set(personKeyIds(tenantId, person, { env }));
+    if (theirs.size > 0) {
+      const stuck = adoptHolderKeys({ tenant, env, settingsDir: stateDir }).failed.filter((failure) => theirs.has(failure.kid));
+      if (stuck.length) throw new Error(`still sealed with their key and not theirs alone: ${stuck.map((failure) => failure.id).join(", ")}`);
+    }
+    return destroyPersonKeys(tenantId, person, { env });
   }
 
   /** What is still there of them, asked of each place again. */

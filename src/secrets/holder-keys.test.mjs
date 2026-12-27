@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createKeyService } from "./key-service.fixture.mjs";
-import { INSTALLATION, createKey, destroyPersonKeys, readHolders, renameAddress, retireWrappingKeys, rotateWrappingKey, unlockKeys, useKeyWrapper } from "./holder-keys.mjs";
+import { INSTALLATION, countPersonKeys, createKey, destroyPersonKeys, readHolders, renameAddress, retireWrappingKeys, rotateWrappingKey, unlockKeys, useKeyWrapper } from "./holder-keys.mjs";
 import { credentialAad, envelopeInfo, keyId, loadKeyRing, open, openSealed, readCredential, resealEnvelope, seal, sealFor, vaultRingDir, writeVaultCredential } from "./vault.mjs";
 
 const ID = "acme";
@@ -46,7 +46,10 @@ test("each person's secret is sealed with their own key, the installation's with
   for (const who of Object.keys(REFS)) assert.deepEqual([envelopeInfo(envelope(who)).kid, read(who)], [made[who], `value-of-${who}`]);
   // One person's envelope read under the other's name, as a file moved between their records would be.
   assert.throws(() => openSealed(seal("planted", { key: loadKeyRing({ env }).get(made.anna), aad: aadOf("BRUNO_TOKEN") }), { aad: aadOf("BRUNO_TOKEN"), tenant, env }), /sealed with the key of anna@example\.test, who does not own it/);
-  assert.throws(() => openSealed(seal("planted", { key: loadKeyRing({ env }).get(made.anna), aad: aadOf("SHARED") }), { aad: aadOf("SHARED"), tenant, env }), /who does not own it/, "nor as the installation's");
+  // What was a person's and is everybody's now still opens, and is moved to the installation's key.
+  const shared = seal("shared-now", { key: loadKeyRing({ env }).get(made.anna), aad: aadOf("SHARED") });
+  assert.equal(openSealed(shared, { aad: aadOf("SHARED"), tenant, env }), "shared-now");
+  assert.equal(envelopeInfo(resealEnvelope(shared, { aad: aadOf("SHARED"), tenant, env })).kid, made.installation);
   // What the installation sealed for a record that is a person's now opens, and is moved to their key at the next pass.
   const installations = seal("earlier", { key: loadKeyRing({ env }).get(made.installation), aad: aadOf("ANNA_TOKEN") });
   assert.equal(openSealed(installations, { aad: aadOf("ANNA_TOKEN"), tenant, env }), "earlier");
@@ -185,13 +188,38 @@ test("an address that changes keeps the person's secrets open under the new one,
   const { env, envelope } = await machine(t);
   const moved = { ...tenant, servers: [connector("team", null, "SHARED"), connector("annas", "new@example.test", "ANNA_TOKEN"), connector("brunos", BRUNO, "BRUNO_TOKEN")] };
   const readMoved = () => openSealed(envelope("anna"), { aad: aadOf("ANNA_TOKEN"), tenant: moved, env });
-  assert.throws(readMoved, /who does not own it/);
+  assert.throws(readMoved, /who does not own it: if their address changed by hand, `veractl vault rename --tenant acme --from anna@example\.test --to new@example\.test`/);
   assert.equal(renameAddress(ID, ANNA, BRUNO, { env }).renamed, 0, "somebody else's address is not taken over");
   const change = renameAddress(ID, ANNA, "new@example.test", { env });
   assert.equal(readMoved(), "value-of-anna");
   change.finish();
   assert.equal(readMoved(), "value-of-anna");
   assert.throws(() => openSealed(envelope("anna"), { aad: aadOf("ANNA_TOKEN"), tenant, env }), /who does not own it/, "the old address is nobody's now");
+});
+
+test("an address typed over by hand, with a key already made under the new one, is joined to the old one only when the operator says so", async (t) => {
+  const { env, envelope } = await machine(t);
+  const moved = { ...tenant, credentials: { ...tenant.credentials, AGAIN: {} }, servers: [connector("team", null, "SHARED"), connector("annas", "new@example.test", "ANNA_TOKEN"), connector("again", "new@example.test", "AGAIN"), connector("brunos", BRUNO, "BRUNO_TOKEN")] };
+  const again = sealFor("typed-again", { aad: aadOf("AGAIN"), tenant: moved, env });
+  const readMoved = () => openSealed(envelope("anna"), { aad: aadOf("ANNA_TOKEN"), tenant: moved, env });
+  assert.equal(renameAddress(ID, ANNA, "new@example.test", { env }).renamed, 0);
+  assert.throws(readMoved, /with `--join`/);
+  renameAddress(ID, ANNA, "new@example.test", { env, join: true }).finish();
+  assert.equal(readMoved(), "value-of-anna");
+  assert.equal(openSealed(again, { aad: aadOf("AGAIN"), tenant: moved, env }), "typed-again");
+});
+
+test("an erasure cut off after the record said a key was destroyed is finished by the next one, which leaves no copy of it", async (t) => {
+  const { env, keys } = await machine(t);
+  const kid = keys().anna;
+  const copy = join(vaultRingDir(env), `${kid}.key`);
+  const kept = readFileSync(copy);
+  await destroyPersonKeys(ID, { userId: "u9", addresses: [ANNA] }, { env });
+  writeFileSync(copy, kept);
+  assert.equal(countPersonKeys(ID, { userId: "u9", addresses: [ANNA] }, { env }), 1, "a copy left behind is something left");
+  await destroyPersonKeys(ID, { userId: "u9", addresses: [ANNA] }, { env });
+  assert.equal(existsSync(copy), false);
+  assert.equal(countPersonKeys(ID, { userId: "u9", addresses: [ANNA] }, { env }), 0);
 });
 
 test("a holder's key cannot stand in for another under the same record, and an id that is no tenant's is refused", async (t) => {

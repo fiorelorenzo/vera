@@ -365,49 +365,65 @@ export async function retireWrappingKeys({ env = process.env } = {}) {
   return removed;
 }
 
+/** The keys of every holder destroyed here, whenever it was. */
+const destroyedKeyIds = (record) => Object.values(record?.holders ?? {}).flatMap((holder) => holder.destroyedKeys ?? []);
+
 /**
  * Destroys the keys of the holders `matching` picks: the record says so first, so nothing they sealed is read from then on, then the ring's copies go and the wrapper
- * is told. Running it again finishes it. `{ holders, keys, revoked }`: `revoked` is true when a copy of a wrapped key kept elsewhere (a backup) no longer unwraps.
+ * is told. The last two are done for every holder ever destroyed here, on every run: one cut off after the record said so left copies nobody could name again, since
+ * a destroyed holder keeps no name. `{ holders, keys, revoked }` of those picked: `revoked` is true when a copy of a wrapped key kept elsewhere (a backup) no longer
+ * unwraps.
  */
 async function destroy(tenantId, matching, env) {
   return withLockAsync(lockTarget(tenantId, env), async () => {
     const record = readHolders(tenantId, { env });
-    const found = Object.entries(record?.holders ?? {}).filter(([id, holder]) => matching(id, holder));
-    if (found.length === 0) return { holders: [], keys: [], revoked: false };
-    for (const [id, holder] of found) record.holders[id] = { destroyed: holder.destroyed ?? new Date().toISOString(), destroyedKeys: idsOf(holder) };
-    writeRecord(record, env);
-    const keys = found.flatMap(([id]) => record.holders[id].destroyedKeys);
-    for (const kid of keys) {
+    const found = Object.entries(record?.holders ?? {}).filter(([id, holder]) => !holder.destroyed && matching(id, holder));
+    for (const [id, holder] of found) record.holders[id] = { destroyed: new Date().toISOString(), destroyedKeys: idsOf(holder) };
+    if (found.length) writeRecord(record, env);
+    for (const kid of destroyedKeyIds(record)) {
       unlocked.delete(`${tenantId}/${kid}`);
       rmSync(plainCopy(kid, env), { force: true });
     }
-    let revoked = true;
-    for (const [id] of found) revoked = (await keyWrapper(env).destroy(wrapName(tenantId, id))).revoked && revoked;
-    return { holders: found.map(([id]) => id), keys, revoked };
+    let revoked = found.length > 0;
+    for (const [id, holder] of Object.entries(record?.holders ?? {})) {
+      if (!holder.destroyed) continue;
+      const answer = await keyWrapper(env).destroy(wrapName(tenantId, id));
+      if (found.some(([mine]) => mine === id)) revoked = answer.revoked && revoked;
+    }
+    return { holders: found.map(([id]) => id), keys: found.flatMap(([id]) => record.holders[id].destroyedKeys), revoked };
   });
 }
 
+const theirs = (holder, { userId, addresses = [] }) => holds(holder, { userId }) || addresses.some((email) => holds(holder, { email }));
+
 /** The keys of a person: every holder known by their account id or one of their addresses. The last step of erasing them. */
-export async function destroyPersonKeys(tenantId, { userId, addresses = [] }, { env = process.env } = {}) {
+export async function destroyPersonKeys(tenantId, person, { env = process.env } = {}) {
   if (readHolders(tenantId, { env }) === null) return { holders: [], keys: [], revoked: false };
-  return destroy(tenantId, (id, holder) => id !== INSTALLATION && !holder.destroyed && (holds(holder, { userId }) || addresses.some((email) => holds(holder, { email }))), env);
+  return destroy(tenantId, (id, holder) => id !== INSTALLATION && theirs(holder, person), env);
 }
 
-/** How many live holders are this person's. */
-export function countPersonKeys(tenantId, { userId, addresses = [] }, { env = process.env } = {}) {
-  return liveHolders(readHolders(tenantId, { env })).filter(([id, holder]) => id !== INSTALLATION && (holds(holder, { userId }) || addresses.some((email) => holds(holder, { email })))).length;
+/** The ids of every key of a person's live holders. */
+export const personKeyIds = (tenantId, person, { env = process.env } = {}) =>
+  liveHolders(readHolders(tenantId, { env })).filter(([id, holder]) => id !== INSTALLATION && theirs(holder, person)).flatMap(([, holder]) => idsOf(holder));
+
+/** What is left of a person's keys: their live holders, and any copy of a destroyed key the ring still holds, which a run cut off leaves until it is taken up again. */
+export function countPersonKeys(tenantId, person, { env = process.env } = {}) {
+  const record = readHolders(tenantId, { env });
+  const live = liveHolders(record).filter(([id, holder]) => id !== INSTALLATION && theirs(holder, person)).length;
+  return live + destroyedKeyIds(record).filter((kid) => existsSync(plainCopy(kid, env))).length;
 }
 
 /**
  * A person's address changed: whoever holds `from` also goes by `to` from now, so their secrets open under either while the change is made. `finish()` takes `from`
- * away (an address may be somebody else's later), `undo()` takes away what was added. Nothing changes where `to` is already somebody else's.
+ * away (an address may be somebody else's later), `undo()` takes away what was added. Nothing changes where `to` is already somebody else's, unless `join` says the
+ * other key is this person's too (a secret typed again under the new address made one): both then go by it, and each opens what it sealed.
  */
-export function renameAddress(tenantId, from, to, { env = process.env } = {}) {
+export function renameAddress(tenantId, from, to, { env = process.env, join: both = false } = {}) {
   const has = (holder, address) => (holder.names?.addresses ?? []).includes(address);
   const added = [];
   const renamed = update(tenantId, env, (record) => {
     const theirs = liveHolders(record).filter(([, holder]) => has(holder, from));
-    if (liveHolders(record).some(([id, holder]) => has(holder, to) && !theirs.some(([mine]) => mine === id))) return { changed: false, result: [] };
+    if (!both && liveHolders(record).some(([id, holder]) => has(holder, to) && !theirs.some(([mine]) => mine === id))) return { changed: false, result: [] };
     for (const [id, holder] of theirs) {
       if (has(holder, to)) continue;
       holder.names.addresses.push(to);

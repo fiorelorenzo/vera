@@ -110,17 +110,32 @@ export function backupRunning(stateDir, now = Date.now()) {
   return lock !== null && now - Date.parse(lock.heartbeat ?? 0) < 120_000;
 }
 
-/** Says a backup is working, with a heartbeat every 20 s, until the returned function is called. */
-export function holdBackupLock(stateDir, { now = () => Date.now(), every = 20_000 } = {}) {
-  const beat = () => writeJson(backupLockFile(stateDir), { pid: process.pid, heartbeat: new Date(now()).toISOString() });
+/** The file `veractl vault` keeps fresh while it changes keys, so that a backup does not start: it copies what is sealed first and the keys after, and a key dropped in between would leave that copy unreadable. */
+export const rekeyLockFile = (stateDir) => join(stateDir, "vault-rekey.json");
+
+/** Whether keys are being changed now, on the same terms as `backupRunning`. */
+export function rekeyRunning(stateDir, now = Date.now()) {
+  const lock = readJson(rekeyLockFile(stateDir));
+  return lock !== null && now - Date.parse(lock.heartbeat ?? 0) < 120_000;
+}
+
+/** Keeps `file` fresh, with a heartbeat every `every`, until the returned function is called. */
+function holdLock(file, { now = () => Date.now(), every = 20_000 } = {}) {
+  const beat = () => writeJson(file, { pid: process.pid, heartbeat: new Date(now()).toISOString() });
   beat();
   const timer = setInterval(() => { try { beat(); } catch { /* the next one */ } }, every);
   timer.unref?.();
   return () => {
     clearInterval(timer);
-    rmSync(backupLockFile(stateDir), { force: true });
+    rmSync(file, { force: true });
   };
 }
+
+/** Says a backup is working, until the returned function is called. */
+export const holdBackupLock = (stateDir, options) => holdLock(backupLockFile(stateDir), options);
+
+/** Says keys are being changed, until the returned function is called. */
+export const holdRekeyLock = (stateDir, options) => holdLock(rekeyLockFile(stateDir), options);
 
 /** The release `rollback` returns to, or null. */
 export const previousRecord = (stateDir) => readJson(updatePaths(stateDir).previousRelease);

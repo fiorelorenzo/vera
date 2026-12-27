@@ -246,9 +246,12 @@ it seals, kept only **wrapped** by a key wrapper (`src/secrets/key-wrapper.mjs`)
 
 **Whose a value is** comes from the record itself, never from whoever asks (`src/secrets/owners.mjs`): a person's own API keys and their GitHub sign-in name their
 account; a credential is a person's when only that person's connectors and keys name it (one that anything else in the file also uses, a model provider or a shared
-connector, is the installation's); a `secrets:` key is its owner's when it is `personal`; everything else is the installation's. A person's key opens what that
-person owns and nothing else, so a file put under somebody else's record does not open. A person is known by their account id and their addresses, which the record
-keeps beside the key; changing their address in Settings keeps their secrets theirs (after a hand edit of the tenant file, `veractl vault rename`).
+connector, is the installation's); a `secrets:` key is its owner's when it is `personal`; everything else is the installation's. A person's key never opens what
+another person owns, so a file put under somebody else's record does not open. What stops being theirs, a connector made everybody's or a credential a second entry
+now names, still opens with their key and is moved to the installation's at the next start, with nothing typed again; the other way round, what becomes theirs moves
+to their key the same way. A person is known by their account id and their addresses, which the record keeps beside the key; changing their address in Settings
+keeps their secrets theirs. After a hand edit of the tenant file that changes it, `veractl vault rename` does the same, with `--join` where a secret was typed again
+under the new address before it.
 
 At home the wrapper is a file: a wrapping key of the installation, `vault-keys/wrapping/<id>.key`. A hosted Vera wraps with the cloud's key service, one key per
 holder, behind the same interface (`key-wrapper.test.mjs` is what a maker has to pass; `key-service.fixture.mjs` is the double). A wrapper that answers later is
@@ -278,14 +281,16 @@ keys once no value and not the index names one (it refuses, naming what does), a
 order is what makes it safe to stop (`src/secrets/secret-rekey.mjs`): the new keys are added to the record, made the ones that seal and marked as under way in one
 atomic write (so what is left to move only shrinks), and each value is opened with its own key, sealed again, opened again and replaced atomically (a file a service
 wrote meanwhile is left for the next run). Stopped at any point, every value still opens, and running it again **finishes the same rekey** instead of starting
-another. A value moves from the installation's key to its owner's, never from one person's to another's: one that would is named and left. A bare value, an alias and
+another. A value moves to the key of whoever owns it now, never from one person's to another's: one that would is named and left. A bare value, an alias and
 what a container keeps are not the vault's and are not touched. The earlier keys are kept by default: a backup made before the rekey needs them. A rekey, of either
-kind, is refused while a backup runs, since a backup copies the keys first and the values after. `veractl vault rekey --wrapping` makes a new wrapping key and wraps
+kind, and `drop-old-keys` are refused while a backup runs, and a backup while they do: a backup copies the keys right after the credential files, and a key dropped or
+replaced in between would leave that copy unreadable. `veractl vault rekey --wrapping` makes a new wrapping key and wraps
 every holder's key again, changing no value; a run stopped half way is finished by the next, and the earlier wrapping key stays until `drop-old-keys`. Neither needs a
 service stopped.
 
-**Erasing a person destroys their key**, as the last step, once nothing of theirs is left to open with it: the record says so before anything else, keeps none of
-their names, and the ring's copies go. What it reaches in a backup depends on the wrapper. With the file at home a backup holds the wrapped key, the wrapping key and
+**Erasing a person destroys their key**, as the last step, once nothing of theirs is left to open with it: what they had shared and is still sealed with it is moved
+to the installation's first (one that cannot be moved keeps the key, and the erasure says so), then the record says the key is destroyed before anything else, keeps
+none of their names, and the ring's copies go. A run cut off there is finished by the next. What it reaches in a backup depends on the wrapper. With the file at home a backup holds the wrapped key, the wrapping key and
 the ring's copy, so **a backup made before still opens what the key sealed**: delete the old backups too. With a key service the backup holds only the wrapped key,
 and destroying the key in the service leaves every copy unreadable.
 

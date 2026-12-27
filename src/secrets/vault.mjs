@@ -75,18 +75,29 @@ function sealedWith(envelope, { aad, env }) {
   return { kid: info.kid, tenantId, record, found: record === null ? null : holderOfKey(record, info.kid) };
 }
 
+/** Whether a holder's key may not open the record `owner` owns: a person's key and a record that is another person's. A record that is nobody's now (their connector was shared) is opened, and moved to the installation's key. */
+const othersKey = (found, owner) => found !== null && !found.holder.destroyed && found.id !== INSTALLATION && owner !== null && !holds(found.holder, owner);
+
+/** Who a refused key is, and what to do where the owner only changed address by hand. */
+function notTheirs(found, owner, aad) {
+  const held = found.holder.names.addresses[0];
+  const moved = held && owner.email ? `: if their address changed by hand, \`veractl vault rename --tenant ${tenantOf(aad)} --from ${held} --to ${owner.email}\` (with \`--join\` where ${owner.email} already has a key)` : "";
+  return `vault: ${aad} is sealed with the key of ${nameOf(found.id, found.holder)}, who does not own it${moved}`;
+}
+
 const openWith = (envelope, { kid, record, found }, { aad, env }) => open(envelope, { key: found ? keyOf(record, found.id, kid, { env }) : installationKey(kid, { env, record }), aad });
 
 /**
- * Decrypts an envelope with the key it names. A person's key opens a record that person owns and no other: whose the record is comes from the record's own name and
- * `tenant`, its tenant file (`ownerOfAad`). What the installation sealed, before there were holders or before the record was somebody's, opens with its key, and is
- * moved to its owner's at the next start (`resealEnvelope`); the additional data already binds it to this record.
+ * Decrypts an envelope with the key it names. A person's key never opens a record that is another person's: whose the record is comes from the record's own name and
+ * `tenant`, its tenant file (`ownerOfAad`). Where the record is no longer anybody's, or the installation sealed it before it was somebody's, it opens all the same,
+ * and is moved to the key of its owner now at the next start (`resealEnvelope`); the additional data already binds it to this record.
  */
 export function openSealed(envelope, { aad, tenant, env = process.env }) {
   const sealed = sealedWith(envelope, { aad, env });
   const { found } = sealed;
-  if (found && !found.holder.destroyed && found.id !== INSTALLATION && !holds(found.holder, ownerOfAad(aad, tenant))) {
-    throw new Error(`vault: ${aad} is sealed with the key of ${nameOf(found.id, found.holder)}, who does not own it`);
+  if (found && found.id !== INSTALLATION && !found.holder.destroyed) {
+    const owner = ownerOfAad(aad, tenant);
+    if (othersKey(found, owner)) throw new Error(notTheirs(found, owner, aad));
   }
   return openWith(envelope, sealed, { aad, env });
 }
@@ -103,8 +114,8 @@ export function sealFor(value, { aad, tenant, env = process.env, maxBytes, also 
 
 /**
  * The envelope of the same value under the key that should seal it now, or null when it is under it. A value moves from a key of before there were holders, from the
- * installation's to its owner's, and between keys of one person: never from a person to somebody else, so a file put under another's name stays what it was. An
- * `orphan` (a sealed file nothing names any more) stays with whoever's key it is under.
+ * installation's to its owner's, between keys of one person, and from a person's to the installation's when the record is no longer theirs alone: never from one person
+ * to another, so a file put under another's name stays what it was. An `orphan` (a sealed file nothing names any more) stays with whoever's key it is under.
  */
 export function resealEnvelope(envelope, { aad, tenant, env = process.env, orphan = false, also }) {
   const sealed = sealedWith(envelope, { aad, env });
@@ -113,9 +124,7 @@ export function resealEnvelope(envelope, { aad, tenant, env = process.env, orpha
   if (orphan && found && !found.holder.destroyed) key = keyOf(record, found.id, record.holders[found.id].current, { env });
   else {
     const owner = ownerOfAad(aad, tenant);
-    if (found && !found.holder.destroyed && found.id !== INSTALLATION && !holds(found.holder, owner)) {
-      throw new Error(`vault: ${aad} is sealed with the key of ${nameOf(found.id, found.holder)}, who does not own it: it is not moved`);
-    }
+    if (othersKey(found, owner)) throw new Error(`${notTheirs(found, owner, aad)}: it is not moved`);
     key = sealingKey(tenantId, owner, { env, also }).key;
   }
   if (kid === keyId(key)) return null;

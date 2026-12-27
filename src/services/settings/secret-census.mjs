@@ -141,7 +141,7 @@ export function adoptHolderKeys({ tenant, env = process.env, settingsDir }) {
     try {
       if (reseal(record, roots, { tenant, env }) === "rekeyed") report.moved += 1;
     } catch (error) {
-      report.failed.push({ id: record.id, error: error.message });
+      report.failed.push({ id: record.id, kid: inspect(record, roots).kid, error: error.message });
     }
   }
   const sealing = index.sealing();
