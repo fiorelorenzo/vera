@@ -1044,6 +1044,45 @@ describe('a round of reading', () => {
     expect(calls[2]).toContain('you have not looked at the one new item');
   });
 
+  it('opens a used matter of a chat again for a new message, and not for the same one', async () => {
+    const of = {
+      title: 'Answer Sam',
+      why: 'Sam asked.',
+      status: 'open',
+      sources: [{ kind: 'whatsapp', ref: 'sam@c.us' }],
+    };
+    const round = (version) =>
+      readRound(
+        {
+          person,
+          voice: 'acme',
+          reason: 'day',
+          news: [],
+          chatVersions: new Map([['whatsapp|sam@c.us', version]]),
+        },
+        {
+          toolboxFor: () => toolbox(),
+          modelFor: async () => async () => ({
+            message: say('hand_over', { matters: [of] }),
+            used: 1,
+          }),
+          knownMatters: async () => [],
+          matters,
+          mayWrite: async () => true,
+          accountGone: async () => false,
+          zoneOf: async () => 'UTC',
+        },
+      );
+    const state = async () =>
+      (await matters.voiceMatters(person.id, 'acme')).find((row) => row.title === 'Answer Sam');
+    await round('h1');
+    await matters.setMatterState(person.id, (await state()).key, 'used');
+    await round('h1');
+    expect((await state()).state).toBe('used');
+    await round('h2');
+    expect((await state()).state).toBe('open');
+  });
+
   it('says which of its new items a round at its limit never looked at', async () => {
     let seen;
     const outcome = await readRound(

@@ -91,10 +91,28 @@ function createSession({ person, contextOf, agentId }) {
   return { tools, call };
 }
 
-const textOf = (raw) =>
-  (Array.isArray(raw?.content) ? raw.content : [])
-    .filter((part) => part?.type === 'text')
-    .map((part) => part.text)
-    .join('\n');
+/**
+ * The words of an answer. A server may hand a long one as a text file beside a line that only names it (OpenWA, over
+ * 32 KiB): the file is then the answer.
+ */
+const textOf = (raw) => {
+  const parts = Array.isArray(raw?.content) ? raw.content : [];
+  const files = parts.flatMap(({ type, resource }) => {
+    const mime = resource?.mimeType ?? '';
+    if (type !== 'resource' || !(mime.startsWith('text/') || mime === 'application/json')) {
+      return [];
+    }
+    if (typeof resource.blob === 'string') {
+      return [Buffer.from(resource.blob, 'base64').toString('utf8')];
+    }
+    return typeof resource.text === 'string' ? [resource.text] : [];
+  });
+  return files.length > 0
+    ? files.join('\n')
+    : parts
+        .filter((part) => part?.type === 'text')
+        .map((part) => part.text)
+        .join('\n');
+};
 
 module.exports = { SourceError, createSession, textOf };

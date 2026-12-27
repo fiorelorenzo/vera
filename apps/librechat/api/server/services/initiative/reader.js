@@ -10,6 +10,7 @@
  */
 const { logger } = require('@librechat/data-schemas');
 const { z } = require('zod');
+const { isMessaging } = require('./messaging');
 const { runLoop } = require('./loop');
 
 /** The most model calls of one round. */
@@ -31,6 +32,9 @@ const KINDS = {
   mail: 'mail',
   calendar: 'calendar',
   tracker: 'tracker',
+  whatsapp: 'whatsapp',
+  telegram: 'telegram',
+  slack: 'slack',
   chat: 'topic',
   file: 'file',
   web: 'web',
@@ -106,7 +110,7 @@ const HAND_OVER_TOOL = {
                   ref: {
                     type: 'string',
                     description:
-                      'The id of the mail, event or chat as the tool gave it, a tracker item’s key (such as ABC-12, never its internal id), the path of a workspace file, or the address of the page.',
+                      'The id of the mail, event or chat (of a messaging account, the chat’s) as the tool gave it, a tracker item’s key (such as ABC-12, never its internal id), the path of a workspace file, or the address of the page.',
                   },
                 },
               },
@@ -128,6 +132,9 @@ const HAND_OVER_TOOL = {
   },
 };
 
+/** A mail and a chat are looked at once opened: a listing gives only what they are about, or their last words. */
+const opened = (kind) => kind === 'mail' || isMessaging(kind);
+
 /** The new items that are the round's own, by kind, as ids its tools take. */
 function ownItems(items = []) {
   const kinds = new Map();
@@ -144,6 +151,12 @@ function instructions({ voice, reason, news, items, now, zone, catalog }) {
     `You are the person's assistant "${voice}", looking around on your own. Nobody is waiting for an answer and nobody reads what you write outside ${HAND_OVER}.`,
     `It is ${new Date(now).toISOString()}; the person is in the time zone ${zone}.`,
     reason === 'day' ? "The person's day is starting." : `Something arrived: ${found}.`,
+    /** A chat of a messaging account is found by its id alone: its own tool is asked for it. */
+    ...(items?.some((item) => item.quiet && !item.again && isMessaging(item.kind))
+      ? [
+          `Chats waiting for an answer of the person’s, by chat id (${ownItems(items.filter((item) => item.quiet && !item.again && isMessaging(item.kind)))}): read the last messages of each.`,
+        ]
+      : []),
     /** What the last round never looked at is named, or this one reads the same ones again. */
     ...(items?.some((item) => item.quiet && item.again)
       ? [
@@ -278,7 +291,8 @@ function soundOf(args, toolbox, known) {
  * Writes the record as the voice's matters. A matter the person used, refused or put off stays as it is.
  * @returns {Promise<{ written: number, toMake: object[] }>} `toMake`: the open matters with work worth preparing and none yet
  */
-async function keep(personId, voice, record, matters, toolbox, mayWrite, { others, shared }) {
+async function keep(personId, voice, record, matters, toolbox, mayWrite, of) {
+  const { others, shared, chatVersions } = of;
   /**
    * One thing is one matter: what rests only on items given to another voice is that voice's, and a mail, event or item another
    * voice already has a matter on is not recorded a second time here.
@@ -300,14 +314,27 @@ async function keep(personId, voice, record, matters, toolbox, mayWrite, { other
     );
   const findings = fresh.map((matter) => {
     const sources = matter.sources.map(({ kind, ref }) => ({ kind: KINDS[kind], ref }));
-    /** A version only when every source has one: a partial one would look like a change the next time. */
-    const versions = sources.map((source) => toolbox.versionOf(source.ref));
+    /**
+     * A matter on messaging chats changes when one of them has a newer message waiting, and on those alone; any other, when its
+     * sources do. A version only when every one of them has one: a partial set would look like a change the next time.
+     */
+    const chats = sources.filter(({ kind }) => isMessaging(kind));
+    const dated = chats.length > 0 ? chats : sources;
+    const versions = new Map(
+      dated.map((source) => [
+        source,
+        chats.length > 0
+          ? chatVersions?.get(`${source.kind}|${source.ref}`)
+          : toolbox.versionOf(source.ref),
+      ]),
+    );
+    const all = [...versions.values()].every((version) => version != null);
     return {
       ...matter,
       voice,
-      sources: versions.every((version) => version != null)
-        ? sources.map((source, i) => ({ ...source, version: versions[i] }))
-        : sources,
+      sources: sources.map((source) =>
+        all && versions.has(source) ? { ...source, version: versions.get(source) } : source,
+      ),
       /** Settled is what the round saw: without reading one of its sources the matter stays as it was. */
       settled: matter.status === 'settled' && sources.some((source) => toolbox.hasRead(source.ref)),
     };
@@ -370,7 +397,7 @@ async function keep(personId, voice, record, matters, toolbox, mayWrite, { other
  * @returns {Promise<{ ended: 'handed_over' | 'steps' | 'tokens' | 'time' | 'gone' | 'no_record', matters: number }>}
  */
 async function readRound(round, deps) {
-  const { person, voice, reason, news, items, others = [], shared = {} } = round;
+  const { person, voice, reason, news, items, others = [], shared = {}, chatVersions } = round;
   const signal = round.signal ?? AbortSignal.timeout(MAX_MS);
   /** Counted from the round's start: connecting and listing the tools take of the same minutes. */
   const closeAt = (round.started ?? Date.now()) + MAX_MS * 0.7;
@@ -429,7 +456,7 @@ async function readRound(round, deps) {
       const missed =
         items?.length === 1 &&
         !toolbox.lookedAt(only.id) &&
-        (only.kind === 'mail' || !toolbox.hasRead(only.id))
+        (opened(only.kind) || !toolbox.hasRead(only.id))
           ? items
           : [];
       if (closed.length === 0 && missed.length === 0) {
@@ -473,7 +500,7 @@ async function readRound(round, deps) {
       ![id, key].some(
         (ref) =>
           ref != null &&
-          (rested.has(ref) || toolbox.lookedAt(ref) || (kind !== 'mail' && toolbox.hasRead(ref))),
+          (rested.has(ref) || toolbox.lookedAt(ref) || (!opened(kind) && toolbox.hasRead(ref))),
       ),
   );
   if (outcome.ended !== 'done') {
@@ -514,7 +541,7 @@ async function readRound(round, deps) {
     deps.matters,
     toolbox,
     () => deps.mayWrite(person),
-    { others: [...others, ...handed.flatMap((one) => one.items)], shared },
+    { others: [...others, ...handed.flatMap((one) => one.items)], shared, chatVersions },
   );
   /** And after the writes, so an account deleted meanwhile keeps nothing. */
   if (await deps.accountGone(person.id)) {
