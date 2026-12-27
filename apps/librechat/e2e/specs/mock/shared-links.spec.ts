@@ -437,7 +437,8 @@ test.describe('shared chats', () => {
             res.status() === 200,
           { timeout: 30000 },
         ),
-        reopened.getByTestId('chat-share-refresh').click(),
+        /* A choice is saved by Save; "Update the copy" keeps the files choice the link already has. */
+        reopened.getByTestId('chat-share-save').click(),
       ]);
       expect(
         (refreshed.request().postDataJSON() as { snapshotFiles?: boolean }).snapshotFiles,
