@@ -202,7 +202,7 @@ test("a key typed in the head, which the vault keeps sealed, reaches the server 
     rmSync(keyDir, { recursive: true, force: true });
   });
   loadVaultKey({ create: true });
-  writeVaultCredential(join(clientsDir, TENANT_ID, "svc.token"), "right-token", { aad: credentialAad(TENANT_ID, "SVC_TOKEN") });
+  writeVaultCredential(join(clientsDir, TENANT_ID, "svc.token"), "right-token", { aad: credentialAad(TENANT_ID, "SVC_TOKEN"), tenant });
   assert.match(readFileSync(join(clientsDir, TENANT_ID, "svc.token"), "utf8"), /^vera-vault:v2:/);
   const rows = await checkServers({ tenant, clientsDir, compose: "/nonexistent", probeTimeoutMs: 1000 });
   assert.deepEqual(rows.map((r) => `${r.name}: ${r.status}`), ["sealed: pass"], JSON.stringify(rows));

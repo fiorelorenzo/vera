@@ -54,7 +54,7 @@ export function s3Access({ env = process.env, tenant, clientsDir, fetch: fetchIm
   const credentials = async () => {
     if (env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY) return { accessKeyId: env.AWS_ACCESS_KEY_ID, secretAccessKey: env.AWS_SECRET_ACCESS_KEY, sessionToken: env.AWS_SESSION_TOKEN };
     if (files.credentials) {
-      const read = (ref) => readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref) }).trim();
+      const read = (ref) => readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref), tenant }).trim();
       return { accessKeyId: read(files.credentials.accessKeyId), secretAccessKey: read(files.credentials.secretAccessKey) };
     }
     return role();

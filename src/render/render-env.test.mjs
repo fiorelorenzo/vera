@@ -510,6 +510,28 @@ test("renderSecrets writes one 0600 line per credential ref, reading only its ow
   }
 });
 
+// The search engine and the Google server are third parties' containers: neither is given the head's secrets, only what it reads.
+test("a third party's container is given a file with the variables it reads and no other secret of the head", () => {
+  const tenant = fixtureTenant();
+  tenant.credentials = { ...tenant.credentials, MEILI_MASTER_KEY: "meili.key", GOOGLE_MCP_CLIENT_ID: "google-id", GOOGLE_MCP_CLIENT_SECRET: "google-secret" };
+  const clientsDir = scratchClientsDir(Object.fromEntries(Object.entries(tenant.credentials).map(([ref, file]) => [`homebase/${file}`, `value-of-${ref}`])));
+  const outDir = mkdtempSync(join(tmpdir(), "render-env-out-"));
+  try {
+    renderSecrets(tenant, { clientsDir, outDir });
+    const read = (file) => readFileSync(join(outDir, file), "utf8");
+    assert.equal(read("meilisearch.env"), "MEILI_MASTER_KEY=value-of-MEILI_MASTER_KEY\n");
+    assert.equal(read("gws.env"), "GOOGLE_OAUTH_CLIENT_ID=value-of-GOOGLE_MCP_CLIENT_ID\nGOOGLE_OAUTH_CLIENT_SECRET=value-of-GOOGLE_MCP_CLIENT_SECRET\n");
+    for (const file of ["meilisearch.env", "gws.env"]) assert.equal(statSync(join(outDir, file)).mode & 0o777, 0o600, file);
+    // A tenant with neither still has both files, empty: compose refuses a project whose env file is missing.
+    const bare = fixtureTenant();
+    renderSecrets(bare, { clientsDir, outDir });
+    assert.deepEqual([read("meilisearch.env"), read("gws.env")], ["\n", "\n"]);
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
 test("renderSecrets resolves an explicit { path } credential relative to the clients root", () => {
   const clientsDir = scratchClientsDir({
     "personal/dispatch.token": "scattered-layout-value",

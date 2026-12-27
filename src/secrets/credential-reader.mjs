@@ -19,7 +19,7 @@ export function credentialReader(tenant, env = process.env) {
     const path = resolveCredentialPath(clientsDir(env), tenant, ref);
     let value;
     try {
-      value = readVaultCredential(path, { aad: credentialAad(tenant.id, name), env }).trim();
+      value = readVaultCredential(path, { aad: credentialAad(tenant.id, name), tenant, env }).trim();
     } catch (err) {
       throw new Error(`credential ${name} of tenant ${tenant.id} cannot be read at ${path} (${err.code ?? err.message})`);
     }

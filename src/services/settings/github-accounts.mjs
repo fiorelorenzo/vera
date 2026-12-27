@@ -1,12 +1,14 @@
 // People's sign-ins to the installation's GitHub App, and the making of that App from a manifest (docs/develop/servers/code-access.md).
 //
-// A person's user token is sealed with the vault's key and kept in the head's database (`veragithubaccounts`, one document per
+// A person's user token is sealed with that person's key (`src/secrets/vault.mjs`) and kept in the head's database (`veragithubaccounts`, one document per
 // person), so it is in the backup and more than one process can use it. A sign-in or a manifest in progress is a document of
 // `veragithubflows`, consumed once and tied to the browser that started it by a value only that browser holds. No timer: what expired
 // is removed when the next flow starts.
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { authorizeUrl, createGitHubUser, GITHUB_WEB } from "../code/github-user.mjs";
-import { loadVaultKey, openSealed, seal } from "../../secrets/vault.mjs";
+import { openSealed, resealEnvelope, sealFor } from "../../secrets/vault.mjs";
+import { ObjectId } from "mongodb";
+import { normalizeEmail } from "../../tenant/capabilities.mjs";
 import { ChangeError } from "./changes.mjs";
 import { CAPABILITY } from "./fields.mjs";
 import { refusedMessage } from "./own-accounts.mjs";
@@ -37,6 +39,28 @@ export function appOf(tenant) {
 /** The head's public address, which GitHub redirects back to. */
 export const publicBase = (tenant) => `https://${tenant.domain}`;
 
+const signInAad = (tenantId, userId) => `${tenantId}/github-user/${userId}`;
+
+/**
+ * Seals every stored sign-in that is not under its person's key with it: what an update and a rekey owe the database, as they owe the files. A document somebody
+ * changed meanwhile is left for the next run. `{ moved, failed: [{ id, error }] }`.
+ */
+export async function resealSignIns({ db, tenantId, env = process.env }) {
+  const accounts = db.collection(ACCOUNTS);
+  const report = { moved: 0, failed: [] };
+  for (const doc of await accounts.find({ sealed: { $exists: true } }).toArray()) {
+    try {
+      // Their address too, so the key that holds their other secrets holds this one.
+      const user = ObjectId.isValid(doc._id) ? await db.collection("users").findOne({ _id: new ObjectId(doc._id) }, { projection: { email: 1 } }) : null;
+      const next = resealEnvelope(doc.sealed, { aad: signInAad(tenantId, doc._id), env, also: user?.email ? { email: normalizeEmail(user.email) } : undefined });
+      if (next !== null) report.moved += (await accounts.updateOne({ _id: doc._id, sealed: doc.sealed }, { $set: { sealed: next } })).matchedCount;
+    } catch (error) {
+      report.failed.push({ id: `github-sign-in/${doc._id}`, error: error.message });
+    }
+  }
+  return report;
+}
+
 /**
  * @param {object} deps
  * @param {() => Promise<object | null>} deps.tenantNow - the tenant file as it is.
@@ -56,8 +80,8 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
   const renewing = new Map();
 
   const collection = async (name) => (await mongo.db()).collection(name);
-  const aad = (tenant, userId) => `${tenant.id}/github-user/${userId}`;
-  const sealed = (tenant, userId, tokens) => seal(JSON.stringify(tokens), { key: loadVaultKey({ env, create: true }), aad: aad(tenant, userId) });
+  const aad = (tenant, userId) => signInAad(tenant.id, userId);
+  const sealed = (tenant, userId, tokens, email) => sealFor(JSON.stringify(tokens), { aad: aad(tenant, userId), tenant, env, also: email ? { email: normalizeEmail(email) } : undefined });
 
   async function signInApp() {
     const tenant = await tenantNow();
@@ -134,7 +158,15 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
       await accounts.deleteOne({ _id: userId, sealed: doc.sealed });
       return null;
     }
-    await accounts.updateOne({ _id: userId, sealed: doc.sealed }, { $set: { sealed: sealed(tenant, userId, fresh) } });
+    const next = sealed(tenant, userId, fresh);
+    const { matchedCount } = await accounts.updateOne({ _id: userId, sealed: doc.sealed }, { $set: { sealed: next } });
+    if (matchedCount === 0) {
+      // The document was sealed again while GitHub was asked (a move to a new key). The refresh token just used is spent, so the new one still has to be written.
+      const current = await accounts.findOne({ _id: userId });
+      if (current?.sealed && JSON.parse(openSealed(current.sealed, { aad: aad(tenant, userId), env })).refresh === tokens.refresh) {
+        await accounts.updateOne({ _id: userId, sealed: current.sealed }, { $set: { sealed: next } });
+      }
+    }
     return fresh.access;
   }
 
@@ -167,6 +199,12 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
     tokenFor,
     /** A token GitHub refused is no sign-in any more. */
     refused: forgetAccount,
+
+    /** `resealSignIns` over this installation's database, asked only where people can sign in at all. */
+    async reseal() {
+      const tenant = await tenantNow();
+      return appOf(tenant)?.signIn ? resealSignIns({ db: await mongo.db(), tenantId: tenant.id, env }) : { moved: 0, failed: [] };
+    },
 
     async status(caller) {
       const found = await member(caller);
@@ -202,7 +240,7 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
       const { tenant, clientId, clientSecret } = await signInApp();
       const tokens = await github.exchange({ clientId, clientSecret, code, verifier: flow.verifier, redirectUri: `${publicBase(tenant)}/api/tenant/github/callback` }, now());
       const user = await github.get(tokens.access, "/user");
-      await (await collection(ACCOUNTS)).updateOne({ _id: found.userId }, { $set: { githubId: user.id, login: user.login, sealed: sealed(tenant, found.userId, tokens), connectedAt: new Date(now()) }, $unset: { unrevoked: "" } }, { upsert: true });
+      await (await collection(ACCOUNTS)).updateOne({ _id: found.userId }, { $set: { githubId: user.id, login: user.login, sealed: sealed(tenant, found.userId, tokens, found.email), connectedAt: new Date(now()) }, $unset: { unrevoked: "" } }, { upsert: true });
       audit.record({ actor: { email: found.email }, action: "github.sign_in", outcome: "ok", detail: {} });
       return { returnTo: flow.returnTo };
     },

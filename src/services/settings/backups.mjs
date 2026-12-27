@@ -19,7 +19,7 @@ import { writeBackup } from "../../install/backup/run.mjs";
 import { backupDirectory, badDestination } from "../../install/backup/sink.mjs";
 import { filesInBucket, s3Access } from "../../install/backup/s3.mjs";
 import { installPlan } from "../../install/backup/sources.mjs";
-import { holdBackupLock, updateRunning } from "../../install/update/state.mjs";
+import { holdBackupLock, rekeyRunning, updateRunning } from "../../install/update/state.mjs";
 import { checkSchedule, delayUntilNext } from "../../install/schedule.mjs";
 import { ChangeError } from "./changes.mjs";
 
@@ -158,6 +158,10 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     if (updateRunning(ctx.stateDir)) {
       releaseLock();
       throw fail("an update is running: a backup would read the volumes it is changing. Try again when it has finished", "busy", 409);
+    }
+    if (rekeyRunning(ctx.stateDir)) {
+      releaseLock();
+      throw fail("the vault's keys are being changed: try again when that has finished", "busy", 409);
     }
     current = { id, startedAt: now().toISOString(), phase: "starting", releaseLock };
     audit.record({ actor: caller ?? null, action: scheduled ? "backup.scheduled" : "backup.run", target: id, outcome: "ok", detail: { dir, phase: "started" } });

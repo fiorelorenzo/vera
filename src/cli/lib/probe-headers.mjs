@@ -15,7 +15,7 @@ export function serverProbeHeaders({ server, tenant, clientsDir }) {
   const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[server.auth.ref]);
   let value;
   try {
-    value = readCredential(path, { aad: credentialAad(tenant.id, server.auth.ref) }).trim();
+    value = readCredential(path, { aad: credentialAad(tenant.id, server.auth.ref), tenant }).trim();
   } catch (err) {
     return { error: `credential file unreadable (${err.code ?? err.message})` };
   }

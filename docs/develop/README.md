@@ -20,6 +20,7 @@ Start with [AGENTS.md](../../AGENTS.md) (what the repository is, its layout, the
 - [Where untrusted code and browsers run](runtime.md)
 - [The runtime interface on Azure sandboxes and on a plain VM](runtime-azure.md)
 - [Scheduled chats](scheduling.md)
+- [Every secret the render writes in clear](secrets-in-clear.md)
 - [Skills](skills.md)
 - [Usage: the spend ledger, the usage API and the limit windows](usage.md)
 - [The write-action approval gate](write-approval-gate.md)

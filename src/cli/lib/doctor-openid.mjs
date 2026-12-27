@@ -11,7 +11,7 @@ import { UNSET_VALUE } from "../../install/secrets.mjs";
  * "this client or secret is not right" (`invalid_client`) says no: any other answer says nothing about the secret.
  */
 async function entraSecretHolds(tenant, tokenEndpoint, fetchFn, { clientsDir, env }) {
-  const read = (ref) => readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref), env }).trim();
+  const read = (ref) => readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref), tenant, env }).trim();
   const [clientId, clientSecret] = OIDC_CREDENTIAL_REFS.map(read);
   const res = await fetchFn(tokenEndpoint, {
     method: "POST",
@@ -38,7 +38,7 @@ export async function checkOpenIdConfig(tenant, fetchFn = fetch, { clientsDir = 
   const notSet = [];
   for (const ref of [...OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF]) {
     try {
-      const value = readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref), env });
+      const value = readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref), tenant, env });
       if (value.trim() === "") unreadable.push(`${ref} is empty`);
       else if (value.trim() === UNSET_VALUE) notSet.push(ref);
     } catch (err) {

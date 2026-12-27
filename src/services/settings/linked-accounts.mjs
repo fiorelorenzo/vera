@@ -109,7 +109,7 @@ export function createLinkedAccounts({ ownChanges = createOwnChangeCount(), audi
   function readFileOf(tenant, name, aad) {
     if (!name) return null;
     try {
-      const value = readCredential(fileOf(tenant, name), { aad, env });
+      const value = readCredential(fileOf(tenant, name), { aad, tenant, env });
       return value === "" ? null : value;
     } catch {
       return null;
@@ -478,7 +478,7 @@ export function createLinkedAccounts({ ownChanges = createOwnChangeCount(), audi
       const minted = await openwa(entry.key, "POST", "/auth/api-keys", { name: keyNameOf(entry.account), role: "operator", allowedSessions: [entry.sessionId] });
       const plain = minted.body?.key ?? minted.body?.apiKey ?? minted.body?.data?.key ?? minted.body?.data?.apiKey;
       if (minted.ok && typeof plain === "string" && plain.length >= 16) {
-        writeVaultCredential(fileOf(tenant, tenant.credentials[ref]), plain, { aad: credentialAad(tenant.id, ref), env });
+        writeVaultCredential(fileOf(tenant, tenant.credentials[ref]), plain, { aad: credentialAad(tenant.id, ref), tenant, env });
         jobs?.enqueue({ restart: "render", summary: "WhatsApp linked", doctor: false });
       } else {
         log({ level: "error", msg: "OpenWA did not mint the operator key", status: minted.status });
