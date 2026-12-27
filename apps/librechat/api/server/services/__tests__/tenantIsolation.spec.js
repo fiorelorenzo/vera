@@ -271,4 +271,18 @@ describe('the same record written both ways', () => {
       await db.collection('matters').deleteOne({ tenantId: null });
     }
   });
+
+  it('keeps a category somebody made, and removes a default the head seeds', async () => {
+    const categories = mongoose.connection.db.collection('agentcategories');
+    await categories.createIndex({ value: 1, tenantId: 1 }, { unique: true });
+    await categories.insertMany([
+      { value: 'general', tenantId: 'alpha' },
+      { value: 'general', custom: false },
+      { value: 'mine', custom: true, tenantId: 'alpha' },
+      { value: 'mine', custom: true },
+    ]);
+    const { removed, refused } = await stampTenant(mongoose.connection.db, 'alpha');
+    expect([removed, refused]).toEqual([{ agentcategories: 1 }, { agentcategories: 1 }]);
+    expect(await categories.countDocuments({ value: 'mine' })).toBe(2);
+  });
 });

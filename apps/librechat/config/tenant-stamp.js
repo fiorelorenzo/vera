@@ -158,7 +158,7 @@ const REMADE = {
   },
   agentcategories: {
     why: 'the default categories, which the head seeds at every start',
-    filter: { isCustom: { $ne: true } },
+    filter: { custom: { $ne: true } },
   },
 };
 
