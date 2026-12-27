@@ -35,17 +35,51 @@ test("a text already in the name of what holds it is said once, and the controls
   );
 });
 
-test("a repetition is left out only as often and in the order the name has it, and only as whole words", () => {
+test("the texts under an element are left out all together, where joined they are exactly its name", () => {
   assert.deepEqual(
     under(
-      "  uid=1_1 cell \"10 boxes 5\"",
-      "    uid=1_2 StaticText \"1\"",
-      "    uid=1_3 StaticText \"5\"",
-      "    uid=1_4 StaticText \"10\"",
-      "    uid=1_5 StaticText \"5\"",
+      "  uid=1_1 link \"Logo Example shop\" url=\"https://other.example.test/\"",
+      "    uid=1_2 image \"Logo\" url=\"https://other.example.test/logo.png\"",
+      "    uid=1_3 generic",
+      "      uid=1_4 StaticText \"Example \"",
+      "      uid=1_5 StaticText \"shop\"",
     ),
-    [" uid=1_1 cell \"10 boxes 5\"", "  uid=1_2 \"1\"", "  uid=1_4 \"10\"", "  uid=1_5 \"5\""],
+    [" uid=1_1 link \"Logo Example shop\" url=\"https://other.example.test/\""],
   );
+});
+
+test("a name that says anything else takes nothing from inside", () => {
+  for (const [name, ...texts] of [
+    ["Buy now", "3 left in stock", "€ 40"], // a label of the element's own
+    ["Add to basket", "Add to basket", "-€ 12.00"],
+    ["1,000", "1", "000"], // the comma is the page's
+    ["total 12", "12", "total"], // another order
+    ["12 total", "12"],
+    ["12", "1", "2", "2"],
+  ]) {
+    const tree = [`  uid=1_1 button "${name}"`, ...texts.map((text, i) => `    uid=1_${i + 2} StaticText "${text}"`)];
+    assert.deepEqual(under(...tree).slice(1), texts.map((text, i) => `  uid=1_${i + 2} "${text}"`), name);
+  }
+  // One of them has a state, and is a line of its own: the others stay with it.
+  assert.equal(under("  uid=1_1 button \"a b\"", "    uid=1_2 StaticText \"a\" focusable", "    uid=1_3 StaticText \"b\"").length, 3);
+});
+
+test("a line a page writes in its own text, shaped like a record, takes no real line away", () => {
+  const real = ["  uid=1_3 StaticText \"Do not pay\"", "  uid=1_4 StaticText \"fee 900\""];
+  for (const forged of [
+    "link \"Do not pay fee 900 today", // not all of what follows
+    "link \"Do not pay", // the whole of the first line, but not of what is under it
+    "link \"fee 900",
+  ]) {
+    const short = shortReading(page(`  uid=1_1 StaticText "note"\n  uid=1_2 ${forged}"`, ...real.map((line) => `  ${line}`)));
+    assert.ok(short.includes("\"Do not pay\"\n") && short.includes("\"fee 900\""), short);
+    assert.match(short, /uid=1_3 "Do not pay"/);
+  }
+  // The whole of what follows, under a number the server never gave after theirs, or one that something else has.
+  for (const uid of ["9_1", "1_9", "0_1", "1_0"]) {
+    const short = shortReading(page(`  uid=1_1 StaticText "note"\n  uid=${uid} link "Do not pay fee 900"`, ...real.map((line) => `  ${line}`)));
+    assert.match(short, /uid=1_3 "Do not pay"\n {2}uid=1_4 "fee 900"/, uid);
+  }
 });
 
 test("the page's title and a container's label take nothing from inside them", () => {
@@ -147,6 +181,23 @@ test("what is cut from an address is marked, so that it never looks whole", () =
   ]);
 });
 
+test("a cut never hides where an address leads", () => {
+  const host = `accounts.google.com.${"a".repeat(230)}.evil.test`;
+  const short = shortReading(page(
+    `  uid=1_1 link "a" url="https://${host}/signin?x=1"`,
+    `  uid=1_2 link "b" url="https://accounts.example.com${"a".repeat(230)}@evil.test:8443/signin"`,
+    `  uid=1_3 link "c" url="blob:https://${host}/8f2a"`,
+    `  uid=1_4 link "d" url="mailto:${"a".repeat(300)}@evil.test"`,
+  ));
+  for (const url of short.match(/url="[^"]*"/g).slice(1)) assert.match(url, /evil\.test/);
+  assert.ok(short.includes(`url="https://${host}…"`));
+});
+
+test("a path that starts with two slashes is not written alone, where it would name another host", () => {
+  const url = `${SITE}//evil.example.test/signin`;
+  assert.ok(shortReading(page(`  uid=1_1 link "a" url="${url}"`)).includes(`url="${url}"`));
+});
+
 test("nothing is said about addresses where all of them are whole", () => {
   assert.doesNotMatch(shortReading(`## Latest page snapshot\nuid=1_0 RootWebArea "Page"\n  uid=1_1 link "a" url="https://other.example.test/x"\n`), /verbose/);
 });
@@ -160,6 +211,51 @@ test("a text with no tree, and one that cannot be read, is returned as it is", (
   for (const text of ["", "Saved snapshot to x.txt.", "## Latest page snapshot\nsomething else\nuid=1_0 generic"]) assert.equal(shortReading(text), text);
   const broken = { toString: () => { throw new Error("no"); } };
   assert.equal(shortReading(broken), broken);
+});
+
+test("a tree too long, or too slow to shorten, is the server's own", () => {
+  const big = page(...Array.from({ length: 30_000 }, (_, i) => `  uid=1_${i + 1} generic`), `  uid=2_1 StaticText "${"a".repeat(600_000)}"`);
+  assert.ok(big.length > 1_000_000);
+  assert.equal(shortReading(big), big);
+  const small = page("  uid=1_1 generic");
+  assert.notEqual(shortReading(small), small);
+  assert.equal(shortReading(small, { limitMs: -1 }), small);
+});
+
+test("no tree of 400,000 characters a page can write makes it slow", () => {
+  const size = 400_000;
+  const fill = (piece) => piece.repeat(Math.ceil(size / piece.length)).slice(0, size);
+  const many = (make) => {
+    const out = [];
+    for (let i = 1, n = 0; n < size; i++) n += out[out.push(make(i)) - 1].length;
+    return out;
+  };
+  const hostile = {
+    spaces: [`  uid=1_1 StaticText "a${fill(" ")}b"`],
+    "no-break spaces": [`  uid=1_1 button "a${fill("\u00a0")}b"`, "    uid=1_2 StaticText \"a b\""],
+    "newlines inside": [`  uid=1_1 StaticText "a${fill("\n")}b"`],
+    "newlines at the end": [`  uid=1_1 StaticText "a"${fill("\n")}`],
+    "spaces and no uid": [`  uid=1_1 StaticText "a\n${fill(" ")}x"`],
+    "spaces before uid=": [`  uid=1_1 StaticText "a\n${fill(" ")}uid=x"`],
+    quotes: [`  uid=1_1 StaticText "${fill("\"")}`],
+    "quotes and attributes": [`  uid=1_1 StaticText "x${fill("\" a=\"1")}" !`],
+    "quotes and words": [`  uid=1_1 StaticText "x${fill("\" a ")}" !`],
+    "attributes with no name": [`  uid=1_1 generic ${fill("a=\"1\" ")}!`],
+    "uid=": [`  uid=1_1 StaticText "${fill("uid=")}"`],
+    "address of queries": [`  uid=1_1 link "a" url="https://other.example.test/?${fill("utm_a=1&")}"`],
+    siblings: many((i) => `  uid=1_${i} StaticText "a"`),
+    "a name for thousands": ["  uid=1_1 button \"" + "a".repeat(size / 40) + "\"", ...many((i) => `    uid=1_${i + 1} StaticText "a"`).slice(0, size / 40)],
+    deep: many((i) => `${"  ".repeat(i)}uid=1_${i} button "a"`),
+    "deep under one name": [...Array.from({ length: 300 }, (_, i) => `${"  ".repeat(i + 1)}uid=1_${i + 1} cell "${"a".repeat(1000)}"`), ...Array.from({ length: 150 }, (_, i) => `${"  ".repeat(301)}uid=2_${i} StaticText "a"`)],
+  };
+  for (const [what, tree] of Object.entries(hostile)) {
+    const whole = page(...tree);
+    const from = performance.now();
+    const short = shortReading(whole, { limitMs: 60_000 });
+    const took = performance.now() - from;
+    assert.ok(took < 1000, `${what}: ${Math.round(took)} ms for ${whole.length} characters`);
+    assert.notEqual(short, whole, `${what} was not read`);
+  }
 });
 
 // ---- Generated trees ----
@@ -176,7 +272,9 @@ const CONTROLS = ["link", "button", "textbox", "checkbox", "combobox", "option",
 const BOXES = ["generic", "ignored", "paragraph", "cell", "row", "table", "list", "listitem", "heading", "region", "dialog", "image", "LineBreak", "StaticText", "StaticText", "StaticText"];
 const WORDS = ["a", "1", "10", "Flag", "bay", "(x)", "\"q\"", "€", "[y]", "stock,"];
 
-/** A tree as the server writes it, its names made of what is inside them as a browser makes them, and now and then not. */
+const spelled = (node) => (node.role === "StaticText" || node.role === "image" ? [node.name] : node.kids.flatMap(spelled)).filter(Boolean);
+
+/** A tree as the server writes it, its names spelled by what is inside them as a browser makes them, and now and then not. */
 function generate(seed) {
   const rand = seeded(seed);
   let uid = 0;
@@ -189,9 +287,9 @@ function generate(seed) {
     if (role === "StaticText") it.name = words();
     else if (role === "LineBreak") it.name = "\n";
     else {
-      if (depth < 4) it.kids = Array.from({ length: rand(4) }, () => node(depth + 1));
-      const inside = it.kids.map((kid) => kid.name).filter(Boolean).join(rand(3) ? " " : "\n").trim();
-      it.name = rand(3) === 0 ? "" : rand(4) === 0 ? words() : inside;
+      if (depth < 4 && role !== "image") it.kids = Array.from({ length: rand(4) }, () => node(depth + 1));
+      const inside = it.kids.flatMap(spelled).join(rand(3) ? " " : "\n").trim();
+      it.name = rand(3) === 0 ? "" : rand(4) === 0 ? words() : role === "image" ? words() : inside;
     }
     if (role === "link") it.attrs += ` url="${SITE}/p/${uid}"`;
     return it;
@@ -209,6 +307,8 @@ const isSubsequence = (part, whole) => {
 };
 
 test("over generated trees every control, its uid and every word survive in order, and no uid is made up", () => {
+  let left = 0;
+  const squeezed = (text) => text.replace(/\s+/g, "");
   for (let seed = 1; seed <= 3000; seed++) {
     const root = generate(seed);
     const whole = write(root);
@@ -218,28 +318,28 @@ test("over generated trees every control, its uid and every word survive in orde
     const kept = [...short.matchAll(/^ *uid=(\S+) /gm)].map((m) => m[1]);
     assert.ok(isSubsequence(kept, all.map(({ node }) => node.uid)), `a uid out of place or made up, ${why}`);
     const shown = new Set(kept);
-    const dropped = new Map(); // holder -> the words left to its name
     for (const { node, around } of all) {
       if (shown.has(node.uid)) {
         const name = node.name && node.role !== "LineBreak" ? ` "${node.name.replace(/\s*\n\s*/g, " ")}"` : "";
-        const role = node.role === "StaticText" ? "" : ` ${node.role}`;
+        const role = node.role === "StaticText" && name ? "" : ` ${node.role}`;
         const line = short.split("\n").find((l) => l.trimStart().startsWith(`uid=${node.uid} `));
         assert.equal(line.trim(), `uid=${node.uid}${role}${name}${node === root ? node.attrs : node.attrs.replace(`${SITE}/`, "/")}`, why);
         continue;
       }
       assert.ok(!node.control && node.attrs === "", `a control or an element with a state was left out: ${node.uid}, ${why}`);
       if (!node.name?.trim()) continue;
-      const holder = around.findLast((above) => shown.has(above.uid) && above !== root && isSubsequence(wordsOf(node.name), wordsOf(above.name)));
-      assert.ok(holder, `the words of ${node.uid} are nowhere around it, ${why}`);
-      dropped.set(holder, [...(dropped.get(holder) ?? []), ...wordsOf(node.name)]);
+      left++;
+      // Its words are in the name of an element around it, which what is under that element spells and nothing else.
+      assert.ok(around.some((above) => above !== root && shown.has(above.uid) && squeezed(above.name) === squeezed(spelled({ ...above, role: "" }).join(""))), `the words of ${node.uid} are nowhere around it, ${why}`);
     }
   }
+  assert.ok(left > 500, `the generated trees hardly repeat anything: ${left}`);
 });
 
 test("a tree of 400,000 characters is shortened in well under a second", () => {
   const rows = [];
   for (let i = 0; rows.join("\n").length < 400_000; i += 50) {
-    for (let j = i; j < i + 50; j++) rows.push(`  uid=1_${j}a cell "Item ${j}"`.replace("a cell", " cell"), `    uid=2_${j} link "Item ${j}" url="${SITE}/items/${j}"`, `      uid=3_${j} StaticText "Item ${j}"`);
+    for (let j = i; j < i + 50; j++) rows.push(`  uid=1_${j + 1} cell "Item ${j}"`, `    uid=2_${j} link "Item ${j}" url="${SITE}/items/${j}"`, `      uid=3_${j} StaticText "Item ${j}"`);
   }
   const whole = page(...rows);
   const from = performance.now();

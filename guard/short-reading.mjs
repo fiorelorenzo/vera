@@ -15,108 +15,181 @@ const AFTER = new Set([
   "## Third-party developer tools", "## WebMCP tools", "## Network requests", "## Console messages", "## Heap Snapshot Data", "## Extensions",
 ]);
 // The server indents by two spaces a level; the reading by one, which says the same.
-const RECORD = /^((?: {2})*)uid=(\d+_\d+) ([^\s"]+)(?: ([\s\S]*))?$/;
-const NAMED = /^"([\s\S]*?)"((?: [A-Za-z][\w-]*(?:="[^"]*")?)*(?: \[selected in the DevTools Elements panel\])?)$/;
-const ATTRIBUTES = /^(?:[A-Za-z][\w-]*(?:="[^"]*")?(?: |$))*(?:\[selected in the DevTools Elements panel\])?$/;
-const BREAKS = /[^\S\r\n\u2028\u2029]*[\r\n\u2028\u2029]+\s*/g;
+// Every pattern here is run over text a page wrote: none may go back over what it has read (short-reading.test.mjs times them).
+const RECORD = /^((?: {2})*)uid=(\d+)_(\d+) ([^\s"]+)(?: ([\s\S]*))?$/;
+const SELECTED = " [selected in the DevTools Elements panel]";
+const KEY = /[\w-]/;
+const LETTER = /[A-Za-z]/;
+const SPACES = /\s+/g;
+const BREAK = /[\r\n\u2028\u2029]/;
 // Roles whose name is made of what is inside them, so that the text inside repeats it. A dialog's or a table's name is a
 // label of its own and takes nothing from inside.
 const NAMED_BY_CONTENT = new Set([
   "link", "button", "heading", "cell", "gridcell", "columnheader", "rowheader", "row", "tab", "menuitem", "menuitemcheckbox", "menuitemradio",
-  "option", "checkbox", "radio", "switch", "treeitem", "listitem", "term", "tooltip", "LabelText", "DisclosureTriangle", "paragraph", "generic", "ignored",
+  "option", "checkbox", "radio", "switch", "treeitem", "listitem", "term", "tooltip", "LabelText", "DisclosureTriangle",
 ]);
 // Boxes that say nothing when they have no name and no state: their content stands where they stood.
 const WRAPPERS = new Set(["generic", "ignored", "none", "presentation", "rowgroup", "LayoutTable", "LayoutTableRow", "LayoutTableCell", "LabelText", "strong", "emphasis", "Section", "superscript", "subscript", "sectionheader", "sectionfooter"]);
-const TEXT = new Set(["StaticText", "LineBreak", "InlineTextBox"]);
-// A name longer than this past where the search begins is not looked through: the text is then kept.
-const WINDOW = 1000;
 const LONGEST_ADDRESS = 200;
+const HIERARCHY = /^[a-z][a-z0-9+.-]*:(?:[a-z][a-z0-9+.-]*:)?\/\//i;
 const TRACKING = /^(?:utm_[\w-]*|fbclid|gclid|dclid|gbraid|wbraid|msclkid|yclid|mc_cid|mc_eid|igshid|_ga|_gl)(?:=|$)/i;
+// A tree longer than this, or one that is not done in this time, is passed on as it is: the shim answers every call of its
+// browser on one thread.
+const LONGEST_TREE = 1_000_000;
+const LONGEST_PASS_MS = 500;
 
-const norm = (text) => text.replace(/\s+/g, " ").trim();
-const ALNUM = /[\p{L}\p{N}]/u;
-// Where `text` stands as whole words in `name` at or after `from`, or -1.
-function wordAt(name, text, from) {
-  const window = name.length > from + text.length + WINDOW ? name.slice(0, from + text.length + WINDOW) : name;
-  for (let at = window.indexOf(text, from); at >= 0; at = window.indexOf(text, at + 1)) {
-    const end = at + text.length;
-    if ((at === 0 || !ALNUM.test(name[at - 1]) || !ALNUM.test(text[0])) && (end === name.length || !ALNUM.test(name[end]) || !ALNUM.test(text.at(-1)))) return at;
-  }
-  return -1;
-}
-// Takes `text` out of the nearest name around it that still holds it after what was already taken: what is said again is
-// left out only where the order of it is the order of the name.
-function consume(around, text) {
-  for (let i = around.length - 1; i >= 0; i--) {
-    const holder = around[i];
-    const at = wordAt(holder.name, text, holder.from);
-    if (at >= 0) {
-      holder.from = at + text.length;
-      return true;
-    }
-  }
-  return false;
-}
-
-// An address as the model needs it to choose a link. Anything left out is marked with `…`, which a browser never writes in
-// an address, but for the page's own site, which a `/` or `#` at the start stands for.
+// An address as the model needs it to choose a link. What says where it leads (scheme, user, host and port) is never cut.
+// Anything left out is marked with `…`, which a browser never writes in an address, but for the page's own site, which a `/`
+// or `#` at the start stands for.
 function shortAddress(url, site) {
-  if (!url.startsWith("http:") && !url.startsWith("https:")) return url.length > 60 ? `${url.slice(0, 40)}…` : url;
+  if (url.startsWith("data:") || url.startsWith("javascript:")) return url.length > 60 ? `${url.slice(0, 40)}…` : url;
+  const scheme = HIERARCHY.exec(url)?.[0];
+  if (!scheme) return url;
+  let host = scheme.length;
+  while (host < url.length && url[host] !== "/" && url[host] !== "?" && url[host] !== "#") host++;
   let short = url;
   if (site && url.startsWith(site.origin) && url[site.origin.length] === "/") {
     const hash = url.indexOf("#");
-    short = hash >= 0 && url.slice(0, hash) === site.page ? url.slice(hash) : url.slice(site.origin.length);
+    // A path that starts with `//`, written alone, would name another host.
+    if (hash >= 0 && url.slice(0, hash) === site.page) short = url.slice(hash);
+    else if (url[site.origin.length + 1] !== "/") short = url.slice(site.origin.length);
+    if (short !== url) host = 0;
   }
   const query = short.indexOf("?");
-  if (query >= 0 && short.indexOf("#") !== 0) {
-    const hash = short.indexOf("#", query);
+  const hash = short.indexOf("#");
+  if (query >= 0 && (hash < 0 || hash > query)) {
     const end = hash < 0 ? short.length : hash;
     const parts = short.slice(query + 1, end).split("&");
     const kept = parts.filter((part) => !TRACKING.test(part));
     if (kept.length < parts.length) short = `${short.slice(0, query)}${kept.length ? `?${kept.join("&")}&…` : "?…"}${short.slice(end)}`;
   }
-  return short.length > LONGEST_ADDRESS ? `${short.slice(0, LONGEST_ADDRESS)}…` : short;
+  const keep = Math.max(LONGEST_ADDRESS, host);
+  return short.length > keep ? `${short.slice(0, keep)}…` : short;
+}
+
+// Where the attributes that end `text` can start: walks back over ` name` and ` name="value"` for as long as there are
+// any, telling `at` each place it gets to.
+function walkAttributes(text, at) {
+  let end = text.endsWith(SELECTED) ? text.length - SELECTED.length : text.length;
+  for (;;) {
+    at(end);
+    let from = end;
+    if (text[end - 1] === '"') {
+      const open = text.lastIndexOf('"', end - 2);
+      if (open < 1 || text[open - 1] !== "=") return;
+      from = open - 1;
+    }
+    let key = from;
+    while (key > 0 && KEY.test(text[key - 1])) key--;
+    if (key === from || !LETTER.test(text[key]) || text[key - 1] !== " ") return;
+    end = key - 1;
+  }
 }
 
 // One record into what is known of it. `name` is null where the quotes cannot be told apart from the attributes.
 function read(record) {
   const rest = record.rest;
   if (rest.startsWith('"')) {
-    const m = NAMED.exec(rest);
+    let close = -1;
+    walkAttributes(rest, (end) => {
+      if (end >= 2 && rest[end - 1] === '"') close = end - 1;
+    });
+    const name = close > 0 ? rest.slice(1, close) : null;
     // A name that holds what looks like an attribute may be a name and a value with quotes in it.
-    if (m && !/" [A-Za-z][\w-]*="/.test(m[1])) Object.assign(record, { name: m[1], tail: m[2].slice(1) });
-  } else if (ATTRIBUTES.test(rest)) {
-    Object.assign(record, { name: "", tail: rest });
+    if (name !== null && !/" [A-Za-z][\w-]*="/.test(name)) Object.assign(record, { name, tail: rest.slice(close + 2) });
+  } else {
+    let start = 0;
+    if (rest) walkAttributes(` ${rest}`, (end) => (start = end));
+    if (start === 0) Object.assign(record, { name: "", tail: rest });
   }
   return record;
 }
 
-// The records of the tree, or null where the text is not one.
-function records(lines) {
+// The records of the tree in the server's order, or null where the text is not one.
+function records(lines, inTime) {
   const out = [];
   for (const line of lines) {
+    inTime();
     const m = line.includes("uid=") ? RECORD.exec(line) : null;
-    if (m) out.push({ depth: m[1].length / 2, uid: m[2], role: m[3], rest: m[4] ?? "", name: null, tail: "", kids: [] });
+    if (m) out.push({ depth: m[1].length / 2, snapshot: Number(m[2]), node: Number(m[3]), role: m[4], rest: m[5] ?? "", name: null, tail: "", parent: null, end: 0, kids: 0, kept: true, level: 0 });
     else if (out.length) out.at(-1).rest += `\n${line}`;
     else return null;
   }
+  if (!out.length) return null;
   // The blank line the server's text ends with.
-  if (out.length) out.at(-1).rest = out.at(-1).rest.replace(/\n+$/, "");
-  return out.length ? out.map(read) : null;
-}
-
-function tree(list) {
-  const root = { depth: -1, kids: [] };
-  const stack = [root];
-  for (const node of list) {
-    while (stack.at(-1).depth >= node.depth) stack.pop();
-    stack.at(-1).kids.push(node);
-    stack.push(node);
+  const last = out.at(-1);
+  let length = last.rest.length;
+  while (last.rest[length - 1] === "\n") length--;
+  last.rest = last.rest.slice(0, length);
+  for (const record of out) {
+    inTime();
+    read(record);
   }
-  return root.kids;
+  // Each one's parent, and where what is under it ends.
+  const open = [];
+  for (let i = 0; i < out.length; i++) {
+    while (open.length && open.at(-1).depth >= out[i].depth) open.pop().end = i;
+    out[i].parent = open.at(-1) ?? null;
+    open.push(out[i]);
+  }
+  for (const record of open) record.end = out.length;
+  return out;
 }
 
-function shorten(list) {
+const later = (a, b) => a.snapshot > b.snapshot || (a.snapshot === b.snapshot && a.node > b.node);
+
+// Leaves out the texts and pictures under an element that only spell its name: all of them together, where joined in their
+// order they are exactly the name, white space aside, and otherwise none. The server escapes nothing, so a page can write a
+// line that looks like a record: it takes nothing with it unless it has the whole of what follows as its name, and a
+// uid that stands before theirs and is nobody else's, as the server's own numbering has it.
+function dropRepeats(list, inTime) {
+  // What says something, in order, and how much of it, and how much that cannot be checked, comes before each record.
+  const said = [];
+  const before = new Uint32Array(list.length + 1);
+  const length = new Uint32Array(list.length + 1);
+  const unknown = new Uint32Array(list.length + 1);
+  const uids = new Set();
+  for (let i = 0; i < list.length; i++) {
+    inTime();
+    const record = list[i];
+    uids.add(`${record.snapshot}_${record.node}`);
+    let text = "";
+    let doubt = 0;
+    if (record.role === "StaticText" || record.role === "image") {
+      if (record.end > i + 1 || !stateless(record)) doubt = 1;
+      else text = record.name.replace(SPACES, "");
+    }
+    if (text) said.push({ record, text });
+    before[i + 1] = said.length;
+    length[i + 1] = length[i] + text.length;
+    unknown[i + 1] = unknown[i] + doubt;
+  }
+  if (uids.size < list.length) return;
+  let done = 0;
+  for (let i = 0; i < list.length; i++) {
+    inTime();
+    const holder = list[i];
+    // The server numbers its snapshots from 1.
+    if (i < done || !holder.snapshot || !holder.name || !NAMED_BY_CONTENT.has(holder.role)) continue;
+    const name = holder.name.replace(SPACES, "");
+    if (unknown[holder.end] !== unknown[i + 1] || length[holder.end] - length[i + 1] !== name.length) continue;
+    let at = 0;
+    let next = before[i + 1];
+    for (; next < before[holder.end]; next++) {
+      const { record, text } = said[next];
+      if (!name.startsWith(text, at) || !later(record, holder)) break;
+      at += text.length;
+    }
+    if (next < before[holder.end]) continue;
+    for (let k = before[i + 1]; k < next; k++) said[k].record.kept = false;
+    done = holder.end;
+  }
+}
+
+// Whether a record has no state: a picture's address is not one.
+const stateless = (record) => record.name !== null && (record.tail === "" || (record.role === "image" && /^url="[^"]*"$/.test(record.tail)));
+
+function shorten(list, inTime) {
   const first = list[0];
   let site = null;
   if (first.role === "RootWebArea") {
@@ -128,15 +201,33 @@ function shorten(list) {
       // Every address stays whole.
     }
   }
+  dropRepeats(list, inTime);
+  // From the end, so that a box knows how many stay under it.
+  for (let i = list.length - 1; i >= 0; i--) {
+    inTime();
+    const record = list[i];
+    if (record.kept && stateless(record)) {
+      const blank = !record.name.trim();
+      if (record.end === i + 1 && blank && (record.role === "StaticText" || record.role === "LineBreak" || record.role === "image")) record.kept = false;
+      else if (!record.name && (WRAPPERS.has(record.role) || (record.role === "paragraph" && record.kids < 2))) record.kept = false;
+    }
+    if (record.parent) record.parent.kids += record.kept ? 1 : record.kids;
+  }
   let cut = false;
   let textLines = false;
-  const around = [];
   const out = [];
-  const print = (node, depth) => {
-    let rest = node.rest;
-    if (node.name !== null) {
-      let tail = node.tail;
-      if (node !== first && tail.includes('url="')) {
+  for (const record of list) {
+    inTime();
+    record.level = record.parent ? record.parent.level + (record.parent.kept ? 1 : 0) : 0;
+    if (!record.kept) {
+      // A picture's address goes with it.
+      cut ||= record.role === "image" && record.tail !== "";
+      continue;
+    }
+    let rest = record.rest;
+    if (record.name !== null) {
+      let tail = record.tail;
+      if (record !== first && tail.includes('url="')) {
         tail = tail.replace(/(^| )url="([^"]*)"/, (whole, space, url) => {
           const short = shortAddress(url, site);
           if (short === url) return whole;
@@ -144,69 +235,44 @@ function shorten(list) {
           return `${space}url="${short}"`;
         });
       }
-      const name = node.rest.startsWith('"') ? `"${node.name.replace(BREAKS, " ")}"` : "";
+      const name = record.rest.startsWith('"') ? `"${record.name.replace(SPACES, (run) => (BREAK.test(run) ? " " : run))}"` : "";
       // A value's lines are part of what was typed: they are written as `\n`.
       rest = [name, tail.replace(/\r\n|[\r\n\u2028\u2029]/g, "\\n")].filter(Boolean).join(" ");
     }
     // A line with nothing but its words is text. It keeps its uid: text is often what a page makes clickable.
-    const text = node.role === "StaticText" && Boolean(node.name) && !node.tail;
+    const text = record.role === "StaticText" && Boolean(record.name) && !record.tail;
     textLines ||= text;
-    out.push(`${" ".repeat(depth)}uid=${node.uid}${text ? "" : ` ${node.role}`}${rest ? ` ${rest}` : ""}`);
-  };
-  const walk = (node) => {
-    const name = node.name === null ? "" : norm(node.name);
-    const states = node.name === null || (node.tail !== "" && !(node.role === "image" && /^url="[^"]*"$/.test(node.tail)));
-    if (!states) {
-      if (TEXT.has(node.role) && !node.kids.length && (!name || consume(around, name))) return [];
-      // A wrapper or a picture that only says what is around it says it again.
-      if ((WRAPPERS.has(node.role) || node.role === "paragraph" || node.role === "image") && name && consume(around, name)) {
-        if (node.role === "image") cut ||= node.tail !== "";
-        return node.kids.flatMap(walk);
-      }
-    }
-    if (name && !WRAPPERS.has(node.role) && node !== first) consume(around, name);
-    const holds = name && node !== first && NAMED_BY_CONTENT.has(node.role);
-    if (holds) around.push({ name, from: 0 });
-    const kids = node.kids.flatMap(walk);
-    if (holds) around.pop();
-    if (!states && !name) {
-      if (WRAPPERS.has(node.role) || (node.role === "paragraph" && kids.length < 2)) return kids;
-      if (node.role === "image" && !kids.length) {
-        cut ||= node.tail !== "";
-        return [];
-      }
-    }
-    return [{ node, kids }];
-  };
-  const render = (items, depth) => {
-    for (const { node, kids } of items) {
-      print(node, depth);
-      render(kids, depth + 1);
-    }
-  };
-  render(tree(list).flatMap(walk), 0);
+    out.push(`${" ".repeat(record.level)}uid=${record.snapshot}_${record.node}${text ? "" : ` ${record.role}`}${rest ? ` ${rest}` : ""}`);
+  }
   return { text: out.join("\n"), textLines, cut };
 }
 
 /**
- * A tool result's text with its tree shortened, or the very text where there is no tree in it, the tree cannot be read or
- * anything fails: a page is never lost to this.
+ * A tool result's text with its tree shortened, or the very text where there is no tree in it, the tree cannot be read, is
+ * too long or takes too long, or anything fails: a page is never lost to this.
  */
-export function shortReading(text) {
+export function shortReading(text, { limitMs = LONGEST_PASS_MS } = {}) {
   try {
-    const lines = String(text).split("\n");
+    const source = String(text);
+    if (source.length > LONGEST_TREE) return text;
+    const until = performance.now() + limitMs;
+    let steps = 0;
+    const inTime = () => {
+      if ((steps++ & 255) === 0 && performance.now() > until) throw new Error(`it took more than ${limitMs} ms`);
+    };
+    const lines = source.split("\n");
     const heading = lines.indexOf(HEADING);
-    let start = heading >= 0 ? heading + 1 : lines.findIndex((line) => RECORD.test(line));
+    const start = heading >= 0 ? heading + 1 : lines.findIndex((line) => RECORD.test(line));
     if (start < 0 || !RECORD.test(lines[start] ?? "")) return text;
     let end = start + 1;
     while (end < lines.length && !AFTER.has(lines[end])) end++;
-    const list = records(lines.slice(start, end));
+    const list = records(lines.slice(start, end), inTime);
     if (!list) return text;
-    const short = shorten(list);
+    const short = shorten(list, inTime);
     const said = [short.textLines && TEXT_LINES, short.cut && ADDRESSES].filter(Boolean).join(" ");
     const note = said ? [said] : [];
     const after = lines.slice(end);
-    return [...lines.slice(0, start), ...note, short.text, ...after].join("\n") + (!after.length && text.endsWith("\n") ? "\n" : "");
+    return [...lines.slice(0, start), ...note, short.text, ...after].join("\n") + (!after.length && source.endsWith("\n") ? "\n" : "");
   } catch (error) {
     console.error(`[browser-guard] the reading was not shortened: ${error.message}`);
     return text;
