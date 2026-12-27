@@ -10,6 +10,7 @@
  * Nothing is required here at load but what Node has: the registry's test loads this file to hold the two together.
  */
 const path = require('path');
+const { Readable } = require('node:stream');
 
 const PICK = {
   profile: [
@@ -135,21 +136,23 @@ const transcript = (conversation, messages) =>
     ]),
   ].join('\n');
 
-const csv = (rows, columns) =>
-  [
-    columns.join(','),
-    ...rows.map((row) =>
-      columns
-        .map((column) => {
-          const value =
-            row[column] instanceof Date ? row[column].toISOString() : (row[column] ?? '');
-          /** A spreadsheet runs a cell that starts like a formula. */
-          const safe = /^[=+@\t\r]|^-[^0-9]/.test(String(value)) ? `'${value}` : String(value);
-          return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
-        })
-        .join(','),
-    ),
-  ].join('\n') + '\n';
+const csvLine = (row, columns) =>
+  columns
+    .map((column) => {
+      const value = row[column] instanceof Date ? row[column].toISOString() : (row[column] ?? '');
+      /** A spreadsheet runs a cell that starts like a formula. */
+      const safe = /^[=+@\t\r]|^-[^0-9]/.test(String(value)) ? `'${value}` : String(value);
+      return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+    })
+    .join(',');
+
+/** The file row by row, however many records there are. */
+async function* csv(rows, columns) {
+  yield Buffer.from(`${columns.join(',')}\n`);
+  for await (const row of rows) {
+    yield Buffer.from(`${csvLine(row, columns)}\n`);
+  }
+}
 
 /** Every record of `collection` that is theirs, oldest first, with only `fields`. */
 const theirs = (ctx, collection, filter, fields) =>
@@ -257,12 +260,7 @@ const EXPORTERS = {
       });
       await out.file(`${name}.md`, transcript(conversation, said));
     }
-    const records = await theirs(ctx, ctx.models('File'), mine, [
-      'filename',
-      'filepath',
-      'source',
-      'text',
-    ]);
+    const records = await theirs(ctx, ctx.models('File'), mine, ['filename', 'filepath', 'source']);
     /** The name a file was given, by the name it is stored under. */
     const given = new Map(
       records
@@ -281,8 +279,15 @@ const EXPORTERS = {
       );
     }
     /** A file kept as its text alone has no bytes anywhere else. */
-    for (const record of records.filter((each) => each.source === 'text' && each.text)) {
-      await out.file(`chats/attachments/${record.filename}.txt`, record.text);
+    const texts = ctx.db
+      .collection(ctx.models('File'))
+      .find({ ...mine, source: 'text' }, { projection: { _id: 0, filename: 1, text: 1 } })
+      .sort({ _id: 1 })
+      .batchSize(1);
+    for await (const record of texts) {
+      if (record.text) {
+        await out.file(`chats/attachments/${record.filename}.txt`, record.text);
+      }
     }
     await list(
       out,
@@ -491,9 +496,15 @@ const EXPORTERS = {
       'tokenValue',
       'conversationId',
     ];
-    const spent = await theirs(ctx, ctx.models('Transaction'), { user: eitherId(ctx) }, columns);
-    if (spent.length > 0) {
-      await out.file('usage/spending.csv', csv(spent, columns));
+    const spent = ctx.db
+      .collection(ctx.models('Transaction'))
+      .find(
+        { user: eitherId(ctx) },
+        { projection: { _id: 0, ...Object.fromEntries(columns.map((column) => [column, 1])) } },
+      )
+      .sort({ _id: 1 });
+    if (await spent.hasNext()) {
+      await out.stream('usage/spending.csv', Readable.from(csv(spent, columns)));
     }
     await list(
       out,

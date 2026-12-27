@@ -1,14 +1,14 @@
 // A person's memory in their export (`../../erasure`): their own archive (what it remembers, what it drew from it, its summaries) and, of the shared one,
-// what they added to it, which carries their account id (`by:<id>`).
+// what they added to it, which carries their account id (`by:<id>`). Not what was drawn from it (`observation`), which may rest on more than one person.
 import { bankFor, groupBank, personalServer } from "../../tenant/memory-bank.mjs";
 import { bankClient, listAll, listBanks } from "./cleanup.mjs";
 
 const PAGE = 500;
 const TYPES = ["world", "experience", "observation"];
 
-async function memoriesOf(call) {
+async function memoriesOf(call, types = TYPES) {
   const found = [];
-  for (const type of TYPES) found.push(...(await listAll(call, "/memories/list", { query: { type }, key: "items", page: PAGE })));
+  for (const type of types) found.push(...(await listAll(call, "/memories/list", { query: { type }, key: "items", page: PAGE })));
   return found;
 }
 
@@ -41,7 +41,7 @@ export function memoryExporters({ tenant, hindsightUrl, hindsightKey }) {
     async "shared-memory"({ userId }, out) {
       const bank = groupBank(current());
       if (!bank || !(await listed()).includes(bank)) return;
-      const mine = (await memoriesOf(bankClient({ hindsightUrl, hindsightKey, bank }))).filter((memory) => memory.tags?.includes(`by:${userId}`));
+      const mine = (await memoriesOf(bankClient({ hindsightUrl, hindsightKey, bank }), ["world", "experience"])).filter((memory) => memory.tags?.includes(`by:${userId}`));
       if (mine.length === 0) return;
       await out.json("memory/added to the shared memory.json", mine);
       await out.file("memory/added to the shared memory.md", readable(mine));

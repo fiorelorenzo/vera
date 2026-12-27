@@ -329,10 +329,11 @@ function createExports(deps) {
         withheld: targets.withheld,
         files: staging.files,
         skipped: staging.skipped,
+        unnamed: staging.skippedCount() - staging.skipped.length,
       }),
     );
     await zip(staging.files, archiveOf(job.ref));
-    return { skipped: staging.skipped.length };
+    return { skipped: staging.skippedCount() };
   }
 
   /** Runs the job `ref` as far as it goes now, unless another export is being prepared: then the runner takes it up later. */

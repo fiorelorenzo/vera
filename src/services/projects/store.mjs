@@ -292,14 +292,15 @@ export function createStore({ root, limits: overrides } = {}) {
   async function versions(id) {
     // A repository with no version yet has no head; any other failure is one, and the export says it failed rather than give less.
     if (!exists(id) || !(await git(id, ["rev-parse", "--verify", "-q", "HEAD"]).then(() => true, (error) => error.code !== 1))) return [];
-    const raw = await git(id, ["log", "--no-renames", "--name-only", "--format=%x1e%H%x1f%cI%x1f%an%x1f%ae%x1f%s%x1d"]);
+    // NUL separated: a line listing puts a name holding `"` in quotes, and a quoted name matches no page.
+    const raw = await git(id, ["log", "--no-renames", "--name-only", "-z", "--format=%x1e%H%x1f%cI%x1f%an%x1f%ae%x1f%s%x1d"]);
     return raw
       .split("\x1e")
       .filter((record) => record.trim())
       .map((record) => {
         const [head, names = ""] = record.split("\x1d");
         const [sha, at, author, email, subject] = head.split("\x1f");
-        return { commit: sha, at, author, email, subject, paths: names.split("\n").filter(Boolean) };
+        return { commit: sha, at, author, email, subject, paths: names.split("\0").map((name) => name.replace(/^\n/, "")).filter(Boolean) };
       });
   }
 
@@ -308,7 +309,8 @@ export function createStore({ root, limits: overrides } = {}) {
 
   /** The lines a version added to the page at `path`, without what stood around or gave way to them. */
   async function addedLines(id, sha, path) {
-    const out = await git(id, ["show", "--no-renames", "--unified=0", "--format=", sha, "--", path]);
+    // Literal: a name holding `*` or `[` is one page, never a pattern.
+    const out = await git(id, ["--literal-pathspecs", "show", "--no-renames", "--unified=0", "--format=", sha, "--", path]);
     const lines = out.split("\n");
     return lines.slice(lines.findIndex((line) => line.startsWith("@@"))).filter((line) => line.startsWith("+")).map((line) => line.slice(1));
   }

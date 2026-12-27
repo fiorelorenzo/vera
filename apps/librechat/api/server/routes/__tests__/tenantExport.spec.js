@@ -74,7 +74,7 @@ describe('a download takes a fresh proof', () => {
     /** Nothing secret in the address: the key is a cookie of this browser alone. */
     expect(given.body).toEqual({ url: '/api/user/export/file' });
     expect(given.headers['set-cookie'][0]).toMatch(
-      /^vera_export=one-time;.*HttpOnly.*SameSite=Strict/,
+      /^vera_export=one-time;.*Path=\/api\/user\/export;.*HttpOnly.*SameSite=Strict/,
     );
   });
 

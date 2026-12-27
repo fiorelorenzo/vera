@@ -28,12 +28,21 @@ const segment = (text) =>
     .replace(/[. ]+$/, '')
     .trim();
 
-/** @param {string} dir an empty folder @param {{ limit: number }} options `limit`: the bytes the export's files may take together */
-function createStaging(dir, { limit }) {
+/** How many files an export holds, and how many left out are named: a workspace can hold a whole dependency tree. */
+const MOST_FILES = 50_000;
+const MOST_NAMED = 10_000;
+
+/**
+ * @param {string} dir an empty folder
+ * @param {{ limit: number, most?: number }} options `limit`: the bytes the export's files may take together; `most`: how many of them
+ */
+function createStaging(dir, { limit, most = MOST_FILES }) {
   const files = [];
   const skipped = [];
   const taken = new Set();
   const folders = new Set();
+  const next = new Map();
+  let unnamed = 0;
   let bytes = 0;
   let made = 0;
 
@@ -56,9 +65,12 @@ function createStaging(dir, { limit }) {
     const dot = last.lastIndexOf('.');
     const [stem, extension] = dot > 0 ? [last.slice(0, dot), last.slice(dot)] : [last, ''];
     let name = `${folder}${last}`;
-    for (let n = 2; taken.has(name.toLowerCase()) || folders.has(name.toLowerCase()); n += 1) {
+    const key = name.toLowerCase();
+    let n = next.get(key) ?? 2;
+    for (; taken.has(name.toLowerCase()) || folders.has(name.toLowerCase()); n += 1) {
       name = `${folder}${stem} (${n})${extension}`;
     }
+    next.set(key, n);
     taken.add(name.toLowerCase());
     return name;
   }
@@ -68,11 +80,18 @@ function createStaging(dir, { limit }) {
     files.push({ name: place(name), source, size });
     bytes += size;
   };
-  const skip = (name, size) => skipped.push({ name: String(name), size });
+  const skip = (name, size) => {
+    if (skipped.length < MOST_NAMED) {
+      skipped.push({ name: String(name), size });
+    } else {
+      unnamed += 1;
+    }
+  };
+  const full = (size) => files.length >= most || bytes + size > limit;
 
   async function file(name, content) {
     const data = Buffer.isBuffer(content) ? content : Buffer.from(String(content));
-    if (bytes + data.length > limit) {
+    if (full(data.length)) {
       return skip(name, data.length);
     }
     const source = real();
@@ -95,7 +114,7 @@ function createStaging(dir, { limit }) {
       for await (const chunk of readable) {
         idle.refresh();
         size += chunk.length;
-        over = over || bytes + size > limit;
+        over = over || full(size);
         if (!over && !out.write(chunk)) {
           await once(out, 'drain');
         }
@@ -122,6 +141,7 @@ function createStaging(dir, { limit }) {
   return {
     files,
     skipped,
+    skippedCount: () => skipped.length + unnamed,
     skip,
     file,
     front,

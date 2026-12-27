@@ -7889,7 +7889,7 @@
   "com_export_preparing_help": "Stiamo preparando i tuoi dati. Puoi lasciare questa pagina.",
   "com_export_ready": "Pronta da scaricare ({{size}}). Resta fino a: {{date}}.",
   "com_export_sign_in_again": "Esci e rientra, poi scarica entro dieci minuti.",
-  "com_export_skipped": "File lasciati fuori per il limite di dimensione: {{number}}.",
+  "com_export_skipped": "File lasciati fuori per i limiti dell’esportazione: {{number}}.",
   "com_export_title": "Una copia dei tuoi dati",
   "com_nav_balance_auto_reset_settings": "Impostazioni di azzeramento automatico",
   "com_nav_balance_last_reset": "Ultimo azzeramento",

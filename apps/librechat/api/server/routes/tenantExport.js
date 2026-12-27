@@ -19,10 +19,10 @@ const { requireJwtAuth, passkeyStepUpLimiter } = require('~/server/middleware');
 const { tenantActive } = require('~/server/services/tenantAccess');
 const { isGuest } = require('~/server/services/guestRole');
 const { TICKET_MS, defaultExports, targetsFromEnv } = require('~/server/services/tenantExport');
+const { COOKIE, COOKIE_PATH } = require('~/server/services/tenantExportCookie');
 
 /** How recent a sign-in stands for a proof, where there is no password to ask. */
 const RECENT_MS = 10 * 60_000;
-const COOKIE = 'vera_export';
 
 const router = express.Router();
 
@@ -127,7 +127,7 @@ router.post('/ticket', requireJwtAuth, mayExport, passkeyStepUpLimiter, async (r
       secure: shouldUseSecureCookie(),
       sameSite: 'strict',
       maxAge: TICKET_MS,
-      path: '/',
+      path: COOKIE_PATH,
     });
     return res.json({ url: '/api/user/export/file' });
   } catch (error) {

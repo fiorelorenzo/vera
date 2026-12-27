@@ -1,14 +1,14 @@
 // A person's projects in their export (`../../erasure`): pages with their history. A page nobody else wrote a version of, and that holds no line somebody else
 // wrote elsewhere in the project (a page moved or copied, a removal taken back), is theirs whole, every version of it; of any other page only the lines they
-// added that nobody else had written are theirs, so only those are given.
+// added that nobody else had written are theirs, so only those are given. A page is given whole only when it is in a version of theirs.
 import { safeName } from "../../erasure/bundle.mjs";
 
 const lower = (text) => String(text ?? "").toLowerCase();
 /** A voice or a machine that wrote for somebody is named `<what> for <address>` (`store.mjs`). */
 const madeBy = (version, theirs) => theirs.has(lower(version.email)) || theirs.has(lower(version.author.replace(/^.* for /, "")));
 const stamp = (version) => `${version.at.replace(/[:.]/g, "-")}-${version.commit.slice(0, 7)}`;
-/** A line long enough to be somebody's words; a shorter one is a heading, a bullet or a rule anybody writes. */
-const wording = (line) => (line.trim().length >= 12 ? line.trim() : null);
+/** A line with a letter or a figure in it, however short (a name, a number); a bare bullet or rule is anybody's. */
+const wording = (line) => (/[\p{L}\p{N}]/u.test(line) ? line.trim() : null);
 
 async function giveProject({ store }, id, folder, theirs, out) {
   const versions = await store.versions(id);
@@ -39,7 +39,8 @@ async function giveProject({ store }, id, folder, theirs, out) {
     const content = await store.blobAt(id, version.commit, path);
     if (content !== null) await out.file(`${folder}/history/${path}/${stamp(version)}.md`, content);
   }
-  for (const path of now) if (!shared.has(path)) await out.file(`${folder}/pages/${path}`, (await store.read(id, path)).content);
+  const written = new Set(wrote.map((each) => each.path));
+  for (const path of now) if (written.has(path) && !shared.has(path)) await out.file(`${folder}/pages/${path}`, (await store.read(id, path)).content);
   for (const [path, text] of added) await out.file(`${folder}/your lines in shared pages/${path}`, text);
 }
 

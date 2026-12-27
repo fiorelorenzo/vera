@@ -152,6 +152,18 @@ test("of a project page somebody else wrote too, only the lines a person added a
   assert.match(after[`${folder}/your lines in shared pages/moved.md`], /ada wrote her own line/);
   assert.equal(after[`${folder}/pages/moved.md`], undefined);
   assert.doesNotMatch(Object.values(after).join("\n"), /grace wrote this/);
+
+  // A name with a quote in it, which git quotes in a line listing: Grace's page, in a project Ada wrote one line in, is still not Ada's.
+  await store.write(id, [{ path: 'Notes "Q3".md', content: "the figures of the quarter are grace's\n" }], person("grace@example.com"));
+  await store.write(id, [{ path: 'Plan "Q4".md', content: "ada wrote this plan alone\n" }], person("ada@example.com"));
+  // A short line copied into a page only Ada ever wrote: still Grace's.
+  await store.write(id, [{ path: "list.md", content: "Ann 5550\n" }], person("grace@example.com"));
+  await store.write(id, [{ path: "copied.md", content: "Ann 5550\n" }], person("ada@example.com"));
+  const quoted = await run(t, projectsExporters({ records, store }), { userId: ADA, addresses: ["ada@example.com"] });
+  const all = Object.entries(quoted).map(([name, text]) => `${name}\n${text}`).join("\n");
+  assert.doesNotMatch(all, /figures of the quarter|Ann 5550|Notes /);
+  assert.equal(Object.keys(quoted).filter((name) => /Plan .Q4.\.md/.test(name) && name.includes("/pages/")).length, 1);
+  assert.equal(Object.keys(quoted).some((name) => name.includes("/history/Plan ")), true);
 });
 
 test("an artifact shared with a person is its owner's, and theirs says who it is shared with only as a number, with no public link's secret", async (t) => {

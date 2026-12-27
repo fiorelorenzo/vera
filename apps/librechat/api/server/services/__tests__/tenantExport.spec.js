@@ -11,6 +11,7 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels, createMethods } = require('@librechat/data-schemas');
 const { createExports, KEPT_MS } = require('../tenantExport');
+const { createStaging } = require('../tenantExportBundle');
 const { EXPORTERS } = require('../tenantExportHead');
 const { createFileReader } = require('../tenantErasureFiles');
 const { exportHeaders } = require('../tenantIdentity');
@@ -272,5 +273,19 @@ describe('a person’s export', () => {
     expect(await exports_.count(ADA)).toBe(0);
     expect(await exports_.view(BEA)).toMatchObject({ state: 'ready' });
     expect(fs.readdirSync(path.join(root, 'exports'))).toHaveLength(1);
+  });
+});
+
+describe('the staging of an export', () => {
+  it('holds so many files and names the rest, each name its own', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'export-staging-'));
+    const staging = createStaging(dir, { limit: 1000, most: 3 });
+    for (const name of ['a.txt', 'a.txt', 'a.txt', 'b.txt', 'c.txt']) {
+      await staging.file(name, 'x');
+    }
+    expect(staging.files.map((file) => file.name)).toEqual(['a.txt', 'a (2).txt', 'a (3).txt']);
+    expect(staging.skipped.map((file) => file.name)).toEqual(['b.txt', 'c.txt']);
+    expect(staging.skippedCount()).toBe(2);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

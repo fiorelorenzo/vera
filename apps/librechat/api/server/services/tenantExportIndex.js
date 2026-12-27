@@ -18,7 +18,9 @@ const TEXTS = {
     nothing: 'nothing of yours',
     off: 'switched off here, so not included',
     filesTitle: 'Every file',
-    bigTitle: 'Left out: the export reached its size limit',
+    bigTitle: 'Left out: over the export’s limit of size or of files',
+    more: 'and {number} more',
+    tools: 'What tools answered is in your chats as it was shown there.',
     leftTitle: 'Left out, and why',
     STORES: {
       account:
@@ -81,7 +83,9 @@ const TEXTS = {
     nothing: 'niente di tuo',
     off: 'spento qui, quindi non incluso',
     filesTitle: 'Tutti i file',
-    bigTitle: 'Lasciato fuori: l’esportazione ha raggiunto il limite di dimensione',
+    bigTitle: 'Lasciato fuori: oltre il limite di dimensione o di file dell’esportazione',
+    more: 'e altri {number}',
+    tools: 'Le risposte degli strumenti sono nelle tue chat così come le hai viste.',
     leftTitle: 'Lasciato fuori, e perché',
     STORES: {
       account:
@@ -141,11 +145,11 @@ const href = (name) => name.split('/').map(encodeURIComponent).join('/');
 /**
  * @param {{
  *   language?: string, date: Date, parts: Array<{ id: string, state: 'done' | 'nothing' | 'off' }>, withheld: string[],
- *   files: Array<{ name: string }>, skipped: Array<{ name: string }>,
+ *   files: Array<{ name: string }>, skipped: Array<{ name: string }>, unnamed?: number,
  * }} export_
  * @returns {string}
  */
-function indexPage({ language, date, parts, withheld, files, skipped }) {
+function indexPage({ language, date, parts, withheld, files, skipped, unnamed = 0 }) {
   const lang = TEXTS[language] ? language : 'en';
   const words = TEXTS[lang];
   const list = (items) => `<ul>\n${items.join('\n')}\n</ul>`;
@@ -172,15 +176,16 @@ span { opacity: 0.7; }
 <p>${escape(words.intro.replace('{date}', date.toISOString().slice(0, 10)))}</p>
 <p>${escape(words.never)}</p>
 <p>${escape(words.others)}</p>
+<p>${escape(words.tools)}</p>
 ${section(words.partsTitle, said)}
 ${section(
   words.filesTitle,
   files.map(({ name }) => `<li><a href="${href(name)}">${escape(name)}</a></li>`),
 )}
-${section(
-  words.bigTitle,
-  skipped.map(({ name }) => `<li>${escape(name)}</li>`),
-)}
+${section(words.bigTitle, [
+  ...skipped.map(({ name }) => `<li>${escape(name)}</li>`),
+  ...(unnamed > 0 ? [`<li>${escape(words.more.replace('{number}', String(unnamed)))}</li>`] : []),
+])}
 ${section(
   words.leftTitle,
   withheld.filter((id) => words.WITHHELD[id]).map((id) => `<li>${escape(words.WITHHELD[id])}</li>`),
