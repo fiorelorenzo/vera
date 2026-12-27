@@ -124,7 +124,7 @@ describe('a feature switch that restarts the assistant', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Use a web browser' }));
     expect(mockInstantSave).not.toHaveBeenCalled();
     expect(screen.getByTestId('save-bar-restart')).toHaveTextContent(
-      'Saving restarts the assistant for about a minute.',
+      'Saving restarts the assistant, which takes about three minutes.',
     );
     expect(screen.getByRole('button', { name: 'Save and restart' })).toBeInTheDocument();
   });

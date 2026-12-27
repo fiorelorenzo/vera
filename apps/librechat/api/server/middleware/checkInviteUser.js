@@ -15,7 +15,11 @@ async function checkInviteUser(req, res, next) {
   try {
     const invite = await getInvite(token, req.body.email);
 
-    if (!invite || invite.error === true) {
+    /**
+     * TENANT-ONLY: a link of the product's own (`services/tenantInvites.js`: invite, reset, guest, confirmation) is stored as the same hash this door looks up, and
+     * this door checks neither who holds a role, nor an ended access, nor the link's type. Those links are used at `/api/tenant/invites`; upstream's invite has no type.
+     */
+    if (!invite || invite.error === true || invite.type) {
       return res.status(400).json({ message: 'Invalid invite token' });
     }
 
