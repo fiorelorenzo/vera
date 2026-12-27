@@ -11,6 +11,7 @@ const { withoutAsked } = require('~/server/services/outside/askedChats');
 const { logger, tenantCollection } = require('@librechat/data-schemas');
 const { SourceError, createSession, textOf } = require('./session');
 const { isMessaging, waitingChats } = require('./messaging');
+const { pageOutcome } = require('./visits');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ITEMS = 200;
@@ -236,6 +237,27 @@ function createReader({ person, contextOf, agents, now }) {
     /** A messaging source says which chats it found with nothing waiting. */
     return Object.assign(items.slice(0, MAX_ITEMS), answered && { answered });
   }
+
+  /**
+   * One visit of a page (`visits.js`): the guard's read mode opens its start and reads it, in a process of its own that ends
+   * with the visit. Only hashes of the page's lines leave this file.
+   * @returns {Promise<{ outcome: 'read' | 'signed_out' | 'held' | 'failed', lines?: string[] }>}
+   */
+  read.page = async function page({ server, start, hosts }, signal) {
+    let browser;
+    try {
+      browser = await session.browse(server, start, hosts);
+      const opened = await browser.use('open_page', {}, signal);
+      return pageOutcome(opened.isError ? opened : await browser.use('take_snapshot', {}, signal));
+    } catch (error) {
+      logger.info(
+        `[initiative] ${person.id}: a page of ${server} was not visited (${error instanceof SourceError ? error.message : (error?.name ?? 'Error')})`,
+      );
+      return { outcome: 'failed' };
+    } finally {
+      await browser?.close();
+    }
+  };
 
   /**
    * Sender and subject of these items of `source`, by id; none where the source says nothing of them or cannot be asked.

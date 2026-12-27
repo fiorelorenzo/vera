@@ -288,7 +288,7 @@ async function recentChats(person, agentId, now) {
  * @param {Array<{ ref: string, artifact?: true }>} [args.asked] what already asks the person (`asked.js`): an answer that
  * names one says so
  * @param {AbortSignal} [args.signal] the round's time, which connecting counts in
- * @param {Array<{ server: string, start: string, hosts?: string[] }>} [args.pages] browser mounts whose site the round may
+ * @param {Array<{ server: string, start: string, hosts?: string[], ref?: string, prefix?: string }>} [args.pages] browser mounts whose site the round may
  * read, each from the address code chose, with the further hosts it named; none unless code hands one
  * @returns {Promise<{ definitions: object[], use: (name: string, args: object, signal?: AbortSignal) => Promise<string>,
  *   cited: (url: string) => boolean, hasRead: (ref: string) => boolean, versionOf: (ref: string) => string | null,
@@ -522,8 +522,12 @@ async function createToolbox({
   /** The tools that decide for themselves what may be asked of them, and so are not held to `leaks`. */
   const selfJudged = new Set(['web_fetch', 'web_search']);
   const starts = new Set();
+  /** By the ref a page's matters rest on, whether the page was read: a matter of it may add a name of its own after a `/`. */
+  const pageRefs = new Map();
+  const pageOf = (ref) =>
+    [...pageRefs.keys()].find((base) => ref === base || ref.startsWith(`${base}/`));
   /** Last of what is awaited: nothing after a page's process is started may fail the toolbox and leave it running. */
-  for (const { server, start, hosts } of pages) {
+  for (const { server, start, hosts, ref, prefix = server } of pages) {
     let browser;
     try {
       browser = await session.browse(server, start, hosts);
@@ -534,10 +538,13 @@ async function createToolbox({
       continue;
     }
     starts.add(start);
+    if (ref) {
+      pageRefs.set(ref, false);
+    }
     /** As with the web's pages: only an address code gave or the site itself showed is opened, never one composed here. */
     const linked = new Set([start]);
     for (const tool of browser.tools) {
-      const name = `${server}__${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+      const name = `${prefix}__${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
       const opens = tool.name === 'open_page';
       if (opens) {
         selfJudged.add(name);
@@ -556,6 +563,9 @@ async function createToolbox({
           if (isError) {
             /** The guard's own words: it relays nothing of a page or of the browser server in a refusal. */
             throw new SourceError(text);
+          }
+          if (ref && tool.name === 'take_snapshot') {
+            pageRefs.set(ref, true);
           }
           for (const [, url] of text.matchAll(/ url="([^"]*)"/g)) {
             linked.add(url);
@@ -606,11 +616,11 @@ async function createToolbox({
     /** The connectors' tools, a line each, for the instructions: too long for one tool's description on some providers. */
     catalog: connectors.map((name) => lineOf(tools.get(name).definition)).join('\n'),
     /** A start page read is a page to record a matter from; `web_fetch` still opens only what the search listed. */
-    cited: (url) => listedPages.has(url) || starts.has(url),
+    cited: (url) => listedPages.has(url) || starts.has(url) || pageOf(url) != null,
     close: () => session.close(),
     asked: asking.covers,
     remember: (text) => recorded.push(text.toLowerCase()),
-    hasRead: (ref) => sawSource(answers, ref),
+    hasRead: (ref) => pageRefs.get(pageOf(ref)) === true || sawSource(answers, ref),
     /** Whether the voice has a tool that opens a mail. */
     opensMail: reached.some((name) => OPENS_MAIL.test(name)),
     /** Whether a call asked for this item by its id: a list that only names it has not looked at it. */

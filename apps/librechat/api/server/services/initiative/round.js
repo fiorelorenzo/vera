@@ -21,6 +21,7 @@ const { askedRefs } = require('./asked');
 const { lastPass } = require('./lastPass');
 const { localTime } = require('./timezone');
 const { ofRounds, openMatters } = require('./feed');
+const { PAGE_REF, SIGN_IN } = require('./visits');
 
 const MAX_OUTPUT_TOKENS = 8192;
 const MAX_KNOWN = 30;
@@ -130,17 +131,25 @@ async function knownMatters({ person, voice }) {
     person.id,
     rows.map((row) => row.key),
   );
-  return rows
-    .filter((row) => !closed.has(row.key))
-    .slice(0, MAX_KNOWN)
-    .map((row) => ({
-      title: row.title,
-      sources: row.sources.map(({ kind, ref }) => ({
-        kind: kind === 'topic' ? 'chat' : kind,
-        ref,
-      })),
-      ...(row.deadline ? { deadline: row.deadline } : {}),
-    }));
+  /** A page has one address for all it shows: its closed matters are given too, or one would come back under a new name. */
+  const fromPage = (row) => row.sources.some(({ ref }) => ref.includes(PAGE_REF));
+  return (
+    rows
+      /** A matter that asks to sign in is the check's own: no round can look at its source or report it. */
+      .filter((row) => !row.sources.some(({ kind }) => kind === SIGN_IN))
+      .filter((row) => !closed.has(row.key) || fromPage(row))
+      .sort((a, b) => Number(closed.has(a.key)) - Number(closed.has(b.key)))
+      .slice(0, MAX_KNOWN)
+      .map((row) => ({
+        title: row.title,
+        ...(closed.has(row.key) && { closed: true }),
+        sources: row.sources.map(({ kind, ref }) => ({
+          kind: kind === 'topic' ? 'chat' : kind,
+          ref,
+        })),
+        ...(row.deadline ? { deadline: row.deadline } : {}),
+      }))
+  );
 }
 
 /**
@@ -153,8 +162,8 @@ async function knownMatters({ person, voice }) {
  * source had, empty for `day`; what they are is for the round to read, since the check keeps no word of them
  * @param {string} round.ref the model, `<provider id>/<model id>[#<account id>]`
  * @param {Date} round.at
- * @param {Array<{ server: string, start: string, hosts?: string[] }>} [round.pages] browser mounts whose site this round may
- * read, each from the address code chose (`toolbox.js`); none when unset
+ * @param {Array<{ server: string, start: string, hosts?: string[], name?: string, what?: string }>} [round.pages] the pages of
+ * the daily visit that changed, each with the address code chose (`toolbox.js`); none when unset
  * @param {object} deps `{ contextOf, loadPerson, initiativeFor, zoneOf }`
  * @returns {Promise<{ ended: string, matters: number }>}
  */

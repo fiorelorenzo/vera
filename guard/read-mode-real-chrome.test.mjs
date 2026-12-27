@@ -48,6 +48,7 @@ const PAGES = {
   // Another site's page in a frame (the person is signed in there too), one of this site, and one written into the page.
   "/framing": (signedIn, port) => `<title>A "quoted" url="http://x.test/" title</title><h1>Around the frames</h1>
 <iframe src="http://other.test:${port}/private"></iframe><iframe src="/inner"></iframe><iframe srcdoc="<p>written-into-the-frame</p>"></iframe>`,
+  "/late": () => '<title>App</title><main id="m"></main><script>setTimeout(() => { document.getElementById("m").textContent = "the list arrived late"; }, 4000)</script>',
   "/private": () => "<title>Elsewhere</title><p>other-site-secret</p>",
   "/inner": () => "<title>Inner</title><p>same-site-frame-text</p><p>over\ntwo lines</p>",
   "/thread/12": () => "<title>Thread</title><h1>Invoice 12 is due on Friday</h1>",
@@ -163,7 +164,9 @@ test("a long page is read in parts by a round that can only read", { skip: SKIP,
   const within = /heading "Forge"[\s\S]*?within: "(\d+_\d+)"/.exec(first)[1];
   assert.match((await s.call("take_snapshot", { within })).text, /Forge line 219/);
   assert.match((await s.call("take_snapshot", { find: "green pot" })).text, /1 matches for "green pot"/);
-  assert.match((await s.call("take_snapshot", { full: true })).text, /Attic line 219/);
+  // A round is held to the limit whatever it asks: there is no `full` for it.
+  assert.match((await s.call("take_snapshot", { full: true })).text, /takes no `full`/);
+  assert.ok((await s.call("take_snapshot", { verbose: true })).text.length < 40_200);
   assert.equal((await s.call("take_snapshot", { within: "the barn" })).isError, true);
 });
 
@@ -251,6 +254,13 @@ test("nothing a frame shows is read, and another site is not loaded into one", {
   assert.doesNotMatch(waited.text, /other-site-secret|same-site-frame-text/);
   assert.equal(w.asked("GET other.test /private"), 0, "the other site was never asked for its page");
   assert.ok(w.asked("GET site.test /inner") > 0, "the site's own frame loads as it did");
+});
+
+test("a page that is empty at first is waited for", { skip: SKIP, timeout: 120_000 }, async (t) => {
+  const w = await world(t);
+  const s = await w.session("/late");
+  assert.equal((await s.call("open_page")).isError, false);
+  assert.match((await s.call("take_snapshot")).text, /the list arrived late/);
 });
 
 test("a further host is read only where code named it", { skip: SKIP, timeout: 120_000 }, async (t) => {

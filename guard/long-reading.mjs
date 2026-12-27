@@ -61,7 +61,8 @@ export const READING_PROPERTIES = {
   find: { type: "string", description: "Words: only the elements that hold them all, with what is around each." },
   full: { type: "boolean", description: "The whole page, however long." },
 };
-export const READING_HELP = "A reading that says it is not the whole page names its parts: then ask for one with `within`, or use `find` when you know the words; a whole reading needs neither. Ask for `full` only when you need all of it.";
+export const PARTS_HELP = "A reading that says it is not the whole page names its parts: then ask for one with `within`, or use `find` when you know the words; a whole reading needs neither.";
+export const READING_HELP = `${PARTS_HELP} Ask for \`full\` only when you need all of it.`;
 
 // The tree as arrays: each item's parent, where what is under it ends, and the characters before it.
 function shape(items) {
@@ -209,10 +210,10 @@ function partLine(tree, part) {
 }
 
 /** A line as a reading that is not the whole page writes it: whole, or cut with a mark that says how much. */
-export const cut = (line) => (line.length <= LONGEST_LINE ? line : `${line.slice(0, LONGEST_LINE)}… [cut: ${count(line.length - LONGEST_LINE)} more characters on this line; full: true gives them]`);
+export const cut = (line, offersFull = true) => (line.length <= LONGEST_LINE ? line : `${line.slice(0, LONGEST_LINE)}… [cut: ${count(line.length - LONGEST_LINE)} more characters on this line${offersFull ? "; full: true gives them" : ""}]`);
 
 // The forest `[from, to)` as it is written under a plan, its indent starting at `base`.
-function write(tree, from, to, { shown, parts, extra }, line = cut) {
+function write(tree, from, to, { shown, parts, extra }, line) {
   const out = [];
   let next = 0;
   for (let i = from; i < to; ) {
@@ -228,10 +229,10 @@ function write(tree, from, to, { shown, parts, extra }, line = cut) {
   return out;
 }
 
-const notWhole = (tree, from, to, plan) => {
+const notWhole = (tree, from, to, plan, offersFull) => {
   const left = plan.parts.reduce((sum, part) => sum + sizeOf(tree, part.from, part.to), 0);
   return `NOT THE WHOLE PAGE: ${count(left)} of its ${count(sizeOf(tree, from, to))} characters are left out, in the ${plan.parts.length} parts marked [left out …] below. `
-    + "take_snapshot with within (a part's uid) reads one, find (words) looks through all of it, full: true gives everything.";
+    + `take_snapshot with within (a part's uid) reads one, find (words) looks through all of it${offersFull ? ", full: true gives everything" : ""}.`;
 };
 
 // The start of a reading that could not be cut into parts and is too long all the same: the lines of its parts, and of the
@@ -369,21 +370,22 @@ function found(tree, from, to, words) {
 
 // A tree the guard does not take apart (too large, too slow, not in the server's form): never handed over whole in answer to
 // `within` or `find`, nor where it is over the limit and `full` did not ask.
-function untaken(text, { within, find, full }, limit) {
+function untaken(text, { within, find, full }, limit, offersFull) {
   if (full || (!within && !find && text.length <= limit)) return text;
+  const all = offersFull ? " full: true gives all of it." : "";
   const said = `This page could not be taken apart (${count(text.length)} characters)`;
-  if (within) return `${said}, so \`within\` cannot be used on it. find looks through it line by line; full: true gives all of it.`;
+  if (within) return `${said}, so \`within\` cannot be used on it. find looks through it line by line.${all}`;
   const lines = text.split("\n");
   if (find) {
     const wanted = find.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = lines.filter((line) => wanted.every((word) => line.toLowerCase().includes(word)));
     const given = hits.slice(0, FOUND).map((line) => around(line, wanted));
-    return [`${said}, so it was searched line by line: ${count(hits.length)} lines hold ${quoted(find)}${hits.length > given.length ? `, the first ${given.length} are below` : ""}. full: true gives all of it.`, ...given].join("\n");
+    return [`${said}, so it was searched line by line: ${count(hits.length)} lines hold ${quoted(find)}${hits.length > given.length ? `, the first ${given.length} are below` : ""}.${all}`, ...given].join("\n");
   }
   let chars = 0;
   let stop = 0;
   while (stop < lines.length && chars + lines[stop].length <= SHOWN) chars += lines[stop++].length + 1;
-  return [`NOT THE WHOLE PAGE: ${said.slice(0, 1).toLowerCase()}${said.slice(1)}, so only its first ${count(chars)} characters are here. find looks through all of it; full: true gives it.`, ...lines.slice(0, stop)].join("\n");
+  return [`NOT THE WHOLE PAGE: ${said.slice(0, 1).toLowerCase()}${said.slice(1)}, so only its first ${count(chars)} characters are here. find looks through all of it.${all}`, ...lines.slice(0, stop)].join("\n");
 }
 
 /**
@@ -392,10 +394,10 @@ function untaken(text, { within, find, full }, limit) {
  * @param {string} text
  * @param {{ within?: string, find?: string, full?: boolean }} [request] as `requestOf` answers it
  */
-export function reading(text, request = {}, { limitMs, limit = LONG_READING } = {}) {
+export function reading(text, request = {}, { limitMs, limit = LONG_READING, offersFull = true } = {}) {
   const { within, find, full } = request;
   const short = shortTree(text, limitMs === undefined ? {} : { limitMs });
-  if (!short) return untaken(text, request, limit);
+  if (!short) return untaken(text, request, limit, offersFull);
   const whole = () => assemble(short, [...short.note, ...short.items.map((item) => item.line)]);
   if (!within && !find && (full || short.items.reduce((sum, item) => sum + item.line.length + 1, 0) <= limit)) return whole();
   try {
@@ -414,15 +416,15 @@ export function reading(text, request = {}, { limitMs, limit = LONG_READING } = 
     if (find) return assemble(short, [...(forest.forced ? [] : head), ...short.note, ...found(tree, forest.from, forest.to, find)]);
     if (full) return assemble(short, [...head, ...short.note, ...write(tree, forest.from, forest.to, { shown: new Uint8Array(tree.items.length).fill(1), parts: [] }, (line) => line)]);
     const planned = plan(tree, forest.from, forest.to, forest);
-    let lines = write(tree, forest.from, forest.to, planned);
+    let lines = write(tree, forest.from, forest.to, planned, (line) => cut(line, offersFull));
     // The first reading alone is held to the limit: a part asked for by name is given, so that all of it can be had.
     if (!forest.forced && planned.undivided && lines.reduce((sum, line) => sum + line.length + 1, 0) > LONG_READING) {
       lines = start(lines);
-      head.push("NOT THE WHOLE PAGE: it cannot be divided into parts that can be asked for, so only its start is here. find looks through all of it; full: true gives it.");
-    } else if (planned.parts.length) head.push(notWhole(tree, forest.from, forest.to, planned));
+      head.push(`NOT THE WHOLE PAGE: it cannot be divided into parts that can be asked for, so only its start is here. find looks through all of it${offersFull ? "; full: true gives it" : ""}.`);
+    } else if (planned.parts.length) head.push(notWhole(tree, forest.from, forest.to, planned, offersFull));
     return assemble(short, [...head, ...short.note, ...lines]);
   } catch (error) {
     console.error(`[browser-guard] the long reading was not made: ${error.message}`);
-    return untaken(text, request, limit);
+    return untaken(text, request, limit, offersFull);
   }
 }

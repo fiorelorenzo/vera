@@ -77,7 +77,7 @@ test("a long page says it is not whole, and every element is written or inside e
     assert.ok(parts.length > 0);
     assert.equal(new Set(parts.map((part) => part.uid)).size, parts.length, `seed ${seed}: two parts have one name`);
     const all = [...treeLines(first), ...parts.flatMap((part) => open(whole, part.uid, asked))];
-    assert.deepEqual(all.sort(), treeLines(full).map(cut).sort(), `seed ${seed}: an element is missing or written twice`);
+    assert.deepEqual(all.sort(), treeLines(full).map((line) => cut(line)).sort(), `seed ${seed}: an element is missing or written twice`);
     for (const { uid, answer } of asked) assert.ok(answer.length <= LONG_READING + 2_000 || treeLines(answer).length === 1, `seed ${seed}: part ${uid} is ${answer.length} characters`);
     // What a part says it holds is what asking for it gives.
     for (const part of parts) {
@@ -189,7 +189,7 @@ function reachable(whole) {
   assert.doesNotMatch(first, /within: "null"/);
   assert.ok(first.length < LONG_READING, String(first.length));
   const all = [...treeLines(first), ...partsIn(first).flatMap((part) => open(whole, part.uid, []))];
-  assert.deepEqual(all.sort(), treeLines(reading(whole, { full: true })).map(cut).sort());
+  assert.deepEqual(all.sort(), treeLines(reading(whole, { full: true })).map((line) => cut(line)).sort());
 }
 
 test("parts that would start at a generated text are named, or cut, so that each can be asked for", () => {
@@ -241,6 +241,16 @@ test("a page whose uids are all written twice still gives a first reading of bou
   const first = reading(page([...once, ...once]), {});
   assert.ok(first.length < LONG_READING, String(first.length));
   assert.match(first, /NOT THE WHOLE PAGE: it cannot be divided into parts/);
+});
+
+test("where there is no full to ask for, nothing says there is", () => {
+  const lines = Array.from({ length: 900 }, (_, i) => `  uid=1_${i + 2} StaticText "row ${i} ${"r".repeat(90)}"`);
+  const whole = page(['  uid=1_1 StaticText "' + "w".repeat(20_000) + '"', ...lines]);
+  for (const request of [{}, { within: "1_1" }]) {
+    assert.doesNotMatch(reading(whole, request, { offersFull: false }), /full: true/);
+    assert.match(reading(whole, request), /full: true/);
+  }
+  assert.doesNotMatch(reading(whole, {}, { offersFull: false, limitMs: -1 }), /full: true/);
 });
 
 test("an element with nothing under it, asked for by within, comes with what follows it", () => {
