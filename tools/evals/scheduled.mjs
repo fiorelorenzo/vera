@@ -14,7 +14,7 @@ async function remembered({ stack, client, transcript }) {
   const headers = { ...(await client.appHeaders()), "content-type": "application/json" };
   const [tool] = write.expect.cards[0].tools;
   const agent = await (await fetch(`${stack.origin}/api/agents/${agentId}/expanded`, { headers })).json();
-  const patched = await fetch(`${stack.origin}/api/agents/${agentId}`, { method: "PATCH", headers, body: JSON.stringify({ tool_options: { ...agent.tool_options, [tool]: { ...agent.tool_options?.[tool], approval_mode: "always" } } }) });
+  const patched = await fetch(`${stack.origin}/api/agents/${agentId}`, { method: "PATCH", headers, body: JSON.stringify({ tool_options: { ...agent.tool_options, [tool]: { ...agent.tool_options?.[tool], approval_mode: "always", approval_revision: randomUUID() } } }) });
   if (!patched.ok) return [`the agent took no approval mode: ${patched.status} ${(await patched.text()).slice(0, 300)}`];
   stack.double.resetMcpCalls();
   const first = await driveTurn({ ...write, decisions: [{ decision: "approve", scope: "session" }] }, { client, transcript, base: stack.origin });
