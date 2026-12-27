@@ -4633,8 +4633,6 @@
   "com_artifacts_share_access_link": "Chiunque abbia il link",
   "com_artifacts_share_access_link_help": "Apre la pagina in sola lettura, senza accesso e senza domande. Scegli un'altra voce e il link smette di funzionare.",
   "com_artifacts_share_search": "Cerca una persona per nome o email",
-  "com_artifacts_share_add": "Aggiungi {{name}}",
-  "com_artifacts_share_no_results": "Nessuno trovato.",
   "com_artifacts_share_error": "Non è stato possibile salvare la condivisione. Riprova.",
   "com_artifacts_public": "Link pubblico attivo",
   "com_artifacts_read_only": "Sola lettura",

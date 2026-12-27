@@ -290,11 +290,11 @@ export default function ProjectWorkspace() {
     />
   ) : (
     <div className="min-w-0">
-      <div className="flex min-w-0 items-start gap-4">
+      <div className="flex min-w-0 items-center gap-4">
         <span className="bg-surface-secondary text-text-secondary flex size-10 shrink-0 items-center justify-center rounded-xl">
           <Folder className="size-5" aria-hidden="true" />
         </span>
-        <h1 className="min-w-0 flex-1">
+        <h1 className="min-w-0">
           <Button
             ref={titleButtonRef}
             type="button"
@@ -308,6 +308,9 @@ export default function ProjectWorkspace() {
             <span className="sr-only">, {localize('com_ui_project_edit_name')}</span>
           </Button>
         </h1>
+        {pagesOn && maySharePermission ? (
+          <ProjectAudience key={project._id} project={project} />
+        ) : null}
       </div>
       <Button
         ref={descriptionButtonRef}
@@ -571,8 +574,7 @@ export default function ProjectWorkspace() {
             className="-ms-1.5"
           >
             <ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden="true" />
-            {/* The arrow alone on a phone, where the button saying who sees the project needs the room. */}
-            <span className="max-sm:sr-only">{localize('com_ui_all_projects')}</span>
+            {localize('com_ui_all_projects')}
           </Button>
           <Button
             type="button"
@@ -586,9 +588,6 @@ export default function ProjectWorkspace() {
             <Plus className="size-4" aria-hidden="true" />
             <span className="hidden sm:inline">{localize('com_ui_new_chat')}</span>
           </Button>
-          {pagesOn && !shared && maySharePermission ? (
-            <ProjectAudience key={project._id} project={project} />
-          ) : null}
           <DropdownPopup
             portal={true}
             focusLoop={true}

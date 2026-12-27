@@ -16,6 +16,8 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   audience: Audience;
   /** The name of the thing, for the accessible name. */
   name: string;
+  /** In a phone's header the state's icon stands alone; the accessible name still says it in full. */
+  compact?: boolean;
 };
 
 const iconClass = 'size-4 shrink-0';
@@ -26,7 +28,7 @@ const iconClass = 'size-4 shrink-0';
  */
 const AudienceButton: ForwardRefExoticComponent<Props & RefAttributes<HTMLButtonElement>> =
   forwardRef<HTMLButtonElement, Props>(function AudienceButton(
-    { audience, name, className, ...props },
+    { audience, name, compact = false, className, ...props },
     ref,
   ) {
     const localize = useLocalize();
@@ -84,18 +86,25 @@ const AudienceButton: ForwardRefExoticComponent<Props & RefAttributes<HTMLButton
           audience.kind === 'link'
             ? 'border-status-warning-border bg-status-warning-subtle text-status-warning'
             : 'border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt aria-expanded:bg-surface-active-alt',
+          compact && 'max-sm:size-11 max-sm:shrink-0 max-sm:justify-center max-sm:px-0',
           className,
         )}
         {...props}
       >
         {icon}
         {audience.kind === 'unknown' ? (
-          <span className="w-14" aria-hidden="true" />
+          <span className={cn('w-14', compact && 'max-sm:hidden')} aria-hidden="true" />
         ) : (
-          state !== '' && <span className="min-w-0 truncate">{state}</span>
+          state !== '' && (
+            <span className={cn('min-w-0 truncate', compact && 'max-sm:hidden')}>{state}</span>
+          )
         )}
         <ChevronDown
-          className={cn('size-3.5 shrink-0', audience.kind !== 'link' && 'text-text-secondary')}
+          className={cn(
+            'size-3.5 shrink-0',
+            audience.kind !== 'link' && 'text-text-secondary',
+            compact && 'max-sm:hidden',
+          )}
           aria-hidden="true"
         />
       </button>

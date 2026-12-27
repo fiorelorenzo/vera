@@ -5,8 +5,13 @@ import '@testing-library/jest-dom';
 const mockGrant = { create: true, installation: true as boolean | undefined };
 let mockConversation: Record<string, unknown> | null;
 let mockRoute: string | undefined;
+let mockOpen: string | null;
 
-jest.mock('recoil', () => ({ useRecoilValue: () => mockConversation }));
+jest.mock('recoil', () => ({
+  useRecoilValue: (state: string) => (state === 'open' ? mockOpen : mockConversation),
+}));
+jest.mock('~/components/Sharing/chatShareState', () => ({ chatShareOpenState: 'open' }));
+jest.mock('~/utils', () => jest.requireActual('~/utils/conversation'));
 jest.mock('react-router-dom', () => ({ useParams: () => ({ conversationId: mockRoute }) }));
 jest.mock('~/store', () => ({
   __esModule: true,
@@ -31,6 +36,7 @@ beforeEach(() => {
   mockGrant.installation = true;
   mockConversation = { conversationId: 'c1', title: 'Offsite' };
   mockRoute = 'c1';
+  mockOpen = null;
 });
 
 const draw = (enabled = true) => render(<ChatAudience isSharedButtonEnabled={enabled} />);
@@ -47,6 +53,13 @@ describe('ChatAudience', () => {
     expect(screen.getByTestId('chat-audience')).toBeInTheDocument();
   });
 
+  it('opens the panel of a temporary chat from its menu, without showing a button', () => {
+    mockConversation = { conversationId: 'c1', isTemporary: true };
+    mockOpen = 'c1';
+    draw();
+    expect(screen.getByTestId('chat-audience').parentElement).toHaveClass('sr-only');
+  });
+
   it.each<[string, () => void]>([
     ['sharing is off', () => void 0],
     ['the role may not share', () => void (mockGrant.create = false)],
@@ -54,7 +67,7 @@ describe('ChatAudience', () => {
     ['the chat is new', () => void (mockConversation = { conversationId: 'new' })],
     ['the chat is not set up', () => void (mockConversation = null)],
     [
-      'the chat is temporary',
+      'the chat is temporary and its panel was not asked for',
       () => void (mockConversation = { conversationId: 'c1', isTemporary: true }),
     ],
     ['another chat is being opened', () => void (mockRoute = 'c2')],

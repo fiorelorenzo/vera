@@ -9,6 +9,9 @@ import type { Audience } from '~/components/Sharing/audience';
 /** The one access choice: who may open the artifact besides the people listed. */
 export type ArtifactAccess = 'people' | 'everyone' | 'link';
 
+/** The most people one artifact is shared with by name, as the artifacts service caps it. */
+const MAX_PEOPLE = 50;
+
 /** What was chosen and not saved; an absent field is what the server holds. */
 type Draft = { access?: ArtifactAccess; people?: ArtifactSharePerson[] };
 
@@ -110,7 +113,7 @@ export default function useArtifactAudience(slug: string) {
     add: (person: ArtifactSharePerson) =>
       setDraft((now) => {
         const current = now.people ?? heldPeople;
-        return current.some((p) => p.id === person.id)
+        return current.length >= MAX_PEOPLE || current.some((p) => p.id === person.id)
           ? now
           : { ...now, people: [...current, person] };
       }),

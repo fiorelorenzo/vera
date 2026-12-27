@@ -5760,8 +5760,6 @@
   "com_artifacts_share_access_link": "Anyone with the link",
   "com_artifacts_share_access_link_help": "Opens the page read only, with no sign-in and no questions. Pick another choice and the link stops working.",
   "com_artifacts_share_search": "Find a person by name or email",
-  "com_artifacts_share_add": "Add {{name}}",
-  "com_artifacts_share_no_results": "Nobody found.",
   "com_artifacts_share_error": "The sharing could not be saved. Try again.",
   "com_artifacts_public": "Public link on",
   "com_artifacts_read_only": "Read only",

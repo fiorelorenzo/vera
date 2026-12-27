@@ -29,6 +29,7 @@ export default function AudiencePanel({
   onOpenChange,
   testId,
   buttonClassName,
+  compact,
   children,
   footer,
 }: {
@@ -39,6 +40,8 @@ export default function AudiencePanel({
   onOpenChange: (open: boolean) => void;
   testId: string;
   buttonClassName?: string;
+  /** The button stands in a header, where a phone has room for its icon alone. */
+  compact?: boolean;
   children: ReactNode;
   footer: ReactNode;
 }) {
@@ -53,13 +56,16 @@ export default function AudiencePanel({
       <AudienceButton
         audience={audience}
         name={name}
+        compact={compact}
         className={buttonClassName}
         onClick={audience.retry}
       />
     );
   }
 
-  const trigger = <AudienceButton audience={audience} name={name} className={buttonClassName} />;
+  const trigger = (
+    <AudienceButton audience={audience} name={name} compact={compact} className={buttonClassName} />
+  );
   /* The title takes the focus: nothing is one press away by accident, and the search does not open its list by itself. */
   const focusTitle = (event: Event) => {
     event.preventDefault();

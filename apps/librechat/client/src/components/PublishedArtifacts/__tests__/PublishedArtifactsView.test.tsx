@@ -927,6 +927,10 @@ describe('sharing an artifact from its page', () => {
     }
   };
 
+  const search = (text: string) =>
+    fireEvent.change(screen.getByRole('combobox', { name: 'Find a person by name or email' }), {
+      target: { value: text },
+    });
   const choose = (access: 'people' | 'everyone' | 'link') =>
     fireEvent.click(screen.getByTestId(`artifact-share-access-${access}`));
   const press = async () => {
@@ -1003,7 +1007,7 @@ describe('sharing an artifact from its page', () => {
   it('writes nothing before the primary press, and drops the choices when closed', () => {
     open({ everyone: false, people: [BEA] }, [CAL]);
     expect(screen.getByTestId('artifact-share-save').hasAttribute('disabled')).toBe(true);
-    fireEvent.change(screen.getByTestId('artifact-share-search'), { target: { value: 'ca' } });
+    search('ca');
     fireEvent.click(screen.getByTestId('artifact-share-add-uCal'));
     fireEvent.click(screen.getByTestId('artifact-share-remove-uBea'));
     choose('link');
@@ -1019,8 +1023,8 @@ describe('sharing an artifact from its page', () => {
 
   it('saves the people chosen, keeping the rest of the share, and offers nobody twice', async () => {
     open({ everyone: false, people: [BEA] }, [BEA, CAL]);
+    search('ca');
     expect(screen.queryByTestId('artifact-share-add-uBea')).toBeNull();
-    fireEvent.change(screen.getByTestId('artifact-share-search'), { target: { value: 'ca' } });
     fireEvent.click(screen.getByTestId('artifact-share-add-uCal'));
     await press();
     expect(save).toHaveBeenCalledWith({ everyone: false, users: ['uBea', 'uCal'] });
@@ -1152,8 +1156,8 @@ describe('sharing an artifact from its page', () => {
 
   it('says nobody was found', () => {
     open({ everyone: false, people: [] }, []);
-    fireEvent.change(screen.getByTestId('artifact-share-search'), { target: { value: 'zz' } });
-    expect(screen.getByText('Nobody found.')).not.toBeNull();
+    search('zz');
+    expect(screen.getByText('No results found')).not.toBeNull();
   });
 });
 

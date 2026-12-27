@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
-import { Button } from '@librechat/client';
 import type { ArtifactSharePerson, PublishedArtifactTicket } from './types';
 import { OwnerRow, PersonRow, RemoveButton } from '~/components/Sharing/AudiencePeople';
 import useArtifactAudience, { personPrincipal } from './useArtifactAudience';
+import PeoplePickerSearchItem from '~/components/Sharing/PeoplePicker/PeoplePickerSearchItem';
+import { SearchPicker } from '~/components/Sharing/PeoplePicker/SearchPicker';
 import AudienceFooter from '~/components/Sharing/AudienceFooter';
 import AudiencePanel from '~/components/Sharing/AudiencePanel';
 import AudienceFold from '~/components/Sharing/AudienceFold';
@@ -12,13 +12,8 @@ import GuestInvite from '~/components/Sharing/GuestInvite';
 import LinkExpiry from '~/components/Sharing/LinkExpiry';
 import { isShared } from '~/components/Sharing/audience';
 import { useArtifactPeople } from './usePublishedArtifacts';
-import { useDebounce } from '~/hooks/Input';
 import { useLocalize } from '~/hooks';
-import { cn } from '~/utils';
 
-const SEARCH_DELAY_MS = 250;
-/** The most people one artifact is shared with by name, as the artifacts service caps it. */
-const MAX_PEOPLE = 50;
 /** How long a page's public link lasts when made or renewed: the artifacts service's `linkDays`. */
 const PAGE_LINK_DAYS = 90;
 
@@ -26,18 +21,15 @@ const PAGE_LINK_DAYS = 90;
 export default function ArtifactShare({ artifact }: { artifact: PublishedArtifactTicket }) {
   const localize = useLocalize();
   const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const query = useDebounce(search.trim(), SEARCH_DELAY_MS);
-  const found = useArtifactPeople(artifact.slug, query);
+  const [query, setQuery] = useState('');
+  const found = useArtifactPeople(artifact.slug, query.trim());
   const share = useArtifactAudience(artifact.slug);
   const { state, access, people, busy } = share;
   const chosenIds = new Set(people.map((person) => person.id));
-  const matches = (found.data ?? []).filter((person) => !chosenIds.has(person.id));
-  const searched = query.length >= 2 && found.isSuccess;
 
   const toggle = (next: boolean) => {
     if (!next) {
-      setSearch('');
+      setQuery('');
       share.reset();
     }
     setOpen(next);
@@ -59,6 +51,7 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
       open={open}
       onOpenChange={toggle}
       testId="artifact-share"
+      compact
       footer={
         <AudienceFooter
           testId="artifact-share"
@@ -95,51 +88,30 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
         ))}
       </ul>
 
-      <input
-        type="search"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        placeholder={localize('com_artifacts_share_search')}
-        aria-label={localize('com_artifacts_share_search')}
-        data-testid="artifact-share-search"
-        className={cn(
-          'border-border-medium bg-surface-primary text-text-primary min-h-10 w-full shrink-0 rounded-md border px-3 py-2 text-base max-md:min-h-11',
-          'focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none',
+      <SearchPicker
+        options={(found.data ?? [])
+          .filter((person) => !chosenIds.has(person.id))
+          .map((person) => ({
+            ...personPrincipal(person),
+            email: detailOf(person) ?? person.email,
+            key: person.id,
+            value: person.id,
+            person,
+          }))}
+        renderOptions={(option) => (
+          <PeoplePickerSearchItem
+            principal={option}
+            data-testid={`artifact-share-add-${option.key}`}
+          />
         )}
+        query={query}
+        onQueryChange={setQuery}
+        onPick={(option) => share.add(option.person)}
+        isLoading={query.trim().length >= 2 && found.isLoading}
+        label={localize('com_artifacts_share_search')}
+        labelClassName="sr-only"
+        placeholder={localize('com_artifacts_share_search')}
       />
-      {searched && matches.length === 0 ? (
-        <p className="text-text-secondary text-sm">{localize('com_artifacts_share_no_results')}</p>
-      ) : null}
-      {searched && matches.length > 0 ? (
-        <ul data-testid="artifact-share-results" className="flex flex-col">
-          {matches.map((person) => (
-            <PersonRow
-              key={person.id}
-              principal={personPrincipal(person)}
-              name={person.name}
-              detail={detailOf(person)}
-              testId={`artifact-share-found-${person.id}`}
-            >
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label={localize('com_artifacts_share_add', { name: person.name })}
-                title={localize('com_artifacts_share_add', { name: person.name })}
-                disabled={busy || people.length >= MAX_PEOPLE}
-                onClick={() => {
-                  setSearch('');
-                  share.add(person);
-                }}
-                data-testid={`artifact-share-add-${person.id}`}
-                className="size-9 shrink-0 max-md:size-11"
-              >
-                <Plus className="size-4" aria-hidden="true" />
-              </Button>
-            </PersonRow>
-          ))}
-        </ul>
-      ) : null}
 
       <AccessChoice
         label={localize('com_artifacts_share_access')}

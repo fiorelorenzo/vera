@@ -2,7 +2,7 @@
 
 Fai leggere o lavorare gli altri su qualcosa di tuo. Cosa puoi condividere dipende dal tuo ruolo.
 
-Accanto al nome di una chat, di un progetto, di un artefatto e di un agente, un pulsante dice chi lo vede: **Solo tu**, una persona, **Marta e altre 2**, un ruolo, **Tutti** o **Chiunque abbia il link**. Premilo per cambiarlo. Non cambia nulla finché non premi **Condividi** (o **Salva**); se chiudi il pannello, le scelte si perdono.
+Accanto al nome di una chat, di un progetto, di un artefatto e di un agente, un pulsante dice chi lo vede: **Solo tu**, una persona, **Marta e altre 2**, un ruolo, **Tutti** o **Chiunque abbia il link**. Premilo per cambiarlo. Sul telefono, in una chat e in un artefatto si vede solo l'icona. Non cambia nulla finché non premi **Condividi** (o **Salva**); se chiudi il pannello, le scelte si perdono.
 
 ## Una chat
 

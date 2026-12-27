@@ -99,6 +99,7 @@ export default function ChatShare({
       open={open}
       onOpenChange={toggle}
       testId="chat-share"
+      compact
       footer={
         <AudienceFooter
           testId="chat-share"
