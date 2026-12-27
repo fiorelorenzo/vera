@@ -44,7 +44,7 @@ import { ensureCodeKey } from "../services/code/key.mjs";
 import { CHECK_KEY_FILE } from "../shared/code-check.mjs";
 import { MODEL_RELAY_KEY_FILE } from "../services/websearch/model-relay.mjs";
 import { ensureBrokerKey, ensureSandboxEgressKey, ensureSandboxJobsKey } from "../secrets/broker-key.mjs";
-import { loadInstallEnv } from "../tenant/install.mjs";
+import { loadInstallEnv, settingsSource } from "../tenant/install.mjs";
 
 /**
  * A short digest of the Google accounts a tenant hosts: each one's name, port, address and the content of its OAuth client file. It names nothing secret (a SHA-256 cut to 16 hex characters of text
@@ -208,6 +208,8 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   // is root's group, which is the right answer on a box whose socket is root:root and the wrong one elsewhere: so say so
   // in the file rather than guess.
   if (env.DOCKER_GID) lines.push(`DOCKER_GID=${env.DOCKER_GID}`);
+  // Where the settings are kept and changed (`install.env`; the file unless it says the database): the head reads it too.
+  if (settingsSource(env) === "database") lines.push("VERA_SETTINGS_SOURCE=database");
   // How long a request-only service may go without a request before the activator stops it (`install.env`; compose.yml defaults to 15, and 0 never stops one).
   if (env.VERA_LAZY_IDLE_MINUTES !== undefined && env.VERA_LAZY_IDLE_MINUTES !== "") {
     if (!/^\d{1,5}$/.test(env.VERA_LAZY_IDLE_MINUTES)) throw new Error(`VERA_LAZY_IDLE_MINUTES is ${JSON.stringify(env.VERA_LAZY_IDLE_MINUTES)}: a whole number of minutes, 0 or more (0 never stops a service)`);
@@ -302,7 +304,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     // Installations of before this folder was made here have one the daemon made as root, where the search engine could write nothing: an empty one is made again.
     if (tenant.features.meilisearch) dropForeignEmpty(join(data, "meilisearch"));
     // `<state>/settings` holds the Settings service's records; the settings guard mounts it read-only to read the owner's backup directory, and a bind source compose finds missing is made by the daemon, as root.
-    for (const dir of [join(data, "images"), join(data, "uploads"), join(data, "exports"), join(data, "logs"), join(data, "mongo"), ...(tenant.features.meilisearch ? [join(data, "meilisearch")] : []), ...(tenant.features.workspace ? [join(data, "workspace")] : []), pushState, join(outDir, "settings"), join(outDir, "self-monitor"), join(outDir, "maintenance"), join(outDir, "tool-watch")]) mkdirSync(dir, { recursive: true });
+    for (const dir of [join(data, "images"), join(data, "uploads"), join(data, "exports"), join(data, "logs"), join(data, "mongo"), ...(tenant.features.meilisearch ? [join(data, "meilisearch")] : []), ...(tenant.features.workspace ? [join(data, "workspace")] : []), pushState, join(outDir, "settings"), join(outDir, "self-monitor"), join(outDir, "maintenance"), join(outDir, "tool-watch"), join(outDir, "live")]) mkdirSync(dir, { recursive: true });
     // The skills service, the memory gate and the projects service read the sync's voice -> agent map as one file mounted from here (compose.yml): it exists before the first `up`, or the
     // daemon makes a directory of that name, as root. `{}` is what a first render finds (`render.mjs` reads the same file); the sync fills it in place.
     if (tenant.features.skills || tenant.features.memory || tenant.features.projects) {

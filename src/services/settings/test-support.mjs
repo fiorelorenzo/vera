@@ -90,7 +90,7 @@ const offlineTransport = () => {
 };
 
 /** Everything wired together. `resolveHost` answers every name with a public address unless a test passes another. */
-export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue", resolveHost = async () => [{ address: "93.184.216.34" }], env = {}, sharedRepo = false, browserProfilesFor, connectorTransport = offlineTransport, modelTransport = offlineTransport, proxyFetch = offlineFetch, openidFetch = offlineFetch, signInFetch = offlineFetch, codeFetch = offlineFetch, can: canOf = can, connectorCatalog, tenantText, challengeCounts, brokerFor = (engine) => engine } = {}) {
+export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue", resolveHost = async () => [{ address: "93.184.216.34" }], env = {}, sharedRepo = false, browserProfilesFor, connectorTransport = offlineTransport, modelTransport = offlineTransport, proxyFetch = offlineFetch, openidFetch = offlineFetch, signInFetch = offlineFetch, codeFetch = offlineFetch, can: canOf = can, connectorCatalog, tenantText, challengeCounts, brokerFor = (engine) => engine, storeFor = (t) => openStore({ tenantDir: t.dir }) } = {}) {
   const t = makeTenantDir();
   if (sharedRepo) {
     // The live layout: the tenants root is the repository, with other tenants beside this one.
@@ -103,7 +103,7 @@ export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue
     git("commit", "-q", "-m", "tenants");
   }
   if (tenantText) writeFileSync(join(t.dir, "tenant.yaml"), tenantText(readFileSync(join(t.dir, "tenant.yaml"), "utf8")));
-  const store = openStore({ tenantDir: t.dir });
+  const store = storeFor(t);
   await store.init();
   await store.snapshot();
   const state = join(t.scratch, "state");

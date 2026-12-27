@@ -71,6 +71,45 @@ function faced(config: unknown, staged: Staged, index: number): boolean {
   );
 }
 
+const addressOf = (value: unknown): string =>
+  typeof value === 'string' ? value.trim().toLowerCase() : '';
+
+/**
+ * Whether what is staged does nothing but put people into roles who were in none, which the service applies with nothing
+ * restarted (`onlyAddsMembers` in `src/services/settings/settings.mjs`): the head reads who holds a role as it is now.
+ */
+function onlyAddsMembers(config: Record<string, any> | undefined, staged: Staged): boolean {
+  const edits = Object.values(staged.edits);
+  const others = [staged.files, staged.images, staged.backup ?? {}].some(
+    (each) => Object.keys(each).length > 0,
+  );
+  if (others || staged.secrets || staged.signIn !== undefined || edits.length === 0) {
+    return false;
+  }
+  const listed = new Set<string>([
+    addressOf(config?.access?.owner),
+    ...((config?.roles ?? []) as Array<{ members?: unknown[] }>).flatMap((role) =>
+      (role.members ?? []).map(addressOf),
+    ),
+  ]);
+  return edits.every(({ path, value }) => {
+    if (
+      path[0] !== 'roles' ||
+      path[2] !== 'members' ||
+      path.length !== 3 ||
+      !Array.isArray(value)
+    ) {
+      return false;
+    }
+    const held = new Set(((valueAt(config, path) ?? []) as unknown[]).map(addressOf));
+    const members = new Set(value.map(addressOf));
+    return (
+      [...held].every((email) => members.has(email)) &&
+      [...members].every((email) => held.has(email) || !listed.has(email))
+    );
+  });
+}
+
 /** The broadest restart class over `paths`: what a change that touches exactly these fields will do (`live` for none), as the bar reads it for what is staged. */
 export function restartOfPaths(schema: SchemaNode | undefined, paths: Path[]): RestartClass {
   return paths.reduce<RestartClass>((all, path) => broader(all, pathClass(schema, path)), 'live');
@@ -107,9 +146,13 @@ export function reachOf(
     restart = broader(restart, 'render');
     everyone = true;
   }
+  const additions = onlyAddsMembers(config, staged);
   for (const { path, value } of Object.values(staged.edits)) {
     const [list, index, field] = path;
-    if (!(list === 'voices' && field === 'avatar' && faced(config, staged, index as number))) {
+    if (
+      !additions &&
+      !(list === 'voices' && field === 'avatar' && faced(config, staged, index as number))
+    ) {
       restart = broader(
         restart,
         restartOfPaths(schema, changedLeaves(valueAt(config, path), value, path)),

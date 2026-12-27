@@ -217,6 +217,10 @@ Seven containers only answer requests, so they are stopped while nobody uses the
 - **`docker stats` and `docker ps`** show the idle ones as absent or exited: that is the design. `veractl doctor` and the installation's check read the activator's status (`GET http://127.0.0.1:8340/status`: `stopped`, `starting`, `running` or `failed` with a reason for each) and count a stopped service as healthy when it says `stopped`. A service whose last start failed, or an activator that does not answer, is a failure (`vera-pages: fail (container is exited: it did not start on its last request (...))`). `doctor`'s server checks ask the servers the tenant file names first, so the ones with a healthcheck are started by `doctor` itself.
 - **A rollback** to a release from before the activator removes the activator and its guard before that release's services start, which listen on the addresses the activator held.
 
+### Keeping the settings' history in the database
+
+`VERA_SETTINGS_SOURCE=database` in `install.env`, then `veractl up`, keeps the revisions of the tenant file in the database instead of git; the file is then a copy that follows, and `veractl config import` is how an edit of yours comes in. Leave it unset (`file`) unless a second machine has to change the same settings. What switching keeps and what it does not is in [tenant settings](../develop/tenant-settings.md). The backup carries both.
+
 ### Servers the install hosts
 
 A tenant's server is an address the head calls (`transport.url`) or a command it runs (`stdio`). On a box that is only Docker, neither may belong to the machine underneath, so every server kind has an in-install form:

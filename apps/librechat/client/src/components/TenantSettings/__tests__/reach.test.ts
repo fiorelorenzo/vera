@@ -45,6 +45,30 @@ describe('what saving what is staged will do', () => {
     expect(reach(staged).restart).toBe('render');
   });
 
+  it('announces no restart for people only added to roles, and one for a removal, a move or anything staged beside it', () => {
+    const held = {
+      access: { owner: 'owner@example.com' },
+      roles: [{ name: 'Sitters', members: ['ann@example.com'] }, { name: 'Cooks' }],
+    };
+    const sitters = (members: string[], from = EMPTY_STAGED) =>
+      stage(from, held, ['roles', 0, 'members'], members);
+    const restart = (staged: ReturnType<typeof stage>) =>
+      reachOf(staged, held, schema, 'en').restart;
+
+    const added = sitters(['ann@example.com', 'bea@example.com']);
+    expect(reachOf(added, held, schema, 'en')).toMatchObject({
+      restart: 'live',
+      everyone: false,
+      roles: ['Sitters'],
+    });
+    expect(restart(sitters([]))).toBe('render');
+    // Already listed in another role, or the owner: not somebody who was in none.
+    const moved = stage(added, held, ['roles', 1, 'members'], ['ann@example.com']);
+    expect(restart(moved)).toBe('render');
+    expect(restart(sitters(['ann@example.com', 'owner@example.com']))).toBe('render');
+    expect(restart(stage(added, held, ['features', 'watch'], true))).toBe('render');
+  });
+
   it('treats a field the schema does not describe as a restart, as the service does', () => {
     expect(reach(stage(EMPTY_STAGED, config, ['somethingNew'], 1)).restart).toBe('render');
   });

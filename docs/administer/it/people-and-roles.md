@@ -8,7 +8,7 @@ Decidi chi può fare cosa. Apri **Impostazioni**, poi **Persone e ruoli**, sotto
 2. Scrivi l'**Indirizzo email**, scegli il **Ruolo**, poi controlla il riepilogo.
 3. Premi **Aggiungi e crea un link** e invialo tu (con l'accesso aziendale: **Aggiungi persona**, poi avvisala di aprire la pagina di accesso). Se la posta è configurata, il link parte anche per mail.
 
-Salvando, l'assistente si riavvia per circa un minuto.
+Vale entro pochi secondi, senza riavvii. Spostare qualcuno in un altro ruolo, o toglierlo da un ruolo, riavvia l'assistente per circa un minuto.
 
 ## Ruoli
 

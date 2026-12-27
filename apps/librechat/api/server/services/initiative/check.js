@@ -20,6 +20,7 @@
 const { logger } = require('@librechat/data-schemas');
 const { LIMITS, MAX_MS } = require('./reader');
 const { MORNING_HOUR, localTime } = require('./timezone');
+const { isMessaging } = require('./messaging');
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -224,15 +225,34 @@ function createInitiativeCheck({
     /** The new items of each voice's sources, and the boxes: what several voices read through one account. */
     const arrived = new Map();
     const boxes = new Map();
+    /** Of the messaging chats, by voice and kind: those waiting now, with the message each waits since, and those with none. */
+    const waitingNow = new Map();
+    const answeredNow = new Set();
     for (const voice of voices) {
-      const fresh = [];
-      arrived.set(voice.id, fresh);
-      for (const source of [...voice.sources, { kind: 'chats' }]) {
+      arrived.set(voice.id, []);
+    }
+    /** Messaging last: an account is read chat by chat, and holds nothing else up. */
+    const reads = voices
+      .flatMap((voice) =>
+        [...voice.sources, { kind: 'chats' }].map((source) => ({ voice, source })),
+      )
+      .sort((a, b) => Number(isMessaging(a.source.kind)) - Number(isMessaging(b.source.kind)));
+    {
+      for (const { voice, source } of reads) {
+        const fresh = arrived.get(voice.id);
         const key = JSON.stringify([voice.id, source.server ?? '', source.kind]);
         const seen = held.get(key);
         let items;
         try {
           items = await read(voice.id, source);
+          if (isMessaging(source.kind)) {
+            for (const { id, hash } of items) {
+              waitingNow.set(`${voice.id}|${source.kind}|${id}`, hash);
+            }
+            for (const id of items.answered ?? []) {
+              answeredNow.add(`${voice.id}|${source.kind}|${id}`);
+            }
+          }
         } catch (error) {
           log.info(
             `[initiative] ${person.id}: ${source.kind} of ${voice.id} was skipped (${error?.message ?? error}${error?.why ? `: ${error.why}` : ''})`,
@@ -298,20 +318,49 @@ function createInitiativeCheck({
       return found;
     };
 
+    /** A message answered since it was noticed, from a phone say, is no longer anybody's to look at. */
+    const answered = (voice, { kind, id }) => {
+      const at = `${voice}|${kind}|${id}`;
+      return answeredNow.has(at) && !waitingNow.has(at);
+    };
+    /** A round that waits, without the chats answered since; its chats are counted from its items. */
+    const unanswered = (voice, round) => {
+      if (!round) {
+        return round;
+      }
+      const items = (round.items ?? []).filter((item) => !answered(voice, item));
+      const news = round.news.filter(({ kind }) => !isMessaging(kind));
+      const gone = news.length === 0 && !items.some(({ kind }) => isMessaging(kind));
+      return gone && round.news.some(({ kind }) => isMessaging(kind))
+        ? undefined
+        : { ...round, news, items };
+    };
+
     for (const voice of voices) {
-      const waiting = (state.pending ?? []).find((round) => round.voice === voice.id);
+      const waiting = unanswered(
+        voice.id,
+        (state.pending ?? []).find((round) => round.voice === voice.id),
+      );
+      /** All that is new and its own, to count what it looked at; it is told only those of a box others read too. */
+      const items = merged(
+        waiting?.items,
+        own
+          .get(voice.id)
+          .map((item) => ({ ...item, quiet: !(boxes.get(item.box)?.voices.size > 1) })),
+      );
       const counts = new Map();
-      for (const { kind } of own.get(voice.id)) {
+      for (const { kind } of own.get(voice.id).filter(({ kind }) => !isMessaging(kind))) {
         counts.set(kind, (counts.get(kind) ?? 0) + 1);
       }
       for (const { kind, count } of waiting?.news ?? []) {
         counts.set(kind, (counts.get(kind) ?? 0) + count);
       }
+      /** A chat is one, however often it was noticed. */
+      for (const { kind } of items.filter(({ kind }) => isMessaging(kind))) {
+        counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      }
       /** News that arrived since gives the round its second chance back. */
-      const total = (entries) => entries.reduce((sum, [, count]) => sum + count, 0);
-      const retried =
-        waiting?.retried === true &&
-        total([...counts]) === total((waiting.news ?? []).map(({ kind, count }) => [kind, count]));
+      const retried = waiting?.retried === true && own.get(voice.id).length === 0;
       if (
         counts.size === 0 &&
         !waiting &&
@@ -325,15 +374,11 @@ function createInitiativeCheck({
         retried,
         reason: counts.size > 0 ? 'new' : 'day',
         news: [...counts].map(([kind, count]) => ({ kind, count })),
-        /** All that is new and its own, to count what it looked at; it is told only those of a box others read too. */
-        items: merged(
-          waiting?.items,
-          own
-            .get(voice.id)
-            .map((item) => ({ ...item, quiet: !(boxes.get(item.box)?.voices.size > 1) })),
-        ),
+        items,
         shared: sharedWith(voice.id),
-        others: merged(waiting?.others, others.get(voice.id)).slice(-MAX_OTHERS),
+        others: merged(waiting?.others, others.get(voice.id))
+          .filter((item) => !answered(voice.id, item))
+          .slice(-MAX_OTHERS),
       });
     }
     /** Those that waited go first, so a voice late in the list is not left behind for good. */
@@ -388,6 +433,12 @@ function createInitiativeCheck({
       try {
         const outcome = await runRound({
           ...round,
+          /** By `<kind>|<chat>`: what each chat waiting now has said, so a matter on it opens again for something new. */
+          chatVersions: new Map(
+            [...waitingNow]
+              .filter(([at]) => at.startsWith(`${voice.id}|`))
+              .map(([at, hash]) => [at.slice(voice.id.length + 1), hash]),
+          ),
           person,
           ref: current.ref,
           account: current.account,

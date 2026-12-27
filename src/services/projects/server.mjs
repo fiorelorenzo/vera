@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { createJobLedger } from "../../providers/job-ledger.mjs";
 import { createPersonJobs } from "../../providers/person-jobs.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
+import { fileSettings } from "../../tenant/settings-reader.mjs";
 import { installationFrame } from "./frame.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
@@ -51,16 +52,8 @@ const access = serviceAccess({ aud: "projects" });
 const mongo = createMongo({ tenantId: loadTenant(tenantDir()).id });
 const records = createRecords({ mongo });
 const store = createStore({ root: join(stateDir, "repos") });
-let last = null;
 /** The tenant file as it is now, the last good copy while it is being edited: its language picks the built-in frame. */
-function tenant() {
-  try {
-    last = loadTenant(tenantDir());
-  } catch {
-    /* keep the last one that loaded */
-  }
-  return last;
-}
+const tenant = fileSettings(tenantDir).current;
 const frame = () => installationFrame({ dir: join(tenantDir(), "projects", "frame"), language: tenant()?.locale?.default, log });
 const proposals = createProposals({ root: join(stateDir, "proposals") });
 const removed = createRemoved({ stateDir, records, log });

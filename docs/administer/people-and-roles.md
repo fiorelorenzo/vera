@@ -8,7 +8,7 @@ Decide who can do what. Open **Settings**, then **People and roles**, under **Ad
 2. Type **Email address**, pick the **Role**, then check the summary.
 3. Press **Add and make a link** and send the link to them yourself (with company sign-in: **Add person**, then tell them to open the sign-in page). Where mail is set up, the link is also mailed.
 
-Saving restarts the assistant for about a minute.
+It takes effect within a few seconds, with nothing restarted. Moving somebody to another role, or taking them out of one, restarts the assistant for about a minute.
 
 ## Roles
 

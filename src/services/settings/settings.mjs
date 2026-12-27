@@ -109,6 +109,24 @@ function grantedBeyond(before, after, actorHolds) {
   return [...beyond];
 }
 
+/**
+ * Whether a change does nothing but put people into roles who were in none: the head reads who holds a role as it is now
+ * (`services/tenantSettings.js`), so this one is applied with nothing restarted. Taking somebody out of a role, or moving
+ * them, still recreates the head, which also ends what they have open.
+ */
+function onlyAddsMembers(before, after, paths) {
+  if (paths.length === 0 || !paths.every((path) => path[0] === "roles" && path[2] === "members")) return false;
+  if (before.roles.length !== after.roles.length) return false;
+  const listed = new Set([ownerEmail(before), ...before.roles.flatMap((role) => role.members.map(normalizeEmail))]);
+  return before.roles.every((role, index) => {
+    const next = after.roles[index];
+    if (next.name !== role.name) return false;
+    const members = new Set(next.members.map(normalizeEmail));
+    const held = new Set(role.members.map(normalizeEmail));
+    return [...held].every((email) => members.has(email)) && [...members].every((email) => held.has(email) || !listed.has(email));
+  });
+}
+
 const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a : b);
 
 /**
@@ -138,6 +156,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   // ---- reading -------------------------------------------------------------------------------------------------------
 
   async function current() {
+    // The database store: the folder follows the database first, and stands as it is while the database is away.
+    await store.pull?.();
     const text = await readFile(yamlFile, "utf8");
     let tenant = null;
     let error = null;
@@ -210,9 +230,13 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   async function state(caller) {
     return lock.run(async () => {
       // Who is asking is settled before anything is written, a snapshot commit included.
-      const cur = await current();
+      let cur = await current();
       need(caller, cur.tenant, CAPABILITY.read, "read");
       await sync();
+      // Asked before the file is read again: a change that lands in between makes what is saved on this one a conflict.
+      const revision = await store.head();
+      // With the database store the sync may have brought the folder on: what is shown is read from after it, and judged on it.
+      if (store.pull) need(caller, (cur = await current()).tenant, CAPABILITY.read, "read");
       // A connector a person added for themselves is shown to an administrator by its name and its owner, nothing more: in the
       // configuration it is a stub at its own place (what an edit addresses by index stays where it was), and the keys it names are not listed.
       const hidden = withoutPersonal(cur.config, caller.email);
@@ -220,7 +244,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       const connectors = (cur.tenant.servers ?? []).filter((server) => !isInstallServer(server) && !isPersonal(server)).map((server) => server.name);
       connectorPending.prune((cur.tenant.servers ?? []).map((server) => server.name));
       return {
-        revision: await store.head(),
+        revision,
         config: hidden.config,
         // The caller's own are marked: Settings sends them to the Connections page, where they are managed, instead of listing them as somebody else's.
         personal: hidden.personal.map((each) => (each.owner === normalizeEmail(caller.email) ? { ...each, mine: true } : each)),
@@ -499,7 +523,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     const yamlChanged = verdict.afterText !== cur.text;
     if (!yamlChanged && filesChanged.length === 0 && creds.length === 0) return { unchanged: true, revision: await store.head() };
 
-    let restart = verdict.restart;
+    const addsMembers = creds.length === 0 && filesChanged.length === 0 && onlyAddsMembers(tenantNow, verdict.tenant, verdict.paths);
+    let restart = addsMembers ? "live" : verdict.restart;
     if (creds.length > 0) restart = maxClass(restart, "render");
     const roles = verdict.paths.some((p) => p[0] === "roles" || p[0] === "access");
 
@@ -544,7 +569,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     const { enable, disable } = serviceChanges(tenantNow.features, verdict.tenant.features);
     // An undo is not checked: it is what a failed check does.
     const after = signInChange !== null && kind === "change" ? signInCheck(caller, commit, signInChange) : undefined;
-    const queued = jobs.enqueue({ restart, services: verdict.services, roles, pictures: verdict.pictures, enable, disable, commit, actor: caller, summary: summaryText, after, batch });
+    const queued = jobs.enqueue({ restart, services: verdict.services, roles, access: addsMembers, pictures: verdict.pictures, enable, disable, commit, actor: caller, summary: summaryText, after, batch });
     audit.record({
       actor: caller,
       action,
@@ -664,7 +689,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   async function change(caller, request, { trusted = false, internal = null, personal = null } = {}) {
     const action = internal?.action ?? personal?.action ?? "change";
     return lock.run(async () => {
-      const cur = await current();
+      let cur = await current();
       if (!trusted && !internal && !personal) {
         // A first, cheap gate: someone who holds none of the writing capabilities learns nothing about what else is refused, and
         // causes no write (the snapshot of hand edits comes after it).
@@ -672,6 +697,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         if (!any) need(caller, cur.tenant, CAPABILITY.write, action);
       }
       await sync();
+      // With the database store another writer's revision may have just been checked out: the change is made on that one.
+      if (store.pull) cur = await current();
       try {
         const head = await store.head();
         if (personal && !personal.fresh && typeof request.expectedRevision !== "string") throw new ChangeError("send the revision you saw as `expectedRevision`", { code: "invalid", status: 422 });
@@ -730,9 +757,13 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   async function undo(caller, { commit: id, expectedRevision, note }, { trusted = false, personal = false } = {}) {
     const action = personal ? "connection.undo" : "undo";
     return lock.run(async () => {
-      const cur = await current();
+      let cur = await current();
       if (!trusted && !personal) need(caller, cur.tenant, CAPABILITY.write, action);
       await sync();
+      if (store.pull) {
+        cur = await current();
+        if (!trusted && !personal) need(caller, cur.tenant, CAPABILITY.write, action);
+      }
       try {
         const head = await store.head();
         if (expectedRevision !== undefined && expectedRevision !== head) throw new ChangeError("someone changed the settings after you opened them; reload to see the latest", { code: "conflict", status: 409 });
@@ -776,7 +807,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       if (old.status !== "failed") throw new ChangeError("only a job that failed is run again", { code: "conflict", status: 409 });
       // A job whose change was put back has nothing left to run again.
       if (old.guard?.reverted) throw new ChangeError("that change was put back: make it again", { code: "conflict", status: 409 });
-      const queued = jobs.enqueue({ restart: old.restart, services: old.services, roles: old.roles, pictures: old.pictures, enable: old.enable, disable: old.disable, commit: old.commit, actor: caller, summary: old.summary, doctor: old.doctor !== false });
+      const queued = jobs.enqueue({ restart: old.restart, services: old.services, roles: old.roles, access: old.access, pictures: old.pictures, enable: old.enable, disable: old.disable, commit: old.commit, actor: caller, summary: old.summary, doctor: old.doctor !== false });
       audit.record({ actor: caller, action: "apply", target: old.id, outcome: "ok", detail: { restart: old.restart, job: queued.id } });
       return { job: queued };
     });

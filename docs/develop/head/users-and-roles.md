@@ -43,7 +43,7 @@ body, a query or a tool argument.
 The host half is `docs/administer/multi-user.md`; this is what the head does, and which upstream files it touches.
 
 - **The person is `req.user`, never an argument.** `api/server/services/tenantIdentity.js` signs (`x-vera-identity`, 60 s,
-  the head's private key, in the account's tenant, [identity.md](../identity.md)), `api/server/services/tenantAccess.js` reads `TENANT_ACCESS` (once per value) and resolves a
+  the head's private key, in the account's tenant, [identity.md](../identity.md)), `api/server/services/tenantAccess.js` reads `TENANT_ACCESS` (once per value), takes the members of each role as they are now from `tenantSettings.js` ([tenant settings](../tenant-settings.md)), and resolves a
   role by the rule of `src/tenant/capabilities.mjs` (`accessOf`: the owner and the admin role are everything, a member of a
   declared role holds its `grants`/`voices`/`connectors`, everyone else holds `member`; an empty list is every voice or
   connector). Its spec spawns node and compares every person, capability, voice and connector with `capabilities.mjs` and

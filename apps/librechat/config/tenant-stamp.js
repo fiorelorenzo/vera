@@ -102,6 +102,10 @@ const SCOPED = [
   'veragithubaccounts',
   'veragithubflows',
   'veraplans',
+  // the settings of each tenant, their revisions and files (the host's database store)
+  'verasettings',
+  'verasettingsfiles',
+  'verasettingsrevisions',
   // control plane with the tenant written into every query by its own methods; see `stampGrants`
   'systemgrants',
 ];

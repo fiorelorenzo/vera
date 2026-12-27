@@ -10,6 +10,12 @@ import { ownerUserIdOf } from "./scope.mjs";
 import { personalServer } from "./memory-bank.mjs";
 import { serviceGates } from "./service-servers.mjs";
 
+/**
+ * What an access says apart from who holds each role: the part a running head cannot take, having started on it beside its
+ * configuration. The head has a copy (`services/tenantAccess.js`).
+ */
+export const withoutMembers = ({ roles = [], ...rest }) => ({ ...rest, roles: roles.map(({ members: _members, ...role }) => role) });
+
 /** The placeholder a rendered header carries for the head to replace, per request, with the signed identity of the signed-in person, minted for the audience after the colon. */
 export const identityPlaceholder = (aud) => `{{VERA_IDENTITY:${aud}}}`;
 
