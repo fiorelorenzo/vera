@@ -297,7 +297,7 @@ test("desktops of two tenants and two people, in real containers", { skip: optIn
       assert.equal(code, "ENOSPC", dir);
       assert.ok(bytes <= 256 * 1024 ** 2 && bytes > 200 * 1024 ** 2, `${dir}: ${bytes}`);
     }
-    // Names, up to the filesystem's own limit of them.
+    // Left full while the other is called.
     await docker("exec", hostile.name, "sh", "-c", "head -c 300M /dev/zero > /data/documents/full || true");
     assert.equal((await a.desktops.call(ana, { path: "/accessibility/windows" })).status, 200);
     assert.deepEqual(readdirSync(hostile.dir), ["front.sock"], "the host's side holds its socket and nothing else");

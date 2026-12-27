@@ -69,7 +69,7 @@ The front connects to the socket and serves HTTP over the connections it opened,
 
 ## What it can write
 
-Only its own memory: `/tmp`, `/data/documents` (both tmpfs of 256 MiB) and `/dev/shm`. The root is read-only, the one bind is read-only, there is no volume and no core file, and what it prints is kept by Docker to 10 MiB. A full tmpfs, a deleted file held open or a million names cost that desktop alone, and are gone with it. So a document saved in a desktop exists only there until it is taken out through the front: a desktop that ends takes its unsaved and saved work with it.
+Only its own memory: `/tmp`, `/data/documents` (both tmpfs of 256 MiB) and `/dev/shm`. The root is read-only, the one bind is read-only, there is no volume and no core file, and what it prints is kept by Docker to 10 MiB. A full tmpfs or a deleted file held open costs that desktop alone, and is gone with it. So a document saved in a desktop exists only there until it is taken out through the front: a desktop that ends takes its unsaved and saved work with it.
 
 ## The API
 

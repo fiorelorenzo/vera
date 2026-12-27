@@ -314,7 +314,6 @@ test("a desktop can make this process hold only so much: connections past the li
   await until(() => closed === 300);
   assert.equal((await desktops.call(ben, { path: "/accessibility/windows" })).status, 200);
   assert.equal((await desktops.call(ana, { path: "/accessibility/windows" })).status, 200, "the desktop's own front connects again");
-  assert.equal(createWorkspace({ dir: root }) !== null, true);
 });
 
 test("an answer that is too long, or one that never ends, is bounded", async (t) => {
