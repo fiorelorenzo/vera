@@ -23,7 +23,7 @@
 const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const { tenantSchema } = require('./tenantScope');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { GUEST_ROLE } = require('./guestRole');
 const { BARE_ADDRESS } = require('./tenantMail');
 const { tenantActive, can, isListedAddress } = require('./tenantAccess');
@@ -550,7 +550,21 @@ function createGuests(deps) {
     return { ended, failed };
   }
 
-  return { invite, list, listAll, claimForShare, extend, end, endAllBy, sweep };
+  /* A guest's row is the guest's own, and the register is kept by whoever answers for them: the installation's work. */
+  const named =
+    (reason, work) =>
+    (...args) =>
+      installationWork(reason, () => work(...args));
+  return {
+    invite: named('guest-list', invite),
+    list: named('guest-list', list),
+    listAll: named('guest-list', listAll),
+    claimForShare: named('guest-list', claimForShare),
+    extend: named('guest-list', extend),
+    end: named('guest-list', end),
+    endAllBy: named('guest-list', endAllBy),
+    sweep: named('timed-job', sweep),
+  };
 }
 
 let shared;

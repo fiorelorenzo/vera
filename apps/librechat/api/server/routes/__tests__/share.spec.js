@@ -122,6 +122,9 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: { error: jest.fn(), warn: jest.fn() },
   createChatExpirationDate: jest.fn(() => new Date('2030-01-01T00:00:00.000Z')),
   runAsSystem: jest.fn((fn) => fn()),
+  readThrough: jest.fn((_pass, read) => read()),
+  installationWork: jest.fn((_reason, work) => work()),
+  bringToPass: jest.fn(),
   tenantStorage: {
     getStore: jest.fn(() => ({ requestId: 'request-123' })),
     run: jest.fn((_ctx, fn) => fn()),

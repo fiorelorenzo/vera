@@ -17,7 +17,7 @@ const https = require('node:https');
 const path = require('path');
 const { createHash, randomBytes, randomUUID } = require('node:crypto');
 const mongoose = require('mongoose');
-const { logger, runAsSystem } = require('@librechat/data-schemas');
+const { logger, runAsSystem, installationWork } = require('@librechat/data-schemas');
 const { exportHeaders } = require('./tenantIdentity');
 const { tenantSchema } = require('./tenantScope');
 const { createStaging, readBundle, zip } = require('./tenantExportBundle');
@@ -417,7 +417,9 @@ function createExports(deps) {
   }
 
   /** Runs the job `ref` as far as it goes now, unless another export is being prepared: then the runner takes it up later. */
-  async function run(ref) {
+  const run = (ref) => installationWork('export', () => perform(ref));
+
+  async function perform(ref) {
     await alone(async (fence) => {
       const job = await Jobs.findOneAndUpdate(
         { ref, state: { $in: OPEN } },

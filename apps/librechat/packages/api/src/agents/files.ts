@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { logger, ResourceCapabilityMap } from '@librechat/data-schemas';
+import { logger, openGranted, ResourceCapabilityMap } from '@librechat/data-schemas';
 import {
   EToolResources,
   PermissionBits,
@@ -349,6 +349,7 @@ export function createAgentManagementFileHandlers(deps: AgentManagementFileDeps)
     if (!(await canEditAgentFiles(user, agent, deps))) {
       return { allowed: false as const, code: 'permission_denied' as const };
     }
+    openGranted(ResourceType.AGENT, agent);
     return { allowed: true as const, agent, user, tenantId: user.tenantId };
   }
 

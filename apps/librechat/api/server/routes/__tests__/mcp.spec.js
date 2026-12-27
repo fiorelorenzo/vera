@@ -110,6 +110,7 @@ jest.mock('@librechat/api', () => {
 jest.mock('@librechat/data-schemas', () => ({
   SystemCapabilities: jest.requireActual('@librechat/data-schemas').SystemCapabilities,
   getTenantId: jest.fn(),
+  installationWork: (_reason, work) => work(),
   tenantStorage: {
     run: jest.fn((store, fn) => fn()),
   },

@@ -12,6 +12,7 @@ import {
   resetTenantStrictCache,
   warnOnInvalidStrictSetting,
 } from '~/tenant/policy';
+import { guardPass } from '~/tenant/door';
 import {
   collectionOf,
   currentCallSite,
@@ -144,6 +145,8 @@ export function applyTenantIsolation(schema: Schema): void {
       this.where(filter);
     }
     reportQuery(this);
+    const { op } = this as Query<unknown, unknown> & { op: string };
+    guardPass(collectionOf(this.model), op, this.getFilter());
   };
 
   const updateGuard = function (this: Query<unknown, unknown>) {
@@ -198,6 +201,7 @@ export function applyTenantIsolation(schema: Schema): void {
   schema.pre('aggregate', function (this: Aggregate<unknown>) {
     const filter = tenantFilter(resolveTenantScope('Aggregate'));
     reportAggregate(this);
+    guardPass(collectionOf(this.model()), 'aggregate');
     if (filter) {
       this.pipeline().unshift({ $match: filter });
     }
@@ -205,6 +209,7 @@ export function applyTenantIsolation(schema: Schema): void {
 
   schema.pre('save', function () {
     const scope = resolveTenantScope('Save');
+    guardPass(collectionOf(this as unknown as Parameters<typeof collectionOf>[0]), 'save');
     const document = this as unknown as TenantSaveDocument;
     restoreTenantWhere(document);
     const isNew = this.isNew;
@@ -246,6 +251,7 @@ export function applyTenantIsolation(schema: Schema): void {
   schema.pre('insertMany', function (this: { collection: { collectionName: string } }, next, docs) {
     try {
       const scope = resolveTenantScope('insertMany');
+      guardPass(collectionOf(this), 'insertMany');
       if (Array.isArray(docs)) {
         for (const doc of docs) {
           stampTenantOnDocument(scope, doc as TenantDocument);

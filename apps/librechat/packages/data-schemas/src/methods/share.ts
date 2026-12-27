@@ -17,6 +17,7 @@ import {
   stripMessageUIResourceMarkers,
 } from '~/utils/stripUIResourceMarkers';
 import { activeExpirationFilter, openSharedLinkFilter } from '~/utils/retention';
+import { bringToPass } from '~/tenant/door';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { runAsSystem } from '~/config/tenantContext';
 import { MEILI_SEARCH_LIMIT } from '~/common/search';
@@ -271,6 +272,8 @@ async function readFileSnapshots(
   }
 
   const File = mongoose.models.File as Model<t.IMongoFile>;
+  /* TENANT-ONLY: these ids are off the shared chat itself, so a pass for its link brings them. */
+  bringToPass('files', 'file_id', fileIds);
   const files = await File.find({ file_id: { $in: Array.from(fileIds) }, user: ownerId })
     .select(
       'file_id source storageKey filepath type filename bytes width height model llmDeliveryPath previewRevision metadata.sourceDispatchedAt tenantId',
@@ -1182,17 +1185,20 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         ? SharedLink.findOne({ _id: shareObjectId, ...openSharedLinkFilter<t.ISharedLink>() })
         : SharedLink.findOne({ shareId, ...openSharedLinkFilter<t.ISharedLink>() });
 
-      const share = (await query
-        .populate({
-          path: 'messages',
-          select: `${CLIENT_MESSAGE_SELECT.replace(' -privateTextTokens', '')} +privateTextTokens`,
-        })
-        .select('-__v')
-        .lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;
+      const share = (await query.select('-__v').lean()) as
+        | (t.ISharedLink & { messages: t.IMessage[] })
+        | null;
 
       if (!share?.conversationId) {
         return null;
       }
+      /* TENANT-ONLY: asked by its chat too, so that the query says what a pass for this link may read. */
+      await SharedLink.populate(share, {
+        path: 'messages',
+        match: { conversationId: share.conversationId },
+        select: `${CLIENT_MESSAGE_SELECT.replace(' -privateTextTokens', '')} +privateTextTokens`,
+        options: { lean: true },
+      });
 
       /** Filtered messages based on targetMessageId if present (branch-specific sharing) */
       let messagesToShare: t.IMessage[] = share.messages;
@@ -1894,13 +1900,17 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       const share = (await SharedLink.findOne({
         shareId,
         ...openSharedLinkFilter<t.ISharedLink>(),
-      })
-        .populate({ path: 'messages', select: '-_id -__v -user' })
-        .lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;
+      }).lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;
 
       if (!share) {
         return null;
       }
+      await SharedLink.populate(share, {
+        path: 'messages',
+        match: { conversationId: share.conversationId },
+        select: '-_id -__v -user',
+        options: { lean: true },
+      });
 
       let messages: t.IMessage[] = share.messages ?? [];
       if (share.targetMessageId) {

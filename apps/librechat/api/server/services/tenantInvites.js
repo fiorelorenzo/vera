@@ -28,7 +28,7 @@ const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const { tenantSchema } = require('./tenantScope');
-const { logger, runInTenant } = require('@librechat/data-schemas');
+const { logger, runInTenant, installationWork } = require('@librechat/data-schemas');
 const { SystemRoles } = require('librechat-data-provider');
 const { isEnabled } = require('@librechat/api');
 const { liftAddress } = require('./endedAddresses');
@@ -619,17 +619,22 @@ function createInvites(deps) {
     }
   }
 
+  /* An invitation is an address's, with no account to ask as: the installation's work, under the name of why. */
+  const named =
+    (reason, work) =>
+    (...args) =>
+      installationWork(reason, () => work(...args));
   return {
-    mint,
-    mintOwn,
-    mintGuest,
-    inspect,
-    redeem,
-    list,
-    revoke,
-    forget,
-    forgetUnlisted,
-    isInvitedAddress,
+    mint: named('invitation-list', mint),
+    mintOwn: named('sign-in', mintOwn),
+    mintGuest: named('invitation-list', mintGuest),
+    inspect: named('sign-in', inspect),
+    redeem: named('sign-in', redeem),
+    list: named('invitation-list', list),
+    revoke: named('invitation-list', revoke),
+    forget: named('invitation-list', forget),
+    forgetUnlisted: named('invitation-list', forgetUnlisted),
+    isInvitedAddress: named('sign-in', isInvitedAddress),
   };
 }
 

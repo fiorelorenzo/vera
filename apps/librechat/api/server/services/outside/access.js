@@ -15,7 +15,7 @@
  */
 const mongoose = require('mongoose');
 const { tenantSchema } = require('../tenantScope');
-const { logger, getTenantId } = require('@librechat/data-schemas');
+const { logger, getTenantId, installationWork } = require('@librechat/data-schemas');
 const { isEnabled } = require('@librechat/api');
 const { ViolationTypes } = require('librechat-data-provider');
 const { getUserById, recordAuditEntry } = require('~/models');
@@ -384,14 +384,16 @@ async function endAll() {
 }
 
 /** Removes everything kept about one person: their accesses, their own switches, all that was issued to them and their calls. */
-async function eraseUser(userId) {
+function eraseUser(userId) {
   const id = String(userId);
-  await forgetIssued({ accountId: id });
-  await accessModel().deleteMany({ userId: id });
-  await choiceModel().deleteMany({ userId: id });
-  await callModel().deleteMany({ userId: id });
-  await asks.eraseUser(id);
-  await programKeys.erase(id);
+  return installationWork('erasure', async () => {
+    await forgetIssued({ accountId: id });
+    await accessModel().deleteMany({ userId: id });
+    await choiceModel().deleteMany({ userId: id });
+    await callModel().deleteMany({ userId: id });
+    await asks.eraseUser(id);
+    await programKeys.erase(id);
+  });
 }
 
 let timer = null;
