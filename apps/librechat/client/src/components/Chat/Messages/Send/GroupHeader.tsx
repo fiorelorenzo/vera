@@ -192,7 +192,7 @@ export default function GroupHeader({ group, locked, onEdit }: GroupHeaderProps)
               0: 'value' in warning ? warning.value : '',
             })}
             {(warning.kind === 'unnamed_chat' || warning.kind === 'unnamed_person') && (
-              <span className="text-text-secondary block text-2xs">{warning.value}</span>
+              <span className="text-text-secondary text-2xs block">{warning.value}</span>
             )}
           </span>
         </p>
