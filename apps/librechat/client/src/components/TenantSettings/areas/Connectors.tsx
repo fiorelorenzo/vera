@@ -32,7 +32,7 @@ import { WIZARD_KEYS, rememberedWizard } from '../connectors/wizard/common';
 import { useCatalog } from '../connectors/wizard/api';
 import { credentialRefOf, keyStatus, voiceIndexesUsing } from '../connectors/ops';
 import { LinkedAccountsBlock } from '../linked/LinkedAccounts';
-import { PageVisits, ToolUse } from '../connectors/ToolUse';
+import { ToolUse } from '../connectors/ToolUse';
 import { useLinkedAccounts } from '../useLinkedAccounts';
 import type { AreaProps } from './types';
 
@@ -310,8 +310,6 @@ export default function Connectors(p: AreaProps) {
           return server ? serverTitle(server, p.lang) : name;
         }}
       />
-
-      <PageVisits />
 
       <PersonalConnectors people={p.state.personal ?? []} />
 

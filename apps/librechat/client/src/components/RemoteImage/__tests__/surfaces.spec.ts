@@ -60,6 +60,7 @@ const DRAWN: Readonly<Record<string, readonly [number, string]>> = {
   'client/src/components/MCP/McpOAuthDialog.tsx': [1, CATALOG],
   'client/src/components/Messages/Content/Mermaid/Mermaid.tsx': [2, LOCAL],
   'client/src/components/Messages/Content/Mermaid/MermaidDialog.tsx': [1, LOCAL],
+  'client/src/components/MyAgents/AgentFace.tsx': [1, CATALOG],
   'client/src/components/OAuth/Shell.tsx': [1, PACKAGED],
   'client/src/components/Outside/ConsentScreen.tsx': [1, PACKAGED],
   'client/src/components/PublishedArtifacts/ArtifactThumb.tsx': [1, SESSION],

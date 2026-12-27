@@ -20,15 +20,18 @@ export const COLUMNS = {
   agents: 'md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_12rem]',
   /** Every job that calls a model: the job, the model it is on, who pays, and the actions. */
   jobs: 'md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_11rem]',
-  /** Connectors and the linked accounts above them share it, so their columns start at the same x. */
+  /**
+   * Connectors and the linked accounts above them share it, so their columns start at the same x. In the three tables below, the floors and
+   * the gaps together stay within the 632px a table has in Settings on a 1024px window: more, and the actions are drawn outside the table.
+   */
   connectors:
-    'md:grid-cols-[minmax(12rem,2fr)_minmax(8rem,1fr)_minmax(3rem,0.5fr)_minmax(6rem,0.9fr)_minmax(9.25rem,1.2fr)]',
-  /** An administrator's browsers: the browser, its owner, the voices that use it, the sites it is signed in to, its state and two actions. */
+    'md:grid-cols-[minmax(9rem,2fr)_minmax(7.5rem,1fr)_minmax(3rem,0.5fr)_minmax(4rem,0.9fr)_minmax(9.25rem,1.2fr)]',
+  /** An administrator's browsers: the browser, its owner, the voices that use it, the sites it is signed in to, its state and two actions, one above the other. */
   browsers:
-    'md:grid-cols-[minmax(6.5rem,1fr)_minmax(10rem,1.2fr)_minmax(5rem,0.7fr)_minmax(8rem,1.3fr)_11.5rem_13rem]',
+    'md:grid-cols-[minmax(5rem,1fr)_minmax(6rem,1.2fr)_minmax(3.5rem,0.7fr)_minmax(6.5rem,1.3fr)_minmax(5.5rem,1fr)_minmax(6rem,1fr)]',
   /** A person's own browsers: the same without the owner. */
   browsersOwn:
-    'md:grid-cols-[minmax(7rem,1.2fr)_minmax(5.5rem,0.9fr)_minmax(9rem,1.6fr)_11.5rem_13rem]',
+    'md:grid-cols-[minmax(6rem,1.2fr)_minmax(4rem,0.9fr)_minmax(7rem,1.6fr)_minmax(6rem,1fr)_minmax(9.25rem,1.2fr)]',
   /** A repository: its name, its state and last fetch, who is offered it, the app on it, what the signed-in person can do, and Remove. */
   repos:
     'md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,1.4fr)_7rem]',

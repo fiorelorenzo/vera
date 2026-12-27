@@ -209,7 +209,7 @@ The table holds a service only where opening its start marks nothing as read and
 - A failed visit is that day's visit. One refused because a person holds the profile, or is being asked for a password on it, is tried at the next check.
 - A page that asks to sign in, or a sign-in the detector no longer sees, becomes one matter asking the person to take control of the profile and sign in. The page is left alone until the sign-in is back: the detector sees it again or sees a new session, or the person marks the matter done.
 
-Settings, Connectors lists the pages under what the checks use of each connector, with the last visit of each (`GET /api/tenant/initiative/visits`).
+The person's own Connections page lists their pages on the Browsers tab, with the last visit of each (`GET /api/tenant/initiative/visits`). What the checks use of each connector is on the same page's Connectors tab for their own connectors (`toolUse` of `GET /v1/connections`) and in Settings, Connectors for the shared ones: the Settings service decides which each reads.
 
 ### One new item, one voice
 
