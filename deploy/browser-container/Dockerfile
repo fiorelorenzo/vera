@@ -5,11 +5,11 @@
 #
 # What is pinned, and why each pin is the kind it is:
 #   - the base image by digest, so a moved `node:26-bookworm-slim` tag changes nothing here;
-#   - Chrome by exact version AND sha256 of the archive. Google's apt repository serves only
+#   - Chrome by exact version AND sha256 of the archive of the build's architecture (amd64 and arm64). Google's apt repository serves only
 #     the newest stable, so an apt pin stops existing within weeks; Chrome for Testing keeps
 #     every version at a fixed URL, and the digest makes "exactly these bytes" checkable
 #     (a pinned source, not a moving tag). CHROME_VERSION selects the
-#     URL and CHROME_SHA256 must match what it serves, so bumping one without the other fails the
+#     URL and the architecture's CHROME_SHA256 must match what it serves, so bumping one without the other fails the
 #     build instead of installing an unchecked file;
 #   - chrome-devtools-mcp by `package-lock.json` (package.json beside this file names the one
 #     dependency; `npm ci` installs exactly the locked tarball and fails on an integrity
@@ -26,11 +26,28 @@
 #
 # Nothing in the image holds a secret: the per-instance bearer arrives as an environment
 # variable at `docker run` (src/browsers/docker.mjs).
+# The archives of each architecture, one stage each: `TARGETARCH` picks the stage, so a build downloads its own architecture's archives only.
+ARG CHROME_VERSION=158.0.8127.36
+
+FROM scratch AS chrome-amd64
+ARG CHROME_VERSION
+ADD https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip /chrome.zip
+ADD https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-headless-shell-linux64.zip /shell.zip
+
+FROM scratch AS chrome-arm64
+ARG CHROME_VERSION
+ADD https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux-arm64/chrome-linux-arm64.zip /chrome.zip
+ADD https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux-arm64/chrome-headless-shell-linux-arm64.zip /shell.zip
+
+FROM chrome-${TARGETARCH} AS chrome-archives
+
 FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 
-ARG CHROME_VERSION=158.0.8127.36
+ARG TARGETARCH
 ARG CHROME_SHA256=dba9cc838e1ce269c33ea68170881127bd15d078fc3ca5891c90802819a4d7c7
 ARG CHROME_HEADLESS_SHELL_SHA256=2d3a23017323c54fd457a678e4351f895c4076d8050e39d5aa6247f93448b73a
+ARG CHROME_SHA256_ARM64=f811b64a50cbc73f94fda7b3f3b3bf62be5d9409b3207e6ead9b61e6706afffe
+ARG CHROME_HEADLESS_SHELL_SHA256_ARM64=176ee5c55486c22de43128871189061365ea28e881fc96016fd18e7cb59437c8
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -41,18 +58,19 @@ RUN apt-get update \
         tigervnc-standalone-server x11-xserver-utils openbox \
     && rm -rf /var/lib/apt/lists/*
 
-ADD https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip /tmp/chrome.zip
-RUN echo "${CHROME_SHA256}  /tmp/chrome.zip" | sha256sum -c \
-    && unzip -q /tmp/chrome.zip -d /opt \
-    && mv /opt/chrome-linux64 /opt/chrome \
-    && rm /tmp/chrome.zip
-
-# The same Chrome for Testing version without a window: what a profile runs until a handoff needs a screen (entrypoint.mjs, runtime.mjs).
-ADD https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-headless-shell-linux64.zip /tmp/shell.zip
-RUN echo "${CHROME_HEADLESS_SHELL_SHA256}  /tmp/shell.zip" | sha256sum -c \
-    && unzip -q /tmp/shell.zip -d /opt \
-    && mv /opt/chrome-headless-shell-linux64 /opt/chrome-headless-shell \
-    && rm /tmp/shell.zip
+# Chrome, and the same Chrome for Testing version without a window: what a profile runs until a handoff needs a screen (entrypoint.mjs, runtime.mjs). Each archive is checked against the sha256 of its own architecture.
+RUN --mount=type=bind,from=chrome-archives,target=/tmp/archives \
+    case "${TARGETARCH}" in \
+      amd64) platform=linux64; chrome="${CHROME_SHA256}"; shell="${CHROME_HEADLESS_SHELL_SHA256}" ;; \
+      arm64) platform=linux-arm64; chrome="${CHROME_SHA256_ARM64}"; shell="${CHROME_HEADLESS_SHELL_SHA256_ARM64}" ;; \
+      *) echo "Chrome for Testing has no pin for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && echo "${chrome}  /tmp/archives/chrome.zip" | sha256sum -c \
+    && echo "${shell}  /tmp/archives/shell.zip" | sha256sum -c \
+    && unzip -q /tmp/archives/chrome.zip -d /opt \
+    && mv "/opt/chrome-${platform}" /opt/chrome \
+    && unzip -q /tmp/archives/shell.zip -d /opt \
+    && mv "/opt/chrome-headless-shell-${platform}" /opt/chrome-headless-shell
 
 COPY package.json package-lock.json /opt/mcp/
 RUN cd /opt/mcp && npm ci --omit=dev --no-audit --no-fund

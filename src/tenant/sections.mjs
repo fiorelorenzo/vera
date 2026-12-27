@@ -22,8 +22,11 @@ import { SECTIONS, agentMode, holdsWeb } from "./capabilities.mjs";
 /** The bits a person always needs to talk to the voices: every voice is an agent, and its tools are MCP tools. */
 export const ALWAYS_BITS = Object.freeze({ AGENTS: ["USE"], MCP_SERVERS: ["USE"] });
 
-/** The head's own memory (LibreChat's panel of what it remembers) exists only where the deployment turns it on (`buildMemory`). */
-const nativeMemory = (tenant) => tenant?.models?.providers !== undefined;
+/**
+ * The head's own memory (LibreChat's panel of what it remembers) is off wherever Hindsight is the memory (`buildMemory`), and there the head takes these bits from every role at each start: a sync that
+ * gave them back would make a person's access depend on which of the two ran last.
+ */
+const nativeMemory = (tenant) => tenant?.models?.providers !== undefined && tenant.features?.memory !== true;
 
 /**
  * `{ <section>: { <TYPE>: [bits] } }`: the bits each section needs, for this tenant. A section the head has no bit for maps to

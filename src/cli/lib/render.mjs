@@ -49,7 +49,7 @@ const EARLIER_KEPT = 5;
 /**
  * Writes `liveAccessFile`: with the head's environment, which holds the same at its start, and by itself when people are added
  * to roles. Beside the current access it keeps the last one written under each earlier definition (`earlier`), for a head
- * that has not been recreated on the current one. The directory is what compose mounts, so the file is replaced by a rename.
+ * that has not been recreated on the current one (`dropEarlierAccess` takes them out once it has). The directory is what compose mounts, so the file is replaced by a rename.
  */
 function writeLiveAccess(tenant, outDir) {
   // As the head reads it from its environment, so the two compare value by value.
@@ -73,6 +73,19 @@ function writeLiveAccess(tenant, outDir) {
   writeFileSync(`${path}.tmp`, `${JSON.stringify({ tenantId: tenant.id, revision: createHash("sha1").update(JSON.stringify(access)).digest("hex"), access, earlier: [...earlier.values()].slice(0, EARLIER_KEPT) })}\n`);
   renameSync(`${path}.tmp`, path);
   return path;
+}
+
+/**
+ * Drops the earlier definitions, once the head runs the current one and reads them no more. They hold who had a role then: kept on, the file
+ * would go on naming a person who was removed or erased.
+ */
+export function dropEarlierAccess(outDir) {
+  const path = liveAccessFile(outDir);
+  if (!existsSync(path)) return;
+  const held = JSON.parse(readFileSync(path, "utf8"));
+  if (!held.earlier?.length) return;
+  writeFileSync(`${path}.tmp`, `${JSON.stringify({ ...held, earlier: [] })}\n`);
+  renameSync(`${path}.tmp`, path);
 }
 
 // Which `features` flags gate a `deploy/compose/compose.yml` service behind a Compose profile

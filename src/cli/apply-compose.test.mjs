@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { buildTenant, tenantFiles } from "../install/scaffold.mjs";
 import { composeFileFor } from "./lib/doctor.mjs";
 import { runApply } from "./lib/apply.mjs";
-import { runRender } from "./lib/render.mjs";
+import { dropEarlierAccess, runRender } from "./lib/render.mjs";
 import { askHeadToReload, refreshHead, runningHeadAccess } from "./lib/up.mjs";
 import { accessForHead } from "../tenant/access-export.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
@@ -201,6 +201,12 @@ test("render access writes who holds which role where compose mounts it, and not
     const changed = await add((text) => text.replace("admin@vera.example.test", "boss@vera.example.test"));
     assert.equal(changed.access.owner, "boss@vera.example.test");
     assert.deepEqual(changed.earlier, [written.access]);
+
+    // Once the head runs the current one, nobody who had a role only in an earlier one is named any more.
+    dropEarlierAccess(out);
+    const text = readFileSync(join(out, "live", "access.json"), "utf8");
+    assert.deepEqual(JSON.parse(text), { ...changed, earlier: [] });
+    assert.ok(!text.includes("admin@vera.example.test"));
   } finally {
     saved === undefined ? delete process.env.VERA_TENANT_DIR : (process.env.VERA_TENANT_DIR = saved);
     rmSync(dir, { recursive: true, force: true });

@@ -182,6 +182,16 @@ test("the USER document is converged only on the bits the member's sections touc
   assert.equal(planMember(personal, seeded)[0].permissions.AGENTS.CREATE, true);
 });
 
+test("where Hindsight is the memory the head's own memory bits are off for everyone, as a start of the head leaves them, whatever ran last", () => {
+  const hindsight = { ...T, features: { ...T.features, memory: true } };
+  // What the head writes at each start with `memory.disabled: true` (`packages/api/src/app/permissions.ts`).
+  const started = { USE: false, CREATE: false, UPDATE: false, READ: false };
+  const user = { permissions: { ...planMember(hindsight, { permissions: {} })[0].permissions, MEMORIES: started } };
+  assert.deepEqual(planMember(hindsight, user), [], "a sync after a start gives nothing back");
+  assert.deepEqual({ ...renderPermissions(role({ sections: ["memory"] }), hindsight).MEMORIES }, { ...started, OPT_OUT: false }, "nor to a role that sees the memory page, which is Vera's own");
+  assert.equal(planMember({ ...T, features: { ...T.features, memory: false } }, user)[0].permissions.MEMORIES.READ, true, "with no Hindsight the head's own memory follows the section");
+});
+
 // --- buildPlan against a stand-in admin API --------------------------------------------------
 
 /** A tenant built from the acme fixture with `roles` swapped in (fixture + roles must
