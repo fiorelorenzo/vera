@@ -17,9 +17,9 @@ async function remembered({ stack, client, transcript }) {
   const patched = await fetch(`${stack.origin}/api/agents/${agentId}`, { method: "PATCH", headers, body: JSON.stringify({ tool_options: { ...agent.tool_options, [tool]: { ...agent.tool_options?.[tool], approval_mode: "chat", approval_revision: randomUUID() } } }) });
   if (!patched.ok) return [`the agent took no approval mode: ${patched.status} ${(await patched.text()).slice(0, 300)}`];
   stack.double.resetMcpCalls();
-  const first = await driveTurn({ ...read, decisions: ["approve"] }, { client, transcript, base: stack.origin });
+  const first = await driveTurn({ ...read, text: "[det:remember-first] read this week's issues", decisions: ["approve"] }, { client, transcript, base: stack.origin });
   if (first.cards.length !== 1) return [`the first call raised ${first.cards.length} cards, not one`];
-  const again = await driveTurn({ ...read, decisions: [], after: { conversationId: first.conversationId, parentMessageId: first.replyId } }, { client, transcript, base: stack.origin });
+  const again = await driveTurn({ ...read, text: "[det:remember-again] read them again", decisions: [], after: { conversationId: first.conversationId, parentMessageId: first.replyId } }, { client, transcript, base: stack.origin });
   const ran = stack.double.mcpCalls().filter((call) => call.tool === read.expect.mcpCalls[0].tool).length;
   return [...(again.cards.length === 0 ? [] : ["the remembered approval asked again"]), ...(ran === 2 ? [] : [`the call ran ${ran} times, not twice`])];
 }
