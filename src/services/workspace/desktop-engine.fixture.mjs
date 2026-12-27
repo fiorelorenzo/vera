@@ -1,22 +1,37 @@
-// A fake of what a desktop asks of the Docker daemon, over a socket, running nothing: the calls of the Engine API the adapter makes, and for each started container a fake front
-// listening on a Unix socket in the directory the create body binds at /run/desktop, as the image's own does. `hostRoot` of the tests is the root itself, so a bind's source is the
+// A fake of what a desktop asks of the Docker daemon, over a socket, running nothing: the calls of the Engine API the adapter makes, and for each started container the image's own `dial`
+// connecting to the socket in the directory the create body binds at /run/desktop, with a fake front behind it. `hostRoot` of the tests is the root itself, so a bind's source is the
 // directory this process sees.
-import { chmodSync, closeSync, openSync } from "node:fs";
+import { closeSync, openSync } from "node:fs";
 import { createServer } from "node:http";
-import { DESKTOP_RUN, DESKTOP_DOCUMENTS } from "./desktop-shape.mjs";
+import { dial } from "../../../deploy/desktop-container/front.mjs";
+import { DESKTOP_RUN, DESKTOP_SOCKET } from "./desktop-shape.mjs";
 
 const json = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
-  res.end(body === undefined ? "" : JSON.stringify(body));
+  res.end(JSON.stringify(body));
 };
 
-/** The front's default: the health the service waits for, then an echo behind the bearer of this desktop. */
+/** The front's default: health as the image says it, one document in and back, then an echo behind the bearer of this desktop. */
 function front(req, res, container) {
-  if (req.url === "/health") return json(res, container.ready ? 200 : 503, { ok: container.ready });
+  const url = new URL(req.url, "http://front");
+  if (url.pathname === "/health") {
+    const ready = container.document !== null && container.ready;
+    return json(res, ready ? 200 : 503, { ok: ready, ...(container.document === null ? { waiting: true } : {}) });
+  }
   if (req.headers.authorization !== `Bearer ${container.token}`) return json(res, 401, { error: "unauthorized" });
   const chunks = [];
   req.on("data", (chunk) => chunks.push(chunk));
-  req.on("end", () => json(res, 200, { desktop: container.name, method: req.method, path: req.url, body: Buffer.concat(chunks).toString("utf8") }));
+  req.on("end", () => {
+    const body = Buffer.concat(chunks);
+    if (url.pathname !== "/document") return json(res, 200, { desktop: container.name, method: req.method, path: req.url, body: body.toString("utf8") });
+    if (req.method === "PUT") {
+      container.document = { name: url.searchParams.get("name"), app: url.searchParams.get("app"), bytes: body };
+      return json(res, 200, { ok: true });
+    }
+    if (container.document?.name !== url.searchParams.get("name")) return json(res, 404, { error: "not found" });
+    res.writeHead(200, { "content-type": "application/octet-stream" });
+    res.end(container.document.bytes);
+  });
 }
 
 export function fakeEngine() {
@@ -24,10 +39,10 @@ export function fakeEngine() {
   const containers = new Map();
   const engine = {
     containers,
-    /** How the fronts of containers started from now on answer. */
+    /** How the fronts of containers created from now on answer. */
     behaviour: front,
     front,
-    /** Whether a started front says it is ready. */
+    /** Whether a started front that has its document says it is ready. */
     ready: true,
     /** A container started from now on ends at once, saying this. */
     exitsWith: null,
@@ -36,24 +51,21 @@ export function fakeEngine() {
       const container = containers.get(name);
       container.running = false;
       container.said = said;
-      await container.close();
+      container.close();
     },
   };
 
-  async function start(container) {
+  function start(container) {
     container.running = true;
     if (engine.exitsWith !== null) return engine.exit(container.name, engine.exitsWith);
-    // Bound through a descriptor of its directory: the whole path is longer than a Unix socket's may be.
-    const fd = openSync(container.sock, "r");
-    const server = createServer((req, res) => container.behaviour(req, res, container));
-    await new Promise((resolve) => server.listen(`/proc/self/fd/${fd}/front.sock`, resolve));
-    chmodSync(`/proc/self/fd/${fd}/front.sock`, 0o666);
-    container.close = () =>
-      new Promise((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve(closeSync(fd)));
-        container.close = async () => {};
-      });
+    // Reached through a descriptor of its directory: the whole path is longer than a Unix socket's may be.
+    const fd = openSync(container.run, "r");
+    const stop = dial(createServer((req, res) => container.behaviour(req, res, container)), `/proc/self/fd/${fd}/${DESKTOP_SOCKET}`, { retryMs: 10 });
+    container.close = () => {
+      stop();
+      closeSync(fd);
+      container.close = () => {};
+    };
   }
 
   const server = createServer(async (req, res) => {
@@ -68,12 +80,11 @@ export function fakeEngine() {
     if (pathname === "/containers/create") {
       const name = searchParams.get("name");
       const body = JSON.parse(Buffer.concat(chunks));
-      const bind = (to) => body.HostConfig.Binds.map((entry) => entry.split(":")).find(([, at]) => at === to)?.[0];
       containers.set(name, {
-        name, body, running: false, said: "",
+        name, body, running: false, said: "", document: null,
         token: body.Env.find((entry) => entry.startsWith("DESKTOP_TOKEN="))?.slice("DESKTOP_TOKEN=".length),
-        sock: bind(DESKTOP_RUN), documents: bind(DESKTOP_DOCUMENTS),
-        ready: engine.ready, behaviour: engine.behaviour, close: async () => {},
+        run: body.HostConfig.Binds.map((entry) => entry.split(":")).find(([, at]) => at === DESKTOP_RUN)?.[0],
+        ready: engine.ready, behaviour: engine.behaviour, close: () => {},
       });
       return json(res, 201, { Id: name });
     }
@@ -82,13 +93,13 @@ export function fakeEngine() {
     if (!container) return json(res, 404, { message: "No such container" });
     if (req.method === "DELETE") {
       if (engine.refusesRemove) return json(res, 500, { message: "device or resource busy" });
-      await container.close();
+      container.close();
       containers.delete(container.name);
-      return json(res, 204);
+      return res.writeHead(204).end();
     }
     if (verb === "start") {
       await start(container);
-      return json(res, 204);
+      return res.writeHead(204).end();
     }
     if (verb === "json") return json(res, 200, { Name: `/${container.name}`, State: { Running: container.running }, Config: { Labels: container.body.Labels } });
     const said = Buffer.from(`${container.said}\n`);
@@ -101,7 +112,7 @@ export function fakeEngine() {
 
   engine.listen = (socket) => new Promise((resolve) => server.listen(socket, resolve));
   engine.close = async () => {
-    for (const container of containers.values()) await container.close();
+    for (const container of containers.values()) container.close();
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   };

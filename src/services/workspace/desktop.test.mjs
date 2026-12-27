@@ -1,10 +1,9 @@
 // Desktops (`desktop.mjs`, `desktop-runtime.mjs`) against the real sandbox guard and a fake engine that runs nothing: whose each one is, what they share (nothing), their limits and every
 // way they end. The real containers are `desktop-docker.test.mjs`.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
-import { createServer as createNetServer } from "node:net";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -15,7 +14,8 @@ import { MEMORY_FLOOR_GB } from "../../shared/host-memory.mjs";
 import { DESKTOP_MAX_MS, NO_DESKTOP, createDesktops, stayAwakeAt } from "./desktop.mjs";
 import { fakeEngine } from "./desktop-engine.fixture.mjs";
 import { desktopRuntime } from "./desktop-runtime.mjs";
-import { DESKTOP_DISK_ENTRIES, DESKTOP_DOCUMENT_BYTES } from "./desktop-shape.mjs";
+import { LINK_WAITING } from "./desktop-link.mjs";
+import { DESKTOP_DOCUMENT_BYTES } from "./desktop-shape.mjs";
 import { dockerClient } from "./docker-api.mjs";
 import { eraseWorkspacePerson, workspaceRemaining } from "./erase.mjs";
 import { createWorkspace } from "./workspace.mjs";
@@ -95,7 +95,7 @@ test("somebody else's desktop is as absent as none: another person, and another 
   await desktops.open({ userId: BEN, voice: "chat" }, { document: DOCUMENT });
   const [first, second] = running(engine);
   assert.notEqual(first.token, second.token);
-  assert.notEqual(first.sock, second.sock);
+  assert.notEqual(first.run, second.run);
   assert.equal(answer(await desktops.call(ana, { path: "/accessibility/windows" })).desktop, first.name);
   assert.equal(answer(await desktops.call({ userId: BEN, voice: "chat" }, { path: "/accessibility/windows" })).desktop, second.name);
 });
@@ -113,16 +113,14 @@ test("every opening is new: container, directory and bearer, and nothing of the 
   const { desktops, engine, root } = await installation(t);
   await desktops.open(ana, { document: DOCUMENT });
   const [first] = running(engine);
-  writeFileSync(join(first.documents, "left-behind.txt"), "by the first");
   await desktops.close(ana);
   await desktops.open(ana, { app: "writer" });
   const [second] = running(engine);
   assert.notEqual(second.name, first.name);
   assert.notEqual(second.token, first.token);
-  assert.notEqual(second.documents, first.documents);
-  assert.equal(existsSync(first.documents), false);
+  assert.notEqual(second.run, first.run);
+  assert.equal(existsSync(first.run), false);
   assert.equal(directories(root).length, 1);
-  assert.deepEqual(await desktops.read(ana, "left-behind.txt"), { ok: false, error: "the desktop has no file of that name that can be read" });
   assert.deepEqual(await desktops.read(ana, "report.ods"), { ok: false, error: "the desktop has no file of that name that can be read" });
 });
 
@@ -210,22 +208,6 @@ test("a desktop that ended by itself is closed: the next look, or the next call,
   assert.deepEqual(directories(root), []);
 });
 
-test("one that writes more than a desktop may is closed, and a link to elsewhere counts for nothing", async (t) => {
-  const { desktops, engine, root } = await installation(t);
-  await desktops.open(ana);
-  const [{ documents }] = running(engine);
-  const elsewhere = join(root, "elsewhere");
-  mkdirSync(elsewhere);
-  for (let i = 0; i <= DESKTOP_DISK_ENTRIES; i++) writeFileSync(join(elsewhere, String(i)), "");
-  symlinkSync(elsewhere, join(documents, "link"));
-  await desktops.tick();
-  assert.equal(desktops.state(ana).open, true);
-  for (let i = 0; i <= DESKTOP_DISK_ENTRIES; i++) writeFileSync(join(documents, String(i)), "");
-  await desktops.tick();
-  assert.equal(desktops.state(ana).open, false);
-  assert.equal(readdirSync(elsewhere).length, DESKTOP_DISK_ENTRIES + 1, "what the link named is left alone");
-});
-
 test("the service stopping closes every desktop and opens no more; it is kept awake only while one is open", async (t) => {
   let woken = 0;
   const { desktops, engine, root } = await installation(t, { stayAwake: () => (woken += 1) });
@@ -274,7 +256,7 @@ test("what a service that died left is removed at the next start: its containers
   await desktops.open(ana);
   await desktops.open(ben);
   mkdirSync(join(root, "desktops", `u-${ANA}`, "studio", "1".repeat(32), "documents"), { recursive: true });
-  engine.containers.set("vera-desktop-other--x", { name: "vera-desktop-other--x", body: { Labels: { "com.vera.desktop": "true", "com.vera.desktop.tenant": "other" } }, close: async () => {} });
+  engine.containers.set("vera-desktop-other--x", { name: "vera-desktop-other--x", body: { Labels: { "com.vera.desktop": "true", "com.vera.desktop.tenant": "other" } }, close: () => {} });
   const next = make();
   await next.sweep();
   assert.deepEqual([...engine.containers.keys()], ["vera-desktop-other--x"], "another tenant's is not this service's to remove");
@@ -307,41 +289,32 @@ test("ending a person's access closes their desktops, one still opening too, and
   assert.equal(desktops.state(ben).open, true);
 });
 
-test("a socket a desktop swapped for a link is never connected to", async (t) => {
+test("a desktop can make this process hold only so much: connections past the limit, waiting ones and unasked words are dropped, and others are still served", async (t) => {
   const { desktops, engine, root } = await installation(t);
   await desktops.open(ana);
-  let reached = 0;
-  const decoy = createNetServer((socket) => ((reached += 1), socket.destroy()));
-  await new Promise((resolve) => decoy.listen(join(root, "x.sock"), resolve));
-  t.after(() => decoy.close());
-  const [{ sock }] = running(engine);
-  unlinkSync(join(sock, "front.sock"));
-  symlinkSync(join(root, "x.sock"), join(sock, "front.sock"));
-  assert.deepEqual(await desktops.call(ana, { path: "/accessibility/windows" }), { ok: false, error: "the desktop did not answer" });
-  unlinkSync(join(sock, "front.sock"));
-  writeFileSync(join(sock, "front.sock"), "not a socket");
-  assert.equal((await desktops.call(ana, { path: "/accessibility/windows" })).ok, false);
-  assert.equal(reached, 0);
-});
-
-test("a document a desktop swapped for a link, a second name, a pipe or something too big is not read", async (t) => {
-  const { desktops, engine, root } = await installation(t);
-  await desktops.open(ana, { document: DOCUMENT });
-  const [{ documents }] = running(engine);
-  writeFileSync(join(root, "secret.txt"), "another's");
-  const path = join(documents, "report.ods");
-  const unreadable = async (make) => {
-    rmSync(path, { force: true });
-    make();
-    assert.deepEqual(await desktops.read(ana), { ok: false, error: "the desktop has no file of that name that can be read" });
+  await desktops.open(ben);
+  const [{ run }] = running(engine);
+  const fd = openSync(run, "r");
+  t.after(() => closeSync(fd));
+  const flood = [];
+  let closed = 0;
+  for (let i = 0; i < 300; i++) {
+    const socket = connect(`/proc/self/fd/${fd}/front.sock`);
+    socket.on("error", () => {});
+    socket.on("close", () => (closed += 1));
+    flood.push(socket);
+  }
+  t.after(() => flood.forEach((socket) => socket.destroy()));
+  const until = async (condition) => {
+    for (let i = 0; i < 500 && !condition(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(condition(), `${closed} closed`);
   };
-  await unreadable(() => symlinkSync(join(root, "secret.txt"), path));
-  await unreadable(() => linkSync(join(root, "secret.txt"), path));
-  await unreadable(() => execFileSync("mkfifo", [path]));
-  await unreadable(() => writeFileSync(path, Buffer.alloc(DESKTOP_DOCUMENT_BYTES + 1)));
-  await unreadable(() => mkdirSync(path));
-  assert.equal((await desktops.read(ana, "../documents/report.ods")).ok, false);
-  assert.equal(readFileSync(join(root, "secret.txt"), "utf8"), "another's");
+  await until(() => closed >= 300 - LINK_WAITING);
+  for (const socket of flood) if (!socket.destroyed) socket.write("unasked");
+  await until(() => closed === 300);
+  assert.equal((await desktops.call(ben, { path: "/accessibility/windows" })).status, 200);
+  assert.equal((await desktops.call(ana, { path: "/accessibility/windows" })).status, 200, "the desktop's own front connects again");
+  assert.equal(createWorkspace({ dir: root }) !== null, true);
 });
 
 test("an answer that is too long, or one that never ends, is bounded", async (t) => {
@@ -386,4 +359,37 @@ test("one that will not be removed keeps its place, is not reachable, and is rem
   assert.equal(engine.containers.size, 0);
   assert.deepEqual(directories(root), []);
   assert.equal((await desktops.open(ben)).ok, true);
+});
+
+test("a leftover that will not go counts against the limit, keeps an erasure from being done and goes at a later look", async (t) => {
+  const { desktops, engine, make, root } = await installation(t);
+  await desktops.open(ana);
+  engine.refusesRemove = true;
+  const next = make({ atOnce: 1 });
+  await next.sweep();
+  assert.match((await next.open(ben)).error, /at most 1/, "it is still up, so it counts");
+  await assert.rejects(next.closePerson(ANA), /could not be removed/);
+  engine.refusesRemove = false;
+  await next.tick();
+  assert.equal(engine.containers.size, 0);
+  assert.deepEqual(directories(root), []);
+  assert.equal((await next.open(ben)).ok, true);
+});
+
+test("closing for a person removes what the runtime still holds of theirs from before, and waits for the start's sweep", async (t) => {
+  const { desktops, engine, make, root } = await installation(t);
+  await desktops.open(ana);
+  await desktops.open(ben);
+  const next = make();
+  const swept = next.sweep({ attempts: 1 });
+  await next.closePerson(ANA);
+  await swept;
+  assert.equal(engine.containers.size, 0, "the sweep took both");
+  await desktops.close(ana);
+  await desktops.close(ben);
+  await desktops.open(ana);
+  await desktops.open({ userId: ANA, voice: "studio" });
+  await make().closePerson(ANA);
+  assert.equal(engine.containers.size, 0);
+  assert.equal(existsSync(join(root, "desktops", `u-${ANA}`)), false);
 });

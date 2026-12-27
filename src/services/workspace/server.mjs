@@ -74,22 +74,20 @@ const sandbox = process.env.DOCKER_HOST
 if (!sandbox) log({ level: "warn", msg: "DOCKER_HOST is not set: workspace_run is not available" });
 // A run the last service did not live to end left its container behind: it is removed first. The files do not wait for it: a daemon that is not there only costs the runs.
 sandbox?.sweep().catch((error) => log({ level: "warn", msg: "the leftover sandbox containers could not be swept", error: error.message }));
-const desktopImage = process.env.VERA_DESKTOP_IMAGE || null;
-let desktops = null;
-if (tenant.features.desktop) {
-  if (!process.env.DOCKER_HOST || !desktopImage) log({ level: "warn", msg: "features.desktop is on and there is no desktop: DOCKER_HOST or VERA_DESKTOP_IMAGE is not set" });
-  else {
-    desktops = createDesktops({
+// Desktops (experimental). The service is made wherever Docker is reached, the feature on or off: what was left of one is removed, and a person's closed, either way.
+const desktopImage = (tenant.features.desktop && process.env.VERA_DESKTOP_IMAGE) || null;
+if (tenant.features.desktop && !(process.env.DOCKER_HOST && desktopImage)) log({ level: "warn", msg: "features.desktop is on and no desktop opens: DOCKER_HOST or VERA_DESKTOP_IMAGE is not set" });
+const desktops = process.env.DOCKER_HOST
+  ? createDesktops({
       runs: desktopRuntime({ client: dockerClient({ socketPath: socketOf(process.env.DOCKER_HOST) }), root: dir, hostRoot, tenantId: tenant.id }),
       tenantId: tenant.id,
       image: desktopImage,
       ...tenant.desktop,
       stayAwake: stayAwakeAt(tenant.servers.find((entry) => entry.name === "workspace").transport.url),
       log,
-    });
-    desktops.sweep().catch((error) => log({ level: "warn", msg: "the leftover desktops could not be swept", error: error.message }));
-  }
-}
+    })
+  : null;
+desktops?.sweep().catch((error) => log({ level: "warn", msg: "the leftover desktops could not be swept", error: error.message }));
 // The file a browser mount saves (`POST /v1/save`, save.mjs) and a link `workspace_import` fetches are judged against the tenant file as it is now, so a voice or a mount taken away stops at once; the last copy that loaded is kept while the file is mid-edit.
 const settings = fileSettings(process.env.VERA_TENANT_DIR);
 const freshTenant = () => settings.current() ?? tenant;

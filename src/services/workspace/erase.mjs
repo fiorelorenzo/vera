@@ -17,8 +17,8 @@ export async function workspaceRemaining({ workspace, egress }, { userId }) {
  */
 export async function eraseWorkspacePerson({ workspace, sandbox, desktops = null, egress }, { userId }) {
   await sandbox?.stopPerson(userId);
-  await desktops?.closePerson(userId);
-  const files = outcome(Number(await workspace.erasePerson(userId)));
+  const closed = (await desktops?.closePerson(userId)) ?? 0;
+  const files = outcome(closed + Number(await workspace.erasePerson(userId)));
   if (!egress) return { files, "sandbox-logs": outcome(0) };
   const forgotten = await egress.forget({ userId });
   return { files, "sandbox-logs": forgotten.ok ? outcome(forgotten.removed ?? 0) : failed(forgotten.error) };

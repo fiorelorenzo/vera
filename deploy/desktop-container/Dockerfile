@@ -57,14 +57,11 @@ COPY entrypoint.mjs front.mjs document.mjs watch.py /opt/desktop/
 # Made readable here, not taken from the checkout, which a restrictive umask may have made 0600.
 RUN chmod -R a+rX /opt/desktop /opt/noca /usr/lib/libreoffice/share/registry/zz-lockdown.xcd
 
-# Uid 1000 (Ubuntu's own `ubuntu`), the user of the service that owns the desktop's two directories and removes them.
-# The document directory and the one the front's socket is in are the caller's to bind.
-RUN mkdir -p /data/documents /run/desktop \
-    && chown 1000:1000 /data/documents /run/desktop
+# Uid 1000 (Ubuntu's own `ubuntu`), the user of the service that owns the desktop. The document directory is a tmpfs and /run/desktop, where the
+# service's socket is, a read-only bind: nothing of a desktop is written on the host.
+RUN mkdir -p /data/documents /run/desktop
 
 USER 1000:1000
 ENV HOME=/tmp
 WORKDIR /opt/desktop
-HEALTHCHECK --interval=5s --timeout=3s --start-period=15s --retries=6 \
-    CMD node -e "require('node:http').get({socketPath:'/run/desktop/front.sock',path:'/health'},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
 ENTRYPOINT ["node", "/opt/desktop/entrypoint.mjs"]

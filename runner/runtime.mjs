@@ -15,14 +15,11 @@
 //     port      { host, inside }: the loopback port it answers on, which the caller chose
 //     outbound  absent: closed. Else one of the forms the adapter takes: { allow: [host] | "public" }, { proxy: dir }, { open: true | network }
 //
-// Two things a caller does with an instance that does not depend on a port it chose or on a directory it shares with it, so that the same
-// caller works where neither exists: `call` it (`can.call`), and put a file in and read one out (`can.files`).
+// One thing a caller does with an instance that does not depend on a port it chose or on a directory it shares with it, so that the same
+// caller works where neither exists: `call` it (`can.call`).
 //
 //   call(handle, { method, path, headers, body, signal })  one HTTP request to what the instance serves to its caller alone: resolves with the
 //                                                          response (a stream of `node:http`'s kind); the caller bounds its time and length
-//   put(handle, name, bytes)        one new file of its own documents, by name, never over one that is there
-//   read(handle, name, { maxBytes })  that file's bytes, or null when there is no plain file of that name of at most `maxBytes`; it follows no link
-//   used(handle)                    the bytes the instance has written where it can write outside its memory, `Infinity` when it cannot be told
 
 export const USES = Object.freeze(["browser", "file-run", "check", "card-run", "desktop"]);
 
@@ -35,7 +32,6 @@ const VERBS = Object.freeze({
   disks: ["disks"],
   sweep: ["list"], // what is left after a crash
   call: ["call"], // answers HTTP to its caller alone
-  files: ["put", "read", "used"],
 });
 
 /** Throws unless the spec says whose it is and asks only for what the adapter does: before anything is made. */
@@ -57,7 +53,7 @@ function assertSpec({ owner, port, outbound, ...asked }, can) {
 }
 
 /**
- * An adapter: `can` is `{ job?, attach?, service?, suspend?, disks?, sweep?, call?, files?, port?, outbound: [forms], takes: [fields],
+ * An adapter: `can` is `{ job?, attach?, service?, suspend?, disks?, sweep?, call?, port?, outbound: [forms], takes: [fields],
  * limits: [keys], secrets?: [names] }` (`takes`: the spec's fields beyond `owner`, `port` and `outbound`; `secrets`: where only those names
  * reach the program), `verbs` what goes with it (and any helper of its own).
  */

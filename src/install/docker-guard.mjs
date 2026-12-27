@@ -37,8 +37,8 @@ import { HELPER_LABEL, HELPER_NAME, HELPER_PREFIX, TARGET_AT, VOLUME_AT, VOLUME_
 import { SANDBOX_CHECK_ENV, SANDBOX_CHECK_LABEL, SANDBOX_REGISTRIES_NAME, SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_LEASE_TOKEN, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_OFFLINE_ENV, SANDBOX_OFFLINE_LABEL, SANDBOX_SCRATCH, SANDBOX_SCRATCH_NAME, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
 import { UPDATER_LABEL, UPDATER_NAME, UPDATER_PREFIX, updaterCreateProblem, updaterWhy } from "./update/helper.mjs";
 import {
-  DESKTOP_HANDLE, DESKTOP_HOST_KEYS, DESKTOP_ID_LABEL, DESKTOP_KINDS, DESKTOP_LABEL, DESKTOP_NANO_CPUS, DESKTOP_PERSON_LABEL, DESKTOP_PIDS, DESKTOP_PREFIX, DESKTOP_TENANT_LABEL,
-  DESKTOP_TOKEN, DESKTOP_TOP_KEYS, DESKTOP_USER, DESKTOP_VOICE_LABEL, desktopCreateBody, desktopHandle, desktopLabels, desktopName, documentName,
+  DESKTOP_HANDLE, DESKTOP_HOST_KEYS, DESKTOP_ID_LABEL, DESKTOP_LABEL, DESKTOP_NANO_CPUS, DESKTOP_PERSON_LABEL, DESKTOP_PIDS, DESKTOP_PREFIX, DESKTOP_TENANT_LABEL,
+  DESKTOP_TOKEN, DESKTOP_TOP_KEYS, DESKTOP_USER, DESKTOP_VOICE_LABEL, desktopCreateBody, desktopHandle, desktopLabels, desktopName,
 } from "../services/workspace/desktop-shape.mjs";
 
 /** The deny-by-default shape of what this guard lets through, built from the tenant. */
@@ -261,8 +261,8 @@ const SANDBOX_LOG_SIZE = /^(\d{1,5})m$/;
  * person, read-only, at `/run/vera/egress`. That directory holds the one socket of that person's proxy, so a run reaches the internet only through the proxy of the person it runs for, and no
  * run is ever given the root (another person's directory, the control socket) or a socket of its own making. Without `egressRoot` the guard allows two binds and a run has no way out.
  *
- * With `features.desktop` and a desktop image the same service may also keep desktops open (`src/services/workspace/desktop-shape.mjs`, `checkDesktopCreate`); without either, the guard
- * refuses every call about one.
+ * With `features.desktop` and a desktop image the same service may also keep desktops open (`src/services/workspace/desktop-shape.mjs`, `checkDesktopCreate`). Without either it may still
+ * list, inspect and remove this tenant's desktops, so that one left from before is cleared away, and nothing else.
  *
  * @param {{ id: string, workspace?: { jobs: { cpus: number, memoryMb: number, outputMb: number } }, features?: { desktop?: boolean }, desktop?: { memoryMb: number } }} tenant
  * @param {{ image?: string, workspaceRoot: string, egressRoot?: string, desktopImage?: string }} options `image` is the release's sandbox image or the tenant's own; without one no run is allowed.
@@ -281,14 +281,14 @@ export function sandboxPolicyFromTenant(tenant, { image, workspaceRoot, egressRo
     }
   }
   // An installation whose release names no sandbox image still runs this guard (the workspace service waits for it): it allows no run, and says why.
-  const desktop = tenant.features?.desktop && desktopImage && desktopImage !== image ? { image: desktopImage, memory: tenant.desktop.memoryMb * 1024 ** 2, prefix: DESKTOP_PREFIX(tenant.id) } : null;
+  const desktop = tenant.features?.desktop && desktopImage && desktopImage !== image ? { image: desktopImage, memory: tenant.desktop.memoryMb * 1024 ** 2 } : null;
   return { kind: "sandbox", tenantId: tenant.id, image: image || null, prefix: SANDBOX_PREFIX(tenant.id), label: SANDBOX_LABEL, workspace: root, egress, desktop, caps: capsOf(tenant.workspace.jobs), ids: new Map() };
 }
 
 /**
  * One desktop's container-create body against the confined shape, as strictly as a run's: the desktop image, uid 1000, no capability, no privilege gain, Docker's own seccomp profile, a
- * read-only root with one bounded tmpfs, no network at all, bounded memory (no swap), processes, CPU, file size and log, the image's own command, a fixed set of environment names, and
- * the two directories of ONE person, voice and desktop, which are the ones its labels and its name say.
+ * read-only root with two bounded tmpfs, no network at all, bounded memory (no swap), processes, CPU and log, no core file, the image's own command, its bearer as its one variable, and,
+ * read-only, the directory of ONE person, voice and desktop, which is the one its labels and its name say. No writable bind.
  * @returns {string | null}
  */
 export function checkDesktopCreate(policy, name, body) {
@@ -309,18 +309,13 @@ export function checkDesktopCreate(policy, name, body) {
   }
   if (name !== desktopName({ tenant: policy.tenantId, person, voice, id })) return "a desktop is named after its own tenant, person, voice and id";
   const env = Array.isArray(body.Env) ? body.Env.map(String) : [];
-  const [token, opens] = env;
-  const kind = /^DESKTOP_APP=(.*)$/s.exec(opens ?? "")?.[1];
-  const file = /^DESKTOP_DOCUMENT=(.*)$/s.exec(opens ?? "")?.[1];
-  if (env.length !== 2 || !DESKTOP_TOKEN.test(/^DESKTOP_TOKEN=(.*)$/s.exec(token)?.[1] ?? "") || !(DESKTOP_KINDS.includes(kind) || documentName(file))) {
-    return "a desktop's environment is DESKTOP_TOKEN and one of DESKTOP_APP or DESKTOP_DOCUMENT, nothing else";
-  }
+  if (env.length !== 1 || !DESKTOP_TOKEN.test(/^DESKTOP_TOKEN=(.*)$/s.exec(env[0])?.[1] ?? "")) return "a desktop's environment is its DESKTOP_TOKEN and nothing else";
   const host = body.HostConfig ?? {};
   if (!objectOrNull(host)) return "HostConfig is not an object";
   if (host.Privileged) return "a privileged container is refused";
   const strayHost = unknownKey(host, DESKTOP_HOST_KEYS);
   if (strayHost) return `host setting ${strayHost} is refused: a desktop sets only ${[...DESKTOP_HOST_KEYS].join(", ")}`;
-  const expected = desktopCreateBody({ image: body.Image, tenant: policy.tenantId, person, voice, id, hostRoot: policy.workspace, token: "", app: "writer", memory: 1 }).HostConfig;
+  const expected = desktopCreateBody({ image: body.Image, tenant: policy.tenantId, person, voice, id, hostRoot: policy.workspace, token: "", memory: 1 }).HostConfig;
   // Every other host setting is the one the service builds, key for key.
   for (const key of ["Binds", "NetworkMode", "AutoRemove", "Init", "CapDrop", "SecurityOpt", "ReadonlyRootfs", "Tmpfs", "Ulimits", "LogConfig"]) {
     if (!isDeepStrictEqual(host[key], expected[key])) return `a desktop's ${key} is ${JSON.stringify(expected[key])}`;
@@ -460,10 +455,10 @@ export function decideSandbox(policy, { method, path, query = new URLSearchParam
     } catch {
       // not JSON: refused below
     }
-    const lists = [[`${policy.label}=true`], ...(policy.desktop ? [[`${DESKTOP_LABEL}=true`, `${DESKTOP_TENANT_LABEL}=${policy.tenantId}`]] : [])];
-    return lists.some((label) => JSON.stringify(filters) === JSON.stringify({ label })) ? { allow: true } : no(`the one list a sandbox run's service may ask for is the containers labelled ${policy.label}=true, or, with desktops, this tenant's`);
+    const lists = [[`${policy.label}=true`], [`${DESKTOP_LABEL}=true`, `${DESKTOP_TENANT_LABEL}=${policy.tenantId}`]];
+    return lists.some((label) => JSON.stringify(filters) === JSON.stringify({ label })) ? { allow: true } : no(`the one list a sandbox run's service may ask for is the containers labelled ${policy.label}=true, or this tenant's desktops`);
   }
-  const desktopRef = (name) => policy.desktop !== null && typeof name === "string" && name.startsWith(policy.desktop.prefix);
+  const desktopRef = (name) => typeof name === "string" && name.startsWith(DESKTOP_PREFIX(policy.tenantId));
   if (method === "POST" && p === "/containers/create") {
     const name = query.get("name");
     if (desktopRef(name)) {
@@ -481,7 +476,9 @@ export function decideSandbox(policy, { method, path, query = new URLSearchParam
     if (desktopRef(name)) {
       // Every verb, the ones that read included (an inspect shows the desktop's bearer), on a container this tenant's service made and no other.
       const owns = { kind: "container", name: ref, label: [DESKTOP_TENANT_LABEL, policy.tenantId] };
-      if ((method === "GET" && (verb === "json" || verb === "logs")) || (method === "POST" && verb === "start") || (method === "DELETE" && verb === "")) return { allow: true, owns };
+      // Inspecting and removing are always the service's, so that a desktop of before is cleared with the feature off too.
+      if ((method === "GET" && verb === "json") || (method === "DELETE" && verb === "")) return { allow: true, owns };
+      if (policy.desktop && ((method === "GET" && verb === "logs") || (method === "POST" && verb === "start"))) return { allow: true, owns };
       return no(`${method} ${p} is not a call a desktop's service makes`);
     }
     if (!runName(name)) return no(`container ${ref} is not one of this harness's`);

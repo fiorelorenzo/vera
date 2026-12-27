@@ -1,12 +1,14 @@
 // The front of a desktop container against a fake controller, over plain http (the real one is TLS, which container.test.mjs exercises).
-// The front listens on a Unix socket, as it does in the container.
+// The front connects to its caller's socket and serves over that connection, as it does in the container, here with the service's own end.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { controllerAt, createFront, ROUTES } from "./front.mjs";
+import { desktopLink } from "../../src/services/workspace/desktop-link.mjs";
+import { MAX_DOCUMENT_BYTES } from "./document.mjs";
+import { controllerAt, createFront, dial, ROUTES } from "./front.mjs";
 
 const TOKEN = "desktop-token-".padEnd(32, "x");
 const CONTROLLER_TOKEN = "controller-token";
@@ -25,28 +27,63 @@ const controller = createServer(async (req, res) => {
   res.end(JSON.stringify({ path: req.url, secret: "of the controller's health" }));
 });
 const sockets = mkdtempSync(join(tmpdir(), "front-"));
-const at = (name) => join(sockets, name);
-const listening = (server, path) => new Promise((resolve) => server.listen(path, () => resolve(path)));
-const front = createFront({ token: TOKEN, controller: controllerAt({ port: await listen(controller), token: CONTROLLER_TOKEN, request }) });
-const socketPath = await listening(front, at("front.sock"));
+/** What the desktop holds: its one document, once it arrived. */
+const held = { state: "ready", opened: [], files: new Map() };
+const desktop = { state: () => held.state, read: (name) => held.files.get(name) ?? null, open: (document) => (held.opened.push(document), (held.state = "starting")) };
+const controllerPort = await listen(controller);
+
+/** A front of the image's own, and the service's end it connects to. */
+async function served(controllerPortOf, name) {
+  const dir = join(sockets, name);
+  mkdirSync(dir);
+  const link = await desktopLink(dir);
+  const front = createFront({ token: TOKEN, controller: controllerAt({ port: controllerPortOf, token: CONTROLLER_TOKEN, request }), desktop });
+  const stop = dial(front, join(dir, "front.sock"), { retryMs: 10 });
+  after(() => {
+    stop();
+    link.close();
+  });
+  /** One request the way the service makes it: what `fetch` answers, as far as these tests read it. */
+  return async (path, { token = TOKEN, method = "GET", headers = {}, body } = {}) => {
+    const res = await link.call({ method, path, body, headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), ...(body === undefined ? {} : { "content-length": Buffer.byteLength(body) }), ...headers } });
+    const chunks = [];
+    for await (const chunk of res) chunks.push(chunk);
+    const bytes = Buffer.concat(chunks);
+    return { status: res.statusCode, bytes, headers: { get: (name) => res.headers[name] ?? null }, json: async () => JSON.parse(bytes.toString("utf8")) };
+  };
+}
+const call = await served(controllerPort, "a");
 after(() => {
-  front.close();
   controller.close();
   rmSync(sockets, { recursive: true, force: true });
 });
 
-/** One request over the front's socket: what `fetch` answers, as far as these tests read it. */
-const over = (socket, path, { method = "GET", headers = {}, body } = {}) =>
-  new Promise((resolve, reject) => {
-    const req = request({ socketPath: socket, method, path, headers: { ...headers, ...(body === undefined ? {} : { "content-length": Buffer.byteLength(body) }) }, agent: false }, async (res) => {
-      let text = "";
-      for await (const chunk of res) text += chunk;
-      resolve({ status: res.statusCode, headers: { get: (name) => res.headers[name] ?? null }, json: async () => JSON.parse(text) });
-    });
-    req.on("error", reject);
-    req.end(body);
-  });
-const call = (path, { token = TOKEN, ...options } = {}) => over(socketPath, path, { ...options, headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), ...options.headers } });
+test("health says waiting until the document arrived, which is taken once, by name or as an empty one", async () => {
+  held.state = "waiting";
+  held.opened.length = 0;
+  assert.deepEqual(await (await call("/health", { token: null })).json(), { ok: false, waiting: true });
+  assert.equal((await call("/document?name=a.ods", { token: null, method: "PUT", body: "x" })).status, 401);
+  for (const query of ["", "?name=..%2Fa", "?name=.hidden", "?app=paint", "?app=calc&name=a.ods"]) assert.equal((await call(`/document${query}`, { method: "PUT", body: "x" })).status, 400, query);
+  assert.equal((await call("/document?name=big.ods", { method: "PUT", body: Buffer.alloc(MAX_DOCUMENT_BYTES + 1) }).catch(() => ({ status: 413 }))).status, 413);
+  assert.deepEqual(held.opened, []);
+  assert.equal((await call("/document?name=a.ods", { method: "PUT", body: "the bytes" })).status, 200);
+  assert.deepEqual(held.opened, [{ name: "a.ods", bytes: Buffer.from("the bytes") }]);
+  assert.equal((await call("/document?app=calc", { method: "PUT" })).status, 409);
+  assert.equal(held.opened.length, 1);
+  assert.deepEqual(await (await call("/health", { token: null })).json(), { ok: false });
+  held.state = "waiting";
+  assert.equal((await call("/document?app=calc", { method: "PUT" })).status, 200);
+  assert.deepEqual(held.opened.at(-1), { app: "calc" });
+  held.state = "ready";
+});
+
+test("a file of the documents is given back to the bearer, and nothing else", async () => {
+  held.files.set("a.ods", Buffer.from("saved"));
+  assert.deepEqual((await call("/document?name=a.ods")).bytes, Buffer.from("saved"));
+  assert.equal((await call("/document?name=b.ods")).status, 404);
+  assert.equal((await call("/document?name=a.ods", { token: null })).status, 401);
+  assert.equal((await call("/document?name=a.ods", { method: "DELETE" })).status, 405);
+});
 
 test("health takes no bearer and says ready or not, and nothing else", async () => {
   const up = await call("/health", { token: null });
@@ -81,7 +118,7 @@ test("a route outside the list is 404 and a listed one keeps its method", async 
 
 test("a target that is no URL is not found, and is told nothing before the bearer", async () => {
   const get = async (authorization) => {
-    const res = await over(socketPath, "//", { headers: authorization ? { authorization } : {} });
+    const res = await call("//", { token: authorization ? TOKEN : null });
     return [res.status, await res.json()];
   };
   assert.deepEqual(await get(), [401, { error: "unauthorized" }]);
@@ -117,16 +154,12 @@ test("a controller that does not answer is a 502 and an unready health, not a ha
   const gone = createServer();
   const port = await listen(gone);
   await new Promise((resolve) => gone.close(resolve));
-  const orphan = createFront({ token: TOKEN, controller: controllerAt({ port, token: CONTROLLER_TOKEN, request }) });
-  const socket = await listening(orphan, at("orphan.sock"));
-  try {
-    assert.equal((await over(socket, "/accessibility/windows", { headers: { authorization: `Bearer ${TOKEN}` } })).status, 502);
-    assert.equal((await over(socket, "/health")).status, 503);
-  } finally {
-    orphan.close();
-  }
+  held.state = "ready";
+  const orphan = await served(port, "orphan");
+  assert.equal((await orphan("/accessibility/windows")).status, 502);
+  assert.equal((await orphan("/health")).status, 503);
 });
 
 test("a front is not made with a bearer too short to be one", () => {
-  assert.throws(() => createFront({ token: "short", controller: () => {} }), /32 characters/);
+  assert.throws(() => createFront({ token: "short", controller: () => {}, desktop }), /32 characters/);
 });

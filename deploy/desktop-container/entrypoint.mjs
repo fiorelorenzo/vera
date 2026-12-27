@@ -1,18 +1,20 @@
 // The first process of a desktop container (under `docker run --init`). It starts an X display, a session bus with the accessibility bus, a
-// window manager, NOCA's desktop controller on loopback and LibreOffice on one document, waits until the controller is ready and LibreOffice shows
-// the document (watch.py), and only then opens the front (front.mjs) on a Unix socket in the directory the caller bound at /run/desktop: the container
-// has no network, so that socket is the one way in.
+// window manager and NOCA's desktop controller on loopback, then the front (front.mjs), which connects to the caller's socket in the directory bound
+// read-only at /run/desktop: the container has no network, so that is the one way in. LibreOffice starts only once the document arrived through it
+// (or the kind of an empty one), and the desktop is ready once LibreOffice shows it (watch.py).
 //
 // Every one of those is needed: when one exits, the container ends and says which. LibreOffice being closed is one of them, and so is the
-// document being closed, since a desktop is one document's. Nothing is written outside /tmp and the document directory, so the root filesystem is read-only.
+// document being closed, since a desktop is one document's. Nothing is written outside /tmp and the document directory, both in the container's
+// memory: the root filesystem is read-only and no directory of the host is writable.
 //
 // One user runs all of it, the only arrangement with every capability dropped and no setuid program. So a document that took over LibreOffice
 // could read this process's secrets; all of them open this desktop only (docs/develop/servers/desktop-container.md).
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { documentArgument } from "./document.mjs";
-import { controllerAt, createFront } from "./front.mjs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { readDocument, storeDocument } from "./document.mjs";
+import { controllerAt, createFront, dial } from "./front.mjs";
 
 const DOCUMENTS = "/data/documents";
 const RUN = "/tmp/desktop";
@@ -35,13 +37,6 @@ const TOKEN = process.env.DESKTOP_TOKEN;
 if (!TOKEN || TOKEN.length < 32) fail("DESKTOP_TOKEN is required, at least 32 characters");
 // No child is handed it: each one gets the environment written out below and nothing else.
 delete process.env.DESKTOP_TOKEN;
-
-let document;
-try {
-  document = documentArgument(process.env, DOCUMENTS);
-} catch (err) {
-  fail(err.message);
-}
 
 for (const dir of ["home", "runtime", "logs", "controller"]) mkdirSync(`${RUN}/${dir}`, { recursive: true, mode: 0o700 });
 
@@ -75,8 +70,8 @@ function run(name, command, args, { extra, cwd = RUN, stdout = "inherit", onExit
   return child;
 }
 
-const deadline = Date.now() + START_MS;
 async function until(what, ready) {
+  const deadline = Date.now() + START_MS;
   while (!(await ready())) {
     if (Date.now() > deadline) fail(`${what} within ${START_MS / 1000} s`);
     await sleep(50);
@@ -109,13 +104,6 @@ run(
     cwd: `${RUN}/controller`,
   },
 );
-run(
-  "LibreOffice",
-  "/usr/lib/libreoffice/program/soffice",
-  [`-env:UserInstallation=file://${PROFILE}`, "--norestore", "--nologo", "--nofirststartwizard", document],
-  { extra: { GTK_MODULES: "gail:atk-bridge", SAL_USE_VCLPLUGIN: "gtk3", NO_AT_BRIDGE: "0" } },
-);
-
 const controller = controllerAt({ port: CONTROLLER_PORT, token: controllerToken, ca: readFileSync(cert) });
 async function ask(path) {
   try {
@@ -128,19 +116,34 @@ async function ask(path) {
   }
 }
 await until("the desktop controller was not ready", async () => Boolean(await ask("/health/ready")));
-let shown = false;
-const watcher = run("the document watcher", "python3", ["/opt/desktop/watch.py"], {
-  extra: { PYTHONPATH: "/opt/noca/deps", PYTHONDONTWRITEBYTECODE: "1" },
-  stdout: "pipe",
-  onExit: (code, signal) => (code === 0 ? fail("the document was closed; a desktop is one document's") : stopped("the document watcher")(code, signal)),
-});
-watcher.stdout.once("data", () => (shown = true));
-await until("LibreOffice showed no document (a corrupt file does this, and so does one that opens a question first, such as a CSV or a password)", () => shown);
+let state = "waiting";
+/** Starts LibreOffice on the document that arrived, or on an empty one, and is ready once it shows. */
+async function open({ name, bytes, app }) {
+  state = "starting";
+  const from = Date.now();
+  if (name !== undefined) storeDocument(DOCUMENTS, name, bytes);
+  run(
+    "LibreOffice",
+    "/usr/lib/libreoffice/program/soffice",
+    [`-env:UserInstallation=file://${PROFILE}`, "--norestore", "--nologo", "--nofirststartwizard", name === undefined ? `--${app}` : join(DOCUMENTS, name)],
+    { extra: { GTK_MODULES: "gail:atk-bridge", SAL_USE_VCLPLUGIN: "gtk3", NO_AT_BRIDGE: "0" } },
+  );
+  let shown = false;
+  const watcher = run("the document watcher", "python3", ["/opt/desktop/watch.py"], {
+    extra: { PYTHONPATH: "/opt/noca/deps", PYTHONDONTWRITEBYTECODE: "1" },
+    stdout: "pipe",
+    onExit: (code, signal) => (code === 0 ? fail("the document was closed; a desktop is one document's") : stopped("the document watcher")(code, signal)),
+  });
+  watcher.stdout.once("data", () => (shown = true));
+  await until("LibreOffice showed no document (a corrupt file does this, and so does one that opens a question first, such as a CSV or a password)", () => shown);
+  state = "ready";
+  log(`desktop ready ${Date.now() - from} ms after its document`);
+}
 
-// A socket a container that was stopped left behind would refuse the bind.
-rmSync(SOCKET, { force: true });
-createFront({ token: TOKEN, controller }).listen(SOCKET, () => {
-  // The caller may be another user than this one; the directory, which only it and this container reach, is the wall, and the bearer the second.
-  chmodSync(SOCKET, 0o666);
-  log(`desktop ready after ${Date.now() - started} ms, front listening on ${SOCKET}`);
-});
+const desktop = {
+  state: () => state,
+  read: (name) => readDocument(DOCUMENTS, name),
+  open: (document) => open(document).catch((err) => fail(`the document could not be opened (${err.code ?? err.message})`)),
+};
+dial(createFront({ token: TOKEN, controller, desktop }), SOCKET);
+log(`desktop waiting for its document after ${Date.now() - started} ms`);

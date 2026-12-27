@@ -110,8 +110,8 @@ async function walkTree(dir, { reopen = false, maxEntries = SCRATCH.entries } = 
   return seen;
 }
 
-/** Removes a tree an offline run or a desktop had its hands on, once its container is gone. */
-export async function removeTree(dir) {
+/** Removes a tree an offline run had its hands on. */
+async function removeTree(dir) {
   await walkTree(dir, { reopen: true });
   await rm(dir, { recursive: true, force: true });
 }
@@ -326,7 +326,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       let found = false;
       for (const person of personDirs(userId)) {
         if (!(await lstat(person).then(() => true, () => false))) continue;
-        await removeTree(person);
+        await rm(person, { recursive: true, force: true });
         found = true;
       }
       return found;
