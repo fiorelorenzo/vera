@@ -58,9 +58,10 @@ it('writes the roles beside the one the account holds, and an entry for each giv
 it('lets nobody change their own, and never gives ADMIN or GUEST', async () => {
   const { deps, res, handlers } = setup();
   await handlers.set(request(ANA_ID, ANA_ID, ['field']), res as unknown as Response);
+  await handlers.set(request(ANA_ID, ANA_ID.toUpperCase(), ['field']), res as unknown as Response);
   await handlers.set(request(ADMIN_ID, ANA_ID, [SystemRoles.ADMIN]), res as unknown as Response);
   await handlers.set(request(ADMIN_ID, ANA_ID, [SystemRoles.GUEST]), res as unknown as Response);
-  expect(res.status.mock.calls).toEqual([[403], [403], [403]]);
+  expect(res.status.mock.calls).toEqual([[403], [403], [403], [403]]);
   expect(
     await takeExtraRole(request(ANA_ID, ANA_ID), res as unknown as Response, ana(), 'ops', deps),
   ).toBe(true);

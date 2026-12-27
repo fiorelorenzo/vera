@@ -143,7 +143,8 @@ export function createExtraRolesHandlers(deps: ExtraRolesDeps): ExtraRolesHandle
       if (!user || (user.tenantId || undefined) !== getActivePartition()) {
         return res.status(404).json({ error: 'User not found' });
       }
-      if (getAuditActor(req)?.id === userId) {
+      /* The account's own id: the one of the address may be written in another case. */
+      if (getAuditActor(req)?.id === String(user._id)) {
         return res.status(403).json({ error: 'Nobody changes their own extra roles' });
       }
       if (user.role === SystemRoles.GUEST) {
