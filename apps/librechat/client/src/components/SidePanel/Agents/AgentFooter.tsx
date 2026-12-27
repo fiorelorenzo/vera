@@ -11,6 +11,8 @@ import {
 import type { AgentForm, AgentPanelProps } from '~/common';
 import { useLocalize, useAuthContext, useHasAccess, useResourcePermissions } from '~/hooks';
 import { GenericGrantAccessDialog } from '~/components/Sharing';
+import GrantAudience from '~/components/Sharing/GrantAudience';
+import { getResourceConfig } from '~/utils';
 import { useUpdateAgentMutation } from '~/data-provider';
 import AdvancedButton from './Advanced/AdvancedButton';
 import VersionButton from './Version/VersionButton';
@@ -85,6 +87,24 @@ export default function AgentFooter({
         </div>
       )}
       {user?.role === SystemRoles.ADMIN && showButtons && <AdminSettings />}
+      {(agent?.author === user?.id || isAdmin || canShareThisAgent) &&
+        (hasAccessToShareAgents || isAdmin) &&
+        !permissionsLoading && (
+          <div className="flex min-w-0 empty:hidden">
+            <GrantAudience
+              key={agent?._id}
+              resourceType={ResourceType.AGENT}
+              resourceDbId={agent?._id}
+              name={agent?.name ?? ''}
+              testId="agent-share"
+              copyUrl={
+                getResourceConfig(ResourceType.AGENT)?.getResourceUrl?.(agent_id ?? '') ?? ''
+              }
+              sees={localize('com_audience_sees_agent')}
+              buttonClassName="max-w-full max-md:max-w-full"
+            />
+          </div>
+        )}
       <div className="flex items-center gap-2">
         {/* Secondary actions share one group so they read as a set beside the primary Save. */}
         <div
@@ -98,16 +118,6 @@ export default function AgentFooter({
                 agent_id={agent_id}
                 setCurrentAgentId={setCurrentAgentId}
                 createMutation={createMutation}
-              />
-            )}
-          {(agent?.author === user?.id || isAdmin || canShareThisAgent) &&
-            (hasAccessToShareAgents || isAdmin) &&
-            !permissionsLoading && (
-              <GenericGrantAccessDialog
-                resourceDbId={agent?._id}
-                resourceId={agent_id}
-                resourceName={agent?.name ?? ''}
-                resourceType={ResourceType.AGENT}
               />
             )}
           {(agent?.author === user?.id ||

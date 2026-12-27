@@ -16,6 +16,9 @@ const mockUsePeoplePickerPermissions = jest.fn(() => ({
 }));
 const mockUseCanSharePublic = jest.fn(() => true);
 
+/** The owner's own grant: a resource is never saved without one. */
+const owned = [{ type: 'user', id: 'owner-id', accessRoleId: 'owner' }];
+
 const config = {
   defaultViewerRoleId: 'viewer',
   defaultOwnerRoleId: 'owner',
@@ -35,10 +38,6 @@ const baseState = (overrides: Record<string, unknown> = {}) => ({
   currentShares: [],
   currentIsPublic: false,
   currentPublicRole: 'viewer',
-  isPublic: false,
-  setIsPublic: jest.fn(),
-  publicRole: 'viewer',
-  setPublicRole: jest.fn(),
   ...overrides,
 });
 
@@ -66,7 +65,9 @@ jest.mock('../PeoplePickerAdminSettings', () => ({
 }));
 jest.mock('../PublicSharingToggle', () => ({
   __esModule: true,
-  default: () => <div data-testid="public-toggle" />,
+  default: ({ onPublicToggle }: { onPublicToggle: (value: boolean) => void }) => (
+    <button type="button" data-testid="public-toggle" onClick={() => onPublicToggle(true)} />
+  ),
 }));
 jest.mock('../PeoplePicker', () => ({
   __esModule: true,
@@ -190,17 +191,17 @@ describe('GenericGrantAccessDialog - permissions load failure', () => {
   });
 
   it('discards the draft through the shared close path', () => {
-    const setIsPublic = jest.fn();
-    const setPublicRole = jest.fn();
-    mockUseResourcePermissionState.mockReturnValue(baseState({ setIsPublic, setPublicRole }));
+    mockUseResourcePermissionState.mockReturnValue(baseState({ currentShares: owned }));
 
     renderDialog();
 
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_share_var' }));
+    fireEvent.click(screen.getByTestId('public-toggle'));
+    expect(screen.getByRole('button', { name: 'com_ui_save' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_share_var' }));
 
-    expect(setIsPublic).toHaveBeenCalledWith(false);
-    expect(setPublicRole).toHaveBeenCalledWith('viewer');
+    expect(screen.getByRole('button', { name: 'com_ui_save' })).toBeDisabled();
   });
 
   it.each([
@@ -220,8 +221,7 @@ describe('GenericGrantAccessDialog - permissions load failure', () => {
     mockLocalize.mockImplementation((key) => (translationEn as Record<string, string>)[key] ?? key);
     mockUseResourcePermissionState.mockReturnValue(
       baseState({
-        isPublic: true,
-        currentIsPublic: false,
+        currentShares: owned,
         updatePermissionsMutation: { isLoading: false, mutateAsync },
       }),
     );
@@ -230,6 +230,7 @@ describe('GenericGrantAccessDialog - permissions load failure', () => {
 
     renderDialog(onGrantAccess);
     fireEvent.click(screen.getByRole('button', { name: translationEn.com_ui_share_var }));
+    fireEvent.click(screen.getByTestId('public-toggle'));
     fireEvent.click(screen.getByRole('button', { name: translationEn.com_ui_save }));
 
     const message = (translationEn as Record<string, string>)[key];
