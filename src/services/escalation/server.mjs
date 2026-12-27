@@ -508,7 +508,7 @@ const server = createServer(async (req, res) => {
     }
     let verdict;
     try {
-      verdict = await browserControl({ payload, profiles: browserProfiles, text: tenantText() });
+      verdict = await browserControl({ payload, profiles: browserProfiles, text: tenantText(), secretHolds: () => secretStore.openHolds() });
       controlFailures.lastOkAt = new Date().toISOString();
     } catch (e) {
       // Fail open (the check only adds refusals) but never quietly: a check that always throws

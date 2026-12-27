@@ -153,6 +153,8 @@ async function knownMatters({ person, voice }) {
  * source had, empty for `day`; what they are is for the round to read, since the check keeps no word of them
  * @param {string} round.ref the model, `<provider id>/<model id>[#<account id>]`
  * @param {Date} round.at
+ * @param {Array<{ server: string, start: string, hosts?: string[] }>} [round.pages] browser mounts whose site this round may
+ * read, each from the address code chose (`toolbox.js`); none when unset
  * @param {object} deps `{ contextOf, loadPerson, initiativeFor, zoneOf }`
  * @returns {Promise<{ ended: string, matters: number }>}
  */
@@ -214,11 +216,12 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
   }
 
   async function readAndMake() {
+    let toolbox;
     const outcome = await readRound(
       { ...round, voice: voice.id, signal, started },
       {
-        toolboxFor: async ({ signal }) =>
-          createToolbox({
+        toolboxFor: async ({ signal }) => {
+          toolbox = await createToolbox({
             asked: await askedRefs(person),
             signal,
             person,
@@ -228,7 +231,10 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
             fetchReads: fetchInitiativeReads,
             now: at.getTime(),
             news: round.news,
-          }),
+            pages: round.pages,
+          });
+          return toolbox;
+        },
         modelFor: metered,
         knownMatters,
         matters,
@@ -236,7 +242,8 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
         accountGone,
         zoneOf,
       },
-    );
+      /** The pages are read by the reader alone: what reads them ends before anything is made. */
+    ).finally(() => toolbox?.close?.());
     ended = outcome.ended;
     limit = outcome.limit;
     unseen = outcome.unseen?.length;

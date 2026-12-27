@@ -17,7 +17,7 @@ const TARGET_ID = /^[A-Za-z0-9_-]{8,64}$/;
 /**
  * One debugging socket: `send(method, params)` resolves with the result or rejects with the protocol's error, `close()` ends it.
  * @param {string} wsUrl
- * @param {{ WebSocketImpl?: typeof WebSocket, headers?: Record<string, string>, connectTimeoutMs?: number, onEvent?: (method: string) => void }} [options]
+ * @param {{ WebSocketImpl?: typeof WebSocket, headers?: Record<string, string>, connectTimeoutMs?: number, onEvent?: (method: string, params: object) => void }} [options]
  */
 export function openCdp(wsUrl, { WebSocketImpl = globalThis.WebSocket, headers, connectTimeoutMs = 5000, onEvent } = {}) {
   return new Promise((resolve, reject) => {
@@ -85,7 +85,7 @@ export function openCdp(wsUrl, { WebSocketImpl = globalThis.WebSocket, headers, 
       }
       const entry = Number.isInteger(message?.id) ? pending.get(message.id) : undefined;
       if (!entry) {
-        if (typeof message?.method === "string") onEvent?.(message.method);
+        if (typeof message?.method === "string") onEvent?.(message.method, message.params ?? {});
         return;
       }
       pending.delete(message.id);
@@ -107,9 +107,9 @@ export function openCdp(wsUrl, { WebSocketImpl = globalThis.WebSocket, headers, 
 /**
  * The web pages the profile has open, each with the socket address to reach it: `{ id, url, title, ws: { url, headers? } }`. Only http(s) pages: a `chrome://` page, a worker
  * and the browser's own UI are not what a file is read through. An address Chrome names on another host is not used, and one the front does not name is built on its raw door only with a bearer.
- * @param {{ cdpUrl: string, token?: string, fetchFn?: typeof fetch }} opts
+ * @param {{ cdpUrl: string, token?: string, fetchFn?: typeof fetch, accept?: (url: string) => boolean }} opts `accept` widens which addresses are listed (`read-mode.mjs`)
  */
-export async function webPages({ cdpUrl, token, fetchFn = fetch }) {
+export async function webPages({ cdpUrl, token, fetchFn = fetch, accept = (url) => /^https?:\/\//i.test(url) }) {
   const base = new URL(cdpUrl);
   const headers = token ? { authorization: `Bearer ${token}` } : {};
   const res = await fetchFn(`${base.origin}/json/list`, { headers, signal: AbortSignal.timeout(5000) });
@@ -117,7 +117,7 @@ export async function webPages({ cdpUrl, token, fetchFn = fetch }) {
   const list = await res.json();
   const out = [];
   for (const tab of Array.isArray(list) ? list : []) {
-    if (tab?.type !== "page" || typeof tab.id !== "string" || !TARGET_ID.test(tab.id) || typeof tab.url !== "string" || !/^https?:\/\//i.test(tab.url)) continue;
+    if (tab?.type !== "page" || typeof tab.id !== "string" || !TARGET_ID.test(tab.id) || typeof tab.url !== "string" || !accept(tab.url)) continue;
     let ws = null;
     if (typeof tab.webSocketDebuggerUrl === "string") {
       try {
