@@ -22,12 +22,12 @@ function delivery({ push, askOf, handoffOf, handoffPath, expire, browserPanel, n
 
 test("a delivery pushes the plain question and a path of the app (the question card), the tag; no address anywhere", async () => {
   const d = delivery();
-  const out = await d.deliver({ id: "gate_1", runId: null, kind: "gate", question: "**Approve** the payout? -> http://100.64.0.5:6190/h/0123456789abcdef0123456789abcdef0123/SECRETSECRETSECRETSECRET1" });
+  const out = await d.deliver({ id: "gate_1", runId: null, kind: "gate", question: "**Approve** the payout? -> http://100.64.0.5:6190/h/0123456789abcdef0123456789abcdef0123/SECRETSECRETSECRETSECRET1", userId: "u-1" });
   assert.equal(out.delivered, true);
   assert.equal(out.decisionId, "head");
   assert.equal(d.sent.length, 1);
   const p = d.sent[0];
-  assert.deepEqual(p, { from: "A question for you", text: "Approve the payout?", path: "/c/new?ask=gate_1", tag: "gate-gate_1" });
+  assert.deepEqual(p, { __to: "u-1", from: "A question for you", text: "Approve the payout?", path: "/c/new?ask=gate_1", tag: "gate-gate_1" });
   assert.equal(out.tag, p.tag, "the caller gets the tag it must close later");
   assert.equal("url" in p, false);
   assert.ok(!JSON.stringify([p, out]).includes("SECRETSECRET"), "nothing of the question's address travels");

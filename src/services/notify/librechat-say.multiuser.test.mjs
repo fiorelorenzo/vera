@@ -80,20 +80,20 @@ function recorder() {
 }
 const payload = { from: "run", conversationId: "c1", text: "done", tag: "chat-c1" };
 
-test("a push for user A reaches only A's devices, B's only B's, a legacy entry only the owner's", async () => {
+test("a push for user A reaches only A's devices, B's only B's, an entry that names nobody none", async () => {
   const a = recorder();
   await pushToSubscribers(payload, { ...a.deps, userId: "uA" });
-  assert.deepEqual(a.sent.sort(), ["https://push/a-mac", "https://push/a-phone", "https://push/legacy"]);
+  assert.deepEqual(a.sent.sort(), ["https://push/a-mac", "https://push/a-phone"]);
   const b = recorder();
   await pushToSubscribers(payload, { ...b.deps, userId: "uB" });
   assert.deepEqual(b.sent.sort(), ["https://push/b-mac", "https://push/b-phone"]);
 });
 
-test("an undefined or null recipient is the owner", async () => {
+test("a push that names nobody reaches nobody, a device that names nobody included", async () => {
   for (const userId of [undefined, null]) {
     const r = recorder();
-    await pushToSubscribers(payload, { ...r.deps, userId });
-    assert.deepEqual(r.sent.sort(), ["https://push/a-mac", "https://push/a-phone", "https://push/legacy"]);
+    const result = await pushToSubscribers(payload, { ...r.deps, userId });
+    assert.deepEqual([r.sent, result.sent, result.reason], [[], 0, "the push names no person"]);
   }
 });
 
@@ -101,7 +101,7 @@ test("presence of another user does not hold back this user's phone", async () =
   setPresence({ "b-mac": { kind: "desktop", active: true, at: NOW - 1000, userId: "uB" } });
   const a = recorder();
   await pushToSubscribers(payload, { ...a.deps, userId: "uA" });
-  assert.equal(a.sent.length, 3, "A is not looking at anything: everything goes now");
+  assert.equal(a.sent.length, 2, "A is not looking at anything: everything goes now");
   assert.equal(a.jobs.length, 0);
   const b = recorder();
   await pushToSubscribers(payload, { ...b.deps, userId: "uB" });
@@ -146,8 +146,8 @@ test("say posts through the recipient's own sender token and pushes to the recip
   await say({ text: "hello", from: "run", userId: "uA", conversationId: "conv-1" }, deps);
   assert.deepEqual(posted, ["token-a"]);
   posted = [];
-  await say({ text: "hello", from: "run", conversationId: "conv-1" }, deps);
-  assert.deepEqual(posted, ["token-a"], "no recipient is the owner");
+  await assert.rejects(say({ text: "hello", from: "run", conversationId: "conv-1" }, deps), /none named/, "no recipient is nobody, not the owner");
+  assert.deepEqual(posted, []);
 });
 
 test("say refuses a recipient with no inbox sender, naming the user, and never borrows another user's token", async () => {

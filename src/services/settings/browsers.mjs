@@ -107,6 +107,7 @@ export function mountsOf(tenant) {
     // a profile with no name of its own reads the same in Settings and in the panel.
     const fallback = server.name.replace(/^browser-?/, "") || "main";
     const label = { it: profileLabel(server.title?.it, fallback), en: profileLabel(server.title?.en, fallback) };
+    // A mount with no owner is the installation's: the tenant file's owner manages it.
     mounts.set(port, { server: server.name, label, owner: normalizeEmail(server.owner) || normalizeEmail(tenant?.access?.owner) || null });
   }
   return mounts;
@@ -401,6 +402,7 @@ export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audi
       }
 
       // The record first: a profile made and not recorded would be nobody's. A failed creation takes it back.
+      if (!owner) throw new Error("a browser profile needs the person it belongs to");
       const records = readRecords();
       records[name] = { owner, createdBy: normalizeEmail(caller.email), createdAt: now().toISOString(), imports: [], ...(purpose ? { purpose } : {}) };
       writeRecords(records);
@@ -830,5 +832,22 @@ export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audi
     return names.map((name) => ({ name, purpose: records[name]?.purpose ?? null }));
   }
 
-  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner, erasePerson, countPerson, listPerson };
+  /**
+   * By browser mount, the profile it drives and the sign-ins last seen in it, for Vera's daily visits (`initiative-sources.mjs`).
+   * A profile never looked at says nothing, so no sign-in of it is taken for lost.
+   * @returns {Promise<Record<string, { profile: string, items: object[] }>>}
+   */
+  async function signInsByMount() {
+    const tenant = await tenantNow();
+    if (tenant === null) return {};
+    const taken = await snapshot(tenant, await adapterFor(tenant));
+    if (!taken.enabled) return {};
+    return Object.fromEntries(
+      taken.owned
+        .filter((entry) => entry.mount !== null && entry.record?.accounts?.checkedAt)
+        .map((entry) => [entry.mount.server, { profile: entry.info.name, items: entry.record.accounts.items ?? [] }]),
+    );
+  }
+
+  return { signInsByMount, list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner, erasePerson, countPerson, listPerson };
 }

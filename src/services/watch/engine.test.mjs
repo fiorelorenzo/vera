@@ -8,7 +8,7 @@ import { createWatchStore } from "./store.mjs";
 import { FetchFailure } from "./failure.mjs";
 
 // Whose a watch is has its own tests (multiuser.test.mjs); here every watch is the caller's.
-const ACCESS = { owns: () => true, stamp: () => ({}) };
+const ACCESS = { owns: () => true, stamp: () => ({ userId: "u1" }) };
 function setup({ pages, alertFails = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "watch-test-"));
   const path = join(dir, "watch.json");

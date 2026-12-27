@@ -66,7 +66,7 @@ test("with several users a made profile is its owner's alone, and the installati
   assert.equal(mayUseProfile(MULTI, A, aWork), true);
   assert.equal(mayUseProfile(MULTI, B, aWork), false);
   assert.equal(mayUseProfile(MULTI, OWNER, aWork), false);
-  assert.equal(mayUseProfile(MULTI, OWNER, shared), true, "a record with no owner is the installation owner's");
+  assert.equal(mayUseProfile(MULTI, OWNER, shared), false, "a profile made here that names nobody is nobody's");
   assert.equal(mayUseProfile(MULTI, A, shared), false);
 });
 

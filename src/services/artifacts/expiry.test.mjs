@@ -8,12 +8,13 @@ import { createArtifactStore } from "./store.mjs";
 const DAY = 86400 * 1000;
 const HTML = "<!doctype html><title>x</title><p>hello</p>";
 const BODY = { slug: "demo-one", title: "Demo", project: "vera", question: "A or B?", html: HTML };
-const access = { owns: () => true, stamp: () => ({}) };
+const access = { owns: () => true, stamp: () => ({ userId: "u1" }) };
 
 function setup() {
   const clock = { t: Date.parse("2026-11-01T10:00:00Z") };
   const dir = mkdtempSync(join(tmpdir(), "artifacts-expiry-"));
-  const store = createArtifactStore({ dir, access, now: () => clock.t });
+  const made = createArtifactStore({ dir, access, now: () => clock.t });
+  const store = { ...made, publish: (body) => made.publish(body, { userId: "u1" }) };
   return { clock, dir, store };
 }
 const code = async (p) => p.then(() => null, (e) => e.code);

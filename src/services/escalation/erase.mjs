@@ -1,5 +1,5 @@
 // Erasing a person from the escalation service (`../../erasure`): the questions and password requests waiting for them, their handoffs, the notices not yet
-// pushed and the note that they were told a connector signed them out. Only what carries their account id: an unstamped gate or notice is the owner's and
+// pushed and the note that they were told a connector signed them out. Only what carries their account id: an unstamped gate or notice is nobody's and
 // is never matched.
 import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";

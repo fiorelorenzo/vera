@@ -39,10 +39,9 @@ const reportOf = (report = {}) => ({
  * @param {ReturnType<typeof import("./run-tools.mjs").createRunTools>} deps.tools
  * @param {ReturnType<typeof import("./findings.mjs").createFindings>} deps.findings
  * @param {ReturnType<typeof import("./job.mjs").createJobs>} deps.jobs
- * @param {string} [deps.owner] - the installation's owner: a card with no person is theirs.
  * @param {number} [deps.pollMs]
  */
-export function createRunnerApi({ board, tools, findings, jobs, owner, pollMs = POLL_MS, stepMs = POLL_STEP_MS }) {
+export function createRunnerApi({ board, tools, findings, jobs, pollMs = POLL_MS, stepMs = POLL_STEP_MS }) {
   const stale = [409, { error: "this runner does not hold that card" }];
   const held = (ok, extra = {}) => (ok ? [200, extra] : stale);
 
@@ -77,7 +76,7 @@ export function createRunnerApi({ board, tools, findings, jobs, owner, pollMs = 
       const capacity = about.canRun ? about.capacity : 0;
       // The machine's name is the head's to say, never the runner's.
       board.report(runner, { ...about, person, name: word(name) });
-      const mine = (card) => (card.person ?? owner)?.toLowerCase() === person.toLowerCase();
+      const mine = (card) => card.person?.toLowerCase() === person.toLowerCase();
       const until = Date.now() + pollMs;
       endPoll(runner);
       const over = new AbortController();

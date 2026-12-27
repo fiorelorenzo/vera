@@ -126,8 +126,8 @@ function readJsonOrDamaged(path) {
  * @property {"gate"|"handoff"|"password"|"plan"|"ask"} [kind] - what kind of answer it asks for; `gate` by default. A `plan` is the agent's plan waiting for approval and an `ask` is the agent's own form
  *   waiting for the person's answers: both were answered in a run's task panel only, with a structured resolution (a JSON text), never by a tapped option. Nothing makes them any more; the store still reads them.
  * @property {object|null} [form] - for a `plan` or an `ask` (or, on a `gate`, `{ ask }`, the machine that asked and until when, `{ lease }`, the key a lease's question is about, or `{ code }`, a question of Vera Code, with `about`, what it is about, or `{ plan }`, a question of a plan, with its `about`): what the panel draws (`{ title, plan }` or `{ html }`), kept in the gate's file so it survives a restart of any service.
- * @property {string|null} [userId] - the user the gate is for: the stamp of the run it blocks, or of the
- *   person who asked for a handoff or a password. Null or absent is an unstamped gate (the owner's).
+ * @property {string} userId - the person the gate is for: the stamp of the run it blocks, or of the
+ *   person who asked for a handoff or a password. Required.
  * @property {boolean} [silent] - the person is looking at the question already (a screen they took from the panel themselves): the
  *   service announces it with no push to any device. Absent is a gate that is pushed.
  *
@@ -148,7 +148,7 @@ function readJsonOrDamaged(path) {
  * @typedef {Object} Gate
  * @property {string} id
  * @property {string|null} runId
- * @property {string} [userId] - the stamp it was created with; absent when it has none (an unstamped gate is the owner's)
+ * @property {string} [userId] - the stamp it was created with; a gate an earlier release wrote may have none, and is nobody's
  * @property {"gate"|"handoff"|"password"|"plan"|"ask"} kind
  * @property {object} [form] - as given at creation; absent for a gate that has none
  * @property {string} question
@@ -209,7 +209,7 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
 
   /** @type {GateBroker["create"]} */
   async function create({ runId = null, question, options = [], kind = "gate", userId = null, silent = false, form = null } = {}) {
-    if (userId !== null && userId !== undefined && (typeof userId !== "string" || !userId.trim())) throw new Error("a gate's userId is a user id or null");
+    if (typeof userId !== "string" || !userId.trim()) throw new Error("a gate needs the person it is for (userId)");
     if (runId !== null && (typeof runId !== "string" || !RUN_ID.test(runId))) throw new Error("a gate's runId is a dispatch run identifier or null");
     if (!KINDS.includes(kind)) throw new Error(`a gate's kind is one of ${KINDS.join(", ")}`);
     if (typeof question !== "string" || !question.trim()) throw new Error("a gate needs a question");
@@ -228,8 +228,7 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     }
     const d = ensure();
     const id = `gate-${randomUUID()}`;
-    // The stamp is written only when there is one: a one-user installation keeps writing the file it always wrote.
-    const record = { id, runId, kind, question, options: [...options], createdAt: new Date(now()).toISOString(), ...(userId ? { userId } : {}), ...(silent === true ? { silent: true } : {}), ...(form ? { form } : {}) };
+    const record = { id, runId, kind, question, options: [...options], createdAt: new Date(now()).toISOString(), userId, ...(silent === true ? { silent: true } : {}), ...(form ? { form } : {}) };
     if (!writeExclusive(join(d, `${id}.json`), JSON.stringify(record))) throw new Error("gate id collision");
     syncDir(d);
     return { gateId: id, runId };

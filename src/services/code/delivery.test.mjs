@@ -82,9 +82,9 @@ async function setup(t, delivery = {}, address = fakeAddress([200]), who = {}) {
     delivery: { merge: "auto", method: "squash", preview: { trigger: "branch:preview", mode: "auto" }, production: { trigger: "workflow:deploy.yml", mode: "ask" }, ...delivery },
   };
   const notices = [];
-  const open = (locale = "en") => createCodeService({ notify: ({ from, text }, _person, userId) => notices.push(userId ? `${userId}: ${from}: ${text}` : `${from}: ${text}`), fetching: address.fetching, userIdOf: () => who.userId ?? null, stateDir: dir, installations: [{ id: "lin", delegators: who.person ? [{ email: who.person }] : [] }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings(locale).code, now });
+  const open = (locale = "en") => createCodeService({ notify: ({ from, text }, _person, userId) => notices.push(userId && userId !== "u-owner" ? `${userId}: ${from}: ${text}` : `${from}: ${text}`), fetching: address.fetching, userIdOf: (email) => (email === "ada@example.com" ? "u-owner" : who.userId ?? null), owner: "ada@example.com", stateDir: dir, installations: [{ id: "lin", delegators: who.person ? [{ email: who.person }] : [] }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings(locale).code, now });
   const service = open();
-  service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", person: who.person, card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", person: who.person ?? "ada@example.com", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "r", capacity: 1 });
   const comments = () => tracker.data.applied.map((entry) => entry.body);
   const card = (s = service) => Object.values(s.store.state.cards)[0];
@@ -202,7 +202,7 @@ test("a correction is read from the words its question was made with, whatever l
 test("a yes given to another change that reads the same merges nothing", async (t) => {
   const { service, claim, github, questions, ticks, clock } = await setup(t, { merge: "ask" });
   const about = { v: 1, kind: "merge", title: "APP-1", facts: [], links: [{ type: "change", url: "https://github.com/other/app/pull/7" }], answers: [] };
-  const { gateId } = await questions.create({ question: "APP-1\nMerge it for APP-1?", options: ["Merge", "Do not merge"], form: { code: true, about } });
+  const { gateId } = await questions.create({ question: "APP-1\nMerge it for APP-1?", options: ["Merge", "Do not merge"], form: { code: true, about }, userId: "u-owner" });
   await questions.resolve({ gateId, resolution: "Merge" });
   await service.handoff(claim, done);
   await ticks();
@@ -281,7 +281,7 @@ test("a card cancelled while its merge waits is not merged, and its question goe
 test("a delegation that arrives during a delivery queues the card when it ends", async (t) => {
   const { service, claim, card, answer, ticks } = await setup(t, { merge: "ask", production: { trigger: "none", mode: "ask" } });
   await service.handoff(claim, done);
-  assert.equal(service.board.enqueue({ installation: "lin", delivery: "d2", sessionId: "s2", card: { id: "c1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } }).queued, false);
+  assert.equal(service.board.enqueue({ person: "ada@example.com", installation: "lin", delivery: "d2", sessionId: "s2", card: { id: "c1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } }).queued, false);
   await ticks();
   await answer("Do not merge");
   await ticks();
@@ -395,7 +395,7 @@ test("a delegator who may not publish is told of a failed release, and the yes o
   await asked.ticks();
   await asked.ticks();
   const [gate] = (await asked.questions.list({})).gates;
-  assert.equal(gate.userId, undefined);
+  assert.equal(gate.userId, "u-owner");
   assert.match(gate.question, /revert/);
 });
 

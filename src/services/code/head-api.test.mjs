@@ -30,8 +30,8 @@ async function setup(t) {
   });
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
   const pushed = [];
-  const service = createCodeService({ zone: "UTC", stateDir: dir, owner: ADA, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [{ id: "app", repos: [], delivery: {} }], questions, strings: chatStrings("en").code, notify: (notice) => pushed.push(notice), now });
-  service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  const service = createCodeService({ userIdOf: (email) => (email === ADA ? "u-owner" : null), zone: "UTC", stateDir: dir, owner: ADA, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [{ id: "app", repos: [], delivery: {} }], questions, strings: chatStrings("en").code, notify: (notice) => pushed.push(notice), now });
+  service.board.enqueue({ person: ADA, installation: "lin", project: "app", delivery: "d1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const head = (op, body) => service.head.handle(op, { email: ADA, ...body });
   return { service, head, questions, created, pushed, clock };
 }
@@ -72,7 +72,7 @@ test("a card is put first, and back, by its own person or by who administers, an
 
 test("a filed card is a ticket until put away, and pushed only once a day to a person who asked", async (t) => {
   const { service, head, pushed, clock } = await setup(t);
-  const add = (id) => service.filed.add({ identifier: id, title: `T ${id}`, url: "https://linear.app/x", source: "APP-1" });
+  const add = (id) => service.filed.add({ person: ADA, identifier: id, title: `T ${id}`, url: "https://linear.app/x", source: "APP-1" });
   add("APP-2");
   assert.equal(pushed.length, 0, "no push of its own");
   assert.equal(head("digest", { on: true })[1].digest, true);
@@ -145,7 +145,7 @@ test("a card's address is asked of its tracker for who may see the card, and non
 
 test("a code plan from before the update keeps its yes: asked, being created or answered meanwhile, each card is filed once", async (t) => {
   const { service, questions, created } = await setup(t);
-  const asked = async () => (await questions.create({ question: "Create these cards?", options: ["Create them", "Drop"], form: { code: true } })).gateId;
+  const asked = async () => (await questions.create({ question: "Create these cards?", options: ["Create them", "Drop"], form: { code: true }, userId: "u-owner" })).gateId;
   const [waiting, answered, turnedDown, halfway] = [await asked(), await asked(), await asked(), await asked()];
   await questions.resolve({ gateId: answered, resolution: "Create them" });
   await questions.resolve({ gateId: turnedDown, resolution: "Drop" });

@@ -1,5 +1,5 @@
 // Erasing a person from Vera Code (`../../erasure`): the cards they delegated (with their claims, linked sessions and open questions), their machines as
-// runners, what was filed or proposed for them and their preferences. A card with no person is the owner's and is never matched. What is already written
+// runners, what was filed or proposed for them and their preferences. A card with no person is nobody's and is never matched. What is already written
 // on the tracker is the tracker's. While the erasure runs, no new card is taken for their address (`isBeingErased`).
 import { createHash } from "node:crypto";
 import { outcome } from "../../erasure/route.mjs";

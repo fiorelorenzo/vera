@@ -131,7 +131,7 @@ function world(t, seed) {
   const questions = { list: async () => ({ gates: Object.values(service.store.state.cards).flatMap((card) => (card.ask ? [{ id: card.ask.gate, status: "pending" }] : [])) }), resolve: async () => {} };
   /** A change of Settings restarts the service on the same state. */
   const start = () => {
-    service = createCodeService({ stateDir: dir, owner: PEOPLE[0], installations: [{ id: "lin" }, { id: "gh", tracker: "github", delegators: [{ login: "ada", person: PEOPLE[0] }] }], trackers, projects, limits: structuredClone(limits), questions, strings: chatStrings("en").code, now: () => clock.at });
+    service = createCodeService({ userIdOf: (email) => (email === PEOPLE[0] ? "u-owner" : null), stateDir: dir, owner: PEOPLE[0], installations: [{ id: "lin" }, { id: "gh", tracker: "github", delegators: [{ login: "ada", person: PEOPLE[0] }] }], trackers, projects, limits: structuredClone(limits), questions, strings: chatStrings("en").code, now: () => clock.at });
   };
   start();
 

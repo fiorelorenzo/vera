@@ -24,12 +24,11 @@
 //
 // The manifest names the person an artifact is for (`userId`, stamped by the artifacts service from the signed identity) and,
 // once they share it, the people it is shared with (`share`: `everyone`, or the `users` named, read with the same
-// rules as the service, `src/tenant/artifact-share.mjs`). The audience is the owner, then the named people, then (shared with
+// rules as the service, `src/tenant/artifact-share.mjs`). The audience is that person, then the named people, then (shared with
 // everyone) every person that has a push subscription. Each is pushed once; the ledger keeps who was pushed (`userIds`, and the
 // single `userId` an older ledger holds still reads). A person added later is pushed on the next pass, a person taken off the
 // share has the notification closed on the next pass while the artifact still exists, and a closed artifact closes it for every
-// person recorded, one `close` each. An artifact with no `userId` is the owner's (`push` and `close` are then called with
-// `{ userId: null }`, which the transport reads as the owner's).
+// person recorded, one `close` each. An artifact with no `userId` is nobody's: nothing is pushed for it, said once by its slug.
 //
 // Everything in a manifest is data written by an agent: the title is clipped and shown as
 // text, `slug` has to equal the directory's own name, and only a real directory holding a real
@@ -37,6 +36,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isTag } from "../../shared/push-tags.mjs";
+import { ownerOf } from "../../tenant/scope.mjs";
 import { USER_ID, readShare } from "../../tenant/artifact-share.mjs";
 
 /** The slug contract of the corpus command: also the only directory names read here. */
@@ -115,10 +115,10 @@ export function scanArtifacts(dir) {
   return { manifests: out, slugs, complete: true };
 }
 
-/** The people a ledger record pushed to (`null` is the owner): `userIds`, or for a record written before sharing the one `userId` it was for. */
+/** The people a ledger record pushed to: `userIds`, or for a record written before sharing the one `userId` it was for. */
 function recipientsOf(rec) {
-  if (Array.isArray(rec?.userIds)) return [...new Set(rec.userIds.filter((id) => id === null || (typeof id === "string" && USER_ID.test(id))))];
-  return rec?.outcome === "sent" ? [typeof rec.userId === "string" && USER_ID.test(rec.userId) ? rec.userId : null] : [];
+  const ids = Array.isArray(rec?.userIds) ? rec.userIds : rec?.outcome === "sent" ? [rec.userId] : [];
+  return [...new Set(ids.filter((id) => typeof id === "string" && USER_ID.test(id)))];
 }
 
 const namesIn = (rec, userId) => rec.userId === userId || Boolean(rec.userIds?.includes(userId)) || Boolean(rec.gaveUp?.includes(userId)) || Object.hasOwn(rec.tags ?? {}, userId);
@@ -135,7 +135,7 @@ export function artifactsLedger(statePath, state = loadState(statePath, () => {}
       for (const rec of theirs) {
         if (rec.userId === userId) {
           delete rec.userId;
-          /** An empty list, or the record would read as pushed to the owner. */
+          /** An empty list: the record was pushed, to nobody who is left. */
           rec.userIds ??= [];
         }
         for (const list of ["userIds", "gaveUp"]) if (rec[list]) rec[list] = rec[list].filter((id) => id !== userId);
@@ -171,10 +171,9 @@ const tagFor = (rec, slug, who) => rec.tags?.[String(who)] ?? artifactTag(slug);
  * @param {object} deps
  * @param {string} deps.dir the artifacts root
  * @param {string} deps.statePath where the pushed ledger is kept
- * @param {(payload: object, opts: { userId: string|null }) => Promise<{ sent?: number, escalation?: object, reason?: string, failed?: string[] }>} deps.push `pushToSubscribers`; `userId` is the person this push is for (the owner or someone it is shared with), null for the owner's own
- * @param {(tags: string[], opts: { userId: string|null }) => Promise<unknown>} [deps.close] `closeNotifications({ tags, userId })`, for artifacts that were closed or no longer shared with a person (one call per person)
- * @param {() => (string|null)[]} [deps.subscribers] the user ids that have a push subscription (null is the owner's), who an artifact shared with everyone goes to
- * @param {() => string|null} [deps.ownerUserId] the owner's head user id when the tenant names it: the owner is then pushed to under that id whether a record names it or none
+ * @param {(payload: object, opts: { userId: string }) => Promise<{ sent?: number, escalation?: object, reason?: string, failed?: string[] }>} deps.push `pushToSubscribers`; `userId` is the person this push is for (its owner or someone it is shared with)
+ * @param {(tags: string[], opts: { userId: string }) => Promise<unknown>} [deps.close] `closeNotifications({ tags, userId })`, for artifacts that were closed or no longer shared with a person (one call per person)
+ * @param {() => string[]} [deps.subscribers] the user ids that have a push subscription, who an artifact shared with everyone goes to
  * @param {() => ReturnType<typeof import("../notify/notifications.mjs").notificationsIn>} deps.words the notifications in the tenant's language
  * @param {() => number} [deps.now]
  * @param {number} [deps.startedAt] when this watcher began; the age rule counts back from it
@@ -182,7 +181,7 @@ const tagFor = (rec, slug, who) => rec.tags?.[String(who)] ?? artifactTag(slug);
  * @param {(tag: string) => boolean} [deps.standing] whether the notification under a tag is still on a device (`notificationStanding`)
  * @param {(line: string) => void} [deps.log]
  */
-export function createArtifactsWatch({ dir, statePath, push, close = async () => {}, subscribers = () => [], ownerUserId = () => null, gone: erased = () => false, words, now = Date.now, startedAt = now(), groupMs = GROUP_MS, standing = () => true, log = () => {} }) {
+export function createArtifactsWatch({ dir, statePath, push, close = async () => {}, subscribers = () => [], gone: erased = () => false, words, now = Date.now, startedAt = now(), groupMs = GROUP_MS, standing = () => true, log = () => {} }) {
   const state = loadState(statePath, log);
   const complained = new Set();
   /** When each person's push for an artifact was first tried here: a late share is retried for `RETRY_MS` from then, not from the artifact's creation. */
@@ -190,18 +189,16 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
 
   /** Records are saved after every change: a crash after a push must not repeat it. */
   const keep = () => saveState(statePath, state);
-  /** The owner by one name: a record, a share or a subscription that names the owner's user id and one that names none are the same person, so they are pushed to once. */
-  const canon = (id) => id ?? ownerUserId() ?? null;
-  const recipients = (rec) => [...new Set(recipientsOf(rec).map(canon))];
+  const recipients = (rec) => recipientsOf(rec);
 
-  /** Who an artifact is for right now: its owner, the people it is named to and, when it is shared with everyone, every person that has a device. null is the owner. */
+  /** Who an artifact is for right now: its owner, the people it is named to and, when it is shared with everyone, every person that has a device. One that names nobody is for nobody. */
   function audienceOf(m) {
     const out = [];
     const add = (id) => {
-      const who = canon(id);
-      if (!out.includes(who) && !erased(who)) out.push(who);
+      if (!out.includes(id) && !erased(id)) out.push(id);
     };
-    add(m.userId ?? null);
+    if (!ownerOf(m.userId)) return out;
+    add(m.userId);
     for (const id of m.share?.users ?? []) add(id);
     if (m.share?.everyone) {
       let ids = [];
@@ -210,7 +207,7 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
       } catch (error) {
         log(`reading who has a device failed: ${String(error?.message ?? error)}`);
       }
-      for (const id of Array.isArray(ids) ? ids : []) if (id === null || id === undefined || id === "" || (typeof id === "string" && USER_ID.test(id))) add(id || null);
+      for (const id of Array.isArray(ids) ? ids : []) if (typeof id === "string" && USER_ID.test(id)) add(id);
     }
     return out;
   }
@@ -237,6 +234,13 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
 
     const work = [];
     for (const m of manifests) {
+      if (!ownerOf(m.userId)) {
+        if (!complained.has(m.slug)) {
+          complained.add(m.slug);
+          log(`artifact ${m.slug} names no person: nobody is told of it`);
+        }
+        continue;
+      }
       const known = state.pushed[m.slug];
       /** Replaced where it is while its notification stands: a correction, told already. */
       const stands = () => at - known.at < SETTLING_MS || recipients(known).some((who) => standing(tagFor(known, m.slug, who)));

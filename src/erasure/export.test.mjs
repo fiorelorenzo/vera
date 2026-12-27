@@ -50,8 +50,8 @@ const staged = async (dir, response, limit = 1024 * 1024) => {
 
 test("the door gives a person's part to the export identity alone, the owner's too", async (t) => {
   const { dir, ask } = await door(t, {
-    async notes({ userId, isOwner }, out) {
-      await out.file("notes/who.txt", `${userId} ${isOwner}`);
+    async notes({ userId }, out) {
+      await out.file("notes/who.txt", userId);
     },
     async nothing() {},
   });
@@ -60,7 +60,7 @@ test("the door gives a person's part to the export identity alone, the owner's t
   assert.equal((await ask({ uid: ADA, email: "ada@example.com", aud: "pages" })).status, 401);
   const { results, files } = await staged(dir, await ask({ uid: OWNER, email: "owner@example.com", aud: "export" }));
   assert.deepEqual(results, { notes: { state: "done", count: 1 }, nothing: { state: "nothing" } });
-  assert.deepEqual(files, { "notes/who.txt": `${OWNER} true` });
+  assert.deepEqual(files, { "notes/who.txt": OWNER });
 });
 
 test("files come whole, a link is not followed, one that does not fit is named, a store that fails says so", async (t) => {
@@ -180,8 +180,8 @@ test("an artifact shared with a person is its owner's, and theirs says who it is
   put("mine", { userId: ADA, share: { users: [GRACE] }, publicToken: "s".repeat(32) });
   put("hers", { userId: GRACE, share: { users: [ADA] } });
   put("unstamped", {});
-  const access = { owns: (record, caller) => ownsRecord(tenant, caller, record?.userId), stamp: () => ({}) };
-  const files = await run(t, artifactsExporters({ store: createArtifactStore({ dir, access }) }), { userId: ADA, addresses: ["ada@example.com"], isOwner: false });
+  const access = { owns: (record, caller) => ownsRecord(caller, record?.userId), stamp: () => ({}) };
+  const files = await run(t, artifactsExporters({ store: createArtifactStore({ dir, access }) }), { userId: ADA, addresses: ["ada@example.com"] });
   assert.deepEqual(Object.keys(files).sort(), ["artifacts/mine (mine).json", "artifacts/mine (mine)/index.html"]);
   assert.doesNotMatch(Object.values(files).join("\n"), new RegExp(`${GRACE}|s{32}`));
 });
@@ -233,7 +233,7 @@ test("of the shared memory only what carries the person's account id is theirs",
   t.after(() => hindsight.close());
   const memory = { id: "t", access: {}, servers: [{ name: "memory", memory: "personal", identity: "me-t" }, { name: "team", memory: "group", identity: "team-t" }] };
   const exporters = memoryExporters({ tenant: () => memory, hindsightUrl: `http://127.0.0.1:${hindsight.address().port}`, hindsightKey: "k" });
-  const files = await run(t, exporters, { userId: ADA, isOwner: false });
+  const files = await run(t, exporters, { userId: ADA });
   assert.match(files["memory/added to the shared memory.md"], /from ada/);
   assert.doesNotMatch(Object.values(files).join("\n"), /from grace/);
 });

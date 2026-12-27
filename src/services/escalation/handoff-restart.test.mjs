@@ -61,7 +61,7 @@ function fakeScreen(failTeardown = false) {
 function acquire(profile) {
   const r = spawnSync(
     process.execPath,
-    [LOCK_CHILD, JSON.stringify({ profile, reason: "again", requestedBy: "vera", timeoutMs: 60_000, pid: process.pid })],
+    [LOCK_CHILD, JSON.stringify({ profile, reason: "again", requestedBy: "vera", timeoutMs: 60_000, pid: process.pid, userId: "u-owner" })],
     { encoding: "utf8", env: { ...process.env, HOME: home } },
   );
   return JSON.parse(r.stdout.trim().split("\n").pop());

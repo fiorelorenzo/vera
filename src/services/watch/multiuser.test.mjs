@@ -36,7 +36,7 @@ function setup(t, { t: tn = tenant, seed } = {}) {
     fetchPage: async (url) => ({ url, text: "available" }),
     alert: async (a) => { alerts.push(a); },
     id: () => `w${++n}`,
-    access: { owns: (w, caller) => ownsRecord(tn, caller, w.userId), stamp: stampOf },
+    access: { owns: (w, caller) => ownsRecord(caller, w.userId), stamp: stampOf },
   });
   const tools = createTools({ engine, authorize: (headers) => createAuthorizer({ tenant: tn, tenantId: "t", aud: "watch" })(headers) });
   return { engine, tools, alerts, path };
@@ -79,12 +79,11 @@ test("an alert goes to the user who made the watch", async (t) => {
   assert.deepEqual(alerts.map((a) => a.userId).sort(), ["uA", "uB"]);
 });
 
-test("a legacy watch with no user is the owner's and nobody else's", async (t) => {
+test("a watch that names nobody is nobody's, the owner's included", async (t) => {
   const legacy = { id: "old", title: "Old", url: "https://old.example/", condition: "change", value: "", intervalMinutes: 60, status: "active", createdAt: "2026-01-01T00:00:00Z", nextCheckAt: "2026-01-01T00:00:00Z", checks: 0, lastCheckedAt: null, lastHash: null, lastValue: null, matched: false, failures: 0, failureStreak: 0, error: null, sent: [], pending: [] };
   const { tools } = setup(t, { seed: [legacy] });
-  assert.match((await tools.call("watch_list", {}, A)).text, /Old/);
-  assert.equal((await tools.call("watch_list", {}, B)).text, "No watches.");
-  assert.equal((await tools.call("watch_delete", { id: "old" }, B)).isError, true);
+  assert.equal((await tools.call("watch_list", {}, A)).text, "No watches.");
+  assert.equal((await tools.call("watch_delete", { id: "old" }, A)).isError, true);
 });
 
 test("no identity, a forged one and another audience are refused", async (t) => {
