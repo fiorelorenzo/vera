@@ -288,6 +288,33 @@ export function createStore({ root, limits: overrides } = {}) {
       });
   }
 
+  /** Every version, newest first, with the address it was made under, for a person's export (`export.mjs`). */
+  async function versions(id) {
+    // A repository with no version yet has no head; any other failure is one, and the export says it failed rather than give less.
+    if (!exists(id) || !(await git(id, ["rev-parse", "--verify", "-q", "HEAD"]).then(() => true, (error) => error.code !== 1))) return [];
+    // NUL separated: a line listing puts a name holding `"` in quotes, and a quoted name matches no page.
+    const raw = await git(id, ["log", "--no-renames", "--name-only", "-z", "--format=%x1e%H%x1f%cI%x1f%an%x1f%ae%x1f%s%x1d"]);
+    return raw
+      .split("\x1e")
+      .filter((record) => record.trim())
+      .map((record) => {
+        const [head, names = ""] = record.split("\x1d");
+        const [sha, at, author, email, subject] = head.split("\x1f");
+        return { commit: sha, at, author, email, subject, paths: names.split("\0").map((name) => name.replace(/^\n/, "")).filter(Boolean) };
+      });
+  }
+
+  /** The page at `path` as `sha` left it, or null where that version removed it. */
+  const blobAt = async (id, sha, path) => ((await git(id, ["ls-tree", sha, "--", path])).trim() ? git(id, ["show", `${sha}:${path}`], { encoding: "buffer" }) : null);
+
+  /** The lines a version added to the page at `path`, without what stood around or gave way to them. */
+  async function addedLines(id, sha, path) {
+    // Literal: a name holding `*` or `[` is one page, never a pattern.
+    const out = await git(id, ["--literal-pathspecs", "show", "--no-renames", "--unified=0", "--format=", sha, "--", path]);
+    const lines = out.split("\n");
+    return lines.slice(lines.findIndex((line) => line.startsWith("@@"))).filter((line) => line.startsWith("+")).map((line) => line.slice(1));
+  }
+
   /** `path -> the newest change that touched it`, in one walk of the history. */
   async function lastChanges(id) {
     const out = new Map();
@@ -366,5 +393,5 @@ export function createStore({ root, limits: overrides } = {}) {
     return (await git(id, ["log", "-n1", "--diff-filter=A", "--no-renames", "--format=%(trailers:key=Machine,valueonly)", "HEAD", "--", checkPath(path, limits)])).trim();
   }
 
-  return { machineOfPage, machineOfLine, writtenIn, limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored, writtenByOthers };
+  return { machineOfPage, machineOfLine, writtenIn, limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored, writtenByOthers, versions, blobAt, addedLines };
 }
