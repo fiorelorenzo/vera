@@ -52,7 +52,8 @@ const STATES = ["serving", "loading", "retired"];
  */
 export const DIGEST_SQL = "SET timezone = 'UTC'; SET datestyle = 'ISO, YMD'; SET intervalstyle = 'postgres'; SET extra_float_digits = 1; "
   + "SELECT (xpath('/row/c/text()', query_to_xml('select count(*) as c from public.memory_units', false, true, '')))[1]::text || ' ' || md5(coalesce(string_agg(t.tablename || ':' || "
-  + "(xpath('/row/d/text()', query_to_xml(format('select count(*) || '' '' || md5(coalesce(string_agg(h,  order by h), )) as d from (select md5(r::text) as h from public.%I as r) as hashed', t.tablename), false, true, '')))[1]::text, "
+  // The inner query is itself a literal, so its quotes are doubled once: `string_agg(h, '' order by h), '')` when it runs.
+  + "(xpath('/row/d/text()', query_to_xml(format('select count(*) || '' '' || md5(coalesce(string_agg(h, '''' order by h), '''')) as d from (select md5(r::text) as h from public.%I as r) as hashed', t.tablename), false, true, '')))[1]::text, "
   + "';' ORDER BY t.tablename), '')) FROM pg_tables t WHERE t.schemaname = 'public' AND t.tablename <> 'vera_installation'";
 
 /** Writes this installation's mark, as `state`. `claim` is a UUID and `tenant` an id (`database-stamp.mjs`). */
@@ -137,7 +138,7 @@ BEGIN
   END IF;
   SELECT v.claim, coalesce(to_jsonb(v)->>'state', 'serving') INTO marked, standing FROM public.vera_installation v LIMIT 1;
   IF marked IS NULL THEN
-    ${absent ?? (readOnly ? "RETURN;" : `INSERT INTO public.vera_installation (claim, tenant) VALUES ('\${claim}', '\${tenant}');`)}
+    ${absent ?? (readOnly ? "RETURN;" : `INSERT INTO public.vera_installation (claim, tenant) VALUES ('${claim}', '${tenant}');`)}
   ELSIF marked <> '${claim}' THEN
     RAISE EXCEPTION 'vera: the database is another installation''s memory. One database and one role per installation; if that installation is gone for good, or this one is it reinstalled, run DELETE FROM vera_installation on it';
   ELSIF standing NOT IN (${states.map((state) => `'${state}'`).join(", ")}) THEN
