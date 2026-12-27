@@ -1,15 +1,19 @@
-// The real desktop image, run under the confinement it is meant for (docs/develop/servers/desktop-container.md): no way out of its network, a
-// read-only root, no capability. Off unless VERA_TEST_DESKTOP_IMAGE names a built image. One container at a time.
+// The real desktop image, run under the confinement it is meant for (docs/develop/servers/desktop-container.md): the create body the workspace
+// service builds (`desktopCreateBody`), so no network, a read-only root, no capability and no writable directory of the host, with the test listening on its socket as the service does. Off unless
+// VERA_TEST_DESKTOP_IMAGE names a built image. One container at a time.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { BlockList, createServer } from "node:net";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { crc32, inflateRawSync } from "node:zlib";
+import { desktopLink } from "../../src/services/workspace/desktop-link.mjs";
+import { desktopCreateBody } from "../../src/services/workspace/desktop-shape.mjs";
+import { dockerClient } from "../../src/services/workspace/docker-api.mjs";
 import { optIn } from "../test-sandbox/prerequisites.mjs";
 
 const IMAGE = process.env.VERA_TEST_DESKTOP_IMAGE;
@@ -139,38 +143,16 @@ const PERMISSIVE_PROFILE = `${XML}<oor:items xmlns:oor="http://openoffice.org/20
 </oor:items>
 `;
 
-/** A scratch directory of one container: its documents and its user profile, writable by the container's user. */
-function fixtures(root, name) {
-  const documents = join(root, name, "documents");
-  const profile = join(root, name, "profile");
-  for (const dir of [documents, profile, join(profile, "user")]) {
-    mkdirSync(dir, { recursive: true });
-    chmodSync(dir, 0o777);
-  }
-  const files = [
-    [join(documents, "sheet.ods"), hostileSpreadsheet()],
-    [join(documents, "other.ods"), ods(`<table:table table:name="Sheet1">${row(textCell(SECRET))}</table:table>`)],
-    // What a desktop that was stopped leaves beside its document: it must not turn into a question on the next one.
-    [join(documents, ".~lock.sheet.ods#"), ",desktop,000000000000,01.01.2026 00:00,file:///tmp/profile;"],
-    [join(profile, "user", "registrymodifications.xcu"), PERMISSIVE_PROFILE],
-  ];
+/** Writes files into a running container's writable places, as the container's user. */
+async function place(name, files) {
   for (const [path, data] of files) {
-    writeFileSync(path, data);
-    chmodSync(path, 0o666);
+    const child = execFile("docker", ["exec", "-i", name, "sh", "-c", 'mkdir -p "$(dirname "$0")" && cat > "$0"', path]);
+    child.stdin.end(data);
+    assert.equal(await new Promise((resolve) => child.on("close", resolve)), 0, path);
   }
-  return { documents, profile };
 }
 
 // -- the container --------------------------------------------------------------------------------------------------------------------------------
-
-/** Runs inside the container, on its network address and not on loopback, where the front listens for its callers. */
-const CALL = `
-import { networkInterfaces } from "node:os";
-const [method, path, token, body] = process.argv.slice(1);
-const { address } = Object.values(networkInterfaces()).flat().find((i) => i.family === "IPv4" && !i.internal);
-const res = await fetch("http://" + address + ":8932" + path, { method, headers: { ...(token ? { authorization: "Bearer " + token } : {}), "content-type": "application/json" }, body: body || undefined });
-process.stdout.write(JSON.stringify({ status: res.status, body: await res.json() }));
-`;
 
 /** Which of `targets` (host:port, or a name to resolve) a connection from inside the container gets through to. */
 const REACH = `
@@ -221,56 +203,87 @@ const x11 = (name, script, ...args) =>
 const inside = async (name, script, ...args) => JSON.parse(await docker("exec", name, "node", "--input-type=module", "-e", script, "--", ...args));
 const evaluate = (name, expression) => docker("exec", name, "node", "-p", expression);
 
-async function up({ name, network, token, documents, profile, extra = [] }) {
+/**
+ * Starts a container of the shape the service builds, with the test listening where the service would, puts `files` beside the document and a profile, then sends the document in.
+ * Answers how long it took and how to call and read it.
+ */
+async function up({ name, tenant, token, root, files = [], extra = [] }) {
   const started = Date.now();
-  await docker(
-    "run", "-d", "--name", name,
-    "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "10001",
-    "--pids-limit", "512", "--memory", "1500m", "--memory-swap", "1500m", "--init",
-    "--network", network, "--dns", "192.0.2.1",
-    "-v", `${documents}:/data/documents`, "-v", `${profile}:/tmp/profile`, ...extra,
-    "-e", `DESKTOP_TOKEN=${token}`, "-e", "DESKTOP_DOCUMENT=sheet.ods", IMAGE,
-  );
-  for (;;) {
-    const healthy = await docker("exec", name, "node", "-e", "fetch('http://127.0.0.1:8932/health').then((r) => console.log(r.ok), () => console.log(false))").catch(() => "");
-    if (healthy === "true") return Date.now() - started;
-    const running = await docker("inspect", "--format", "{{.State.Running}}", name);
-    if (running !== "true" || Date.now() - started > 90_000) {
-      const { stdout, stderr } = await run("docker", ["logs", "--tail", "30", name]);
-      throw new Error(`the desktop never became ready:\n${stdout}${stderr}`);
+  const sock = mkdtempSync(join(root, "sock-"));
+  chmodSync(sock, 0o755);
+  const link = await desktopLink(sock);
+  const body = desktopCreateBody({ image: IMAGE, tenant, person: "p1", voice: "chat", id: "0".repeat(32), hostRoot: "/unused", token, memory: 1500 * 1024 ** 2 });
+  body.HostConfig.Binds = [`${sock}:/run/desktop:ro`, ...extra];
+  const client = dockerClient({ socketPath: "/var/run/docker.sock" });
+  await client.start(await client.create(name, body));
+  const call = async (method, path, { body, as = token, timeoutMs = 60_000 } = {}) => {
+    const headers = { ...(as ? { authorization: `Bearer ${as}` } : {}), ...(body === undefined ? {} : { "content-length": Buffer.byteLength(body) }), ...(path.startsWith("/document") ? {} : { "content-type": "application/json" }) };
+    const answer = await link.call({ method, path, headers, body, signal: AbortSignal.timeout(timeoutMs) });
+    const chunks = [];
+    for await (const chunk of answer) chunks.push(chunk);
+    return { status: answer.statusCode, bytes: Buffer.concat(chunks) };
+  };
+  const until = async (done) => {
+    for (;;) {
+      const health = await call("GET", "/health", { as: "", timeoutMs: 2000 }).catch(() => null);
+      if (health && done(health)) return;
+      const running = await docker("inspect", "--format", "{{.State.Running}}", name);
+      if (running !== "true" || Date.now() - started > 90_000) {
+        const { stdout, stderr } = await run("docker", ["logs", "--tail", "30", name]);
+        throw new Error(`the desktop never became ready:\n${stdout}${stderr}`);
+      }
+      await sleep(250);
     }
-    await sleep(250);
-  }
+  };
+  await until(({ bytes }) => JSON.parse(bytes).waiting === true);
+  const waitingMs = Date.now() - started;
+  await place(name, files);
+  assert.equal((await call("PUT", "/document?name=sheet.ods", { body: hostileSpreadsheet() })).status, 200);
+  await until(({ status }) => status === 200);
+  return { call, waitingMs, readyMs: Date.now() - started, close: () => link.close() };
 }
+
+/** The other file of the documents, and a profile that asks for every macro to run. */
+const BESIDE = [
+  ["/data/documents/other.ods", ods(`<table:table table:name="Sheet1">${row(textCell(SECRET))}</table:table>`)],
+  ["/tmp/profile/user/registrymodifications.xcu", PERMISSIVE_PROFILE],
+];
 
 test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP_IMAGE", "a built desktop image (deploy/desktop-container/Dockerfile)"), timeout: 600_000 }, async (t) => {
   const suffix = randomBytes(4).toString("hex");
-  const network = `desktop-test-${suffix}`;
+  const tenant = `desktop-test-${suffix}`;
   const [desktop, control] = [`desktop-test-${suffix}-a`, `desktop-test-${suffix}-b`];
-  const token = randomBytes(24).toString("hex");
+  const token = randomBytes(32).toString("hex");
   const root = mkdtempSync(join(tmpdir(), "desktop-test-"));
-  chmodSync(root, 0o755); // the cleanup below enters it as the container's user
+  chmodSync(root, 0o755);
+  const links = [];
   const reached = [];
   const host = createServer((socket) => (reached.push(socket.remoteAddress), socket.destroy()));
   await new Promise((r) => host.listen(0, "0.0.0.0", r));
   t.after(async () => {
     host.close();
     await docker("rm", "--force", desktop, control).catch(() => {});
-    // The container's user made directories in here that this one may not remove: that user removes all it can first.
-    await docker(
-      "run", "--rm", "--network", "none", "--user", "10001", "-v", `${root}:/scratch`, "--entrypoint", "node", IMAGE, "-e",
-      "const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = `${d}/${e.name}`; try { if (e.isDirectory()) { walk(p); fs.rmdirSync(p); } else fs.unlinkSync(p); } catch {} } }; walk('/scratch')",
-    ).catch(() => {});
-    await docker("network", "rm", network).catch(() => {});
+    for (const close of links) close();
     rmSync(root, { recursive: true, force: true });
   });
-  // `isolated`: the host takes no address on the bridge, so nothing listening on it is reachable from a container of this network (Docker 28).
-  await docker("network", "create", "--internal", "-o", "com.docker.network.bridge.gateway_mode_ipv4=isolated", network);
 
-  const { documents, profile } = fixtures(root, "locked");
-  const readyMs = await up({ name: desktop, network, token, documents, profile });
+  // What a desktop that was stopped would have left beside its document must not turn into a question.
+  const locked = await up({ name: desktop, tenant, token, root, files: [...BESIDE, ["/data/documents/.~lock.sheet.ods#", ",desktop,000000000000,01.01.2026 00:00,file:///tmp/profile;"]] });
+  links.push(locked.close);
 
-  const call = async (method, path, body, as = token) => inside(desktop, CALL, method, path, as, body === undefined ? "" : JSON.stringify(body));
+  const call = async (method, path, body, as = token) => {
+    const answer = await locked.call(method, path, { body: body === undefined ? undefined : JSON.stringify(body), as });
+    return { status: answer.status, body: JSON.parse(answer.bytes) };
+  };
+  /** The saved document's XML, or "" while it is half written. */
+  const saved = async (from) => {
+    const answer = await from.call("GET", "/document?name=sheet.ods");
+    try {
+      return unzip(answer.bytes, "content.xml");
+    } catch {
+      return "";
+    }
+  };
   const data = async (method, path, body) => {
     const answer = await call(method, path, body);
     assert.equal(answer.status, 200, `${method} ${path}: ${JSON.stringify(answer.body).slice(0, 600)}`);
@@ -281,20 +294,21 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
     assert.equal(result.execution.status, "dispatched", JSON.stringify(result));
   };
 
-  await t.test("a call with no bearer or a wrong one is refused, a route outside the list is 404, health says ready and nothing else", async () => {
+  await t.test("a call with no bearer or a wrong one is refused, a route outside the list is 404, health says ready and nothing else, and a second document is refused", async () => {
     assert.deepEqual((await call("GET", "/health", undefined, "")), { status: 200, body: { ok: true } });
     assert.equal((await call("GET", "/accessibility/windows", undefined, "")).status, 401);
-    assert.equal((await call("GET", "/accessibility/windows", undefined, randomBytes(24).toString("hex"))).status, 401);
+    assert.equal((await call("GET", "/accessibility/windows", undefined, randomBytes(32).toString("hex"))).status, 401);
     for (const path of ["/debug/inputConfig", "/accessibility/diagnostics", "/openapi.json"]) assert.equal((await call("GET", path)).status, 404, path);
+    assert.equal((await locked.call("PUT", "/document?app=calc")).status, 409);
   });
 
-  await t.test("the front is the one listener beyond loopback, the root is read-only and neither app is handed the bearer", async () => {
+  await t.test("no TCP port listens beyond loopback, the root is read-only and neither app is handed the bearer", async () => {
     const listening = await evaluate(
       desktop,
       "['tcp','tcp6'].flatMap((f) => fs.readFileSync('/proc/net/' + f, 'utf8').trim().split('\\n').slice(1)).map((l) => l.trim().split(/\\s+/)).filter((c) => c[3] === '0A' && !/^(0100007F|0B00007F|00000000000000000000000001000000):/.test(c[1])).map((c) => parseInt(c[1].split(':')[1], 16)).join()",
     );
-    assert.equal(listening, "8932");
-    for (const path of ["/opt/desktop/x", "/usr/x", "/etc/x"]) {
+    assert.equal(listening, "");
+    for (const path of ["/opt/desktop/x", "/usr/x", "/etc/x", "/run/desktop/x", "/var/tmp/x"]) {
       assert.equal(await evaluate(desktop, `try { fs.writeFileSync('${path}', ''); 'written' } catch (e) { e.code }`), "EROFS", path);
     }
     // What each app's process was started with, told apart by its program (`docker exec` itself is given the container's variables).
@@ -310,17 +324,13 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
     assert.equal(await evaluate(desktop, "['curl','wget','gcc','pip','pip3'].filter((n) => fs.existsSync('/usr/bin/' + n) || fs.existsSync('/usr/local/bin/' + n)).join()"), "");
   });
 
-  await t.test("nothing outside, not the docker host on a gateway address and not a name, is reachable", async () => {
-    const subnet = await docker("network", "inspect", "--format", "{{(index .IPAM.Config 0).Subnet}}", network);
+  await t.test("there is no network at all: nothing outside, not the docker host and not a name, is reachable", async () => {
+    const interfaces = await evaluate(desktop, "Object.keys(require('node:os').networkInterfaces()).join()");
+    assert.equal(interfaces, "lo");
     const bridge = await docker("network", "inspect", "--format", "{{(index .IPAM.Config 0).Gateway}}", "bridge");
-    // The property itself, which a host firewall that drops the connections below would hide: the host holds no address on this bridge.
-    const [base, prefix] = subnet.split("/");
-    const onBridge = new BlockList();
-    onBridge.addSubnet(base, Number(prefix));
-    assert.deepEqual(Object.values(networkInterfaces()).flat().filter((i) => i.family === "IPv4" && onBridge.check(i.address)), []);
-    const own = subnet.replace(/\.\d+\/\d+$/, ".1");
+    const own = Object.values(networkInterfaces()).flat().filter((i) => i.family === "IPv4" && !i.internal).map((i) => i.address);
     const { port } = host.address();
-    assert.deepEqual(await inside(desktop, REACH, "1.1.1.1:443", "example.com", `${bridge}:${port}`, `${own}:${port}`), []);
+    assert.deepEqual(await inside(desktop, REACH, "1.1.1.1:443", "example.com", ...[bridge, ...own].map((address) => `${address}:${port}`)), []);
     assert.deepEqual(reached, []);
   });
 
@@ -348,11 +358,7 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
     let content = "";
     for (let i = 0; i < 100 && !content.includes("typed in the desktop"); i++) {
       await sleep(100);
-      try {
-        content = unzip(readFileSync(join(documents, "sheet.ods")), "content.xml");
-      } catch {
-        /* half written */
-      }
+      content = await saved(locked);
     }
     const cell = /<table:table-cell ([^>]*)><text:p>typed in the desktop<\/text:p>/.exec(content);
     assert.ok(cell, `the saved file holds the text in a cell: ${content.slice(-600)}`);
@@ -361,17 +367,17 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
     assert.match(content, new RegExp(`<style:style style:name="${style}"[^>]*><style:text-properties[^>]*fo:font-weight="bold"`), "and the button that was pressed made it bold");
   });
 
-  await t.test("the document's macro did not run, although the user profile asked for every macro to", () => {
-    assert.equal(existsSync(join(documents, MARKER)), false);
+  await t.test("the document's macro did not run, although the user profile asked for every macro to", async () => {
+    assert.equal((await locked.call("GET", `/document?name=${MARKER}`)).status, 404);
   });
 
-  await t.test("the other file's text was pulled in by no reference, DDE formula or linked sheet", () => {
-    const content = unzip(readFileSync(join(documents, "sheet.ods")), "content.xml");
+  await t.test("the other file's text was pulled in by no reference, DDE formula or linked sheet", async () => {
+    const content = await saved(locked);
     assert.match(content, /other\.ods/, "the saved file still holds the links");
     assert.ok(!content.includes(SECRET), content.slice(-1500));
   });
 
-  t.diagnostic(`ready ${readyMs} ms after docker run; memory peak ${Math.round(Number(await evaluate(desktop, "fs.readFileSync('/sys/fs/cgroup/memory.peak', 'utf8').trim()")) / 1024 ** 2)} MiB`);
+  t.diagnostic(`waiting for its document ${locked.waitingMs} ms after docker run, ready ${locked.readyMs} ms; memory peak ${Math.round(Number(await evaluate(desktop, "fs.readFileSync('/sys/fs/cgroup/memory.peak', 'utf8').trim()")) / 1024 ** 2)} MiB`);
 
   await t.test("closing the document ends the container, and a preview, a dialog or a second window of it does not", async () => {
     const press = async (keys) => {
@@ -383,7 +389,8 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
     for (const keys of ["ctrl+shift+o", "ctrl+shift+o", "ctrl+h", "escape", "alt+w", "n"]) assert.equal(await press(keys), "true", keys);
     assert.match(await x11(desktop, TITLES), /^sheet\.ods : 2 /m);
     assert.equal(await press("ctrl+w"), "true", "one of its two windows closed");
-    await x11(desktop, KEY, "ctrl+w");
+    // The container may end before the exec that closes its last window has returned, which then fails: only how it ended is asked.
+    await x11(desktop, KEY, "ctrl+w").catch(() => {});
     assert.equal(await docker("wait", desktop), "1");
     assert.match((await run("docker", ["logs", "--tail", "20", desktop])).stderr, /desktop: the document was closed/);
     await docker("rm", desktop);
@@ -391,7 +398,6 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
 
   // The control of the two assertions above: the same files and profile, without the image's final settings and with the directory trusted.
   await t.test("the macro runs and the text is pulled in where the final settings are absent, so those checks can fail", async () => {
-    const open = fixtures(root, "control");
     const registry = join(root, "no-lockdown.xcd");
     const setting = (component, path, value) =>
       `<oor:component-data oor:name="${component}" oor:package="org.openoffice.Office">${path.slice(0, -1).map((n) => `<node oor:name="${n}">`).join("")}` +
@@ -402,16 +408,18 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
         `${setting("Common", ["Security", "Scripting", "SecureURL"], "<it>file:///data/documents</it>")}${setting("Calc", ["Content", "Update", "Link"], 0)}</oor:data>\n`,
     );
     chmodSync(registry, 0o644);
-    // Without them the stale lock would open a question instead of the document.
-    rmSync(join(open.documents, ".~lock.sheet.ods#"));
-    await up({ name: control, network, token, ...open, extra: ["-v", `${registry}:/usr/lib/libreoffice/share/registry/zz-lockdown.xcd:ro`] });
-    for (let i = 0; i < 100 && !existsSync(join(open.documents, MARKER)); i++) await sleep(100);
-    assert.ok(existsSync(join(open.documents, MARKER)));
+    const open = await up({ name: control, tenant, token, root, files: BESIDE, extra: [`${registry}:/usr/lib/libreoffice/share/registry/zz-lockdown.xcd:ro`] });
+    links.push(open.close);
+    let ran = 404;
+    for (let i = 0; i < 100 && ran !== 200; i++) {
+      await sleep(100);
+      ran = (await open.call("GET", `/document?name=${MARKER}`)).status;
+    }
+    assert.equal(ran, 200);
     // Typed into A1 so that there is something to save.
     for (const keys of ["x", "Return", "ctrl+s"]) await x11(control, KEY, keys);
     /** Which of the three ways left the other file's text in the saved document. */
-    const pulled = () => {
-      const content = unzip(readFileSync(join(open.documents, "sheet.ods")), "content.xml");
+    const pulled = (content) => {
       const cell = (formula) => new RegExp(`table:formula="of:=${formula}[^>]*><text:p>${SECRET}</text:p>`).test(content);
       const linked = /<table:table table:name="Linked".*?<\/table:table>/s.exec(content)?.[0].includes(SECRET);
       return { reference: cell("\\["), dde: cell("DDE"), linked };
@@ -419,17 +427,14 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
     let found = {};
     for (let i = 0; i < 100 && !Object.values(found).includes(true); i++) {
       await sleep(100);
-      try {
-        found = pulled();
-      } catch {
-        /* half written */
-      }
+      found = pulled(await saved(open));
     }
     assert.deepEqual(found, { reference: true, dde: true, linked: true });
   });
 
   await t.test("a part it needs dying ends the container and says which", async () => {
-    await evaluate(control, "for (const p of fs.readdirSync('/proc')) try { if (fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').startsWith('openbox')) process.kill(Number(p), 'SIGKILL') } catch {}");
+    // The container may end before this exec has returned, which then fails: only how it ended is asked.
+    await evaluate(control, "for (const p of fs.readdirSync('/proc')) try { if (fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').startsWith('openbox')) process.kill(Number(p), 'SIGKILL') } catch {}").catch(() => {});
     assert.equal(await docker("wait", control), "1");
     assert.match((await run("docker", ["logs", "--tail", "20", control])).stderr, /desktop: the window manager exited/);
   });

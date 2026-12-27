@@ -11,6 +11,7 @@
 //   VERA_WORKSPACE_HOST_DIR  WORKSPACE_DIR as the Docker daemon sees it on the host (a run's mounts are named there; compose.yml `VERA_WORKSPACE_HOST_DIR`)
 //   DOCKER_HOST              the sandbox guard's socket, `unix://...`; unset, the service runs no code (the file tools are unaffected)
 //   VERA_SANDBOX_IMAGE       the image a run executes in; none, no run
+//   VERA_DESKTOP_IMAGE       the image a desktop is of (`features.desktop`, experimental; `desktop.mjs`); none, no desktop
 //   VERA_SANDBOX_SOCKETS     the directory of the sandbox egress service's sockets, absolute, the same path on the host and in this container (compose.yml); unset, a run has no way out
 //   BROKER_KEY_FILE, BROKER_URL, BROKER_PORT   how a run's keys are leased (`src/secrets/broker-key.mjs`): the key is this service's own (`sandbox-jobs.key`), which mints and ends a run's token and nothing else
 //
@@ -36,6 +37,8 @@ import { eraseWorkspacePerson, workspaceRemaining } from "./erase.mjs";
 import { workspaceExporters } from "./export.mjs";
 import { dockerClient, sandboxRuntime, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
+import { createDesktops, stayAwakeAt } from "./desktop.mjs";
+import { desktopRuntime } from "./desktop-runtime.mjs";
 import { controlClient } from "../sandbox-egress/control.mjs";
 import { CHECK_KEY_FILE } from "../../shared/code-check.mjs";
 import { readServiceKey } from "../../secrets/service-key.mjs";
@@ -72,13 +75,35 @@ const sandbox = process.env.DOCKER_HOST
 if (!sandbox) log({ level: "warn", msg: "DOCKER_HOST is not set: workspace_run is not available" });
 // A run the last service did not live to end left its container behind: it is removed first. The files do not wait for it: a daemon that is not there only costs the runs.
 sandbox?.sweep().catch((error) => log({ level: "warn", msg: "the leftover sandbox containers could not be swept", error: error.message }));
+// Desktops (experimental). The service is made wherever Docker is reached, the feature on or off: what was left of one is removed, and a person's closed, either way.
+const desktopImage = (tenant.features.desktop && process.env.VERA_DESKTOP_IMAGE) || null;
+if (tenant.features.desktop && !(process.env.DOCKER_HOST && desktopImage)) log({ level: "warn", msg: "features.desktop is on and no desktop opens: DOCKER_HOST or VERA_DESKTOP_IMAGE is not set" });
+const desktops = process.env.DOCKER_HOST
+  ? createDesktops({
+      runs: desktopRuntime({ client: dockerClient({ socketPath: socketOf(process.env.DOCKER_HOST) }), root: dir, hostRoot, tenantId: tenant.id }),
+      tenantId: tenant.id,
+      image: desktopImage,
+      ...tenant.desktop,
+      stayAwake: stayAwakeAt(tenant.servers.find((entry) => entry.name === "workspace").transport.url),
+      log,
+    })
+  : null;
+desktops?.sweep().catch((error) => log({ level: "warn", msg: "the leftover desktops could not be swept", error: error.message }));
 // The file a browser mount saves (`POST /v1/save`, save.mjs) and a link `workspace_import` fetches are judged against the tenant file as it is now, so a voice or a mount taken away stops at once; the last copy that loaded is kept while the file is mid-edit.
 const settings = fileSettings(process.env.VERA_TENANT_DIR);
 const freshTenant = () => settings.current() ?? tenant;
 const filesAccess = serviceAccess({ aud: "workspace-files" });
 const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: filesAccess.authorize, importLink: createImporter({ workspace, tenant: freshTenant }) });
 const egressControl = () => (egressRoot ? controlClient({ dir: egressRoot }) : null);
-const erase = createErasureRoute({ tenant: freshTenant, log, erase: (person) => eraseWorkspacePerson({ workspace, sandbox, egress: egressControl() }, person), remaining: (person) => workspaceRemaining({ workspace, egress: egressControl() }, person), exporters: workspaceExporters({ dir, egress: egressControl }) });
+const erase = createErasureRoute({
+  tenant: freshTenant,
+  log,
+  erase: (person) => eraseWorkspacePerson({ workspace, sandbox, desktops, egress: egressControl() }, person),
+  remaining: (person) => workspaceRemaining({ workspace, egress: egressControl() }, person),
+  // A person whose access ended keeps their files and loses their open desktop.
+  ended: (person) => desktops?.closePerson(person.userId),
+  exporters: workspaceExporters({ dir, egress: egressControl }),
+});
 
 const server = serveMcp({
   port: PORT,
@@ -99,6 +124,6 @@ const server = serveMcp({
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
     server.close();
-    (sandbox?.stopAll() ?? Promise.resolve()).finally(() => setTimeout(() => process.exit(0), 200).unref());
+    Promise.allSettled([sandbox?.stopAll(), desktops?.stopAll()]).finally(() => setTimeout(() => process.exit(0), 200).unref());
   });
 }

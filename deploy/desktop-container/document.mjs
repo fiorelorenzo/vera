@@ -1,31 +1,39 @@
-// What LibreOffice opens in a desktop, read from the two variables a caller may set at `docker run`:
-//   DESKTOP_DOCUMENT   a file inside the container's document directory, by its path (relative to it, or absolute)
-//   DESKTOP_APP        an empty document of a kind instead: writer (the default), calc or impress
-import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { resolve, sep } from "node:path";
+// A desktop's one document: the names it may have, how the one that arrives is stored, how it is read back and what LibreOffice is started
+// with for it or for an empty one. The workspace service holds a name to the same rule (`documentName`).
+import { closeSync, constants, fstatSync, openSync, readSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-const KINDS = new Set(["writer", "calc", "impress"]);
+export const KINDS = Object.freeze(["writer", "calc", "impress"]);
+/** The longest document taken or given back, the cap of a file saved into the workspace. */
+export const MAX_DOCUMENT_BYTES = 25 * 1024 ** 2;
 
-/** The LibreOffice argument that opens what `env` asks for. Throws, with a sentence, for anything else. */
-export function documentArgument(env, directory) {
-  const { DESKTOP_DOCUMENT: file, DESKTOP_APP: app } = env;
-  if (file && app) throw new Error("set DESKTOP_DOCUMENT or DESKTOP_APP, not both");
-  if (!file) {
-    const kind = app || "writer";
-    if (!KINDS.has(kind)) throw new Error(`DESKTOP_APP is one of ${[...KINDS].join(", ")}`);
-    return `--${kind}`;
-  }
-  let path;
+/** Whether `name` is one plain file of the document directory: no path, no hidden name, no control character. */
+export const documentName = (name) => typeof name === "string" && Buffer.byteLength(name) <= 200 && /^[^./\\\p{Cc}][^/\\\p{Cc}]*$/u.test(name);
+
+/** Writes the document that arrived, never over a file or a link that is there. */
+export const storeDocument = (directory, name, bytes) => writeFileSync(join(directory, name), bytes, { flag: "wx" });
+
+/** The bytes of a plain file of one name in the document directory, at most `MAX_DOCUMENT_BYTES`, following no link; else null. */
+export function readDocument(directory, name) {
+  if (!documentName(name)) return null;
+  let fd;
   try {
-    path = realpathSync(resolve(directory, file));
-  } catch (err) {
-    throw new Error(`DESKTOP_DOCUMENT ${file} ${err.code === "ENOENT" ? `does not exist in ${directory}` : `cannot be read (${err.code})`}`);
+    fd = openSync(join(directory, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch {
+    return null;
   }
-  if (!path.startsWith(`${realpathSync(directory)}${sep}`) || !statSync(path).isFile()) throw new Error(`DESKTOP_DOCUMENT ${file} is not a file inside ${directory}`);
   try {
-    accessSync(path, constants.R_OK);
-  } catch (err) {
-    throw new Error(`DESKTOP_DOCUMENT ${file} cannot be read (${err.code})`);
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.nlink !== 1 || st.size > MAX_DOCUMENT_BYTES) return null;
+    const buffer = Buffer.alloc(st.size);
+    let read = 0;
+    while (read < buffer.length) {
+      const bytes = readSync(fd, buffer, read, buffer.length - read, read);
+      if (bytes === 0) break;
+      read += bytes;
+    }
+    return buffer.subarray(0, read);
+  } finally {
+    closeSync(fd);
   }
-  return path;
 }

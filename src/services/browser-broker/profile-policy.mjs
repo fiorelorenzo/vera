@@ -31,18 +31,7 @@
 // `src/browsers`, the only package in this repo allowed to know how; a tenant with no browser
 // gets `NotEnabled` (`for-tenant.mjs`) instead.
 
-import { readFileSync } from "node:fs";
-
-// `MemAvailable` (not `MemFree`) is the kernel's own estimate of what can be given to a new
-// process without swapping: it already folds in reclaimable cache and buffers the way
-// `free -h`'s "available" column does, so it does not need a second accounting layered on top.
-// It is also the only honest way to size a floor for Chrome, per the header.
-export function readAvailableMemoryGB() {
-  const meminfo = readFileSync("/proc/meminfo", "utf8");
-  const match = /^MemAvailable:\s+(\d+) kB$/m.exec(meminfo);
-  if (!match) throw new Error("/proc/meminfo has no MemAvailable line");
-  return Number(match[1]) / 1024 / 1024;
-}
+import { readAvailableMemoryGB } from "../../shared/host-memory.mjs";
 
 // --- pages: CDP's own HTTP surface, no websocket needed for read, open or close -------------
 

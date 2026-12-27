@@ -5,6 +5,8 @@
 //   POST /erase        erases them: `{ results: { <store>: { state: "done" | "nothing" | "failed" | "kept", count?, passedOn?, detail? } } }`, one entry per
 //                      store of the registry (`registry.mjs`) this service erases. A store says done only after the service asked it again what it
 //                      still holds of them and got nothing back.
+//   POST /erase/access-ended   their access has ended and nothing is erased: what of theirs is running stops (the workspace service's open desktops; only a service that
+//                      has such a thing answers it).
 //   DELETE /erase      takes an erasure back, before anything was erased: the service's background passes work for them again.
 //   POST /erase/done   the whole erasure is over: whatever the service held against their address while it ran is dropped.
 //
@@ -22,6 +24,7 @@ import { BUNDLE_TYPE, createBundle } from "./bundle.mjs";
 
 export const ERASE_PATH = "/erase";
 export const ERASE_DONE_PATH = `${ERASE_PATH}/done`;
+export const ACCESS_ENDED_PATH = `${ERASE_PATH}/access-ended`;
 export const ERASURE_AUDIENCE = "erasure";
 export const EXPORT_PATH = "/export";
 export const EXPORT_AUDIENCE = "export";
@@ -114,13 +117,13 @@ export async function verified(results, remaining, person) {
  *   erase: (person: object) => Promise<object>,
  *   remaining: (person: object) => Promise<Record<string, number>> | Record<string, number>,
  *   erased?: { add: (userId: string) => void, remove: (userId: string) => void },
- *   cancel?: (person: object) => unknown, done?: (person: object) => unknown,
+ *   cancel?: (person: object) => unknown, done?: (person: object) => unknown, ended?: (person: object) => unknown,
  *   log?: (line: object) => void, now?: () => number, key?: () => object | null, secret?: () => string | null,
  *   exporters?: Record<string, (person: object, part: object) => Promise<void>>,
- * }} options `erased` is the service's set of erased accounts (`erased.mjs`), for a service with background passes; `exporters` writes the service's part
- *   of a person's export, by store (`export.mjs`)
+ * }} options `erased` is the service's set of erased accounts (`erased.mjs`), for a service with background passes; `ended` for one that has something of a person running; `exporters` writes the
+ *   service's part of a person's export, by store (`export.mjs`)
  */
-export function createErasureRoute({ tenant, tenantId, erase, remaining, erased, cancel, done, exporters, log = () => {}, now, key, secret }) {
+export function createErasureRoute({ tenant, tenantId, erase, remaining, erased, cancel, done, ended, exporters, log = () => {}, now, key, secret }) {
   // One erasure at a time in a service: two runs over the same files would each work from what the other was changing.
   let tail = Promise.resolve();
   const queued = (fn) => {
@@ -143,11 +146,20 @@ export function createErasureRoute({ tenant, tenantId, erase, remaining, erased,
       await done?.(person);
       return { ok: true };
     },
+    ...(ended
+      ? {
+          [`POST ${ACCESS_ENDED_PATH}`]: async (person) => {
+            await ended(person);
+            return { ok: true };
+          },
+        }
+      : {}),
   };
+  const paths = [ERASE_PATH, ERASE_DONE_PATH, ...(ended ? [ACCESS_ENDED_PATH] : [])];
 
   return async function erasureRoute(req, res) {
     const exporting = req.url === EXPORT_PATH && Boolean(exporters);
-    if (req.url !== ERASE_PATH && req.url !== ERASE_DONE_PATH && !exporting) return false;
+    if (!paths.includes(req.url) && !exporting) return false;
     req.resume();
     const send = (status, body) => {
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
