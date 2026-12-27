@@ -776,5 +776,8 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
     });
   }
 
-  return { dir, retentionDays, maxBytes, list, get, thumb, publish, close, seen, answer, markPosted, share, setPublic, sweep, erase, countOf };
+  /** The files of one artifact (`export.mjs`, which has already asked whose it is). */
+  const files = (slug) => filesOf(path.join(dir, checkSlug(slug)));
+
+  return { dir, retentionDays, maxBytes, list, get, thumb, publish, close, seen, answer, markPosted, share, setPublic, sweep, erase, countOf, files };
 }

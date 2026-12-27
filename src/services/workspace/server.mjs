@@ -34,6 +34,7 @@ import { createCheckRoute } from "./check.mjs";
 import { createRoutes } from "./routes.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
 import { eraseWorkspacePerson, workspaceRemaining } from "./erase.mjs";
+import { workspaceExporters } from "./export.mjs";
 import { dockerClient, sandboxRuntime, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { createDesktops, stayAwakeAt } from "./desktop.mjs";
@@ -101,6 +102,7 @@ const erase = createErasureRoute({
   remaining: (person) => workspaceRemaining({ workspace, egress: egressControl() }, person),
   // A person whose access ended keeps their files and loses their open desktop.
   ended: (person) => desktops?.closePerson(person.userId),
+  exporters: workspaceExporters({ dir, egress: egressControl }),
 });
 
 const server = serveMcp({

@@ -2,9 +2,19 @@
 
 Open **Settings**, then **Data and privacy**.
 
+## Get a copy of everything
+
+1. Next to **A copy of your data**, press **Prepare**. It goes on by itself: you can leave the page.
+2. When it is ready, press **Download** and type your password, and your second factor if you use one. If you sign in with your company account, sign out and in again first.
+3. Unpack the file and open `index.html`: it lists what is inside and what is left out.
+
+It holds your chats, attached files, workspace files, memory, pages with their history, artifacts, skills, settings, scheduled chats and what you spent, as text, JSON and your own files. It never holds passwords, keys or cookies. Of a project page others wrote too, you get only the lines you added.
+
+The copy waits three days, then it is removed, and only then can you ask for a new one. It is large when your files are: up to 4 GB, and it says what did not fit.
+
 ## Take things out or bring them in
 
-- To keep a copy of a chat, open it and choose **Export** in the menu at the top. It is one chat at a time.
+- To keep a copy of one chat, open it and choose **Export** in the menu at the top.
 - **Import conversations** brings in chats from a file.
 - **Shared chats** lists what you shared, so you can stop it.
 - **Archive all chats** and **Delete all chats** act on all of them.

@@ -2,9 +2,19 @@
 
 Apri **Impostazioni**, poi **Dati e privacy**.
 
+## Avere una copia di tutto
+
+1. Accanto a **Una copia dei tuoi dati**, premi **Prepara**. Va avanti da sola: puoi lasciare la pagina.
+2. Quando è pronta, premi **Scarica** e scrivi la password, e il secondo fattore se lo usi. Se entri con l'account aziendale, prima esci e rientra.
+3. Scompatta il file e apri `index.html`: elenca cosa c'è dentro e cosa è lasciato fuori.
+
+Contiene chat, file allegati, file dell'area di lavoro, memoria, pagine con la loro cronologia, artefatti, skill, impostazioni, chat programmate e quanto hai speso, come testo, JSON e i tuoi file. Non contiene mai password, chiavi o cookie. Di una pagina di progetto scritta anche da altri hai solo le righe che hai aggiunto tu.
+
+La copia resta tre giorni, poi viene rimossa, e solo allora puoi chiederne un'altra. È grande quanto i tuoi file: fino a 4 GB, e dice cosa non ci è stato.
+
 ## Esportare e importare
 
-- Per tenere una copia di una chat, aprila e scegli **Esporta** nel menu in alto. Si fa una chat alla volta.
+- Per tenere una copia di una sola chat, aprila e scegli **Esporta** nel menu in alto.
 - **Importa conversazioni** porta dentro chat da un file.
 - **Chat condivise** elenca ciò che hai condiviso, così puoi smettere.
 - **Archivia tutte le chat** ed **Elimina tutte le chat** agiscono su tutte.

@@ -269,7 +269,16 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
     return (await db.collection(ACCOUNTS).countDocuments({ _id: userId, unrevoked: { $ne: true } })) + (await (await projects()).countDocuments({ "repositories.linkedBy": userId }));
   }
 
+  /** What a person's export says of their GitHub sign-in (`export.mjs`): their login and the repositories they linked, never a token. */
+  async function exportPerson(userId) {
+    const db = await mongo.db();
+    const account = await db.collection(ACCOUNTS).findOne({ _id: userId }, { projection: { login: 1 } });
+    const linked = await (await projects()).find({ "repositories.linkedBy": userId }, { projection: { repositories: 1 } }).toArray();
+    return { login: account?.login ?? null, linked: linked.flatMap((project) => project.repositories.filter((link) => link.linkedBy === userId).map((link) => ({ repository: link.fullName, branch: link.branch }))) };
+  }
+
   return {
+    exportPerson,
     settle: accounts.settle,
 
     async list(caller, projectId) {

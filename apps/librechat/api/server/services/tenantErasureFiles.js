@@ -3,8 +3,10 @@
  *
  * The files kept under a person's own folder, on disk and in an S3 bucket or an Azure container: their uploads, pictures and
  * avatars, which the cascade removes only where a file record names them (an avatar has none). An avatar of an agent that stays with
- * other people is kept: it is the agent's.
+ * other people is kept: it is the agent's. A person's export reads the same folders (`createFileReader`), so what one removes the
+ * other gives.
  */
+const { createReadStream } = require('fs');
 const fs = require('fs/promises');
 const path = require('path');
 
@@ -29,6 +31,20 @@ async function listDir(dir) {
   }
 }
 
+/** Every regular file under `folder`, as `{ name, ref }` with names relative to it. */
+async function walk(folder, prefix = '') {
+  const found = [];
+  for (const entry of await listDir(folder)) {
+    const ref = path.join(folder, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...(await walk(ref, `${prefix}${entry.name}/`)));
+    } else if (entry.isFile()) {
+      found.push({ name: `${prefix}${entry.name}`, ref });
+    }
+  }
+  return found;
+}
+
 function localStore({ images, uploads }) {
   const folders = (userId) => [
     path.join(images, userId),
@@ -36,6 +52,19 @@ function localStore({ images, uploads }) {
     path.join(uploads, 'temp', userId),
   ];
   return {
+    /** What is theirs to take with them: the uploads and pictures, not the upload in progress. */
+    async files(userId) {
+      const found = [];
+      for (const [base, folder] of [
+        ['pictures', path.join(images, userId)],
+        ['uploads', path.join(uploads, userId)],
+      ]) {
+        for (const { name, ref } of await walk(folder)) {
+          found.push({ name, base, open: async () => createReadStream(ref) });
+        }
+      }
+      return found;
+    },
     async list(userId) {
       const found = [];
       for (const folder of folders(userId)) {
@@ -97,7 +126,11 @@ function s3Store(env) {
             }),
           );
           for (const object of page.Contents ?? []) {
-            found.push({ name: object.Key.slice(Prefix.length), ref: object.Key });
+            found.push({
+              name: object.Key.slice(Prefix.length),
+              base: Prefix.includes(`uploads/${userId}/`) ? 'uploads' : 'pictures',
+              ref: object.Key,
+            });
           }
           token = page.IsTruncated ? page.NextContinuationToken : undefined;
         } while (token);
@@ -107,6 +140,16 @@ function s3Store(env) {
     async remove(Key) {
       const { DeleteObjectCommand } = require('@aws-sdk/client-s3');
       await connect().send(new DeleteObjectCommand({ Bucket: env.AWS_BUCKET_NAME, Key }));
+    },
+    async files(userId, tenantId) {
+      const { GetObjectCommand } = require('@aws-sdk/client-s3');
+      return (await this.list(userId, tenantId)).map(({ name, base, ref }) => ({
+        name,
+        base,
+        open: async () =>
+          (await connect().send(new GetObjectCommand({ Bucket: env.AWS_BUCKET_NAME, Key: ref })))
+            .Body,
+      }));
     },
   };
 }
@@ -129,10 +172,22 @@ function azureStore(env) {
       for (const base of BASES) {
         const prefix = `${base}/${userId}/`;
         for await (const blob of client.listBlobsFlat({ prefix })) {
-          found.push({ name: blob.name.slice(prefix.length), ref: blob.name });
+          found.push({
+            name: blob.name.slice(prefix.length),
+            base: base === 'uploads' ? 'uploads' : 'pictures',
+            ref: blob.name,
+          });
         }
       }
       return found;
+    },
+    async files(userId) {
+      return (await this.list(userId)).map(({ name, base, ref }) => ({
+        name,
+        base,
+        open: async () =>
+          (await (await container()).getBlockBlobClient(ref).download()).readableStreamBody,
+      }));
     },
     async remove(name) {
       await (await container()).deleteBlob(name, { deleteSnapshots: 'include' });
@@ -174,4 +229,21 @@ function createFileEraser({ folders, env = process.env, stores }) {
   };
 }
 
-module.exports = { createFileEraser };
+/**
+ * @param {{ folders: { images: string, uploads: string }, env?: NodeJS.ProcessEnv, stores?: object[] }} options
+ */
+function createFileReader({ folders, env = process.env, stores }) {
+  const all = stores ?? [localStore(folders), s3Store(env), azureStore(env)].filter(Boolean);
+  return {
+    /** `[{ name, base: 'uploads' | 'pictures', open() }]` of every file under their folders. */
+    async list(userId, tenantId) {
+      const found = [];
+      for (const store of all) {
+        found.push(...(await store.files(userId, tenantId)));
+      }
+      return found;
+    },
+  };
+}
+
+module.exports = { createFileEraser, createFileReader };

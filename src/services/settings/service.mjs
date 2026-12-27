@@ -67,7 +67,7 @@ try {
 const { readServiceIdentityKey } = await import("../../secrets/identity-service.mjs");
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readServiceIdentityKey(tenant.id) });
 
-const { settings, store, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, where, eraser } = await wireSettings({ tenant, tenantDir, can: access.can });
+const { settings, store, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, where, eraser, exporters } = await wireSettings({ tenant, tenantDir, can: access.can });
 // The sign-ins kept in the database move to each person's key the same way, without holding up the service: a database that is not up yet leaves them for the next start.
 github.reseal().then(
   ({ moved, failed }) => (moved || failed.length) && log({ level: failed.length ? "warn" : "info", msg: "sign-ins sealed with their owners' keys", moved, failed }),
@@ -91,6 +91,7 @@ const erase = createErasureRoute({
   remaining: eraser.remaining,
   cancel: eraser.release,
   done: eraser.done,
+  exporters,
   log,
 });
 

@@ -1,0 +1,116 @@
+// What a service answers `POST /export` with (`route.mjs`): for each file a line of JSON `{"f": <path>, "n": <bytes>}` followed by exactly those bytes, a line
+// `{"s": <path>, "n": <bytes>}` for one the head has no room left for, and last `{"end": <results per store>}`. A stream without that last line is not an
+// answer. The head checks every path before it writes anything under it (`apps/librechat/api/server/services/tenantExportBundle.js`).
+import { constants } from "node:fs";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { basename, dirname, join, sep } from "node:path";
+
+export const BUNDLE_TYPE = "application/x-vera-export";
+
+/** A title as one path segment of the export: nothing a file system refuses, and never empty. */
+export const safeName = (text, fallback = "untitled") =>
+  String(text ?? "")
+    .replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+/, "")
+    .slice(0, 80)
+    .trim() || fallback;
+
+const missing = (error) => error.code === "ENOENT" || error.code === "ENOTDIR";
+
+/** @param {import("node:http").ServerResponse} res @param {{ budget?: number }} [options] `budget`: the bytes of files the head still takes */
+export function createBundle(res, { budget = Infinity } = {}) {
+  let left = budget;
+  let broken = false;
+
+  const write = (chunk) => new Promise((resolve, reject) => res.write(chunk, (error) => (error ? reject(error) : resolve())));
+  const line = (value) => write(`${JSON.stringify(value)}\n`);
+  /** Whether a file of `size` bytes still fits; one that does not is named to the head instead. */
+  async function fits(path, size) {
+    if (size <= left) {
+      left -= size;
+      return true;
+    }
+    await line({ s: path, n: size });
+    return false;
+  }
+
+  /** The writer of one store's part, counting what it wrote. */
+  function part() {
+    const out = {
+      count: 0,
+      async file(path, content) {
+        const bytes = Buffer.isBuffer(content) ? content : Buffer.from(String(content));
+        if (!(await fits(path, bytes.length))) return;
+        await line({ f: path, n: bytes.length });
+        if (bytes.length > 0) await write(bytes);
+        out.count += 1;
+      },
+      json: (path, value) => out.file(path, `${JSON.stringify(value, null, 2)}\n`),
+      /**
+       * A file as it is on disk; nothing where there is none, or it is no regular file. A folder a person's sandbox writes in may change under us, so the file
+       * is opened without following a link, and given only when what was opened really lies under `root`: a link put in its place, or in a folder above
+       * it, would otherwise hand them somebody else's file.
+       */
+      async copy(path, source, root = dirname(source)) {
+        const handle = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error) => {
+          if (missing(error) || error.code === "ELOOP" || error.code === "ENXIO") return null;
+          throw error;
+        });
+        if (!handle) return;
+        try {
+          const info = await handle.stat();
+          if (!info.isFile()) return;
+          const real = await realpath(`/proc/self/fd/${handle.fd}`).catch(() => realpath(source));
+          if (!real.startsWith(`${await realpath(root)}${sep}`)) return;
+          if (!(await fits(path, info.size))) return;
+          await line({ f: path, n: info.size });
+          let sent = 0;
+          try {
+            if (info.size > 0) {
+              for await (const chunk of handle.createReadStream({ end: info.size - 1, autoClose: false })) {
+                sent += chunk.length;
+                await write(chunk);
+              }
+            }
+            if (sent !== info.size) throw new Error(`${source} changed while it was read`);
+          } catch (error) {
+            // The head was promised a length: what follows could not be told apart, so the whole answer is given up and asked again.
+            broken = true;
+            res.destroy();
+            throw error;
+          }
+          out.count += 1;
+        } finally {
+          await handle.close();
+        }
+      },
+      /** Every regular file under `dir`, at `prefix/<path>`, a repository's own `.git` aside; nothing when `dir` is a link or not a folder. */
+      async tree(prefix, dir) {
+        const info = await lstat(dir).catch((error) => {
+          if (missing(error)) return null;
+          throw error;
+        });
+        if (!info?.isDirectory()) return;
+        const root = join(await realpath(dirname(dir)), basename(dir));
+        const walk = async (at, folder) => {
+          const entries = await readdir(folder, { withFileTypes: true }).catch((error) => {
+            if (missing(error)) return [];
+            throw error;
+          });
+          for (const entry of entries) {
+            const path = `${at}/${entry.name}`;
+            if (entry.isDirectory()) {
+              if (entry.name !== ".git") await walk(path, join(folder, entry.name));
+            } else if (entry.isFile()) await out.copy(path, join(folder, entry.name), root);
+          }
+        };
+        await walk(prefix, root);
+      },
+    };
+    return out;
+  }
+
+  return { part, end: (results) => line({ end: results }), broken: () => broken };
+}

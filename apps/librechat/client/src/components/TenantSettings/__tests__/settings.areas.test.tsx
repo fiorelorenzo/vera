@@ -654,7 +654,7 @@ describe('the bar every area stages into', () => {
     await userEvent.click(screen.getByRole('button', { name: 'stage feature' }));
     expect(screen.getByText('1 change to save')).toBeInTheDocument();
     expect(screen.getByTestId('save-bar-restart')).toHaveTextContent(
-      'Saving restarts the assistant for about a minute.',
+      'Saving restarts the assistant, which takes about three minutes.',
     );
     expect(screen.getByTestId('save-bar-who')).toHaveTextContent(
       'Reaches everyone who uses this installation.',

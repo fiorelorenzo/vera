@@ -10,7 +10,7 @@ The installation's **owner** does this, in Settings, under **Email**. An adminis
 
 1. Choose **SMTP** and fill in the server name, the security (STARTTLS, TLS or none), the port, the sender address and, if the server asks for them, a user name and a password.
 2. Press **Send a test**. It goes to your own address, with what is on the page, saved or not. The saved password is used only for the saved server, port, security and user name: for another one, type it again.
-3. Save. The password goes to the vault. Saving restarts the head, which takes about a minute.
+3. Save. The password goes to the vault. Saving restarts the head, which takes about three minutes and keeps answering meanwhile.
 
 `none` sends without TLS and is meant for a relay on the same machine or network. A password is never sent without TLS to another machine.
 

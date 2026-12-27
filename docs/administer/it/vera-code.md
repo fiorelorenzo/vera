@@ -4,7 +4,7 @@ Permetti di affidare a Vera le schede del tracker, lavorate sui computer delle p
 
 ## Prepararlo
 
-1. Premi **Attiva Vera Code**. Ci vuole circa un minuto, durante il quale l'assistente potrebbe non rispondere.
+1. Premi **Attiva Vera Code**. Ci vogliono circa tre minuti, durante i quali l'assistente continua a rispondere.
 2. In **Collega Linear**, crea l'app di Vera su Linear, incolla le tre chiavi e approvala.
 3. Aggiungi l'**App GitHub**: premi **Crea l'app su GitHub**, o usa un'app che hai già.
 4. Premi **Aggiungi un progetto** e indica in quale repository si lavora una sua scheda.

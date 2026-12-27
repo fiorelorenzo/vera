@@ -45,7 +45,7 @@ import { BEDROCK_CONFIG_PATH, BEDROCK_PROFILE, bedrockCredentialRef } from "../s
 import { FILES_ACCESS_KEY_ENV, FILES_CREDENTIAL_REFS, FILES_SECRET_KEY_ENV, fileStorageOf, azureStorageOf } from "../tenant/file-storage.mjs";
 import { BANK_PLACEHOLDER, groupBank, groupServer, personalServer } from "../tenant/memory-bank.mjs";
 import { helperParent } from "../tenant/helpers.mjs";
-import { erasureTargets } from "../erasure/registry.mjs";
+import { erasureTargets, exportTargets } from "../erasure/registry.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_TEMPLATE_PATH = resolve(HERE, "..", "..", "deploy", "compose", "librechat.env.tmpl");
@@ -469,6 +469,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     connectUrl: tenant.connect?.url.replace(/\/+$/, "") ?? "",
     // Only read inside the `headAccess` block: `erasureTargets`, quoted the same way.
     erasureJson: `'${JSON.stringify(erasureTargets(tenant)).replaceAll("'", "\\u0027")}'`,
+    exportJson: `'${JSON.stringify(exportTargets(tenant)).replaceAll("'", "\\u0027")}'`,
   };
 }
 
