@@ -77,3 +77,19 @@ export function refusedHost(hostname) {
   if (host === "localhost" || INTERNAL_SUFFIXES.some((suffix) => host.endsWith(suffix))) return "a name of this machine or its network";
   return null;
 }
+
+const SECOND_LEVEL = new Set(["co", "com", "org", "net", "gov", "edu", "ac"]);
+
+/**
+ * The site a host or a cookie domain belongs to (its registrable domain): the last two labels, three under a `co.uk`-shaped
+ * suffix; null for an address or a name with no dot. A shape rule, not the public suffix list: this directory has no dependencies.
+ * @param {string} host
+ * @returns {string | null}
+ */
+export function siteOfHost(host) {
+  const h = String(host).trim().toLowerCase().replace(/^\./, "").replace(/\.$/, "").replace(/^www\./, "");
+  if (!h.includes(".") || /^[\d.]+$/.test(h) || h.includes(":")) return null;
+  const labels = h.split(".");
+  const take = labels.length >= 3 && labels.at(-1).length === 2 && SECOND_LEVEL.has(labels.at(-2)) ? 3 : 2;
+  return labels.slice(-take).join(".");
+}

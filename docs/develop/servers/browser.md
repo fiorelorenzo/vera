@@ -479,6 +479,48 @@ picked option, an editable block with words, in the page or a frame of it; any f
 the voice kept it, or when it cannot be read. Walls are left while a person's own tool holds a DevTools socket or a question holds
 the profile. The records are in memory: after a restart of the broker or the head the older tabs are left to the idle stop.
 
+### A mode that can only read
+
+A round of the head's own, which runs with nobody watching (`docs/develop/head/new-chat.md`, "Initiative"), reads a signed-in
+profile through the same shim started with `--read-only --read-start <address>` before the `--` (`guard/read-mode.mjs`). The head
+starts that process itself, one for a mount and a round, from the mount's own entry with the mount's other flags left out; there
+is no entry for it in `librechat.yaml`, so no voice mounts it and no picker lists it. The flags are the process's arguments: a
+shim started without `--read-only` never becomes read-only, nor the reverse. It is not the pass-through with a filter: nothing the
+client sends is forwarded, the file is the whole MCP server, and each call to the browser server is one it builds.
+
+| tool | what it does |
+| --- | --- |
+| `open_page` | loads an address of the start's site in the round's own tab; with no `url`, the start |
+| `take_snapshot` (`verbose`) | the open page's tree, shortened as for a chat unless `verbose` |
+| `wait_for` (`text`, `timeout` at most 10 s) | waits for a text, then the tree |
+| `scroll_page` (`down`, `up`) | one fixed script of the guard's, in a world the page's scripts do not reach |
+| `close_page` | closes the round's tab |
+
+Every other name, and every other argument (a page id, a file path, a script), is refused without the browser server hearing of it.
+
+- **One tab, its own.** Opened in the background, never brought to the front, closed with the session; a helper process of its own
+  closes it when the shim is killed. The person's tabs are never listed, selected or read. A popup of the round's tab is blocked,
+  and one that opens anyway is closed; a dialog is dismissed.
+- **Addresses.** The first one is the process's argument, set by code. Every document request is judged before it leaves, each
+  redirect hop included (`guard/read-rules.mjs`): http or https only; no name or address of this machine or its network; only the
+  start's registrable domain (one label more under a shared suffix such as `github.io`); no sign-in page; no address that acts by
+  being opened (sign out, delete, unsubscribe, confirm, approve, accept, pay, mark as read, read off its path and query); no money,
+  bank, password, account or settings page (the money surfaces the gate asks about, and words of the address). Only a `GET` loads.
+- **A page it opens** is put under a CSP `sandbox` of the guard's (`allow-same-origin allow-scripts`), so the browser refuses its
+  popups, dialogs, form submissions and downloads. A service worker is bypassed and the cache is off.
+- **Signed out.** A redirect or a move to a sign-in page, a `401`, or a password field drawn on the page is answered `signed_out`,
+  the tab is closed and nothing more is done in that session.
+- **A person first.** Before and after every call, and every 2 seconds while the tab is open, the shim asks
+  `POST /browser-gate/control` as an unattended caller. An open handoff, a password asked for or held on the profile, a record that
+  cannot be read, a service that does not answer: the tab is closed and the session is over. It never opens a tab in that state.
+
+**What it cannot promise.** The page's own scripts run with the profile's session: they can send requests (the site's own `fetch`,
+a prefetch, a beacon), and a site may mark a message or a notification as read because it was opened. A link whose address says
+nothing of what it does is opened like any other. Text the round reads is written by others. A tab in the background may not draw
+what a site loads only when it is on screen. The browser server, as in every mount, attaches to every tab of the profile to work,
+though none of them can be named through this mode. A site that needs a popup, a form or a redirect to finish signing its session
+in is answered `signed_out`. And if the whole head is stopped at once, the tab stays until the broker stops the idle profile.
+
 ### A password the person types outside the chat
 
 **Off by default. Switch it on per mount with `--secret-tools` before the `--` (or `BROWSER_SECRET=1` in the

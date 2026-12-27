@@ -9,6 +9,8 @@
 //
 //   HUMAN_HAS_CONTROL    the profile's handoff is open.
 //   SNAPSHOT_REQUIRED    a handoff on the profile ended after the shim's last `take_snapshot`.
+//   PASSWORD_ASKED       asked only by a shim that runs with nobody watching (`unattended`, `guard/read-mode.mjs`): the person is
+//                        being asked for a password on the profile, or typed one that has not been used yet.
 //
 // The shim reports its own last-snapshot time; this side owns the handoff record. A record that never
 // exposed the screen (`exposed` false: setup failed first) demands no re-read.
@@ -59,8 +61,10 @@ export async function profileForCdpPort(profiles, cdpPort, now = Date.now()) {
 /** The route body: `{ cdpPort, lastSnapshotAt }` in, a verdict out, worded by `text` (`escalationText`). An unknown profile or a
  * harness without browser profiles, or a handoff record that cannot be read, allows the call (this check only ever adds a refusal) and says it did not look:
  * `verified: false`. Nothing reads that for a mutating call; the browser shim's frame check treats it as "no
- * frame", because a picture of a page is not a call that can be allowed in the dark. */
-export async function browserControl({ payload, profiles, now = Date.now(), text = escalationText("en") }) {
+ * frame", because a picture of a page is not a call that can be allowed in the dark. An `unattended` caller is also answered
+ * about passwords, from `secretHolds` (the secret store's open holds): `passwordChecked: true` says they were looked at, and
+ * the read mode reads nothing without it. */
+export async function browserControl({ payload, profiles, now = Date.now(), text = escalationText("en"), secretHolds = null }) {
   const cdpPort = Number(payload?.cdpPort);
   if (!Number.isInteger(cdpPort)) return { allowed: true, verified: false };
   const last = Number(payload?.lastSnapshotAt);
@@ -69,5 +73,10 @@ export async function browserControl({ payload, profiles, now = Date.now(), text
   const { record, readable } = readHandoffRecord(profile);
   // A record that exists and cannot be read may be an open handoff: the call is not objected to (this check only adds refusals), but the answer says it did not look.
   if (!readable) return { allowed: true, verified: false };
-  return controlVerdict({ record, lastSnapshotAt: Number.isFinite(last) ? last : null, mutating: payload?.mutating !== false, text });
+  const verdict = controlVerdict({ record, lastSnapshotAt: Number.isFinite(last) ? last : null, mutating: payload?.mutating !== false, text });
+  if (payload?.unattended !== true || !verdict.allowed || !secretHolds) return verdict;
+  if (secretHolds().some((hold) => hold.profile === profile)) {
+    return { allowed: false, code: "PASSWORD_ASKED", reason: "the person is being asked for a password on this profile" };
+  }
+  return { ...verdict, passwordChecked: true };
 }

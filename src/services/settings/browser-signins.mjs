@@ -9,25 +9,16 @@
 // What comes out is `{ key, name, site, account, known, expiresAt, since }` per sign-in: a service, an account (an email, a workspace name or site
 // name: a short string taken from a tab's address or title, or a cookie's domain), when the longest-lived session cookie ends, and when it was first
 // seen. No cookie value is ever an input, so none can be an output.
+import { siteOfHost } from "../../../guard/host-class.mjs";
 import { KNOWN_SERVICES, NOT_SESSION, SESSION_LIKE, serviceOfHost } from "./known-services.mjs";
 
 const MAX_SITES = 30;
 const MAX_ACCOUNT = 80;
-const SECOND_LEVEL = new Set(["co", "com", "org", "net", "gov", "edu", "ac"]);
 
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/g;
 const cleanAccount = (text) => String(text).replace(CONTROL, " ").trim().slice(0, MAX_ACCOUNT);
 const bare = (domain) => String(domain).trim().toLowerCase().replace(/^\./, "");
-
-/** The site a cookie domain belongs to: the last two labels, three under a `co.uk`-shaped suffix; null for an address or a name with no dot. */
-function siteOf(host) {
-  const h = bare(host).replace(/^www\./, "");
-  if (!h.includes(".") || /^[\d.]+$/.test(h) || h.includes(":")) return null;
-  const labels = h.split(".");
-  const take = labels.length >= 3 && labels.at(-1).length === 2 && SECOND_LEVEL.has(labels.at(-2)) ? 3 : 2;
-  return labels.slice(-take).join(".");
-}
 
 const sessionLike = (cookie) => cookie.httpOnly === true && SESSION_LIKE.test(cookie.name) && !NOT_SESSION.test(cookie.name);
 
@@ -58,7 +49,7 @@ export function detectSignIns({ cookies, pages = [], now, previous = [] }) {
     if (service) {
       if (service.names?.includes(cookie.name) || (service.pattern === true && sessionLike(cookie))) note(service.key, service, service.site, host, cookie);
     } else if (sessionLike(cookie)) {
-      const site = siteOf(host);
+      const site = siteOfHost(host);
       if (site) note(`site:${site}`, null, site, host, cookie);
     }
   }

@@ -78,6 +78,15 @@ test("browserControl maps the CDP port to a profile and reads that profile's own
   rmSync(join(dir, "main.json"));
   const disabled = await browserControl({ payload: { cdpPort: 9391 }, profiles: { list: async () => ({ enabled: false }) }, now: Date.now() + 10 * 60_000 });
   assert.equal(disabled.verified, false, "a harness with no browser profiles did not look");
+  // A shim that runs with nobody watching is also told whether a password is being asked for, and only it.
+  const secretHolds = () => [{ profile: "main", key: "r1", kind: "secret", ttlMs: 1000 }];
+  const unattended = { cdpPort: 9391, mutating: false, unattended: true };
+  const later = Date.now() + 20 * 60_000;
+  assert.equal((await browserControl({ payload: unattended, profiles, now: later, secretHolds })).code, "PASSWORD_ASKED");
+  const none = await browserControl({ payload: unattended, profiles, now: later, secretHolds: () => [] });
+  assert.deepEqual([none.allowed, none.passwordChecked], [true, true]);
+  assert.equal((await browserControl({ payload: unattended, profiles, now: later })).passwordChecked, undefined, "passwords not looked at is not said to be");
+  assert.equal((await browserControl({ payload: { cdpPort: 9391, mutating: false }, profiles, now: later, secretHolds })).allowed, true, "a person's own chat is not held by this");
 });
 
 // --- the real shim ---------------------------------------------------------------------------

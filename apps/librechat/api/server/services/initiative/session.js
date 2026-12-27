@@ -2,9 +2,21 @@
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * A person's own MCP connections, with nobody there to answer: each server is connected once, and a call the tool policy would
- * ask about or refuse is not made.
+ * ask about or refuse is not made. A browser mount is never connected as a chat connects it: a round reads it through a process
+ * of its own, the guard's shim in read mode, which can do nothing but read.
  */
-const { isHITLEnabled, toolWatchAsks, normalizeServerName } = require('@librechat/api');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const {
+  StdioClientTransport,
+  getDefaultEnvironment,
+} = require('@modelcontextprotocol/sdk/client/stdio.js');
+const {
+  createSafeUser,
+  isHITLEnabled,
+  normalizeServerName,
+  processMCPEnv,
+  toolWatchAsks,
+} = require('@librechat/api');
 const { Constants } = require('librechat-data-provider');
 const {
   connect,
@@ -14,6 +26,9 @@ const {
 } = require('~/server/services/tenantMcpCall');
 
 const CALL_TIMEOUT_MS = 30_000;
+/** A first page starts the profile and the browser server before it loads anything. */
+const PAGE_TIMEOUT_MS = 120_000;
+const GUARD_SHIM = /(?:^|\/)mcp-shim\.mjs$/;
 
 /** Why something was not read, in a word of ours: nothing a connector said is ever thrown on, since it is logged. */
 class SourceError extends Error {
@@ -29,6 +44,33 @@ const KIND_OF_ERROR =
   /\b(?:401|403|404|429|50\d)\b|rate.?limit|too complex|complexity|unauthori[sz]ed|forbidden|not found|timed? ?out|invalid|validation/i;
 
 /**
+ * The command that reads a browser mount's profile and can do nothing else: the mount's own shim and browser server, with the
+ * read mode's flag and the start address in place of the mount's flags before the `--`. Null for anything that is not a
+ * browser mount behind the guard, so nothing else is ever started this way.
+ * @param {{ command?: string, args?: string[], env?: Record<string, string> } | null | undefined} config the mount's entry
+ * @param {string} start the address a round was handed by code
+ */
+function readModeCommand(config, start) {
+  const args = config?.args ?? [];
+  const shim = args.findIndex((arg) => GUARD_SHIM.test(arg));
+  const separator = args.indexOf('--', shim + 1);
+  if (shim < 0 || separator < 0 || !args.includes('--browserUrl', separator)) {
+    return null;
+  }
+  return {
+    command: config.command,
+    args: [
+      ...args.slice(0, shim + 1),
+      '--read-only',
+      '--read-start',
+      start,
+      ...args.slice(separator),
+    ],
+    env: { ...config.env, BROWSER_INITIATOR: 'scheduled' },
+  };
+}
+
+/**
  * @param {object} args
  * @param {{ id: string }} args.person
  * @param {(user: object) => Promise<object | null>} args.contextOf `{ req, setup }` of a person (`machineConnectors.contextOf`)
@@ -37,6 +79,7 @@ const KIND_OF_ERROR =
 function createSession({ person, contextOf, agentId }) {
   let context = null;
   const connections = new Map();
+  const readers = [];
 
   /** The server's tool list, as the person's connection gives it; throws when there is none. */
   async function tools(server) {
@@ -88,7 +131,57 @@ function createSession({ person, contextOf, agentId }) {
     return raw;
   }
 
-  return { tools, call };
+  /**
+   * One read-only process on a browser mount, from `start`: its tools and its answers are the guard's own words and the page.
+   * @returns {Promise<{ tools: object[], use: (name: string, args: object, signal?: AbortSignal) => Promise<{ text: string, isError: boolean }> }>}
+   */
+  async function browse(server, start) {
+    context ??= contextOf(person);
+    const held = await context;
+    const config = held?.setup.mcpConfig?.[server];
+    if (config == null) {
+      throw new SourceError('not_configured');
+    }
+    const policy = held.req.config?.endpoints?.agents?.toolApproval;
+    if ((await approvalOf(policy, server)('take_snapshot', {})) === 'deny') {
+      throw new SourceError('tool_not_free');
+    }
+    const command = readModeCommand(
+      processMCPEnv({ options: config, user: createSafeUser(held.req.user) }),
+      start,
+    );
+    if (command == null) {
+      throw new SourceError('not_a_browser');
+    }
+    const client = new Client({ name: 'vera-initiative', version: '1' });
+    readers.push(client);
+    await client.connect(
+      new StdioClientTransport({
+        command: command.command,
+        args: command.args,
+        env: { ...getDefaultEnvironment(), ...command.env },
+      }),
+      { timeout: CALL_TIMEOUT_MS },
+    );
+    const { tools: listed } = await client.listTools(undefined, { timeout: CALL_TIMEOUT_MS });
+    return {
+      tools: listed,
+      async use(name, args, signal) {
+        const raw = await client.callTool({ name, arguments: args }, undefined, {
+          signal,
+          timeout: PAGE_TIMEOUT_MS,
+        });
+        return { text: textOf(raw), isError: raw.isError === true };
+      },
+    };
+  }
+
+  /** Ends the read-only processes, each of which closes the tab it opened. */
+  async function close() {
+    await Promise.all(readers.splice(0).map((client) => client.close().catch(() => {})));
+  }
+
+  return { tools, call, browse, close };
 }
 
 /**
@@ -115,4 +208,4 @@ const textOf = (raw) => {
         .join('\n');
 };
 
-module.exports = { SourceError, createSession, textOf };
+module.exports = { SourceError, createSession, readModeCommand, textOf };
