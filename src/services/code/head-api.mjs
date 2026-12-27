@@ -15,8 +15,8 @@ import { find } from "./status.mjs";
  * @param {(installation: string) => { describeCard: (id: string) => Promise<{ url: string }> }} [deps.tracker]
  * @param {(email: string) => boolean} [deps.administers] - whether this person may see everyone's queue and put anyone's card first.
  */
-export function createHeadApi({ place, store, board, filed, tracker, owner, administers = () => false, now = Date.now }) {
-  const run = (email, card) => find({ board: store.state, email, owner, card, now: now() });
+export function createHeadApi({ place, store, board, filed, tracker, administers = () => false, now = Date.now }) {
+  const run = (email, card) => find({ board: store.state, email, card, now: now() });
 
   /**
    * The `[key, card]` this person may act on, by its identifier or the key the queue names it by. Two trackers may use one identifier: the
@@ -26,7 +26,7 @@ export function createHeadApi({ place, store, board, filed, tracker, owner, admi
     const wanted = card.toLowerCase();
     const matches = cards.filter(([key, held]) => key === card || (held.identifier ?? held.id).toLowerCase() === wanted);
     const who = email.toLowerCase();
-    return matches.find(([, held]) => (held.person ?? owner)?.toLowerCase() === who) ?? (administers(email) ? matches[0] : undefined);
+    return matches.find(([, held]) => held.person?.toLowerCase() === who) ?? (administers(email) ? matches[0] : undefined);
   };
 
   const OPS = {

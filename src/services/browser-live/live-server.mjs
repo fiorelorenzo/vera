@@ -229,7 +229,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       log(`profile registry unavailable (${err.message})`);
     }
     listed = allProfiles({ mounts: mountProfiles, registry, records: readProfileRecords(recordsFile), machine });
-    return listed.map(({ owner, mount, ...p }) => p);
+    return listed.map(({ owner, mount, machine, ...p }) => p);
   }
   const profiles = await currentProfiles();
 

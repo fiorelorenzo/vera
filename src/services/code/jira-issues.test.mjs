@@ -44,8 +44,8 @@ async function running(t, findings = { bug: "auto" }, label) {
   const said = [];
   // What the rest of the adapter will answer, for a card already claimed.
   const tracker = { ...jira.issues, check: async () => {}, readCard: async () => ({ delegated: true, closed: false, priority: 2, createdAt: "2026-01-01T00:00:00Z" }), exists: async () => false, write: (entry) => (entry.kind === "relate" ? jira.issues.relate(entry) : said.push(entry.body)) };
-  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "shop" }], trackers: new Map([["shop", tracker]]), projects: [{ id: "app", installation: "shop", repos: [{ repo: "example/app" }], delivery: {}, findings, label }], questions: createGateBroker({ dir: () => join(dir, "gates"), now }), strings: chatStrings("en").code, notify: () => {}, now });
-  service.board.enqueue({ installation: "shop", project: "app", delivery: "d1", card: { id: "SHOP-1", identifier: "SHOP-1", priority: 2, createdAt: "2026-01-01T00:00:00Z" } });
+  const service = createCodeService({ userIdOf: (email) => (email === "ada@example.com" ? "u-owner" : null), stateDir: dir, owner: "ada@example.com", installations: [{ id: "shop" }], trackers: new Map([["shop", tracker]]), projects: [{ id: "app", installation: "shop", repos: [{ repo: "example/app" }], delivery: {}, findings, label }], questions: createGateBroker({ dir: () => join(dir, "gates"), now }), strings: chatStrings("en").code, notify: () => {}, now });
+  service.board.enqueue({ person: "ada@example.com", installation: "shop", project: "app", delivery: "d1", card: { id: "SHOP-1", identifier: "SHOP-1", priority: 2, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "box", capacity: 1 });
   const report = (finding) => service.findings.report(claim, { kind: "bug", severity: "high", basis: "ran", observed: "o", needed: "n", doneWhen: "d", ...finding });
   return { ...jira, service, report, said };

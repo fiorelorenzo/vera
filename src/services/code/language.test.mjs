@@ -36,10 +36,10 @@ async function setup(t, { language, cards = {}, tracker: kind } = {}) {
   });
   const questions = createGateBroker({ dir: () => join(dir, "gates") });
   const project = { id: "app", installation: "lin", language, repos: [{ repo: "acme/app", branch: "main" }], delivery: {} };
-  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin", tracker: kind }], trackers: new Map([["lin", tracker]]), projects: [project], questions, strings: chatStrings("it").code, appUrl: (path) => `https://vera.example.com${path}`, notify: () => {} });
+  const service = createCodeService({ userIdOf: (email) => (email === "ada@example.com" ? "u-owner" : null), stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin", tracker: kind }], trackers: new Map([["lin", tracker]]), projects: [project], questions, strings: chatStrings("it").code, appUrl: (path) => `https://vera.example.com${path}`, notify: () => {} });
   /** Delegates the card, runs it and lets it fail, which says one of the service's sentences on it. */
   const failed = async (id) => {
-    service.board.enqueue({ installation: "lin", project: "app", delivery: `${id}-${tracker.data.applied.length}`, card: { id, identifier: id, title: cards[id]?.title, priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+    service.board.enqueue({ person: "ada@example.com", installation: "lin", project: "app", delivery: `${id}-${tracker.data.applied.length}`, card: { id, identifier: id, title: cards[id]?.title, priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
     await service.tick();
     const claim = await service.board.assign({ runner: "r", capacity: 1 });
     service.tools.failed(claim, "boom");
@@ -80,7 +80,7 @@ test("a card keeps the language it was given, whatever its words become", async 
 test("a finding beside an English card is filed in English and asked about in Italian", async (t) => {
   const run = await setup(t, { cards: { c1: ENGLISH } });
   run.tracker.searchIssues = async () => [];
-  run.service.board.enqueue({ installation: "lin", project: "app", delivery: "d", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  run.service.board.enqueue({ person: "ada@example.com", installation: "lin", project: "app", delivery: "d", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   await run.service.tick();
   const claim = await run.service.board.assign({ runner: "r", capacity: 1 });
   await run.service.findings.report(claim, { kind: "feature", severity: "low", basis: "ran", title: "Export to CSV", observed: "There is none.", needed: "One.", doneWhen: "It is there." });
@@ -96,7 +96,7 @@ const BOTH = { ...ASKED, cardQuestion: "Which of the two?", cardOptions: ["The f
 /** A run on the card `c1` with its session, ready to ask. */
 async function running(t, cards = { c1: ENGLISH }, { tracker } = {}) {
   const run = await setup(t, { cards, tracker });
-  run.service.board.enqueue({ installation: "lin", project: "app", delivery: "d", sessionId: "s1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  run.service.board.enqueue({ person: "ada@example.com", installation: "lin", project: "app", delivery: "d", sessionId: "s1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   await run.service.tick();
   const claim = await run.service.board.assign({ runner: "r", capacity: 1 });
   const shown = async () => {
@@ -198,7 +198,7 @@ test("forty cards as they are written are read in their own language or not at a
 test("a language fallen back on is read again from the card until something is written there", async (t) => {
   const cards = { c1: { title: "CSV" } };
   const run = await setup(t, { cards });
-  run.service.board.enqueue({ installation: "lin", project: "app", delivery: "d", language: "en", detected: false, card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  run.service.board.enqueue({ person: "ada@example.com", installation: "lin", project: "app", delivery: "d", language: "en", detected: false, card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   Object.assign(cards.c1, ITALIAN);
   await run.service.tick();
   const claim = await run.service.board.assign({ runner: "r", capacity: 1 });

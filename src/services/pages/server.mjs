@@ -21,6 +21,7 @@ import { createPages } from "./pages.mjs";
 import { createPageStore } from "./store.mjs";
 import { pagesExporters } from "./export.mjs";
 import { createTools } from "./tools.mjs";
+import { adoptUnowned, pagesUnowned } from "../../erasure/unowned.mjs";
 import { createErasureRoute, outcome } from "../../erasure/route.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { tenantDir } from "../../tenant/tenant-dir.mjs";
@@ -40,9 +41,6 @@ const token = readFileSync(tokenFile, "utf8").trim();
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 
 const access = serviceAccess({ aud: "pages" });
-const pageStore = createPageStore(join(stateDir, "pages.json"));
-const pages = createPages({ store: pageStore, access });
-const tools = createTools({ pages, authorize: access.authorize });
 /** The tenant file as it is now (who the owner is), or null while it does not load. */
 const currentTenant = () => {
   try {
@@ -51,7 +49,11 @@ const currentTenant = () => {
     return null;
   }
 };
-
+// Before the store is read: what an earlier release left naming nobody is the owner's from here (`../../erasure/unowned.mjs`).
+adoptUnowned({ tenant: currentTenant(), log: (line) => log({ level: "info", msg: line }), passes: [["pages", (owner) => pagesUnowned(join(stateDir, "pages.json"), owner)]] });
+const pageStore = createPageStore(join(stateDir, "pages.json"));
+const pages = createPages({ store: pageStore, access });
+const tools = createTools({ pages, authorize: access.authorize });
 const server = serveMcp({
   port: PORT,
   token,
@@ -59,7 +61,7 @@ const server = serveMcp({
   probes: ["page_list"],
   tools: tools.definitions,
   call: tools.call,
-  erase: createErasureRoute({ tenant: currentTenant, log, erase: async ({ userId }) => ({ pages: outcome(await pages.erase(userId)) }), remaining: ({ userId }) => ({ pages: pages.countOf(userId) }), exporters: pagesExporters({ store: pageStore, tenant: currentTenant }) }),
+  erase: createErasureRoute({ tenant: currentTenant, log, erase: async ({ userId }) => ({ pages: outcome(await pages.erase(userId)) }), remaining: ({ userId }) => ({ pages: pages.countOf(userId) }), exporters: pagesExporters({ store: pageStore }) }),
   status: () => pages.stats(),
   onListening: (addr) => log({ level: "info", msg: "pages MCP server listening", host: addr.address, port: addr.port }),
 });

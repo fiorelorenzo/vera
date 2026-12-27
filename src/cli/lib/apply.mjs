@@ -1,8 +1,8 @@
 // `veractl apply --tenant <id> --class sync|pictures|render|access|doctor [--roles] [--skip-doctor] [--dry-run]`: what the Settings service asks the
 // host to do after it committed a change, one command so the service never composes host steps itself.
 //
-//   --class sync     the change is to agents (a voice, its prompt, its tools, its picture): draw the avatars, `sync --write`, restart the head's api
-//                    container so it reads the new modelSpecs (behind the door: `head-roll.mjs` keeps 3080 answering), wait for it. `veractl up` ends the same way.
+//   --class sync     the change is to agents (a voice, its prompt, its tools, its picture): draw the avatars, `sync --write`, then have the head take the
+//                    new modelSpecs (`refreshHead`: with no restart where it can, else restarted behind the door, `head-roll.mjs`). `veractl up` ends the same way.
 //   --class pictures only a voice's still picture changed (it was given a face, or gave one up): draw the avatars and, when a PNG differs,
 //                    `sync --write` them, with nothing restarted: the head serves each agent's current picture (`tenantFace.js`, `liveIcons`).
 //   --class access   people were added to roles and nothing else: the head's live view (`live/access.json`, render target `access`) is written and the roles
@@ -27,7 +27,7 @@ import { CliError } from "./errors.mjs";
 import { runSync } from "./sync.mjs";
 import { avatarDigests, avatarsChanged, avatarsPending, uploadingPictures } from "./avatars.mjs";
 import { defaultOutDir, liveAccessFile, runRender } from "./render.mjs";
-import { AGENTS_FILE, recreateForNewAgents, restartHead, runningHeadAccess, runSyncRoles, runUp } from "./up.mjs";
+import { AGENTS_FILE, recreateForNewAgents, refreshHead, runningHeadAccess, runSyncRoles, runUp } from "./up.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { accessForHead, withoutMembers } from "../../tenant/access-export.mjs";
@@ -108,7 +108,7 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
   try {
     let exitCode = 0;
     if (restartClass === "render") {
-      exitCode = (await runUp({ repoRoot, tenant: tenantId, compose, doctor: !skipDoctor, sync: !skipSync }, log)).exitCode;
+      exitCode = (await runUp({ repoRoot, tenant: tenantId, compose, doctor: !skipDoctor, sync: !skipSync, live: true }, log)).exitCode;
     } else {
       // A voice's avatar (a glyph, a hue, an image the person uploaded) is drawn into `<tenant>/build/avatars`, which the sync uploads.
       // The sync keeps the picture an agent already has unless told otherwise, so it is told when the drawing just changed.
@@ -129,7 +129,7 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
       });
       if (synced.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${synced.exitCode}`, { exitCode: 1 });
       const recreated = await recreateForNewAgents({ repoRoot, tenantId, compose, outDir: stateDir, before: agentsBefore }, log, { render: deps.render, up: deps.up });
-      if (!recreated && restartClass === "sync") await restartHead({ repoRoot, tenantId, compose }, log, deps.restart);
+      if (!recreated && restartClass === "sync") await refreshHead({ repoRoot, tenantId, compose }, log, { ask: deps.ask, restart: deps.restart });
     }
 
     if (rolesHere) (deps.syncRoles ?? runSyncRoles)({ tenantDir }, log);

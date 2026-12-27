@@ -25,11 +25,11 @@ const stepped = (target, name) => {
 
 const tracker = fakeTracker({ file: join(dir, "tracker.json") });
 for (const name of ["write", "exists", "readCard"]) stepped(tracker, name);
-const service = createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), now });
+const service = createCodeService({ userIdOf: (email) => (email === "ada@example.com" ? "u-owner" : null), stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), now });
 stepped(service.store, "update");
 
 const { board } = service;
-board.enqueue({ installation: "lin", delivery: "d1", sessionId: "s1", card: { id: "card-1", priority: 2, createdAt: "2026-01-01T00:00:00Z" } });
+board.enqueue({ person: "ada@example.com", installation: "lin", delivery: "d1", sessionId: "s1", card: { id: "card-1", priority: 2, createdAt: "2026-01-01T00:00:00Z" } });
 const claim = await board.assign({ runner: `runner-${now()}`, capacity: 1 });
 if (claim) {
   board.say(claim, "started", { kind: "comment", body: "started" });

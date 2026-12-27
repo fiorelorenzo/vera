@@ -47,7 +47,8 @@ the person it was published for, and the manifest's `userId` says who:
   client of the API, an omp or Claude Code session with the mount in its own config): the installation's owner, through the
   **operator key** below. A record written by an earlier release may carry a `runId` (the run that published it); nothing reads or writes it any more, and
   an `x-vera-run` header on a publish is ignored. An
-  artifact with no `userId`, for instance one written before the installation had several users, is the owner's.
+  artifact is never published without a person. One with no `userId` is nobody's to this service; those an earlier release wrote are given to
+  the owner as it starts.
 - **Not found, not forbidden.** An artifact is private to its person until they share it (see "Sharing"). What each caller sees:
   - the owner: everything, and every write (`answers`, `posted`, `close`, `share`, the sweep);
   - a person it is shared with (a reader): it is in their list and `GET`, `GET ?html=1`, the thumbnail and `seen` work, read only; a
@@ -64,7 +65,7 @@ the person it was published for, and the manifest's `userId` says who:
   `everyone` (`ownsRecord` in `apps/librechat/api/server/services/tenantAccess.js` and the share check beside it). A ticket is only minted for an
   artifact the session may read, and a reader's page is read only.
 - **The push.** `src/services/escalation/artifacts-watch.mjs` reads `userId` and `share` from the manifest and pushes to that audience (see "The
-  push"); an artifact with no stamp is the owner's.
+  push"); nothing is pushed for an artifact with no stamp.
 
 ## The operator key
 

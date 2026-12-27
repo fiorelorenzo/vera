@@ -28,7 +28,7 @@ const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const { tenantSchema } = require('./tenantScope');
-const { logger } = require('@librechat/data-schemas');
+const { logger, runInTenant } = require('@librechat/data-schemas');
 const { SystemRoles } = require('librechat-data-provider');
 const { isEnabled } = require('@librechat/api');
 const { liftAddress } = require('./endedAddresses');
@@ -595,7 +595,42 @@ function createInvites(deps) {
     await Invited().deleteOne({ email });
   }
 
-  return { mint, mintOwn, mintGuest, inspect, redeem, list, revoke, forget, isInvitedAddress };
+  /**
+   * A person taken out of every role takes their pending invite with them: left there, it would open again if the address were listed anew before its days ran
+   * out. The company sign-in authorisation goes too, for an address that has no account. Run when who holds which role changes (`watchRemovals`).
+   */
+  async function forgetUnlisted() {
+    /* With no roles to read, everyone would look removed. */
+    if (!tenantActive() || tenantAccess() === null) {
+      return;
+    }
+    const pending = [
+      ...(await Token.find({ type: TYPES.invite }, 'email').lean()),
+      ...(await Invited().find({}, 'email').lean()),
+    ];
+    for (const email of new Set(pending.map((record) => record.email))) {
+      if (rosterRoleOf(email) !== null) {
+        continue;
+      }
+      await Token.deleteMany({ email, type: TYPES.invite });
+      if (!(await User.exists({ email }))) {
+        await Invited().deleteOne({ email });
+      }
+    }
+  }
+
+  return {
+    mint,
+    mintOwn,
+    mintGuest,
+    inspect,
+    redeem,
+    list,
+    revoke,
+    forget,
+    forgetUnlisted,
+    isInvitedAddress,
+  };
 }
 
 let shared;
@@ -620,6 +655,20 @@ function defaultInvites() {
   return shared;
 }
 
+/**
+ * Drops the invites of people no role lists whenever a tenant's roles are read anew: as this head starts (a removal restarts it) and as they change under it.
+ * @returns {() => void} stops watching
+ */
+function watchRemovals(invites = defaultInvites) {
+  return require('./tenantSettings').onChange(({ tenantId }) => {
+    runInTenant(tenantId, async () => invites().forgetUnlisted()).catch((error) =>
+      logger.error(
+        `[tenant/invites] the links of removed people were not dropped: ${error?.message ?? error}`,
+      ),
+    );
+  });
+}
+
 /** For the OpenID strategy: false, with no database read, wherever there is no tenant layer. */
 async function isInvitedAddress(email) {
   if (!tenantActive()) {
@@ -642,4 +691,5 @@ module.exports = {
   createInvites,
   defaultInvites,
   isInvitedAddress,
+  watchRemovals,
 };

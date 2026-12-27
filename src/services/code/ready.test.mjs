@@ -48,7 +48,7 @@ function world(t, { projects = [PROJECT] } = {}) {
   let service;
   let config = projects;
   const start = () => {
-    service = createCodeService({ stateDir: dir, owner: OWNER, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: config, strings, webhookSecret: () => "secret", now: () => clock.at });
+    service = createCodeService({ userIdOf: (email) => (email === OWNER ? "u-owner" : null), stateDir: dir, owner: OWNER, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: config, strings, webhookSecret: () => "secret", now: () => clock.at });
   };
   start();
 

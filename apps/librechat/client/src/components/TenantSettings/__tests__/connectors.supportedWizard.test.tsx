@@ -593,10 +593,12 @@ describe('Add', () => {
     ).toBeTruthy();
     expect(screen.getByText('Used by: Chat.')).toBeTruthy();
     expect(screen.getByText(/These tools run freely: get_\*, list_\*/)).toBeTruthy();
-    expect(screen.getByText(/restarts for about a minute/)).toBeTruthy();
+    expect(
+      screen.getByText(/restarts while this is applied, for about three minutes/),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add it' }));
     expect(
-      await screen.findByText('Applying, about a minute. This page comes back by itself.'),
+      await screen.findByText('Applying, about three minutes. This page updates by itself.'),
     ).toBeTruthy();
     const body = mockPost.mock.calls[0][1];
     expect(body.ops.filter((op: any) => op.path[0] === 'voices')).toEqual([

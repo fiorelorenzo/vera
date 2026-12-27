@@ -3,6 +3,7 @@
 // by itself in its chat. A yes to a proposal files it on the tracker the project links, as its person (`filing/`). Every step is
 // written down before it is done elsewhere, so a restart at any point does it again under the same names and nothing happens
 // twice.
+import { ownerOf } from "../../tenant/scope.mjs";
 import { randomBytes } from "node:crypto";
 import { plainText } from "../../shared/question.mjs";
 import { PlanError } from "./error.mjs";
@@ -1017,6 +1018,8 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       if (!open.length) return;
       const published = await artifacts();
       for (const plan of open) {
+        // One that names nobody moves for nobody.
+        if (!ownerOf(plan.by)) continue;
         busy.add(plan.id);
         try {
           await advance(plan.id, held, published);

@@ -266,9 +266,9 @@ test("an artifact's questions are one record: resolved with the answers sent, ca
   const root = mkdtempSync(join(tmpdir(), "artifact-records-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const gates = createGateBroker({ dir: () => join(root, "gates"), now: () => Date.parse("2026-01-01T00:00:00Z") });
-  const store = createArtifactStore({ dir: join(root, "artifacts"), records: createQuestionRecords({ gates }) });
+  const store = createArtifactStore({ dir: join(root, "artifacts"), records: createQuestionRecords({ gates }), access: { owns: () => true, stamp: () => ({ userId: "u1" }) } });
   const questions = [{ id: "pick", text: "Which?", options: ["A", "B"] }, { id: "why", text: "Why?", optional: true }];
-  await store.publish({ slug: "one", title: "One", project: "p", html: "<p>x</p>", questions, thumbnail: false });
+  await store.publish({ slug: "one", title: "One", project: "p", html: "<p>x</p>", questions, thumbnail: false }, { userId: "u1" });
   const [open] = (await gates.list({})).gates;
   assert.deepEqual(open.form.requestedSchema.properties.pick.enum, ["A", "B"]);
   assert.deepEqual(open.form.requestedSchema.required, ["pick"]);
@@ -280,7 +280,7 @@ test("an artifact's questions are one record: resolved with the answers sent, ca
   await store.markPosted("one", {});
   assert.deepEqual(answerOf((await gates.list({})).gates[0]), { action: "accept", content: { pick: "B" } });
 
-  await store.publish({ slug: "two", title: "Two", project: "p", html: "<p>x</p>", questions, thumbnail: false });
+  await store.publish({ slug: "two", title: "Two", project: "p", html: "<p>x</p>", questions, thumbnail: false }, { userId: "u1" });
   await store.close("two");
   const two = (await gates.list({})).gates.find((gate) => gate.form.slug === "two");
   assert.deepEqual(answerOf(two), { action: "cancel" });

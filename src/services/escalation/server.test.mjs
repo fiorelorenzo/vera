@@ -74,14 +74,14 @@ test("server.mjs starts, serves /health, and a handoff to a profile that does no
   chmodSync(join(bin, "docker"), 0o755);
   process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
   const { requestHandoff } = await import(`./handoff.mjs?t=${Date.now()}`);
-  const result = await requestHandoff({ profile: "test-profile", reason: "prove an unknown profile is refused cleanly" });
+  const result = await requestHandoff({ userId: "u-owner", profile: "test-profile", reason: "prove an unknown profile is refused cleanly" });
   assert.equal(result.granted, false, "requestHandoff granted a handoff to a profile that does not exist");
   assert.match(result.reason, /no profile "test-profile"/, `reason did not name the missing profile: ${result.reason}`);
 
   // `page` is model-supplied and CDP's `/json/new` would load `file:` or `chrome:` URLs.
   for (const page of ["file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "https://a b"]) {
     await assert.rejects(
-      () => requestHandoff({ profile: "test-profile", reason: "x", page }),
+      () => requestHandoff({ userId: "u-owner", profile: "test-profile", reason: "x", page }),
       /http\(s\)/i,
       `requestHandoff accepted page ${page}`,
     );

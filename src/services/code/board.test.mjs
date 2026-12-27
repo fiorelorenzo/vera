@@ -20,7 +20,7 @@ function setup(t) {
   return { dir, clock, tracker, open, ...open() };
 }
 
-const delegate = (board, id, { priority = 0, createdAt = "2026-01-01T00:00:00Z", delivery = `d-${id}` } = {}) => board.enqueue({ installation: "lin", delivery, sessionId: `s-${id}`, card: { id, priority, createdAt } });
+const delegate = (board, id, { priority = 0, createdAt = "2026-01-01T00:00:00Z", delivery = `d-${id}` } = {}) => board.enqueue({ person: "ada@example.com", installation: "lin", delivery, sessionId: `s-${id}`, card: { id, priority, createdAt } });
 
 test("cards leave the queue by priority, none last, then by age, and one runner holds no more than its capacity", async (t) => {
   const { board } = setup(t);
@@ -155,7 +155,7 @@ function fleet(t, { projects = [], architectures } = {}) {
   const store = createStore(join(base.dir, "board.json"));
   const board = createBoard({ store, tracker: () => base.tracker, projects, architectures, owner: "ada@example.com", strings: chatStrings("en").code.waits, now: () => base.clock.at });
   const online = (runner, about = {}) => board.report(runner, { capacity: 1, canRun: true, person: "ada@example.com", name: runner, ...about });
-  const card = (id, project, { sessionId, priority = 1 } = {}) => board.enqueue({ installation: "lin", project, delivery: `d-${id}`, sessionId, card: { id, priority, createdAt: "2026-01-01T00:00:00Z" } });
+  const card = (id, project, { sessionId, priority = 1 } = {}) => board.enqueue({ person: "ada@example.com", installation: "lin", project, delivery: `d-${id}`, sessionId, card: { id, priority, createdAt: "2026-01-01T00:00:00Z" } });
   const take = async (runner, asking = []) => (await board.assign({ runner, capacity: store.state.reports[runner]?.capacity ?? 1, asking: (other) => asking.includes(other) }))?.id ?? null;
   const waits = () => store.state.outbox.map((entry) => entry.content?.body ?? entry.body);
   return { clock: base.clock, store, board, online, card, take, waits };
