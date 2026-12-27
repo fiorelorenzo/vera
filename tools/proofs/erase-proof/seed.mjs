@@ -131,7 +131,8 @@ const kinds = {
   },
   async workspace() {
     const dir = given("workspace", "WORKSPACE_DIR");
-    for (const p of people) put(join(dir, "people", "u-" + p.id, "vera", "note.txt"), mark(p, "files") + "\\n");
+    // Where the workspace keeps what a voice's tools and the Files page see (\`workspace.mjs\`): a person's export reads nothing else of their folder.
+    for (const p of people) put(join(dir, "people", "u-" + p.id, "files", "vera", "note.txt"), mark(p, "files") + "\\n");
     done.files = both;
     const { sandboxEgressDirName } = await load("services/workspace/sandbox-shape.mjs");
     const logs = join(given("sandbox-egress", "VERA_STATE_DIR"), "sandbox-egress", "logs");
