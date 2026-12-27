@@ -7,7 +7,7 @@ The assistants people pick in the chat. Open **Settings**, then **Voices**.
 1. Pick the voice.
 2. Edit **Name**, the line under it, **Instructions** and **Model**.
 3. Choose its tools: for each connector, which actions it may use.
-4. Press **Save** and read the summary. Saving restarts the chat service for a short while.
+4. Press **Save** and read the summary. Rewording a voice works within a few seconds, with nothing restarting; reload the page to see it. Adding or removing a voice restarts the chat service for a short while, and so does a change that takes a connector or an approval away.
 
 ## Keep identities apart
 

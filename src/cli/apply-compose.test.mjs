@@ -3,6 +3,7 @@
 import "./scratch-home.fixture.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,7 +11,7 @@ import { buildTenant, tenantFiles } from "../install/scaffold.mjs";
 import { composeFileFor } from "./lib/doctor.mjs";
 import { runApply } from "./lib/apply.mjs";
 import { dropEarlierAccess, runRender } from "./lib/render.mjs";
-import { runningHeadAccess } from "./lib/up.mjs";
+import { askHeadToReload, refreshHead, runningHeadAccess } from "./lib/up.mjs";
 import { accessForHead } from "../tenant/access-export.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { markAvatarsPending } from "./lib/avatars.mjs";
@@ -219,4 +220,35 @@ test("the running head's own settings are read from its container only when its 
   assert.equal(runningHeadAccess(container({}, env)), null);
   assert.equal(runningHeadAccess(container({ "com.vera.live-access": "1" }, env.slice(1))), null);
   assert.equal(runningHeadAccess(() => ({ status: 1, stdout: "" })), null);
+});
+
+test("a head that takes the configuration is not restarted, one that cannot is, and one that finds it invalid keeps its own", async () => {
+  const restarts = [];
+  const restart = { run: (cmd, args) => (restarts.push(args.slice(-2)), { status: 0 }), wait: async () => true, startedAt: () => "then" };
+  const to = (answer) => refreshHead({ repoRoot: PRODUCT, tenantId: "vera" }, () => {}, { ask: async () => answer, restart, startedAt: () => "then" });
+  await to({ applied: true, added: ["extra"] });
+  assert.deepEqual(restarts, []);
+  await to({ applied: false, reason: "an approval rule was taken away" });
+  assert.deepEqual(restarts, [["restart", "api"]]);
+  await assert.rejects(to({ applied: false, invalid: true, reason: "the configuration does not load" }), /keeps the configuration it has/);
+  assert.equal(restarts.length, 1);
+});
+
+test("the head is asked with the key it shares with Settings, and anything but its own answer means a restart", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "reload-key-"));
+  try {
+    const keyPath = join(dir, "key");
+    writeFileSync(keyPath, "s3cret\n");
+    const calls = [];
+    writeFileSync(join(dir, "librechat.yaml"), "a: 1\n");
+    const answering = (res) => ({ keyPath, outDir: dir, fetchFn: async (url, options) => (calls.push([url, options.method, options.headers.authorization, options.headers["x-vera-config-sha256"]]), res) });
+    assert.deepEqual(await askHeadToReload({ tenantId: "vera" }, answering({ ok: true, json: async () => ({ applied: true, added: [] }) })), { applied: true, added: [] });
+    assert.deepEqual(calls[0], ["http://127.0.0.1:3080/api/tenant/config/reload", "POST", "Bearer s3cret", createHash("sha256").update("a: 1\n").digest("hex")]);
+    // A head of an earlier release has no such route.
+    assert.equal((await askHeadToReload({ tenantId: "vera" }, answering({ ok: false, status: 404 }))).applied, false);
+    assert.equal((await askHeadToReload({ tenantId: "vera" }, { keyPath, outDir: dir, fetchFn: async () => { throw new Error("ECONNREFUSED"); } })).applied, false);
+    assert.equal((await askHeadToReload({ tenantId: "vera" }, { keyPath: join(dir, "none"), fetchFn: () => assert.fail("asked with no key") })).applied, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

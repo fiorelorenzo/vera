@@ -7,7 +7,7 @@ Gli assistenti che le persone scelgono nella chat. Apri **Impostazioni**, poi **
 1. Scegli la voce.
 2. Modifica **Nome**, la riga sotto, **Istruzioni** e **Modello**.
 3. Scegli i suoi strumenti: per ogni connettore, quali azioni può usare.
-4. Premi **Salva** e leggi il riepilogo. Salvare riavvia il servizio di chat per un momento.
+4. Premi **Salva** e leggi il riepilogo. Cambiare i testi di una voce ha effetto entro pochi secondi, senza riavvii; ricarica la pagina per vederlo. Aggiungere o togliere una voce riavvia il servizio di chat per un momento, e così una modifica che toglie un connettore o un’approvazione.
 
 ## Tenere separate le identità
 
