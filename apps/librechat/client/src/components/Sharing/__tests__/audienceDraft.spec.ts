@@ -5,6 +5,7 @@ import {
   addPeople,
   applyPeopleChanges,
   changePerson,
+  changesSince,
   removePerson,
 } from '../audienceDraft';
 import { computeShareChanges, principalKey } from '../shareChanges';
@@ -59,5 +60,35 @@ describe('audienceDraft', () => {
       updated: [],
       removed: [],
     });
+  });
+
+  it('keeps of an edit made during a save only what that save did not hold', () => {
+    const held = [person('ann'), person('zed')];
+    const people = removePerson(
+      addPeople(NO_PEOPLE_CHANGES, held, [person('bob')], principalKey),
+      held,
+      'user-zed',
+      principalKey,
+    );
+    const sent: { people: typeof people; anyone?: boolean; files?: boolean } = {
+      people,
+      anyone: true,
+      files: false,
+    };
+    const now = {
+      ...sent,
+      files: true,
+      people: addPeople(people, held, [person('cal')], principalKey),
+    };
+
+    const left = changesSince(now, sent);
+    expect(left).toEqual({
+      files: true,
+      people: { added: [person('cal')], removed: [], changed: {} },
+    });
+    /* Elsewhere bob was taken off and zed given back: neither is undone by the next save. */
+    const shown = applyPeopleChanges([person('ann'), person('zed')], left.people, principalKey);
+    expect(shown.map((p) => p.id)).toEqual(['ann', 'zed', 'cal']);
+    expect(changesSince(sent, sent)).toEqual({ people: NO_PEOPLE_CHANGES });
   });
 });

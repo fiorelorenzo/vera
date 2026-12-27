@@ -77,3 +77,21 @@ export function changePerson<T>(
     changed: { ...changes.changed, [key]: { ...changes.changed[key], ...values } },
   };
 }
+
+/** What is left to save once `sent` was: the edits made while it was being written, and none of what it held. */
+export function changesSince<T, D extends { people: PeopleChanges<T> }>(now: D, sent: D): D {
+  const choices = Object.entries(now).filter(
+    ([name, value]) => name !== 'people' && value !== sent[name as keyof D],
+  );
+  const { added, removed, changed } = now.people;
+  return {
+    ...Object.fromEntries(choices),
+    people: {
+      added: added.filter((person) => !sent.people.added.includes(person)),
+      removed: removed.filter((key) => !sent.people.removed.includes(key)),
+      changed: Object.fromEntries(
+        Object.entries(changed).filter(([key, values]) => values !== sent.people.changed[key]),
+      ),
+    },
+  } as D;
+}

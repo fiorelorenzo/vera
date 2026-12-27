@@ -9,6 +9,7 @@ import {
   addPeople,
   applyPeopleChanges,
   removePerson,
+  changesSince,
 } from '~/components/Sharing/audienceDraft';
 import { UNKNOWN_AUDIENCE, audienceOf, isExpired } from '~/components/Sharing/audience';
 import type { PeopleChanges } from '~/components/Sharing/audienceDraft';
@@ -129,7 +130,7 @@ export default function useArtifactAudience(slug: string) {
       if (next.heldAccess !== 'link' && next.access === 'link') {
         await publish.mutateAsync({ enabled: true });
       }
-      setDraft((now) => (now === sent ? UNTOUCHED : now));
+      setDraft((now) => changesSince(now, sent));
     });
 
   return {

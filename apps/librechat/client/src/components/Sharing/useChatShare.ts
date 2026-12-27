@@ -24,7 +24,13 @@ import {
   publishWithTailRetry,
 } from '~/components/Conversations/ConvoOptions/SharedLinkButton';
 import { useGetLatestMessage, useLatestMessageId } from '~/hooks/Messages/useLatestMessage';
-import { NO_PEOPLE_CHANGES, addPeople, applyPeopleChanges, removePerson } from './audienceDraft';
+import {
+  NO_PEOPLE_CHANGES,
+  addPeople,
+  applyPeopleChanges,
+  removePerson,
+  changesSince,
+} from './audienceDraft';
 import { computeShareChanges, principalKey } from './shareChanges';
 import { LIVE_AUDIENCE_QUERY, UNKNOWN_AUDIENCE, audienceOf, isExpired } from './audience';
 import { useLocalize, useResourcePermissionState } from '~/hooks';
@@ -232,7 +238,7 @@ export default function useChatShare(conversationId: string, open: boolean) {
       await queryClient.prefetchQuery(grantsKey, () =>
         dataService.getResourcePermissions(ResourceType.SHARED_LINK, resourceId),
       );
-      setDraft((now) => (now === sent ? UNTOUCHED : now));
+      setDraft((now) => changesSince(now, sent));
     });
 
   /** Replaces the copy with the chat as it is now; who may open it and whether its files are in do not change. */

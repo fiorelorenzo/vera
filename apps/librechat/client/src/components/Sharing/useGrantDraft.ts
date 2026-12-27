@@ -6,6 +6,7 @@ import {
   applyPeopleChanges,
   changePerson,
   removePerson,
+  changesSince,
 } from './audienceDraft';
 import { computeShareChanges, principalKey } from './shareChanges';
 import { useResourcePermissionState } from '~/hooks';
@@ -119,9 +120,9 @@ export default function useGrantDraft(
         },
       });
       /* The server's own answer is read before the changes are dropped, so the list never goes back in between. An edit
-         made meanwhile keeps them all. */
+         made meanwhile stays, without what was just written. */
       await refetchPermissions();
-      setDraft((now) => (now === sent ? UNTOUCHED : now));
+      setDraft((now) => changesSince(now, sent));
     } finally {
       setSaving(false);
     }
