@@ -640,6 +640,8 @@ test("a page that copies the typed value into its title, address, hash, text or 
     ["hash", ["list_pages", "take_snapshot"]],
     ["text", ["take_snapshot"]],
     ["console", ["list_console_messages"]],
+    // The reading the model gets would not show it: the whole one is looked at.
+    ["link", ["take_snapshot"]],
   ]) {
     await copy(where);
     for (const name of reads) {

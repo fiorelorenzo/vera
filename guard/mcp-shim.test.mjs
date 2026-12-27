@@ -131,7 +131,7 @@ test("a page that serves a challenge raises a handoff request without the model 
 test("a normal page, and a challenge-shaped string from a tool that does not render pages, raise nothing", async (t) => {
   await withShim(t, {}, async ({ call, seen }) => {
     const normal = await call(1, "take_snapshot", { page: 'uid=1_0 RootWebArea "Inbox"\n  uid=1_1 link "Compose"' });
-    assert.equal(textOf(normal), 'uid=1_0 RootWebArea "Inbox"\n  uid=1_1 link "Compose"');
+    assert.equal(textOf(normal), 'uid=1_0 RootWebArea "Inbox"\n uid=1_1 link "Compose"');
     await call(2, "take_screenshot", { page: "Verify you are human" });
     await call(3, "take_snapshot", { page: "Verify you are human", fail: true });
     assert.equal(seen.filter((s) => s.url.endsWith("/challenge")).length, 0);
@@ -258,6 +258,20 @@ test("labels are read from every result that carries a tree, not only take_snaps
     const asked = seen.filter((s) => s.url.endsWith("/browser-gate")).map((s) => [s.body.args.uid, s.body.target.elements[0].name]);
     assert.deepEqual(asked, [["5_2", "Conferma pagamento"], ["6_1", "Elimina account"]]);
   }, { pages: [{ url: "https://example.test/home", title: "Home" }] });
+});
+
+test("the model gets a shorter reading, the gate the labels of the whole one, and verbose the server's own", async (t) => {
+  const whole = ['uid=4_0 RootWebArea "Billing" url="https://example.test/billing"', "  uid=4_1 generic", '    uid=4_2 link "Invoices" url="https://example.test/invoices"', '      uid=4_3 StaticText "Invoices"'].join("\n");
+  const short = ['uid=4_0 RootWebArea "Billing" url="https://example.test/billing"', ' uid=4_2 link "Invoices" url="/invoices"'].join("\n");
+  await withShim(t, {}, async ({ call, seen }) => {
+    for (const [id, name, args] of [[1, "take_snapshot", {}], [2, "wait_for", {}], [3, "click", { uid: "4_2", includeSnapshot: true }]]) {
+      const text = textOf(await call(id, name, { ...args, page: whole }));
+      assert.ok(text.endsWith(short), `${name}: ${text}`);
+    }
+    assert.equal(textOf(await call(4, "take_snapshot", { verbose: true, page: whole })), whole);
+    const posted = snapshotPosts(seen).flatMap((body) => body.snapshot?.entries ?? []).map((entry) => entry[0]);
+    assert.ok(posted.includes("4_3") && posted.includes("4_1"), "the service holds what the model was not shown");
+  }, { pages: [{ url: "https://example.test/billing", title: "Billing" }] });
 });
 
 test("a tool that only echoes page text is not read for labels, so a page cannot write them", async (t) => {
