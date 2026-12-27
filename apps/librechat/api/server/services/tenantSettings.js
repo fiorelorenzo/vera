@@ -13,7 +13,6 @@
  *                              seconds from `start`
  */
 const { readFileSync } = require('node:fs');
-const { logger } = require('@librechat/data-schemas');
 
 const FILE_LOOK_MS = 100;
 const DATABASE_LOOK_MS = 2000;
@@ -109,6 +108,8 @@ async function start({ db, everyMs = DATABASE_LOOK_MS }) {
   const refresh = () => {
     looking ??= look(db())
       .catch((error) => {
+        /** Required here: see `requestTenant` in `tenantAccess.js`. */
+        const { logger } = require('@librechat/data-schemas');
         logger.warn(`[tenantSettings] the settings could not be read: ${error.message}`);
       })
       .finally(() => {

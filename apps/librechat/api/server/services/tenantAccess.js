@@ -26,7 +26,6 @@
  */
 
 const { isDeepStrictEqual } = require('node:util');
-const { getTenantId } = require('@librechat/data-schemas');
 const { isGuest } = require('./guestRole');
 const settings = require('./tenantSettings');
 
@@ -136,13 +135,21 @@ function withLiveMembers(base, view) {
 }
 
 /**
+ * The tenant of the request being served. Required when asked: many specs load this file with `librechat-data-provider`
+ * partly mocked, which the package needs whole.
+ */
+const requestTenant = () => require('@librechat/data-schemas').getTenantId();
+
+/**
  * The access of a tenant as it is now, or null when it cannot be read. With the file source there is one tenant, the
  * installation's; with the database source it is `tenantId`, else the request's.
  * @param {string} [tenantId]
  */
 function tenantAccess(tenantId) {
   const installation = process.env.VERA_TENANT_ID;
-  const tenant = settings.inDatabase() ? (tenantId ?? getTenantId() ?? installation) : installation;
+  const tenant = settings.inDatabase()
+    ? (tenantId ?? requestTenant() ?? installation)
+    : installation;
   if (tenant !== installation) {
     return settings.current(tenant)?.access ?? null;
   }
