@@ -43,7 +43,7 @@ const LABEL = { pass: "PASS", fail: "FAIL", gap: "KNOWN GAP", "gap-closed": "GAP
 /** The value of `--scenario` that names the payer scenarios, which run on their own stack. */
 const PAYERS = "payers";
 
-/** The value of `--scenario` that names the remembered approval and the scheduled chat, on the scripted stack. */
+/** The value of `--scenario` that names the scheduled chat, on the scripted stack. */
 const SCHEDULED = "scheduled";
 
 async function main(argv) {
