@@ -506,7 +506,7 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
   };
 
   const invite: Handler = async (req, res) => {
-    const { user, team, teamId, can } = await changing(req, 'members');
+    const { user, team, can } = await changing(req, 'members');
     if (deps.inviteReach(user) === 'nobody') {
       return refuse(403, 'invite_not_allowed');
     }
