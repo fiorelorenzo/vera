@@ -19,7 +19,7 @@ import type {
 import { getTenantId, scopedCacheKey, SYSTEM_TENANT_ID } from '~/config/tenantContext';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { escapeRegExp } from '~/utils/string';
-import { installationWork } from '~/tenant/door';
+import { installationWork, openParent } from '~/tenant/door';
 import logger from '~/config/winston';
 
 export interface PromptDeps {
@@ -513,11 +513,14 @@ export function createPromptMethods(
     }
 
     const PromptGroup = mongoose.models.PromptGroup as Model<IPromptGroupDocument>;
-    const result = await PromptGroup.findByIdAndUpdate(
-      groupId,
-      { $inc: { numberOfGenerations: 1 } },
-      { new: true, select: 'numberOfGenerations' },
-    ).lean();
+    /* TENANT-ONLY: a counter of uses, which whoever may see the group moves. The caller checked that. */
+    const result = await installationWork('installation-record', () =>
+      PromptGroup.findByIdAndUpdate(
+        groupId,
+        { $inc: { numberOfGenerations: 1 } },
+        { new: true, select: 'numberOfGenerations' },
+      ).lean(),
+    );
 
     if (!result) {
       throw new Error('Prompt group not found');
@@ -568,8 +571,8 @@ export function createPromptMethods(
         .select('-__v')
         .exec();
 
-      newPromptGroup = (await PromptGroup.findByIdAndUpdate(
-        newPromptGroup!._id,
+      newPromptGroup = (await PromptGroup.findOneAndUpdate(
+        { _id: newPromptGroup!._id, author },
         { productionId: newPrompt!._id },
         { new: true },
       )
@@ -694,7 +697,11 @@ export function createPromptMethods(
     if (filter.groupId) {
       filter.groupId = new ObjectId(filter.groupId as string);
     }
-    return await Prompt.findOne(filter).lean<IPromptRecord>();
+    const found = await Prompt.findOne(filter).lean<IPromptRecord>();
+    if (found && filter._id) {
+      openParent('prompts', found._id, found.groupId);
+    }
+    return found;
   }
 
   /**
@@ -1116,6 +1123,7 @@ export function createPromptMethods(
     if (!prompt) {
       throw new Error('Prompt not found');
     }
+    openParent('prompts', prompt._id, prompt.groupId);
 
     await PromptGroup.findByIdAndUpdate(prompt.groupId, { productionId: prompt._id }, { new: true })
       .lean()

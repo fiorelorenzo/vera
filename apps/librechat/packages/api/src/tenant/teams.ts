@@ -7,7 +7,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { isOutsiderRole, SystemRoles } from 'librechat-data-provider';
-import { logger } from '@librechat/data-schemas';
+import { logger, installationWork } from '@librechat/data-schemas';
 import type {
   IUser,
   AuditMetadata,
@@ -221,7 +221,7 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
       can: home ? [] : teamPermissions(team.roles, keys),
       roles: keys,
       people: home
-        ? await deps.countUsers(PEOPLE_OF_HOME)
+        ? await installationWork('directory', () => deps.countUsers(PEOPLE_OF_HOME))
         : (await deps.listTeamMembers(String(team._id))).length,
     };
   }
@@ -229,10 +229,12 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
   async function peopleOf(user: IUser, team: TeamRecord) {
     const you = userIdOf(user);
     if (team.kind === 'home') {
-      const accounts = await deps.findUsers(PEOPLE_OF_HOME, 'name email', {
-        limit: HOME_PEOPLE_MAX,
-        sort: { name: 1 },
-      });
+      const accounts = await installationWork('directory', () =>
+        deps.findUsers(PEOPLE_OF_HOME, 'name email', {
+          limit: HOME_PEOPLE_MAX,
+          sort: { name: 1 },
+        }),
+      );
       return accounts.map((account) => ({
         userId: userIdOf(account),
         name: account.name ?? '',
@@ -243,9 +245,8 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
       }));
     }
     const members = await deps.listTeamMembers(String(team._id));
-    const accounts = await deps.findUsers(
-      { _id: { $in: members.map((member) => member.userId) } },
-      'name email',
+    const accounts = await installationWork('directory', () =>
+      deps.findUsers({ _id: { $in: members.map((member) => member.userId) } }, 'name email'),
     );
     const byId = new Map(accounts.map((account) => [userIdOf(account), account]));
     return members.map((member) => ({

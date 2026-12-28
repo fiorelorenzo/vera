@@ -22,6 +22,8 @@ const {
   closeOwnAgents,
   OWN_AGENT_PREFIX,
   ResourceCapabilityMap,
+  askingOwner,
+  installationWork,
 } = require('@librechat/data-schemas');
 const { ResourceType, SystemRoles, stripAgentIdSuffix } = require('librechat-data-provider');
 const { isOwnVoice, holdOwnVoices, holdsOwnVoice } = require('./tenantAccess');
@@ -191,7 +193,7 @@ function ownAgentReadOnly(param) {
       if (READ_METHODS.has(req.method) || !isOwnAgentId(id)) {
         return next();
       }
-      if (!(await db().getAgent({ id }, { _id: 1 }))) {
+      if (!(await db().getAgent({ id, ...askingOwner('author') }, { _id: 1 }))) {
         return next();
       }
       return refuseWrite(req, res);
@@ -221,7 +223,10 @@ async function ownAgentPermissions(req, res, next) {
     ) {
       return next();
     }
-    const agent = await db().getAgent({ _id: resourceId }, { id: 1 });
+    /* The record is looked up to say whether there is one, after the capability check. */
+    const agent = await installationWork('grant-check', () =>
+      db().getAgent({ _id: resourceId }, { id: 1 }),
+    );
     if (!agent) {
       return res.status(404).json({ message: 'Resource not found' });
     }

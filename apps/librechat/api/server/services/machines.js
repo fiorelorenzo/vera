@@ -496,11 +496,14 @@ async function collectKey(token) {
     return null;
   }
   const key = `vm_${randomHex(32)}`;
-  const machine = await Machine.findOneAndUpdate(
-    { rotationHash: sha256(token), keyPending: true, revokedAt: null },
-    { $set: { keyHash: sha256(key), keyPrefix: key.slice(0, 11) } },
-    { new: true },
-  ).lean();
+  /* TENANT-ONLY: the rotation token is the credential: who is asking, before there is a person. */
+  const machine = await installationWork('sign-in', () =>
+    Machine.findOneAndUpdate(
+      { rotationHash: sha256(token), keyPending: true, revokedAt: null },
+      { $set: { keyHash: sha256(key), keyPrefix: key.slice(0, 11) } },
+      { new: true },
+    ).lean(),
+  );
   return machine && (await userRecord(machine.user)) ? key : null;
 }
 
@@ -680,7 +683,10 @@ function openTickets(userId, now = Date.now()) {
 async function requestPairing({ ticket, hostname, os, agents }) {
   const now = Date.now();
   const ticketHash = sha256(ticket);
-  const known = await MachinePairing.findOne({ ticketHash }).select('user').lean();
+  /* TENANT-ONLY: the ticket says whose it is; everything after names that person. */
+  const known = await installationWork('sign-in', () =>
+    MachinePairing.findOne({ ticketHash }).select('user').lean(),
+  );
   if (!known) {
     return null;
   }
@@ -700,7 +706,7 @@ async function requestPairing({ ticket, hostname, os, agents }) {
   }
   const pollToken = `vp_${randomHex(32)}`;
   const spent = await MachinePairing.findOneAndUpdate(
-    { ticketHash, state: 'open', ticketExpiresAt: { $gt: new Date(now) } },
+    { ticketHash, user: known.user, state: 'open', ticketExpiresAt: { $gt: new Date(now) } },
     {
       $set: {
         state: 'requested',
@@ -803,7 +809,10 @@ async function insertMachine(pairing, key, rotationToken) {
  */
 async function pollPairing(pollToken, rotationToken) {
   const now = new Date();
-  const row = await MachinePairing.findOne({ pollTokenHash: sha256(pollToken) }).lean();
+  /* TENANT-ONLY: the poll token says whose request it is; everything after names that person. */
+  const row = await installationWork('sign-in', () =>
+    MachinePairing.findOne({ pollTokenHash: sha256(pollToken) }).lean(),
+  );
   if (!row) {
     return { status: 'expired' };
   }
@@ -815,7 +824,7 @@ async function pollPairing(pollToken, rotationToken) {
       return { status: 'pending' };
     }
     await MachinePairing.updateOne(
-      { _id: row._id, state: 'requested' },
+      { _id: row._id, user: row.user, state: 'requested' },
       { $set: { state: 'burned' } },
     );
     return { status: 'expired' };
@@ -824,13 +833,13 @@ async function pollPairing(pollToken, rotationToken) {
     return { status: 'expired' };
   }
   const claimed = await MachinePairing.findOneAndUpdate(
-    { _id: row._id, state: 'approved', collectBy: { $gt: now } },
+    { _id: row._id, user: row.user, state: 'approved', collectBy: { $gt: now } },
     { $set: { state: 'collected' } },
     { new: true },
   ).lean();
   if (!claimed) {
     await MachinePairing.updateOne(
-      { _id: row._id, state: 'approved' },
+      { _id: row._id, user: row.user, state: 'approved' },
       { $set: { state: 'burned' } },
     );
     return { status: 'expired' };
@@ -838,7 +847,10 @@ async function pollPairing(pollToken, rotationToken) {
   const key = `vm_${randomHex(32)}`;
   try {
     const machine = await insertMachine(claimed, key, rotationToken);
-    await MachinePairing.updateOne({ _id: claimed._id }, { $set: { machineId: machine.id } });
+    await MachinePairing.updateOne(
+      { _id: claimed._id, user: claimed.user },
+      { $set: { machineId: machine.id } },
+    );
     return {
       status: 'approved',
       key,
@@ -847,7 +859,10 @@ async function pollPairing(pollToken, rotationToken) {
     };
   } catch (error) {
     logger.error(`[machines] could not make the machine of an approved pairing: ${error.message}`);
-    await MachinePairing.updateOne({ _id: claimed._id }, { $set: { state: 'burned' } });
+    await MachinePairing.updateOne(
+      { _id: claimed._id, user: claimed.user },
+      { $set: { state: 'burned' } },
+    );
     throw error;
   }
 }
@@ -1053,7 +1068,7 @@ async function recordStatus(machine, body) {
     /** The row stays off every list, as `removeMachine` keeps one, so the id is not given out again. */
     const at = new Date();
     await Machine.updateOne(
-      { _id: machine._id },
+      { _id: machine._id, user: machine.user },
       { $set: { revokedAt: machine.revokedAt ?? at, removedAt: at } },
     );
     return true;
