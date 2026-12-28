@@ -431,7 +431,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `face` block, which only renders with `features.face`.
     faceJson: faceValue(tenant),
     // Only read inside the `teams` block.
-    outsiderBaseJson: `'${JSON.stringify(renderOutsiderBase()).replaceAll("'", "\\u0027")}'`,
+    outsiderBaseJson: `'${JSON.stringify(renderOutsiderBase({ memory: Boolean(tenant.features.memory && personalServer(tenant)) })).replaceAll("'", "\\u0027")}'`,
     // Only read inside the `outside` block, which only renders with `features.outside`.
     outsideJson: outsideValue(tenant),
     // Only read inside the `pictures` block, which renders when a voice has `pictures: true`.

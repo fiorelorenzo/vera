@@ -163,6 +163,18 @@ describe('the agent of somebody who is only in a team', () => {
     expect(JSON.stringify(agent)).not.toContain('BASE RULES');
   });
 
+  it('holds the tools of their own memory where the installation keeps one', () => {
+    const before = process.env.TENANT_ACCESS;
+    process.env.TENANT_ACCESS = JSON.stringify({ memoryServer: { name: 'memory' } });
+    process.env.TENANT_OUTSIDER_BASE = JSON.stringify('PRODUCT BASE');
+    const { tools } = outsiderAgent(turn(sam), choice);
+    process.env.TENANT_ACCESS = before ?? '';
+    expect(tools).toEqual(
+      expect.arrayContaining(['recall_mcp_memory', 'retain_mcp_memory', 'ask_user_question']),
+    );
+    expect(tools.filter((tool) => !tool.endsWith('_mcp_memory'))).toEqual(['ask_user_question']);
+  });
+
   it('refuses in words for them where the installation was told no base', () => {
     let refusal;
     try {

@@ -75,6 +75,8 @@ const {
 } = require('librechat-data-provider');
 const { heldConfig } = require('~/server/services/outside/askedPolicy');
 const { noticeGoogleSignIn } = require('~/server/services/tenantSignInNotify');
+const { isPerson } = require('~/server/services/guestRole');
+const { canReachConnector, personServer } = require('~/server/services/tenantAccess');
 const {
   getOAuthReconnectionManager,
   getMCPServersRegistry,
@@ -125,9 +127,13 @@ const RECONNECT_THROTTLE_MS = 10_000;
 const missingToolCache = new Map();
 const MISSING_TOOL_TTL_MS = 10_000;
 
-async function userCanUseMCPServers(user, req) {
+async function userCanUseMCPServers(user, req, serverName) {
   if (!user?.id || !user?.role) {
     return false;
+  }
+  /* TENANT-ONLY: somebody only in a team holds no permission and reaches one server, their own memory: asked of no server, whether they have it. */
+  if (isPerson(user)) {
+    return canReachConnector(user, serverName ?? personServer(user));
   }
 
   try {
@@ -146,7 +152,7 @@ async function userCanUseMCPServers(user, req) {
 
 function createMCPPermissionContext(req) {
   return {
-    canUseServers: (user = req?.user) => userCanUseMCPServers(user, req),
+    canUseServers: (user = req?.user, serverName) => userCanUseMCPServers(user, req, serverName),
   };
 }
 
@@ -1355,8 +1361,8 @@ function createToolInstance({
       });
       const provider = (config?.metadata?.provider || capturedProvider)?.toLowerCase();
       const canUseMCP = mcpPermissionContext
-        ? await mcpPermissionContext.canUseServers(permissionUser)
-        : await userCanUseMCPServers(permissionUser);
+        ? await mcpPermissionContext.canUseServers(permissionUser, serverName)
+        : await userCanUseMCPServers(permissionUser, undefined, serverName);
       if (!canUseMCP) {
         throw createMCPPermissionDeniedError(
           scheduledBearerInvocation,

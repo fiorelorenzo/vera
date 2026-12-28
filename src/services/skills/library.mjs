@@ -551,9 +551,10 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
       return rules + largest;
     }
 
-    function checkAlwaysOn(rel, text, { imported = false } = {}) {
+    function checkAlwaysOn(rel, text, { imported = false, outside = false } = {}) {
       // Against the text as it stands, so what was there before a rule existed (an imported em dash) never refuses a write that leaves it be.
-      const problems = lintAlwaysOnChange(rel.slice(root.length + 1), readText(rel), text, { ownerName, style: !imported });
+      // The owner's name is not looked for in the text of somebody outside the installation: a refusal would tell them they had guessed it.
+      const problems = lintAlwaysOnChange(rel.slice(root.length + 1), readText(rel), text, { ownerName: outside ? undefined : ownerName, style: !imported });
       const tokens = alwaysOnTokens({ [rel]: text });
       if (tokens > limits.rulesTokens) problems.push(`the always-on text would be about ${tokens} tokens (limit ${limits.rulesTokens}), and every session pays for it: shorten it, or move a procedure into a skill`);
       if (problems.length) throw new SkillError("the text was refused", problems);
@@ -611,7 +612,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
           if (!RULE_FILES.includes(file)) throw new SkillError("no such rules file", [`the rules files are ${RULE_FILES.join(", ")}`]);
           const rel = rulesRel(key, file);
           const next = normalized(bounded(text, "text"));
-          checkAlwaysOn(rel, next, { imported: meta.imported === true });
+          checkAlwaysOn(rel, next, { imported: meta.imported === true, outside: actor.outside === true });
           if (meta.dryRun) return { action: readText(rel) === next ? "unchanged" : "update", file, commit: null, dryRun: true };
           const sha = await writeFiles({ [rel]: next }, `rules(${rel}): update`, { "Skill-Op": "rules", Actor: k.actorLabel(actor), Area: root, Target: `rules/${file}`, Why: meta.why }, { imported: meta.imported === true });
           return { action: sha ? "update" : "unchanged", file, commit: sha };
