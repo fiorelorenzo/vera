@@ -17,7 +17,7 @@ The row then says **Connected**. If it says **Expired**, press **Sign in again**
 
 ## Add your own
 
-With the permission, press **Add a connector** and follow the steps. It is yours alone. Pick which of your voices may use it.
+With the permission, press **Add a connector** and follow the steps. It is yours alone. Pick which of your agents may use it.
 
 ## Claude or ChatGPT plan
 

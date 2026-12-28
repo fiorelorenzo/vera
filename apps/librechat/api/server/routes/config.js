@@ -99,7 +99,7 @@ function ownKeysEnabled() {
 /**
  * Product patch: the voice each of `specs`'s agents is (`TENANT_VOICE_AGENTS`), or nothing when it cannot be read. `specs` is the
  * person's own filtered list, so nobody is told of a voice they may not use. A saved agent of the person's own is the voice
- * its spec is named after; a draft takes no project, so it is none.
+ * its spec is named after; a draft takes no project, so it is none. The agent that reaches every project (`TENANT_PROJECTS_VOICE`) is left out.
  */
 function projectVoices(specs) {
   let voiceOf;
@@ -116,9 +116,16 @@ function projectVoices(specs) {
           ? spec.name
           : voiceOf[spec.preset?.agent_id],
       ])
-      .filter(([agentId, voice]) => agentId && voice),
+      /* The agent that reaches every project has nothing to be bound to. */
+      .filter(
+        ([agentId, voice]) => agentId && voice && voice !== process.env.TENANT_PROJECTS_VOICE,
+      ),
   );
 }
+
+/** Product patch: the label, in this person's list, of the voice the render named in `variable`; undefined when they do not hold it. */
+const agentName = (specs, variable) =>
+  specs?.find((spec) => spec.name === process.env[variable])?.label;
 
 /** Product patch: read the deployment's texts once at boot, so a malformed `TENANT_TEXTS` is
  *  logged at startup and not at the first request. */
@@ -617,9 +624,13 @@ router.get('/', async function (req, res) {
         : {}),
     };
 
+    /** TENANT-ONLY: the name of the first agent, sent only to a person who holds it, so the head guesses none. */
+    payload.firstAgentName = agentName(payload.modelSpecs?.list, 'TENANT_FIRST_VOICE');
+
     /** TENANT-ONLY: which voice each of this person's agents is, so a project can be bound to one. */
     if (payload.projectPagesEnabled) {
       payload.projectVoices = projectVoices(payload.modelSpecs?.list);
+      payload.projectsAgentName = agentName(payload.modelSpecs?.list, 'TENANT_PROJECTS_VOICE');
     }
 
     /**

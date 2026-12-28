@@ -85,7 +85,7 @@ const TOOLS = [
   {
     name: "web_search",
     description:
-      "Search the web and get back a short answer plus sources. Fast, a few seconds: for a quick lookup, not research. A broad or multi-source question is not answered by searching here again and again: give it to `web_research`, which reads the pages and answers a report with sources. Runs on the signed-in person's own model account. Only a voice whose own model cannot search the web is given this tool.",
+      "Search the web and get back a short answer plus sources. Fast, a few seconds: for a quick lookup, not research. A broad or multi-source question is not answered by searching here again and again: give it to `web_research`, which reads the pages and answers a report with sources. Runs on the signed-in person's own model account. Only an agent whose own model cannot search the web is given this tool.",
     inputSchema: {
       type: "object",
       properties: {

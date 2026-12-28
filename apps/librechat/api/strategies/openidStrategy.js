@@ -44,6 +44,7 @@ const {
 const { getAppConfig } = require('~/server/services/Config');
 const getLogStores = require('~/cache/getLogStores');
 const { isInvitedAddress } = require('~/server/services/tenantInvites');
+const { teamsToLeave } = require('~/server/services/tenantTeamPermissions');
 const { admitsTeamInvitee } = require('~/server/services/tenantTeamInvites');
 const { joinsByRoster, isListedAddress } = require('~/server/services/tenantAccess');
 const { isEndedAddress } = require('~/server/services/endedAddresses');
@@ -895,9 +896,12 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
 
   const roleBeforeClaims = user.role;
   /* A person account is given no role by the provider's claims. */
-  /* TENANT: an installation invitation to their address takes it into the installation, as any new account. */
+  /* TENANT: an installation invitation to their address takes it into the installation, as any new account, once their teams are behind them. */
   const takenIn =
-    user.role === SystemRoles.PERSON && admitted === 'ok' && (await isInvitedAddress(email));
+    user.role === SystemRoles.PERSON &&
+    admitted === 'ok' &&
+    (await isInvitedAddress(email)) &&
+    (await teamsToLeave(user._id)).length === 0;
   claimsRole ??=
     user.role === SystemRoles.PERSON && !takenIn
       ? PERSON_CLAIMS

@@ -265,10 +265,10 @@ describe('every skill, by origin', () => {
     expect(within(section('Product')).getByText('opening-changes')).toBeInTheDocument();
     expect(within(section('Team')).getByText('weekly-report')).toBeInTheDocument();
     expect(within(section('Learned')).getByText('own-habit')).toBeInTheDocument();
-    expect(within(section('Product')).getByText('Voices and coding tools')).toBeInTheDocument();
+    expect(within(section('Product')).getByText('Agents and coding tools')).toBeInTheDocument();
     expect(within(section('Product')).getByText('Coding tools')).toBeInTheDocument();
-    expect(within(section('Product')).getByText('Voices: Acme')).toBeInTheDocument();
-    expect(within(section('Team')).getByText('Voices')).toBeInTheDocument();
+    expect(within(section('Product')).getByText('Agents: Acme')).toBeInTheDocument();
+    expect(within(section('Team')).getByText('Agents')).toBeInTheDocument();
   });
 
   it('keeps the search field 44px tall on a phone: it is full width there and only grows in a row', () => {
@@ -414,7 +414,7 @@ describe('the skill editor', () => {
   it('asks before removing, and says it reaches every voice', () => {
     render(<Skills {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Remove weekly-report' }));
-    expect(screen.getByText(/Every voice loses it within seconds/)).toBeInTheDocument();
+    expect(screen.getByText(/Every agent loses it within seconds/)).toBeInTheDocument();
     expect(mockRemoveMutate).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));

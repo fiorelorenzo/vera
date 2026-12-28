@@ -2,9 +2,9 @@
 
 How to use Vera, one page per thing to do. In Italian: [it/](it/README.md).
 
-- [What Vera does](what-vera-does.md): voices, memory, the sandbox, the browser, approvals and Settings.
+- [What Vera does](what-vera-does.md): agents, memory, the sandbox, the browser, approvals and Settings.
 - [Your first chat](first-chat.md)
-- [Voices](voices.md)
+- [Agents](voices.md)
 - [Asking for something to be done and approving it](asking-and-approving.md)
 - [Projects and planning](projects-and-planning.md)
 - [Memory](memory.md)

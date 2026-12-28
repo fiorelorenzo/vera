@@ -65,7 +65,7 @@ The installer asks for what the command line left out. Everything it asks it als
 | `--max-context-tokens`, `--max-output-tokens` | what the models take and write at most | 200000 and 32000; 128000 and 16000 on `openai-compatible` |
 | `--features` | `minimal`, `standard` or `full` (below) | `standard` |
 | `--no-memory` | the chosen preset with memory off: no Hindsight and no memory gate | |
-| `--browser-host` | a host the chat voice's browser may reach (repeatable; `full`) | none |
+| `--browser-host` | a host Vera's browser may reach (repeatable; `full`) | none |
 | `--admin-email`, `--admin-name` | the first admin | asked |
 | `--admin-password-file` | file with the admin's password | `$VERA_ADMIN_PASSWORD`, else generated and printed once |
 | `--auth` | `email` (people get a link from an administrator) or `oidc` (company sign-in, [sign-in.md](../administer/sign-in.md)) | `email` |
@@ -92,7 +92,7 @@ The presets are a starting point for the Settings area:
 | --- | --- |
 | `minimal` | web search and page reading |
 | `standard` | the question channel (`escalation`), push to the phone, pages, artifacts, watches, notices of scheduled chats, the Settings area, the installation's self-check, and memory: Hindsight with each person's archive and the group's |
-| `full` | `standard` plus the browser (a Chrome in a container, allowed to reach only the hosts you list), the browser panel, the budget guard and the workspace (a file area per person, a folder per voice) |
+| `full` | `standard` plus the browser (a Chrome in a container, allowed to reach only the hosts you list), the browser panel, the budget guard and the workspace (a file area per person, a folder per agent) |
 
 Skills (the learning loop pushes to a git repository of your own) are left to Settings in every preset.
 
@@ -290,12 +290,12 @@ The head and the services reach models the way `models.providers` says ([tenants
 - **Bedrock as its model.** A memory model on a `bedrock` provider (an Anthropic one: an id such as `eu.anthropic.claude-haiku-4-5-20251001-v1:0`) goes through the same relay, so memory on a Bedrock-only installation keeps its text with AWS. Hindsight still speaks Anthropic Messages, to `172.30.6.12:8334` with its own key, and the memory gate signs each call for Bedrock (InvokeModel) with the short-lived credentials the secrets broker keeps for the provider's `aws` credential, or with the instance role when the provider names none (`docs/self-host/tenants.md`, "`models`"). `hindsight.env` holds no AWS variable and Hindsight's container is given none of the broker's files: the gate's container is the one that reads them. Changing the memory model onto Bedrock needs `veractl up` (the gate starts its relay from the memory model and its provider, and only a change of those restarts it).
 - **The archives.** Before the rest of the stack comes up, the installer waits for Hindsight, then creates the owner's archive (`<id>-owner`) and the group's (`<id>-team`) with Memory Defense on in redaction mode. Another person's archive, `<id>-owner-<user key>`, is made on their first write. Re-running the installer changes none of this.
 - **What a sandbox run has.** A run of `workspace_run` has no network interface. The directory `<root>/run/sockets/sandbox/` (the install makes it beside `<root>/run/sockets/memory/`, uid 1000, mode 0755, sockets 0660) holds the egress service's control socket (`control.sock`, which the workspace service asks for a person's socket) and one directory per person, `u-<id>/`, with that person's proxy socket in it (0700 and 0600); the run is bound its own person's directory read-only, and its image's entry pipes `127.0.0.1:3128` in the container to the socket. The proxy resolves names itself, reaches public addresses only, refuses the installation's own services, keeps a log and a request limit for each person and adds the keys a person's sandbox holds with `inject` (`docs/develop/servers/workspace.md`, "Network"). It is on wherever `features.workspace` is, and `doctor` expects its container.
-- **What a voice has.** The `chat` voice mounts `hindsight` (the person's archive) and `team-memory` (the group's, every write behind an approval card) and keeps their read tools and the three that write.
+- **What Vera has.** The first agent (id `chat` in a new installation) mounts `hindsight` (the person's archive) and `team-memory` (the group's, every write behind an approval card) and keeps their read tools and the three that write.
 - **A person's own tools.** Each person connects their machines on the Connections page (Machines); the agents there (omp, Claude Code or Codex), on this machine or any other, then read and write that person's archive through the head's machine relay (`/api/machines/remote/memory`) or, on this machine, the gate at `127.0.0.1:8333`, the gate's rules included. `memory.loopbackPorts: { api, ui }` (off by default) publishes Hindsight's API and UI on the host's `127.0.0.1` for a tool that cannot be pointed at the gate; it is never on another interface.
 
 ## Browsers
 
-With the `full` preset (or `features.browser` and a `containerBrowser` block) the chat voice has a Chrome in a hardened container of its own: its own profile volume and bearer, an internal network with no route out, and an egress sidecar that lets it reach only the hosts in `containerBrowser.voices.chat.egress`. The list is empty until you give it hosts (`--browser-host`, or Settings): **a browser that may reach nothing is the safe default, not a bug.**
+With the `full` preset (or `features.browser` and a `containerBrowser` block) Vera has a Chrome in a hardened container of its own: its own profile volume and bearer, an internal network with no route out, and an egress sidecar that lets it reach only the hosts in `containerBrowser.voices.chat.egress`. The list is empty until you give it hosts (`--browser-host`, or Settings): **a browser that may reach nothing is the safe default, not a bug.**
 
 The browser has a display. A person takes its screen from the head ("Take control") and signs in by hand, the same way for every browser ([servers/browser-container.md](../develop/servers/browser-container.md)). A cookie export imported in Settings is the other way to a signed-in page. A profile made in Settings (Browsers) is a Chrome of its own with its own volume, and reaches only the hosts `containerBrowser.created.egress` lists.
 

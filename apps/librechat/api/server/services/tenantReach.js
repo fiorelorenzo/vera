@@ -38,8 +38,8 @@ function reachNote({ user, tools, servers, titleOf = (serverName) => serverName,
   const names = [...new Set(reached.map(titleOf))];
   const scope =
     names.length > 0
-      ? `Through this voice this person reaches only these services: ${names.join(', ')}.`
-      : 'Through this voice this person reaches none of the services mounted on it.';
+      ? `Through this agent this person reaches only these services: ${names.join(', ')}.`
+      : 'Through this agent this person reaches none of the services mounted on it.';
   return [
     `Reach of this person: ${scope}`,
     'Every other service described in your instructions is not available to this person: do not offer it, describe it as theirs, or promise anything that needs it.',

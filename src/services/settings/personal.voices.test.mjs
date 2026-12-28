@@ -20,7 +20,7 @@ test("another administrator is shown a stub of an owned voice, and cannot change
   const theirs = (await s.settings.state(EDITOR)).config.voices[index];
   assert.deepEqual(theirs, { id: "private", foreign: true }, "at its place, with nothing of it");
 
-  const refused = (promise) => assert.rejects(promise, (err) => err.status === 403 && /another person's own voice/.test(JSON.stringify([err.message, err.problems])));
+  const refused = (promise) => assert.rejects(promise, (err) => err.status === 403 && /another person's own agent/.test(JSON.stringify([err.message, err.problems])));
   await refused(s.settings.change(EDITOR, { ops: [{ op: "set", path: ["voices", index, "label"], value: "Mine now" }] }));
   await refused(s.settings.change(EDITOR, { ops: [{ op: "set", path: ["voices", index, "owner"], value: EDITOR.email }] }));
   await refused(s.settings.change(EDITOR, { ops: [{ op: "unset", path: ["voices", index] }] }));

@@ -1,7 +1,6 @@
 import { useCallback } from 'react';
 import type { ProjectPageEntry } from '~/data-provider';
-import { isOwnVoice } from '~/components/Nav/Favorites/voiceFavorites';
-import { useGetStartupConfig } from '~/data-provider';
+import useAgentNames from '~/hooks/Config/useAgentNames';
 import { useAuthContext, useLocalize } from '~/hooks';
 import useLang from '~/hooks/useLang';
 import { formatWhen } from '~/utils/format';
@@ -11,18 +10,8 @@ export default function useWho() {
   const localize = useLocalize();
   const lang = useLang();
   const { user } = useAuthContext();
-  const { data: startupConfig } = useGetStartupConfig();
-
-  const voiceName = useCallback(
-    (voice: string): string => {
-      const spec = startupConfig?.modelSpecs?.list.find(
-        (candidate) => startupConfig.projectVoices?.[candidate.preset?.agent_id ?? ''] === voice,
-      );
-      /* An agent of a person's own that is not the reader's, or is gone, is named to nobody: its id says nothing. */
-      return spec?.label ?? (isOwnVoice(voice) ? localize('com_ui_personal_agent') : voice);
-    },
-    [localize, startupConfig],
-  );
+  /* An agent of a person's own that is not the reader's, or is gone, is named to nobody: its id says nothing. */
+  const voiceName = useAgentNames([], 'com_ui_personal_agent');
 
   const who = useCallback(
     (

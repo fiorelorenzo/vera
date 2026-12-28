@@ -95,7 +95,7 @@ function probesOf(tenant, voice, server) {
 const WEB = "websearch";
 
 /** Whether the voice's lists hold `tool`: kept under any of its names where it has a list to keep, else denied under none of them. */
-function held(voice, server, tool) {
+export function held(voice, server, tool) {
   const keep = voice.keep?.[server.name] ?? null;
   const connector = { name: server.name, voices: [{ deny: voice.deny?.[server.name] ?? [], keep }] };
   const may = (name) => holdsTool(connector, name);
@@ -251,12 +251,18 @@ export function toolUse(tenant, servers, watch = emptyWatch()) {
 }
 
 /** A tool that answers a link to a file anyone holding it can open: a round, which nobody watches, is given none. */
-const linksFiles = (server, tool) => LINKS.includes(tool) || toolNames(server, tool).some((name) => (server.fileLinkTools ?? []).includes(name));
+export const linksFiles = (server, tool) => LINKS.includes(tool) || toolNames(server, tool).some((name) => (server.fileLinkTools ?? []).includes(name));
 
 /**
- * Of the tools a voice's servers list, those a round may call: the catalog or the tenant file classifies them as reads, or the server
- * declared `readOnlyHint` when the connector was accepted (`shared/tool-watch.mjs`); never one the file lists as a write, that asks or is refused, or that the voice does not hold. A name alone
- * is never evidence.
+ * Whether `tool` of `server` is known to only read: the catalog or the tenant file classifies it as a read, or the server declared
+ * `readOnlyHint` (`readOnly`) and somebody accepted it (`shared/tool-watch.mjs`). Never one the file lists as a write, that asks
+ * or is refused, or that answers a link to a file anyone can open. A name alone is never evidence.
+ */
+export const knownRead = (tenant, server, tool, readOnly, watch) =>
+  !isListedUnsafe(server, tool) && !linksFiles(server, tool) && (isRead(server, tool, tenant) || (readOnly === true && acceptedHint(watch, server, tool)));
+
+/**
+ * Of the tools a voice's servers list, those a round may call: the ones the voice holds that are known to only read (`knownRead`).
  * @param {object} tenant
  * @param {{ email?: string }} caller
  * @param {{ voice?: string, tools?: Record<string, { name?: string, readOnly?: boolean }[]> }} body
@@ -268,7 +274,7 @@ export function initiativeReads(tenant, caller, body, watch = emptyWatch()) {
     const listed = body.tools?.[server.name];
     if (!Array.isArray(listed)) continue;
     reads[server.name] = listed
-      .filter(({ name, readOnly } = {}) => typeof name === "string" && held(found.voice, server, name) && !isListedUnsafe(server, name) && !linksFiles(server, name) && (isRead(server, name, tenant) || (readOnly === true && acceptedHint(watch, server, name))))
+      .filter(({ name, readOnly } = {}) => typeof name === "string" && held(found.voice, server, name) && knownRead(tenant, server, name, readOnly, watch))
       .map(({ name }) => name);
   }
   return { reads };

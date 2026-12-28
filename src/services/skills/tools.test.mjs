@@ -65,14 +65,14 @@ test("write, list and history round trip in the signed-in person's library, scop
   try {
     const written = await r.tools.call("write_skill", { name: "checking-ci-before-merge", ...body }, ctx(A, CONV_A));
     assert.equal(written.isError, false);
-    assert.match(written.text, /Created checking-ci-before-merge for voices chat/);
+    assert.match(written.text, /Created checking-ci-before-merge for agents chat/);
     const lib = r.store.library(A);
     const stored = await lib.get("checking-ci-before-merge");
     assert.deepEqual(stored.audience, { voices: ["chat"], agents: false, machines: null }, "the conversation's voice, never the coding agents");
     assert.equal(stored.origin, "authored");
     assert.deepEqual(r.store.names(), [], "nothing at the top level");
     const listed = await r.tools.call("list_skills", {}, ctx(A));
-    assert.match(listed.text, /checking-ci-before-merge \[voices chat; authored\] uses\(90d\) 0, last used never/);
+    assert.match(listed.text, /checking-ci-before-merge \[agents chat; authored\] uses\(90d\) 0, last used never/);
     assert.match(listed.text, /Your library: 1\/300 skills/);
     const history = await r.tools.call("skill_history", {}, ctx(A));
     assert.match(history.text, new RegExp(`skill\\(people/${A}/checking-ci-before-merge\\): create \\[person:${A}\\] because requested in chat`));
@@ -133,14 +133,14 @@ test("a new skill needs a voice to give it to: the conversation must be this per
     for (const conversationId of [null, CONV_B, CONV_A_OWN, "3f8b2c1e-4b7a-4d61-9c3e-1a2b3c4d5e6f"]) {
       const out = await r.tools.call("write_skill", { name: "checking-ci-before-merge", ...body }, ctx(A, conversationId));
       assert.equal(out.isError, true, String(conversationId));
-      assert.match(out.text, /cannot tell which voice this conversation is with/);
+      assert.match(out.text, /cannot tell which agent this conversation is with/);
     }
     assert.deepEqual(r.store.libraryKeys(), [], "nothing was written");
     await r.tools.call("write_skill", { name: "checking-ci-before-merge", ...body }, ctx(A, CONV_A_ACME));
     assert.deepEqual((await r.store.library(A).get("checking-ci-before-merge")).audience.voices, ["acme"]);
     // rewritten from a conversation with another voice: the audience stays, the text changes
     const again = await r.tools.call("write_skill", { name: "checking-ci-before-merge", ...body, body: "Read the check, then the review state." }, ctx(A, CONV_A));
-    assert.match(again.text, /Updated checking-ci-before-merge for voices acme/);
+    assert.match(again.text, /Updated checking-ci-before-merge for agents acme/);
     assert.deepEqual((await r.store.library(A).get("checking-ci-before-merge")).audience.voices, ["acme"]);
   } finally {
     r.done();
@@ -179,10 +179,10 @@ test("manage_voice_skill is the one tool that changes who gets a skill: voices, 
   try {
     await r.tools.call("write_skill", { name: "checking-ci-before-merge", ...body }, ctx(A, CONV_A));
     const widened = await r.tools.call("manage_voice_skill", { action: "audience", name: "checking-ci-before-merge", voices: ["chat", "acme"] }, ctx(A));
-    assert.match(widened.text, /now goes to voices chat,acme/);
-    assert.match((await r.tools.call("manage_voice_skill", { action: "audience", name: "checking-ci-before-merge", agents: true }, ctx(A))).text, /voices chat,acme; coding agents/);
+    assert.match(widened.text, /now goes to agents chat,acme/);
+    assert.match((await r.tools.call("manage_voice_skill", { action: "audience", name: "checking-ci-before-merge", agents: true }, ctx(A))).text, /agents chat,acme; coding agents/);
     assert.match((await r.tools.call("manage_voice_skill", { action: "audience", name: "checking-ci-before-merge", machines: ["laptop"] }, ctx(A))).text, /coding agents on laptop/);
-    assert.match((await r.tools.call("manage_voice_skill", { action: "audience", name: "checking-ci-before-merge", machines: null, voices: ["chat"] }, ctx(A))).text, /voices chat; coding agents$|voices chat; coding agents\./);
+    assert.match((await r.tools.call("manage_voice_skill", { action: "audience", name: "checking-ci-before-merge", machines: null, voices: ["chat"] }, ctx(A))).text, /agents chat; coding agents$|agents chat; coding agents\./);
     const stored = await r.store.library(A).get("checking-ci-before-merge");
     assert.deepEqual(stored.audience, { voices: ["chat"], agents: true, machines: null });
     // the old actions are gone: the tool does not write, edit or delete a skill any more
@@ -205,7 +205,7 @@ test("list_skills shows the person's own skills, then the product's and the team
     await r.tools.call("write_skill", { name: "checking-ci-before-merge", ...body }, ctx(A, CONV_A));
     const all = (await r.tools.call("list_skills", {}, ctx(A))).text;
     assert.match(all, /1 of your skill/);
-    assert.match(all, /Product and team skills your voices get[\s\S]*keeping-notes \[product; voices chat\][\s\S]*running-the-weekly-review \[team\]/);
+    assert.match(all, /Product and team skills your agents get[\s\S]*keeping-notes \[product; agents chat\][\s\S]*running-the-weekly-review \[team\]/);
     const acme = (await r.tools.call("list_skills", { voice: "acme" }, ctx(A))).text;
     assert.ok(!acme.includes("keeping-notes"), "a product skill of another voice is not listed for it");
     assert.match(acme, /running-the-weekly-review \[team\]/);

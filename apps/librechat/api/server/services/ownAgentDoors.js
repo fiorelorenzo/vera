@@ -275,7 +275,7 @@ async function ownProjectVoice(req, res, next) {
     if (records?.some((record) => record.state === 'live' && ownVoiceId(record.id) === voice)) {
       return next();
     }
-    return res.status(400).json({ error: 'voice must be a voice id or null' });
+    return res.status(400).json({ error: '`voice` must be an agent id or null' });
   } catch (error) {
     return next(error);
   }

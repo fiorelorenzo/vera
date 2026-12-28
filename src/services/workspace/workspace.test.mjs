@@ -201,7 +201,7 @@ test("a call with no voice and no person marker is refused, and the person marke
   for (const [tool, args] of [["workspace_list", {}], ["workspace_search", { query: "x" }]]) {
     const r = await s.call(ALICE_NO_VOICE, tool, args);
     assert.equal(r.isError, true, tool);
-    assert.match(r.text, /no voice/);
+    assert.match(r.text, /no agent/);
   }
   assert.equal((await s.call(ALICE_NO_VOICE, "workspace_read", { path: "elia/e.txt" })).isError, true);
   assert.equal((await s.call(id("uA", "a@example.com", "elia", "workspace-files"), "workspace_list")).isError, true);

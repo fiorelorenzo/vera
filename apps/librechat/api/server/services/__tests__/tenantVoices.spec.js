@@ -208,12 +208,12 @@ describe('a request naming a voice the role does not allow is refused', () => {
     expect([english.statusCode, english.payload.error, english.payload.message]).toEqual([
       403,
       'tenant_voice_forbidden',
-      'This voice is not available to you.',
+      'This agent is not available to you.',
     ]);
     const italian = (
       await gate({ user: OLGA, body: { spec: 'finance' }, language: 'it-IT,it;q=0.9' })
     ).res;
-    expect(italian.payload.message).toBe('Questa voce non è disponibile per te.');
+    expect(italian.payload.message).toBe('Questo agente non è disponibile per te.');
   });
 
   it('judges only voices: an agent that is no voice, an unknown spec and an unsynced voice pass as they did', async () => {
@@ -314,13 +314,12 @@ describe('the voice picker is a switch of the role, and off starts every chat on
       expect(refused.res.payload.error).toBe('tenant_voice_picker_off');
     }
     const english = (await gate({ user: SAM, body: { spec: 'support' } })).res.payload.message;
-    expect(english).toBe('New chats start with your assistant. Reload the page and try again.');
+    /* The start voice is named by the label the installation gave it. */
+    expect(english).toBe('New chats start with Vera. Reload the page and try again.');
     const italian = (
       await gate({ user: SAM, body: { spec: 'support' }, language: 'it-IT,it;q=0.9' })
     ).res.payload.message;
-    expect(italian).toBe(
-      'Le nuove chat partono con il tuo assistente. Ricarica la pagina e riprova.',
-    );
+    expect(italian).toBe('Le nuove chat partono con Vera. Ricarica la pagina e riprova.');
   });
 
   it('lets a new conversation on the default voice, or on no voice at all, through', async () => {
@@ -541,7 +540,7 @@ describe('the builder and a voice', () => {
       config: { modelSpecs },
       headers: { 'accept-language': 'it-IT' },
     });
-    expect(refused.res.payload.message).toBe('Una voce si modifica nelle Impostazioni, non qui.');
+    expect(refused.res.payload.message).toBe('Un agente si modifica nelle Impostazioni, non qui.');
   });
 });
 

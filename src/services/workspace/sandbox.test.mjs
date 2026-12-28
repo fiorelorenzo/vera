@@ -221,7 +221,7 @@ test("a run is refused without a voice, with the wrong arguments, past the time 
     assert.equal(r.ok, false);
     assert.match(r.error, pattern);
   };
-  await no({ userId: "uA" }, { runtime: "shell", code: "x" }, /belongs to a voice/);
+  await no({ userId: "uA" }, { runtime: "shell", code: "x" }, /belongs to an agent/);
   await no(CHAT, { runtime: "ruby", code: "x" }, /runtime is one of/);
   await no(CHAT, { runtime: "python", code: "" }, /non-empty/);
   await no(CHAT, { runtime: "python", code: "x".repeat(100 * 1024 + 1) }, /at most/);
@@ -229,7 +229,7 @@ test("a run is refused without a voice, with the wrong arguments, past the time 
   await no(CHAT, { runtime: "python", code: "x", timeoutSeconds: 301 }, /above this installation's limit of 300/);
   await no(CHAT, { runtime: "python", code: "x", timeoutSeconds: 0 }, /positive integer/);
   await no({ userId: "../x", voice: "chat" }, { runtime: "python", code: "x" }, /no workspace a run can use/);
-  await no({ userId: "uA", voice: "../chat" }, { runtime: "python", code: "x" }, /no voice folder/);
+  await no({ userId: "uA", voice: "../chat" }, { runtime: "python", code: "x" }, /no agent folder/);
   assert.deepEqual(s.docker.calls, []);
   const bare = setup(t, { image: null });
   assert.match((await bare.sandbox.run(CHAT, { runtime: "python", code: "x" })).error, /no sandbox image/);
@@ -364,7 +364,7 @@ test("a second run that outlasts the wait is refused, saying the voice's own run
   const began = Date.now();
   const refused = await s.sandbox.run(CHAT, { runtime: "shell", code: "x" });
   assert.equal(refused.ok, false);
-  assert.match(refused.error, /^this voice's own run was still going: waited about 1 s/);
+  assert.match(refused.error, /^this agent's own run was still going: waited about 1 s/);
   assert.ok(Date.now() - began >= 140 && Date.now() - began < 2000);
   end();
   assert.equal((await first).ok, true);
@@ -379,7 +379,7 @@ test("a voice's own write that outlasts the wait is refused, saying it was its o
   const began = Date.now();
   const refused = await s.workspace.write(CHAT, { path: "tmp/item.json", content: "x" });
   assert.deepEqual([refused.ok, refused.status], [false, 409]);
-  assert.match(refused.error, /^409: this voice's own run is still in progress and its files are in use; waited about 1 s for it to end/);
+  assert.match(refused.error, /^409: this agent's own run is still in progress and its files are in use; waited about 1 s for it to end/);
   assert.ok(Date.now() - began >= 140 && Date.now() - began < 2000, "it waited the bound, not the run");
   assert.equal(existsSync(join(s.files(), "tmp")), false, "nothing was written");
   end();
@@ -401,7 +401,7 @@ test("while a voice has a run, every read of its folder, and every call of the p
     s.workspace.list(person, { path: "chat" }), s.workspace.read(person, { path: "chat/a.txt" }), s.workspace.move(person, { from: "mail/m.txt", to: "chat/m.txt" }),
     s.workspace.write(person, { path: "chat/b.txt", content: "b" }), s.workspace.delete(person, { path: "chat/a.txt" }),
   ]);
-  for (const r of refusals) assert.deepEqual([r.ok, r.status, /^409: a run of this voice is in progress/.test(r.error)], [false, 409, true]);
+  for (const r of refusals) assert.deepEqual([r.ok, r.status, /^409: a run of this agent is in progress/.test(r.error)], [false, 409, true]);
   assert.equal((await s.workspace.read(MAIL, { path: "m.txt" })).content, "mail", "another voice of the person is not locked");
   assert.deepEqual((await s.workspace.search(person, { query: "mail" })).matches.map((m) => m.path), ["mail/m.txt"], "the person's search passes over the voice that is running");
   assert.match((await s.workspace.beginRun(CHAT, { homeBytes: 1e9 })).error, /still going/);

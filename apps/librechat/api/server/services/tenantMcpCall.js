@@ -150,12 +150,12 @@ const awaitsSignIn = (status) =>
   status.requiresOAuth === true && status.authorizationState !== 'authorized';
 
 /**
- * Whether the person has to sign in to the server, or fill something in, before it answers them. Connects to nothing.
+ * The person's connection to the server as the head's status says it (`getServerConnectionStatus`). Connects to nothing.
  */
-async function needsSignIn({ req, server, setup }) {
+async function statusOf({ req, server, setup }) {
   const { mcpConfig, appConnections, userConnections, oauthServers } = setup;
   const config = mcpConfig[server];
-  const status = await getServerConnectionStatus(
+  return getServerConnectionStatus(
     req.user.id,
     server,
     config,
@@ -164,6 +164,13 @@ async function needsSignIn({ req, server, setup }) {
     oauthServers,
     statusContext(req.user, server, config),
   );
+}
+
+/**
+ * Whether the person has to sign in to the server, or fill something in, before it answers them. Connects to nothing.
+ */
+async function needsSignIn({ req, server, setup }) {
+  const status = await statusOf({ req, server, setup });
   return status.configurationState === 'needs_configuration' || awaitsSignIn(status);
 }
 
@@ -326,6 +333,7 @@ module.exports = {
   askedByArguments,
   connect,
   needsSignIn,
+  statusOf,
   invokeTool,
   isSignInError,
 };

@@ -438,7 +438,7 @@ test("a file is opened from the caller's own folder alone, under the rules of ev
   writeFileSync(join(folder, "big.odt"), Buffer.alloc(DESKTOP_DOCUMENT_BYTES + 1));
   assert.match((await desktops.open(ana, { path: "big.odt" })).error, /at most/);
   const run = await workspace.beginRun(ana, { homeBytes: 1024 ** 3 });
-  assert.match((await desktops.open(ana, { path: DOCUMENT.name })).error, /run of this voice is in progress/);
+  assert.match((await desktops.open(ana, { path: DOCUMENT.name })).error, /run of this agent is in progress/);
   await workspace.endRun(run.run);
   assert.equal((await desktops.open(ana, { replace: true })).error, "an empty document is always a new file");
   assert.equal(engine.containers.size, 0);

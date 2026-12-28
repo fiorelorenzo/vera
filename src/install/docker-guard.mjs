@@ -141,9 +141,9 @@ function volumeLabelProblem(policy, name, labels) {
   if (!made) return null;
   if (!name.endsWith("--profile") || labels[CREATED_LABEL] !== "true") return "only a profile volume carries the labels of a made profile, with the made label true";
   if (labels[TENANT_LABEL] !== policy.tenantId || labels[PROFILE_LABEL] !== profile) return "a made profile's volume names its tenant and its profile";
-  if (policy.voices.includes(profile)) return `${profile} is a voice of the tenant file, not a made profile`;
+  if (policy.voices.includes(profile)) return `${profile} is an agent of the tenant file, not a made profile`;
   const port = Number(labels[PORT_LABEL]);
-  if (!/^\d{4,5}$/.test(labels[PORT_LABEL] ?? "") || port < policy.created.portFrom || port > policy.created.portTo || policy.ports.has(port)) return "a made profile's port must be one in the range made profiles take, and not a voice's";
+  if (!/^\d{4,5}$/.test(labels[PORT_LABEL] ?? "") || port < policy.created.portFrom || port > policy.created.portTo || policy.ports.has(port)) return "a made profile's port must be one in the range made profiles take, and not an agent's";
   if (labels[PURPOSE_LABEL] !== undefined && (labels[PURPOSE_LABEL].length > 300 || CONTROL.test(labels[PURPOSE_LABEL]))) return "a made profile's purpose is one line of at most 300 characters";
   return null;
 }
@@ -307,9 +307,9 @@ export function checkDesktopCreate(policy, name, body) {
   const owned = typeof person === "string" && typeof voice === "string" && typeof id === "string" && DESKTOP_HANDLE.test(desktopHandle(person, voice, id));
   const wanted = owned ? desktopLabels({ tenant: policy.tenantId, person, voice, id }) : null;
   if (!wanted || Object.keys(labels).length !== Object.keys(wanted).length || Object.entries(wanted).some(([key, value]) => labels[key] !== value)) {
-    return `a desktop is labelled with this tenant (${policy.tenantId}), its person, its voice and its id, and nothing else`;
+    return `a desktop is labelled with this tenant (${policy.tenantId}), its person, its agent and its id, and nothing else`;
   }
-  if (name !== desktopName({ tenant: policy.tenantId, person, voice, id })) return "a desktop is named after its own tenant, person, voice and id";
+  if (name !== desktopName({ tenant: policy.tenantId, person, voice, id })) return "a desktop is named after its own tenant, person, agent and id";
   const env = Array.isArray(body.Env) ? body.Env.map(String) : [];
   if (env.length !== 1 || !DESKTOP_TOKEN.test(/^DESKTOP_TOKEN=(.*)$/s.exec(env[0])?.[1] ?? "")) return "a desktop's environment is its DESKTOP_TOKEN and nothing else";
   const host = body.HostConfig ?? {};
@@ -334,7 +334,7 @@ export function checkDesktopCreate(policy, name, body) {
  */
 function sandboxBindProblem(policy, binds) {
   const most = policy.egress ? 3 : 2;
-  if (!Array.isArray(binds) || binds.length < 2 || binds.length > most) return policy.egress ? "a run is given its voice's folder and its home, and may be given its own person's egress directory: nothing else" : "a run is given exactly two directories: its voice's folder and its home";
+  if (!Array.isArray(binds) || binds.length < 2 || binds.length > most) return policy.egress ? "a run is given its agent's folder and its home, and may be given its own person's egress directory: nothing else" : "a run is given exactly two directories: its agent's folder and its home";
   const wanted = new Map([
     [SANDBOX_WORK, new RegExp(`^${escapeRe(policy.workspace)}/people/u-(${SANDBOX_PERSON})/files/(${SANDBOX_VOICE})$`)],
     [SANDBOX_HOME, new RegExp(`^${escapeRe(policy.workspace)}/people/u-(${SANDBOX_PERSON})/home/(${SANDBOX_VOICE})$`)],
@@ -354,12 +354,12 @@ function sandboxBindProblem(policy, binds) {
       owners.set(dst, own[1]);
       continue;
     }
-    if (!own) return `bind ${bind}: ${dst} is ${dst === SANDBOX_WORK ? "one voice's folder" : "one voice's home"} of one person under ${policy.workspace}/people`;
+    if (!own) return `bind ${bind}: ${dst} is ${dst === SANDBOX_WORK ? "one agent's folder" : "one agent's home"} of one person under ${policy.workspace}/people`;
     if ((mode ?? "rw") !== "rw") return `bind ${bind}: ${dst} is mounted read-write`;
     owners.set(dst, `${own[1]}/${own[2]}`);
   }
-  if (!owners.has(SANDBOX_WORK) || !owners.has(SANDBOX_HOME)) return "a run is given its voice's folder and its home";
-  if (owners.get(SANDBOX_WORK) !== owners.get(SANDBOX_HOME)) return "the folder and the home of a run are of one person and one voice";
+  if (!owners.has(SANDBOX_WORK) || !owners.has(SANDBOX_HOME)) return "a run is given its agent's folder and its home";
+  if (owners.get(SANDBOX_WORK) !== owners.get(SANDBOX_HOME)) return "the folder and the home of a run are of one person and one agent";
   return owners.has(SANDBOX_EGRESS_DIR) && owners.get(SANDBOX_EGRESS_DIR) !== owners.get(SANDBOX_WORK).split("/")[0] ? "the egress socket of a run is its own person's: the folder, the home and the socket directory are of one person" : null;
 }
 

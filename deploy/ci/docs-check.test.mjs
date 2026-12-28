@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkDocs, collectFacts, repoFiles } from "./docs-check.mjs";
+import { checkDocs, collectFacts, repoFiles, voiceWords } from "./docs-check.mjs";
 import { NONE, fromUpstream, missingPage } from "./docs-reminder.mjs";
 
 const facts = collectFacts(fileURLToPath(new URL("../..", import.meta.url)));
@@ -226,4 +226,17 @@ test("the way out names its reason, on its own line or in a list", () => {
   assert.match("docs: none: internal", NONE);
   assert.doesNotMatch("Docs: none", NONE);
   assert.doesNotMatch("Docs: none, \nmore text", NONE);
+});
+
+test("a page people read that says voice for an agent is found; speech and the key in code are not", () => {
+  assert.deepEqual(voiceWords("docs/use/schedules.md", "Choose a voice.\nUse voice input, or the `voices:` key.\n"), [
+    "docs/use/schedules.md:1: says voice where people read agent; reword it, or, where it speaks of speech, a menu or tone, add <!-- voice --> to the line",
+  ]);
+  assert.deepEqual(voiceWords("docs/develop/skills.md", "Choose a voice.\n"), []);
+});
+
+test("ordinary words about speech, menus and tone pass, in both languages, and a line can be allowed", () => {
+  const passes = ["Open voice settings.", "Keep the same tone of voice.", "Turn on voice-to-text.", "Leggi ad alta voce.", "Premi la voce del menu.", "Vai in Impostazioni > Voce.", "The choir has one voice. <!-- voice -->"];
+  assert.deepEqual(voiceWords("docs/use/a.md", passes.join("\n")), []);
+  assert.equal(voiceWords("docs/use/a.md", "Scegli una voce.\nAsk another voice.").length, 2);
 });

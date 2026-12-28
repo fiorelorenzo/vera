@@ -38,6 +38,22 @@ export const getHeaderPrefixForScreenReader = (message: TMessage, localize: Loca
     : `${localize('com_ui_response')}${suffix}: `;
 };
 
+const NO_LINES: readonly string[] = [];
+
+/**
+ * The lines an answer carries of the connectors a person's own agent went on without (`metadata.lostConnectors.notices`),
+ * written in the person's language when the answer was made.
+ */
+export const lostConnectorNotices = (
+  message: Pick<TMessage, 'metadata' | 'isCreatedByUser'> | null | undefined,
+): readonly string[] => {
+  if (message == null || message.isCreatedByUser === true) {
+    return NO_LINES;
+  }
+  const notices = (message.metadata?.lostConnectors as { notices?: string[] } | undefined)?.notices;
+  return Array.isArray(notices) ? notices : NO_LINES;
+};
+
 /** The model ref an answer says it ran on (`metadata.model`), set when a choice moved the turn off its voice's own model. */
 export const answerModelRef = (
   message: Pick<TMessage, 'metadata' | 'isCreatedByUser'> | null | undefined,

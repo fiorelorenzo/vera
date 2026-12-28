@@ -94,7 +94,7 @@ test("a path stays inside its project, and a project inside its caps", async (t)
 const KEYS = testIdentity("t");
 const KEY = KEYS.head;
 const TOKEN = "t".repeat(40);
-const TENANT = { access: { owner: "ada@example.com", ownerUserId: "uAda", member: { grants: [] } }, roles: [] };
+const TENANT = { access: { owner: "ada@example.com", ownerUserId: "uAda", member: { grants: [] } }, roles: [], voices: [{ id: "chat", softDefault: true }, { id: "acme" }, { id: "globex" }] };
 
 const record = (id, userId, extra = {}) => ({ id, userId, name: id.slice(0, 4), description: "", instructions: "", parentId: null, voice: null, ...extra });
 const RECORDS = [record(PROJECT, "uAda", { voice: "acme" }), record("b".repeat(24), "uAda", { voice: "globex" }), record("c".repeat(24), "uGrace")];
@@ -106,7 +106,7 @@ async function service(t, records = RECORDS, extra = {}) {
   // The chats as the head stores them: id to what opened it.
   const chats = new Map();
   const opening = async (userId, id) => (chats.get(id)?.userId === userId ? chats.get(id) : null);
-  const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId), opening }, proposals: createProposals({ root: join(dir, "proposals") }), ...extra });
+  const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId), opening }, proposals: createProposals({ root: join(dir, "proposals") }), tenant: () => TENANT, ...extra });
   const tools = createTools({ projects, authorize: access.authorize });
   const server = serveMcp({ port: 0, token: TOKEN, serverName: "projects", tools: tools.definitions, call: tools.call, http: createHttp({ projects, authorize: access.authorize, fileBytes: 1024 }) });
   await once(server, "listening");
@@ -172,6 +172,14 @@ test("a voice's tool call is signed with its voice by the head, reaches its own 
   assert.deepEqual(await ids(head("agent_acme")), [PROJECT]);
   assert.deepEqual(await ids(head("agent_chat")), [PROJECT, "b".repeat(24)]);
   for (const who of [head("agent_of_no_voice"), head(undefined), ADA, {}]) assert.equal((await tool(who, "list_projects")).isError, true);
+});
+
+test("the first agent reaches every project of its person whatever the file calls it", async (t) => {
+  const tenant = { ...TENANT, voices: [{ id: "main" }, { id: "acme" }] };
+  const { tool, identity } = await service(t, RECORDS, { tenant: () => tenant });
+  const ids = async (voice) => JSON.parse((await tool(identity("uAda", "ada@example.com", { voice }), "list_projects")).text).projects.map((p) => p.id);
+  assert.deepEqual(await ids("main"), [PROJECT, "b".repeat(24)]);
+  assert.deepEqual(await ids("chat"), []);
 });
 
 test("an agent of the person's own reaches the projects bound to it and the chat's unbound one, never another voice's", async (t) => {

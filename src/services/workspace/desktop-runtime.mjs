@@ -49,7 +49,7 @@ export function desktopRuntime({ client, root, hostRoot, tenantId }) {
       async create({ owner, name: voice, image, secrets = {}, limits }) {
         const id = randomBytes(16).toString("hex");
         const handle = desktopHandle(owner.person, voice, id);
-        if (owner.use !== "desktop" || !DESKTOP_HANDLE.test(handle)) throw new Error("a desktop belongs to a person and a voice");
+        if (owner.use !== "desktop" || !DESKTOP_HANDLE.test(handle)) throw new Error("a desktop belongs to a person and an agent");
         const dir = dirOf(handle);
         await mkdir(base, { recursive: true, mode: 0o700 });
         await mkdir(dirname(dir), { recursive: true });

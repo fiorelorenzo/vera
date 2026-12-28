@@ -100,21 +100,21 @@ test("a run sees one voice's folder and that voice's home of one person, read-wr
   const person = `${ROOT}/people/u-${PERSON}`;
   assert.match(refused((b) => { binds(b)[0] = `${person}/files/chat:/work:ro`; }), /read-write/);
   assert.match(refused((b) => { binds(b)[1] = `${person}/home/chat:/home/sandbox:ro`; }), /read-write/);
-  assert.match(refused((b) => { binds(b)[0] = `${person}/files:/work`; }), /one voice's folder/);
-  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/people:/work`; }), /one voice's folder/);
-  assert.match(refused((b) => { binds(b)[0] = `${ROOT}:/work`; }), /one voice's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${person}/files:/work`; }), /one agent's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/people:/work`; }), /one agent's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}:/work`; }), /one agent's folder/);
   // A desktop's way in is never a run's to mount.
-  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/desktops/u-${PERSON}/chat/${"d".repeat(32)}:/work`; }), /one voice's folder/);
-  assert.match(refused((b) => { binds(b)[0] = `${person}/trash/chat:/work`; }), /one voice's folder/);
-  assert.match(refused((b) => { binds(b)[0] = `${person}/files/chat/Dati:/work`; }), /one voice's folder/);
-  assert.match(refused((b) => { binds(b)[0] = `${person}/files/..:/work`; }), /one voice's folder/);
-  assert.match(refused((b) => { binds(b)[0] = `${person}/files/.hidden:/work`; }), /one voice's folder/);
-  assert.match(refused((b) => { binds(b)[0] = `/srv/other/people/u-${PERSON}/files/chat:/work`; }), /one voice's folder/);
-  assert.match(refused((b) => { binds(b)[1] = `${person}/files/chat:/home/sandbox`; }), /one voice's home/);
-  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/people/u-${PERSON}/home:/home/sandbox`; }), /one voice's home/);
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/desktops/u-${PERSON}/chat/${"d".repeat(32)}:/work`; }), /one agent's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${person}/trash/chat:/work`; }), /one agent's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${person}/files/chat/Dati:/work`; }), /one agent's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${person}/files/..:/work`; }), /one agent's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${person}/files/.hidden:/work`; }), /one agent's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `/srv/other/people/u-${PERSON}/files/chat:/work`; }), /one agent's folder/);
+  assert.match(refused((b) => { binds(b)[1] = `${person}/files/chat:/home/sandbox`; }), /one agent's home/);
+  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/people/u-${PERSON}/home:/home/sandbox`; }), /one agent's home/);
   // The folder of one voice with the home of another, or of another person, is not one run's.
-  assert.match(refused((b) => { binds(b)[1] = `${person}/home/mail:/home/sandbox`; }), /one person and one voice/);
-  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/people/u-65f0a1b2c3d4e5f6a7b8c9d1/home/chat:/home/sandbox`; }), /one person and one voice/);
+  assert.match(refused((b) => { binds(b)[1] = `${person}/home/mail:/home/sandbox`; }), /one person and one agent/);
+  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/people/u-65f0a1b2c3d4e5f6a7b8c9d1/home/chat:/home/sandbox`; }), /one person and one agent/);
   assert.match(refused((b) => { binds(b).push("/var/run/docker.sock:/var/run/docker.sock"); }), /exactly two/);
   assert.match(refused((b) => { binds(b).pop(); }), /exactly two/);
   assert.match(refused((b) => { binds(b)[1] = binds(b)[0]; }), /once each/);
@@ -430,7 +430,7 @@ test("a file run can use neither the desktop image nor a desktop's directory, an
   assert.match(checkSandboxCreate(desktopPolicy, NAME, { ...clone(BODY), Image: DESKTOP_IMAGE }), /sandbox image/);
   const run = clone(BODY);
   run.HostConfig.Binds[0] = `${ROOT}/desktops/u-${PERSON}/chat/${ID}:/work`;
-  assert.match(checkSandboxCreate(desktopPolicy, NAME, run), /one voice's folder/);
+  assert.match(checkSandboxCreate(desktopPolicy, NAME, run), /one agent's folder/);
   assert.equal(createOf(desktopPolicy, NAME, desktopBody()).allow, false, "a desktop under a run's name is judged as a run");
   assert.equal(createOf(desktopPolicy, DESKTOP, BODY).allow, false, "a run under a desktop's name is judged as a desktop");
 });

@@ -14,12 +14,12 @@ import { isHITLEnabled, mapToolApprovalPolicy } from './policy';
 import type { ToolHolder } from './unknownTool';
 import { createRunToolCatalog, createUnknownToolHook } from './unknownTool';
 import { lateServerAsk } from './lateServers';
-import { buildToolApprovalHooks } from './hooks';
-import { createAskCallsHook, createReadCallsHook } from './readCalls';
+import { buildToolRefusals, buildToolApprovalHooks } from './hooks';
+import { createAskCallsHook, createReadCallsHook, withCallRuleAllows } from './readCalls';
 import { WRITER_HOOK_TIMEOUT_MS } from '../writer/writer';
 import { PRESENT_TOOL_NAME } from './present';
-import { createToolWatchHook } from './watch';
-import { isChatFree } from './chat';
+import { createToolWatchHook, toolWatchAsks } from './watch';
+import { isChatFree, isChatFreeByName } from './chat';
 import { EDIT_FILE_TOOL_NAME } from '../tools';
 import { normalizeEditArgs } from '../edits';
 
@@ -54,6 +54,43 @@ export interface HITLRunWiring {
   ) => void;
   /** Adds the tools of a lazily resolved subagent (and its eager children) to those the run can call. */
   addResolvedAgent: (agent: ToolHolder) => void;
+}
+
+/** TENANT-ONLY: `policy` with `toolName` allowed by name, which its `deny` and `ask` lists still outrank. */
+const allowing = (
+  policy: TToolApprovalPolicy | undefined,
+  toolName: string,
+): TToolApprovalPolicy => ({ ...policy, allow: [...(policy?.allow ?? []), toolName] });
+
+/**
+ * TENANT-ONLY: whether some call of `toolName` could run with no approval card, judged by its name alone, as
+ * `buildHITLRunWiring` judges a call: the policy, what the product runs free in a chat, a connector nobody looked at since
+ * it changed (`known` are the connectors the run's configuration names). What a call's arguments decide is left to the call.
+ */
+export async function canRunWithoutCard(
+  policy: TToolApprovalPolicy | undefined,
+  toolName: string,
+  known?: object | null,
+): Promise<boolean> {
+  const ruled = withCallRuleAllows(policy);
+  if (!isHITLEnabled(ruled)) {
+    return true;
+  }
+  if (toolWatchAsks(ruled, toolName) || lateServerAsk(known)(toolName) != null) {
+    return false;
+  }
+  const listed = isChatFreeByName(ruled, toolName) ? allowing(ruled, toolName) : ruled;
+  const answer = await createToolPolicyHook(mapToolApprovalPolicy(listed, toolName) ?? {})(
+    {
+      hook_event_name: 'PreToolUse',
+      runId: '',
+      toolName,
+      toolInput: {},
+      toolUseId: '',
+    },
+    new AbortController().signal,
+  );
+  return answer.decision === 'allow';
 }
 
 /**
@@ -132,9 +169,31 @@ export function buildHITLRunWiring(
   const registeredAliases = new Set(
     aliases.map(({ name, aliasName }) => `${name}\u0000${aliasName}`),
   );
+  /* TENANT-ONLY: what the run refuses (`registerToolRefusal`): any call, and in place of an `ask` some hook answers. */
+  const refusals = buildToolRefusals(context);
+  const refusal = async (
+    input: Parameters<HookCallback<'PreToolUse'>>[0],
+    asking: boolean,
+  ): Promise<{ decision: 'deny'; reason: string } | undefined> => {
+    for (const refuse of refusals) {
+      const reason = await refuse(input, asking);
+      if (reason != null) {
+        return { decision: 'deny', reason };
+      }
+    }
+    return undefined;
+  };
+  const refusing = (hook: HookCallback<'PreToolUse'>): HookCallback<'PreToolUse'> =>
+    refusals.length === 0
+      ? hook
+      : async (input, signal) => {
+          const answer = await hook(input, signal);
+          return answer?.decision === 'ask' ? ((await refusal(input, true)) ?? answer) : answer;
+        };
   /** TENANT-ONLY: a matcher of a run that writes waits for the writing, then asks its hook about what will run. */
-  const onPreToolUse = (hook: HookCallback<'PreToolUse'>) =>
-    registry.register(
+  const onPreToolUse = (given: HookCallback<'PreToolUse'>) => {
+    const hook = refusing(given);
+    return registry.register(
       'PreToolUse',
       writer == null
         ? { hooks: [hook] }
@@ -148,6 +207,7 @@ export function buildHITLRunWiring(
             ],
           },
     );
+  };
   if (writer != null) {
     registry.register('PreToolUse', {
       timeout: WRITER_HOOK_TIMEOUT_MS,
@@ -196,12 +256,16 @@ export function buildHITLRunWiring(
   }
   /* TENANT-ONLY: a connector added since this run read its rules has none in them. */
   const addedSince = lateServerAsk(context.appConfig?.mcpConfig);
+  /* TENANT-ONLY: a refused call is refused whatever the policy allows; a `deny` outranks every other answer. */
+  if (refusals.length > 0) {
+    onPreToolUse(async (input) => (await refusal(input, false)) ?? {});
+  }
   // Static config-driven policy (mode/allow/deny/ask) — the baseline.
   onPreToolUse(
     withNormalizedEdits(async (input, signal) => {
       /* A call the product knows to be harmless is allowed by name, as an `allow` entry would; `deny` and `ask` still win. */
       const listed = isChatFree(activePolicy, input.toolName, input.toolInput)
-        ? { ...activePolicy, allow: [...(activePolicy?.allow ?? []), input.toolName] }
+        ? allowing(activePolicy, input.toolName)
         : activePolicy;
       const answer = await createToolPolicyHook(
         mapToolApprovalPolicy(listed, input.toolName) ?? {},

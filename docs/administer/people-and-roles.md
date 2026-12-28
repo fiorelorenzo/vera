@@ -12,9 +12,9 @@ It takes effect within a few seconds, with nothing restarted. Moving somebody to
 
 ## Roles
 
-- Press **Add a role** to make one. A role holds permissions, **Which voices**, **Which connectors** and **What they see in Vera**.
+- Press **Add a role** to make one. A role holds permissions, **Which agents**, **Which connectors** and **What they see in Vera**.
 - Each person has one role. Anyone in none gets **Everyone else**.
-- **Show the voice picker**: with it off, as it is by default, the role's people see no list of voices and every new chat starts on their default voice.
+- **Show the agent picker**: with it off, as it is by default, the role's people see no list of agents and every new chat starts on their default agent.
 
 ## Change or end access
 
@@ -24,6 +24,10 @@ On the person's row:
 - **Remove access**: they are locked out the same day and their data is kept. To delete it, [erase the person](erasing-a-person.md).
 
 **Guests from outside** lists people invited to read what was shared with them: end or extend them there.
+
+## Somebody who already has an account of their own
+
+A person who is only in a team has an account that is theirs, not yours. You can add their address to a role, but their row offers only the invite: it goes to their mailbox and you never see the link, so mail has to be set up (with company sign-in they join at their next sign-in). You cannot reset their password or change their address. They join signed in, or, if you had removed their access, from the link and then sign in as before. The page tells them that as members your administrators can end their access and reset their password. Somebody who is still in a team of their own first leaves it or hands it over.
 
 ## What people may connect
 
