@@ -88,12 +88,12 @@ export function GrantsPicker({
   /* The permissions of one's own accounts, the browser's two among them, are given in "What people may connect", so they are no switch here. */
   const personal = (grant: string) =>
     grant.startsWith('accounts.') || grant === 'browser.use' || grant === 'browsers.add';
+  const offered = (grant: string) => {
+    const part = FEATURE_OF[grant];
+    return part === undefined || features?.[part] === true || value.includes(grant);
+  };
   const options = useCapabilityOptions(everything ? [] : value).filter(
-    (option) =>
-      !personal(option.value) &&
-      (!FEATURE_OF[option.value] ||
-        features?.[FEATURE_OF[option.value]] === true ||
-        value.includes(option.value)),
+    (option) => !personal(option.value) && offered(option.value),
   );
   return (
     <Checklist
