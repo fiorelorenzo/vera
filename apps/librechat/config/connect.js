@@ -9,9 +9,9 @@ const { connectDb } = require('~/db/connect');
 const { tenantStorage, installationTenantId } = require('@librechat/data-schemas');
 require('./helpers');
 
-/* TENANT-ONLY: an operator's script works in the installation's tenant. Entered as this module loads, so it holds for all the script does after. */
+/* TENANT-ONLY: an operator's script works in the installation's tenant, on whoever's records its command names. Entered as this module loads, so it holds for all the script does after. */
 if (installationTenantId()) {
-  tenantStorage.enterWith({ tenantId: installationTenantId() });
+  tenantStorage.enterWith({ tenantId: installationTenantId(), installation: 'maintenance' });
 }
 
 async function connect() {

@@ -16,6 +16,7 @@ const {
 } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const { requireJwtAuth } = require('~/server/middleware');
+const asAdministration = require('~/server/middleware/asAdministration');
 const {
   drainAgentTriggerDeliveriesForUser,
   prepareAgentTriggerUserPurge,
@@ -93,7 +94,7 @@ const handlers = createAdminUsersHandlers({
   generationJobs: GenerationJobManager,
 });
 
-router.use(requireJwtAuth, requireAdminAccess);
+router.use(requireJwtAuth, requireAdminAccess, asAdministration);
 
 router.get('/', requireReadUsers, handlers.listUsers);
 router.get('/search', requireReadUsers, handlers.searchUsers);

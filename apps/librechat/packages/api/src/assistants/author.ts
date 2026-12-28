@@ -1,4 +1,10 @@
-import { logger, passOf, leaveOpen, SystemCapabilities } from '@librechat/data-schemas';
+import {
+  logger,
+  passOf,
+  leaveOpen,
+  installationWork,
+  SystemCapabilities,
+} from '@librechat/data-schemas';
 import { PermissionBits, isAssistantsEndpoint } from 'librechat-data-provider';
 import type { RequestHandler } from 'express';
 import type { CapabilityUser, HasCapabilityFn } from '../middleware/capabilities';
@@ -65,7 +71,10 @@ export async function resolveAssistantAvatarIdentity({
     return identity;
   }
   if (typeof author === 'string' && /^[a-f0-9]{24}$/i.test(author)) {
-    const providerAuthor = await getUserById(author, 'tenantId');
+    /* TENANT-ONLY: whether the provider's author is somebody of this tenant. */
+    const providerAuthor = await installationWork('directory', () =>
+      getUserById(author, 'tenantId'),
+    );
     if (providerAuthor && providerAuthor.tenantId === user.tenantId) {
       return { user: author, endpoint };
     }
@@ -73,7 +82,10 @@ export async function resolveAssistantAvatarIdentity({
   if (!privateAssistants) {
     return identity;
   }
-  const reference = await getAssistant({ assistantId: query.assistantId }, { user: 1 });
+  /* TENANT-ONLY: the record is read to learn whose it is, for the check that follows. */
+  const reference = await installationWork('grant-check', () =>
+    getAssistant({ assistantId: query.assistantId }, { user: 1 }),
+  );
   const owner = reference?.user?.toString();
   if (!owner || !/^[a-f0-9]{24}$/i.test(owner)) {
     throw new Error('Assistant owner could not be verified');

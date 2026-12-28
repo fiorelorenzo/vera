@@ -727,7 +727,7 @@ it.each([false, true])(
       if (!prepared.ok) throw new Error('Preparation failed');
       // An unsafe pre-release receipt is not automatically adopted into the fenced protocol.
       await mongoose.models.StoredResponse.updateOne(
-        { responseId: record.responseId },
+        { responseId: record.responseId, userId: owner.userId },
         {
           $set: { status: 'in_progress' },
         },

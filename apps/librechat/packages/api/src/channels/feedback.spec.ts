@@ -42,7 +42,7 @@ const mapping: ChannelReplyMapping = {
   centralTraceExportEnabled: false,
 };
 const scoped = (test: () => Promise<void>) => () =>
-  tenantStorage.run({ tenantId: actor.tenantId }, test);
+  tenantStorage.run({ tenantId: actor.tenantId, installation: 'timed-job' }, test);
 const event = (
   id: string,
   time: number,
@@ -88,7 +88,7 @@ beforeEach(async () => {
       ].map((name) => mongoose.models[name].deleteMany({})),
     ),
   );
-  await tenantStorage.run({ tenantId: actor.tenantId }, async () => {
+  await tenantStorage.run({ tenantId: actor.tenantId, installation: 'timed-job' }, async () => {
     await createMethods(mongoose).createAgentChannel({
       tenantId: actor.tenantId,
       channelId: actor.channelId,
@@ -126,7 +126,7 @@ beforeEach(async () => {
     now: () => clock,
   };
   service = createChannelFeedbackService(deps);
-  await tenantStorage.run({ tenantId: actor.tenantId }, () =>
+  await tenantStorage.run({ tenantId: actor.tenantId, installation: 'timed-job' }, () =>
     service.mapReply(actor, mapping.externalMessageKey),
   );
 });
@@ -451,7 +451,7 @@ it(
 it.each(['current'] as const)(
   'keeps distinct skin-tone slots and canonical aliases (%s)',
   (_mode) =>
-    tenantStorage.run({ tenantId: actor.tenantId }, async () => {
+    tenantStorage.run({ tenantId: actor.tenantId, installation: 'timed-job' }, async () => {
       await service.record(actor, event('tone-two', 100, { reaction: 'thumbsup::skin-tone-2' }));
       await service.record(actor, event('tone-three', 200, { reaction: 'thumbsup::skin-tone-3' }));
       expect(

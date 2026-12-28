@@ -45,26 +45,28 @@ async function publish(
   identity: RunArtifactScope = scope,
   overrides: Partial<RunArtifactContent> = {},
 ) {
-  const file = await tenantStorage.run({ tenantId: identity.tenantId ?? undefined }, () =>
-    db.publishRunArtifactFile({
-      scope: identity,
-      provenance: {
-        runId: identity.runId,
-        executionId: identity.executionId,
-        agentId: identity.agentId,
-        sourceFileId: identity.sourceFileId,
-        publishedAt: '2026-10-20T00:00:00.000Z',
-        inputFileIds: [],
-      },
-      file: {
-        filename: 'result.txt',
-        filepath: '/uploads/result.txt',
-        bytes: Buffer.byteLength(bytes),
-        type: 'text/plain',
-        source: FileSources.local,
-        ...overrides,
-      },
-    }),
+  const file = await tenantStorage.run(
+    { tenantId: identity.tenantId ?? undefined, installation: 'timed-job' },
+    () =>
+      db.publishRunArtifactFile({
+        scope: identity,
+        provenance: {
+          runId: identity.runId,
+          executionId: identity.executionId,
+          agentId: identity.agentId,
+          sourceFileId: identity.sourceFileId,
+          publishedAt: '2026-10-20T00:00:00.000Z',
+          inputFileIds: [],
+        },
+        file: {
+          filename: 'result.txt',
+          filepath: '/uploads/result.txt',
+          bytes: Buffer.byteLength(bytes),
+          type: 'text/plain',
+          source: FileSources.local,
+          ...overrides,
+        },
+      }),
   );
   contentByFile.set(file.file_id, Buffer.from(bytes));
   return file;
@@ -73,26 +75,29 @@ async function publish(
 async function generate(bytes = 'before') {
   const file_id = 'reused-code-output';
   const metadata = generatedMetadata(scope.runId, bytes);
-  await tenantStorage.run({ tenantId: scope.tenantId ?? undefined }, async () => {
-    await mongoose.models.File.create({
-      file_id,
-      user: userId,
-      tenantId: scope.tenantId,
-      conversationId: scope.conversationId,
-      messageId: scope.runId,
-      filename: 'result.txt',
-      filepath: '/uploads/result.txt',
-      bytes: Buffer.byteLength(bytes),
-      type: 'text/plain',
-      source: FileSources.local,
-      context: FileContext.execute_code,
-      metadata,
-    });
-    await mongoose.models.Message.updateOne(
-      { messageId: scope.runId, user: userId },
-      { $set: { attachments: [{ file_id, metadata }] } },
-    );
-  });
+  await tenantStorage.run(
+    { tenantId: scope.tenantId ?? undefined, installation: 'timed-job' },
+    async () => {
+      await mongoose.models.File.create({
+        file_id,
+        user: userId,
+        tenantId: scope.tenantId,
+        conversationId: scope.conversationId,
+        messageId: scope.runId,
+        filename: 'result.txt',
+        filepath: '/uploads/result.txt',
+        bytes: Buffer.byteLength(bytes),
+        type: 'text/plain',
+        source: FileSources.local,
+        context: FileContext.execute_code,
+        metadata,
+      });
+      await mongoose.models.Message.updateOne(
+        { messageId: scope.runId, user: userId },
+        { $set: { attachments: [{ file_id, metadata }] } },
+      );
+    },
+  );
   contentByFile.set(file_id, Buffer.from(bytes));
   return file_id;
 }
@@ -112,19 +117,21 @@ beforeEach(async () => {
   await runAsSystem(() =>
     Promise.all([mongoose.models.File.deleteMany({}), mongoose.models.Message.deleteMany({})]),
   );
-  await tenantStorage.run({ tenantId: scope.tenantId ?? undefined }, () =>
-    mongoose.models.Message.create({
-      user: userId,
-      tenantId: scope.tenantId,
-      conversationId: scope.conversationId,
-      messageId: scope.runId,
-      isCreatedByUser: false,
-      sender: 'Agent',
-      endpoint: 'agents',
-      model: 'agent-a',
-      text: 'Owned response',
-      attachments: [],
-    }),
+  await tenantStorage.run(
+    { tenantId: scope.tenantId ?? undefined, installation: 'timed-job' },
+    () =>
+      mongoose.models.Message.create({
+        user: userId,
+        tenantId: scope.tenantId,
+        conversationId: scope.conversationId,
+        messageId: scope.runId,
+        isCreatedByUser: false,
+        sender: 'Agent',
+        endpoint: 'agents',
+        model: 'agent-a',
+        text: 'Owned response',
+        attachments: [],
+      }),
   );
   contentByFile.clear();
   limits = {
@@ -172,8 +179,9 @@ beforeEach(async () => {
   };
   deps = {
     readArtifacts: (identity, query) =>
-      tenantStorage.run({ tenantId: identity.tenantId ?? undefined }, () =>
-        db.readResponseArtifacts(identity, query),
+      tenantStorage.run(
+        { tenantId: identity.tenantId ?? undefined, installation: 'timed-job' },
+        () => db.readResponseArtifacts(identity, query),
       ),
     readFile: jest.fn(async (file) => Readable.from([contentByFile.get(file.file_id)!])),
     limits: async () => limits,
@@ -274,7 +282,7 @@ it('rechecks expiry at download even when the snapshot still advertises the file
   const file = await publish();
   const listed = await service.list(run, run.snapshot!);
   run.snapshot!.artifacts = listed.artifacts;
-  await tenantStorage.run({ tenantId: 'tenant-a' }, () =>
+  await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, () =>
     mongoose.models.File.updateOne({ file_id: file.file_id }, { $set: { expiredAt: new Date(0) } }),
   );
   jest.mocked(deps.readFile).mockClear();
@@ -392,44 +400,47 @@ it('binds both catalog and stored content to the exact execution response', asyn
 it.each([FileContext.execute_code, FileContext.execute_code_snapshot])(
   'includes only owned generated attachments and bounds reader metadata for %s',
   async (context) => {
-    await tenantStorage.run({ tenantId: scope.tenantId ?? undefined }, async () => {
-      for (let index = 0; index < 8; index++) {
-        const id = `ordinary-${index}`;
-        await mongoose.models.File.create({
-          file_id: id,
-          user: userId,
-          tenantId: scope.tenantId,
-          conversationId: scope.conversationId,
-          filename: `${id}.txt`,
-          filepath: `/uploads/${id}`,
-          type: 'text/plain',
-          source: FileSources.local,
-          bytes: 6,
-          context,
-          metadata: generatedMetadata(),
-          text: 'private extracted text',
-        });
-        contentByFile.set(id, Buffer.from('result'));
-      }
-      await mongoose.models.Message.updateOne(
-        { messageId: scope.runId, user: userId },
-        {
-          $set: {
-            attachments: Array.from({ length: 7 }, (_, index) => ({
-              file_id: `ordinary-${index}`,
-              metadata: generatedMetadata(),
-            })),
+    await tenantStorage.run(
+      { tenantId: scope.tenantId ?? undefined, installation: 'timed-job' },
+      async () => {
+        for (let index = 0; index < 8; index++) {
+          const id = `ordinary-${index}`;
+          await mongoose.models.File.create({
+            file_id: id,
+            user: userId,
+            tenantId: scope.tenantId,
+            conversationId: scope.conversationId,
+            filename: `${id}.txt`,
+            filepath: `/uploads/${id}`,
+            type: 'text/plain',
+            source: FileSources.local,
+            bytes: 6,
+            context,
+            metadata: generatedMetadata(),
+            text: 'private extracted text',
+          });
+          contentByFile.set(id, Buffer.from('result'));
+        }
+        await mongoose.models.Message.updateOne(
+          { messageId: scope.runId, user: userId },
+          {
+            $set: {
+              attachments: Array.from({ length: 7 }, (_, index) => ({
+                file_id: `ordinary-${index}`,
+                metadata: generatedMetadata(),
+              })),
+            },
           },
-        },
-      );
-      const catalog = await db.readResponseArtifacts(scope, { kind: 'list', limit: 3 });
-      expect(catalog).toHaveLength(3);
-      for (const file of catalog!) {
-        expect(file).not.toHaveProperty('text');
-        expect(file).not.toHaveProperty('metadata');
-        expect(file).not.toHaveProperty('_id');
-      }
-    });
+        );
+        const catalog = await db.readResponseArtifacts(scope, { kind: 'list', limit: 3 });
+        expect(catalog).toHaveLength(3);
+        for (const file of catalog!) {
+          expect(file).not.toHaveProperty('text');
+          expect(file).not.toHaveProperty('metadata');
+          expect(file).not.toHaveProperty('_id');
+        }
+      },
+    );
     limits.artifactMaxFiles = 2;
     const listed = await service.list(run, run.snapshot!);
     expect(listed.unavailable).toBe(true);
@@ -447,11 +458,13 @@ it('refuses expired response retention for generated files and answer fallbacks'
   await publish();
   const listed = await service.list(run, run.snapshot!);
   run.snapshot!.artifacts = listed.artifacts;
-  await tenantStorage.run({ tenantId: scope.tenantId ?? undefined }, () =>
-    mongoose.models.Message.updateOne(
-      { messageId: scope.runId, user: userId },
-      { $set: { expiredAt: new Date(Date.now() - 1) } },
-    ),
+  await tenantStorage.run(
+    { tenantId: scope.tenantId ?? undefined, installation: 'timed-job' },
+    () =>
+      mongoose.models.Message.updateOne(
+        { messageId: scope.runId, user: userId },
+        { $set: { expiredAt: new Date(Date.now() - 1) } },
+      ),
   );
   await expect(service.content(run, listed.artifacts[0].artifactId)).rejects.toMatchObject({
     code: 'artifact_unavailable',
@@ -461,70 +474,76 @@ it('refuses expired response retention for generated files and answer fallbacks'
 });
 
 it('never discovers a later turn through a reused generated-file ID, including an in-flight overwrite', () =>
-  tenantStorage.run({ tenantId: scope.tenantId ?? undefined }, async () => {
-    const file_id = await generate();
-    const original = await service.list(run, run.snapshot!);
-    expect(original.artifacts[0].sha256).toBe(digest('before'));
-    run.snapshot!.artifacts = original.artifacts;
+  tenantStorage.run(
+    { tenantId: scope.tenantId ?? undefined, installation: 'timed-job' },
+    async () => {
+      const file_id = await generate();
+      const original = await service.list(run, run.snapshot!);
+      expect(original.artifacts[0].sha256).toBe(digest('before'));
+      run.snapshot!.artifacts = original.artifacts;
 
-    // The object write can finish while the row still describes the previous bytes.
-    contentByFile.set(file_id, Buffer.from('after!'));
-    expect(await service.list(run, run.snapshot!)).toEqual({ artifacts: [], unavailable: true });
-    await expect(service.content(run, original.artifacts[0].artifactId)).rejects.toMatchObject({
-      code: 'artifact_unavailable',
-    });
+      // The object write can finish while the row still describes the previous bytes.
+      contentByFile.set(file_id, Buffer.from('after!'));
+      expect(await service.list(run, run.snapshot!)).toEqual({ artifacts: [], unavailable: true });
+      await expect(service.content(run, original.artifacts[0].artifactId)).rejects.toMatchObject({
+        code: 'artifact_unavailable',
+      });
 
-    const messageId = 'response-later';
-    const metadata = generatedMetadata(messageId, 'after!');
-    await mongoose.models.File.updateOne({ file_id }, { $set: { metadata } });
-    expect(
-      (await mongoose.models.File.findOne({ file_id }).lean<{ messageId: string }>())?.messageId,
-    ).toBe(scope.runId);
-    expect(await deps.readArtifacts(scope, { kind: 'list', limit: 21 })).toEqual([]);
-    expect(await deps.readArtifacts(scope, { kind: 'file', fileId: file_id })).toEqual([]);
-    await mongoose.models.Message.create({
-      user: userId,
-      tenantId: scope.tenantId,
-      conversationId: scope.conversationId,
-      messageId,
-      isCreatedByUser: false,
-      sender: 'Agent',
-      endpoint: 'agents',
-      model: 'agent-a',
-      text: 'Later response',
-      attachments: [{ file_id, metadata }],
-    });
-    const later = {
-      ...run,
-      execution: { ...run.execution!, responseId: messageId },
-      snapshot: { ...run.snapshot!, responseId: messageId },
-    };
-    const current = await service.list(later, later.snapshot);
-    expect(current.artifacts[0].sha256).toBe(digest('after!'));
-    later.snapshot.artifacts = current.artifacts;
-    expect((await service.content(later, current.artifacts[0].artifactId)).bytes.toString()).toBe(
-      'after!',
-    );
-  }));
+      const messageId = 'response-later';
+      const metadata = generatedMetadata(messageId, 'after!');
+      await mongoose.models.File.updateOne({ file_id }, { $set: { metadata } });
+      expect(
+        (await mongoose.models.File.findOne({ file_id }).lean<{ messageId: string }>())?.messageId,
+      ).toBe(scope.runId);
+      expect(await deps.readArtifacts(scope, { kind: 'list', limit: 21 })).toEqual([]);
+      expect(await deps.readArtifacts(scope, { kind: 'file', fileId: file_id })).toEqual([]);
+      await mongoose.models.Message.create({
+        user: userId,
+        tenantId: scope.tenantId,
+        conversationId: scope.conversationId,
+        messageId,
+        isCreatedByUser: false,
+        sender: 'Agent',
+        endpoint: 'agents',
+        model: 'agent-a',
+        text: 'Later response',
+        attachments: [{ file_id, metadata }],
+      });
+      const later = {
+        ...run,
+        execution: { ...run.execution!, responseId: messageId },
+        snapshot: { ...run.snapshot!, responseId: messageId },
+      };
+      const current = await service.list(later, later.snapshot);
+      expect(current.artifacts[0].sha256).toBe(digest('after!'));
+      later.snapshot.artifacts = current.artifacts;
+      expect((await service.content(later, current.artifacts[0].artifactId)).bytes.toString()).toBe(
+        'after!',
+      );
+    },
+  ));
 
 it('requires the attachment content witness even when a new write reuses the same message ID', () =>
-  tenantStorage.run({ tenantId: scope.tenantId ?? undefined }, async () => {
-    const file_id = await generate();
-    const original = await service.list(run, run.snapshot!);
-    run.snapshot!.artifacts = original.artifacts;
-    const metadata = generatedMetadata(scope.runId, 'after!');
-    contentByFile.set(file_id, Buffer.from('after!'));
-    await mongoose.models.File.updateOne({ file_id }, { $set: { metadata } });
-    expect(await deps.readArtifacts(scope, { kind: 'list', limit: 21 })).toEqual([]);
-    await mongoose.models.Message.updateOne(
-      { messageId: scope.runId, user: userId },
-      { $set: { attachments: [{ file_id, metadata }] } },
-    );
-    expect((await service.list(run, run.snapshot!)).artifacts[0].sha256).toBe(digest('after!'));
-    await expect(service.content(run, original.artifacts[0].artifactId)).rejects.toMatchObject({
-      code: 'artifact_changed',
-    });
-  }));
+  tenantStorage.run(
+    { tenantId: scope.tenantId ?? undefined, installation: 'timed-job' },
+    async () => {
+      const file_id = await generate();
+      const original = await service.list(run, run.snapshot!);
+      run.snapshot!.artifacts = original.artifacts;
+      const metadata = generatedMetadata(scope.runId, 'after!');
+      contentByFile.set(file_id, Buffer.from('after!'));
+      await mongoose.models.File.updateOne({ file_id }, { $set: { metadata } });
+      expect(await deps.readArtifacts(scope, { kind: 'list', limit: 21 })).toEqual([]);
+      await mongoose.models.Message.updateOne(
+        { messageId: scope.runId, user: userId },
+        { $set: { attachments: [{ file_id, metadata }] } },
+      );
+      expect((await service.list(run, run.snapshot!)).artifacts[0].sha256).toBe(digest('after!'));
+      await expect(service.content(run, original.artifacts[0].artifactId)).rejects.toMatchObject({
+        code: 'artifact_changed',
+      });
+    },
+  ));
 
 it('bounds stream acquisition even when its reader ignores cancellation and destroys late streams', async () => {
   await publish();
@@ -554,7 +573,7 @@ it('rejects invalid catalog bounds and cross-tenant contexts rather than hiding 
     await expect(deps.readArtifacts(scope, { kind: 'list', limit })).rejects.toThrow('page size');
   }
   await expect(
-    tenantStorage.run({ tenantId: 'tenant-b' }, () =>
+    tenantStorage.run({ tenantId: 'tenant-b', installation: 'timed-job' }, () =>
       db.readResponseArtifacts(scope, { kind: 'authorize' }),
     ),
   ).rejects.toThrow('authenticated scope');
@@ -594,15 +613,20 @@ it('requires the actual response attachment and rejects expired, foreign-owner a
       if (id !== 'unreferenced-generated') attachmentIds.push(id);
     }
   });
-  await tenantStorage.run({ tenantId: scope.tenantId ?? undefined }, () =>
-    mongoose.models.Message.updateOne(
-      { messageId: scope.runId, user: userId },
-      {
-        $set: {
-          attachments: attachmentIds.map((file_id) => ({ file_id, metadata: generatedMetadata() })),
+  await tenantStorage.run(
+    { tenantId: scope.tenantId ?? undefined, installation: 'timed-job' },
+    () =>
+      mongoose.models.Message.updateOne(
+        { messageId: scope.runId, user: userId },
+        {
+          $set: {
+            attachments: attachmentIds.map((file_id) => ({
+              file_id,
+              metadata: generatedMetadata(),
+            })),
+          },
         },
-      },
-    ),
+      ),
   );
   expect(
     (await deps.readArtifacts(scope, { kind: 'list', limit: 21 }))?.map((file) => file.file_id),
@@ -610,11 +634,13 @@ it('requires the actual response attachment and rejects expired, foreign-owner a
   expect(
     await deps.readArtifacts(scope, { kind: 'file', fileId: 'unreferenced-generated' }),
   ).toEqual([]);
-  await tenantStorage.run({ tenantId: scope.tenantId ?? undefined }, () =>
-    mongoose.models.Message.updateOne(
-      { messageId: scope.runId, user: userId },
-      { $set: { isCreatedByUser: true } },
-    ),
+  await tenantStorage.run(
+    { tenantId: scope.tenantId ?? undefined, installation: 'timed-job' },
+    () =>
+      mongoose.models.Message.updateOne(
+        { messageId: scope.runId, user: userId },
+        { $set: { isCreatedByUser: true } },
+      ),
   );
   expect(await deps.readArtifacts(scope, { kind: 'authorize' })).toBeNull();
 });
@@ -696,11 +722,13 @@ it('rejects user-submitted assistant-shaped rows for all catalog reads and saved
   const file = await publish();
   const listed = await service.list(run, run.snapshot!);
   run.snapshot!.artifacts = listed.artifacts;
-  await tenantStorage.run({ tenantId: scope.tenantId ?? undefined }, () =>
-    mongoose.models.Message.updateOne(
-      { messageId: scope.runId, user: userId },
-      { $set: { isUserSubmitted: true } },
-    ),
+  await tenantStorage.run(
+    { tenantId: scope.tenantId ?? undefined, installation: 'timed-job' },
+    () =>
+      mongoose.models.Message.updateOne(
+        { messageId: scope.runId, user: userId },
+        { $set: { isUserSubmitted: true } },
+      ),
   );
   for (const query of [
     { kind: 'list', limit: 4 },

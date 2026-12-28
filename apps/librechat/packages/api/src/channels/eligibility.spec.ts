@@ -23,7 +23,8 @@ let permissions: number;
 let previousPolicy: string | undefined;
 const tenantId = 'eligibility-test';
 const actor = { teamId: 'T1', appId: 'A1', externalUserId: 'U1' };
-const scope = <T>(run: () => Promise<T>) => tenantStorage.run({ tenantId }, run);
+const scope = <T>(run: () => Promise<T>) =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, run);
 function value<T>(result: ChannelIdentityResult<T>): T {
   if (!result.ok) throw new Error(result.error.code);
   return result.value;

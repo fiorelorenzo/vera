@@ -38,7 +38,8 @@ describe('Slack workspace installation', () => {
   const request = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>();
   const canManage = jest.fn(async () => true);
   const previousJwtSecret = process.env.JWT_SECRET;
-  const scoped = <T>(fn: () => Promise<T>) => tenantStorage.run({ tenantId: 'org-a' }, fn);
+  const scoped = <T>(fn: () => Promise<T>) =>
+    tenantStorage.run({ tenantId: 'org-a', installation: 'timed-job' }, fn);
   const grant = {
     ok: true,
     app_id: 'A123',
@@ -151,7 +152,11 @@ describe('Slack workspace installation', () => {
     expect(stored?.encryptedSigningSecret).toMatch(/^v3:/);
     expect(await decryptCredential(stored!.encryptedClientSecret!)).toBe('test-client-secret');
     expect(await decryptCredential(stored!.encryptedSigningSecret!)).toBe('test-signing-secret');
-    expect(await tenantStorage.run({ tenantId: 'org-b' }, () => storage.app('A123'))).toBeNull();
+    expect(
+      await tenantStorage.run({ tenantId: 'org-b', installation: 'timed-job' }, () =>
+        storage.app('A123'),
+      ),
+    ).toBeNull();
   });
 
   it('validates display names and permits metadata-only edits without replacing encrypted secrets', async () => {
@@ -360,7 +365,10 @@ describe('Slack workspace installation', () => {
             tenantId: req.header('x-test-user-tenant') || 'org-a',
           },
         });
-      tenantStorage.run({ tenantId: req.header('x-test-tenant') }, async () => next());
+      tenantStorage.run(
+        { tenantId: req.header('x-test-tenant'), installation: 'timed-job' },
+        async () => next(),
+      );
     });
     const handlers =
       runtime ??

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   logger,
   installationWork,
+  openGranted,
   ResourceCapabilityMap,
   validateRelativePath,
 } from '@librechat/data-schemas';
@@ -331,6 +332,8 @@ export function createSkillManagementHandlers(
             return sendError(res, 'not_found');
           if (mutation && (deployment || skill.source !== 'inline'))
             return sendError(res, 'permission_denied');
+          /* TENANT-ONLY: the grant, or the capability that stands for it, opens the skill and its files. */
+          openGranted(ResourceType.SKILL, skill, permission, req.user.id);
           req.resourceAccess = { resourceInfo: skill };
         }
         return await operation(req, res);

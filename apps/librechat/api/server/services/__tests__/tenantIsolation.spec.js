@@ -35,7 +35,9 @@ const { SYSTEM, NATIVE, DEFINES } = require('../../../../config/system-calls');
 
 const FORK = resolve(__dirname, '../../../..');
 const MARK = Symbol.for('librechat:tenantIsolation');
-const inTenant = (tenantId, work) => tenantStorage.run({ tenantId }, work);
+/* The tenant wall alone is judged here: the work names no person, as the installation's own. */
+const inTenant = (tenantId, work) =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, work);
 
 /** Every source file under `dir`, tests, fixtures and built output aside. */
 function sources(dir) {

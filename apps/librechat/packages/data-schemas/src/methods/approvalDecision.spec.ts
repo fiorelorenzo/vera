@@ -370,14 +370,16 @@ describe('the ledger listing', () => {
   });
 
   it('never lists, counts or dates another tenant’s rows', async () => {
-    await tenantStorage.run({ tenantId: 'tenant-a' }, () =>
+    await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, () =>
       methods.recordApprovalDecisions([input({ toolCallId: 'a_1', decidedAt: at(1) })]),
     );
-    await tenantStorage.run({ tenantId: 'tenant-b' }, () =>
+    await tenantStorage.run({ tenantId: 'tenant-b', installation: 'timed-job' }, () =>
       methods.recordApprovalDecisions([input({ toolCallId: 'b_1', decidedAt: at(2) })]),
     );
 
-    const page = await tenantStorage.run({ tenantId: 'tenant-b' }, () => list({}));
+    const page = await tenantStorage.run({ tenantId: 'tenant-b', installation: 'timed-job' }, () =>
+      list({}),
+    );
 
     expect(page.rows.map((r) => r.toolCallId)).toEqual(['b_1']);
     expect(page.counts.all).toBe(1);

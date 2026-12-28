@@ -37,6 +37,7 @@ const { createLibraryPageHandlers } = require('~/server/services/Skills/libraryP
 const library = require('~/server/services/Skills/library');
 const { deleteSkillForLegacy } = require('~/server/services/Skills/deletion');
 const configMiddleware = require('~/server/middleware/config/app');
+const keepContext = require('~/server/middleware/keepContext');
 const { getFileStrategy } = require('~/server/utils/getFileStrategy');
 
 const router = express.Router();
@@ -185,7 +186,7 @@ router.post(
   checkSkillCreate,
   fileUploadIpLimiter,
   fileUploadUserLimiter,
-  skillUpload,
+  keepContext(skillUpload),
   restoreTenantContextFromReq,
   libraryPage.importSkill,
   importHandler,
@@ -231,7 +232,7 @@ router.post(
   canAccessSkillResource({ requiredPermission: PermissionBits.EDIT }),
   fileUploadIpLimiter,
   fileUploadUserLimiter,
-  singleFileUpload.single('file'),
+  keepContext(singleFileUpload.single('file')),
   restoreTenantContextFromReq,
   uploadFileHandler,
 );
