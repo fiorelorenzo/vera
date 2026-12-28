@@ -30,9 +30,10 @@ const native = (collection: string) => tenantCollection(mongoose.connection.coll
 
 /** `{ 'principal.userId': x }` is written as a nested document and asked by its path. */
 function written(path: string, value: string): Record<string, unknown> {
-  return path
-    .split('.')
-    .reduceRight<unknown>((inner, key) => ({ [key]: inner }), value) as Record<string, unknown>;
+  return path.split('.').reduceRight<unknown>((inner, key) => ({ [key]: inner }), value) as Record<
+    string,
+    unknown
+  >;
 }
 
 beforeAll(async () => {
@@ -61,12 +62,10 @@ describe('a query that names no owner', () => {
     const { field, member } = ownerOf(collection)!;
     /* A team's records are picked by their team, or by the person a row is about. */
     const by = member ?? field;
-    await mongoose.connection
-      .collection(collection)
-      .insertMany([
-        { ...written(by, 'ada'), tenantId: 't', mark: 'mine' },
-        { ...written(by, 'bob'), tenantId: 't', mark: 'theirs' },
-      ]);
+    await mongoose.connection.collection(collection).insertMany([
+      { ...written(by, 'ada'), tenantId: 't', mark: 'mine' },
+      { ...written(by, 'bob'), tenantId: 't', mark: 'theirs' },
+    ]);
 
     await asAda(async () => {
       await expect(

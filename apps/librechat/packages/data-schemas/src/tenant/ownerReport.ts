@@ -40,7 +40,7 @@ export class OwnerRefusedError extends Error {
   readonly code = 'OWNER_UNNAMED';
   /* What `ErrorController` answers with: the plain sentence, not the collection or the place. */
   readonly statusCode = 500;
-  readonly body = { code: this.code, message: OWNER_REFUSAL };
+  readonly body: { code: string; message: string } = { code: this.code, message: OWNER_REFUSAL };
 
   constructor(
     readonly collection: string,
