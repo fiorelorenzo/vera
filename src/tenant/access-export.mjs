@@ -8,7 +8,7 @@
 import { normalizeEmail, sourceCannotConnect, sourceGrants } from "./capabilities.mjs";
 import { ownerUserIdOf } from "./scope.mjs";
 import { personalServer } from "./memory-bank.mjs";
-import { serviceGates } from "./service-servers.mjs";
+import { isDesktopService, serviceGates } from "./service-servers.mjs";
 
 /**
  * What an access says apart from who holds each role: the part a running head cannot take, having started on it beside its
@@ -41,6 +41,7 @@ export function identityServers(tenant) {
     else if (server.name === "artifacts") out[server.name] = "artifacts";
     else if (server.name === "skills") out[server.name] = "skills";
     else if (server.name === "workspace") out[server.name] = "workspace";
+    else if (isDesktopService(server)) out[server.name] = "workspace";
     else if (server.name === "websearch") out[server.name] = "websearch";
   }
   return out;

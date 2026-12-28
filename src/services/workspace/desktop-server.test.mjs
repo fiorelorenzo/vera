@@ -1,5 +1,5 @@
 // The real service with its desktops wired in, against the fake engine: what it removes at its start, when a person's access ends, when they are erased and when it stops.
-// The leftovers are containers the engine holds and this process knows nothing of, which is what a service finds of the one before it.
+// The leftovers are containers the engine holds and this process knows nothing of, which is what a service finds of the one before it. The voice's tools are at an address of their own.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -34,6 +34,17 @@ function writeTenant(dir, desktop) {
     healthcheck: { tool: "workspace_list", args: {} },
     writeTools: ["delete"],
   });
+  if (desktop) {
+    tenant.servers.push({
+      name: "desktop",
+      chatMenu: false,
+      timeout: 120000,
+      identity: "example-user",
+      transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/desktop/mcp" },
+      auth: { kind: "header", header: "Authorization", ref: "WORKSPACE_API_KEY", scheme: "Bearer" },
+    });
+    tenant.voices[0].servers.push("workspace", "desktop");
+  }
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "tenant.yaml"), stringifyYaml(tenant));
   return tenant.id;
@@ -101,7 +112,13 @@ async function installation(t, { desktop = true } = {}) {
       child.kill("SIGTERM");
       await ended;
     };
-    return { post, stop };
+    /** The names of the tools an MCP address of the service lists, to the holder of its bearer. */
+    const tools = async (path) => {
+      const bearer = readFileSync(join(dir, "workspace.token"), "utf8").trim();
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+      return (await res.json()).result.tools.map((tool) => tool.name);
+    };
+    return { post, stop, tools };
   }
 
   return { engine, leftover, start, workspace };
@@ -133,9 +150,17 @@ test("the service removes what was left at its start, a person's when their acce
   assert.equal(engine.containers.size, 0, "a stop leaves no desktop of this tenant");
 });
 
-test("with desktops turned off, the service still removes what was left of them", async (t) => {
+test("with desktops turned off, the service still removes what was left of them, and its desktop address lists no tool", async (t) => {
   const { engine, leftover, start } = await installation(t, { desktop: false });
   leftover(ADA);
-  await start();
+  const { tools } = await start();
   await until(() => engine.containers.size === 0, "the start removes what was left");
+  assert.deepEqual(await tools("/desktop/mcp"), []);
+});
+
+test("with desktops on, a voice's five tools are at their own address and the file tools stay at theirs", async (t) => {
+  const { start } = await installation(t);
+  const { tools } = await start();
+  assert.deepEqual(await tools("/desktop/mcp"), ["desktop_open", "desktop_look", "desktop_act", "desktop_save", "desktop_close"]);
+  assert.ok((await tools("/mcp")).every((name) => name.startsWith("workspace_")));
 });

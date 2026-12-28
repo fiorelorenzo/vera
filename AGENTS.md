@@ -101,7 +101,7 @@ src/
                     (`repositories.mjs`, `github-accounts.mjs`, docs/develop/servers/code-access.md)
     skills/         the self-learning skills loop: the git-backed skill store with its lint gate and scope rules, the reflection loop, the owner's chat tools
                     and the service that runs them (docs/develop/skills.md)
-    workspace/      a file area per person with a folder per voice, `workspace_run`, one sandbox container per call (docs/develop/servers/workspace.md), and, experimental (`features.desktop`), throwaway desktops with no network (docs/develop/servers/desktop-container.md);
+    workspace/      a file area per person with a folder per voice, `workspace_run`, one sandbox container per call (docs/develop/servers/workspace.md), and, experimental (`features.desktop`), throwaway desktops with no network and the `desktop_*` tools a voice works in them with (docs/develop/servers/desktop-container.md);
     sandbox-egress/ the proxy a sandbox run reaches the public internet through, and the lease relay for its keys
     websearch/      `web_search`, `web_fetch` and `web_research`, a search and a research run paid by the person who asks, and the one model relay the code reader's research goes through (docs/develop/servers/websearch.md)
     artifacts/      the one writer of the artifacts directory: an HTTP API and an MCP server over it, used by the head, the chat voice and a command-line client;
@@ -139,7 +139,7 @@ deploy/
   overlay/        brand assets stamped onto the fork image, per tenant
   install/        the installer (`install.sh`), the services image's Dockerfile, the release scripts and the install proofs
   browser-container/ the browser container's image
-  desktop-container/ a LibreOffice desktop with NOCA's desktop controller behind a front of its own, experimental: nothing starts it yet (docs/develop/servers/desktop-container.md)
+  desktop-container/ a LibreOffice desktop with NOCA's desktop controller behind a front of its own, experimental: the workspace service starts it (docs/develop/servers/desktop-container.md)
   sandbox/        the sandbox image a workspace run starts from (`Dockerfile`, `sandbox-entry`, `egress-forward.mjs`)
   runner/         the image a delegated run executes in, carrying the pinned omp, its two postures and `matrix/matrix.mjs`, which runs each kind of check in both
                   (docs/develop/servers/run-container.md)

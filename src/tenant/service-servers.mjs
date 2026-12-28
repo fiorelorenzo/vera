@@ -4,7 +4,8 @@
 //
 //   dispatch                   the `browser.use` capability: what the service still answers is the browser handoffs (and it refuses a call the caller may not make)
 //   skills, artifacts          the section of the same name (`capabilities.mjs`, `SECTIONS`)
-//   watch, pages, workspace, escalation, code, planning   nobody is kept out: each keeps one record per person (a plan per project), so a person only ever sees what is theirs
+//   watch, pages, workspace, desktop, escalation, code, planning   nobody is kept out: each keeps one record per person (a plan per project, a desktop per person and voice), so a person
+//                              only ever sees what is theirs
 //   code-reader                nobody is kept out: it reads the code of the chat's project alone, and the head says who is in it
 //
 // A browser mount is not on the list either, and is not in this file: it names its owner (`servers[].owner`, required with several
@@ -23,6 +24,7 @@ export const SERVICE_GATES = Object.freeze({
   watch: Object.freeze({}),
   pages: Object.freeze({}),
   workspace: Object.freeze({}),
+  desktop: Object.freeze({}),
   skills: Object.freeze({ section: "skills" }),
   artifacts: Object.freeze({ section: "artifacts" }),
   code: Object.freeze({}),
@@ -42,10 +44,13 @@ export const isCodeReaderService = (server) => server?.name === "code-reader" &&
 /** Whether the server is the planning service: `planning` is a likely name for somebody else's too, so only the one with this service's bearer is. */
 export const isPlanningService = (server) => server?.name === "planning" && server.auth?.ref === "PLANNING_API_KEY";
 
+/** Whether the server is the desktop tools of the workspace service: only the one with the workspace's own bearer is, whatever somebody else calls theirs. */
+export const isDesktopService = (server) => server?.name === "desktop" && server.auth?.ref === "WORKSPACE_API_KEY";
+
 /** The gate of an installation service (`{ capability }`, `{ section }` or `{}`), or null for a connector. */
 export function serviceGate(server) {
   if (isMemoryServer(server)) return Object.freeze({});
-  if ((server?.name === "code" && !isCodeService(server)) || (server?.name === "code-reader" && !isCodeReaderService(server)) || (server?.name === "planning" && !isPlanningService(server))) return null;
+  if ((server?.name === "code" && !isCodeService(server)) || (server?.name === "code-reader" && !isCodeReaderService(server)) || (server?.name === "planning" && !isPlanningService(server)) || (server?.name === "desktop" && !isDesktopService(server))) return null;
   return Object.hasOwn(SERVICE_GATES, server?.name) ? SERVICE_GATES[server.name] : null;
 }
 

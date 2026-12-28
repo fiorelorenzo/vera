@@ -22,6 +22,8 @@ import { KINDS, MAX_DOCUMENT_BYTES, documentName } from "./document.mjs";
 export const ROUTES = new Map([
   ["/health/ready", "GET"],
   ["/accessibility/windows", "GET"],
+  // Every root, dialogs included: the list of windows is of kind `window` alone, and leaves out a CSV's import settings or Find and Replace.
+  ["/accessibility/roots", "GET"],
   ["/screenshot/", "GET"],
   ["/accessibility/snapshot", "POST"],
   ["/accessibility/search", "POST"],
