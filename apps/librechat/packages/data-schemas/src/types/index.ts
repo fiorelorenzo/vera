@@ -17,6 +17,7 @@ export * from './initiative';
 export * from './hookSettings';
 export * from './session';
 export * from './passkey';
+export * from './personAgent';
 export * from './balance';
 export * from './banner';
 export * from './transaction';

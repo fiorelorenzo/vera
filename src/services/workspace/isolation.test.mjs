@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { IDENTITY_HEADER, MAX_TTL_SEC, signIdentity } from "../../secrets/identity.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
+import { sandboxRuntime } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
@@ -384,7 +385,7 @@ function sandboxFor(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const docker = fakeDocker();
   const workspace = createWorkspace({ dir });
-  const sandbox = createSandbox({ workspace, docker, tenantId: "t", image: IMAGE, hostRoot: HOST, jobs: JOBS });
+  const sandbox = createSandbox({ workspace, runs: sandboxRuntime(docker), tenantId: "t", image: IMAGE, hostRoot: HOST, jobs: JOBS });
   return { dir, docker, sandbox, files: (u, v) => join(dir, "people", `u-${u}`, "files", v), home: (u, v) => join(dir, "people", `u-${u}`, "home", v) };
 }
 

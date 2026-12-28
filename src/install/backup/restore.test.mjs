@@ -464,3 +464,103 @@ test("restoring a backup made before the coding work was dropped reads past its 
   assert.equal(readFileSync(join(fx.state, "settings/audit.jsonl"), "utf8"), "{\"kept\":true}", "the rest of Settings' state is back");
   assert.equal(existsSync(join(fx.state, "settings/github")), false, "the sealed GitHub App records are not");
 });
+
+/** A restore of a backup whose memory was in an outside database: the render writes the URL the restored tenant names, and the database answers what `held` says it holds. */
+async function outsideRestore({ held = "0", refuse = false, force = false, standing = "serving", fail = false } = {}) {
+  const fx = installation();
+  const meta = { kind: "postgres", key: "hindsight", encoding: "pg_dump-custom", hindsightImage: HINDSIGHT_IMAGE, embedding: renderedEmbedding(), database: "db.example.test:5432/memory", claim: "11111111-1111-4111-8111-111111111111" };
+  const file = await archiveOf(fx.root, { entries: [{ meta: { kind: "tree", key: "push", paths: [], whole: true }, bytes: await tarOf([["a", "1"]]) }, { meta, bytes: Buffer.from("the pg_dump archive") }] });
+  const docker = fakeEngine();
+  const loads = [];
+  const sql = [];
+  const { run, sink } = docker;
+  Object.assign(docker, {
+    async run(args, opts = {}) {
+      // What the check of the database asks; everything else is the engine's.
+      const check = !opts.cmd && (args[0] === "wait" || args[0] === "logs" || (args[0] === "run" && args[1] === "-d"));
+      if (!check) return run.call(docker, args, opts);
+      docker.calls.push(args.join(" "));
+      if (args[0] === "run") sql.push(args.at(-1));
+      if (args[0] === "wait") return { code: 0, stdout: refuse ? "3\n" : "0\n", stderr: "" };
+      if (args[0] === "logs") return { code: 0, stdout: "", stderr: "psql: ERROR:  vera: the database is another installation's memory\n" };
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    async must(args, _what, opts) {
+      docker.calls.push(args.join(" "));
+      const asks = (text) => args.some((a) => a.includes(text));
+      return { code: 0, stdout: asks("memory_units") ? `${held}\n` : asks("/row/s/text()") ? `${standing}\n` : "", stderr: "", env: opts?.env };
+    },
+    async sink(args, what, readable, opts) {
+      if (!args.includes("pg_restore")) return sink.call(docker, args, what, readable, opts);
+      const chunks = [];
+      for await (const c of readable) chunks.push(c);
+      if (fail) throw new Error("pg_restore: could not execute query");
+      loads.push({ args, env: opts.env, bytes: Buffer.concat(chunks).toString() });
+      docker.calls.push(args.join(" "));
+    },
+  });
+  const render = async () => writeFileSync(join(fx.state, "hindsight.env"), "HINDSIGHT_API_DATABASE_URL=postgresql://app@db.example.test/memory\n");
+  const restore = (more) => restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: { ...deps(), render }, force, skipUp: true, sleep: async () => {}, ...more });
+  return { fx, docker, loads, sql, restore };
+}
+
+test("a memory dumped from an outside database is loaded back into it: checked with the backup's mark, emptied, loaded, Hindsight never started", async () => {
+  const w = await outsideRestore();
+  const result = await w.restore();
+  assert.ok(result.applied.includes("postgres:hindsight"));
+  assert.deepEqual(w.loads.map((l) => l.bytes), ["the pg_dump archive"]);
+  assert.ok(w.loads[0].args.includes("pg_restore") && !w.loads[0].args.includes("--clean"));
+  assert.match(w.sql[0], /11111111-1111-4111-8111-111111111111/, "the mark of the installation the backup was taken from");
+  const at = (re) => w.docker.calls.findIndex((c) => re.test(c));
+  assert.ok(at(/create hindsight$/) < at(/^run -d /) && at(/^run -d /) < at(/DROP OWNED/) && at(/DROP OWNED/) < at(/--entrypoint pg_restore/));
+  assert.ok(!w.docker.calls.some((c) => / up -d hindsight$/.test(c)));
+  assert.match(readFileSync(join(w.fx.state, "update", "hindsight-database.json"), "utf8"), /db\.example\.test:5432\/memory.*11111111-/s);
+});
+
+test("an outside database that holds memories is left as it is unless the restore is forced, and one that is refused is not touched even then", async () => {
+  const kept = await outsideRestore({ held: "42" });
+  const result = await kept.restore();
+  assert.deepEqual(result.applied, ["tree:push"]);
+  assert.match(result.skipped.join(), /holds 42 memories, left as they are.*--force/);
+  assert.ok(!kept.docker.calls.some((c) => /DROP OWNED|pg_restore/.test(c)));
+
+  const forced = await outsideRestore({ held: "42", force: true });
+  assert.ok((await forced.restore()).applied.includes("postgres:hindsight"));
+
+  const foreign = await outsideRestore({ refuse: true, force: true });
+  await assert.rejects(foreign.restore(), (err) => err instanceof RestoreError && /another installation's memory\. Nothing in it was changed/.test(err.message));
+  assert.ok(!foreign.docker.calls.some((c) => /DROP OWNED|pg_restore/.test(c)));
+});
+
+const record = (w) => JSON.parse(readFileSync(join(w.fx.state, "update", "hindsight-database.json"), "utf8"));
+
+test("a restore says the memory is loading before it stops anything and serving once it is whole; a load that fails leaves it loading, and the next restore loads over its own half", async () => {
+  const failed = await outsideRestore({ fail: true });
+  await assert.rejects(failed.restore(), /could not execute query/);
+  assert.deepEqual([record(failed).state, record(failed).by], ["loading", "restore"], "nothing renders, starts or copies it until a restore finishes");
+
+  const resumed = await outsideRestore({ held: "7", standing: "loading" });
+  assert.ok((await resumed.restore()).applied.includes("postgres:hindsight"), "its own half is replaced unasked");
+  assert.equal(record(resumed).state, "serving");
+  const marked = resumed.docker.calls.findIndex((c) => /INSERT INTO public\.vera_installation .*'serving'/.test(c));
+  assert.ok(marked > resumed.docker.calls.findIndex((c) => /--entrypoint pg_restore/.test(c)), "serving once loaded");
+});
+
+test("a database a move left behind is replaced only when forced: what it holds is older than the memory in use", async () => {
+  const kept = await outsideRestore({ held: "42", standing: "retired" });
+  await assert.rejects(kept.restore(), (err) => err instanceof RestoreError && /left behind by a move.*--force/.test(err.message));
+  assert.ok(!kept.docker.calls.some((c) => /DROP OWNED|pg_restore/.test(c)));
+  assert.ok((await (await outsideRestore({ held: "42", standing: "retired", force: true })).restore()).applied.includes("postgres:hindsight"));
+});
+
+test("a restore of a bundled memory keeps no record of where it is, and one that changes the place says so", async () => {
+  const fx = installation();
+  const file = await archiveOf(fx.root, { entries: await databaseEntries() });
+  await restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker: databaseEngine(), deps: deps(), force: true, sleep: async () => {} });
+  assert.equal(existsSync(join(fx.state, "update", "hindsight-database.json")), false);
+
+  const w = await outsideRestore();
+  const said = [];
+  await w.restore({ log: (line) => said.push(line) });
+  assert.ok(said.some((line) => /changes where the memory is: from the bundled Postgres to the database db\.example\.test:5432\/memory/.test(line)), said.join("\n"));
+});

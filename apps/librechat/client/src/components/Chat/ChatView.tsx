@@ -23,6 +23,8 @@ import { DecisionsProvider } from './ActionCard/decisions';
 import { preloadMessages, renderMessages } from './Messages/load';
 import BrowserStrip from './BrowserPanel/BrowserStrip';
 import ChatQuestions from './Asks/ChatQuestions';
+import FirstBriefReturn from '~/components/Projects/FirstBriefReturn';
+import { sendingProject } from '~/components/Projects/firstSteps';
 import ProjectBadge from '~/components/Projects/ProjectBadge';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import { TargetContext } from '~/Providers/TargetContext';
@@ -260,12 +262,16 @@ function ChatView(props: ChatViewProps) {
   return (
     <ChatSessionProvider index={index} conversationId={conversationId} historyReady={historyReady}>
       {({ messages, isLoading }) => (
-        <ChatViewPane
-          {...props}
-          conversationId={conversationId}
-          messages={messages}
-          isLoading={isLoading}
-        />
+        <>
+          <ChatViewPane
+            {...props}
+            conversationId={conversationId}
+            messages={messages}
+            isLoading={isLoading}
+          />
+          {/* TENANT-ONLY: back to a new project's page once its first words are taken. */}
+          {sendingProject() != null ? <FirstBriefReturn index={index} /> : null}
+        </>
       )}
     </ChatSessionProvider>
   );

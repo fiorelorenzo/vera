@@ -150,6 +150,7 @@ jest.mock('~/models', () => ({
   getFiles: jest.fn(),
   deleteToolCalls: jest.fn(),
   deleteUserAgents: jest.fn(),
+  deleteUserPersonAgents: jest.fn(),
   deleteUserPrompts: jest.fn(),
   deleteTransactions: jest.fn(),
   deleteBalances: jest.fn(),

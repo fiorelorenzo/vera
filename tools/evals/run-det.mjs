@@ -6,12 +6,13 @@
 // and runs the payer scenarios on it (`payers/run.mjs`; `--scenario payers` for those alone). It exits 0 only when each scenario passed
 // or is a named known gap. No gateway, no subscription, no live deployment. `pnpm run eval:det` is the entry.
 import { fileURLToPath } from "node:url";
+import { runScheduledScenarios } from "./scheduled.mjs";
 import { loadDetScenarios, runDetScenario } from "./det.mjs";
 import { DET_API_PORT, startDetStack } from "../det-stack.mjs";
 import { startPayerStack } from "./payers/stack.mjs";
 import { runPayerScenarios } from "./payers/run.mjs";
 
-const USAGE = "usage: node tools/evals/run-det.mjs [--scenario <id>|payers] [--base <image>] [--api-port <n>] [--keep]";
+const USAGE = "usage: node tools/evals/run-det.mjs [--scenario <id>|payers|scheduled] [--base <image>] [--api-port <n>] [--keep]";
 
 export function parseArgs(argv) {
   const flags = { scenario: undefined, base: undefined, apiPort: DET_API_PORT, keep: false };
@@ -42,12 +43,15 @@ const LABEL = { pass: "PASS", fail: "FAIL", gap: "KNOWN GAP", "gap-closed": "GAP
 /** The value of `--scenario` that names the payer scenarios, which run on their own stack. */
 const PAYERS = "payers";
 
+/** The value of `--scenario` that names the scheduled chat, on the scripted stack. */
+const SCHEDULED = "scheduled";
+
 async function main(argv) {
   const flags = parseArgs(argv);
   // Fails on a typo before anything is booted.
-  const scenarios = flags.scenario === PAYERS ? [] : loadDetScenarios({ scenarioId: flags.scenario });
+  const scenarios = [PAYERS, SCHEDULED].includes(flags.scenario) ? [] : loadDetScenarios({ scenarioId: flags.scenario });
   let red = 0;
-  if (scenarios.length > 0) red += await runScripted(flags, scenarios);
+  if (scenarios.length > 0 || flags.scenario === SCHEDULED) red += await runScripted(flags, scenarios);
   if (flags.scenario === undefined || flags.scenario === PAYERS) red += await runPayers(flags);
   return red === 0 ? 0 : 1;
 }
@@ -87,6 +91,7 @@ async function runScripted(flags, scenarios) {
       if (result.verdict === "fail" || result.verdict === "gap-closed") red++;
     }
     console.log(`${scenarios.length - red}/${scenarios.length} scenarios as expected`);
+    if (flags.scenario === undefined || flags.scenario === SCHEDULED) red += await runScheduledScenarios({ stack, client, transcript });
     return red;
   } finally {
     stack.stop();

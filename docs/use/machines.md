@@ -15,4 +15,10 @@ The command holds no key: the computer gets one only after you approve it.
 
 On the machine's row, the switches under **What it can reach** hold from its next call. **Disconnect** ends its key at once; **Remove** then takes the row away.
 
+## A key nobody uses ends
+
+A machine's key works for as long as you use it: each use starts its count of 90 days again. The row says when the key was last used and when it ends if it stays unused, and a week before that you get one notification (not for a machine that never used its key). After the end the computer is told to pair again: nothing on it is removed. Connect it again as above.
+
+The automatic sync counts as use. A computer left switched on, or a key somebody copied and keeps using, renews it for ever: what stops it is **Disconnect** on the machine's row, so disconnect one you no longer use or trust.
+
 An administrator sees which machines are connected, not what you keep on them.

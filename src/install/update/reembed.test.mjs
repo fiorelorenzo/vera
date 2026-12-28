@@ -57,6 +57,16 @@ test("an installation from before the stamp is stamped with what its file named,
   assert.equal(settleStamp({ state, previousEnv: NEXT, nextEnv: NEXT, allowMove: true }), null);
 }));
 
+test("with an outside database the re-embed is given its URL by name on Hindsight's bridge, and starts no Postgres of the volume's", () => {
+  const password = ["s3", "cret"].join("");
+  const args = reembedArgs({ image: "i", volume: "vera_hindsight-data", nextEnv: `${NEXT}HINDSIGHT_API_DATABASE_URL=postgresql://app:${password}@db.example.test/memory\n` });
+  const line = args.join(" ");
+  assert.ok(line.includes("--network vera-memory -e HINDSIGHT_API_DATABASE_URL "), "the name alone: the value is in the docker client's environment");
+  assert.ok(!line.includes(password) && !line.includes("db.example.test"));
+  assert.ok(args.includes("-v") && line.includes("vera_hindsight-data:/home/hindsight/.pg0"), "the volume still holds the model's cache");
+  assert.ok(!args.at(-1).includes("pg_ctl") && args.at(-1).includes("hindsight-admin reembed --all-schemas"));
+});
+
 test("the re-embed runs the new settings over the old volume in a container of the image that made the data, with no key", () => {
   const args = reembedArgs({ image: "ghcr.io/x/hindsight:1.2.1@sha256:abc", volume: "vera_hindsight-data", nextEnv: NEXT });
   const line = args.join(" ");
@@ -72,6 +82,13 @@ test("the re-embed runs the new settings over the old volume in a container of t
   assert.deepEqual(args.slice(at, at + 4), ["--memory", REEMBED_MEMORY, "--memory-swap", REEMBED_MEMORY], "a ceiling with no swap beyond it: the container is killed rather than the box made to swap");
   assert.ok(line.includes("--user 1000:1000 --cap-drop ALL --security-opt no-new-privileges:true"), "as unprivileged as the service");
   assert.deepEqual(args.slice(-5), ["--entrypoint", "sh", "ghcr.io/x/hindsight:1.2.1@sha256:abc", "-c", REEMBED_SCRIPT], "the image the volume was made by, run on the script");
+});
+
+test("a re-embed over an outside database checked with verify-full is told where the certificate authorities are, and one over another is not", () => {
+  const env = (extra) => `HINDSIGHT_API_DATABASE_URL=postgresql://app@db.example.test/memory\n${extra}`;
+  const args = (extra) => reembedArgs({ image: "h:1", volume: "v", nextEnv: env(extra) }).join(" ");
+  assert.match(args("PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt\n"), / -e HINDSIGHT_API_DATABASE_URL -e PGSSLROOTCERT=\/etc\/ssl\/certs\/ca-certificates\.crt /);
+  assert.doesNotMatch(args(""), /PGSSLROOTCERT/);
 });
 
 test("the script re-embeds every schema and stops Postgres cleanly even when it failed, and leaves upstream's write guard for the running Hindsight to remove", () => {

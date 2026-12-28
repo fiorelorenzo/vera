@@ -46,6 +46,7 @@ const everyKind = (say, long) => [
   say.outside({ kind: "trying", app: long }),
   say.outside({ kind: "unusual", app: long }),
   say.outside({ kind: "ending", app: long }),
+  say.outside({ kind: "machine", app: long }),
   say.health({ parts: [say.part.connector(long)] }),
   say.health({ parts: [say.part.service(long)] }),
   say.health({ parts: Array.from({ length: 12 }, () => say.part.runner(long)) }),

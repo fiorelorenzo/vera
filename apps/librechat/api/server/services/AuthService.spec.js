@@ -4,6 +4,7 @@ jest.mock(
   () => ({
     logger: { info: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() },
     runAsSystem: (callback) => callback(),
+    installationWork: (_reason, work) => work(),
     getTenantId: jest.fn(() => undefined),
     installationTenantId: () => 'home',
     DEFAULT_SESSION_EXPIRY: 900000,

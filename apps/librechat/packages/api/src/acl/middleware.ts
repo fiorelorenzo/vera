@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { installationWork } from '@librechat/data-schemas';
 import { ResourceType, SystemRoles } from 'librechat-data-provider';
 import type { AllMethods } from '@librechat/data-schemas';
 import type { NextFunction, Response } from 'express';
@@ -27,14 +28,17 @@ export function createAgentAdminPermissionAccess({
       return res.status(404).json({ message: 'Resource not found' });
     }
     try {
-      const agent = await getAgent(
-        {
-          _id: resourceId,
-          ...(req.user?.tenantId
-            ? { tenantId: req.user.tenantId }
-            : { tenantId: { $exists: false } }),
-        },
-        '_id',
+      /* TENANT-ONLY: the record is looked up to ask for its grant. */
+      const agent = await installationWork('grant-check', () =>
+        getAgent(
+          {
+            _id: resourceId,
+            ...(req.user?.tenantId
+              ? { tenantId: req.user.tenantId }
+              : { tenantId: { $exists: false } }),
+          },
+          '_id',
+        ),
       );
       if (!agent) {
         return res.status(404).json({ message: 'Resource not found' });

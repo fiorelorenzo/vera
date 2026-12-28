@@ -13,6 +13,7 @@
 import { splitModelRef, providerOfRef, credentialOf } from "../../providers/model-providers.mjs";
 import { isAnthropicBedrockModel } from "../../providers/bedrock-invoke.mjs";
 import { HINDSIGHT_RELAY } from "../../shared/sockets.mjs";
+import { DATABASE_ENV, DATABASE_POOL_MAX, SYSTEM_CA, databaseRefOf, parseDatabaseUrl } from "./hindsight-database.mjs";
 
 /** The image, by tag and digest. A tag only says what was meant; the digest is what runs (the same string as `services.hindsight.image` in compose.yml, which a test keeps equal). */
 export const HINDSIGHT_IMAGE = "ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31";
@@ -48,6 +49,8 @@ export const loopbackPortsOf = (tenant) => (tenant.features?.memory === true && 
 
 /** The file `veractl render` writes under the state directory, the container's `env_file`. */
 export const HINDSIGHT_ENV_FILE = "hindsight.env";
+/** The map service's `env_file`, written only for an outside database: its URL and nothing else of Hindsight's settings. */
+export const MEMORY_MAP_ENV_FILE = "memory-map.env";
 
 /**
  * The embedding model, in Hindsight's own settings: the ONNX backend and the int8 build of `intfloat/multilingual-e5-small` (118 MB, 384 dimensions, 100 languages, MIT), which
@@ -208,6 +211,12 @@ function envLine(key, value) {
   return `${key}=${text.replaceAll("$", "$$$$")}`;
 }
 
+/** The text of `memory-map.env`, or null when the database is the bundled one, which the map service signs in to without being told anything. */
+export function memoryMapEnv(tenant, { read }) {
+  const database = databaseRefOf(tenant);
+  return database ? `${envLine(DATABASE_ENV, read(database))}\n` : null;
+}
+
 /**
  * The text of `hindsight.env`.
  *
@@ -250,5 +259,14 @@ export function hindsightEnv(tenant, { read, offlineModel = false }) {
     // machine's loopback (`memory.loopbackPorts`): then the UI is what those tools and their owner open, and it runs.
     envLine("HINDSIGHT_ENABLE_CP", loopbackPortsOf(tenant) ? "true" : "false"),
   );
+  // A database of the operator's instead of the image's own (`memory.database.url`); with none, not one line of this file differs.
+  const database = databaseRefOf(tenant);
+  if (database) {
+    const url = read(database);
+    const { sslmode } = parseDatabaseUrl(url, database);
+    lines.push(envLine(DATABASE_ENV, url), envLine("HINDSIGHT_API_DB_POOL_MAX_SIZE", DATABASE_POOL_MAX));
+    // Neither of Hindsight's drivers reads an authority unless told where.
+    if (sslmode === "verify-full") lines.push(envLine("PGSSLROOTCERT", SYSTEM_CA));
+  }
   return `${lines.join("\n")}\n`;
 }

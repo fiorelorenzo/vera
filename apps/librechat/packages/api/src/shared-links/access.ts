@@ -137,7 +137,7 @@ export function createSharedWithMeLister<TOwner extends SharedLinkOwner>(
       return [];
     }
     /* TENANT-ONLY: the links their grants name, open to this request. */
-    openListed(ResourceType.SHARED_LINK, userId, granted);
+    openListed(ResourceType.SHARED_LINK, userId, granted, PermissionBits.VIEW);
 
     const open = await methods.findOpenSharedLinksAmong(granted, userId);
     /** As the view: a link from before grants is not served where nothing moves it to them. */

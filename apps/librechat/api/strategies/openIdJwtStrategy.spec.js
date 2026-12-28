@@ -28,6 +28,7 @@ jest.mock('https-proxy-agent', () => ({
   HttpsProxyAgent: jest.fn(),
 }));
 jest.mock('@librechat/data-schemas', () => ({
+  installationWork: (_reason, work) => work(),
   logger: { info: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() },
   getTenantId: mockGetTenantId,
   runAsSystem: mockRunAsSystem,

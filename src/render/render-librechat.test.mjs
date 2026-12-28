@@ -259,6 +259,17 @@ test("workspaceChatFiles render under the workspace server only", () => {
   }
 });
 
+test("a delegated run holds the personal memory's recall and the sandbox's run from its first step, and no other server's tool", () => {
+  const tenant = fixtureTenant();
+  const watch = tenant.servers.find((s) => s.name === "watch");
+  tenant.features.workspace = true;
+  tenant.servers.push({ ...watch, name: "workspace", transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/mcp" }, auth: { ...watch.auth, ref: "WORKSPACE_API_KEY" }, healthcheck: { tool: "workspace_list", args: {} } });
+  const loaded = Object.entries(parseYaml(renderLibrechat(tenant)).mcpServers).flatMap(([name, entry]) => (entry.loadedWhenDelegated ? [[name, entry.loadedWhenDelegated]] : []));
+  const personal = tenant.servers.filter((s) => s.memory === "personal").map((s) => [s.name, ["recall"]]);
+  assert.ok(personal.length > 0, "the fixture mounts a personal memory");
+  assert.deepEqual(Object.fromEntries(loaded), Object.fromEntries([...personal, ["workspace", ["run"]]]));
+});
+
 test("a server's writeTools merge into toolApproval.ask with the `_mcp_` suffix and carry the reason", () => {
   const tenant = fixtureTenant();
   const server = tenant.servers.find((s) => s.name === "gws-personal");
