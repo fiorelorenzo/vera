@@ -32,6 +32,7 @@ import {
   AGENT_TRIGGER_WORKER_CAPABILITY_RESPONSES_RESUME_V1,
 } from '~/types/triggerDelivery';
 import { createIndexesWithRetry } from '~/utils/retry';
+import { askingOwner } from '~/tenant/door';
 import logger from '~/config/winston';
 
 const DUPLICATE_KEY = 11000;
@@ -2436,6 +2437,7 @@ export function createAgentTriggerDeliveryMethods(
     const delivery = await Delivery()
       .findOne({
         deliveryKey: input.deliveryKey,
+        ...askingOwner(),
         requiredWorkerCapability: {
           $in: [
             AGENT_TRIGGER_WORKER_CAPABILITY_BACKGROUND_COMPLETION_V1,

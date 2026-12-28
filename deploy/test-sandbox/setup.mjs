@@ -9,7 +9,10 @@
 //   - a git identity and no system git configuration, so a test that commits does the same on every machine;
 //   - a socket layer that refuses a connection to anything but loopback (and a unix socket): TCP and TLS, which carry http, https
 //     and fetch, and UDP; a name is let through only by a `lookup` the test supplied, and only when it answers loopback. The refusal is an error on the socket named ERR_TEST_SANDBOX_NETWORK, and the process also exits non-zero,
-//     so a test that swallows the error still fails. What a test starts as a child (curl, docker, git) is not behind that guard.
+//     so a test that swallows the error still fails. What a test starts as a child (curl, docker, git) is not behind that guard;
+//   - a limit: a test file that is still running after ten minutes (`VERA_TEST_FILE_LIMIT_MS`) says which file it is and what holds it open, and fails. The runner prints files in
+//     order and waits for each to exit, so without it one file that never ends stops the report where it is, until the CI job's own limit cancels the run and names nothing.
+//     `--test-timeout` does not do this: it limits a test, not the process its file runs in.
 //
 // Node's test runner starts one process per test file with the parent's `--import`, so each file gets its own directory. A process a
 // test starts inherits the directory of its file, and loads this file again through NODE_OPTIONS only to install the socket guard.
@@ -18,6 +21,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 
 const DIR_VAR = "VERA_TEST_SANDBOX";
 const OWNER_VAR = "VERA_TEST_SANDBOX_OWNER"; // the pid of the process that made the directory
@@ -87,6 +91,27 @@ function createSandbox() {
 const existing = process.env[DIR_VAR];
 const isFileOfRunner = Number(process.env[OWNER_VAR]) === process.ppid && process.env[SCOPE_VAR] === "" && Boolean(process.env.NODE_TEST_CONTEXT);
 if (!existing || !fs.existsSync(existing) || isFileOfRunner) createSandbox();
+
+/** How long after the limit the process is killed when its main thread cannot say anything itself. */
+const BLOCKED_GRACE_MS = 30_000;
+
+function limitTheFile() {
+  const limit = Number(process.env.VERA_TEST_FILE_LIMIT_MS) || 600_000;
+  const file = path.relative(process.cwd(), process.argv[1] ?? "");
+  const late = `host test sandbox: ${file} is still running after ${limit / 1000} s`;
+  setTimeout(() => {
+    fs.writeSync(2, `${late}; held open by: ${process.getActiveResourcesInfo().join(", ") || "nothing the loop knows of"}\n`);
+    process.exit(1);
+  }, limit).unref();
+  // A main thread stuck in a synchronous call never runs that timer: a thread of its own ends the process a little later.
+  new Worker(
+    `const { workerData } = require("node:worker_threads");
+     setTimeout(() => { require("node:fs").writeSync(2, workerData.text); process.kill(process.pid, "SIGKILL"); }, workerData.after);`,
+    { eval: true, execArgv: [], workerData: { after: limit + BLOCKED_GRACE_MS, text: `${late}, its main thread blocked\n` } },
+  ).unref();
+}
+// A test file the runner started, not what that file starts in turn (those share its sandbox and are its own to end).
+if (process.env.NODE_TEST_CONTEXT && Number(process.env[OWNER_VAR]) === process.pid) limitTheFile();
 
 const refused = [];
 const refusal = (host, port) => {

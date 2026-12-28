@@ -604,7 +604,7 @@ export function createMethods(
     ...createResourceLockMethods(mongoose),
     ...createSubagentContentMethods(mongoose),
     ...createPasskeyMethods(mongoose),
-    ...createPersonAgentMethods(mongoose),
+    ...createPersonAgentMethods(mongoose, { deleteAgent: agentMethods.deleteAgent }),
     ...roleMethods,
     ...createKeyMethods(mongoose),
     ...createFileMethods(mongoose),
@@ -782,4 +782,4 @@ export type {
 export { recordAgentEventActorReceiptMetric, setAgentEventActorReceiptMetricObserver };
 
 export { createToolFavoriteMethods } from './favorite';
-export { personAgentNameKey } from './personAgent';
+export { personAgentNameKey, OWN_AGENT_PREFIX, OWN_BASE_CATEGORY } from './personAgent';

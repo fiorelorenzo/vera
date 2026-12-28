@@ -112,6 +112,11 @@ const loadProjectWorkspace = () =>
     Component: m.ProjectWorkspace,
   }));
 
+const loadTeamPage = () =>
+  importWithRecovery(() => import('~/components/Teams/TeamPage')).then((m) => ({
+    Component: m.default,
+  }));
+
 /** These render messages (search results and reviewed conversations) or the agent marketplace,
  *  none of which a fresh chat shows, so they load when first visited; `ShareEntry` does the
  *  same for shared links. */
@@ -355,6 +360,11 @@ export const router = createBrowserRouter(
                 {
                   path: 'skills/:skillId/edit',
                   lazy: loadSkillsView,
+                },
+                {
+                  /** TENANT-ONLY: a team's page. */
+                  path: 'teams/:teamId',
+                  lazy: loadTeamPage,
                 },
                 {
                   path: 'projects',

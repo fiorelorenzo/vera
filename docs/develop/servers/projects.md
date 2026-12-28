@@ -67,15 +67,17 @@ A project can also link GitHub repositories. Its page shows them with branch, fo
 
 ## The first brief
 
-A project the person makes opens on one question, and the answer is sent as the first message of a new chat in it. While the offer is open, the block of its owner's project chats tells the voice to write `brief.md` from what the person says, and `write_project_page` takes that one write with no proposal. The service decides, from nothing the model says:
+A project the person makes opens on one question, and the answer is sent as the first message of a new chat in it. For an hour after the answer, the block of its owner's project chats tells the voice to write `brief.md` from what the person says, and `write_project_page` takes that one write with no proposal. The service decides, from nothing the model says:
 
 - the head marked the project when the person made it (`firstBriefUntil`, a day ahead). A project made before this, imported from a folder or made by a paired machine has no mark and behaves as before;
 - the offer is not spent: the question was not put aside, and no proposed brief was accepted or refused;
+- the owner sent an answer on the question's screen less than an hour ago. The page arms this as it sends (`POST /v1/projects/<id>/first-brief/arm`), which no voice, machine or chat can ask, and the offer alone only gets proposals;
+- the call comes from the chat that answer started: the head names the chat beside the call, out of the model's reach (`_meta`, not the signed identity), and that chat must be filed in the project, have begun since the answer and open with its words (the service keeps their digest);
 - the call comes through a voice (no paired machine, no app outside Vera), and the signed identity names that project and its owner;
 - the history of `brief.md` holds only the change that put the starting pages there, so an edit, a removal or an undo back to the same words ends it, and a frame without a `brief.md` never gets it;
 - no sub-project of it is shared, since its members read this brief.
 
-The signed identity does not say whether anybody is watching a turn, so a scheduled chat or a round of the owner's in that first day can write too: the day is the bound. The write is made on the version read before these checks, so of two at once one is refused; it is in the page's history and can be undone. In a shared project it stops on the same approval card as any write.
+A schedule or a round answers on no screen and opens its chat with other words, so before an answer, and in every other chat, it only proposes. Sending again, after a turn that wrote nothing, arms the new words for a new hour; once the brief is written nothing arms it again. A later turn of the armed chat itself, within the hour, can still write. An answer that a private-text rule changes before it is stored no longer matches the armed words, so its brief is proposed. The write is made on the version read before these checks, so of two at once one is refused; it is in the page's history and can be undone. In a shared project it stops on the same approval card as any write.
 
 ## The project page
 

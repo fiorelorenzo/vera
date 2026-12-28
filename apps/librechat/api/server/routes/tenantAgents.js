@@ -2,8 +2,9 @@
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Agents of a person's own").
  *
  * The agents the signed-in person made for themselves. The person is `req.user` of the verified session, never a query or a
- * body: somebody else's agent is not found, an administrator's asking included, and a guest has none. Saving only stores:
- * nothing runs on these records yet, so every route answers 404 unless `VERA_OWN_AGENTS` is `true`.
+ * body: somebody else's agent is not found, an administrator's asking included, and a guest has none. A saved agent runs
+ * (`services/ownAgents.js`) but its doors and limits are not all built, so every route answers 404 unless `VERA_OWN_AGENTS`
+ * is `true`.
  *
  *   GET    /api/tenant/agents              { agents, draft }
  *   GET    /api/tenant/agents/options      { connectors: [{ server, label, logo, mine }], look, answer, limits }
@@ -27,7 +28,10 @@ const missing = (res) => res.status(404).json({ error: 'not found', code: 'not_f
 
 router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
-  /* Closed until the agents run: delete this line to open the routes. */
+  /*
+   * Closed until the agents can be opened: delete this line to open the routes. Before that, a connector's whole-server entry
+   * must not bring back a tool every voice of the installation denies (the levels, not built yet).
+   */
   if (process.env.VERA_OWN_AGENTS !== 'true') return missing(res);
   return next();
 });
