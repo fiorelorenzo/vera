@@ -1,6 +1,6 @@
 const { Keyv } = require('keyv');
 const uap = require('ua-parser-js');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { ErrorTypes, ViolationTypes } = require('librechat-data-provider');
 const { isEnabled, keyvMongo, removePorts, getBanIp } = require('@librechat/api');
 const { getLogStores } = require('~/cache');
@@ -92,7 +92,9 @@ const checkBan = async (req, res, next = () => {}) => {
     let userId = req.user?.id ?? req.user?._id?.toString() ?? null;
 
     if (!userId && req?.body?.email) {
-      const user = await findUser({ email: req.body.email }, '_id');
+      const user = await installationWork('sign-in', () =>
+        findUser({ email: req.body.email }, '_id'),
+      );
       userId = user?._id ? user._id.toString() : userId;
     }
 

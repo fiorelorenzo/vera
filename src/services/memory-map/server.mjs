@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// The map service (`memory-map`): keeps the layout of each memory archive (`map.mjs`). It runs in Hindsight's network namespace, the one place Hindsight's database answers, reads it
-// read-only, and writes only under MEMORY_MAP_DIR. The themes it groups by are the memory cleanup's catalogue (MEMORY_THEMES_DIR, read-only). It holds no credential of the installation.
+// The map service (`memory-map`): keeps the layout of each memory archive (`map.mjs`). It runs in Hindsight's network namespace, the one place the bundled database answers (and from
+// which an outside one is reached as Hindsight reaches it), reads it read-only, and writes only under MEMORY_MAP_DIR. The themes it groups by are the memory cleanup's catalogue
+// (MEMORY_THEMES_DIR, read-only). The one credential it is ever given is an outside database's URL.
 // Lowest priority: every two minutes it looks at the marks the memory gate leaves (MEMORY_MARKS_DIR, read-only), once an hour at every bank; a whole run is minutes of one core.
 import { setPriority } from "node:os";
 import { createThemeStore } from "../memory-gate/themes.mjs";

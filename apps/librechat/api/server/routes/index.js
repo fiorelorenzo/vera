@@ -101,6 +101,8 @@ const tenantInitiative = require('./tenantInitiative');
 const tenantTeams = require('./tenantTeams');
 /** TENANT-ONLY (see routes/tenantVera.js). Must never reach a pr/* branch. */
 const tenantVera = require('./tenantVera');
+/** TENANT-ONLY (see routes/tenantAgents.js). Must never reach a pr/* branch. */
+const tenantAgents = require('./tenantAgents');
 /** TENANT-ONLY (see routes/tenantFirstMinutes.js). Must never reach a pr/* branch. */
 const tenantFirstMinutes = require('./tenantFirstMinutes');
 /** TENANT-ONLY (see routes/tenantInvites.js). Must never reach a pr/* branch. */
@@ -155,6 +157,7 @@ module.exports = {
   tenantInitiative,
   tenantTeams,
   tenantVera,
+  tenantAgents,
   tenantFirstMinutes,
   tenantInvites,
   tenantGuests,

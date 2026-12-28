@@ -43,9 +43,9 @@ export const STORES = [
     services: ["meilisearch"], backup: ["data/uploads", "data/images", "compose:librechat-data"], volumes: ["librechat-data"],
   },
   {
-    id: "creations", export: "their agents, prompts, head skills, connectors (name and server origin) and actions (domain)", by: "head", how: "erase", byAddress: true,
+    id: "creations", export: "their agents (the ones they made for themselves and their draft too), prompts, head skills, connectors (name and server origin) and actions (domain)", by: "head", how: "erase", byAddress: true,
     holds: "agents, prompts, head skills, connectors, actions and code environments they made, shared ones included",
-    models: ["Agent", "Assistant", "Prompt", "PromptGroup", "Skill", "SkillFile", "SkillDeletion", "SkillUploadIntent", "MCPServer", "Action", "CodeEnvironment"],
+    models: ["Agent", "PersonAgent", "Assistant", "Prompt", "PromptGroup", "Skill", "SkillFile", "SkillDeletion", "SkillUploadIntent", "MCPServer", "Action", "CodeEnvironment"],
     collections: ["agents", "prompts", "promptgroups", "mcpservers", "mcpnames", "projects"],
   },
   {

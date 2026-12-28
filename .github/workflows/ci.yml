@@ -250,6 +250,13 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npm run typecheck
 
+      # A head spec that asks the host's Settings service runs it from `src` (`outsideServe.spec.js`), so the host's dependencies too. After the type-check, which must not see them.
+      - uses: pnpm/action-setup@v6
+        if: steps.fork.outputs.changed == 'true'
+
+      - run: pnpm install --frozen-lockfile
+        if: steps.fork.outputs.changed == 'true'
+
       # In each workspace, the specs jest relates to what changed since the base. The 30 s a spec gets by default is for a quiet machine, and a spec that loads the built package cold
       # takes longer: `--testTimeout` raises it for most workspaces, and the api workspace's setup file calls `jest.setTimeout`, which wins over the flag, so it reads
       # `JEST_TEST_TIMEOUT_MS`. Never `--runInBand`: a suite that leaves a timer open would keep jest's own process alive after every spec passed. A worker that

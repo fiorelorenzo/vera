@@ -7,9 +7,10 @@
  * but 403). The role itself, `GUEST`, has every permission off, but that is not what keeps a guest out: a route that checks no
  * permission would let it in.
  *
- * Mounted once, ahead of every router. It looks at the request's bearer token the way the routes' own sign-in check does
- * (`passport`'s `jwt` strategy: an ended or deleted account, a retired token and a bad signature are not a guest, they are
- * refused by the route's own check), so a request that carries no token, or one that is not a guest's, passes through untouched.
+ * Mounted once, ahead of every router. It reads the request's bearer token by every strategy a route's own sign-in check may
+ * accept it with (`jwt`, and `openidJwt` for a company sign-in under `OPENID_REUSE_TOKENS`). A request with no token, or one
+ * that is not a guest's, passes through untouched and the route's own check judges it: an ended or deleted account, a retired
+ * token, a bad signature, a machine's key. A company session neither strategy reads is answered 401 outside the list.
  *
  * What is on the list, and why each is safe for a person who holds nothing:
  *   - the configuration (`GET /api/config`), the guest's own sign-in and session (`/api/auth/`: login, logout, refresh, the password
@@ -26,34 +27,25 @@
  * Paths are matched as they arrive, case sensitive, with at most one trailing slash. Express routes without regard to case and to
  * doubled slashes, so a path spelled in an unusual way is refused here even where a router would have served it: the list errs to refusing.
  *
- * A person account (role `PERSON`, docs/administer/multi-user.md, "Person accounts") passes the same gate with a list of its own:
- * its sign-in and second factor, its own record, terms, export and erasure, the reading of its own role, the screens of its
- * first minutes and its teams. Nothing shared by the installation is on it.
+ * A person account (role `PERSON`, docs/administer/multi-user.md, "Person accounts") passes the same gate with a list of its own,
+ * `personRoutes.js`: its sign-in and second factor, its own record, address, terms, export and erasure, the reading of its own role,
+ * the screens of its first minutes and its teams. Nothing shared by the installation is on it.
  */
+const cookies = require('cookie');
 const passport = require('passport');
-const { isGuest, isPerson } = require('~/server/services/guestRole');
+const { isEnabled } = require('@librechat/api');
+const { isGuest, isPerson, isOutsider } = require('~/server/services/guestRole');
+const { OWN_ACCOUNT, PERSON_ROUTES } = require('./personRoutes');
 
 /** One segment of a path: anything but a slash (`req.path` is not decoded, so an encoded slash stays inside it). */
 const SEG = '[^/]+';
 
-/** What both lists hold: the configuration and the account's own password, passkey, record and terms. */
-const OWN_ACCOUNT = [
-  ['GET', new RegExp('^/api/config$')],
-  /* the account's own sign-in: password, reset and an optional passkey; never register, the cloud and OBO token routes */
-  ['POST', new RegExp('^/api/auth/(login|logout|refresh|requestPasswordReset|resetPassword)$')],
-  ['POST', new RegExp('^/api/auth/passkey/(login|register)/(options|verify)$')],
-  ['GET', new RegExp('^/api/auth/passkey$')],
-  ['PATCH', new RegExp(`^/api/auth/passkey/${SEG}$`)],
-  ['DELETE', new RegExp(`^/api/auth/passkey/${SEG}$`)],
-  ['GET', new RegExp('^/api/user$')],
-  ['GET', new RegExp('^/api/user/terms$')],
-  ['POST', new RegExp('^/api/user/terms/accept$')],
-  ['DELETE', new RegExp('^/api/user/delete$')],
-];
+/** A row of `personRoutes.js` as the gate matches it: `:name` is one segment. */
+const compiled = ([method, path]) => [method, new RegExp(`^${path.replace(/:\w+/g, SEG)}$`)];
 
 /** `[method, path]` pairs a guest may call. A method is `GET` (which also lets `HEAD` through) or `*` for every method. */
 const ALLOWED = [
-  ...OWN_ACCOUNT,
+  ...OWN_ACCOUNT.map(compiled),
   ['GET', new RegExp('^/api/roles/GUEST$')],
   ['GET', new RegExp(`^/api/share/${SEG}$`)],
   ['GET', new RegExp(`^/api/share/${SEG}/config$`)],
@@ -66,24 +58,7 @@ const ALLOWED = [
 ];
 
 /** `[method, path]` pairs a person account may call. */
-const PERSON_ALLOWED = [
-  ...OWN_ACCOUNT,
-  /* a second factor, which the installation may require of every password account */
-  [
-    'POST',
-    new RegExp(
-      '^/api/auth/2fa/(enable|verify|confirm|disable|verify-temp|backup/regenerate|setup|setup/(confirm|acknowledge|finalize|cancel))$',
-    ),
-  ],
-  ['GET', new RegExp('^/api/user/delete$')],
-  ['GET', new RegExp('^/api/user/export$')],
-  ['POST', new RegExp('^/api/user/export(/ticket)?$')],
-  ['GET', new RegExp('^/api/user/export/file$')],
-  ['GET', new RegExp('^/api/roles/PERSON$')],
-  ['*', new RegExp('^/api/tenant/first-minutes$')],
-  /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
-  ['*', new RegExp(`^/api/tenant/teams(/${SEG}){0,3}$`)],
-];
+const PERSON_ALLOWED = PERSON_ROUTES.map(compiled);
 
 function allows(list, method, path) {
   const verb = method === 'HEAD' ? 'GET' : method;
@@ -105,13 +80,31 @@ const isPersonAllowed = (method, path) => allows(PERSON_ALLOWED, method, path);
 
 const hasBearer = (req) => /^Bearer\s+\S/i.test(String(req.headers.authorization ?? ''));
 
-/** The user the request's bearer token stands for by the `jwt` strategy, or null. A strategy that errors rejects. */
-function sessionUser(req, res) {
+const hasStrategy = (name) =>
+  typeof passport._strategy === 'function' && passport._strategy(name) != null;
+
+/** Whether the request says its session is the company sign-in's own token (`OPENID_REUSE_TOKENS`). */
+const openIdSession = (req) =>
+  isEnabled(process.env.OPENID_REUSE_TOKENS) &&
+  hasStrategy('openidJwt') &&
+  cookies.parse(String(req.headers.cookie ?? '')).token_provider === 'openid';
+
+/** The user a strategy reads in the request's bearer token, or null. A strategy that errors rejects. */
+function userBy(strategy, req, res) {
   return new Promise((resolve, reject) => {
-    passport.authenticate('jwt', { session: false }, (err, user) =>
+    passport.authenticate(strategy, { session: false }, (err, user) =>
       err ? reject(err) : resolve(user || null),
     )(req, res, reject);
   });
+}
+
+/**
+ * Who the request's session stands for, by every strategy a route's own check may accept it with (`requireJwtAuth`,
+ * `optionalJwtAuth`): a guest or a person account by any of them is one here.
+ */
+async function sessionUser(req, res) {
+  const first = openIdSession(req) ? await userBy('openidJwt', req, res) : null;
+  return isOutsider(first) ? first : ((await userBy('jwt', req, res)) ?? first);
 }
 
 /**
@@ -128,6 +121,10 @@ function createGuestGate({ authenticate = sessionUser } = {}) {
       user = await authenticate(req, res);
     } catch (error) {
       return next(error);
+    }
+    /* A company session nobody could read is nobody's to pass: the answer a route's own check gives it, and the client renews. */
+    if (user == null && openIdSession(req) && !isGuestAllowed(req.method, req.path)) {
+      return res.status(401).json({ message: 'Unauthorized' });
     }
     if (isGuest(user) && !isGuestAllowed(req.method, req.path)) {
       return res.status(403).json({

@@ -50,11 +50,30 @@ const url = (id: string, what: string, path?: string) =>
     path === undefined ? '' : `?path=${encodeURIComponent(path)}`
   }`;
 
+/** The owner will not be asked what this project is about again: gone at once, and back if the head did not take it. */
+export const useSetFirstQuestionAside = () => {
+  const queryClient = useQueryClient();
+  return useMutation((id: string) => request.post(url(id, 'first-brief'), {}), {
+    onMutate: async (id) => {
+      const key = [KEY, id, 'pages'];
+      await queryClient.cancelQueries(key);
+      queryClient.setQueryData<{ firstBrief?: boolean }>(
+        key,
+        (listing) => listing && { ...listing, firstBrief: false },
+      );
+    },
+    onSettled: (_answer, _error, id) => queryClient.invalidateQueries([KEY, id, 'pages']),
+  });
+};
+
 export const useProjectPagesQuery = (id: string) =>
   useQuery([KEY, id, 'pages'], () =>
-    request.get<{ project: { access?: 'owner' | 'editor' | 'viewer' }; pages: ProjectPageEntry[] }>(
-      url(id, 'pages'),
-    ),
+    request.get<{
+      project: { access?: 'owner' | 'editor' | 'viewer' };
+      pages: ProjectPageEntry[];
+      /** Its first brief may still be written from the owner's answer, with no proposal. */
+      firstBrief?: boolean;
+    }>(url(id, 'pages')),
   );
 
 export const useProjectPageQuery = (id: string, path: string | null) =>

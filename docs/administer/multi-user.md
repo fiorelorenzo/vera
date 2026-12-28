@@ -66,9 +66,13 @@ Settings gives a person one role. A release before this rule cannot load a file 
 
 ## Person accounts
 
-A person account is somebody's own account that is in no role of the installation: its head role is `PERSON`, whose every permission is off. The installation gives it nothing: no voice, connector, model, memory, section or capability, no signed identity towards any service, and the tenant file does not name it. One list of routes answers it (`api/server/middleware/guestSession.js`): its sign-in and second factor, its own record, terms, export and erasure, and its first minutes. Every other request is refused. An address the file lists that has a person account is given no role: the role sync says so and leaves the account as it is.
+A person account is somebody's own account that is in no role of the installation: its head role is `PERSON`, whose every permission is off. The installation gives it nothing: no voice, connector, model, memory, section or capability, no signed identity towards any service, and the tenant file does not name it. One list of routes answers it (`api/server/middleware/personRoutes.js`, which the gate is compiled from): its sign-in and second factor, its own record, address, terms, export and erasure, its first minutes and its teams. Every other request is refused, by the company sign-in's token as by the head's own. Its startup configuration is what a signed-out caller gets and the fields its own pages draw from, as a guest's is. An address the file lists that has a person account is given no role: the role sync says so and leaves the account as it is.
 
 `PERSON`, like `GUEST`, is a reserved name: a role of the tenant file cannot take it, whatever the case.
+
+What an account held before it became a guest's or a person's stops with it: its machine keys (revoked at the conversion, and answered nothing while the account is either), its API keys (refused by the role, whatever the role's permission bits say), its schedules, the runs a trigger, an inbox note or a held turn would start, and the background rounds and quick prompts. The admin panel's member routes neither give nor take the role of such an account, and the role sync leaves it as it is: only a new invitation changes what it is. Company sign-in's account conversion skips it, and nothing is paid for its memory.
+
+`features.teams` is refused when the tenant file is loaded, and Settings says why: a person of a team has no Vera of their own yet (LOR-2099), and the release a rollback would go back to must know person accounts. A release says it does in its compose file (`x-vera-knows`), which an update keeps with the release it replaced (`src/install/update/teams.mjs`); an update or a rollback that would leave `features.teams` on with a release that does not is refused before anything is touched.
 
 ## Teams
 

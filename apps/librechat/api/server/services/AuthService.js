@@ -6,6 +6,7 @@ const {
   DEFAULT_SESSION_EXPIRY,
   DEFAULT_REFRESH_TOKEN_EXPIRY,
   installationTenantId,
+  installationWork,
 } = require('@librechat/data-schemas');
 const {
   ErrorTypes,
@@ -334,7 +335,9 @@ const verifyEmail = async (req) => {
     return new Error(invalidEmailVerificationMessage);
   }
 
-  const user = await findUser({ email: decodedEmail }, 'email _id emailVerified');
+  const user = await installationWork('sign-in', () =>
+    findUser({ email: decodedEmail }, 'email _id emailVerified'),
+  );
 
   if (!user) {
     logger.warn('[verifyEmail] [User not found]');
@@ -427,10 +430,9 @@ const registerUser = async (user, additionalData = {}) => {
     // Tenant administrators must be provisioned through a trusted administrative flow.
     /* TENANT-ONLY: the installation's own tenant is that deployment: its first account is its administrator, as before isolation. */
     const bootstraps = !tenantId || tenantId === installationTenantId();
-    const [existingUser, userCount] = await Promise.all([
-      findUser({ email }, 'email _id'),
-      bootstraps ? countUsers() : null,
-    ]);
+    const [existingUser, userCount] = await installationWork('sign-in', () =>
+      Promise.all([findUser({ email }, 'email _id'), bootstraps ? countUsers() : null]),
+    );
     const role =
       trustedAdditionalData.role ?? (userCount === 0 ? SystemRoles.ADMIN : SystemRoles.USER);
 
@@ -528,7 +530,9 @@ const requestPasswordReset = async (req) => {
     return error;
   }
 
-  const user = await findUser({ email }, 'email _id role tenantId');
+  const user = await installationWork('sign-in', () =>
+    findUser({ email }, 'email _id role tenantId'),
+  );
   let appConfig = baseConfig;
   if (user) {
     try {
@@ -948,7 +952,7 @@ const storeOpenIDSession = async (userId, refreshToken, tenantId, previousRefres
 const resendVerificationEmail = async (req) => {
   try {
     const { email } = req.body;
-    const user = await findUser({ email }, 'email _id name');
+    const user = await installationWork('sign-in', () => findUser({ email }, 'email _id name'));
 
     if (!user) {
       logger.warn('[resendVerificationEmail] [No user found]');

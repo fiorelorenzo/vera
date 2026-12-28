@@ -423,6 +423,11 @@ const BaseOptionsSchema = z.object({
    */
   workspaceChatFiles: z.boolean().optional(),
   /**
+   * Product patch: this server's tools, by the server's own name, that a voice holds from the first step of a run another voice
+   * delegated to it, not behind `tool_search` (`packages/api/src/agents/delegatedLoading.ts`). Written by the renderer.
+   */
+  loadedWhenDelegated: z.array(z.string()).optional(),
+  /**
    * Whether this server requires OAuth authentication
    * If not specified, will be auto-detected during construction
    */
@@ -723,6 +728,7 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     messageTools: true,
     messageDirectory: true,
     workspaceChatFiles: true,
+    loadedWhenDelegated: true,
     requiresOAuth: true,
     oauthPrompt: true,
     oauthToolCatalog: true,

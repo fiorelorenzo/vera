@@ -1,5 +1,5 @@
 const { logger } = require('@librechat/data-schemas');
-const { resolveAssistantToolPermissions } = require('@librechat/api');
+const { openAssistant, resolveAssistantToolPermissions } = require('@librechat/api');
 const { ToolCallTypes } = require('librechat-data-provider');
 const validateAuthor = require('~/server/middleware/assistants/validateAuthor');
 const { validateAndUpdateTool } = require('~/server/services/ActionService');
@@ -109,6 +109,7 @@ const createAssistant = async (req, res) => {
       createData.append_current_datetime = append_current_datetime;
     }
 
+    openAssistant(assistant.id);
     const document = await updateAssistantDoc({ assistantId: assistant.id }, createData);
 
     if (azureModelIdentifier) {

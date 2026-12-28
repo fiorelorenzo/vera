@@ -3,6 +3,7 @@ import {
   ResourceType,
   PermissionBits,
   hasPermissions,
+  isOutsiderRole,
   TWO_FACTOR_ENROLLMENT_REQUIRED_CODE,
 } from 'librechat-data-provider';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
@@ -120,6 +121,18 @@ export function createRequireApiKeyAuth(deps: ApiKeyAuthDependencies) {
         });
       }
 
+      /* TENANT-ONLY: a guest's and a person account's key, made before their account became one, stops here, whatever the role's
+       * permission bits say. */
+      if (isOutsiderRole(user.role)) {
+        return res.status(401).json({
+          error: {
+            message: 'Invalid API key',
+            type: 'invalid_request_error',
+            code: 'invalid_api_key',
+          },
+        });
+      }
+
       user.id = (user._id as Types.ObjectId).toString();
       if (
         keyValidation.binding &&
@@ -222,7 +235,7 @@ function createAgentAccessMiddleware(
         return;
       }
 
-      openGranted(ResourceType.REMOTE_AGENT, agent);
+      openGranted(ResourceType.REMOTE_AGENT, agent, PermissionBits.VIEW);
       req.agent = agent;
       req.agentPermissions = permissions;
 

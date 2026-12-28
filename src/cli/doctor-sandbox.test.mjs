@@ -9,7 +9,7 @@ import { checkSandboxRun } from "./lib/doctor-sandbox.mjs";
 import { createWorkspace } from "../services/workspace/workspace.mjs";
 import { createSandbox } from "../services/workspace/sandbox.mjs";
 import { createTools } from "../services/workspace/tools.mjs";
-import { DockerError } from "../services/workspace/docker-api.mjs";
+import { DockerError, sandboxRuntime } from "../services/workspace/docker-api.mjs";
 import { testIdentity } from "../secrets/identity.fixture.mjs";
 import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
 import { IDENTITY_HEADER, verifyIdentity } from "../secrets/identity.mjs";
@@ -46,7 +46,7 @@ async function start(t, { docker = fakeDocker(), egress = null, quotaBytes, prep
   mkdirSync(join(dir, "clients", "t"), { recursive: true });
   writeFileSync(join(dir, "clients", "t", "workspace.token"), "right\n");
   const workspace = createWorkspace({ dir: join(dir, "ws"), ...(quotaBytes ? { quotaBytes } : {}) });
-  const sandbox = createSandbox({ workspace, docker, tenantId: "t", image: IMAGE, hostRoot: "/srv/host/workspace", jobs: JOBS, egress });
+  const sandbox = createSandbox({ workspace, runs: sandboxRuntime(docker), tenantId: "t", image: IMAGE, hostRoot: "/srv/host/workspace", jobs: JOBS, egress });
   const tools = createTools({
     workspace,
     sandbox,

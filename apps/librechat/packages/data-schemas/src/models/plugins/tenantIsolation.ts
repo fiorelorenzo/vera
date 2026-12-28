@@ -146,7 +146,10 @@ export function applyTenantIsolation(schema: Schema): void {
     }
     reportQuery(this);
     const { op } = this as Query<unknown, unknown> & { op: string };
-    guardPass(collectionOf(this.model), op, this.getFilter());
+    guardPass(collectionOf(this.model), op, this.getFilter(), {
+      update: this.getUpdate(),
+      upsert: this.getOptions().upsert,
+    });
   };
 
   const updateGuard = function (this: Query<unknown, unknown>) {

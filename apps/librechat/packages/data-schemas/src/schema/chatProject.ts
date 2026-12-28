@@ -94,6 +94,13 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
       ],
       default: undefined,
     },
+    /**
+     * TENANT-ONLY: set where the person made the project on its pages' dialog: until then a voice may write its first brief with no
+     * proposal (docs/develop/servers/projects.md, "The first brief").
+     */
+    firstBriefUntil: {
+      type: Date,
+    },
     conversationCount: {
       type: Number,
       default: 0,

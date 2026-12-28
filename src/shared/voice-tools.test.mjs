@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LIBRECHAT_OWN_TOOLS, ASK_TOOLS, PICTURE_TOOLS } from "./tool-cost.mjs";
-import { voiceTools } from "./voice-tools.mjs";
+import { delegatedExtras, voiceTools } from "./voice-tools.mjs";
 
 const DOOR = "repo_tree_mcp_code-reader";
 const READER = [DOOR, "repo_read_mcp_code-reader"];
@@ -12,6 +12,17 @@ const { tool_search: SEARCH, subagent: SPAWN } = LIBRECHAT_OWN_TOOLS;
 
 const voice = (ceiling, more = {}) => ({ id: "chat", eager: [MAIL], servers: ["mail", "code-reader"], ceiling, ...more });
 const fit = (of, mounted = [MAIL, ...READER], more = {}) => voiceTools(of, mounted, { costs, known: {}, reader: true, ...more });
+
+test("what a delegated run loads besides its eager set is priced, for a voice another delegates to alone", () => {
+  const RUN = "run_mcp_workspace";
+  const RECALL = "recall_mcp_memory";
+  const tenant = { servers: [{ name: "workspace" }, { name: "memory", memory: "personal" }, { name: "mail" }], voices: [voice(1, { subagents: { childVoices: ["client"] } }), voice(1, { id: "client" })] };
+  const set = { mounted: [MAIL, RUN, RECALL], eager: [MAIL], costs: { [RUN]: { estimate: 700 } }, known: {} };
+  const extra = delegatedExtras(tenant, tenant.voices[1], set);
+  assert.deepEqual([extra.keys, extra.total, extra.unmeasured], [[RUN, RECALL], 700, [RECALL]]);
+  assert.equal(delegatedExtras(tenant, tenant.voices[0], set), null);
+  assert.equal(delegatedExtras(tenant, tenant.voices[1], { ...set, eager: [MAIL, RUN, RECALL] }), null);
+});
 
 test("the door is loaded where it fits, else it waits, else the voice goes without the reader", () => {
   assert.deepEqual(fit(voice(1000 + 400 + SEARCH)).eager, [MAIL, DOOR]);

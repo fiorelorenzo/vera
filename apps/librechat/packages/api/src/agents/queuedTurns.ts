@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { randomUUID } from 'node:crypto';
 import {
+  digestTenant,
   AGENT_TRIGGER_WORKER_CAPABILITY_QUEUED_TURN_V1,
   AGENT_TRIGGER_WORKER_CAPABILITY_QUEUED_TURN_V2,
   AGENT_TRIGGER_WORKER_CAPABILITY_QUEUED_TURN_V3,
@@ -314,7 +315,7 @@ function createAgentQueuedTurnDeadLetterSettlement({
     if (queuedTurnId === null || !Types.ObjectId.isValid(envelope.principal.userId)) {
       return;
     }
-    const deliveryKey = getAgentTriggerIdempotencyKey(envelope);
+    const deliveryKey = failure.deliveryKey ?? getAgentTriggerIdempotencyKey(envelope);
     const admissionEvidence = await getGenerationAdmissionEvidence?.(
       envelope.principal.userId,
       deliveryKey,
@@ -725,8 +726,8 @@ function createAgentQueuedTurnResolver({
     if (admission.outcome === 'conflict') {
       throw executionError('The queued turn admission fence is no longer owned.', {
         code: 'QUEUED_TURN_ADMISSION_FENCE_LOST',
+        /* TENANT-ONLY: counted, so that a fence this delivery can never own ends in a turn the person sees failed. */
         retryable: true,
-        deferWithoutAttempt: true,
       });
     }
     if (admission.outcome === 'retired' || admission.outcome === 'order_unavailable') {
@@ -870,6 +871,18 @@ function deliveryEnvelope(
   });
 }
 
+/** TENANT-ONLY: a turn reserved before the installation's records had its tenant is published as it was reserved, under
+ * the key its row holds. */
+function reservedEnvelope(turn: AgentQueuedTurnRecord): ReturnType<typeof deliveryEnvelope> {
+  const envelope = deliveryEnvelope(turn);
+  const { tenantId, ...principal } = envelope.principal;
+  if (turn.deliveryKey == null || digestTenant(tenantId) !== undefined) {
+    return envelope;
+  }
+  const former = { ...envelope, principal };
+  return getAgentTriggerIdempotencyKey(former) === turn.deliveryKey ? former : envelope;
+}
+
 /** Reserve before insertion: an old projection computes the v1 key and cannot
  * publish this row, even if the producer crashes before scheduling it. */
 export function createQueuedTurnDeliveryReservation(
@@ -895,7 +908,7 @@ function createAgentQueuedTurnScheduler({
   let recovery: Promise<{ repaired: number; idle: boolean }> | undefined;
 
   const publish = async (turn: AgentQueuedTurnRecord): Promise<string> => {
-    const envelope = deliveryEnvelope(turn);
+    const envelope = reservedEnvelope(turn);
     const deliveryKey = getAgentTriggerIdempotencyKey(envelope);
     const reserved = await runAsSystem(() =>
       methods.reserveAgentQueuedTurnDelivery({

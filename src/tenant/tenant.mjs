@@ -23,6 +23,8 @@
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
 import { isCodeReaderService, isCodeService, isPlanningService } from "./service-servers.mjs";
+import { defaultStateDir } from "../secrets/browser-gate-key.mjs";
+import { teamsRefusal } from "../install/update/teams.mjs";
 import { parseTarget } from "../services/websearch/url-guard.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -3201,7 +3203,12 @@ export function loadTenant(dir) {
   } catch (err) {
     throw new Error(`tenant.yaml: ${filePath} could not be read (${err.code ?? err.message})`);
   }
-  return parseTenantText(raw, filePath);
+  const tenant = parseTenantText(raw, filePath);
+  if (tenant.features.teams) {
+    const refusal = teamsRefusal(process.env.VERA_STATE || defaultStateDir(tenant.id));
+    if (refusal) throw new Error(`tenant.yaml: ${filePath}: ${refusal}`);
+  }
+  return tenant;
 }
 
 /**
