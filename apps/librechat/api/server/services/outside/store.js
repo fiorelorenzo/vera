@@ -14,7 +14,7 @@
 const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const { tenantSchema } = require('../tenantScope');
-const { encryptV3, decryptV3 } = require('@librechat/data-schemas');
+const { encryptV3, decryptV3, installationWork } = require('@librechat/data-schemas');
 
 const KEYS_ID = 'keys';
 
@@ -61,27 +61,33 @@ const keyOf = (name, id) => `${name}:${crypto.createHash('sha256').update(id).di
 
 /** Drops every record of a grant, the grant itself included: nothing issued under it is found again. */
 async function destroyGrant(grantId) {
-  await stateModel().deleteMany({ $or: [{ grantId }, { _id: keyOf('Grant', grantId) }] });
+  await installationWork('grant-change', () =>
+    stateModel().deleteMany({ $or: [{ grantId }, { _id: keyOf('Grant', grantId) }] }),
+  );
 }
 
 /** The stored names of the tokens of a grant: what an app that was closed may still present. */
 async function tokenKeys(grantId) {
-  const records = await stateModel()
-    .find({ grantId, _id: { $regex: '^(AccessToken|RefreshToken):' } }, '_id')
-    .lean();
+  const records = await installationWork('grant-change', () =>
+    stateModel()
+      .find({ grantId, _id: { $regex: '^(AccessToken|RefreshToken):' } }, '_id')
+      .lean(),
+  );
   return records.map(({ _id }) => _id);
 }
 
 /** Drops what was issued and matches `filter` (`{}` for all of it). */
 async function forgetIssued(filter) {
-  await stateModel().deleteMany(filter);
+  await installationWork('grant-change', () => stateModel().deleteMany(filter));
 }
 
 /** Spends a record once: true for the one caller that did, false for every other, two arriving together included. */
 async function claim(name, id) {
-  const spent = await stateModel().updateOne(
-    { _id: keyOf(name, id), consumedAt: null },
-    { $set: { consumedAt: new Date() } },
+  const spent = await installationWork('sign-in', () =>
+    stateModel().updateOne(
+      { _id: keyOf(name, id), consumedAt: null },
+      { $set: { consumedAt: new Date() } },
+    ),
   );
   return spent.modifiedCount === 1;
 }
@@ -103,21 +109,24 @@ function createAdapter({ onReuse, InvalidGrant }) {
         return;
       }
       const { jti: _secret, ...rest } = payload;
-      await stateModel().updateOne(
-        { _id: keyOf(this.name, id) },
-        {
-          $set: {
-            payload: JSON.stringify(rest),
-            grantId: payload.grantId ?? null,
-            accountId:
-              payload.accountId ??
-              payload.result?.login?.accountId ??
-              payload.session?.accountId ??
-              null,
-            expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
+      /* TENANT-ONLY: an app signing in; who it is for is in the record, not in a session. */
+      await installationWork('sign-in', () =>
+        stateModel().updateOne(
+          { _id: keyOf(this.name, id) },
+          {
+            $set: {
+              payload: JSON.stringify(rest),
+              grantId: payload.grantId ?? null,
+              accountId:
+                payload.accountId ??
+                payload.result?.login?.accountId ??
+                payload.session?.accountId ??
+                null,
+              expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
+            },
           },
-        },
-        { upsert: true },
+          { upsert: true },
+        ),
       );
     }
 
@@ -125,7 +134,9 @@ function createAdapter({ onReuse, InvalidGrant }) {
       if (this.name === 'Session') {
         return undefined;
       }
-      const stored = await stateModel().findById(keyOf(this.name, id)).lean();
+      const stored = await installationWork('sign-in', () =>
+        stateModel().findById(keyOf(this.name, id)).lean(),
+      );
       if (!stored || (stored.expiresAt != null && stored.expiresAt.getTime() <= Date.now())) {
         return undefined;
       }

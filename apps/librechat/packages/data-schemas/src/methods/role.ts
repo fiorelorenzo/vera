@@ -10,6 +10,7 @@ import type { CacheStore, IRole, IUser } from '~/types';
 import { scopedCacheKey, getTenantId, runAsSystem, SYSTEM_TENANT_ID } from '~/config/tenantContext';
 import { tenantPartitionFilter } from '~/models/plugins/tenantIsolation';
 import { EXTRA_ROLE_FIELDS } from '~/tenant/rolesHeld';
+import { installationWork } from '~/tenant/door';
 import { evictAuthUserDocsForUsers } from '~/utils/eviction';
 import { escapeRegExp } from '~/utils/string';
 import logger from '~/config/winston';
@@ -780,7 +781,9 @@ export function createRoleMethods(
       }
       const role = { ...partitioned, _id: target._id };
       const isStillTargeted = async () => (await Role.exists(role)) != null;
-      const reassignedUserIds = await reassignMembersToUser(roleName, isStillTargeted);
+      const reassignedUserIds = await installationWork('administration', () =>
+        reassignMembersToUser(roleName, isStillTargeted),
+      );
       let deleted: IRole | null;
       try {
         deleted = await Role.findOneAndDelete(role).lean<IRole>();
@@ -815,9 +818,11 @@ export function createRoleMethods(
   async function updateUsersByRole(oldRole: string, newRole: string): Promise<void> {
     const User = mongoose.models.User as Model<IUser>;
     const affectedUserIds = await findUserIdsByRole(oldRole);
-    await User.updateMany(roleMembersFilter(oldRole, 'updateUsersByRole'), {
-      $set: { role: newRole },
-    });
+    await installationWork('administration', () =>
+      User.updateMany(roleMembersFilter(oldRole, 'updateUsersByRole'), {
+        $set: { role: newRole },
+      }),
+    );
     await dropExtraRole(oldRole, 'updateUsersByRole');
     await invalidateAuthUserDocCache(affectedUserIds);
   }
@@ -828,18 +833,20 @@ export function createRoleMethods(
    */
   async function dropExtraRole(roleName: string, operation: string): Promise<void> {
     const User = mongoose.models.User as Model<IUser>;
-    await User.updateMany(
-      { extraRoles: roleName, ...tenantPartitionFilter(operation) },
-      { $pull: { extraRoles: roleName } },
+    await installationWork('administration', () =>
+      User.updateMany(
+        { extraRoles: roleName, ...tenantPartitionFilter(operation) },
+        { $pull: { extraRoles: roleName } },
+      ),
     );
   }
 
   /** The ids of the users holding `roleName` in the caller's tenant partition. */
   async function findUserIdsByRole(roleName: string): Promise<string[]> {
     const User = mongoose.models.User as Model<IUser>;
-    const users = await User.find(roleMembersFilter(roleName, 'findUserIdsByRole'))
-      .select('_id')
-      .lean();
+    const users = await installationWork('administration', () =>
+      User.find(roleMembersFilter(roleName, 'findUserIdsByRole')).select('_id').lean(),
+    );
     return users.map((u) => u._id.toString());
   }
 

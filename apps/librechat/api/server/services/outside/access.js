@@ -186,13 +186,16 @@ async function issued(grantId) {
  */
 async function end(grantId, reason) {
   const dead = WATCHED_ENDS.has(reason) ? { deadKeys: await tokenKeys(grantId) } : {};
-  const record = await accessModel()
-    .findOneAndUpdate(
-      { grantId, endedAt: null },
-      { $set: { endedAt: new Date(), endedReason: reason, ...dead } },
-      { new: true },
-    )
-    .lean();
+  /* TENANT-ONLY: an access is ended by its person, an administrator or a job; the caller has said which one. */
+  const record = await installationWork('grant-change', () =>
+    accessModel()
+      .findOneAndUpdate(
+        { grantId, endedAt: null },
+        { $set: { endedAt: new Date(), endedReason: reason, ...dead } },
+        { new: true },
+      )
+      .lean(),
+  );
   await destroyGrant(grantId);
   /* One never announced, its app's code never made, ends without a word as it began. */
   if (record && record.issued !== false) {
@@ -377,7 +380,9 @@ async function sweep() {
 /** The feature is off: nothing issued stays, and every open access ends. What was issued goes first, whatever fails after. */
 async function endAll() {
   await forgetIssued({});
-  const open = await accessModel().find({ endedAt: null }, 'grantId').lean();
+  const open = await installationWork('maintenance', () =>
+    accessModel().find({ endedAt: null }, 'grantId').lean(),
+  );
   for (const { grantId } of open) {
     await end(grantId, 'feature_off');
   }

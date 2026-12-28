@@ -19,7 +19,7 @@
  * claim of a person (`attemptedAt`, written before anything is read) is the only lock: two processes cannot both compute one person
  * inside an hour, and a person who cleared in between is never written.
  */
-const { logger, CHAT_SOURCE } = require('@librechat/data-schemas');
+const { logger, CHAT_SOURCE, installationWork } = require('@librechat/data-schemas');
 const { quickPromptsConfig } = require('./config');
 const { buildDigest, digestCollections } = require('./digest');
 const { computeSet, findingOf } = require('./compute');
@@ -69,19 +69,21 @@ function createQuickPromptsJob({
 
   /** The ids of the people with a conversation inside the active window, newest activity first, with that activity. */
   async function candidates(db, at) {
-    const rows = await db.conversations
-      .aggregate([
-        {
-          $match: {
-            updatedAt: { $gte: new Date(at - ACTIVE_WINDOW_MS) },
-            isTemporary: { $ne: true },
+    const rows = await installationWork('timed-job', () =>
+      db.conversations
+        .aggregate([
+          {
+            $match: {
+              updatedAt: { $gte: new Date(at - ACTIVE_WINDOW_MS) },
+              isTemporary: { $ne: true },
+            },
           },
-        },
-        { $group: { _id: '$user', last: { $max: '$updatedAt' } } },
-        { $sort: { last: -1 } },
-        { $limit: MAX_CANDIDATES },
-      ])
-      .toArray();
+          { $group: { _id: '$user', last: { $max: '$updatedAt' } } },
+          { $sort: { last: -1 } },
+          { $limit: MAX_CANDIDATES },
+        ])
+        .toArray(),
+    );
     return rows
       .filter((row) => typeof row._id === 'string' && row._id !== '')
       .map((row) => ({ userId: row._id, last: new Date(row.last) }));

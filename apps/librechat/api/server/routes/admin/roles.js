@@ -1,6 +1,6 @@
 const express = require('express');
 const { createAdminRolesHandlers } = require('@librechat/api');
-const { SystemCapabilities } = require('@librechat/data-schemas');
+const { SystemCapabilities, installationWork } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const { invalidateConfigCaches } = require('~/server/services/Config');
 const { requireJwtAuth } = require('~/server/middleware');
@@ -12,6 +12,12 @@ const requireAdminAccess = requireCapability(SystemCapabilities.ACCESS_ADMIN);
 const requireReadRoles = requireCapability(SystemCapabilities.READ_ROLES);
 const requireManageRoles = requireCapability(SystemCapabilities.MANAGE_ROLES);
 
+/* TENANT-ONLY: an administrator's reads and writes of other people's accounts, behind the capability checks below. */
+const administration =
+  (method) =>
+  (...args) =>
+    installationWork('administration', () => method(...args));
+
 const handlers = createAdminRolesHandlers({
   listRoles: db.listRoles,
   countRoles: db.countRoles,
@@ -20,13 +26,13 @@ const handlers = createAdminRolesHandlers({
   updateRoleByName: db.updateRoleByName,
   updateAccessPermissions: db.updateAccessPermissions,
   deleteRoleByName: db.deleteRoleByName,
-  findUser: db.findUser,
-  updateUser: db.updateUser,
+  findUser: administration(db.findUser),
+  updateUser: administration(db.updateUser),
   updateUsersByRole: db.updateUsersByRole,
   findUserIdsByRole: db.findUserIdsByRole,
   updateUsersRoleByIds: db.updateUsersRoleByIds,
-  listUsersByRole: db.listUsersByRole,
-  countUsersByRole: db.countUsersByRole,
+  listUsersByRole: administration(db.listUsersByRole),
+  countUsersByRole: administration(db.countUsersByRole),
   deleteConfig: db.deleteConfig,
   deleteAclEntries: db.deletePrincipalAclEntries,
   deleteGrantsForPrincipal: db.deleteGrantsForPrincipal,
