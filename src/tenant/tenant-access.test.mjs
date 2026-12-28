@@ -53,9 +53,9 @@ test("roles carry grants, voices and connectors that must exist; the admin role 
   assert.equal(ok.error, undefined);
   assert.deepEqual(ok.tenant.roles[0].grants, ["browser.use"]);
   assert.match(load((t) => { team(t); t.roles = [{ name: "sales", capabilities: {}, grants: ["settings.reed"] }]; }).error, /grants/);
-  assert.match(load((t) => { team(t); t.roles = [{ name: "sales", capabilities: {}, voices: ["ghost"] }]; }).error, /voice "ghost"/);
+  assert.match(load((t) => { team(t); t.roles = [{ name: "sales", capabilities: {}, voices: ["ghost"] }]; }).error, /agent "ghost"/);
   assert.match(load((t) => { team(t); t.roles = [{ name: "sales", capabilities: {}, connectors: ["ghost"] }]; }).error, /connector "ghost"/);
-  assert.match(load((t) => { team(t); t.access.member = { voices: ["ghost"] }; }).error, /access\.member lists voice "ghost"/);
+  assert.match(load((t) => { team(t); t.access.member = { voices: ["ghost"] }; }).error, /access\.member lists agent "ghost"/);
   assert.match(load((t) => { team(t); t.roles = [{ name: "boss", admin: true, capabilities: {}, grants: ["browser.use"] }]; }).error, /carries capability, system or section grants/);
 });
 
@@ -267,10 +267,10 @@ test("a voice may name its owner, mounts only that person's servers and the inst
   assert.equal(ok.error, undefined);
   assert.equal(ok.tenant.voices.find((v) => v.id === "support").owner, "sam@example.com");
   assert.deepEqual(accessForHead(ok.tenant).voiceOwners, { support: "sam@example.com" });
-  assert.match(load((t) => { owned(t); t.servers.find((s) => s.name === "example-notes").owner = "lee@example.com"; }).error, /voice "support" belongs to sam@example.com and mounts "example-notes", which belongs to lee@example.com/);
-  assert.match(load((t) => { owned(t); delete t.servers.find((s) => s.name === "example-notes").owner; }).error, /mounts "example-notes", which is shared: a personal voice mounts servers owned by the same person/);
-  assert.match(load((t) => { owned(t); t.voices.find((v) => v.id === "chat").subagents = { childVoices: ["support"], allowSelf: false }; }).error, /child voice "support", which belongs to sam@example.com/);
-  assert.match(load((t) => { t.voices[0].owner = "not an email"; }).error, /a voice owner must be an email address/);
+  assert.match(load((t) => { owned(t); t.servers.find((s) => s.name === "example-notes").owner = "lee@example.com"; }).error, /agent "support" belongs to sam@example.com and mounts "example-notes", which belongs to lee@example.com/);
+  assert.match(load((t) => { owned(t); delete t.servers.find((s) => s.name === "example-notes").owner; }).error, /mounts "example-notes", which is shared: a personal agent mounts servers owned by the same person/);
+  assert.match(load((t) => { owned(t); t.voices.find((v) => v.id === "chat").subagents = { childVoices: ["support"], allowSelf: false }; }).error, /child agent "support", which belongs to sam@example.com/);
+  assert.match(load((t) => { t.voices[0].owner = "not an email"; }).error, /an agent owner must be an email address/);
 });
 
 test("the head is told who may join under company sign-in, and only there", () => {

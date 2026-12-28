@@ -387,12 +387,12 @@ export async function checkSkills(tenant, { clientsDir = installClientsDir(), fe
   }
   if (body.repo?.dirty) return { name, status: "fail", reason: "the skills working copy has uncommitted changes" };
   const unscoped = tenant.voices.filter((v) => !(body.agents ?? []).includes(v.id)).map((v) => v.id);
-  if (unscoped.length) return { name, status: "fail", reason: `no agent id known for voice(s) ${unscoped.join(", ")}, so their skill scope is never written (run \`veractl sync\`)` };
+  if (unscoped.length) return { name, status: "fail", reason: `the head's id is not known for agent(s) ${unscoped.join(", ")}, so their skill scope is never written (run \`veractl sync\`)` };
   // The last scope write itself, not just the ids it was given: an id that names no agent document,
   // or a Mongo that was down, leaves that voice on the head's default of every skill.
   if (!body.scope) return { name, status: "fail", reason: "the service has not written any agent scope yet" };
   if (body.scope.error) return { name, status: "fail", reason: `the last scope write failed: ${body.scope.error}` };
-  if (body.scope.missing?.length) return { name, status: "fail", reason: `no agent document for voice(s) ${body.scope.missing.join(", ")}, so their skill scope is not written (stale agents.json? run \`veractl sync --write\`)` };
+  if (body.scope.missing?.length) return { name, status: "fail", reason: `the head holds no record for agent(s) ${body.scope.missing.join(", ")}, so their skill scope is not written (stale agents.json? run \`veractl sync --write\`)` };
   if (tenant.models.services.skills?.model && !body.learner) return { name, status: "fail", reason: "the learner is not running" };
   // Every person's library parses.
   const broken = body.libraries?.broken ?? [];

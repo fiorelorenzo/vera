@@ -7,7 +7,7 @@ Premi **Nuova chat**, scrivi nella casella in basso e premi Invio.
 ## Cosa fare
 
 1. Premi **Nuova chat** nella barra laterale.
-2. Scegli una voce, se ne vedi più di una ([Le voci](voices.md)).
+2. Scegli un agente, se ne vedi più di uno ([Gli agenti](voices.md)).
 3. Scrivi quello che ti serve. Invio per inviare, Maiusc+Invio per andare a capo.
 4. Per aggiungere un file o uno strumento, premi **Allega e strumenti** accanto alla casella.
 

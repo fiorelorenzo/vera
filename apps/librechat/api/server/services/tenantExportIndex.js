@@ -47,7 +47,7 @@ const TEXTS = {
       'delegated-work': 'Cards you handed to Vera Code',
       browsers: 'Names of your browser profiles',
       'linked-accounts': 'Accounts you linked',
-      connectors: 'Your own connectors and voices',
+      connectors: 'Your own connectors and agents',
       roster: 'Your roles and grants',
     },
     WITHHELD: {
@@ -113,7 +113,7 @@ const TEXTS = {
       'delegated-work': 'Le card che hai affidato a Vera Code',
       browsers: 'I nomi dei tuoi profili del browser',
       'linked-accounts': 'Gli account che hai collegato',
-      connectors: 'I tuoi connettori e le tue voci',
+      connectors: 'I tuoi connettori e i tuoi agenti',
       roster: 'I tuoi ruoli e permessi',
     },
     WITHHELD: {

@@ -233,7 +233,7 @@ describe('ApprovalLedgerView', () => {
 
     const [, rejected] = screen.getAllByTestId('ledger-row');
     expect(rejected.textContent).toContain('Anna Conti');
-    expect(rejected.textContent).toContain('voice Seaview');
+    expect(rejected.textContent).toContain('agent Seaview');
     expect(rejected.textContent).toContain('Reason: wrong customer');
     expect(rejected.textContent).toContain('stripe-production');
   });

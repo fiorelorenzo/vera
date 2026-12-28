@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chatStrings } from "./chat-strings.mjs";
-import { checkClientLocales, checkPhrasebooks, flattenKeys } from "./i18n-parity.mjs";
+import { checkClientLocales, checkPhrasebooks, checkVoiceWords, flattenKeys } from "./i18n-parity.mjs";
 
 test("a client key in en and not in it is named; plural forms one side lacks are not a loss", () => {
   const en = { a: "A", b: "B", n_one: "1", n_other: "many" };
@@ -31,4 +31,12 @@ test("a phrasebook table lacking a nested key the other has fails in both direct
 
 test("the real phrasebook tables carry the same keys", () => {
   assert.deepEqual(checkPhrasebooks(chatStrings("en"), chatStrings("it")), []);
+});
+
+test("a value that says voice where people read agent is named; speech and entries are allowed by key", () => {
+  const found = checkVoiceWords({ com_a: "Choose a voice", com_b: "Voice {{voice}}", com_c: "Choose {{voices}}", com_nav_voice_select: "Voice" }, "en");
+  assert.equal(found.length, 2);
+  assert.match(found[0], /"com_a"/);
+  assert.match(found[1], /"com_b"/);
+  assert.equal(checkVoiceWords({ com_a: "Scegli le voci" }, "it").length, 1);
 });

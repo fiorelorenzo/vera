@@ -2,7 +2,7 @@
 
 # Trackers: one server per workspace
 
-A voice that reads or writes tickets mounts a tracker server. The rule that matters is the name:
+An agent that reads or writes tickets mounts a tracker server. The rule that matters is the name:
 **the server name is the WORKSPACE, not the client directory that holds the key**, because the
 model reads the tool name.
 
@@ -12,14 +12,14 @@ The same remote endpoint serves every Linear workspace; what differs is the bear
 whole hazard: the keys are indistinguishable by shape (`lin_api_...`) and the wrong one
 authenticates perfectly while writing into the wrong client's tracker. So a tenant with three
 workspaces has three servers (`linear-main`, `linear-studio`, `linear-client`), each with its
-own credential ref, and each mounted only on the voice that belongs to that workspace.
+own credential ref, and each mounted only on the agent that belongs to that workspace.
 
-Loading all of a tracker's tools eagerly costs about 50,000 tokens of schema per workspace, so a voice lists only the two or three reads it needs as `eager` and everything else goes through `tool_search`.
+Loading all of a tracker's tools eagerly costs about 50,000 tokens of schema per workspace, so an agent lists only the two or three reads it needs as `eager` and everything else goes through `tool_search`.
 
-Adding a workspace is one server entry in the tenant file with its own credential reference, mounted on the voices that belong to it. A workspace with no credential yet is simply not mounted. `veractl doctor` checks each one with a real call (`ListTeams`) and the key it carries. Linear renamed its tools (`list_issues` is `ListIssues`, `get_issue` is `RetrieveEntities`): a rule that asks follows a name that only changed case (`docs/develop/write-approval-gate.md`, "When a connector changes its tools"), and an `eager` name written the former way (`list_issues`) still loads `ListIssues` where the voice has room for it. A name with no twin, a `keep` and a healthcheck are for the tenant file to update.
+Adding a workspace is one server entry in the tenant file with its own credential reference, mounted on the agents that belong to it. A workspace with no credential yet is simply not mounted. `veractl doctor` checks each one with a real call (`ListTeams`) and the key it carries. Linear renamed its tools (`list_issues` is `ListIssues`, `get_issue` is `RetrieveEntities`): a rule that asks follows a name that only changed case (`docs/develop/write-approval-gate.md`, "When a connector changes its tools"), and an `eager` name written the former way (`list_issues`) still loads `ListIssues` where the agent has room for it. A name with no twin, a `keep` and a healthcheck are for the tenant file to update.
 
 When two trackers share a ticket prefix on purpose (an internal one and a product one), a bare
-`ACME-42` is ambiguous: the voice's prompt must say that every reference names which tracker it
+`ACME-42` is ambiguous: the agent's prompt must say that every reference names which tracker it
 means.
 
 ## A product tracker read by non-technical stakeholders (Jira)
@@ -50,4 +50,4 @@ own UI through a browser mount (`docs/develop/servers/browser-profile.md`) than 
 when that server cannot reply to a specific comment, its `@` mentions do not reliably become
 mention nodes (the person is not notified), or an add-comment call can return an id for a comment
 that never appeared. The server then stays for reads and transitions. The rule belongs in the
-voice's prompt, which every voice renders, so it needs no tool-level gate.
+agent's prompt, which every agent renders, so it needs no tool-level gate.

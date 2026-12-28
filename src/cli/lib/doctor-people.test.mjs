@@ -37,7 +37,7 @@ test("a person renamed only at the provider is found with what they hold, and th
   const row = await checkPeopleAddresses(tenant, { accounts: accounts("susan@example.org") });
   assert.equal(row.name, "people-addresses");
   assert.equal(row.status, "warn", "a warning: it must not fail an apply");
-  assert.match(row.reason, /^1 account was renamed at the provider and not in the file: they are a member now and have lost 1 voice, 1 server .* 0 keys and 1 push route between them\. Change the address in Settings/);
+  assert.match(row.reason, /^1 account was renamed at the provider and not in the file: they are a member now and have lost 1 agent, 1 server .* 0 keys and 1 push route between them\. Change the address in Settings/);
   // The report is job output readable with settings.read: no address, person or voice is named in it.
   assert.doesNotMatch(row.reason, /susan|sue|notes|browser-studio|example/);
 });

@@ -143,7 +143,7 @@ export function createEgressProxy({ rules = [], mode = "allowlist", resolve = as
     }
     if (mode === "allowlist") {
       if (isIP(host)) return { ok: false, reason: "an address literal is never on the allowlist" };
-      if (!isAllowed(rules, host, port)) return { ok: false, reason: "host not on this voice's allowlist" };
+      if (!isAllowed(rules, host, port)) return { ok: false, reason: "host not on this agent's allowlist" };
     }
     let addresses;
     try {

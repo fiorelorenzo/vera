@@ -67,7 +67,7 @@ With `commercial-mode: false` the proxy writes each refused request whole, the c
 
 ## Web search through the proxy
 
-A voice on a plan searches the web with its model's own tool, with no MCP call (`docs/develop/servers/websearch.md`): a Claude plan sends Anthropic's `web_search_20250305` server tool to `/v1/messages`, a ChatGPT plan switches the turn to `/v1/responses` with `{ "type": "web_search" }`. Both are answered through this proxy. When you move the pinned image, include one native search of each kind in the proof.
+An agent on a plan searches the web with its model's own tool, with no MCP call (`docs/develop/servers/websearch.md`): a Claude plan sends Anthropic's `web_search_20250305` server tool to `/v1/messages`, a ChatGPT plan switches the turn to `/v1/responses` with `{ "type": "web_search" }`. Both are answered through this proxy. When you move the pinned image, include one native search of each kind in the proof.
 
 ## Titles, cloaking and the date
 
@@ -100,7 +100,7 @@ and taking one away stops its use on the next request. How, and why this way (`d
   (else the earliest-added usable one they hold), even when it is at its limit, so the turn fails with that account's own limit message
   instead of moving to another; it answers `[]` when that account is not usable or no longer theirs. Every caller tries only what `route`
   returns, so the head and any other caller honour it without a rule of their own.
-- **Which model, before which account.** A chat on a plan voice and a job made for a person ask the same service which
+- **Which model, before which account.** A chat on a plan agent and a job made for a person ask the same service which
   model of theirs they run on (`GET /v1/accounts/model`, `docs/develop/servers/settings.md`). The head asks with `route=1`, and the
   first call of the run takes the accounts that came with the answer instead of asking `route` again.
 - **While a service restarts.** An update or a Settings change replaces the Settings service or the proxy under chats that are running. A
@@ -123,7 +123,7 @@ The skills learner, project notes and the websearch service do jobs for one pers
   limit (429) or a signed-out account (401, 403) makes the service try the next one, and anything else stops. An error text never carries the key or a prefix.
 - **Which files.** A service is given the client key and every API provider's key (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`), never the management key.
 - **Nothing usable** is a wait with the reason, never a fallback to another account or provider. Background work also waits while the plan is above 80% of a window.
-- **Web search** goes the same way as by a voice: Anthropic's `web_search_20250305` server tool to `/v1/messages` for a Claude plan, `{ "type": "web_search" }` to
+- **Web search** goes the same way as by an agent: Anthropic's `web_search_20250305` server tool to `/v1/messages` for a Claude plan, `{ "type": "web_search" }` to
   `/v1/responses` for a ChatGPT plan ("Web search through the proxy" above).
 
 ## The memory role holds an account

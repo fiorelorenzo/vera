@@ -7,7 +7,7 @@ Press **New chat**, type in the box at the bottom and press Enter.
 ## Do this
 
 1. Press **New chat** in the side bar.
-2. Choose a voice, if you see more than one ([Voices](voices.md)).
+2. Choose an agent, if you see more than one ([Agents](voices.md)).
 3. Type what you need. Press Enter to send, Shift+Enter for a new line.
 4. To add a file or a tool, press **Attach and tools** next to the box.
 

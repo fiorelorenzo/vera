@@ -179,7 +179,7 @@ describe('a member who may add connectors and has none', () => {
     expect(mockGet).toHaveBeenCalledWith(`${BASE}/connections`);
     expect(screen.getByRole('heading', { level: 2, name: 'Connections' })).toBeTruthy();
     expect(buttons('Add a connector')).toHaveLength(1);
-    expect(screen.queryByText(/No voice uses it yet/)).toBeNull();
+    expect(screen.queryByText(/No agent uses it yet/)).toBeNull();
     fireEvent.click(buttons('Add a connector')[0]);
     expect(await screen.findByTestId('supported-wizard')).toBeTruthy();
     expect(location).toContain('add=supported');
@@ -291,7 +291,7 @@ describe('a member with connectors of their own', () => {
     // Nobody: the save is off and the page says why.
     fireEvent.click(screen.getByRole('checkbox', { name: /Vera/ }));
     expect(save.disabled).toBe(true);
-    expect(screen.getByRole('alert').textContent).toBe('Pick at least one voice.');
+    expect(screen.getByRole('alert').textContent).toBe('Pick at least one agent.');
     fireEvent.click(screen.getByRole('checkbox', { name: /Acme/ }));
     expect(save.disabled).toBe(false);
     fireEvent.click(save);
@@ -325,7 +325,7 @@ describe('a member with connectors of their own', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Edit Notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove this connector' }));
     expect(screen.getByText('Remove Notes?')).toBeTruthy();
-    expect(screen.queryByText(/These voices can no longer use it/)).toBeNull();
+    expect(screen.queryByText(/These agents can no longer use it/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Remove it' }));
     await waitFor(() => expect(mockPost).toHaveBeenCalled());
     expect(mockPost).toHaveBeenCalledWith(`${BASE}/connections/changes`, {

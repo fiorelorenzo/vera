@@ -178,7 +178,7 @@ test("a made profile's volume is refused when its labels are not what the harnes
   assert.match(refused((b) => { b.Labels["com.vera.browser.egress"] = "public"; }), /not one the browser harness sets/, "a made profile cannot name its own way out");
   assert.match(refused((b) => { b.Labels["com.example.owner"] = "x"; }), /not one the browser harness sets/);
   assert.match(refused(() => {}, "vera-browser-vera--shop--workspace"), /only a profile volume carries the labels of a made profile/);
-  assert.match(refused((b) => { b.Labels["com.vera.browser.profile"] = "chat"; }, "vera-browser-vera--chat--profile"), /voice of the tenant file/);
+  assert.match(refused((b) => { b.Labels["com.vera.browser.profile"] = "chat"; }, "vera-browser-vera--chat--profile"), /agent of the tenant file/);
   assert.match(refused((b) => { delete b.Labels["com.vera.browser"]; }), /not labelled com.vera.browser=true/);
 });
 

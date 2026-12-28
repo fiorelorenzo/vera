@@ -78,7 +78,7 @@ test("reset --voice resets only that browser; an unknown voice is refused before
     assert.deepEqual(browsers.calls, [["reset", "outpost"]]);
     assert.match(lines[0], /reset outpost: container was absent, profile volume deleted/);
 
-    await assert.rejects(runBrowser({ repoRoot: "/nonexistent", tenant: "acme", subcommand: "reset", voice: "ghost", out: () => {}, browsers }), /no container browser for voice or profile "ghost"/);
+    await assert.rejects(runBrowser({ repoRoot: "/nonexistent", tenant: "acme", subcommand: "reset", voice: "ghost", out: () => {}, browsers }), /no container browser for agent or profile "ghost"/);
     assert.equal(browsers.calls.length, 1);
   });
 });

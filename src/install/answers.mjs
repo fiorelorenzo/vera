@@ -75,12 +75,12 @@ export const INSTALL_USAGE = `usage: veractl install [options]
   --residency eu             prompts stay in the EU: the models are eu. inference profiles in an EU region (bedrock)
   --base-url <url>           the address of the endpoint, such as http://10.0.0.20:8000/v1 (openai-compatible)
   --model-api-key-file <f>   file holding the endpoint's key; or MODEL_API_KEY; any text if the server asks for none (openai-compatible)
-  --chat-model <id>          the chat voice's model (default claude-opus-5; required on bedrock and openai-compatible)
+  --chat-model <id>          the chat agent's model (default claude-opus-5; required on bedrock and openai-compatible)
   --titles-model <id>        the small model: titles and memory (default claude-sonnet-5; else the chat model)
   --max-context-tokens <n>   what the models take (default 200000; openai-compatible 128000)
   --max-output-tokens <n>    what they write at most (default 32000; openai-compatible 16000)
   --features <preset>        ${FEATURE_PRESETS.join(" | ")}  (default standard)
-  --browser-host <host>      a host the chat voice's browser may reach (repeatable; full preset)
+  --browser-host <host>      a host Vera's browser may reach (repeatable; full preset)
   --admin-email <address>    the first admin's sign-in
   --admin-name <name>        the first admin's display name
   --admin-password-file <f>  file holding the admin's password; or VERA_ADMIN_PASSWORD; else generated and printed once

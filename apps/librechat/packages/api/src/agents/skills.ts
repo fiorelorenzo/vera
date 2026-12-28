@@ -369,7 +369,7 @@ function voiceOfAgent(agentId: string | undefined): string | undefined {
       voiceMap =
         parsed != null && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
     } catch {
-      logger.warn('[skills] TENANT_VOICE_AGENTS is not valid JSON; no voice gets library skills');
+      logger.warn('[skills] TENANT_VOICE_AGENTS is not valid JSON; no agent gets library skills');
       voiceMap = {};
     }
   }
