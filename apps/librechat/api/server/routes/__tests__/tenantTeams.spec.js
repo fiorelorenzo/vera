@@ -25,9 +25,13 @@ const ACCESS = {
   ],
 };
 
+/* Loaded before any hook: compiling the built packages for the first time, on a busy machine, takes longer than a hook's time. */
+require('@librechat/data-schemas').createModels(mongoose);
+const db = require('~/models');
+const app = express();
+app.use('/teams', require('../tenantTeams'));
+
 let server;
-let app;
-let db;
 const users = {};
 global.teamsUsers = users;
 
@@ -38,10 +42,6 @@ beforeAll(async () => {
   process.env.TENANT_TEAMS_SECOND_FOR_TESTS = 'true';
   server = await MongoMemoryServer.create();
   await mongoose.connect(server.getUri());
-  require('@librechat/data-schemas').createModels(mongoose);
-  db = require('~/models');
-  app = express();
-  app.use('/teams', require('../tenantTeams'));
   for (const name of ['ada', 'bob', 'cyn', 'dan', 'eve']) {
     const account = await mongoose.models.User.create({
       name,
@@ -142,6 +142,14 @@ describe('two teams', () => {
     expect(held.body.code).toBe('role_held');
   });
 
+  it('gives a team twenty roles of its own beside the built-in ones, and no more', async () => {
+    const add = (name) => as('bob', 'post', `/${blue}/roles`).send({ name, can: [] });
+    for (let i = 0; i < 20; i += 1) {
+      expect((await add(`Role ${i}`)).status).toBe(201);
+    }
+    expect((await add('One more')).body.code).toBe('too_many');
+  });
+
   it('never leaves a team without an owner, two leaving at once included', async () => {
     expect((await as('ada', 'delete', `/${red}/members/${users.ada.id}`)).body.code).toBe(
       'last_owner',
@@ -161,7 +169,8 @@ describe('two teams', () => {
     expect((await as('bob', 'post', `/${blue}/close`).send({ name: 'blue' })).body.code).toBe(
       'name_mismatch',
     );
-    await as('bob', 'post', `/${blue}/close`).send({ name: 'Blue' }).expect(200);
+    const closed = await as('bob', 'post', `/${blue}/close`).send({ name: 'Blue' }).expect(200);
+    expect(closed.body).toEqual({ moved: [] });
     expect((await as('bob', 'get', `/${blue}`)).status).toBe(404);
     expect((await as('eve', 'get', '')).body.teams).toEqual([]);
   });

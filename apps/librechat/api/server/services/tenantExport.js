@@ -17,7 +17,7 @@ const https = require('node:https');
 const path = require('path');
 const { createHash, randomBytes, randomUUID } = require('node:crypto');
 const mongoose = require('mongoose');
-const { logger, runAsSystem, installationWork } = require('@librechat/data-schemas');
+const { logger, runAsSystem, runAsPerson, installationWork } = require('@librechat/data-schemas');
 const { exportHeaders } = require('./tenantIdentity');
 const { tenantSchema } = require('./tenantScope');
 const { createStaging, readBundle, zip } = require('./tenantExportBundle');
@@ -444,13 +444,14 @@ function createExports(deps) {
         return fail();
       }
       try {
-        const account = await deps.accountOf(job.userId);
+        /* The bundle is built as the person it is for: whatever else it reached would be judged as their query is. */
+        const account = await runAsPerson(job.userId, () => deps.accountOf(job.userId));
         if (!account) {
           await removeFiles(ref);
           await Jobs.deleteOne({ ref });
           return;
         }
-        const { skipped } = await prepare(job, account, fence);
+        const { skipped } = await runAsPerson(job.userId, () => prepare(job, account, fence));
         const { size } = await fs.promises.stat(archiveOf(ref));
         const written = await Jobs.updateOne(
           { ref, state: 'preparing' },

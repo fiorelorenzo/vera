@@ -1,4 +1,4 @@
-import { ResourceCapabilityMap } from '@librechat/data-schemas';
+import { openGranted, installationWork, ResourceCapabilityMap } from '@librechat/data-schemas';
 import {
   Permissions,
   PermissionBits,
@@ -57,7 +57,8 @@ export async function getAgentMemoryPartitionAccess({
   checkPermission,
 }: AgentMemoryPartitionAccessParams): Promise<AgentMemoryPartitionAccess> {
   const [agent, canManageAgents, canUseAgents] = await Promise.all([
-    getAgent({ id: agentId }, { _id: 1 }),
+    /* TENANT-ONLY: the record is looked up to ask for its grant. */
+    installationWork('grant-check', () => getAgent({ id: agentId }, { _id: 1 })),
     hasCapability(user, ResourceCapabilityMap[ResourceType.AGENT]).catch(() => false),
     checkAccess({
       req,
@@ -74,18 +75,20 @@ export async function getAgentMemoryPartitionAccess({
   if (!agent) {
     return 'not_found';
   }
-  if (canManageAgents) {
-    return 'allowed';
+  const canViewAgent =
+    canManageAgents ||
+    (await checkPermission({
+      userId: user.id,
+      role: user.role,
+      resourceType: ResourceType.AGENT,
+      resourceId: agent._id,
+      requiredPermission: PermissionBits.VIEW,
+    }));
+  if (!canViewAgent) {
+    return 'denied';
   }
-
-  const canViewAgent = await checkPermission({
-    userId: user.id,
-    role: user.role,
-    resourceType: ResourceType.AGENT,
-    resourceId: agent._id,
-    requiredPermission: PermissionBits.VIEW,
-  });
-  return canViewAgent ? 'allowed' : 'denied';
+  openGranted(ResourceType.AGENT, { _id: agent._id, id: agentId }, PermissionBits.VIEW, user.id);
+  return 'allowed';
 }
 
 export function createAgentMemoryPartitionMiddleware({

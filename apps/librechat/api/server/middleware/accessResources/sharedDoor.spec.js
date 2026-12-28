@@ -13,7 +13,7 @@ const {
   createMethods,
   tenantStorage,
 } = require('@librechat/data-schemas');
-const { createSharedLinkAccessMiddleware } = require('@librechat/api');
+const { openSharedAssistant, createSharedLinkAccessMiddleware } = require('@librechat/api');
 const { ResourceType, AccessRoleIds, PrincipalType } = require('librechat-data-provider');
 const { grantPermission, findAccessibleResources } = require('~/server/services/PermissionService');
 const { canAccessResource } = require('./canAccessResource');
@@ -87,7 +87,7 @@ const grant = (resourceType, resourceId, accessRoleId) =>
 
 const revoke = (resourceId) => models.AclEntry.deleteMany({ resourceId });
 
-const openedPass = () => tenantStorage.getStore().opened.at(-1);
+const openedPass = () => tenantStorage.getStore().opened.at(-1).pass;
 
 describe('records shared by a grant', () => {
   const KINDS = [
@@ -137,15 +137,15 @@ describe('records shared by a grant', () => {
 
     await asViewer(async () => {
       expect(await through(gate, req())).toBe(403);
-      expect(isOpened(collection, { _id: mine._id })).toBe(false);
+      expect(isOpened(collection, 'find', { _id: mine._id })).toBe(false);
     });
 
     await grant(kind.resourceType, mine._id, kind.role);
     await asViewer(async () => {
       expect(await through(gate, req())).toBe('open');
-      expect(isOpened(collection, { _id: mine._id })).toBe(true);
-      expect(isOpened(collection, { _id: other._id })).toBe(false);
-      expect(isOpened(collection, { author: owner._id })).toBe(false);
+      expect(isOpened(collection, 'find', { _id: mine._id })).toBe(true);
+      expect(isOpened(collection, 'find', { _id: other._id })).toBe(false);
+      expect(isOpened(collection, 'find', { author: owner._id })).toBe(false);
       const pass = openedPass();
       await expect(readThrough(pass, () => Model.findById(mine._id).lean())).resolves.toBeTruthy();
       await expect(readThrough(pass, () => Model.findById(other._id))).rejects.toThrow(PassError);
@@ -158,7 +158,43 @@ describe('records shared by a grant', () => {
     await revoke(mine._id);
     await asViewer(async () => {
       expect(await through(gate, req())).toBe(403);
-      expect(isOpened(collection, { _id: mine._id })).toBe(false);
+      expect(isOpened(collection, 'find', { _id: mine._id })).toBe(false);
+    });
+  });
+
+  it('lets no grant to see a record excuse a change to it, nor anybody else read through it', async () => {
+    const mine = await stored(models.Agent, { id: 'agent_one', author: owner._id });
+    const gate = (requiredPermission) =>
+      canAccessResource({
+        resourceType: ResourceType.AGENT,
+        requiredPermission,
+        idResolver: (id) => models.Agent.findById(id).lean(),
+      });
+    const req = () => ({ params: { resourceId: String(mine._id) }, user: viewer });
+    const filter = { _id: mine._id };
+    const changes = ['updateOne', 'updateMany', 'deleteOne', 'findOneAndDelete', 'replaceOne'];
+
+    await grant(ResourceType.AGENT, mine._id, AccessRoleIds.AGENT_VIEWER);
+    await asViewer(async () => {
+      expect(await through(gate(1), req())).toBe('open');
+      expect(isOpened('agents', 'find', filter)).toBe(true);
+      for (const operation of changes) {
+        expect(isOpened('agents', operation, filter)).toBe(false);
+      }
+      /* The same request's context, carried on for another person: the record was not opened to them. */
+      await tenantStorage.run({ ...tenantStorage.getStore(), userId: owner.id }, async () => {
+        expect(isOpened('agents', 'find', filter)).toBe(false);
+      });
+    });
+
+    await revoke(mine._id);
+    await grant(ResourceType.AGENT, mine._id, AccessRoleIds.AGENT_EDITOR);
+    await asViewer(async () => {
+      expect(await through(gate(2), req())).toBe('open');
+      for (const operation of changes) {
+        const removal = operation.includes('delete') || operation.includes('Delete');
+        expect(isOpened('agents', operation, filter)).toBe(!removal);
+      }
     });
   });
 
@@ -176,13 +212,36 @@ describe('records shared by a grant', () => {
 
     await asViewer(async () => {
       expect((await list(viewer)).map(String)).toEqual([String(mine._id)]);
-      expect(isOpened('agents', { _id: { $in: [mine._id] } })).toBe(true);
-      expect(isOpened('agents', { _id: { $in: [mine._id, other._id] } })).toBe(false);
+      expect(isOpened('agents', 'find', { _id: { $in: [mine._id] } })).toBe(true);
+      expect(isOpened('agents', 'find', { _id: { $in: [mine._id, other._id] } })).toBe(false);
     });
     /* A list of somebody else's grants opens nothing to the one asking. */
     await tenantStorage.run({ userId: owner.id }, async () => {
       await list(viewer);
-      expect(isOpened('agents', { _id: mine._id })).toBe(false);
+      expect(isOpened('agents', 'find', { _id: mine._id })).toBe(false);
+    });
+  });
+
+  it('counts a read of an empty list as opened, and an assistant only where the endpoint shares it', async () => {
+    await asViewer(async () => {
+      await findAccessibleResources({
+        userId: viewer.id,
+        role: viewer.role,
+        resourceType: ResourceType.AGENT,
+        requiredPermissions: 1,
+      });
+      expect(isOpened('agents', 'find', { _id: { $in: [] } })).toBe(true);
+      expect(isOpened('agents', 'find', { _id: owner._id })).toBe(false);
+
+      const endpoints = { assistants: {}, azureAssistants: { privateAssistants: true } };
+      openSharedAssistant(endpoints, 'azureAssistants', 'asst_private');
+      openSharedAssistant(endpoints, undefined, 'asst_private');
+      openSharedAssistant(endpoints, 'agents', 'asst_private');
+      expect(isOpened('assistants', 'find', { assistant_id: 'asst_private' })).toBe(false);
+      openSharedAssistant(endpoints, 'assistants', 'asst_shared');
+      expect(isOpened('assistants', 'updateOne', { assistant_id: 'asst_shared' })).toBe(true);
+      expect(isOpened('actions', 'find', { assistant_id: 'asst_shared' })).toBe(true);
+      expect(isOpened('assistants', 'find', { assistant_id: 'asst_private' })).toBe(false);
     });
   });
 
@@ -209,6 +268,8 @@ describe('records shared by a grant', () => {
       () => models.Action.find({ agent_id: 'agent_two' }),
       () => models.Conversation.find({ user: owner.id }),
       () => models.File.updateOne({ file_id: 'its-file' }, { $set: { filename: 'x' } }),
+      () => models.Agent.updateOne({ _id: agent._id }, { $set: { name: 'theirs' } }),
+      () => models.Agent.deleteOne({ _id: agent._id }),
       () => models.File.aggregate([{ $match: { file_id: 'its-file' } }]),
     ]) {
       await expect(readThrough(pass, past)).rejects.toThrow(PassError);
@@ -269,8 +330,28 @@ describe('a shared chat', () => {
       await expect(
         readThrough(pass, () => models.File.findOne({ file_id: 'other-file' })),
       ).rejects.toThrow(PassError);
+      for (const past of [
+        () => models.SharedLink.deleteOne({ _id: mine._id }),
+        () => models.SharedLink.updateOne({ _id: mine._id }, { $set: { title: 'theirs' } }),
+        () =>
+          models.SharedLink.updateOne(
+            { _id: mine._id },
+            { $set: { fileSnapshots: [] } },
+            { upsert: true },
+          ),
+      ]) {
+        await expect(readThrough(pass, past)).rejects.toThrow(PassError);
+      }
       await expect(
-        readThrough(pass, () => models.SharedLink.deleteOne({ _id: mine._id })),
+        readThrough(pass, () => db.markSharedLinkSeen(mine._id, viewer.id)),
+      ).resolves.toBeUndefined();
+      /* A refused read is a fault, not a link or a file that is not there. */
+      const elsewhere = passOf('chat', { _id: other._id, shareId: other.shareId });
+      await expect(
+        readThrough(elsewhere, () => db.backfillSharedLinkFiles(mine.shareId)),
+      ).rejects.toThrow(PassError);
+      await expect(
+        readThrough(elsewhere, () => db.getSharedMessages(mine.shareId, mine._id)),
       ).rejects.toThrow(PassError);
       await expect(
         readThrough(pass, () => models.Message.find({ conversationId: other.conversationId })),
@@ -299,8 +380,8 @@ describe('a shared project', () => {
     await grant(ResourceType.PROJECT, mine._id, AccessRoleIds.PROJECT_VIEWER);
     await asViewer(async () => {
       expect(await read()).toMatchObject({ name: 'one', access: 'viewer' });
-      expect(isOpened('chatprojects', { _id: mine._id })).toBe(true);
-      expect(isOpened('chatprojects', { _id: other._id })).toBe(false);
+      expect(isOpened('chatprojects', 'find', { _id: mine._id })).toBe(true);
+      expect(isOpened('chatprojects', 'find', { _id: other._id })).toBe(false);
       await expect(
         readThrough(openedPass(), () => models.ChatProject.findById(other._id)),
       ).rejects.toThrow(PassError);
@@ -328,8 +409,8 @@ describe('a file of a shared agent', () => {
     await grant(ResourceType.AGENT, agent._id, AccessRoleIds.AGENT_VIEWER);
     await asViewer(async () => {
       expect(await download('its-file')()).toBe('open');
-      expect(isOpened('files', { file_id: 'its-file' })).toBe(true);
-      expect(isOpened('files', { file_id: 'another-file' })).toBe(false);
+      expect(isOpened('files', 'find', { file_id: 'its-file' })).toBe(true);
+      expect(isOpened('files', 'find', { file_id: 'another-file' })).toBe(false);
       await expect(
         readThrough(openedPass(), () => models.File.findOne({ file_id: 'another-file' })),
       ).rejects.toThrow(PassError);

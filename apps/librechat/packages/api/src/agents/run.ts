@@ -173,6 +173,7 @@ import {
 import type { SubagentTools } from '~/agents/discoveryRestore'; // TENANT-ONLY
 import { TURN_TIME_NOTE } from '~/agents/currentDateTime'; // TENANT-ONLY
 import { describeDeferredTools } from '~/agents/deferredToolRoster'; // TENANT-ONLY
+import { loadForDelegation } from '~/agents/delegatedLoading'; // TENANT-ONLY
 import type { ModelCallTimingCallback, TurnTimer } from '~/agents/turnTiming'; // TENANT-ONLY
 import { getBuiltInBaseURL } from '~/endpoints/openai/initialize';
 import { getProviderConfig } from '~/endpoints/config/providers';
@@ -2932,12 +2933,37 @@ export async function createRun({
     );
 
     /**
+     * Subagent children: hand the child a deep-enough clone of the
+     * registry so later parent-graph builds (e.g. when the same
+     * agent also appears as a handoff target in the outer loop)
+     * can't mutate `defer_loading` on tool definitions the child
+     * already holds a reference to. Clone the `Map` *and* each
+     * `LCTool` — `overrideDeferLoadingForDiscoveredTools` writes
+     * through to the tool object itself, so a shallow Map copy
+     * alone wouldn't isolate the flag.
+     */
+    const childSurface =
+      isSubagent && agent.toolRegistry
+        ? cloneSubagentToolSurface(agent.toolRegistry, agent.toolDefinitions ?? [])
+        : undefined;
+    const agentRegistry = childSurface?.toolRegistry ?? agent.toolRegistry;
+    /** TENANT-ONLY: what a delegated voice holds from its first step (`delegatedLoading.ts`), before anything reads what is deferred. */
+    const agentDefinitions =
+      childSurface == null
+        ? (agent.toolDefinitions ?? [])
+        : loadForDelegation(
+            childSurface.toolRegistry,
+            childSurface.toolDefinitions,
+            appConfig?.mcpConfig,
+          );
+
+    /**
      * TENANT-ONLY: the names of the tools behind `tool_search` (`deferredToolRoster.ts`), read before a later turn marks anything
      * discovered. The same text goes to the primary agent and to a subagent.
      */
     const systemContent = [
       [toolInstructions, agent.instructions ?? ''].join('\n').trim(),
-      describeDeferredTools(agent.toolRegistry),
+      describeDeferredTools(agentRegistry),
     ]
       .filter((part) => part !== '')
       .join('\n\n');
@@ -2983,15 +3009,15 @@ export async function createRun({
      * undo registry writes).
      */
     /** TENANT-ONLY: deferred definitions last, so a tool loaded mid-run joins the tool list after the ones already cached. */
-    let toolDefinitions = deferredDefinitionsLast(agent.toolDefinitions ?? []);
-    let toolRegistry = agent.toolRegistry;
+    let toolDefinitions = deferredDefinitionsLast(agentDefinitions);
+    let toolRegistry = agentRegistry;
     /** TENANT-ONLY: what is behind `tool_search` as the run is built, before anything loads. */
     const behindSearch = toolDefinitions.filter(
       (definition) =>
         definition.defer_loading === true &&
         (definition.allowed_callers == null || definition.allowed_callers.includes('direct')),
     );
-    const builtRegistry = new Map(agent.toolRegistry);
+    const builtRegistry = new Map(agentRegistry);
     if (!isSubagent && discoveredTools.size > 0 && agent.toolRegistry) {
       /**
        * TENANT-ONLY: the SDK binds a discovered tool behind the tool list's cache breakpoint and `keepDiscoveredTools` keeps it
@@ -3012,20 +3038,6 @@ export async function createRun({
           toolDefinitions = [...toolDefinitions, toolDef];
         }
       }
-    } else if (isSubagent && agent.toolRegistry) {
-      /**
-       * Subagent children: hand the child a deep-enough clone of the
-       * registry so later parent-graph builds (e.g. when the same
-       * agent also appears as a handoff target in the outer loop)
-       * can't mutate `defer_loading` on tool definitions the child
-       * already holds a reference to. Clone the `Map` *and* each
-       * `LCTool` — `overrideDeferLoadingForDiscoveredTools` writes
-       * through to the tool object itself, so a shallow Map copy
-       * alone wouldn't isolate the flag.
-       */
-      const childSurface = cloneSubagentToolSurface(agent.toolRegistry, toolDefinitions);
-      toolRegistry = childSurface.toolRegistry;
-      toolDefinitions = childSurface.toolDefinitions;
     }
 
     /**

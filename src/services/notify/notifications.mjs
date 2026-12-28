@@ -161,7 +161,7 @@ export function notificationsIn(locale) {
     /** A connected service refuses because the person's sign-in to it ended. */
     signedOut: ({ name }) => notification(titled(s.signedOut.title, name), s.signedOut.text),
 
-    /** An app outside Vera: it can now get in (`connected`), still tries once closed (`trying`), or calls far more than usual (`unusual`). A program key: it ends soon (`ending`). */
+    /** An app outside Vera: it can now get in (`connected`), still tries once closed (`trying`), or calls far more than usual (`unusual`). A program key: it ends soon (`ending`). A connected machine's key: it ends soon unless used (`machine`). */
     outside: ({ kind, app }) => notification(titled(s.outside[kind].title, app), s.outside[kind].text),
 
     /** How each thing the installation checks is called, and what does not work without it (`part.<kind>(name)`). */

@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { POSTGRES_CLIENT_IMAGE, lookDatabaseArgs } from "./backup/outside-db.mjs";
 import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
@@ -488,4 +489,19 @@ test("the calls of the dry run that asks whether the head would be recreated are
       assert.equal(verdict.allow, true, `${version}: ${method} ${url} ${JSON.stringify(verdict)}`);
     }
   }
+});
+
+test("the doctor's look at an outside memory database, run from Settings, is a container the guard admits: named, of the pinned client, on Hindsight's bridge", () => {
+  const args = lookDatabaseArgs({ name: "vera-memory-check-0123456789ab", project: "vera" });
+  const after = (flag) => args[args.indexOf(flag) + 1];
+  const at = args.indexOf(POSTGRES_CLIENT_IMAGE);
+  const body = {
+    Image: POSTGRES_CLIENT_IMAGE, Entrypoint: [after("--entrypoint")], Cmd: args.slice(at + 1), User: after("--user"), Env: ["PGHOST=db.example.test"],
+    Labels: Object.fromEntries([after("--label").split("=")]), HostConfig: { NetworkMode: after("--network"), CapDrop: [after("--cap-drop")], SecurityOpt: [after("--security-opt")] },
+  };
+  const policy = () => settingsPolicyFromTenant(tenant, settingsOptionsFromEnv({ ...ENV, DOCKER_GUARD_IMAGES: `${ENV.DOCKER_GUARD_IMAGES},${POSTGRES_CLIENT_IMAGE}` }));
+  const create = (name) => judge({ method: "POST", url: `/v1.56/containers/create${name ? `?name=${name}` : ""}`, body }, policy());
+  assert.ok(args.includes("-d") && !args.includes("--rm"));
+  assert.equal(create(after("--name")).allow, true, JSON.stringify(create(after("--name"))));
+  assert.equal(create(null).allow, false, "an unnamed one is nobody's");
 });

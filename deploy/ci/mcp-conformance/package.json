@@ -1,0 +1,9 @@
+{
+  "name": "vera-mcp-conformance",
+  "private": true,
+  "version": "0.0.0",
+  "description": "The MCP conformance suite the nightly runs against the head's outside server. The lockfile beside it pins the whole tree; bump it with deploy/pins/bump.mjs.",
+  "dependencies": {
+    "@modelcontextprotocol/conformance": "0.2.0"
+  }
+}

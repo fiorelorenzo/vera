@@ -14,6 +14,8 @@ export interface IChatProject {
   parentProjectId?: string;
   /** TENANT-ONLY: the voice the project is bound to. */
   voice?: string;
+  /** TENANT-ONLY: until when its first brief may be written with no proposal (`schema/chatProject.ts`). */
+  firstBriefUntil?: Date;
   /** TENANT-ONLY: older memory tags that belong to the project. */
   memoryTags?: string[];
   /** TENANT-ONLY: the tracker projects whose open work the project shows. */

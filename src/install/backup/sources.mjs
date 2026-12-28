@@ -11,6 +11,10 @@
 import { accessSync, constants, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
+import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
+import { dumpStreamArgs } from "./outside-db.mjs";
+import { checkRecordedDatabase, halfRestoredDump, halfRestoredWhy, memoryUnsettled, outsideMemory, readDatabaseClaim, readDatabaseMoved, unsettledWhy } from "../update/database-stamp.mjs";
+import { memoryBusy, removeMoveDump } from "../update/state.mjs";
 import { readStamp } from "../update/reembed.mjs";
 import { BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL, HINDSIGHT_CONTAINER } from "./context.mjs";
 import { dumpArgs } from "./hindsight-db.mjs";
@@ -132,6 +136,17 @@ export function postgresStep({ container = HINDSIGHT_CONTAINER, embedding, hinds
 }
 
 /**
+ * The memory on an outside database (`memory.database.url`): a `pg_dump` of it from a client container, whether Hindsight runs or not. `database` says where it was and `claim` how it
+ * is marked, which a restore writes down before its render. The volume holds only the model's cache and is not copied.
+ */
+export function outsideDatabaseStep({ url, embedding, hindsightImage, claim }, { docker }) {
+  const meta = { kind: "postgres", key: "hindsight", encoding: "pg_dump-custom", hindsightImage, database: locationOf(parseDatabaseUrl(url, DATABASE_ENV)) };
+  if (claim) meta.claim = claim;
+  if (embedding) meta.embedding = embedding;
+  return { meta, open: () => docker.source(dumpStreamArgs(), "dumping Hindsight's database", { env: databaseEnv(url) }) };
+}
+
+/**
  * Hindsight's memory: dumped by its own database while it runs; its volume's files when its container has stopped or was never started (`exited`, `created`, or no container: a stopped
  * database is a consistent set of files, and a dump needs a server to ask). Any other state (restarting, paused, being removed) is neither, and is an error to try again from. Null when the
  * installation has no Hindsight volume.
@@ -177,6 +192,15 @@ export async function installPlan(ctx, { docker, visible }) {
   const steps = [];
   const add = (step) => { if (step) steps.push(step); };
 
+  // Only a memory that stands as served is copied: not one half put back, half moved or half restored.
+  removeMoveDump(ctx.stateDir);
+  if (memoryBusy(ctx.stateDir)) throw new Error("backup: a move or a restore of the memory is running: try again when it has finished");
+  const half = halfRestoredDump(ctx.stateDir);
+  if (half) throw new Error(`backup: ${halfRestoredWhy(half)}`);
+  const unsettled = memoryUnsettled(ctx.stateDir);
+  if (unsettled) throw new Error(`backup: ${unsettledWhy(unsettled)}`);
+  if (readDatabaseMoved(ctx.stateDir)) throw new Error("backup: the memory's database was given another address and its mark has not been found there yet: run `veractl up` first");
+
   add(await historyStep({ tenantsRoot: ctx.tenantsRoot, id: ctx.tenantId }, deps));
   add(await treeStep({ key: "tenant", base: ctx.tenantsRoot, paths: [ctx.tenantId], excludes: [".git"] }, deps));
   add(await treeStep({ key: "credentials", base: ctx.credentialRoot, whole: true }, deps));
@@ -203,8 +227,23 @@ export async function installPlan(ctx, { docker, visible }) {
     if (!spec || !hostsService(ctx.tenant, spec)) continue;
     const volume = `${ctx.project}_${logical}`;
     if (logical === "hindsight-data") {
-      const embedding = readStamp(ctx.stateDir) ?? embeddingOf(existsSync(join(ctx.stateDir, "hindsight.env")) ? readFileSync(join(ctx.stateDir, "hindsight.env"), "utf8") : null);
-      add(await hindsightStep({ volume, logical, embedding, image }, deps));
+      const envText = existsSync(join(ctx.stateDir, "hindsight.env")) ? readFileSync(join(ctx.stateDir, "hindsight.env"), "utf8") : null;
+      const embedding = readStamp(ctx.stateDir) ?? embeddingOf(envText);
+      const url = databaseUrlOf(envText);
+      // A copy without the memory would look whole: an outside one that the rendered file does not name is not copied around.
+      const outside = url ? null : outsideMemory(ctx.stateDir);
+      if (outside) throw new Error(`backup: the memory of this installation is in the database ${outside} and ${join(ctx.stateDir, "hindsight.env")} does not name it: run \`veractl up\` first`);
+      // The Hindsight that made the schema is the one that runs, else the release's.
+      if (url) {
+        // The mark is asked of the database that is about to be dumped: another's, a retired one or a half-loaded one is not this installation's memory.
+        await checkRecordedDatabase({ state: ctx.stateDir, url, tenant: ctx.tenantId, project: ctx.project, readOnly: true,
+          // A claimed installation's database carries its mark: one without (made anew at the same address) is not its memory.
+          requireMark: readDatabaseClaim(ctx.stateDir) !== null, exec: (args, options) => docker.run(args, options) }).catch((err) => {
+          throw new Error(`backup: ${err.message}`);
+        });
+      }
+      if (url) add(outsideDatabaseStep({ url, embedding, claim: readDatabaseClaim(ctx.stateDir), hindsightImage: (await docker.stateOf(HINDSIGHT_CONTAINER))?.image ?? ctx.hindsightImage }, deps));
+      else add(await hindsightStep({ volume, logical, embedding, image }, deps));
     } else {
       add(await volumeStep({ key: `compose:${logical}`, volume, logical, role: "compose", image }, deps));
     }

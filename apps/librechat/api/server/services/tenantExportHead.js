@@ -64,6 +64,18 @@ const PICK = {
     'createdAt',
     'updatedAt',
   ],
+  ownAgent: [
+    'state',
+    'name',
+    'description',
+    'look',
+    'answer',
+    'instructions',
+    'model',
+    'connectors',
+    'createdAt',
+    'updatedAt',
+  ],
 };
 
 const picked = (record, keys) =>
@@ -401,6 +413,8 @@ const EXPORTERS = {
   async creations(ctx, out) {
     const by = { author: eitherId(ctx) };
     await list(out, 'made/agents.json', theirs(ctx, ctx.models('Agent'), by, PICK.agent));
+    const own = theirs(ctx, ctx.models('PersonAgent'), { user: eitherId(ctx) }, PICK.ownAgent);
+    await list(out, 'made/own agents.json', own);
     const groups = ctx.db.collection(ctx.models('PromptGroup')).find(by).sort({ _id: 1 });
     const prompts = ctx.db.collection(ctx.models('Prompt'));
     async function* written() {

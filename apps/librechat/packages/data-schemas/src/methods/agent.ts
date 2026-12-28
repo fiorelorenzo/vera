@@ -16,6 +16,7 @@ import { evictAuthUserDocsForUsers, isAuthUserDocCacheEnabled } from '~/utils/ev
 import { withCodeEnvironmentReferences } from './codeEnvironment';
 import { OWNER_ACL_PERMISSION_BIT_SUPERSETS } from './aclEntry';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
+import { installationWork } from '~/tenant/door';
 import { filterExistingSkillIds } from './skill';
 import logger from '~/config/winston';
 
@@ -1413,35 +1414,38 @@ export function createAgentMethods(
       return [];
     }
     const Agent = mongoose.models.Agent as Model<IAgent>;
-    const agents = await Agent.find(
-      { id: { $in: ids } },
-      {
-        _id: 1,
-        id: 1,
-        provider: 1,
-        model: 1,
-        tools: 1,
-        mcpServerNames: 1,
-        agent_ids: 1,
-        edges: 1,
-        subagents: 1,
-      },
-    ).lean<
-      Array<
-        Pick<
-          IAgent,
-          | '_id'
-          | 'id'
-          | 'provider'
-          | 'model'
-          | 'tools'
-          | 'mcpServerNames'
-          | 'agent_ids'
-          | 'edges'
-          | 'subagents'
+    const load = () =>
+      Agent.find(
+        { id: { $in: ids } },
+        {
+          _id: 1,
+          id: 1,
+          provider: 1,
+          model: 1,
+          tools: 1,
+          mcpServerNames: 1,
+          agent_ids: 1,
+          edges: 1,
+          subagents: 1,
+        },
+      ).lean<
+        Array<
+          Pick<
+            IAgent,
+            | '_id'
+            | 'id'
+            | 'provider'
+            | 'model'
+            | 'tools'
+            | 'mcpServerNames'
+            | 'agent_ids'
+            | 'edges'
+            | 'subagents'
+          >
         >
-      >
-    >();
+      >();
+    /* TENANT-ONLY: with an access context the records are read to ask for their grants; the list is cut to those below. */
+    const agents = access != null ? await installationWork('grant-check', load) : await load();
     let visible = agents;
     if (access != null) {
       const principals = access as unknown as Array<{

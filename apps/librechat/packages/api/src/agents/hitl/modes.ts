@@ -1,3 +1,4 @@
+import { digestTenant } from '@librechat/data-schemas';
 import { createToolPolicyHook } from '@librechat/agents';
 import { isSensitiveEnvVar } from 'librechat-data-provider';
 import { digestMCPAuthorityValue, logger } from '@librechat/data-schemas';
@@ -136,7 +137,25 @@ export function resolveAgentToolGrantBinding(
   const identity = getToolApprovalIdentity(definition);
   if (!sourceBinding || !identity) return undefined;
   const canonicalName = getToolApprovalName(definition) ?? toolName;
+  /* TENANT-ONLY: the installation's tenant is not part of the binding, so what was allowed or paused before isolation still
+     answers; `formerBinding` is what a grant remembered with the tenant in it holds, which a read moves over. */
+  const digestWith = (tenantId: string | null): string =>
+    digestMCPAuthorityValue({
+      userId: scope.userId,
+      tenantId,
+      agentId: agent.id,
+      toolName: canonicalName,
+      revision: options.approval_revision,
+      mode: options.approval_mode,
+      source: sourceBinding,
+      authKind: getToolApprovalAuthKind(definition),
+      identity,
+    });
+  const bound = digestTenant(scope.tenantId) ?? null;
   return {
+    ...(bound !== (scope.tenantId ?? null) && {
+      formerBinding: digestWith(scope.tenantId ?? null),
+    }),
     canRemember: options.approval_mode === 'chat' || options.approval_mode === 'always',
     instanceName: toolName,
     serverName: definition.serverName,
@@ -148,17 +167,7 @@ export function resolveAgentToolGrantBinding(
       options.approval_mode === 'ask' || options.approval_mode === 'allow'
         ? 'once'
         : options.approval_mode,
-    binding: digestMCPAuthorityValue({
-      userId: scope.userId,
-      tenantId: scope.tenantId ?? null,
-      agentId: agent.id,
-      toolName: canonicalName,
-      revision: options.approval_revision,
-      mode: options.approval_mode,
-      source: sourceBinding,
-      authKind: getToolApprovalAuthKind(definition),
-      identity,
-    }),
+    binding: digestWith(bound),
   };
 }
 
@@ -180,6 +189,19 @@ function resolveToolReviewBinding(
   if (grant) return grant;
   const definition = agent.toolDefinitions?.find((tool) => tool.name === toolName);
   if (!definition || !getToolReviewAuthority(definition)) return undefined;
+  const digestWith = (tenantId: string | undefined): string =>
+    digestMCPAuthorityValue({
+      ...scope,
+      tenantId,
+      agentId: agent.id,
+      toolName,
+      identity: getToolApprovalIdentity(definition),
+      authority: getToolReviewAuthority(definition),
+      authKind: getToolApprovalAuthKind(definition),
+      mode: agent.tool_options?.[toolName]?.approval_mode,
+      revision: agent.tool_options?.[toolName]?.approval_revision,
+    });
+  const bound = digestTenant(scope.tenantId);
   return {
     instanceName: toolName,
     serverName: definition.serverName,
@@ -190,16 +212,8 @@ function resolveToolReviewBinding(
     scope: 'once',
     canRemember: false,
     unavailable: 'connection',
-    binding: digestMCPAuthorityValue({
-      ...scope,
-      agentId: agent.id,
-      toolName,
-      identity: getToolApprovalIdentity(definition),
-      authority: getToolReviewAuthority(definition),
-      authKind: getToolApprovalAuthKind(definition),
-      mode: agent.tool_options?.[toolName]?.approval_mode,
-      revision: agent.tool_options?.[toolName]?.approval_revision,
-    }),
+    ...(bound !== scope.tenantId && { formerBinding: digestWith(scope.tenantId) }),
+    binding: digestWith(bound),
   };
 }
 
@@ -732,7 +746,12 @@ export function createAgentToolApprovalSession({
         target.revocation = status?.revocation;
         target.consentBinding = status?.consentBinding;
       }
-      const reviewedBinding = reviewedBindings.get(key);
+      let reviewedBinding = reviewedBindings.get(key);
+      /* TENANT-ONLY: a call paused while its binding held the installation's tenant is the same call. */
+      if (target && reviewedBinding && reviewedBinding.binding === target.formerBinding) {
+        reviewedBinding = { ...reviewedBinding, binding: target.binding };
+        reviewedBindings.set(key, reviewedBinding);
+      }
       if (
         reviewedBinding &&
         (target?.binding !== reviewedBinding.binding ||

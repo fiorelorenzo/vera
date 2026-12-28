@@ -190,6 +190,7 @@ export interface AgentTriggerExecutionHost {
   dispatch: (
     envelope: unknown,
     options?: {
+      deliveryKey?: string;
       signal?: AbortSignal;
       attempt?: number;
       maxAttempts?: number;

@@ -1,0 +1,68 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
+ *
+ * Every address a person account (role `PERSON`) reaches, the one table the gate (`guestSession.js`), the walk of the booted head
+ * and the client's specs read. `:name` is one segment of a path. A method is `GET` (which lets `HEAD` through), another verb, or `*`
+ * for all. It requires nothing, so a spec of the client can load it too.
+ */
+
+/** What a guest's list holds too: the configuration and the account's own password, passkey, record and terms. */
+const OWN_ACCOUNT = [
+  ['GET', '/api/config'],
+  /* sign-in, sign-out, the password reset and an optional passkey; never register, the cloud and OBO token routes */
+  ['POST', '/api/auth/login'],
+  ['POST', '/api/auth/logout'],
+  ['POST', '/api/auth/refresh'],
+  ['POST', '/api/auth/requestPasswordReset'],
+  ['POST', '/api/auth/resetPassword'],
+  ['POST', '/api/auth/passkey/login/options'],
+  ['POST', '/api/auth/passkey/login/verify'],
+  ['POST', '/api/auth/passkey/register/options'],
+  ['POST', '/api/auth/passkey/register/verify'],
+  ['GET', '/api/auth/passkey'],
+  ['PATCH', '/api/auth/passkey/:passkeyId'],
+  ['DELETE', '/api/auth/passkey/:passkeyId'],
+  ['GET', '/api/user'],
+  ['GET', '/api/user/terms'],
+  ['POST', '/api/user/terms/accept'],
+  ['DELETE', '/api/user/delete'],
+];
+
+const PERSON_ROUTES = [
+  ...OWN_ACCOUNT,
+  /* a second factor, which the installation may require of every password account */
+  ['POST', '/api/auth/2fa/enable'],
+  ['POST', '/api/auth/2fa/verify'],
+  ['POST', '/api/auth/2fa/confirm'],
+  ['POST', '/api/auth/2fa/disable'],
+  ['POST', '/api/auth/2fa/verify-temp'],
+  ['POST', '/api/auth/2fa/backup/regenerate'],
+  ['POST', '/api/auth/2fa/setup'],
+  ['POST', '/api/auth/2fa/setup/confirm'],
+  ['POST', '/api/auth/2fa/setup/acknowledge'],
+  ['POST', '/api/auth/2fa/setup/finalize'],
+  ['POST', '/api/auth/2fa/setup/cancel'],
+  /* their address: asked, confirmed by the link mailed to it, and verified */
+  ['POST', '/api/user/email/change'],
+  ['POST', '/api/user/email/verify'],
+  ['POST', '/api/user/verify'],
+  ['POST', '/api/user/verify/resend'],
+  /* what is theirs to take away and to erase */
+  ['GET', '/api/user/delete'],
+  ['GET', '/api/user/export'],
+  ['POST', '/api/user/export'],
+  ['POST', '/api/user/export/ticket'],
+  ['GET', '/api/user/export/file'],
+  ['GET', '/api/roles/PERSON'],
+  ['*', '/api/tenant/first-minutes'],
+  /* the page behind a link mailed to them, which needs no session and is opened with one too */
+  ['POST', '/api/tenant/invites/inspect'],
+  ['POST', '/api/tenant/invites/redeem'],
+  /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
+  ['*', '/api/tenant/teams'],
+  ['*', '/api/tenant/teams/:a'],
+  ['*', '/api/tenant/teams/:a/:b'],
+  ['*', '/api/tenant/teams/:a/:b/:c'],
+];
+
+module.exports = { OWN_ACCOUNT, PERSON_ROUTES };

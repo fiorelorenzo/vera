@@ -73,6 +73,15 @@ async function createConversation(user: string, conversationId: string, title: s
 
 describe('ChatProject methods', () => {
   const user = 'user-1';
+
+  it('gives a day to ask what a project is about, only where its maker is asked', async () => {
+    const asked = await methods.createChatProject(user, { name: 'Asked', firstBrief: true });
+    const made = await methods.createChatProject(user, { name: 'Made' });
+    const left = (asked.firstBriefUntil?.getTime() ?? 0) - Date.now();
+    expect(left).toBeGreaterThan(23 * 60 * 60 * 1000);
+    expect(left).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+    expect(made.firstBriefUntil).toBeUndefined();
+  });
   const otherUser = 'user-2';
 
   it('creates, reads, updates, and lists private projects', async () => {

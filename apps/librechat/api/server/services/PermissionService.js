@@ -5,6 +5,7 @@ const {
   getTenantId,
   logger,
   openListed,
+  openGranted,
   runAfterTransaction,
 } = require('@librechat/data-schemas');
 const { RetryHandlerOptions } = require('@microsoft/microsoft-graph-client');
@@ -142,7 +143,16 @@ const checkPermission = async ({ userId, role, resourceType, resourceId, require
       return false;
     }
 
-    return await db.hasPermission(principals, resourceType, resourceId, requiredPermission);
+    const granted = await db.hasPermission(
+      principals,
+      resourceType,
+      resourceId,
+      requiredPermission,
+    );
+    if (granted) {
+      openGranted(resourceType, { _id: resourceId }, requiredPermission, userId);
+    }
+    return granted;
   } catch (error) {
     logger.error(`[PermissionService.checkPermission] Error: ${error.message}`);
     if (error.message.includes('requiredPermission must be')) {
@@ -253,7 +263,7 @@ const findAccessibleResources = async ({
       return [];
     }
     const ids = await db.findAccessibleResources(principalsList, resourceType, requiredPermissions);
-    openListed(resourceType, userId, ids);
+    openListed(resourceType, userId, ids, requiredPermissions);
     return ids;
   } catch (error) {
     logger.error(`[PermissionService.findAccessibleResources] Error: ${error.message}`);

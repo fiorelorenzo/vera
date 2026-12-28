@@ -20,7 +20,6 @@ const { logger } = require('@librechat/data-schemas');
 const { fetchFace, settingsConfigured } = require('~/server/services/tenantChoices');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { canUseVoice } = require('~/server/services/tenantAccess');
-const { isOutsider } = require('~/server/services/guestRole');
 
 /** The expressions the tenant may write words for (`FACE_EXPRESSIONS` in `src/render/brand/face.mjs`). */
 const EXPRESSIONS = [
@@ -145,32 +144,24 @@ function forgetLiveFace() {
  * The looks `user` may be told of, out of every voice's.
  * @param {{ id?: string, _id?: unknown, email?: string, role?: string }} user
  * @param {Record<string, object | undefined>} looks by voice id
- * @param {{ list?: { name?: string, softDefault?: boolean }[] } | undefined} modelSpecs every voice, before any cut by role
  */
-function looksOf(user, looks, modelSpecs) {
-  const list = modelSpecs?.list ?? [];
-  const main =
-    list.find((spec) => spec.softDefault === true) ?? (list.length === 1 ? list[0] : null);
-  const guest = isOutsider(user);
-  return Object.fromEntries(
-    Object.entries(looks).filter(([id]) => (guest ? id === main?.name : canUseVoice(user, id))),
-  );
+function looksOf(user, looks) {
+  return Object.fromEntries(Object.entries(looks).filter(([id]) => canUseVoice(user, id)));
 }
 
 /**
  * The face a signed-in person is sent: `TENANT_FACE`, with the style and the looks the configuration holds now, the looks cut to
  * their own voices.
  * @param {{ id?: string, _id?: unknown, email?: string, role?: string }} user
- * @param {{ list?: { name?: string, softDefault?: boolean }[] } | undefined} modelSpecs every voice, before any cut by role
  */
-async function liveTenantFace(user, modelSpecs) {
+async function liveTenantFace(user) {
   const configured = getTenantFace();
   if (!configured) {
     return undefined;
   }
   const answered = await liveLooks(user);
   const face = answered ? { ...configured, ...answered } : configured;
-  return face.looks ? { ...face, looks: looksOf(user, face.looks, modelSpecs) } : face;
+  return face.looks ? { ...face, looks: looksOf(user, face.looks) } : face;
 }
 
 /**

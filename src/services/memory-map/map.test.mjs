@@ -278,7 +278,7 @@ test("the gate serves a bank's download to the head's key, once per version", { 
   assert.equal((await fetch(`http://127.0.0.1:${gate.port}/map/ada`)).status, 401);
 });
 
-/** A Postgres double: asks for the password, answers each query with the rows `answer(sql)` gives, records the queries. */
+/** A Postgres double of the bundled database: asks for the password in clear, answers each query with the rows `answer(sql)` gives, records the queries. */
 async function postgres(answer, queries) {
   const frame = (type, body) => {
     const out = Buffer.alloc(5 + body.length);
@@ -322,7 +322,7 @@ async function postgres(answer, queries) {
 
 test("a quiet connection is not a failed one, a query nobody answers is", { timeout: 60_000 }, async (t) => {
   const server = await postgres((sql) => (sql === "silence" ? null : [["1"]]), []);
-  const session = await connectPostgres({ port: server.address().port, user: "u", password: "p", database: "d", timeoutMs: 100 });
+  const session = await connectPostgres({ port: server.address().port, user: "u", password: "p", database: "d", cleartext: true, timeoutMs: 100 });
   t.after(() => {
     session.close();
     server.close();
@@ -341,7 +341,7 @@ test("the database is read over its own protocol: vectors decoded, no query name
   floats.writeFloatBE(-0.5, 8);
   const queries = [];
   const server = await postgres((sql) => (sql.startsWith("select count") ? [["1"]] : [["a-1", "observation", "client:x\u001fproject:home's", "20001", `\\x${floats.toString("hex")}`]]), queries);
-  const database = createArchiveDatabase({ account: { host: "127.0.0.1", port: server.address().port, user: "u", password: "p", database: "d" } });
+  const database = createArchiveDatabase({ account: { host: "127.0.0.1", port: server.address().port, user: "u", password: "p", database: "d", cleartext: true } });
   t.after(() => {
     database.close();
     server.close();
