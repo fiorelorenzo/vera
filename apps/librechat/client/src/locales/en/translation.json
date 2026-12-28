@@ -9175,7 +9175,7 @@
   "com_own_agents_level_read": "Reads",
   "com_own_agents_level_read_text": "Changes nothing.",
   "com_own_agents_level_write": "Reads and writes",
-  "com_own_agents_level_write_text": "Does everything. Asks for a yes where one is needed.",
+  "com_own_agents_level_write_text": "Does the rest too. Asks where it has to.",
   "com_own_agents_list_failed": "Could not read your agents. Reload the page.",
   "com_own_agents_look_own": "The character's own",
   "com_own_agents_lost_row": "Not available: {{services}}",

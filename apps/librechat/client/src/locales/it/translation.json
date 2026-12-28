@@ -9222,7 +9222,7 @@
   "com_own_agents_level_read": "Legge",
   "com_own_agents_level_read_text": "Non cambia niente.",
   "com_own_agents_level_write": "Legge e scrive",
-  "com_own_agents_level_write_text": "Fa tutto. Chiede conferma dove serve.",
+  "com_own_agents_level_write_text": "Fa anche il resto. Chiede conferma dove serve.",
   "com_own_agents_list_failed": "Non riesco a leggere i tuoi agenti. Ricarica la pagina.",
   "com_own_agents_look_own": "Del personaggio",
   "com_own_agents_lost_row": "Non disponibile: {{services}}",
