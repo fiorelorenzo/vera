@@ -8,6 +8,7 @@ import {
 } from 'librechat-data-provider';
 import type { NextFunction, Request as ServerRequest, Response as ServerResponse } from 'express';
 import type { IRole, IUser } from '@librechat/data-schemas';
+import { roleDocumentOf } from '~/tenant/roleSum';
 
 export function skipAgentCheck(req?: ServerRequest): boolean {
   if (!req || !req?.body?.endpoint) {
@@ -152,7 +153,12 @@ export const checkAccess = async ({
     return false;
   }
 
-  const role = await getRoleForAccess({ req, roleName: user.role, getRoleByName });
+  /* TENANT-ONLY: the sum of every role the person holds (tenant/roleSum.ts). */
+  const role = await roleDocumentOf(
+    user,
+    (roleName) => getRoleForAccess({ req, roleName, getRoleByName }),
+    req,
+  );
   const permissionValue = role?.permissions?.[permissionType as keyof typeof role.permissions];
   if (role && role.permissions && permissionValue) {
     const hasAnyPermission = permissions.every((permission) => {

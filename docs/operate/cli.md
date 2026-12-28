@@ -26,6 +26,7 @@ veractl vault drop-old-keys --tenant <id>
 veractl auth sync-account|link-accounts|bind-owner --tenant <id> [--dry-run]   (company sign-in: sign-in.md)
 veractl install [options]      (veractl install --help)
 veractl backup|restore ...     (veractl backup --help)
+veractl memory move [--tenant <id>] [--root <dir>] [--replace] [--dry-run]
 veractl version|update|rollback ...   (veractl update --help)
 veractl coding-data [list | remove [--export <file.tar.gz> | --no-export] [--yes]] [--tenant <id>] [--root <dir>]
 ```
@@ -165,6 +166,14 @@ veractl restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <f> 
 ```
 
 These name an installation by its root (`--root`, `$VERA_ROOT`, default `/srv/vera`), not through the tenants root. The tenant is optional when the root holds exactly one. The passphrase can also come from `VERA_BACKUP_PASSPHRASE` or a prompt; it is never an argument. On a machine with only Docker, run them as `install.sh backup ...` and `install.sh restore ...`. What a copy holds and what restore refuses is in [install.md](running.md#backup-and-restore).
+
+## `memory`
+
+```
+veractl memory move [--tenant <id>] [--root <dir>] [--replace] [--dry-run]
+```
+
+Copies the memory from where it is to where `tenant.yaml`'s `memory.database` now puts it, or back to the bundled database when the setting is gone, with the installation stopped, and switches only when ids, texts and vectors are the same ([running.md](running.md#a-database-of-your-own-for-the-memory)). `--replace` loads over a database that already holds memories of this installation; `--dry-run` checks and changes nothing. Exit codes: 0 moved, 1 refused or failed (the memory is where it was).
 
 ## `coding-data`
 

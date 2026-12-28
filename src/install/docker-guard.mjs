@@ -34,6 +34,8 @@ import { CREATED_LABEL, FRONT_PORT, OWNER_LABEL, PORT_LABEL, PROFILE_LABEL, PURP
 import { SANDBOX_SOCKETS_ENV } from "../shared/sockets.mjs";
 import { badBackupDir } from "./backup/sink.mjs";
 import { HELPER_LABEL, HELPER_NAME, HELPER_PREFIX, TARGET_AT, VOLUME_AT, VOLUME_READ, targetCommandOf } from "./backup/helper.mjs";
+import { DATABASE_VARIABLES, DUMP_COMMAND, POSTGRES_CLIENT_IMAGE } from "./backup/outside-db.mjs";
+import { HINDSIGHT_NETWORK } from "../services/memory-gate/hindsight-compose.mjs";
 import { SANDBOX_CHECK_ENV, SANDBOX_CHECK_LABEL, SANDBOX_REGISTRIES_NAME, SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_LEASE_TOKEN, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_OFFLINE_ENV, SANDBOX_OFFLINE_LABEL, SANDBOX_SCRATCH, SANDBOX_SCRATCH_NAME, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
 import { UPDATER_LABEL, UPDATER_NAME, UPDATER_PREFIX, updaterCreateProblem, updaterWhy } from "./update/helper.mjs";
 import {
@@ -532,8 +534,12 @@ export function checkBackupCreate(policy, body) {
   if (folded) return folded;
   const stray = unknownKey(body, TOP_KEYS);
   if (stray) return `field ${stray} is not spelt as one the backup sets`;
-  for (const key of Object.keys(body)) if (!BACKUP_CHECKED.has(key) && !zero(body[key])) return `field ${key} must be empty`;
-  if (body.Image !== b.image) return `image ${JSON.stringify(body.Image)} is not the install's services image ${b.image}`;
+  // The one helper that is not the services image and has a network: the dump of an outside memory database (`backup/outside-db.mjs`).
+  const dump = JSON.stringify(body.Entrypoint) === '["pg_dump"]';
+  const checked = dump ? new Set([...BACKUP_CHECKED, "Env"]) : BACKUP_CHECKED;
+  for (const key of Object.keys(body)) if (!checked.has(key) && !zero(body[key])) return `field ${key} must be empty`;
+  const image = dump ? POSTGRES_CLIENT_IMAGE : b.image;
+  if (body.Image !== image) return `image ${JSON.stringify(body.Image)} is not ${dump ? "the pinned Postgres client's" : "the install's services image"} ${image}`;
   const labels = body.Labels ?? {};
   if (Object.keys(labels).length !== 1 || labels[HELPER_LABEL] !== "true") return `a backup container carries the label ${HELPER_LABEL}=true and no other`;
   const host = body.HostConfig ?? {};
@@ -542,8 +548,13 @@ export function checkBackupCreate(policy, body) {
   if (strayHost) return `host setting ${strayHost} is not spelt as one the backup sets`;
   if (host.Privileged) return "a privileged container is refused";
   for (const key of Object.keys(host)) if (!BACKUP_HOST_NONZERO.has(key) && !hostZero(key, host[key])) return `host setting ${key} is refused (a bind, a device, a host namespace, a limit the backup does not set)`;
-  if (!zero(body.NetworkingConfig ?? {})) return "a backup container is attached to no network";
-  if (host.NetworkMode !== "none") return "a backup container has no network";
+  if (dump) {
+    const endpoints = body.NetworkingConfig?.EndpointsConfig ?? {};
+    if (host.NetworkMode !== HINDSIGHT_NETWORK.name || Object.entries(endpoints).some(([name, config]) => name !== HINDSIGHT_NETWORK.name || !zero(config))) return `a database dump is attached to ${HINDSIGHT_NETWORK.name} and nothing else`;
+  } else {
+    if (!zero(body.NetworkingConfig ?? {})) return "a backup container is attached to no network";
+    if (host.NetworkMode !== "none") return "a backup container has no network";
+  }
   if (host.AutoRemove !== true) return "a backup container removes itself when it ends";
   if (host.ReadonlyRootfs !== true) return "the root filesystem must be read-only";
   if (JSON.stringify(host.CapDrop) !== JSON.stringify(["ALL"])) return "every Linux capability must be dropped";
@@ -551,6 +562,15 @@ export function checkBackupCreate(policy, body) {
   if (host.RestartPolicy && !["", "no"].includes(host.RestartPolicy.Name ?? "")) return "a restart policy is refused";
   const stdin = body.OpenStdin === true;
   if (body.AttachStdin !== stdin || body.StdinOnce !== stdin) return "stdin is attached or not, all three ways";
+  if (dump) {
+    if (body.User !== "1000:1000") return "a database dump runs as 1000:1000";
+    if (stdin) return "a database dump takes no input";
+    if (!zero(host.CapAdd ?? [])) return "a database dump adds no capability";
+    if (!zero(host.Mounts ?? [])) return "a database dump mounts nothing";
+    if (JSON.stringify(body.Cmd) !== JSON.stringify(DUMP_COMMAND)) return "a database dump runs the one pg_dump command of the backup";
+    const stray = (body.Env ?? []).map((entry) => String(entry).split("=")[0]).find((name) => !DATABASE_VARIABLES.includes(name));
+    return stray === undefined ? null : `environment ${stray} is not one of the database's connection`;
+  }
   const mounts = host.Mounts;
   if (!Array.isArray(mounts) || mounts.length !== 1 || !objectOrNull(mounts[0])) return "a backup container has exactly one mount";
   const mount = mounts[0];

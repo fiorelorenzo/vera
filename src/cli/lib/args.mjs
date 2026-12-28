@@ -24,6 +24,7 @@ function usage() {
     "       veractl vault drop-old-keys --tenant <id>\n" +
     "       veractl auth sync-account|link-accounts|bind-owner --tenant <id> [--dry-run]   (company sign-in: docs/self-host/tenants.md)\n" +
     "       veractl backup|restore ...   (their own options: veractl backup --help)\n" +
+    "       veractl memory move ...      (moves the memory to where tenant.yaml puts it: veractl memory --help)\n" +
     "       veractl version|update|rollback ...   (their own options: veractl update --help)"
   );
 }

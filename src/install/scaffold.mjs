@@ -147,8 +147,9 @@ export function checkAuthAnswers(auth, adminEmail) {
 
 /** The feature flags a preset turns on; every other flag is false. */
 export function presetFeatures(preset) {
-  // Every flag the schema knows, off: a flag the schema gains is off here until a preset names it.
-  const base = Object.fromEntries(FEATURE_KEYS.map((flag) => [flag, false]));
+  // Every flag the schema knows, off: a flag the schema gains is off here until a preset names it. `teams` is left out of a new file until it can be turned
+  // on, so that the release before still loads one.
+  const base = Object.fromEntries(FEATURE_KEYS.filter((flag) => flag !== "teams").map((flag) => [flag, false]));
   if (preset === "minimal") return base;
   // Memory is Hindsight, a service of the install with its database in a volume of its own, and the tenant's memory model to extract with.
   const standard = { ...base, settings: true, escalation: true, inboxPush: true, pages: true, artifacts: true, watch: true, routineNotify: true, memory: true, selfMonitor: true };

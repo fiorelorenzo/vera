@@ -7,6 +7,7 @@ import { buildUserSearchFilter, scoreSearchMatch, buildGroupSearchFilter } from 
 import { isValidObjectIdString } from '~/utils/objectId';
 import { runAfterTransaction } from '~/utils/postCommit';
 import { scopedCacheKey } from '~/config/tenantContext';
+import { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from '~/tenant/rolesHeld';
 import { escapeRegExp } from '~/utils/string';
 
 export interface UserGroupDeps {
@@ -758,24 +759,29 @@ export function createUserGroupMethods(
     let userRole = role;
     let memberIdOnTheSource = idOnTheSource;
 
-    /** Single fallback lookup, only for whichever identity fields the caller omitted. */
-    if (userRole === undefined || memberIdOnTheSource === undefined) {
+    /* TENANT-ONLY: with the tenant layer the account is also read for the person's extra roles, which no caller passes (tenant/rolesHeld.ts). */
+    const sumsRoles = Boolean(process.env.TENANT_ACCESS) && Boolean(userRole);
+    let account: (RoleAccount & Pick<IUser, 'idOnTheSource'>) | null = null;
+    /** Single fallback lookup, for whichever identity fields the caller omitted (and the extra roles). */
+    if (userRole === undefined || memberIdOnTheSource === undefined || sumsRoles) {
       const User = mongoose.models.User as Model<IUser>;
-      const query = User.findById(userId).select('role idOnTheSource');
+      const query = User.findById(userId).select(`idOnTheSource ${EXTRA_ROLE_FIELDS}`);
       if (session) {
         query.session(session);
       }
-      const user = await query.lean<Pick<IUser, 'role' | 'idOnTheSource'>>();
+      account = await query.lean<RoleAccount & Pick<IUser, 'idOnTheSource'>>();
       if (userRole === undefined) {
-        userRole = user?.role;
+        userRole = account?.role;
       }
       if (memberIdOnTheSource === undefined) {
-        memberIdOnTheSource = user?.idOnTheSource ?? null;
+        memberIdOnTheSource = account?.idOnTheSource ?? null;
       }
     }
 
-    if (userRole && userRole.trim()) {
-      principals.push({ principalType: PrincipalType.ROLE, principalId: userRole });
+    for (const name of rolesHeld(userRole, account)) {
+      if (name.trim()) {
+        principals.push({ principalType: PrincipalType.ROLE, principalId: name });
+      }
     }
 
     /** `memberIds` stores `idOnTheSource` for external users, else the raw user id. */

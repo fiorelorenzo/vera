@@ -1,7 +1,7 @@
 // What one person of a tenant file is answered about what they may do: the rule's answers in one matrix, read by the head's parity spec
 // (`services/__tests__/tenantAccess.spec.js`) and by the committed answer sheets (`access-sheet.mjs`). It imports no package, so the fork's CI
 // job, which installs only the fork's dependencies, can run it.
-import { ACCOUNT_KINDS, CAPABILITIES, accountAccess, can, canPickVoice, canUseConnector, canUseVoice, cannotConnect, mayConnectSome, modelsOf, normalizeEmail, roleOf, sectionsOf } from "./capabilities.mjs";
+import { ACCOUNT_KINDS, CAPABILITIES, accountAccess, can, canPickVoice, canUseConnector, canUseVoice, cannotConnect, mayConnectSome, modelsOf, normalizeEmail, rolesOf, rosteredEmails, sectionsOf } from "./capabilities.mjs";
 import { callerOf, canReachServer, ownsRecord } from "./scope.mjs";
 
 /** A voice and a connector no file defines: reached only by whoever holds every one. */
@@ -13,7 +13,7 @@ export const STRANGER = "nobody@example.invalid";
 export function peopleOfFile(tenant) {
   const named = [
     tenant.access?.owner,
-    ...(tenant.roles ?? []).flatMap((role) => role.members ?? []),
+    ...rosteredEmails(tenant),
     ...(tenant.voices ?? []).map((voice) => voice.owner),
     ...(tenant.servers ?? []).map((server) => server.owner),
     ...Object.values(tenant.secrets ?? {}).flatMap((secret) => [secret.owner, ...(secret.grants ?? []).map((grant) => grant.person)]),
@@ -30,10 +30,10 @@ export function answersOf(
   who,
   { voices = [...(tenant.voices ?? []).map((voice) => voice.id), UNLISTED], servers = [...(tenant.servers ?? []).map((server) => server.name), UNLISTED] } = {},
 ) {
-  const held = roleOf(tenant, who);
+  const held = rolesOf(tenant, who);
   return {
     kind: held.kind,
-    roles: [held.name],
+    roles: held.names,
     grants: CAPABILITIES.filter((capability) => can(tenant, who, capability)),
     accounts: Object.fromEntries(ACCOUNT_KINDS.map((kind) => [kind, accountAccess(tenant, who, kind)])),
     cannotConnect: cannotConnect(tenant, who),

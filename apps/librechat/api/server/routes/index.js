@@ -9,6 +9,8 @@ const adminLangfuse = require('./admin/langfuse');
 const adminGrants = require('./admin/grants');
 const adminGroups = require('./admin/groups');
 const adminRoles = require('./admin/roles');
+/* TENANT-ONLY */
+const adminExtraRoles = require('./admin/extraRoles');
 const adminSkills = require('./admin/skills');
 const adminUsers = require('./admin/users');
 const adminAuditLog = require('./admin/audit');
@@ -173,6 +175,7 @@ module.exports = {
   adminGrants,
   adminGroups,
   adminRoles,
+  adminExtraRoles,
   adminSkills,
   adminUsers,
   adminAuditLog,

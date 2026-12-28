@@ -13,7 +13,7 @@
 // A reading never stops anything: it is what the head draws as bars and what the guard compares with
 // `spend.alerts`.
 import { DEFAULT_SPEND_ALERTS } from "../tenant/tenant.mjs";
-import { normalizeEmail, ownerEmail, roleOf } from "../tenant/capabilities.mjs";
+import { normalizeEmail, ownerEmail, rolesOf } from "../tenant/capabilities.mjs";
 import { ownerUserIdOf } from "../tenant/scope.mjs";
 import { subscriptionProviders } from "./model-providers.mjs";
 
@@ -145,7 +145,7 @@ export function recipientsOf(tenant, reading, devices = []) {
 /** The user ids a budget alert goes to: the administrators among the people. */
 export function adminRecipients(tenant, devices = []) {
   const people = peopleOf(tenant, devices);
-  return people.filter((p) => p.email && roleOf(tenant, p.email).kind === "admin").map((p) => p.userId);
+  return people.filter((p) => p.email && rolesOf(tenant, p.email).kind === "admin").map((p) => p.userId);
 }
 
 const ROUND_MS = 5 * 60_000;

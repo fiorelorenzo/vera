@@ -8,7 +8,7 @@ const {
   isAgentsEndpoint,
   isEphemeralAgentId,
 } = require('librechat-data-provider');
-const { resolveModelSpecForEndpoint } = require('@librechat/api');
+const { resolveModelSpecForEndpoint, roleDocumentOf } = require('@librechat/api');
 const { checkPermission } = require('~/server/services/PermissionService');
 const { canAccessResource } = require('./canAccessResource');
 const db = require('~/models');
@@ -93,7 +93,7 @@ const checkAddedConvoAccess = (requiredPermission) => async (req, res, next) => 
     }
 
     if (req.user.role !== SystemRoles.ADMIN) {
-      const role = await getRoleByName(req.user.role);
+      const role = await roleDocumentOf(req.user, getRoleByName, req); // TENANT-ONLY
       const hasMultiConvo = role?.permissions?.[PermissionTypes.MULTI_CONVO]?.[Permissions.USE];
       if (!hasMultiConvo) {
         return res.status(403).json({

@@ -4,6 +4,7 @@ import type { NextFunction, Response } from 'express';
 import type { IRole } from '@librechat/data-schemas';
 import type { CapabilityUser, HasCapabilityFn } from './capabilities';
 import type { RequestBody, ServerRequest } from '~/types/http';
+import { roleDocumentOf } from '~/tenant/roleSum';
 
 type ShareResourcePermissions = Partial<Record<Permissions, boolean>>;
 
@@ -127,7 +128,7 @@ export function createSharePolicyMiddleware({ getRoleByName, hasCapability }: Sh
       };
     }
 
-    const role = await getRoleByName(user.role);
+    const role = await roleDocumentOf(user, getRoleByName, req); // TENANT-ONLY
     if (!role?.permissions) {
       res.status(403).json({
         error: 'Forbidden',
