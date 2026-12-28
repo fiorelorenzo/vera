@@ -4617,7 +4617,11 @@ describe('Agent Controllers - Mass Assignment Protection', () => {
         expect(listSpy).toHaveBeenCalledWith(
           expect.objectContaining({
             includeSkillConfig: true,
-            otherParams: { category: { $nin: ['own-base', 'own-draft'] } },
+            otherParams: {
+              category: { $nin: ['own-base', 'own-draft'] },
+              /* With the switch off a person's own agents are in no list. */
+              id: { $not: /^agent_own_/ },
+            },
           }),
         );
         expect(refreshS3Url).not.toHaveBeenCalled();

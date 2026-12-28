@@ -37,6 +37,7 @@ let mockEndpointsQuery = {
 };
 const mockRoles = { USER: {} };
 let mockAssistantListMap = {};
+let mockAgentsMap: Record<string, object> = {};
 type NewConversation = { template?: Partial<TConversation>; preset?: Partial<TConversation> };
 const mockNewConversation = jest.fn(({ template }: NewConversation) => {
   mockConversation = { conversationId: 'new', ...template };
@@ -91,7 +92,7 @@ jest.mock('~/hooks', () => ({
 }));
 jest.mock('~/Providers', () => ({
   ToolCallsMapProvider: ({ children }: { children: React.ReactNode }) => children,
-  useAgentsMapContext: () => mockConfig,
+  useAgentsMapContext: () => mockAgentsMap,
 }));
 jest.mock('@librechat/client', () => ({
   Spinner: () => <span />,
@@ -133,10 +134,16 @@ function Harness() {
 
 function setup(initialEntries = ['/c/chat-a'], initialIndex = initialEntries.length - 1) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createMemoryRouter([{ path: '/c/:conversationId', element: <Harness /> }], {
-    initialEntries,
-    initialIndex,
-  });
+  const router = createMemoryRouter(
+    [
+      { path: '/c/:conversationId', element: <Harness /> },
+      { path: '/agents', element: null },
+    ],
+    {
+      initialEntries,
+      initialIndex,
+    },
+  );
   render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
@@ -471,4 +478,21 @@ it.each([
 
   await waitFor(() => expect(mockNewConversation).toHaveBeenCalled());
   expect(mockNewConversation.mock.calls[0][0].preset).toMatchObject({ spec: opened });
+});
+
+/* TENANT-ONLY: with one builder a link to an agent the person is not offered leads to the Agents page. */
+it.each([
+  ['one that is gone from their list', 'agent_shared', true, '/agents'],
+  ['one of theirs', 'agent_listed', true, '/c/new'],
+  ['any, with the old builder', 'agent_shared', false, '/c/new'],
+])('a link to %s opens %s', async (_what, asked, ownAgents, opened) => {
+  mockStartupQuery = { ...mockStartupQuery, data: ownAgents ? { ownAgents: true } : {} };
+  mockConversation = null;
+  mockHasSetConversation.current = false;
+  mockAgentsMap = { agent_listed: {} };
+
+  const { router } = setup([`/c/new?agent_id=${asked}`]);
+
+  await waitFor(() => expect(router.state.location.pathname).toBe(opened));
+  mockAgentsMap = {};
 });

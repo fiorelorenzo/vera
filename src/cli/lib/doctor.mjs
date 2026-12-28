@@ -40,6 +40,7 @@
 // up, a domain that does not resolve): without it, every one of those five real checks fails
 // outright rather than reporting the honest "nothing to check yet" a brand-new tenant needs.
 // `(a)`/`(b)` and `planFeatureChecks` stay real either way; neither ever touches the network.
+import { agentsModeAdvice, agentsModeLine, ownAgentsOn } from "../../shared/own-agents.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { DEFAULT_SUBSCRIPTION_PROXY_PORT, ProxyError, createProxyClient, readManagementKey, subscriptionProxyUrl } from "../../providers/subscription-proxy.mjs";
 import { existsSync, readFileSync } from "node:fs";
@@ -513,6 +514,13 @@ export function checkNoStaticAwsKey(tenant) {
   return { name: "aws-static-key", status: "pass" };
 }
 
+/** With one builder on the head, the `access.agents` line a tenant file still holds does nothing: said, never a failure. */
+export function checkAccessAgents(tenantDir, stateDir, env = process.env) {
+  if (!ownAgentsOn(stateDir, env)) return null;
+  const line = agentsModeLine(tenantDir);
+  return line && { name: "access-agents", status: "warn", reason: agentsModeAdvice(line) };
+}
+
 /**
  * What an EU installation rests on the operator's word for: each provider with a `residencyAttestation`, listed with the statement, so a reader of the doctor sees what Vera could not check.
  * Skipped for a tenant that declares no residency. The loader has already refused every provider that can leave the EU, so this row never fails: it is the list.
@@ -699,6 +707,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     : [];
   const subscriptionProxy = tenant.features.subscriptionProxy ? [offline ? skip("subscription-proxy") : await checkSubscriptionProxy(tenant, { compose, clientsDir })] : [];
   const installServers = checkInstallServers(tenant);
+  const accessAgents = checkAccessAgents(resolvedTenantDir, defaultOutDir(tenant.id));
   const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id), installEnv.VERA_LOADED_SANDBOX_IMAGE);
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // After the servers' rows, and awaited on its own: a run takes seconds, and nothing else in the report waits on it.
@@ -708,7 +717,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
   const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, fileStorage, ...(memoryDatabase ? [memoryDatabase] : [])].some((c) => c.status === "fail");
-  const report = { unstamped, recordOwners, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage, memoryDatabase };
+  const report = { unstamped, recordOwners, accessAgents, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage, memoryDatabase };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -742,6 +751,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`file-storage: ${fileStorage.status}${fileStorage.reason ? ` (${fileStorage.reason})` : ""}`);
     if (memoryDatabase) log(`${memoryDatabase.name}: ${memoryDatabase.status} (${memoryDatabase.reason})`);
     log(`residency: ${residency.status}${residency.reason ? ` (${residency.reason})` : ""}`);
+    if (accessAgents) log(`${accessAgents.name}: ${accessAgents.status} (${accessAgents.reason})`);
   }
 
   return { report, exitCode: anyFail ? 1 : 0 };

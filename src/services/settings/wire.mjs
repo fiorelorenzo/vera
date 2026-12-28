@@ -163,7 +163,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`),
   });
   // The last result of the installation's own check: a read of the file the check leaves.
-  const health = createHealth({ stateDir: stateRoot, audit, can, tenantNow });
+  const health = createHealth({ stateDir: stateRoot, tenantDir, audit, can, tenantNow, env });
   // An outside server a sync could not read: asked again, and synced once it answers.
   const outsideRetry = createOutsideRetry({ stateDir: stateRoot, clientsDir: clientsDir(env), tenantNow, jobs });
   // GitHub sign-ins and the repositories projects link.

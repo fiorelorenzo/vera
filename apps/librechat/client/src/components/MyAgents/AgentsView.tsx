@@ -18,6 +18,7 @@ import type { OwnAgent } from '~/data-provider';
 import { useGetStartupConfig, useOwnAgentsQuery, useVeraQuery } from '~/data-provider';
 import { CopyAgentPane, EditAgentPane, NewAgentPane } from './OwnAgentPanes';
 import NewAgentStart from './NewAgentStart';
+import ImportedNotice from './ImportedNotice';
 import PageShell, { usePagePhone } from '~/components/PageShell/PageShell';
 import { isOwnVoice, ownAgentId, ownVoiceId, recordIdOfVoice } from '~/utils/ownAgents';
 import { keepSheet, keptSheet, sheetKey } from './sheetStorage';
@@ -284,6 +285,7 @@ export default function AgentsView() {
     );
   }
 
+  const notice = making && mine.data?.imported && <ImportedNotice notice={mine.data.imported} />;
   const onPhoneSheet = phone && (adding || chosen != null);
   let body: ReactNode;
   if (!ready) {
@@ -291,14 +293,15 @@ export default function AgentsView() {
   } else if (phone && editing) {
     body = <div className="flex min-h-0 flex-1">{sheet}</div>;
   } else if (phone) {
-    body = (
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        {sheet ?? (
-          <>
-            {list}
-            {teams}
-          </>
-        )}
+    body = sheet ? (
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">{sheet}</div>
+    ) : (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {notice}
+        <div className="p-4">
+          {list}
+          {teams}
+        </div>
       </div>
     );
   } else {
@@ -342,6 +345,7 @@ export default function AgentsView() {
       fullWidth
     >
       <div ref={page} className="flex min-h-0 flex-1 flex-col">
+        {ready && !phone && notice}
         {body}
       </div>
     </PageShell>

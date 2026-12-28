@@ -37,6 +37,7 @@ const {
 } = require('~/server/services/Files/routing');
 const { checkPermission } = require('~/server/services/PermissionService');
 const { hasCapability } = require('~/server/middleware/roles/capabilities');
+const { writesClosedAgent, refuse } = require('~/server/services/tenantBuilder');
 const db = require('~/models');
 
 const router = express.Router();
@@ -78,6 +79,10 @@ router.post('/', async (req, res) => {
       });
       if (denied) {
         return;
+      }
+      /* TENANT-ONLY: where there is one builder nobody adds to the knowledge of an agent of the old one. */
+      if (await writesClosedAgent(req, metadata)) {
+        return refuse(req, res);
       }
     }
 

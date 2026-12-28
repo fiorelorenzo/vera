@@ -69,5 +69,7 @@ export interface IAgent extends Omit<Document, 'model'> {
   subagents?: AgentSubagentsConfig;
   /** Memory partition: 'agent' isolates memories per (user, agent); default shared pool */
   memory_scope?: MemoryScope;
+  /** TENANT-ONLY: where the import of people's agents stands with this one (`schema/agent.ts`). */
+  imported?: { record?: string; done?: boolean; told?: boolean };
   tenantId?: string;
 }

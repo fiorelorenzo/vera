@@ -6,6 +6,7 @@ const {
   logger,
   installationWork,
   OWN_BASE_CATEGORY,
+  OWN_AGENT_PREFIX,
   OWN_DRAFT_CATEGORY,
 } = require('@librechat/data-schemas');
 const {
@@ -109,6 +110,7 @@ const { getMCPServersRegistry } = require('~/config');
 const { getLogStores } = require('~/cache');
 const { can, canUseLearnedSkills } = require('~/server/services/tenantAccess');
 const { ownSkillIds } = require('~/server/services/Skills/personal');
+const { oneBuilder, isSync, offeredFilter } = require('~/server/services/tenantBuilder');
 const db = require('~/models');
 
 const systemTools = {
@@ -1531,6 +1533,8 @@ const duplicateAgentHandler = async (req, res) => {
       updatedAt: _updatedAt,
       tool_resources: _tool_resources = {},
       versions: _versions,
+      /* TENANT-ONLY: a copy was never moved by the import of people's agents. */
+      imported: _imported,
       __v: _v,
       ...cloneData
     } = agent;
@@ -1860,6 +1864,15 @@ const getListAgentsHandler = async (req, res) => {
     } else {
       /** TENANT-ONLY: the base of people's own agents is in no list (the sync asks for its category by name), nor is a draft. */
       filter.category = { $nin: [OWN_BASE_CATEGORY, OWN_DRAFT_CATEGORY] };
+    }
+
+    /* TENANT-ONLY: where there is one builder a person is offered the installation's agents and their own, whatever the ACL
+     * opens (`services/tenantBuilder.js`); the installation's sync lists every one, to find the voices it wrote. */
+    if (oneBuilder() && !(await isSync(req))) {
+      filter.$and = [offeredFilter(req)];
+    } else if (!oneBuilder()) {
+      /* With the switch off again, a person's own agents are not agents to pick: their chats are back on the old ones. */
+      filter.id = { $not: new RegExp(`^${OWN_AGENT_PREFIX}`) };
     }
 
     // Handle promoted filter - only from query param

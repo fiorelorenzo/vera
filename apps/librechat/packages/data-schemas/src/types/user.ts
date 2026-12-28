@@ -13,6 +13,14 @@ export interface IUserVera {
   off?: string[];
 }
 
+/** TENANT-ONLY: see `schema/user.ts`, `agentImport`. */
+export interface IUserAgentImport {
+  done?: boolean;
+  came?: { agent: string; name: string; lost: string[] }[];
+  shared?: { agent: string; name: string; by?: string }[];
+  left?: string[];
+}
+
 export interface IUser extends Document {
   _id: Types.ObjectId;
   /**
@@ -117,6 +125,8 @@ export interface IUser extends Document {
   /** Display order for the sidebar's Pinned section: favorite and pinned-chat
    *  entry keys interleaved (`agent:`, `spec:`, `model:`, `convo:` prefixes). */
   pinnedOrder?: string[];
+  /** TENANT-ONLY: what the import of their agents of the old builder has to tell them (`schema/user.ts`). */
+  agentImport?: IUserAgentImport;
   /** Per-skill active/inactive overrides. Key = skillId, value = active state. */
   skillStates?: Record<string, boolean>;
   createdAt?: Date;

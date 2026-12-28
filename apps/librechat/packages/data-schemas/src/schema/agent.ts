@@ -194,6 +194,15 @@ const agentSchema: Schema<IAgent> = new Schema<IAgent>(
       enum: ['user', 'agent'],
       default: undefined,
     },
+    /**
+     * TENANT-ONLY: set on an agent of the old builder when the import of people's agents reaches it (`api/server/services/
+     * ownAgentImport.js`): `record` is the person's own agent it became, `done` once everything of it moved there, `told` once
+     * those who had it shared were told. The document stays, so that a rollback or the switch turned off finds it.
+     */
+    imported: {
+      type: new Schema({ record: String, done: Boolean, told: Boolean }, { _id: false }),
+      default: undefined,
+    },
     tenantId: {
       type: String,
       index: true,

@@ -22,6 +22,13 @@
  *   DELETE /api/tenant/agents/trial        { draft: id }: { ok }, the trial's chat and draft gone
  *   DELETE /api/tenant/agents/:id          { ok }
  *
+ * What the move from the old builder has to say (`services/ownAgentImport.js`) is `imported` of the list, when there is
+ * anything: `{ came: [{ name, lost }], shared: [{ name, by? }], waiting: [{ id, name }] }`.
+ *
+ *   POST   /api/tenant/agents/import/:agentId  a waiting one, brought over now: { agent }
+ *   DELETE /api/tenant/agents/import/notice    { ok }, `came` and `shared` read
+ *   DELETE /api/tenant/agents/import/waiting   { ok }, the waiting ones left as they are
+ *
  * `dropped` names the servers asked for that the person does not reach now. A refusal is `{ error, code }`, with `field`
  * where it is about one field of the sheet, and `current`, the record as it is now, where the request was made of an older
  * one (`draft_changed`: another draft is in its place; `agent_changed`: the agent was saved since `version`).
@@ -33,6 +40,8 @@ const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 const { isGuest } = require('~/server/services/guestRole');
 const agents = require('~/server/services/tenantOwnAgents');
 const { prepareSheet } = require('~/server/services/ownAgentDraft');
+const moved = require('~/server/services/ownAgentImport');
+const ownAgents = require('~/server/services/ownAgents');
 const { SENTENCE_MAX } = require('~/server/services/ownAgentDraftRules');
 const draftLimiter = require('~/server/middleware/limiters/tenantAgentDraftLimiter');
 
@@ -70,7 +79,44 @@ const answer = (work) => async (req, res) => {
 
 router.get(
   '/',
-  answer((req) => agents.listAgents(req.user, personLanguage(req.headers))),
+  configMiddleware,
+  answer(async (req) => {
+    const [list, imported] = await Promise.all([
+      agents.listAgents(req.user, personLanguage(req.headers)),
+      moved.noticeFor(req.user, req.config),
+    ]);
+    return { ...list, ...(imported && { imported }) };
+  }),
+);
+router.delete(
+  '/import/notice',
+  answer(async (req) => {
+    await moved.dismissReport(req.user);
+    return { ok: true };
+  }),
+);
+router.delete(
+  '/import/waiting',
+  configMiddleware,
+  answer(async (req) => {
+    await moved.leaveWaiting(req.user, req.config);
+    return { ok: true };
+  }),
+);
+router.post(
+  '/import/:agentId',
+  configMiddleware,
+  answer(async (req) => {
+    await agents.assertRoom(req.user);
+    if (!(await ownAgents.installationFirstAgent())) {
+      throw new agents.AgentRefusal(409, 'not_ready', 'the installation has no agent yet');
+    }
+    const agent = await moved.importByHand(req.user, req.params.agentId, req.config);
+    if (!agent) {
+      throw new agents.AgentRefusal(404, 'not_found', 'there is no such agent');
+    }
+    return { agent };
+  }),
 );
 router.get(
   '/options',

@@ -16,6 +16,10 @@ Vale entro pochi secondi, senza riavvii. Spostare qualcuno in un altro ruolo, o 
 - Ogni persona ha un solo ruolo. Chi non ne ha nessuno ha quello di **Tutti gli altri**.
 - **Mostra il selettore degli agenti**: spento, com'è in partenza, le persone del ruolo non vedono nessun elenco di agenti e ogni nuova chat parte dal loro agente predefinito.
 
+## Chi crea gli agenti
+
+Dove l'installazione lascia creare a ognuno [i propri agenti](../../use/it/agents.md), tutti tranne gli ospiti li creano dalla pagina **Agenti**. Non lo decide nessun permesso né **Cosa vedono in Vera**, e ogni agente è solo di chi l'ha fatto: nemmeno tu lo puoi aprire. Il vecchio editor degli agenti è chiuso, e **Dove si creano gli agenti** non c'è più nelle Impostazioni. Quello che le persone avevano creato con il vecchio editor diventa loro da sé, al primo riavvio di Vera. Se `tenant.yaml` contiene ancora `access.agents`, le Impostazioni ti dicono di togliere la riga.
+
 ## Cambiare o chiudere l'accesso
 
 Sulla riga della persona:

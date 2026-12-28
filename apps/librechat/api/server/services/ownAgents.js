@@ -272,15 +272,15 @@ function outsiderAgent(req, { provider, model }) {
 
 /**
  * `agent` as a turn may run it: itself for any agent but a person's own, the compiled one for theirs, and null for the base,
- * which nothing runs.
+ * which nothing runs, and for an agent of somebody else's that is not the installation's (`tenantBuilder.js`).
  * @param {import('express').Request} req
- * @param {{ id: string, category?: string } | null | undefined} agent the stored document
+ * @param {{ id: string, category?: string, author?: unknown } | null | undefined} agent the stored document
  */
 async function asRun(req, agent) {
   if (!agent) {
     return agent;
   }
-  if (isBase(agent)) {
+  if (isBase(agent) || !require('./tenantBuilder').runsFor(req, agent)) {
     return null;
   }
   return isOwnAgentId(agent.id) ? compile(req, agent) : agent;

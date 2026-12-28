@@ -78,12 +78,13 @@ export default function People(p: AreaProps) {
   const ownerMemories = owner ? memory?.counts[owner] : undefined;
   const orphans = browsersWithoutOwner(config);
   const agents = agentsModeOf(currentValue(config, p.staged, ['access', 'agents']));
+  /* With one builder a role's own-agents row decides nothing: everybody makes agents on the Agents page. */
   const cardProps = {
     config,
     staged: p.staged,
     canManage,
     options,
-    personal: agents === 'personal',
+    personal: !p.oneBuilder && agents === 'personal',
     onChange: p.onChange,
     profiles,
     memory,

@@ -52,6 +52,18 @@ export type AgentOptions = {
   };
 };
 
+/** What the move from the old builder has to tell the person: what came without something, what is gone, what waits. */
+export type ImportedNotice = {
+  /** Their old agents that are theirs now, with what each one lost (`connector:<name>` for a service). */
+  came: { name: string; lost: string[] }[];
+  /** Somebody else's old agents that are not theirs to use any longer. */
+  shared: { name: string; by?: string }[];
+  /** Their old agents there was no room for. */
+  waiting: { id: string; name: string }[];
+  /** How many agents a person may have. */
+  limit: number;
+};
+
 /** Why the head would not: `field` names the field of the sheet where the code does not say it. */
 export type AgentRefusal = { code?: string; field?: string };
 
@@ -60,11 +72,15 @@ export const OWN_AGENTS_KEY = ['tenant', 'agents'] as const;
 const url = (path = '') => `${apiBaseUrl()}/api/tenant/agents${path}`;
 
 export function useOwnAgentsQuery(enabled: boolean) {
-  return useQuery<{ agents: OwnAgent[] }>(OWN_AGENTS_KEY, () => request.get(url()), {
-    enabled,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
+  return useQuery<{ agents: OwnAgent[]; imported?: ImportedNotice }>(
+    OWN_AGENTS_KEY,
+    () => request.get(url()),
+    {
+      enabled,
+      refetchOnWindowFocus: false,
+      retry: false,
+    },
+  );
 }
 
 export function useAgentOptionsQuery() {
@@ -137,6 +153,14 @@ export async function saveOwnAgent(
 
 export const deleteOwnAgent = (id: string): Promise<{ ok: boolean }> =>
   request.delete(url(`/${encodeURIComponent(id)}`));
+
+/** Brings over the waiting old agent `id`. */
+export const importOwnAgent = (id: string): Promise<{ agent: OwnAgent }> =>
+  request.post(url(`/import/${encodeURIComponent(id)}`), {});
+
+/** `notice`: what changed has been read; `waiting`: the old agents that wait are left as they are. */
+export const dismissImported = (what: 'notice' | 'waiting'): Promise<{ ok: boolean }> =>
+  request.delete(url(`/import/${what}`));
 
 /** The draft a trial runs on, its conversation where it has one, and the connectors left out of it. */
 export type OwnTrial = { draft: string; trial?: string; dropped: string[] };

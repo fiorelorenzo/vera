@@ -164,6 +164,8 @@ An agent with `owner: <email>` is that person's alone: nobody else sees it in th
 
 `access.agents` is `central` (default) or `personal`. With `central` the installation's agents are the only ones and are edited in Settings (Agents); nobody gets the head's agent builder, its marketplace or per-feature admin dialogs, because role permissions have one source, this file. With `personal` the roles whose `sections` hold `agents` also build their own agents beside the installation's agents. An installation agent is changed in the builder only by its author, the sync account, so an edit made there is never overwritten by the next sync. A role that grants `AGENTS.CREATE` or `MARKETPLACE.USE` under `central` is refused at load.
 
+**With the head's `VERA_OWN_AGENTS` on there is one builder, the Agents page, and `access.agents` is ignored.** Everybody but a guest makes agents of their own there (`docs/develop/head/new-chat.md`, "Agents of a person's own"), whatever `access.agents` and the roles' `sections` say, and the old builder is closed: its routes answer only the installation's agent sync, the marketplace, its entries and the Settings choice are gone, and the `agents` section decides nothing. The line still loads; `veractl doctor` and Settings' "Is everything working?" say to remove it, together with `AGENTS.CREATE` and `MARKETPLACE.USE` of any role that names them, which the file is refused with once the line is gone. What follows about `access.agents` is how it reads with the switch off.
+
 Each role and `access.member` carry:
 
 - **`sections`**: the parts of Vera its people see: `agents` (only with `personal`), `skills`, `schedules` (scheduled chats), `files` (the Files page, `docs/develop/head/files.md`), `connections` (the Connections page: a person's own connectors, the ones they sign in to, their own browsers), `artifacts`, `memory`, `approvals`. Unset is every section; `[]` is chats only. The owner and the admin role see everything. Chats and the browser panel (`browser.use`) are not sections.
@@ -174,7 +176,7 @@ A project and a conversation may each carry a model of their own (`modelOverride
 
 | Section | Our route that refuses (403 `SECTION_NOT_GRANTED`) |
 | --- | --- |
-| `agents` | the agent builder routes (`POST`, `PATCH`, `DELETE /api/agents`, versions, actions, avatar) |
+| `agents` | the agent builder routes (`POST`, `PATCH`, `DELETE /api/agents`, versions, actions, avatar), with the switch off |
 | `skills` | `/api/skills` |
 | `schedules` | `/api/schedules` |
 | `connections` | the `/api/mcp` use routes (the head always lets a role use MCP servers, because every agent's tools are MCP tools; the panel is hidden by its rail entry and refused by its routes) |

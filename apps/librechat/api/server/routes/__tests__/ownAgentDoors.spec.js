@@ -10,6 +10,8 @@
  * row fails the last block, as does new code that reaches a collection past its model, where the door is (`ownAgentDoor.ts`).
  */
 process.env.VERA_OWN_AGENTS = 'true';
+/* The voices as the render tells the head of them. */
+process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_first: 'chat' });
 process.env.TENANT_ACCESS = JSON.stringify({
   owner: 'boss@example.com',
   agents: 'personal',
@@ -135,6 +137,7 @@ let app;
 let routers;
 let mine;
 let first;
+let configMiddlewareOf;
 const people = {};
 
 const newId = () => String(new mongoose.Types.ObjectId());
@@ -246,6 +249,7 @@ beforeAll(async () => {
     permissions: require('~/server/routes/accessPermissions'),
     projects: require('~/server/routes/projects'),
   };
+  configMiddlewareOf = () => configMiddleware;
 
   app = express();
   app.use(express.json());
@@ -292,6 +296,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.VERA_OWN_AGENTS;
+  delete process.env.TENANT_VOICE_AGENTS;
   delete process.env.TENANT_ACCESS;
   await mongoose.disconnect();
   await mongo?.stop();
@@ -1003,11 +1008,11 @@ describe('what a view shows of it', () => {
   test('wears its record’s look and is a voice a project can name, for its person alone', async () => {
     const mineSeen = (await as('owner').get('/config')).body;
     expect(mineSeen.face.looks[mine.voice]).toEqual({ character: 'fox', color: 'plum' });
-    expect(mineSeen.projectVoices).toEqual({ [mine.id]: mine.voice });
+    expect(mineSeen.projectVoices).toEqual({ agent_first: 'chat', [mine.id]: mine.voice });
     for (const actor of OTHERS) {
       const seen = (await as(actor).get('/config')).body;
       expect(Object.keys(seen.face.looks)).toEqual(['chat']);
-      expect(seen.projectVoices).toEqual({});
+      expect(seen.projectVoices).toEqual({ agent_first: 'chat' });
     }
   });
 
@@ -1130,5 +1135,261 @@ describe('nothing is left unlisted', () => {
     ['api/server', 'api/models', 'packages/api/src', 'packages/data-schemas/src'].forEach(walk);
     expect(found['the writer’s door']).toEqual(['api/server/services/ownAgents.js']);
     expect(found['past the model'].sort()).toEqual(Object.keys(PAST_THE_MODEL).sort());
+  });
+});
+
+/*
+ * One builder (`services/tenantBuilder.js`): the old one answers the installation's sync alone, or nobody, whoever asks, and
+ * no person is offered or runs an agent of somebody else's.
+ */
+describe('the old builder, where there is one builder', () => {
+  const agent = (id, author, more = {}) =>
+    db.createAgent({
+      id,
+      name: id,
+      author: author.id,
+      provider: 'anthropic',
+      model: 'claude-test',
+      ...more,
+    });
+  const grant = (document, principal, accessRoleId) =>
+    require('~/server/services/PermissionService').grantPermission({
+      principalType: PrincipalType.USER,
+      principalId: principal.id,
+      resourceType: ResourceType.AGENT,
+      resourceId: document._id,
+      accessRoleId,
+      grantedBy: principal.id,
+    });
+  const made = {};
+
+  /* `sync` is what a script of the installation says of itself. */
+  const call = (actor, method, url, { sync, body } = {}) => {
+    const sent = request(app)
+      [method](url)
+      .set('x-actor', actor)
+      .set('User-Agent', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0');
+    if (sync) {
+      sent.set('x-vera-sync', '1');
+    }
+    return body === undefined ? sent : sent.send(body);
+  };
+  const closed = (response) =>
+    response.status === 403 && response.body.error === 'tenant_builder_closed';
+
+  beforeAll(async () => {
+    const { handleFileUpload } = require('~/server/routes/files/files');
+    const withFile = (req, _res, next) => {
+      req.file = { path: '/nonexistent/a.txt', originalname: 'a.txt', mimetype: 'text/plain' };
+      req.file_id = '11111111-0000-4000-8000-000000000000';
+      next();
+    };
+    app.post('/uploads', mockSignIn, configMiddlewareOf(), withFile, handleFileUpload);
+    app.use(
+      '/images',
+      mockSignIn,
+      configMiddlewareOf(),
+      withFile,
+      require('~/server/routes/files/images'),
+    );
+    app.use('/presets', require('~/server/routes/presets'));
+    await inTenant(async () => {
+      const { owner, stranger } = people;
+      made.theirs = await agent('agent_theirs', owner);
+      made.shared = await agent('agent_shared', stranger);
+      made.moved = await agent('agent_moved', owner, { imported: { record: newId() } });
+      for (const [document, holder] of [
+        [made.theirs, owner],
+        [made.moved, owner],
+        [made.shared, stranger],
+      ]) {
+        await inContext(holder, () => grant(document, holder, AccessRoleIds.AGENT_OWNER));
+      }
+      await inContext(stranger, () => grant(made.shared, owner, AccessRoleIds.AGENT_VIEWER));
+    });
+  });
+
+  /* `sync`: the sync needs it; `target` is what the route is asked about, the person's own old agent unless said. */
+  const ROUTES = [
+    { door: 'make an agent', method: 'post', url: () => '/agents', sync: true },
+    { door: 'read it expanded', method: 'get', url: (t) => `/agents/${t.id}/expanded`, sync: true },
+    { door: 'change it', method: 'patch', url: (t) => `/agents/${t.id}`, sync: true },
+    { door: 'delete it', method: 'delete', url: (t) => `/agents/${t.id}`, sync: true },
+    { door: 'give it a picture', method: 'post', url: (t) => `/avatar/${t.id}/avatar/`, sync: true },
+    {
+      door: 'share it',
+      method: 'put',
+      url: (t) => `/permissions/agent/${t._id}`,
+      sync: true,
+      body: { updated: [], removed: [] },
+    },
+    {
+      door: 'take a file off it',
+      method: 'delete',
+      url: () => '/files',
+      sync: true,
+      body: (t) => ({
+        agent_id: t.id,
+        tool_resource: 'file_search',
+        files: [{ file_id: '22222222-0000-4000-8000-000000000000', filepath: '/x' }],
+      }),
+    },
+    {
+      door: 'add a file to it',
+      /* A stranger is refused for want of a grant before the builder is asked about. */
+      actors: ['owner', 'admin'],
+      method: 'post',
+      url: () => '/uploads',
+      sync: true,
+      body: (t) => ({ agent_id: t.id, tool_resource: 'file_search', endpoint: 'agents' }),
+    },
+    {
+      door: 'add a picture to its files',
+      actors: ['owner', 'admin'],
+      method: 'post',
+      url: () => '/images',
+      sync: true,
+      body: (t) => ({ agent_id: t.id, tool_resource: 'context', endpoint: 'agents' }),
+    },
+    { door: 'its history', method: 'get', url: (t) => `/agents/${t.id}/versions` },
+    { door: 'duplicate it', method: 'post', url: (t) => `/agents/${t.id}/duplicate` },
+    {
+      door: 'revert it',
+      method: 'post',
+      url: (t) => `/agents/${t.id}/revert`,
+      body: { version_index: 0 },
+    },
+    { door: 'the categories of the marketplace', method: 'get', url: () => '/agents/categories' },
+    { door: 'the tools of the builder', method: 'get', url: () => '/agents/tools' },
+    { door: 'the actions', method: 'get', url: () => '/agents/actions' },
+    { door: 'add an action', method: 'post', url: (t) => `/agents/actions/${t.id}` },
+    { door: 'remove an action', method: 'delete', url: (t) => `/agents/actions/${t.id}/a1` },
+    { door: 'a program makes one', method: 'post', url: () => '/management' },
+    { door: 'a program changes one', method: 'patch', url: (t) => `/management/${t.id}` },
+    { door: 'a program deletes one', method: 'delete', url: (t) => `/management/${t.id}` },
+    { door: 'a program adds a file', method: 'post', url: (t) => `/management/${t.id}/files` },
+    {
+      door: 'a program takes a file off',
+      method: 'delete',
+      url: (t) => `/management/${t.id}/files/f1`,
+    },
+  ];
+  const bodyOf = (row, target) => (typeof row.body === 'function' ? row.body(target) : row.body);
+
+  test.each(ROUTES)('$door: closed to the person and to an administrator', async (row) => {
+    for (const actor of row.actors ?? ['owner', 'admin', 'stranger']) {
+      const response = await call(actor, row.method, row.url(made.theirs), {
+        body: bodyOf(row, made.theirs) ?? {},
+      });
+      expect([actor, closed(response)]).toEqual([actor, true]);
+    }
+    /* The header is nothing without the account. */
+    const posing = await call('admin', row.method, row.url(made.theirs), {
+      sync: true,
+      body: bodyOf(row, made.theirs) ?? {},
+    });
+    expect(closed(posing)).toBe(true);
+  });
+
+  test.each(ROUTES)('$door: the sync passes only where it needs to', async (row) => {
+    /* The sync asks of its own voice; a delete is asked last, of an id that is not there. */
+    const target =
+      row.method === 'delete' && row.url(made.theirs).startsWith('/agents/')
+        ? { id: 'agent_nowhere', _id: newId() }
+        : { id: 'agent_first', _id: String(first._id) };
+    const response = await call('sync', row.method, row.url(target), {
+      sync: true,
+      body: bodyOf(row, target) ?? {},
+    });
+    expect(closed(response)).toBe(!row.sync);
+    /* The same account without saying it is the sync is a browser like any other. */
+    const browsing = await call('sync', row.method, row.url(target), {
+      body: bodyOf(row, target) ?? {},
+    });
+    expect(closed(browsing)).toBe(true);
+  });
+
+  test('with the switch off the person changes their agent as before', async () => {
+    delete process.env.VERA_OWN_AGENTS;
+    const response = await call('owner', 'patch', '/agents/agent_theirs', {
+      body: { description: 'Still mine to change' },
+    });
+    expect(response.status).toBe(200);
+    process.env.VERA_OWN_AGENTS = 'true';
+  });
+
+  const listed = async (actor, options) =>
+    (await call(actor, 'get', '/agents?requiredPermission=1&limit=100', options)).body.data.map(
+      (each) => each.id,
+    );
+
+  test('a person is offered the installation’s agents and their own, the sync every one', async () => {
+    const theirs = await listed('owner');
+    expect(theirs).toEqual(expect.arrayContaining(['agent_first', 'agent_theirs', mine.id]));
+    expect(theirs).not.toContain('agent_shared');
+    expect(theirs).not.toContain('agent_moved');
+    expect(await listed('admin')).not.toContain('agent_theirs');
+    expect(await listed('sync', { sync: true })).toEqual(
+      expect.arrayContaining(['agent_shared', 'agent_theirs', 'agent_moved']),
+    );
+    expect(await listed('sync')).not.toContain('agent_shared');
+
+    delete process.env.VERA_OWN_AGENTS;
+    const before = await listed('owner');
+    expect(before).toEqual(expect.arrayContaining(['agent_shared', 'agent_moved']));
+    expect(before).not.toContain(mine.id);
+    process.env.VERA_OWN_AGENTS = 'true';
+  });
+
+  test('a turn on a shared agent of somebody else’s is refused, on their own it runs', async () => {
+    const shared = await call('owner', 'post', '/chat/agents', {
+      body: turn({ agent_id: 'agent_shared' }),
+    });
+    expect([shared.status, shared.body.type]).toEqual([404, 'own_agent_gone']);
+    const beside = await call('owner', 'post', '/chat/agents', {
+      body: turn({
+        agent_id: 'agent_first',
+        addedConvo: { endpoint: 'agents', agent_id: 'agent_shared' },
+      }),
+    });
+    expect(beside.status).toBe(404);
+    for (const id of ['agent_theirs', 'agent_moved']) {
+      const own = await call('owner', 'post', '/chat/agents', { body: turn({ agent_id: id }) });
+      expect([id, own.status]).toEqual([id, 200]);
+    }
+
+    delete process.env.VERA_OWN_AGENTS;
+    const before = await call('owner', 'post', '/chat/agents', {
+      body: turn({ agent_id: 'agent_shared' }),
+    });
+    expect(before.status).toBe(200);
+    process.env.VERA_OWN_AGENTS = 'true';
+  });
+
+  test('a shared agent is no subagent or handoff target either', async () => {
+    const { runnableOnly } = require('~/server/services/tenantBuilder');
+    const load = runnableOnly({ user: people.owner, config: mockInstallation }, async (id) =>
+      inTenant(() => db.getAgent({ id })),
+    );
+    expect(await load('agent_shared')).toBeNull();
+    expect((await load('agent_first')).id).toBe('agent_first');
+    expect((await load('agent_theirs')).id).toBe('agent_theirs');
+  });
+
+  test('favourites and presets keep no agent the person is not offered', async () => {
+    const favorites = [
+      { agentId: 'agent_shared' },
+      { agentId: 'agent_moved' },
+      { agentId: 'agent_theirs' },
+    ];
+    const kept = await call('owner', 'post', '/favorites', { body: { favorites } });
+    expect(kept.body.map((each) => each.agentId)).toEqual(['agent_theirs']);
+    for (const { agentId } of favorites) {
+      await call('owner', 'post', '/presets', {
+        body: { presetId: `preset-${agentId}`, endpoint: 'agents', agent_id: agentId },
+      });
+    }
+    const presets = await call('owner', 'get', '/presets');
+    expect(presets.body.map((each) => each.agent_id)).toEqual(['agent_theirs']);
   });
 });
