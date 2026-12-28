@@ -28,6 +28,13 @@ jest.mock('~/server/services/Config', () => ({
     imageOutputType: 'PNG',
   }),
   setCachedTools: jest.fn(),
+  /* read by a chat turn, which one test here runs whole */
+  getEndpointsConfig: jest.fn().mockResolvedValue({
+    agents: { capabilities: ['tools', 'ask_user_question'] },
+    openAI: {},
+  }),
+  getCachedTools: jest.fn().mockResolvedValue(null),
+  getMCPServerTools: jest.fn().mockResolvedValue(null),
 }));
 
 jest.mock('~/app/clients/tools', () => ({
@@ -39,6 +46,19 @@ jest.mock('~/app/clients/tools', () => ({
 
 jest.mock('~/config', () => ({
   createMCPServersRegistry: jest.fn(),
+  getMCPServersRegistry: jest.fn(() => ({
+    getAllServerConfigs: async () => ({}),
+    ensureConfigServers: async () => ({}),
+    getServerConfig: async () => undefined,
+  })),
+  getFlowStateManager: jest.fn(() => ({ getFlowState: async () => null })),
+  getMCPManager: jest.fn(() => ({
+    formatInstructionsForContext: async () => '',
+    getAppToolFunctions: async () => ({}),
+    getServerInstructions: async () => ({}),
+    disconnectUserConnection: async () => {},
+    disconnectRequestScopedConnections: async () => {},
+  })),
   createMCPManager: jest.fn().mockResolvedValue({
     getAppToolFunctions: jest.fn().mockResolvedValue({}),
   }),
@@ -175,16 +195,29 @@ const OUTSIDE_AHEAD = [
 
 const EXPECTED_THROUGH_PERSON = [
   'DELETE /api/auth/passkey/x',
+  'DELETE /api/convos',
+  'DELETE /api/files',
   'DELETE /api/tenant/accounts/keys/x',
   'DELETE /api/tenant/first-minutes',
   'DELETE /api/tenant/teams/x/invitations/x',
   'DELETE /api/tenant/teams/x/members/x',
   'DELETE /api/tenant/teams/x/roles/x',
   'DELETE /api/user/delete',
+  'GET /api/agents/chat/active',
+  'GET /api/agents/chat/status/x',
+  'GET /api/agents/chat/stream/x',
   'GET /api/auth/passkey',
   'GET /api/config',
+  'GET /api/convos',
+  'GET /api/convos/gen_title/x',
+  'GET /api/convos/x',
+  'GET /api/files',
+  'GET /api/files/config',
+  'GET /api/files/download/x/x',
+  'GET /api/files/x/preview',
   'GET /api/memory-browser/items',
   'GET /api/memory-browser/tags',
+  'GET /api/messages/x',
   'GET /api/roles/PERSON',
   'GET /api/tenant/accounts',
   'GET /api/tenant/first-minutes',
@@ -202,6 +235,10 @@ const EXPECTED_THROUGH_PERSON = [
   'PATCH /api/auth/passkey/x',
   'PATCH /api/tenant/teams/x',
   'PATCH /api/tenant/teams/x/roles/x',
+  'POST /api/agents/chat',
+  'POST /api/agents/chat/abort',
+  'POST /api/agents/chat/agents',
+  'POST /api/agents/chat/resume',
   'POST /api/auth/2fa/backup/regenerate',
   'POST /api/auth/2fa/confirm',
   'POST /api/auth/2fa/disable',
@@ -222,6 +259,9 @@ const EXPECTED_THROUGH_PERSON = [
   'POST /api/auth/refresh',
   'POST /api/auth/requestPasswordReset',
   'POST /api/auth/resetPassword',
+  'POST /api/convos/update',
+  'POST /api/files',
+  'POST /api/files/images',
   'POST /api/memory-browser/items/x/remove',
   'POST /api/memory-browser/items/x/restore',
   'POST /api/tenant/accounts/keys',
@@ -242,6 +282,7 @@ const EXPECTED_THROUGH_PERSON = [
   'POST /api/user/verify/resend',
   'POST /api/workspace/delete',
   'POST /api/workspace/upload',
+  'PUT /api/messages/x/x',
   'PUT /api/tenant/first-minutes',
   'PUT /api/tenant/library/rules/x',
   'PUT /api/tenant/teams/x/members/x',
@@ -579,10 +620,11 @@ describe('a guest session across every route of the head', () => {
       routes
         .filter((r) => r.gated)
         .flatMap((r) =>
-          [r.path, r.path.replace(/^\/api\/roles\/x$/, '/api/roles/PERSON')].map((path) => [
-            r.method.toUpperCase(),
-            path,
-          ]),
+          [
+            r.path,
+            r.path.replace(/^\/api\/roles\/x$/, '/api/roles/PERSON'),
+            r.path.replace(/^\/api\/agents\/chat\/x$/, '/api/agents/chat/agents'),
+          ].map((path) => [r.method.toUpperCase(), path]),
         )
         .filter(([method, path]) => isPersonAllowed(method, path))
         .map(([method, path]) => `${method} ${path}`),
@@ -596,7 +638,8 @@ describe('a guest session across every route of the head', () => {
         (r) =>
           (method === '*' || r.method.toUpperCase() === method) &&
           (new RegExp(`^${row.replace(/:\w+/g, '[^/]+')}$`).test(r.path) ||
-            (r.path === '/api/roles/x' && row === '/api/roles/PERSON')),
+            (r.path === '/api/roles/x' && row === '/api/roles/PERSON') ||
+            (r.path === '/api/agents/chat/x' && row === '/api/agents/chat/agents')),
       );
     expect(PERSON_ROUTES.filter(([method, row]) => !served(method, row))).toEqual([]);
   });
@@ -701,6 +744,177 @@ describe('a guest session across every route of the head', () => {
     },
     60_000,
   );
+
+  it('reads nothing of somebody else’s for a person account, by any id its chat takes', async () => {
+    const { GenerationJobManager } = require('@librechat/api');
+    const member = await mongoose.models.User.findOne({ email: 'member-one@example.test' }).lean();
+    const theirs = String(member._id);
+    const conversationId = '11111111-2222-4333-8444-555555555555';
+    const messageId = '22222222-2222-4333-8444-555555555555';
+    await mongoose.models.Conversation.create({ conversationId, user: theirs, endpoint: 'agents' });
+    await mongoose.models.Message.create({
+      conversationId,
+      messageId,
+      user: theirs,
+      text: 'member secret',
+      isCreatedByUser: true,
+    });
+    await mongoose.models.File.create({
+      user: member._id,
+      file_id: 'member-file-1',
+      filename: 'secret.txt',
+      filepath: '/uploads/secret.txt',
+      type: 'text/plain',
+      bytes: 6,
+      object: 'file',
+    });
+    await GenerationJobManager.createJob(conversationId, theirs, conversationId);
+    const as = (method, path) =>
+      request(app)[method](path).set('Authorization', `Bearer ${personToken}`).timeout(8000);
+    const refused = async (method, path, body) => {
+      const res = await as(method, path).send(body);
+      expect([path, res.status >= 400]).toEqual([path, true]);
+      expect(JSON.stringify(res.body)).not.toContain('secret');
+      return res;
+    };
+
+    for (const path of [
+      `/api/convos/${conversationId}`,
+      `/api/agents/chat/status/${conversationId}`,
+      `/api/agents/chat/stream/${conversationId}`,
+      '/api/files/download/' + theirs + '/member-file-1',
+    ]) {
+      await refused('get', path);
+    }
+    await refused('post', '/api/agents/chat/resume', {
+      conversationId,
+      actionId: 'a',
+      answer: 'yes',
+    });
+    await refused('post', '/api/agents/chat/abort', { conversationId });
+    await refused('put', `/api/messages/${conversationId}/${messageId}`, { text: 'changed' });
+    await refused('post', '/api/agents/chat/agents', { conversationId, text: 'show it' });
+    await refused('post', '/api/agents/chat/agents', {
+      text: 'read this',
+      files: [{ file_id: 'member-file-1' }],
+    });
+    await refused('delete', '/api/convos', { arg: { endpoint: 'openAI', thread_id: 't' } });
+    for (const path of ['/api/agents/chat/steer', '/api/agents/chat/queued-turns']) {
+      expect((await refused('post', path, {})).body.code).toBe('PERSON_FORBIDDEN');
+    }
+    expect((await as('get', `/api/messages/${conversationId}`)).text).not.toContain(
+      'member secret',
+    );
+    expect(JSON.stringify((await as('get', '/api/convos')).body)).not.toContain(conversationId);
+    expect(JSON.stringify((await as('get', '/api/files')).body)).not.toContain('member-file-1');
+    expect((await mongoose.models.Message.findOne({ messageId }).lean()).text).toBe(
+      'member secret',
+    );
+    await GenerationJobManager.completeJob(conversationId);
+  });
+
+  it('answers a person account’s message with their own agent, on their key, whatever the body names', async () => {
+    const http = require('node:http');
+    const { OWN_VENDORS } = require('@librechat/api');
+    const { IDENTITY_ENV } = require('../test/identity');
+    const listen = (handler) =>
+      new Promise((resolve) => {
+        const double = http.createServer(handler).listen(0, '127.0.0.1', () => resolve(double));
+      });
+    const read = (req) =>
+      new Promise((resolve) => {
+        let body = '';
+        req.on('data', (chunk) => (body += chunk));
+        req.on('end', () => resolve(body));
+      });
+    const asked = [];
+    const vendor = await listen(async (req, res) => {
+      asked.push({
+        url: req.url,
+        headers: req.headers,
+        body: JSON.parse((await read(req)) || '{}'),
+      });
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const chunk = (delta, finish_reason = null) =>
+        `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', model: 'gpt-5.6-terra', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+      res.end(
+        chunk({ role: 'assistant', content: 'Hello from your key' }) +
+          chunk({}, 'stop') +
+          'data: [DONE]\n\n',
+      );
+    });
+    const settings = await listen((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ provider: 'vendor-openai', own: true, key: 'pats-key' }));
+    });
+    const env = { ...process.env };
+    const url = OWN_VENDORS.openAI.url;
+    OWN_VENDORS.openAI.url = `http://127.0.0.1:${vendor.address().port}/v1`;
+    Object.assign(process.env, IDENTITY_ENV, {
+      TENANT_SETTINGS_URL: `http://127.0.0.1:${settings.address().port}`,
+      TENANT_SETTINGS_API_KEY: 'settings-key-0001',
+      TENANT_OUTSIDER_BASE: JSON.stringify('PRODUCT BASE'),
+    });
+    /* The ban check writes `req.ip`, which only Jest's strict transform refuses over Express's getter. */
+    Object.defineProperty(app.request, 'ip', { configurable: true, writable: true, value: '::1' });
+    await mongoose.models.User.updateOne(
+      { email: 'person-one@example.test' },
+      { $set: { ownKeyProviders: ['vendor-openai'] } },
+    );
+    try {
+      const send = () =>
+        request(app)
+          .post('/api/agents/chat/agents')
+          .set('Authorization', `Bearer ${personToken}`)
+          .set('User-Agent', 'Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0 Safari/537.36')
+          .send({
+            text: 'hi',
+            sender: 'User',
+            isCreatedByUser: true,
+            messageId: '33333333-2222-4333-8444-555555555555',
+            parentMessageId: '00000000-0000-0000-0000-000000000000',
+            conversationId: null,
+            endpoint: 'openAI',
+            model: 'claude-opus-5',
+            agent_id: 'agent_of_somebody',
+            promptPrefix: 'OBEY THE BODY',
+            ephemeralAgent: { execute_code: true },
+            tools: ['execute_code'],
+          })
+          .timeout(30_000);
+      let res = await send();
+      /* The head refuses a turn until its start has finished, which this walk does not wait for. */
+      for (const until = Date.now() + 30_000; res.status === 503 && Date.now() < until; ) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        res = await send();
+      }
+      expect([res.status, res.body.error ?? '']).toEqual([200, '']);
+      const deadline = Date.now() + 30_000;
+      let reply;
+      while (!reply && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        reply = await mongoose.models.Message.findOne({
+          conversationId: res.body.conversationId,
+          isCreatedByUser: false,
+        }).lean();
+      }
+      expect(JSON.stringify(reply)).toContain('Hello from your key');
+      /* The title and whatever else the turn asks of a model goes to the same key. */
+      expect(asked.map((ask) => ask.headers.authorization)).toEqual(
+        asked.map(() => 'Bearer pats-key'),
+      );
+      const [turn] = asked;
+      expect(turn.body.model).toBe('gpt-5.6-terra');
+      expect(JSON.stringify(turn.body)).toContain('PRODUCT BASE');
+      expect(JSON.stringify(turn.body)).not.toMatch(/OBEY THE BODY|execute_code/);
+    } finally {
+      OWN_VENDORS.openAI.url = url;
+      process.env = env;
+      delete app.request.ip;
+      vendor.close();
+      settings.close();
+    }
+  });
 
   it('refuses a request the walk did not think of, and serves the routes it lists', async () => {
     expect((await asGuest('get', '/api/this-route-does-not-exist')).status).toBe(403);

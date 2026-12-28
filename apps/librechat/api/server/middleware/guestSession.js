@@ -132,7 +132,9 @@ function createGuestGate({ authenticate = sessionUser } = {}) {
         message: 'This account can only read what was shared with it',
       });
     }
-    if (isPerson(user) && !isPersonAllowed(req.method, req.path)) {
+    /* A run a schedule, a trigger or a held turn sends is nobody at hand, which a person account has none of. */
+    const triggered = req.headers['x-lc-agent-trigger'] != null;
+    if (isPerson(user) && (triggered || !isPersonAllowed(req.method, req.path))) {
       return res.status(403).json({
         code: 'PERSON_FORBIDDEN',
         message: 'This account is in no role of this installation',

@@ -26,6 +26,8 @@ const ResumeController = require('~/server/controllers/agents/resume');
 const addTitle = require('~/server/services/Endpoints/agents/title');
 const { tenantVoiceGate } = require('~/server/services/tenantVoices');
 const { ownAgentGate } = require('~/server/services/ownAgentDoors');
+const { outsiderTurn } = require('~/server/services/outsiderTurn');
+const { isPerson } = require('~/server/services/guestRole');
 const { rememberLocale } = require('~/server/services/initiative/timezone');
 const { getFiles, getRoleByName } = require('~/models');
 
@@ -49,6 +51,8 @@ const restoreResumeContext = createChatResumeContext({
 
 router.use(validateChatMessageIds);
 router.use(restoreResumeContext);
+/** TENANT-ONLY: the body of somebody only in a team is rebuilt before anything else reads it (`services/outsiderTurn.js`). */
+router.use(outsiderTurn);
 router.use(
   createMessageFilterPii({
     onTraversalFailure: reportLocatorTraversalFailure,
@@ -59,12 +63,23 @@ router.use(
   }),
 );
 router.use(moderateText);
-router.use(checkAgentAccess);
+/**
+ * TENANT-ONLY: somebody only in a team holds no permission, stored agent or voice; `outsiderTurn` has left them their own agent alone,
+ * so the three gates below, which judge those, do not apply.
+ */
+/* The wrapper keeps the gate's name, by which a spec reads the order of this router. */
+const unlessOutsider = (gate) =>
+  Object.defineProperty(
+    (req, res, next) => (isPerson(req.user) ? next() : gate(req, res, next)),
+    'name',
+    { value: gate.name },
+  );
+router.use(unlessOutsider(checkAgentAccess));
 /** TENANT-ONLY: an agent of a person's own that the asker does not have is refused before it is looked up. */
 router.use(ownAgentGate);
-router.use(checkAgentResourceAccess);
+router.use(unlessOutsider(checkAgentResourceAccess));
 /** TENANT-ONLY: a voice the person's role does not allow is refused before anything runs. */
-router.use(tenantVoiceGate);
+router.use(unlessOutsider(tenantVoiceGate));
 router.use(validateConvoAccess);
 router.use(guardSubagentThreadTurn);
 router.use(buildEndpointOption);
