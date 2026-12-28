@@ -9919,5 +9919,6 @@
   "com_teams_owned_connection_other": "{{count}} connected accounts",
   "com_teams_owned_memory_one": "1 shared memory",
   "com_teams_owned_memory_other": "{{count}} shared memories",
-  "com_teams_role_invited_with": "Cancel first the invitations that give it: {{addresses}}."
+  "com_teams_role_invited_with": "Cancel first the invitations that give it: {{addresses}}.",
+  "com_teams_link_way_back": "If you end up on the sign-in page, open the link in the mail again: it brings you back here."
 }

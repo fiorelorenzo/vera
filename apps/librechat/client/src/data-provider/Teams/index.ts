@@ -205,9 +205,11 @@ export function useRefreshTeamList() {
 /** One write of the teams; whatever it answers, what is on screen is read again. */
 export function useTeamWrite<TResult, TVariables = void>(
   write: (variables: TVariables) => Promise<TResult>,
+  /** `onSuccess` runs before the reads: what the write removes is still on screen, so what asked for it is too. */
+  { onSuccess }: { onSuccess?: () => void } = {},
 ) {
   const refresh = useRefreshTeams();
-  return useMutation<TResult, unknown, TVariables>(write, { onSettled: refresh });
+  return useMutation<TResult, unknown, TVariables>(write, { onSuccess, onSettled: refresh });
 }
 
 /**

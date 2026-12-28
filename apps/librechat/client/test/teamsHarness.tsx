@@ -9,8 +9,14 @@ function Address() {
   return <p data-testid="address">{`${pathname}${search}`}</p>;
 }
 
-export function renderTeams(element: React.ReactElement, { at = '/', path = '*' } = {}) {
-  const client = new QueryClient({ logger: { log() {}, warn() {}, error() {} } });
+export function renderTeams(
+  element: React.ReactElement,
+  {
+    at = '/',
+    path = '*',
+    client = new QueryClient({ logger: { log() {}, warn() {}, error() {} } }),
+  } = {},
+) {
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[at]}>

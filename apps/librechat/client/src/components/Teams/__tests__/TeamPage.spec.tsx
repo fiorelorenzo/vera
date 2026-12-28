@@ -125,17 +125,19 @@ describe('a team the person owns', () => {
     await act(async () => {
       fireEvent.click(take);
     });
-    /* Still there and still focused, marked as waiting; a second press does nothing. */
+    /* The control goes with the role, so the focus is on the row at the press, before any answer. */
+    const name = within(row(ELIO.userId)).getByText('Elio Sala');
+    expect(name).toHaveFocus();
+    /* Still there, marked as waiting; a second press does nothing. */
     await waitFor(() => expect(take).toHaveAttribute('aria-disabled', 'true'));
     expect(add).toHaveAttribute('aria-disabled', 'true');
-    expect(take).toHaveFocus();
     await act(async () => {
       fireEvent.click(take);
     });
     expect(held).toHaveBeenCalledTimes(1);
     await act(async () => release());
     await waitFor(() => expect(take).not.toBeInTheDocument());
-    await waitFor(() => expect(within(row(ELIO.userId)).getByText('Elio Sala')).toHaveFocus());
+    expect(name).toHaveFocus();
     held.mockRestore();
   });
 
@@ -184,6 +186,21 @@ describe('a team the person owns', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     });
     await waitFor(() => expect(mockDouble.teams[0].people).toHaveLength(2));
+  });
+
+  it('gives the list’s title the focus as an invitation is cancelled, before any answer', async () => {
+    open();
+    await screen.findByTestId('team-people');
+    const held = jest
+      .spyOn(teamsApi, 'cancelInvite')
+      .mockImplementation(() => new Promise(() => {}));
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Cancel the invitation to nora@example.com' }),
+      );
+    });
+    expect(screen.getByRole('heading', { name: 'People' })).toHaveFocus();
+    held.mockRestore();
   });
 
   it('cancels an invitation and sends one again with its roles', async () => {

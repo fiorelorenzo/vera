@@ -183,6 +183,8 @@ function write(queryClient: QueryClient, user: string): void {
     .getQueryCache()
     .getAll()
     .filter((query) => isKept(query.queryKey) && query.state.data !== undefined)
+    /* "No teams here" is never kept: a restored one is not asked again, so teams turned on since would never show. */
+    .filter((query) => query.queryKey[0] !== TEAMS_KEY[0] || query.state.data !== null)
     .map((query): [QueryKey, unknown] => [query.queryKey, kept(query.queryKey, query.state.data)]);
   try {
     localStorage.setItem(BOOT_COPY_KEY, JSON.stringify({ user, build: build(), entries }));

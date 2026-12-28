@@ -4,7 +4,8 @@
  */
 import React from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { focusManager } from '@tanstack/react-query';
+import { QueryClient, focusManager } from '@tanstack/react-query';
+import { clearBootCopy, keepBootCopy, restoreBootCopy } from '~/components/Boot/bootCopy';
 import { ANNA, TEAM_ID, studioNove, createTeamsDouble } from '../../../../test/teamsDouble';
 import type { DoubleSeed, TeamsDouble } from '../../../../test/teamsDouble';
 import { renderTeams } from '../../../../test/teamsHarness';
@@ -92,20 +93,34 @@ describe('beside one’s own things', () => {
     expect(mockDouble.calls).toHaveLength(1);
   });
 
-  it('asks an installation with no teams once, whatever draws it later or looks at the window', async () => {
-    const { client, rerender } = open(<TeamsNearby />, { off: true });
+  it('asks an installation with no teams once, however often the window is looked at', async () => {
+    const { client } = open(<TeamsNearby />, { off: true });
     await settled(client);
     await act(async () => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
-    await act(async () => {
-      jest.setSystemTime(Date.now() + 60 * 60_000);
-      rerender(<span />);
-    });
     await settled(client);
     expect(mockDouble.calls).toHaveLength(1);
     focusManager.setFocused(undefined);
+  });
+
+  it('asks again on the next load an installation that had no teams, whatever the copy of the screen kept', async () => {
+    const before = open(<TeamsNearby />, { off: true });
+    const stop = keepBootCopy(before.client, ANNA.userId);
+    await settled(before.client);
+    stop();
+    before.unmount();
+
+    /* Teams are turned on, and the page is loaded again. */
+    mockDouble = createTeamsDouble(seed({ mayMake: true }));
+    const client = new QueryClient();
+    restoreBootCopy(client, ANNA.userId);
+    renderTeams(<TeamsNearby />, { client });
+
+    expect(await screen.findByRole('button', { name: 'Create a team' })).toBeInTheDocument();
+    expect(mockDouble.calls).toHaveLength(1);
+    clearBootCopy();
   });
 
   it('never holds the first screen', async () => {

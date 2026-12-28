@@ -2,7 +2,7 @@
  * TENANT-ONLY. A team's people: one table of who is in it and who was invited, their roles added and removed in place, and at
  * a phone's width one row each that opens what can be done. What the person may not do is not offered.
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
@@ -33,6 +33,7 @@ import useLang from '~/hooks/useLang';
 import { formatDay } from '~/utils/format';
 import { useLocalize } from '~/hooks';
 import TeamMark from './TeamMark';
+import Waiting from './Waiting';
 import { cn } from '~/utils';
 
 /** What the signed-in person may do to each row. */
@@ -118,6 +119,8 @@ type RowsProps = {
   onAsk: (person: TeamPerson) => void;
   onResend: (invite: TeamInvite) => void;
   onCancel: (invite: TeamInvite) => void;
+  /** Focuses a person's row by their id, or the list's title with `list`. */
+  focusOn: (at: string) => void;
 };
 
 const personName = (person: TeamPerson, localize: Localize): string =>
@@ -199,19 +202,24 @@ function PeopleTable({
                           tone="surface"
                           trailing={
                             removable ? (
-                              <IconButton
-                                label={localize('com_teams_role_take', { role: named(key), name })}
-                                size="xs"
-                                aria-disabled={busy}
-                                onClick={() =>
-                                  onRoles(
-                                    person,
-                                    person.roles.filter((held) => held !== key),
-                                  )
-                                }
-                              >
-                                <X className="size-3" aria-hidden="true" />
-                              </IconButton>
+                              <Waiting on={busy}>
+                                <IconButton
+                                  label={localize('com_teams_role_take', {
+                                    role: named(key),
+                                    name,
+                                  })}
+                                  size="xs"
+                                  aria-disabled={busy}
+                                  onClick={() =>
+                                    onRoles(
+                                      person,
+                                      person.roles.filter((held) => held !== key),
+                                    )
+                                  }
+                                >
+                                  <X className="size-3" aria-hidden="true" />
+                                </IconButton>
+                              </Waiting>
                             ) : undefined
                           }
                         >
@@ -220,12 +228,14 @@ function PeopleTable({
                       );
                     })}
                     {addable.length > 0 ? (
-                      <RoleAdd
-                        name={name}
-                        roles={addable}
-                        disabled={busy}
-                        onAdd={(key) => onRoles(person, [...person.roles, key])}
-                      />
+                      <Waiting on={busy}>
+                        <RoleAdd
+                          name={name}
+                          roles={addable}
+                          disabled={busy}
+                          onAdd={(key) => onRoles(person, [...person.roles, key])}
+                        />
+                      </Waiting>
                     ) : null}
                   </div>
                 </td>
@@ -289,30 +299,34 @@ function PeopleTable({
               <td className={GRID_CELL}>
                 <div className="flex flex-wrap gap-1">
                   {may.resends(invite) ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      aria-disabled={batchBusy}
-                      aria-label={localize('com_teams_resend_named', { email: invite.email })}
-                      onClick={() => onResend(invite)}
-                    >
-                      {localize('com_teams_resend')}
-                    </Button>
+                    <Waiting on={batchBusy}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-disabled={batchBusy}
+                        aria-label={localize('com_teams_resend_named', { email: invite.email })}
+                        onClick={() => onResend(invite)}
+                      >
+                        {localize('com_teams_resend')}
+                      </Button>
+                    </Waiting>
                   ) : null}
                   {may.cancels ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      aria-disabled={busy}
-                      aria-label={localize('com_teams_cancel_invite_named', {
-                        email: invite.email,
-                      })}
-                      onClick={() => onCancel(invite)}
-                    >
-                      {localize('com_teams_cancel_invite')}
-                    </Button>
+                    <Waiting on={busy}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-disabled={busy}
+                        aria-label={localize('com_teams_cancel_invite_named', {
+                          email: invite.email,
+                        })}
+                        onClick={() => onCancel(invite)}
+                      >
+                        {localize('com_teams_cancel_invite')}
+                      </Button>
+                    </Waiting>
                   ) : null}
                 </div>
               </td>
@@ -377,10 +391,12 @@ function Row({
 }
 
 function PeopleList(props: RowsProps) {
-  const { detail, may, busy, batchBusy, onRoles, onAsk, onResend, onCancel } = props;
+  const { detail, may, busy, batchBusy, onRoles, onAsk, onResend, onCancel, focusOn } = props;
   const localize = useLocalize();
   const lang = useLang();
   const [picked, setPicked] = useState<Picked | null>(null);
+  /** The row of a cancelled invitation is about to go, so the dialog does not give it the focus back. */
+  const cancelled = useRef(false);
   const { roles, people, invitations } = detail;
   const named = (key: string) =>
     roleName(
@@ -437,6 +453,13 @@ function PeopleList(props: RowsProps) {
           aria-describedby={undefined}
           data-testid="team-row-dialog"
           className="flex max-h-[85dvh] w-11/12 max-w-md flex-col gap-3 overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            if (cancelled.current) {
+              cancelled.current = false;
+              event.preventDefault();
+              focusOn('list');
+            }
+          }}
         >
           <OGDialogHeader>
             <OGDialogTitle className="[overflow-wrap:anywhere]">
@@ -461,21 +484,23 @@ function PeopleList(props: RowsProps) {
                         key={role.key}
                         className="border-border-light flex min-h-11 items-center gap-3 border-b text-sm"
                       >
-                        <Checkbox
-                          checked={held}
-                          aria-disabled={busy || !enabled}
-                          aria-label={roleName(role, role.key, localize)}
-                          onCheckedChange={() => {
-                            if (enabled) {
+                        <Waiting on={enabled && busy}>
+                          <Checkbox
+                            checked={held}
+                            /* Disabled where it can never be pressed; only marked so while a change is on its way. */
+                            disabled={!enabled}
+                            aria-disabled={enabled && busy}
+                            aria-label={roleName(role, role.key, localize)}
+                            onCheckedChange={() =>
                               onRoles(
                                 person,
                                 held
                                   ? person.roles.filter((key) => key !== role.key)
                                   : [...person.roles, role.key],
-                              );
+                              )
                             }
-                          }}
-                        />
+                          />
+                        </Waiting>
                         <span>{roleName(role, role.key, localize)}</span>
                       </label>
                     );
@@ -525,6 +550,7 @@ function PeopleList(props: RowsProps) {
                   className={action}
                   disabled={busy}
                   onClick={() => {
+                    cancelled.current = true;
                     setPicked(null);
                     onCancel(invite);
                   }}
@@ -549,20 +575,9 @@ export default function People({ detail, batch }: { detail: TeamDetail; batch: I
   const [asked, setAsked] = useState<TeamPerson | null>(null);
   const { team, roles, mayInvite } = detail;
   const may = rights(detail);
-  /* Where the focus belongs once what had it has been removed: a person's row, or the list's title. */
   const root = useRef<HTMLDivElement>(null);
-  const [focus, setFocus] = useState<string | null>(null);
-  const target = (at: string) => root.current?.querySelector<HTMLElement>(`[data-focus="${at}"]`);
-  useEffect(() => {
-    if (focus == null) {
-      return;
-    }
-    /* Only where the control went with what it removed. */
-    if (!document.activeElement || document.activeElement === document.body) {
-      target(focus)?.focus();
-    }
-    setFocus(null);
-  }, [focus, detail]);
+  const focusOn = (at: string) =>
+    root.current?.querySelector<HTMLElement>(`[data-focus="${at}"]`)?.focus();
   const removed = useRef(false);
 
   const setRoles = useTeamWrite(({ userId, keys }: { userId: string; keys: string[] }) =>
@@ -589,16 +604,18 @@ export default function People({ detail, batch }: { detail: TeamDetail; batch: I
     may,
     busy,
     batchBusy: batch.busy,
+    focusOn,
     /* The controls stay while a change is on its way, so a second press is let go here. */
     onRoles: (person, keys) => {
       if (busy) {
         return;
       }
+      /* The pressed control goes where a role is taken off, or the last one to give is given: the row takes the focus now. */
+      if (keys.length < person.roles.length || may.addable(person).length === 1) {
+        focusOn(person.userId);
+      }
       cancel.reset();
-      setRoles.mutate(
-        { userId: person.userId, keys },
-        { onSuccess: () => setFocus(person.userId) },
-      );
+      setRoles.mutate({ userId: person.userId, keys });
     },
     onAsk: (person) => {
       remove.reset();
@@ -610,8 +627,9 @@ export default function People({ detail, batch }: { detail: TeamDetail; batch: I
       if (busy) {
         return;
       }
+      focusOn('list');
       setRoles.reset();
-      cancel.mutate(invite.id, { onSuccess: () => setFocus('list') });
+      cancel.mutate(invite.id);
     },
   };
 
@@ -662,7 +680,7 @@ export default function People({ detail, batch }: { detail: TeamDetail; batch: I
           if (removed.current) {
             removed.current = false;
             event.preventDefault();
-            target('list')?.focus();
+            focusOn('list');
           }
         }}
       >

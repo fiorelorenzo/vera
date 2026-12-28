@@ -9966,5 +9966,6 @@
   "com_teams_owned_connection_other": "{{count}} account collegati",
   "com_teams_owned_memory_one": "1 ricordo comune",
   "com_teams_owned_memory_other": "{{count}} ricordi comuni",
-  "com_teams_role_invited_with": "Annulla prima gli inviti che lo danno: {{addresses}}."
+  "com_teams_role_invited_with": "Annulla prima gli inviti che lo danno: {{addresses}}.",
+  "com_teams_link_way_back": "Se finisci sulla pagina di accesso, riapri il link nella mail: ti riporta qui."
 }

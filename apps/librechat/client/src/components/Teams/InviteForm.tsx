@@ -87,6 +87,8 @@ export default function InviteForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    /* The button is disabled once the addresses are sent and the field is empty: the focus waits in the field. */
+    addressesRef.current?.focus();
     void send(addresses, role ? [role] : ['member'], { fromField: true });
   };
 
@@ -141,7 +143,9 @@ export default function InviteForm({
             type="submit"
             variant="submit"
             className="max-md:min-h-11"
-            aria-disabled={busy || addresses.length === 0}
+            loading={busy}
+            disabled={!busy && addresses.length === 0}
+            aria-disabled={busy}
           >
             {localize('com_teams_invite')}
           </Button>

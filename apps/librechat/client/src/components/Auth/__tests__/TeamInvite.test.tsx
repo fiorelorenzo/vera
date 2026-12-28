@@ -189,6 +189,12 @@ it('follows the company’s sign-out page where the sign-out names one', async (
   mockLogout.mockResolvedValue({ redirect: 'https://id.example.com/logout' });
   open({ passwords: false });
   await screen.findByRole('button', { name: 'Use another account' });
+  /* Said before the switch: whoever lands on the sign-in page with no account needs the link again. */
+  expect(
+    screen.getByText(
+      'If you end up on the sign-in page, open the link in the mail again: it brings you back here.',
+    ),
+  ).toBeInTheDocument();
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use another account' }));
   });

@@ -33,6 +33,7 @@ import { usePagePhone } from '~/components/PageShell';
 import { GRID, GRID_CELL, GRID_HEAD, GRID_HEAD_ROW, GRID_ROW, GRID_WRAP } from './grid';
 import ConfirmDialog from './ConfirmDialog';
 import { useLocalize } from '~/hooks';
+import Waiting from './Waiting';
 import { cn } from '~/utils';
 
 const ROLE_NAME_MAX = 60;
@@ -132,7 +133,13 @@ function RoleDelete({
   onCloseAutoFocus: (event: Event) => void;
 }) {
   const localize = useLocalize();
-  const remove = useTeamWrite(() => teamsApi.removeRole(detail.team.id, role.key));
+  /* At the hook: the role's column, and with it this dialog, may be gone before a call's own answer is heard. */
+  const remove = useTeamWrite(() => teamsApi.removeRole(detail.team.id, role.key), {
+    onSuccess: () => {
+      onDeleted();
+      onClose();
+    },
+  });
   const holders = detail.people.filter((person) => person.roles.includes(role.key));
   const invited = detail.invitations.filter((invite) => invite.roles.includes(role.key));
   const names = holders
@@ -152,14 +159,7 @@ function RoleDelete({
       busy={remove.isLoading}
       disabled={holders.length > 0 || invited.length > 0}
       error={remove.error != null ? localize(teamErrorKey(remove.error)) : null}
-      onConfirm={() =>
-        remove.mutate(undefined, {
-          onSuccess: () => {
-            onDeleted();
-            onClose();
-          },
-        })
-      }
+      onConfirm={() => remove.mutate()}
       onCloseAutoFocus={onCloseAutoFocus}
     >
       {names ? (
@@ -361,20 +361,22 @@ export default function Roles({ detail }: { detail: TeamDetail }) {
                     return (
                       <td key={role.key} className={GRID_CELL}>
                         {editable(role) && mine.includes(permission) ? (
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={has}
-                            aria-label={`${roleName(role, role.key, localize)}: ${localize(PERMISSION_LABELS[permission])}`}
-                            aria-disabled={change.isLoading}
-                            onClick={() => toggle(role, permission)}
-                            className={cn(
-                              'border-border-medium hover:bg-surface-hover focus-visible:ring-text-primary min-h-8 min-w-12 rounded-md border px-2 focus-visible:ring-2 focus-visible:outline-none',
-                              tone,
-                            )}
-                          >
-                            {word}
-                          </button>
+                          <Waiting on={change.isLoading}>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={has}
+                              aria-label={`${roleName(role, role.key, localize)}: ${localize(PERMISSION_LABELS[permission])}`}
+                              aria-disabled={change.isLoading}
+                              onClick={() => toggle(role, permission)}
+                              className={cn(
+                                'border-border-medium hover:bg-surface-hover focus-visible:ring-text-primary min-h-8 min-w-12 rounded-md border px-2 focus-visible:ring-2 focus-visible:outline-none',
+                                tone,
+                              )}
+                            >
+                              {word}
+                            </button>
+                          </Waiting>
                         ) : (
                           <span className={tone}>{word}</span>
                         )}
@@ -409,12 +411,14 @@ export default function Roles({ detail }: { detail: TeamDetail }) {
                     >
                       <span>{label}</span>
                       {editable(picked) && mine.includes(permission) ? (
-                        <Switch
-                          aria-label={label}
-                          checked={picked.can.includes(permission)}
-                          aria-disabled={change.isLoading}
-                          onCheckedChange={() => toggle(picked, permission)}
-                        />
+                        <Waiting on={change.isLoading}>
+                          <Switch
+                            aria-label={label}
+                            checked={picked.can.includes(permission)}
+                            aria-disabled={change.isLoading}
+                            onCheckedChange={() => toggle(picked, permission)}
+                          />
+                        </Waiting>
                       ) : (
                         <span className="text-text-secondary">
                           {localize(picked.can.includes(permission) ? 'com_ui_yes' : 'com_ui_no')}

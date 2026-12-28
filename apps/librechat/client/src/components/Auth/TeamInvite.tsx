@@ -196,6 +196,10 @@ export default function TeamInvite({
         <p className="text-text-secondary text-sm [overflow-wrap:anywhere]">
           {localize('com_teams_link_wrong_account', { email: session.email })}
         </p>
+        {/* A company sign-out may end on the sign-in page, where somebody with no account has nowhere to go. */}
+        {hasAccount ? null : (
+          <p className="text-text-secondary text-sm">{localize('com_teams_link_way_back')}</p>
+        )}
         {error}
         <Button
           type="button"
