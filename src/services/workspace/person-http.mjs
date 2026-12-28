@@ -117,7 +117,9 @@ export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MA
     if (!named.ok) return refuse(400, named.error, "refused");
     const [voice, ...rest] = named.path.split("/");
     // The folder of an agent of the person's own is theirs as soon as something is in it: no list here names their agents.
-    const theirs = rest.length > 0 && (voicesOf(caller).includes(voice) || (isOwnVoice(voice) && (await workspace.stat(caller, { path: voice })).ok));
+    // One a run holds (409) is there too: the save then says it is busy.
+    const own = rest.length > 0 && isOwnVoice(voice) ? await workspace.stat(caller, { path: voice }) : null;
+    const theirs = rest.length > 0 && (voicesOf(caller).includes(voice) || own?.ok === true || own?.status === 409);
     if (!theirs) return refuse(400, "a file goes inside a voice's folder", "refused");
     if (Number(req.headers["content-length"]) > maxBytes) return refuse(413, `a file is capped at ${maxBytes} bytes`, "too_large");
     const buffer = await readCapped(req, res, maxBytes);

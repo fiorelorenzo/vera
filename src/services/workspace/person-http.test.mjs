@@ -36,7 +36,8 @@ const ALICE_FILES_WITH_VOICE = id("uA", "a@example.com", "workspace-files", "cha
 async function start(t) {
   const dir = mkdtempSync(join(tmpdir(), "workspace-person-"));
   const data = join(dir, "data");
-  const workspace = createWorkspace({ dir: data });
+  // A write that meets a run waits for it to end: not for long here.
+  const workspace = createWorkspace({ dir: data, runWaitMs: 50 });
   const server = serveMcp({
     port: 0,
     token: TOKEN,
@@ -59,6 +60,7 @@ async function start(t) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const headers = (who, extra = {}) => ({ authorization: `Bearer ${TOKEN}`, ...who, ...extra });
   return {
+    workspace,
     get: (route, who = ALICE, query = "") => fetch(`${base}/v1/person/${route}${query}`, { headers: headers(who) }),
     post: (route, body, who = ALICE) => fetch(`${base}/v1/person/${route}`, { method: "POST", headers: headers(who, { "content-type": "application/json" }), body: typeof body === "string" ? body : JSON.stringify(body) }),
     raw: (route, init, query = "") => fetch(`${base}/v1/person/${route}${query}`, init),
@@ -117,6 +119,12 @@ test("the folder of an agent of the person's own takes their uploads once it hol
   s.put("uA", own, "made.txt", "by the agent");
   assert.equal((await upload(ALICE)).status, 200);
   assert.equal(String(s.read("uA", own, "added.txt")), "more");
+  // While a run of the agent holds the folder, it is busy, as any voice's folder is.
+  const run = await s.workspace.beginRun({ userId: "uA", voice: own }, { homeBytes: 1e9 });
+  assert.equal(run.ok, true, run.error);
+  const busy = await upload(ALICE);
+  assert.deepEqual([busy.status, (await busy.json()).code], [409, "busy"]);
+  await s.workspace.endRun(run.run);
   // The same id from somebody whose files hold no such folder is no voice of theirs.
   assert.equal((await upload(BOB)).status, 400);
   assert.equal(existsSync(s.folder("uB", own)), false);

@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
+import { chatVoice } from "./chat-voice.mjs";
 import { BLOCK_CHARS, memoryTag } from "./context.mjs";
 import { installationFrame } from "./frame.mjs";
 import { createHttp } from "./http.mjs";
@@ -181,6 +182,14 @@ test("an agent of the person's own reaches the projects bound to it and the chat
   assert.deepEqual(await ids({ voice: own }), [bound]);
   assert.deepEqual(await ids({ voice: own, project: loose }), [bound, loose]);
   assert.deepEqual(await ids({ voice: own, project: PROJECT }), [bound], "the chat's project is another voice's");
+});
+
+test("the job over a chat is priced by the chat's voice, an agent of a person's own being its own", (t) => {
+  const file = join(tempDir(t), "agents.json");
+  writeFileSync(file, JSON.stringify({ acme: "agent_acme" }));
+  assert.equal(chatVoice(file, `agent_own_${"a".repeat(24)}`), `own-${"a".repeat(24)}`);
+  assert.equal(chatVoice(file, "agent_acme"), "acme");
+  assert.equal(chatVoice(file, "agent_of_no_voice"), undefined);
 });
 
 test("a restart drops a half-done write, and a name too long for the file system or a wildcard version is refused", async (t) => {

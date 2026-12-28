@@ -17,7 +17,7 @@ import { fileSettings } from "../../tenant/settings-reader.mjs";
 import { installationFrame } from "./frame.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
-import { ownVoiceOfAgent } from "../../tenant/own-voice.mjs";
+import { chatVoice } from "./chat-voice.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createMongo, personOf } from "../skills/mongo.mjs";
 import { createHttp } from "./http.mjs";
@@ -74,22 +74,13 @@ setInterval(sweep, 24 * 3600_000).unref();
 // Quiet project chats are read by the learner's job (`skills`), on the model and account of the person whose chat it is
 // (`providers/person-jobs.mjs`): the same kind of job, and nothing more to set up. The chat's voice is the one `agents.json` gives its agent.
 const agentsFile = process.env.VERA_AGENTS_FILE ?? join(homedir(), ".local", "state", "vera", tenant()?.id ?? "vera", "agents.json");
-function voiceOf(agentId) {
-  const own = ownVoiceOfAgent(agentId);
-  if (own) return own;
-  try {
-    return Object.entries(JSON.parse(readFileSync(agentsFile, "utf8"))).find(([, id]) => id === agentId)?.[0];
-  } catch {
-    return undefined;
-  }
-}
 // Nothing is proposed from, or for, a person who was erased (`../../erasure/erased.mjs`).
 const erased = erasedSet({ file: join(stateDir, "erased-accounts.json"), key: () => readDerivationKey(tenant()?.id) });
 let pass = null;
 if (tenant()?.models?.services?.skills?.model) {
   const jobs = createPersonJobs({ tenant, aud: "projects", bearer: () => token, ledger: createJobLedger({ token: () => token, log }) });
   const modelFor = async ({ userId, chat }) =>
-    jobs.open({ job: "skills", person: await personOf(mongo, userId), voice: voiceOf(chat.agent_id), chat: chat.modelOverride, projectId: String(chat.chatProjectId), background: true });
+    jobs.open({ job: "skills", person: await personOf(mongo, userId), voice: chatVoice(agentsFile, chat.agent_id), chat: chat.modelOverride, projectId: String(chat.chatProjectId), background: true });
   pass = createPass({ mongo, records, store, proposals, modelFor, statePath: join(stateDir, "pass.json"), log, gone: (userId) => erased.has(userId) });
   setInterval(() => pass.tick().catch((error) => log({ level: "error", msg: "project pass failed", error: String(error.message) })), PASS_DEFAULTS.tickSeconds * 1000).unref();
 } else {
