@@ -50,6 +50,10 @@ const url = (id: string, what: string, path?: string) =>
     path === undefined ? '' : `?path=${encodeURIComponent(path)}`
   }`;
 
+/** The owner sends an answer on the question's screen: the chat it starts may write the first brief unasked. */
+export const useArmFirstBrief = (id: string) =>
+  useMutation((words: string) => request.post(url(id, 'first-brief/arm'), { words }));
+
 /** The owner will not be asked what this project is about again: gone at once, and back if the head did not take it. */
 export const useSetFirstQuestionAside = () => {
   const queryClient = useQueryClient();
