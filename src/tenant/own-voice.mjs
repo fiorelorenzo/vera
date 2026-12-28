@@ -26,6 +26,9 @@ export function lendingVoice(tenant) {
   return voices.find((voice) => voice.softDefault) ?? voices.find((voice) => !delegated.has(voice.id)) ?? voices[0];
 }
 
+/** Whether `voiceId` is the first agent, the one that reaches everything its person does: the lending voice, whatever the file calls it. */
+export const isFirstVoice = (tenant, voiceId) => voiceId !== undefined && lendingVoice(tenant)?.id === voiceId;
+
 /**
  * The voice a call of `caller`'s (`{ email, voice }` of the signed identity) is made through, or why there is none. An installation voice is the tenant
  * file's, held by who may use it. An agent of the person's own is the lending voice under its own id: the same installation services, its own folder.
@@ -34,10 +37,10 @@ export function lendingVoice(tenant) {
 export function callingVoice(tenant, caller) {
   if (isOwnVoice(caller.voice)) {
     const lender = lendingVoice(tenant);
-    return lender ? { voice: { ...lender, id: caller.voice }, own: true } : { refused: "this installation has no voice an agent of your own could stand on" };
+    return lender ? { voice: { ...lender, id: caller.voice }, own: true } : { refused: "this installation has no agent an agent of your own could stand on" };
   }
   const voice = tenant?.voices?.find((entry) => entry.id === caller.voice);
-  if (!voice) return { refused: "this voice is not one of the installation's" };
-  if (!canUseVoice(tenant, caller.email, voice.id)) return { refused: "this person does not use this voice" };
+  if (!voice) return { refused: "this agent is not one of the installation's" };
+  if (!canUseVoice(tenant, caller.email, voice.id)) return { refused: "this person does not use this agent" };
   return { voice, own: false };
 }

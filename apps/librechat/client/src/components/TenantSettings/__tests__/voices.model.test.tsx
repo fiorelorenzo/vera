@@ -4,6 +4,10 @@ import { VoiceModelControl } from '../models/Defaults';
 import { EMPTY_STAGED } from '../ops';
 import type { ModelJob } from '../types';
 
+jest.mock('~/hooks/Config/useFirstAgentName', () => ({
+  __esModule: true,
+  default: () => 'Vera',
+}));
 jest.mock('~/hooks', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const strings = require('~/locales/en/translation.json') as Record<string, string>;
@@ -56,14 +60,14 @@ describe("a voice's model", () => {
     setup({ id: 'posts' });
     expect(screen.getByRole('radio', { name: "Vera's default: Opus" })).toBeChecked();
     expect(
-      screen.getByText('On the default, work another voice hands it runs on Sonnet.'),
+      screen.getByText('On the default, work another agent hands it runs on Sonnet.'),
     ).toBeTruthy();
   });
 
   it('can be put back on the default once chosen', () => {
     const onChange = setup({ id: 'posts', model: 'claude/sonnet' });
     expect(screen.getByRole('radio', { name: 'Sonnet' })).toBeChecked();
-    expect(screen.queryByText(/work another voice hands it/)).toBeNull();
+    expect(screen.queryByText(/work another agent hands it/)).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: "Vera's default: Opus" }));
     expect(onChange).toHaveBeenCalledWith(['voices', 0, 'model'], undefined);
   });

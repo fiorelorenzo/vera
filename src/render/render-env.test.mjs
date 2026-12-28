@@ -718,6 +718,13 @@ test("the workspace address and the voice map are rendered with features.workspa
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
+test("the head is told which voice is the first agent, whatever the file calls it", () => {
+  const tenant = fixtureTenant();
+  tenant.features = { ...tenant.features, projects: true };
+  tenant.voices = [{ ...tenant.voices[1], softDefault: false }, { ...tenant.voices[0], id: "main", softDefault: true }];
+  assert.match(renderEnv(tenant), /^TENANT_FIRST_VOICE=main$/m);
+});
+
 // The dispatch service is gone: the head is never told to ask for runs.
 test("TENANT_DISPATCH_ENABLED is rendered for no tenant", () => {
   const tenant = fixtureTenant();

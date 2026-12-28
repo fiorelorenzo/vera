@@ -28,6 +28,7 @@ import type {
 import { FACE_HUES } from '~/components/Face/hues';
 import { useOwnGlasses } from '~/components/Face/useOwnGlasses';
 import type { FaceLook } from '~/components/Face/look';
+import useFirstAgentName from '~/hooks/Config/useFirstAgentName';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { AvatarEditor } from '../AvatarEditor';
@@ -96,6 +97,7 @@ export function FaceEditor({
   p: AreaProps;
 }) {
   const localize = useLocalize();
+  const firstAgentName = useFirstAgentName();
   const config = p.state.config;
   const path: Path = ['voices', index, 'avatar'];
   const avatar = (currentValue(config, p.staged, path) ?? {}) as AvatarSpec & {
@@ -192,7 +194,7 @@ export function FaceEditor({
             )}
             {refused ? (
               <p role="alert" className="text-status-error text-sm">
-                {localize('com_tenant_settings_face_root_refused')}
+                {localize('com_tenant_settings_face_root_refused', { name: firstAgentName })}
               </p>
             ) : null}
             {group === 'logo' ? (

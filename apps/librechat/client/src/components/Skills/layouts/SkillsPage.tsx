@@ -7,6 +7,7 @@ import { CreateSkillDialog } from '~/components/Skills/dialogs';
 import { CreateSkillMenu } from '~/components/Skills/buttons';
 import DeleteSkillDialog from '~/components/Skills/dialogs/DeleteSkill';
 import SkillState from '~/components/Skills/display/SkillState';
+import useFirstAgentName from '~/hooks/Config/useFirstAgentName';
 import { useDebounce, useHasAccess, useLocalize, useSkillActiveState } from '~/hooks';
 import {
   DETAIL_DOCKED_QUERY,
@@ -52,6 +53,7 @@ const tabOf = (value: string | null): SkillTab =>
  */
 export default function SkillsPage({ skillId }: { skillId?: string }) {
   const localize = useLocalize();
+  const name = useFirstAgentName();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = tabOf(params.get('tab'));
@@ -124,7 +126,9 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
       title={localize('com_ui_skills')}
       actions={hasCreate ? <CreateSkillMenu /> : undefined}
     >
-      <p className="text-text-secondary text-sm">{localize('com_skills_page_subtitle')}</p>
+      <p className="text-text-secondary text-sm">
+        {localize('com_skills_page_subtitle', { name })}
+      </p>
       <div className="mt-5">
         {unreachable ? (
           <div className="mb-4">

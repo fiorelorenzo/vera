@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { composeBlock, firstLine, firstLineAt, FROM_OUTSIDE } from "./context.mjs";
 import { ProjectError, isPagePath } from "./store.mjs";
+import { isFirstVoice } from "../../tenant/own-voice.mjs";
 
 /** The person's own frame, edited like a project: `/v1/projects/frame/...`. */
 export const FRAME = "frame";
@@ -11,14 +12,11 @@ export const FRAME = "frame";
 /** The machine the head names for an app outside Vera (`services/outside/functions.js`): a reader that starts nothing. */
 export const OUTSIDE_CALLER = "outside-app";
 
-/** The one voice that reaches every project of the person. */
-export const CHAT_VOICE = "chat";
-
 /**
  * A call through a voice reaches what is bound to that voice, and the project of the chat it is made from when that one is bound to
- * none (the person filed the chat there); the chat voice, the person's own machines and the project page (no voice) reach all of the person's.
+ * none (the person filed the chat there); the first agent, the person's own machines and the project page (no voice) reach all of the person's.
  */
-const inReach = (caller, project) => !caller.voice || caller.voice === CHAT_VOICE || project.voice === caller.voice || (project.voice === null && project.id === caller.project);
+const inReach = (tenant, caller, project) => !caller.voice || isFirstVoice(tenant, caller.voice) || project.voice === caller.voice || (project.voice === null && project.id === caller.project);
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 /** The bytes as text, or null for a document that is not text. */
@@ -51,9 +49,9 @@ const READS_AT_ONCE = 8;
  * @param {ReturnType<import("./proposals.mjs").createProposals>} [deps.proposals]
  * @param {() => boolean} [deps.memory]  whether the installation keeps a memory, whose tags a chat's block then names
  */
-export function createProjects({ store, records, frame = () => ({}), proposals, removed, memory = () => true, now = Date.now }) {
+export function createProjects({ store, records, tenant = () => null, frame = () => ({}), proposals, removed, memory = () => true, now = Date.now }) {
   async function reachable(caller) {
-    const reached = (await records.list(caller.userId)).filter((project) => inReach(caller, project));
+    const reached = (await records.list(caller.userId)).filter((project) => inReach(tenant(), caller, project));
     // A project that is read again has its pages again, before anything is started in their place.
     for (const project of reached) removed?.restore(project.id);
     return reached;

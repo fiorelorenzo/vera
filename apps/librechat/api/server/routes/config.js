@@ -99,7 +99,7 @@ function ownKeysEnabled() {
 /**
  * Product patch: the voice each of `specs`'s agents is (`TENANT_VOICE_AGENTS`), or nothing when it cannot be read. `specs` is the
  * person's own filtered list, so nobody is told of a voice they may not use. A saved agent of the person's own is the voice
- * its spec is named after; a draft takes no project, so it is none.
+ * its spec is named after; a draft takes no project, so it is none. The first agent (`TENANT_FIRST_VOICE`) is left out.
  */
 function projectVoices(specs) {
   let voiceOf;
@@ -116,7 +116,8 @@ function projectVoices(specs) {
           ? spec.name
           : voiceOf[spec.preset?.agent_id],
       ])
-      .filter(([agentId, voice]) => agentId && voice),
+      /* The first agent reaches every project, so there is nothing to bind it to. */
+      .filter(([agentId, voice]) => agentId && voice && voice !== process.env.TENANT_FIRST_VOICE),
   );
 }
 

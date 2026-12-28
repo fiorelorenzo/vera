@@ -46,6 +46,7 @@ import { FILES_ACCESS_KEY_ENV, FILES_CREDENTIAL_REFS, FILES_SECRET_KEY_ENV, file
 import { BANK_PLACEHOLDER, groupBank, groupServer, personalServer } from "../tenant/memory-bank.mjs";
 import { helperParent } from "../tenant/helpers.mjs";
 import { erasureTargets, exportTargets } from "../erasure/registry.mjs";
+import { lendingVoice } from "../tenant/own-voice.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_TEMPLATE_PATH = resolve(HERE, "..", "..", "deploy", "compose", "librechat.env.tmpl");
@@ -328,7 +329,7 @@ function tenantTextsValue(tenant) {
   // Linux refuses to start a process whose single environment string passes 128 KiB (E2BIG), and
   // the fork ignores the variable above 256 KiB, so a size that cannot work fails here, at render.
   if (json.length > MAX_TENANT_TEXTS_LENGTH) {
-    throw new Error(`render-env: the translated welcome, footer and voice texts are ${json.length} characters as TENANT_TEXTS, over the ${MAX_TENANT_TEXTS_LENGTH} the head can take`);
+    throw new Error(`render-env: the translated welcome, footer and agent texts are ${json.length} characters as TENANT_TEXTS, over the ${MAX_TENANT_TEXTS_LENGTH} the head can take`);
   }
   return `'${json}'`;
 }
@@ -451,6 +452,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `skillsLibrary` block: the people directory of the skills service's working copy, and the voice each agent is.
     peopleSkillsDir: PEOPLE_SKILLS_MOUNT,
     voiceAgentsJson: voiceAgentsValue(tenant, agentIds),
+    firstVoice: lendingVoice(tenant)?.id ?? "",
     skillsUrl: `http://127.0.0.1:${tenant.skills?.port ?? 8323}`,
     // Only read inside the `projectPages` block: the projects service's address, its `projects` server entry's without the MCP path.
     projectsUrl: `http://127.0.0.1:${loopbackServerPort(tenant.servers.find((server) => server.name === "projects") ?? {}) ?? 8335}`,

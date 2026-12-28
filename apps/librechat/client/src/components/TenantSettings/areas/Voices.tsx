@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@librechat/client';
+import useFirstAgentName from '~/hooks/Config/useFirstAgentName';
 import { useLocalize } from '~/hooks';
 import { AvatarEditor } from '../AvatarEditor';
 import { TextFileEditor } from '../Editors';
@@ -25,6 +26,7 @@ const ADVANCED = ['softDefault', 'ceiling', 'describeIntent'] as const;
 
 function VoiceEditor({ index, p, onBack }: { index: number; p: AreaProps; onBack: () => void }) {
   const localize = useLocalize();
+  const firstAgentName = useFirstAgentName();
   const voices: Array<Record<string, any>> = p.state.config.voices ?? [];
   const voice = voices[index];
   const item = p.schema.properties?.voices?.items;
@@ -91,6 +93,7 @@ function VoiceEditor({ index, p, onBack }: { index: number; p: AreaProps; onBack
           }
           help={localize(
             isRoot ? 'com_tenant_settings_face_root_help' : 'com_tenant_settings_face_help',
+            { name: firstAgentName },
           )}
         >
           <div className={card}>

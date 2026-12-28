@@ -1,10 +1,8 @@
 import { useId, useMemo } from 'react';
 import { Dropdown, Label } from '@librechat/client';
 import { useGetStartupConfig } from '~/data-provider';
+import useFirstAgentName from '~/hooks/Config/useFirstAgentName';
 import { useLocalize } from '~/hooks';
-
-/** The voice that reaches every project, so there is nothing to bind it to. */
-const CHAT_VOICE = 'chat';
 
 type ProjectVoiceFieldProps = {
   value: string | null;
@@ -13,12 +11,13 @@ type ProjectVoiceFieldProps = {
 };
 
 /**
- * TENANT-ONLY: the voice a project is bound to, the one beside the chat voice that reads and writes its pages. Offered only where
- * projects keep pages and there is such a voice.
+ * TENANT-ONLY: the agent a project is bound to, the one beside the first agent that reads and writes its pages. Offered only where
+ * projects keep pages and there is such an agent: `projectVoices` leaves the first one out, since it reaches every project.
  */
 export default function ProjectVoiceField({ value, onChange, disabled }: ProjectVoiceFieldProps) {
   const localize = useLocalize();
   const labelId = useId();
+  const name = useFirstAgentName();
   const { data: startupConfig } = useGetStartupConfig();
   const agents = startupConfig?.projectVoices;
   const specs = startupConfig?.modelSpecs?.list;
@@ -26,7 +25,7 @@ export default function ProjectVoiceField({ value, onChange, disabled }: Project
     const voices = new Map<string, string>();
     for (const spec of specs ?? []) {
       const voice = agents?.[spec.preset?.agent_id ?? ''];
-      if (voice && voice !== CHAT_VOICE) {
+      if (voice) {
         voices.set(voice, spec.label);
       }
     }
@@ -44,7 +43,10 @@ export default function ProjectVoiceField({ value, onChange, disabled }: Project
       <Dropdown
         value={value ?? ''}
         onChange={(next) => onChange(next === '' ? null : next)}
-        options={[{ value: '', label: localize('com_ui_project_voice_none') }, ...options]}
+        options={[
+          { value: '', label: localize('com_ui_project_voice_none', { name }) },
+          ...options,
+        ]}
         disabled={disabled}
         variant="field"
         sameWidth

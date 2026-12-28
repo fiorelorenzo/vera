@@ -3,6 +3,7 @@ import { credentialAad, readCredential } from "../../secrets/vault.mjs";
 import { identityServers } from "../../tenant/access-export.mjs";
 import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
 import { operatorIdentity } from "./doctor-access.mjs";
+import { isFirstVoice } from "../../tenant/own-voice.mjs";
 
 /**
  * The headers doctor calls a header-auth server with: its credential (read through the vault, as the render does, so a key typed in the head is the value and not the envelope) and, for a server that keeps a
@@ -20,9 +21,9 @@ export function serverProbeHeaders({ server, tenant, clientsDir }) {
     return { error: `credential file unreadable (${err.code ?? err.message})` };
   }
   const audience = identityServers(tenant)[server.name];
-  // The workspace, projects and planning services answer a tool call only through a voice: the chat voice where it mounts the server.
+  // The workspace, projects and planning services answer a tool call only through a voice: the first agent where it mounts the server.
   const mounting = (tenant.voices ?? []).filter((v) => v.servers?.includes(server.name));
-  const voice = ["workspace", "projects", "planning"].includes(audience) ? (mounting.find((v) => v.id === "chat") ?? mounting[0] ?? tenant.voices?.[0])?.id : undefined;
+  const voice = ["workspace", "projects", "planning"].includes(audience) ? (mounting.find((v) => isFirstVoice(tenant, v.id)) ?? mounting[0] ?? tenant.voices?.[0])?.id : undefined;
   const person = audience ? operatorIdentity(tenant, audience, { voice }) : null;
   return { headers: { [server.auth.header]: `${server.auth.scheme} ${value}`, ...(person ? { [IDENTITY_HEADER]: person } : {}) } };
 }

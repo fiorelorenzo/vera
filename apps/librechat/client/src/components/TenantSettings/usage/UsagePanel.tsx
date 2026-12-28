@@ -9,6 +9,7 @@
 import { useState } from 'react';
 import { MessageSquarePlus, ReceiptText } from 'lucide-react';
 import { Button, EmptyState } from '@librechat/client';
+import useFirstAgentName from '~/hooks/Config/useFirstAgentName';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { cn } from '~/utils';
@@ -39,6 +40,7 @@ export default function UsagePanel({
   defaultGroupBy: UsageGroupBy;
 }) {
   const localize = useLocalize();
+  const name = useFirstAgentName();
   const [period, setPeriod] = useState<Period>({ id: '30d', from: '', to: '' });
   const [groupBy, setGroupBy] = useState<UsageGroupBy>(defaultGroupBy);
   const range = periodRange(period, Date.now());
@@ -89,6 +91,7 @@ export default function UsagePanel({
           title={localize('com_ui_usage_empty_title')}
           description={localize(
             scope === 'all' ? 'com_ui_usage_empty_all' : 'com_ui_usage_empty_own',
+            { name },
           )}
           action={
             <a

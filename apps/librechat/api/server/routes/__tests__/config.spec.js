@@ -1812,7 +1812,15 @@ describe('GET /api/config for several people', () => {
       (await request(createApp(user)).get('/api/config')).body.projectVoices;
     try {
       expect(await voicesFor(person('olga@example.com'))).toEqual({ agent_support: 'support' });
+      /* The first agent is left out by what the render says it is, whatever it is called. */
+      process.env.TENANT_VOICE_AGENTS = JSON.stringify({
+        agent_vera: 'main',
+        agent_support: 'support',
+      });
+      process.env.TENANT_FIRST_VOICE = 'main';
+      expect(await voicesFor(person('sam@example.com'))).toEqual({ agent_support: 'support' });
     } finally {
+      delete process.env.TENANT_FIRST_VOICE;
       delete process.env.TENANT_PROJECTS_URL;
       delete process.env.PROJECTS_API_KEY;
       delete process.env.TENANT_VOICE_AGENTS;
