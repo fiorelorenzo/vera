@@ -22,6 +22,7 @@ const mockHandlers = {
 const mockGetAppConfig = jest.fn();
 
 jest.mock('@librechat/data-schemas', () => ({
+  installationWork: (_reason, work) => work(),
   SystemCapabilities: {
     ACCESS_ADMIN: 'access:admin',
     MANAGE_CODE_ENVIRONMENTS: 'manage:code_environments',

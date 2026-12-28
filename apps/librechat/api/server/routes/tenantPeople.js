@@ -3,6 +3,7 @@ const { SystemRoles } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
 const { User, Passkey } = require('~/db/models');
 const { requireJwtAuth } = require('~/server/middleware');
+const asAdministration = require('~/server/middleware/asAdministration');
 const { can } = require('~/server/services/tenantAccess');
 const { personOf } = require('~/server/services/tenantAvatars');
 const { countMemories, isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
@@ -39,6 +40,15 @@ router.use((_req, res, next) => {
 
 const forbidden = (res) => res.status(403).json({ code: 'FORBIDDEN' });
 
+/* The permission first, and only who has it reads other people's records; each handler still answers who does not. */
+const forThose = (may) => (req, res, next) =>
+  may(req.user) ? asAdministration(req, res, next) : next();
+const managesPeople = forThose((user) => can(user, 'users.manage'));
+const readsProfiles = forThose((user) => can(user, 'settings.read'));
+/* The host asks as its sync account, an administrator of the head that no role of the tenant file lists. */
+const mayReadPasskeys = (user) => user.role === SystemRoles.ADMIN || can(user, 'users.manage');
+const readsPasskeys = forThose(mayReadPasskeys);
+
 /** The people of the head with an address, sorted so the 500 kept are always the same. */
 const listUsers = (fields) =>
   User.find({ email: { $type: 'string', $ne: '' } })
@@ -47,9 +57,8 @@ const listUsers = (fields) =>
     .limit(MAX_PEOPLE)
     .lean();
 
-router.get('/passkeys', async (req, res) => {
-  /* The host asks as its sync account, an administrator of the head that no role of the tenant file lists. */
-  if (req.user.role !== SystemRoles.ADMIN && !can(req.user, 'users.manage')) {
+router.get('/passkeys', readsPasskeys, async (req, res) => {
+  if (!mayReadPasskeys(req.user)) {
     return forbidden(res);
   }
   try {
@@ -60,7 +69,7 @@ router.get('/passkeys', async (req, res) => {
   }
 });
 
-router.get('/profiles', async (req, res) => {
+router.get('/profiles', readsProfiles, async (req, res) => {
   if (!can(req.user, 'settings.read')) {
     return forbidden(res);
   }
@@ -77,7 +86,7 @@ router.get('/profiles', async (req, res) => {
   }
 });
 
-router.get('/memory-counts', async (req, res) => {
+router.get('/memory-counts', managesPeople, async (req, res) => {
   if (!can(req.user, 'users.manage')) {
     return forbidden(res);
   }
@@ -158,7 +167,7 @@ async function endGuestsOf(actor, inviterId) {
   }
 }
 
-router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
+router.post('/end-access', express.json({ limit: '2kb' }), managesPeople, async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email : '';
   const upstream = settingsUpstream();
   if (upstream == null) {
@@ -222,7 +231,7 @@ router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
  * is its status with a `code` (`taken`, `not_listed`, `forbidden`, `owner`, `beyond`, `sync_account`, `same_address`, `bad_email`, `settings_unreachable`); `account_not_renamed` and
  * `account_not_restored` (500, 502) mean the account and the file disagree on the address, and asking again settles it.
  */
-router.post('/change-address', express.json({ limit: '2kb' }), async (req, res) => {
+router.post('/change-address', express.json({ limit: '2kb' }), managesPeople, async (req, res) => {
   const upstream = settingsUpstream();
   if (upstream == null) {
     return res.status(404).json({ code: 'not_found' });

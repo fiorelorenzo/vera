@@ -3303,6 +3303,7 @@
   "com_ui_open_source_chat_new_tab_title": "Apri la chat di origine in una nuova scheda - {{title}}",
   "com_ui_open_var": "Apri {{0}}",
   "com_ui_openai": "OpenAI",
+  "com_ui_owner_refused": "Vera ha fermato l'operazione per tenere separati i dati di ciascuno. Non hai perso niente. Avvisa chi gestisce Vera.",
   "com_ui_optional": "(opzionale)",
   "com_ui_options": "opzioni",
   "com_ui_output": "Output",

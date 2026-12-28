@@ -1,6 +1,6 @@
 name: Nightly
 
-# Everything a pull request does not wait for (`ci.yml`) runs here, once a night on the default branch, on a manual run and, the `update` lane alone, on a release tag. Each lane is switched on or off in the list below, and
+# Everything a pull request does not wait for (`ci.yml`) runs here, once a night on the default branch, on a manual run and, the lanes a release has to pass, on a release tag. Each lane is switched on or off in the list below, and
 # nowhere else: a lane that is `off` is skipped, and the report below does not count it.
 #
 #   fork-lint     ESLint over the whole fork (a pull request lints the files it changed)
@@ -83,8 +83,9 @@ jobs:
           bad=$(awk 'NF != 2 || ($2 != "on" && $2 != "off")' <<<"$rows")
           [ -z "$bad" ] || { echo "LANES lines must read '<lane> on|off':"; echo "$bad"; exit 1; }
           on=$(awk '$2 == "on" { print $1 }' <<<"$rows" | jq -R . | jq -sc .)
-          # A release tag runs the update proof alone: the other lanes ran on its commit's nights. A manual run on a branch leaves that proof out, which takes an hour.
-          if [ "$GITHUB_EVENT_NAME" = push ]; then on='["update"]'
+          # A release tag runs every lane that judges its commit: a commit is often tagged before any night ran on it. `install` needs the release published first.
+          # A manual run on a branch leaves the update proof out, which takes an hour.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then on=$(jq -c '. - ["install"]' <<<"$on")
           elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then on=$(jq -c '. - ["update"]' <<<"$on"); fi
           # A manual run may name the lanes itself, which overrides the list.
           if [ -n "$LANES_INPUT" ]; then on=$(tr ',' '\n' <<<"$LANES_INPUT" | sed 's/[[:space:]]//g' | awk 'NF' | jq -R . | jq -sc .); fi

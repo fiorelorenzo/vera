@@ -77,7 +77,7 @@ describe('Skill cleanup across a worker restart', () => {
     const db = createMethods(mongoose);
     const author = new Types.ObjectId();
     const tenantId = 'restart-test';
-    const { skill } = await tenantStorage.run({ tenantId }, () =>
+    const { skill } = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       db.createSkill({
         name: 'restart-test',
         description: 'Exercise durable Skill deletion after a worker restart.',
@@ -89,7 +89,7 @@ describe('Skill cleanup across a worker restart', () => {
     );
     const fileId = 'restart-file';
     const storageKey = 'r/us-east-2/uploads/restart-test/guide.md';
-    await tenantStorage.run({ tenantId }, () =>
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       db.upsertSkillFile({
         skillId: skill._id,
         relativePath: 'references/guide.md',

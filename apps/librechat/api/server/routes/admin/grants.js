@@ -8,6 +8,7 @@ const { SystemCapabilities } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const configMiddleware = require('~/server/middleware/config/app');
 const { requireJwtAuth } = require('~/server/middleware');
+const asAdministration = require('~/server/middleware/asAdministration');
 const db = require('~/models');
 
 const router = express.Router();
@@ -35,7 +36,7 @@ const handlers = createAdminGrantsHandlers({
   },
 });
 
-router.use(requireJwtAuth, requireAdminAccess);
+router.use(requireJwtAuth, requireAdminAccess, asAdministration);
 
 router.get('/', handlers.listGrants);
 router.get('/effective', handlers.getEffectiveCapabilities);

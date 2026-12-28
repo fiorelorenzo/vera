@@ -30,7 +30,7 @@ If you pay a model provider by use, you can add your own key.
 1. Open **Settings**, then **Account**, and press **Add account**.
 2. Choose your provider's **API key**, paste the key and press **Check and save**. Vera tries it with one small call.
 
-Your chats on that provider's models then spend your key, and nobody else sees it or uses it. If the provider refuses it or it has no credit left, Vera says so and does not use anyone else's key. If the permission is taken away, those chats are refused until you remove the key.
+Your chats on that provider's models then spend your key, and nobody else sees it or uses it. If the provider refuses it or it has no credit left, Vera says so and does not use anyone else's key. If the permission is taken away, those chats are refused until you remove the key. The work on your memories waits too, nothing is lost, and Vera tells you once with a notification.
 
 ## Take it away
 

@@ -22,7 +22,8 @@ const mockSignIn = (req, next) => {
     return null;
   }
   req.user = user;
-  require('@librechat/data-schemas').tenantStorage.run({ tenantId: user.tenantId }, next);
+  const context = { tenantId: user.tenantId, userId: String(user._id ?? user.id) };
+  require('@librechat/data-schemas').tenantStorage.run(context, next);
   return user;
 };
 
@@ -421,7 +422,9 @@ describe('the chats shared with a person', () => {
       { $set: { seenBy: Array.from({ length: 500 }, (_, n) => ({ user: `reader-${n}` })) } },
     );
 
-    await tenant('alpha', () => methods.markSharedLinkSeen(link._id, bea.id));
+    /* The write alone, with no share view around it to open the link. */
+    const writing = { tenantId: 'alpha', installation: 'timed-job' };
+    await tenantStorage.run(writing, () => methods.markSharedLinkSeen(link._id, bea.id));
 
     const [{ seenBy }] = await models.SharedLink.collection
       .find({ shareId: link.shareId })

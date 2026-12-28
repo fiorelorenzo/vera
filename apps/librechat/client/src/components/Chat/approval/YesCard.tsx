@@ -78,21 +78,24 @@ export default function YesCard({
     >
       {/* What can grow scrolls here; the two buttons below stay in sight whatever it holds, above the keyboard included. */}
       <div className="max-h-[min(40dvh,26rem)] overflow-y-auto overscroll-contain">
-        <div className="relative px-4 pe-13 pt-4">
-          <GuideHelp place="approvals" className="absolute top-1 right-1" />
+        <div className="px-4 pt-4">
           {position != null && (
             <p className="text-text-secondary mb-1 text-xs" data-testid="yes-card-position">
               {position}
             </p>
           )}
-          <h3
-            id={titleId}
-            tabIndex={-1}
-            data-question-title=""
-            className="focus-visible:ring-ring-primary text-text-primary rounded-sm text-base leading-snug font-semibold text-balance [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:outline-none"
-          >
-            {question.ask}
-          </h3>
+          {/* The "?" sits in the title's row and takes its height there, so it never reaches the "Details" line under a short question. */}
+          <div className="flex items-start gap-2">
+            <h3
+              id={titleId}
+              tabIndex={-1}
+              data-question-title=""
+              className="focus-visible:ring-ring-primary text-text-primary min-w-0 flex-1 rounded-sm text-base leading-snug font-semibold text-balance [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:outline-none"
+            >
+              {question.ask}
+            </h3>
+            <GuideHelp place="approvals" className="-ms-1 -me-3 -mt-2.5" />
+          </div>
           {question.line !== '' && (
             <p
               id={lineId}

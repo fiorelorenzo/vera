@@ -189,6 +189,9 @@ export function notificationsIn(locale) {
         ? notification(titled(parts[0].connected ? s.health.disconnected : s.health.down, parts[0].name), parts[0].effect)
         : notification(s.health.many(parts.length), parts.map((part) => part.name).join(", ")),
 
+    /** A person's own key refused while working on their memories (`reason`: `auth` or `no_credit`). */
+    ownKey: ({ reason, provider }) => notification(titled(s.ownKey[reason].title, provider), s.ownKey[reason].text),
+
     /** The weekly questions about memories that contradict each other. */
     memory: ({ open }) => notification(s.memory.title(open), s.memory.text),
 

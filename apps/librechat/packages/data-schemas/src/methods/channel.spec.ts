@@ -15,7 +15,8 @@ let mongo: MongoMemoryReplSet;
 let methods: ReturnType<typeof createAgentChannelMethods>;
 let runs: ReturnType<typeof createChannelRunStorage>;
 const tenantId = 'channel-metadata-test';
-const scope = <T>(fn: () => Promise<T>) => tenantStorage.run({ tenantId }, fn);
+const scope = <T>(fn: () => Promise<T>) =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, fn);
 const channel = (): AgentChannelRecord => ({
   channelId: 'channel',
   tenantId,
@@ -398,7 +399,7 @@ it('keeps identity retirement failure retryable without reopening admission', ()
 it.each([tenantId, undefined])(
   'erases other principals links for an account-owned channel in partition %s',
   (activeTenant) =>
-    tenantStorage.run({ tenantId: activeTenant }, async () => {
+    tenantStorage.run({ tenantId: activeTenant, installation: 'timed-job' }, async () => {
       const partition = activeTenant ?? '_';
       const user = await mongoose.models.User.create({
         email: `channel-cascade-${partition}@example.com`,

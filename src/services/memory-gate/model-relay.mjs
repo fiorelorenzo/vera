@@ -19,7 +19,7 @@ import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { JobWaitingError } from "../../providers/person-jobs.mjs";
-import { ANTHROPIC_API_URL, GOOGLE_API_URL, OPENAI_API_URL } from "../../providers/provider-client.mjs";
+import { ANTHROPIC_API_URL, GOOGLE_API_URL, keyRefusalOf, OPENAI_API_URL, ProviderCallError } from "../../providers/provider-client.mjs";
 import { ServiceUnavailableError } from "../../providers/service-subscription.mjs";
 import { formatOf } from "./payer.mjs";
 import { listenOnSocket } from "./socket-listener.mjs";
@@ -89,6 +89,16 @@ function post({ url, auth, headers, json }) {
     req.on("error", reject);
     req.end(body);
   });
+}
+
+/** The start of an answer's text, enough to say what kind of refusal it is. */
+async function wordsOf(answer) {
+  let text = "";
+  for await (const chunk of answer) {
+    text += chunk;
+    if (text.length > 4096) break;
+  }
+  return text;
 }
 
 /** Where a provider paid with a key is called, and how it takes the key. `base` is each one's own API unless the provider names another. */
@@ -262,10 +272,13 @@ export function createRelayHandler({ plan = null, key, apiKey, accounts, proxyUr
     } catch {
       return sendError(res, 502, `memory model relay: the provider "${provider.id}" did not answer`, "api_error");
     }
-    // A refusal of the person's own key may repeat part of it: its words stop here.
+    // A refusal of the person's own key may repeat part of it: its words are read for their kind and stop here.
     if (personKey !== null && answer.statusCode >= 400) {
-      answer.resume();
-      return sendError(res, answer.statusCode, `memory model relay: the provider refused the call on the person's own API key`, "api_error");
+      const reason = keyRefusalOf(new ProviderCallError(provider, await wordsOf(answer), answer.statusCode));
+      if (reason === null) return sendError(res, answer.statusCode, `memory model relay: the provider refused the call on the person's own API key`, "api_error");
+      // Hindsight drops for good what a 401 or 403 reaches it, and a 402 after three tries: it is told to try again, and then, asked who pays, that the work waits.
+      await payer.refused(settled, personKey, reason);
+      return sendError(res, 503, "memory model relay: the person's own API key was refused, the work waits", "overloaded_error");
     }
     // What their own key paid is theirs in the ledger, not the installation's.
     return passOn(res, answer, record, personKey === null ? row : { ...row, ownKey: true });

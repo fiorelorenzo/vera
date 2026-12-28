@@ -1847,10 +1847,11 @@ it.each(['cancelled', 'erased', 'replaced', 'outage'] as const)(
         if (failure !== 'outage') expect((await original(...args)).ok).toBe(true);
         if (failure === 'cancelled')
           await storage.requestCancellation(owner, responseId, Date.now());
-        if (failure === 'erased') await mongoose.models.StoredResponse.deleteOne({ responseId });
+        if (failure === 'erased')
+          await mongoose.models.StoredResponse.deleteOne({ responseId, userId: owner.userId });
         if (failure === 'replaced')
           await mongoose.models.StoredResponse.updateOne(
-            { responseId },
+            { responseId, userId: owner.userId },
             { $set: { 'review.actionId': 'newer-action' } },
           );
         throw new Error('Injected ambiguous publication');

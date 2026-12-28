@@ -11,8 +11,10 @@ const { CacheKeys, hasActivePiiFields } = require('librechat-data-provider');
 const { getVoices, streamAudio, textToSpeech } = require('~/server/services/Files/Audio');
 const { getLogStores } = require('~/cache');
 
+const keepContext = require('~/server/middleware/keepContext');
+
 const router = express.Router();
-const upload = multer();
+const upload = keepContext(multer());
 
 router.post(
   '/manual',

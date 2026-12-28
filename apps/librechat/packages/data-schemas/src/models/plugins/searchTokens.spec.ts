@@ -192,13 +192,15 @@ describe('searchPrincipals word-prefix search', () => {
   });
 
   it('stays inside the active tenant', async () => {
-    await tenantStorage.run({ tenantId: 'tenant-a' }, () =>
+    await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, () =>
       User.create(user('John Tenant', 'john@tenant-a.io')),
     );
-    await tenantStorage.run({ tenantId: 'tenant-b' }, () =>
+    await tenantStorage.run({ tenantId: 'tenant-b', installation: 'timed-job' }, () =>
       User.create(user('John Other', 'john@tenant-b.io')),
     );
-    const names = await tenantStorage.run({ tenantId: 'tenant-a' }, () => userNames('john'));
+    const names = await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, () =>
+      userNames('john'),
+    );
     expect(names).toEqual(['John Tenant']);
   });
 
@@ -280,8 +282,9 @@ describe('search query plan', () => {
 
   it('uses index scans under a tenant scope', async () => {
     const filter = buildUserSearchFilter('john')!;
-    const explain = (await tenantStorage.run({ tenantId: 'tenant-a' }, () =>
-      User.find(filter).limit(10).explain('queryPlanner').exec(),
+    const explain = (await tenantStorage.run(
+      { tenantId: 'tenant-a', installation: 'timed-job' },
+      () => User.find(filter).limit(10).explain('queryPlanner').exec(),
     )) as unknown as { queryPlanner: { winningPlan: unknown } };
     const stages = planStages(explain.queryPlanner.winningPlan);
     expect(stages).toContain('IXSCAN');
@@ -309,8 +312,9 @@ describe('search query plan', () => {
       ...Array.from({ length: 300 }, (_, i) => doc('Johnny', i, `tenant-${10 + (i % 10)}`)),
     ]);
     const filter = buildUserSearchFilter('johnny')!;
-    const explain = (await tenantStorage.run({ tenantId: 'tenant-3' }, () =>
-      User.find(filter).explain('executionStats').exec(),
+    const explain = (await tenantStorage.run(
+      { tenantId: 'tenant-3', installation: 'timed-job' },
+      () => User.find(filter).explain('executionStats').exec(),
     )) as unknown as { executionStats: { nReturned: number; totalKeysExamined: number } };
     expect(explain.executionStats.nReturned).toBe(2);
     expect(explain.executionStats.totalKeysExamined).toBeLessThanOrEqual(10);
