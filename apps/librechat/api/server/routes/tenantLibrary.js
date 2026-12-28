@@ -125,7 +125,7 @@ router.post(
         return { status: 404, code: 'not_found', message: 'no such skill' };
       }
       if (voices !== undefined && !(Array.isArray(voices) && voices.every(isShortText))) {
-        return bad('voices is a list of voice ids');
+        return bad('`voices` is a list of agent ids');
       }
       if (agents !== undefined && typeof agents !== 'boolean') {
         return bad('agents is true or false');

@@ -114,7 +114,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     if (!entry) return null;
     const seconds = await waitForEnd(entry);
     if (seconds === null) return null;
-    return { ok: false, status: 409, error: `409: this voice's own run is still in progress and its files are in use; waited about ${seconds} s for it to end: try again when it has ended` };
+    return { ok: false, status: 409, error: `409: this agent's own run is still in progress and its files are in use; waited about ${seconds} s for it to end: try again when it has ended` };
   }
 
   /**
@@ -135,10 +135,10 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     }
     if (segs.length > MAX_DEPTH) return fail("that path is too deep");
     let voice = caller.voice ?? null;
-    if (voice !== null && !VOICE.test(voice)) return fail("no voice folder");
+    if (voice !== null && !VOICE.test(voice)) return fail("no agent folder");
     if (voice === null && segs.length > 0) {
       voice = segs.shift();
-      if (!VOICE.test(voice)) return fail("a path starts with a voice's name");
+      if (!VOICE.test(voice)) return fail("a path starts with an agent's name");
     }
     // `segs` is now relative to the voice's folder; for a person-level call with an empty path `voice` is null: the root of all folders.
     const person = join(root, "people", `u-${caller.userId}`);
@@ -149,7 +149,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       abs = join(abs, seg);
       chain.push(abs);
     }
-    if (voice && !duringRun && busy(caller, voice)) return { ok: false, status: 409, error: "409: a run of this voice is in progress and its files are in use: try again when it has ended" };
+    if (voice && !duringRun && busy(caller, voice)) return { ok: false, status: 409, error: "409: a run of this agent is in progress and its files are in use: try again when it has ended" };
     if (!allowEmpty && segs.length === 0) return fail("that names a whole folder");
     let st = null;
     for (let i = 0; i < chain.length; i++) {
@@ -218,7 +218,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
    */
   async function put(caller, target, buffer, { exclusive = false, expect } = {}) {
     const { voice, segs, abs, person, st } = target;
-    if (!voice || segs.length === 0) return fail("a file goes inside a voice's folder");
+    if (!voice || segs.length === 0) return fail("a file goes inside an agent's folder");
     if (st && !st.isFile()) return fail("that is a folder");
     const used = await filesBytes(join(person, "files"));
     if (used === Infinity) return fail(TOO_DEEP);
@@ -439,7 +439,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
      * nothing else: one that changed, moved or went away is left alone and the answer says `changed`. A name that is taken says `taken`.
      */
     async save(caller, { path, buffer, overwrite = false, expect } = {}) {
-      if (!caller?.voice) return fail("a file is saved into a voice's folder");
+      if (!caller?.voice) return fail("a file is saved into an agent's folder");
       if (!Buffer.isBuffer(buffer)) return fail("no content");
       if (buffer.length > maxSaveBytes) return { ok: false, status: 413, error: `a saved file is capped at ${maxSaveBytes} bytes` };
       const waited = await ownRunEnded(caller);
@@ -481,7 +481,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       if (!b.ok) return b;
       if (!a.st) return fail("not found");
       if (b.st) return fail("something is already at the destination");
-      if (!b.voice || b.segs.length === 0) return fail("the destination goes inside a voice's folder");
+      if (!b.voice || b.segs.length === 0) return fail("the destination goes inside an agent's folder");
       // Test seam: runs between the checks above and the move, where something else may take the destination (a second submit of the same move, a voice's write).
       await beforeMove?.({ from: a.abs, to: b.abs });
       try {
@@ -581,7 +581,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       const r = await resolve(caller, "");
       if (!r.ok) return r;
       const voice = caller.voice ?? named;
-      if (typeof voice !== "string" || !VOICE.test(voice) || typeof id !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(id)) return fail("name the trash item (and, as the person, its voice)");
+      if (typeof voice !== "string" || !VOICE.test(voice) || typeof id !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(id)) return fail("name the trash item (and, as the person, its agent)");
       const slot = join(r.person, "trash", voice, id);
       const meta = await readFile(join(slot, "meta.json"), "utf8").then(JSON.parse, () => null);
       if (!meta) return fail("not found");
@@ -604,11 +604,11 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
      * @returns {Promise<{ ok: true, run: { files: string, home: string, voice: string, person: string, snap: string, manifest: Map<string, object> } } | { ok: false, error: string }>}
      */
     async beginRun(caller, { homeBytes, seconds }) {
-      if (!caller?.voice) return fail("a run belongs to a voice");
+      if (!caller?.voice) return fail("a run belongs to an agent");
       if (typeof caller.userId !== "string" || !PERSON.test(caller.userId)) return fail("this person has no workspace a run can use");
-      if (!VOICE.test(caller.voice)) return fail("no voice folder");
+      if (!VOICE.test(caller.voice)) return fail("no agent folder");
       const key = `${caller.userId}/${caller.voice}`;
-      if (running.has(key)) return fail("a run of this voice is still going");
+      if (running.has(key)) return fail("a run of this agent is still going");
       let finish;
       const ended = new Promise((done) => (finish = done));
       running.set(key, { ended, finish, endsBy: seconds === undefined ? Infinity : Date.now() + seconds * 1000 });
@@ -630,7 +630,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
           // The caches are what a home grows with, and they come back on their own.
           await removeTree(join(home, ".cache"));
           homeUsed = await measureTree(home);
-          if (homeUsed > homeBytes) throw fail(`this voice's sandbox home is ${homeUsed} bytes, over its ${homeBytes} byte limit, after its caches were cleared: delete files from it in a run`);
+          if (homeUsed > homeBytes) throw fail(`this agent's sandbox home is ${homeUsed} bytes, over its ${homeBytes} byte limit, after its caches were cleared: delete files from it in a run`);
         }
         const snap = join(r.person, "snap", `${caller.voice}-${randomBytes(4).toString("hex")}`);
         try {
@@ -675,7 +675,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
      * `inputs/`, of the voice's files named in `inputs`. It is the only thing the run is given; nothing of it is a link into the workspace.
      */
     async beginScratch(caller, { folder, inputs = [] }) {
-      if (!caller?.voice) return fail("a run belongs to a voice");
+      if (!caller?.voice) return fail("a run belongs to an agent");
       if (typeof folder !== "string" || !SCRATCH_FOLDER.test(folder)) return fail("an offline run works for one folder under Vera/");
       if (!Array.isArray(inputs) || inputs.length > SCRATCH.inputs || inputs.some((path) => typeof path !== "string")) return fail(`inputs is a list of at most ${SCRATCH.inputs} paths of your folder`);
       const at = await resolve(caller, folder);

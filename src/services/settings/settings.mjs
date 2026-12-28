@@ -30,6 +30,7 @@ import { keepOutside } from "./outside.mjs";
 import { canSend } from "./tool-levels.mjs";
 import { isForeignVoiceFile, isMine, isPersonal, ownerOf, refsOfPersonal, touchesOwned, withoutPersonal } from "./personal.mjs";
 import { createConnections } from "./connections.mjs";
+import { agentConnectorCall, agentConnectorTools } from "./agent-connectors.mjs";
 import { initiativeReads, initiativeSources, listedByRound, toolUse } from "./initiative-sources.mjs";
 import { createMachineConnectors } from "./machine-connectors.mjs";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
@@ -216,6 +217,20 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     if (tenant === null) return { reads: {} };
     // What the head has just listed is the only look at a connector a person signs in to: kept before it is judged.
     return initiativeReads(tenant, caller, body, recordListed({ stateDir, tenant, listed: listedByRound(tenant, caller, body) }));
+  }
+
+  /** What a person's own agent may use of the connectors listed (`agent-connectors.mjs`); nothing answered while the file does not load. */
+  async function agentConnectors(caller, body) {
+    const { tenant } = await current();
+    if (tenant === null) return { servers: {} };
+    return agentConnectorTools(tenant, caller, body, readWatch(stateDir));
+  }
+
+  /** Whether an agent below "everything" may make one call (`agent-connectors.mjs`); not while the file does not load. */
+  async function agentCall(caller, body) {
+    const { tenant } = await current();
+    if (tenant === null) return { allowed: false };
+    return agentConnectorCall(tenant, caller, body, readWatch(stateDir));
   }
 
   /**
@@ -980,7 +995,6 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       host: entry.url ? new URL(entry.url).host : null,
       auth: entry.auth,
       readTools: entry.readTools,
-      voices: entry.voices,
       check: { tool: entry.check.tool, arguments: entry.check.arguments ?? {}, ...(entry.check.otherwise ? { otherwise: entry.check.otherwise } : {}), noun: entry.check.noun },
       // A messaging entry is added once per person: it reads "Added" for the caller when they have an account of that kind, whatever name it has.
       added: servers.filter((server) => (entry.auth.kind === "messaging" ? server.hosted?.kind === entry.auth.hosted && ownerOf(server) === normalizeEmail(caller?.email) : connectorCatalog.match(server) === entry.id && !(isPersonal(server) && ownerOf(server) !== normalizeEmail(caller?.email)))).map((server) => server.name),
@@ -1219,7 +1233,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         const held = holdingsOf(now.config, from);
         const owns = held.voices.length + held.servers.length + held.secrets.length > 0;
         if (owns && !(can(now.tenant, caller.email, CAPABILITY.write) && can(now.tenant, caller.email, CAPABILITY.secrets))) {
-          throw refuseWith("this person owns voices, connectors or keys, and moving them to an address no account of theirs holds takes settings.write and secrets.write, or an administrator", "forbidden", 403);
+          throw refuseWith("this person owns agents, connectors or keys, and moving them to an address no account of theirs holds takes settings.write and secrets.write, or an administrator", "forbidden", 403);
         }
       }
       userIds = idsOf(now.config, from);
@@ -1470,5 +1484,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   /** Runs `fn` under the lock every change holds, so nothing writes the tenant file or its history meanwhile. */
   const exclusive = (fn) => lock.run(fn);
 
-  return { exclusive, ownChanges, clientUploads, googleNameTaken, signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { exclusive, ownChanges, clientUploads, googleNameTaken, signIn, face, initiative, initiativeProbes, initiativeToolReads, agentConnectors, agentCall, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

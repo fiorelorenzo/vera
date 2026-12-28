@@ -102,6 +102,11 @@ export interface LoadToolDefinitionsDeps {
   getOrFetchMCPServerTools: (userId: string, serverName: string) => Promise<MCPServerTools | null>;
   /** Bypasses a non-empty stale catalog when it does not contain a selected tool. */
   refreshMCPServerTools?: (userId: string, serverName: string) => Promise<MCPServerTools | null>;
+  /**
+   * TENANT-ONLY: of a server's catalog, the tools this run may define. A tool left out is not defined, in a whole-server
+   * entry or by name; it is no reason to read the catalog again, which is asked of the whole list.
+   */
+  keepMCPTools?: (serverName: string, tools: MCPServerTools) => Promise<MCPServerTools>;
   /** Checks if a tool name is a known built-in tool */
   isBuiltInTool: (toolName: string) => boolean;
   /** Loads action tool definitions (schemas) from OpenAPI specs. Started together with the
@@ -246,6 +251,7 @@ export async function loadToolDefinitions(
   const {
     getOrFetchMCPServerTools,
     refreshMCPServerTools,
+    keepMCPTools,
     isBuiltInTool,
     getActionToolDefinitions,
   } = deps;
@@ -330,6 +336,19 @@ export async function loadToolDefinitions(
       serverNameAliases,
       getOrFetchMCPServerTools,
     });
+  /** TENANT-ONLY: what is kept of each catalog, asked once per server key and again after a refresh. */
+  const keptCatalogs = new Map<MCPServerTools, MCPServerTools>();
+  const keptOf = async (serverName: string, catalog: MCPServerTools): Promise<MCPServerTools> => {
+    if (!keepMCPTools) {
+      return catalog;
+    }
+    let kept = keptCatalogs.get(catalog);
+    if (!kept) {
+      kept = await keepMCPTools(serverName, catalog);
+      keptCatalogs.set(catalog, kept);
+    }
+    return kept;
+  };
   /** Server names each key asked for, to find the keys a refreshed server concerns. */
   const lookedUp = new Map<string, readonly string[]>();
   const adopt = (catalogs: ServerCatalog[]): void => {
@@ -438,8 +457,10 @@ export async function loadToolDefinitions(
       }
     }
 
+    const offered = await keptOf(serverName, serverTools);
+
     if (isMCPAllPlaceholder(toolName)) {
-      for (const [actualToolName, toolDef] of Object.entries(serverTools)) {
+      for (const [actualToolName, toolDef] of Object.entries(offered)) {
         if (toolDef?.function) {
           const described = describeMCPTool({
             upstreamName:
@@ -470,7 +491,7 @@ export async function loadToolDefinitions(
       continue;
     }
 
-    const toolMatch = findToolMatch(serverTools);
+    const toolMatch = findToolMatch(offered);
     if (toolMatch?.def.function) {
       const described = describeMCPTool({
         upstreamName:

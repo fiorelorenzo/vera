@@ -84,8 +84,8 @@ test("CONNECT to a listed host:port is tunnelled to the address the proxy resolv
 test("CONNECT to an unlisted host, an unlisted port, or an address literal is a 403 that names the reason and is logged", async () => {
   await startProxy(["site.example"]);
   for (const [target, reason] of [
-    ["other.example:443", /host not on this voice's allowlist/],
-    ["site.example:22", /host not on this voice's allowlist/],
+    ["other.example:443", /host not on this agent's allowlist/],
+    ["site.example:22", /host not on this agent's allowlist/],
     ["93.184.216.34:443", /address literal is never on the allowlist/],
     ["127.0.0.1:" + originPort, /address literal/],
   ]) {

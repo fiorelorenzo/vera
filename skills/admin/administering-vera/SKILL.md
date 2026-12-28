@@ -1,6 +1,6 @@
 ---
 name: administering-vera
-description: Use when an administrator asks how to run this installation, such as people and roles, sign-in, models, voices, connectors, features, mail, backup, updates or erasing a person.
+description: Use when an administrator asks how to run this installation, such as people and roles, sign-in, models, agents, connectors, features, mail, backup, updates or erasing a person.
 metadata:
   audience: admin
 ---
@@ -21,7 +21,7 @@ If no page covers it, say that the guide does not say, and do not invent a butto
 | people-and-roles | add a person, invite a colleague, give a role, permissions, remove access | aggiungere una persona, invitare un collega, assegnare un ruolo, permessi, togliere l'accesso |
 | how-people-sign-in | sign in with Google or Microsoft, allowed domains, cannot log in | accesso con Google o Microsoft, domini consentiti, non riesce a entrare |
 | models-and-plans | add a model, API key, give a Claude or ChatGPT plan, spend | aggiungere un modello, chiave, assegnare un piano Claude o ChatGPT, consumi |
-| voices | change a voice's instructions, model or tools | cambiare istruzioni, modello o strumenti di una voce |
+| voices | change an agent's instructions, model or tools | cambiare istruzioni, modello o strumenti di un agente |
 | connectors | add a connector for everyone, database, tracker | aggiungere un connettore per tutti, database, tracker |
 | features | turn a part on or off, undo a settings change | attivare o disattivare una funzione, annullare una modifica |
 | sending-mail | set up email, SMTP, DNS records | configurare la posta, SMTP, record DNS |

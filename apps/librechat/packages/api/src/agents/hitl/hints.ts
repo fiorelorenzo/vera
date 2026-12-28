@@ -37,6 +37,11 @@ export function recordToolHints(
   }
 }
 
+/** Whether the server at `url` declared, in the last list this process had of it, that `tool` only reads. */
+export function declaresReadOnly(server: string, url: string | undefined, tool: string): boolean {
+  return url != null && readOnly.get(keyOf(server, url))?.has(tool) === true;
+}
+
 /** Whether a tool runs because its own server, one the policy believes, declares that it only reads. */
 export function isHintedRead(policy: TToolApprovalPolicy | undefined, toolName: string): boolean {
   const hints = policy?.chat?.hints;

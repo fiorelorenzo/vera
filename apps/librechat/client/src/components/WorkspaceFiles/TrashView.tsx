@@ -5,7 +5,8 @@ import { Loading } from '~/components/Loading';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { formatWhen } from '~/utils';
-import { nameOf, parentOf } from './paths';
+import { nameOf, parentOf, shownPath } from './paths';
+import useFolderNames from './useFolderNames';
 import { errorCode, useRestoreItem, useTrash } from './useWorkspaceFiles';
 import type { TrashItem } from './types';
 import store from '~/store';
@@ -17,10 +18,6 @@ const RESTORE_ERROR: Partial<Record<string, TranslationKeys>> = {
 
 const HEAD = 'px-4 py-2.5 text-xs font-semibold text-text-secondary';
 const CELL = 'border-l border-border-light px-4 py-1 align-middle';
-
-/** Where an item was: the folder it sat in, from the voice's name. */
-const placeOf = (item: TrashItem): string =>
-  [item.voice, parentOf(item.path)].filter(Boolean).join('/');
 
 /**
  * The trash: what a person or an agent deleted or overwrote in the last 30 days, newest first, each with Restore, which puts it back where it was when that place
@@ -36,6 +33,10 @@ export default function TrashView({
   const { data, isLoading, isError, refetch } = useTrash();
   const restore = useRestoreItem();
   const items = data?.items ?? [];
+  const agentName = useFolderNames(items.map((item) => item.voice));
+  /** Where an item was: the folder it sat in, from the agent's name. */
+  const placeOf = (item: TrashItem): string =>
+    shownPath([item.voice, parentOf(item.path)].filter(Boolean).join('/'), agentName);
   const code = restore.isError ? errorCode(restore.error) : undefined;
 
   const restoreItem = (item: TrashItem) =>

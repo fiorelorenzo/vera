@@ -782,6 +782,11 @@ export function createUserGroupMethods(
       }
     }
 
+    /* TENANT-ONLY: a person account is not of the installation. Nothing granted to everyone, to a role or to a group reaches it, only what names it. */
+    if (userRole === SystemRoles.PERSON) {
+      return principals;
+    }
+
     for (const name of rolesHeld(userRole, account)) {
       if (name.trim()) {
         principals.push({ principalType: PrincipalType.ROLE, principalId: name });

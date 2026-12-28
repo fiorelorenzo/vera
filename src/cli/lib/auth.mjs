@@ -59,7 +59,7 @@ export async function runAuthCommand(argv, { out = console.log, env = process.en
     const agentIds = Object.values(rememberedAgentIds(defaultOutDir(tenant.id))).filter((id) => typeof id === "string" && id !== "");
     const { linked, adopted, dryRun } = await linkPasswordAccounts({ tenant, credentialDir, container: HEAD_CONTAINER, base, docker, agentIds, dryRun: flags.dryRun, fetchImpl });
     out(linked.length === 0 ? "no password account to link" : `${dryRun ? "would link" : "linked"} ${linked.length} password account(s) to the provider: ${linked.join(", ")}`);
-    if (adopted.length > 0) out(dryRun ? `would hand ${adopted.length} voice(s) to the sync account` : `the sync account is now the author of ${adopted.length} voice(s), so \`veractl up\` can write them`);
+    if (adopted.length > 0) out(dryRun ? `would hand ${adopted.length} agent(s) to the sync account` : `the sync account is now the author of ${adopted.length} agent(s), so \`veractl up\` can write them`);
     if (!dryRun && linked.length > 0) out(`each signs in through the provider from now on; run \`veractl up --tenant ${tenant.id}\` so the head renders company sign-in`);
     return 0;
   }

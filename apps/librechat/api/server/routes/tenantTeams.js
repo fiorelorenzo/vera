@@ -9,7 +9,7 @@ const { createTeamsHandlers, createInviteLimit, teamHoldings } = require('@libre
 const { defaultTeamInvites } = require('~/server/services/tenantTeamInvites');
 const { mailOn } = require('~/server/services/tenantMail');
 const { teamsOn, mayMakeTeam, inviteReach } = require('~/server/services/tenantTeamPermissions');
-const { tenantAccess } = require('~/server/services/tenantAccess');
+const { homeTeamName } = require('~/server/services/tenantAccess');
 const { requireJwtAuth } = require('~/server/middleware');
 const db = require('~/models');
 
@@ -42,7 +42,7 @@ const handlers = createTeamsHandlers({
   countUsers: db.countUsers,
   mayMake: mayMakeTeam,
   inviteReach,
-  homeName: (user) => tenantAccess(user.tenantId)?.teams?.name ?? process.env.APP_TITLE ?? 'Vera',
+  homeName: (user) => homeTeamName(user.tenantId),
   holdings: teamHoldings,
   invites: defaultTeamInvites(),
   inviteLimit: createInviteLimit(),

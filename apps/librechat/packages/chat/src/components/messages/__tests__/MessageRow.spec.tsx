@@ -307,4 +307,13 @@ describe('MessageRow', () => {
 
     expect(screen.getByLabelText('Assistant message')).toHaveClass('max-w-full');
   });
+
+  it('shows under an answer the lines of the connectors its agent went on without', () => {
+    const line = 'Mail is no longer available. Scout goes on without it.';
+    const metadata = { lostConnectors: { servers: ['mail'], notices: [line] } };
+
+    renderRow({ isCreatedByUser: false, message: { isCreatedByUser: false, metadata } as never });
+
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
 });

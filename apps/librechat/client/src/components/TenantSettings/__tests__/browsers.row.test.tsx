@@ -95,7 +95,7 @@ describe('ProfileRow', () => {
 
   it('says no voice uses it, instead of an empty cell', () => {
     setup(profile(), { voiceNames: [] });
-    expect(screen.getByText('No voice')).toBeTruthy();
+    expect(screen.getByText('No agent')).toBeTruthy();
   });
 
   it('draws the owner cell only where the list is the administrator\u2019s', () => {

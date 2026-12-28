@@ -53,7 +53,7 @@ The artifacts service is the only writer of the store; every client goes through
 whichever of these the session has, in this order:
 
 1. **The MCP tools** `publish_artifact`, `list_artifacts`, `get_artifact`, `close_artifact`
-   (the head's chat voice has them when its tenant mounts the `artifacts` server; an agent has them
+   (Vera in the head has them when the tenant mounts the `artifacts` server; a coding agent has them
    when its agent config mounts it). `publish_artifact` takes `slug`, `title`, `project`, `html` and a
    `question` caption or `questions` (both optional), and optionally `expiresInDays`, `by`, `files`, `sheet`,
    `replace`, `thumbnail`.

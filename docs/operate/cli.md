@@ -71,7 +71,7 @@ Loads the tenant and writes the requested target into `--out` (default `~/.local
 | `librechat` | `librechat.yaml`, and one printed line per registered-client OAuth server: the redirect URL to paste into that vendor's console |
 | `env` | `librechat.env` and `secrets.env` (mode 0600) |
 | `compose` | `compose.env` (the variables `compose.yml` interpolates and the Compose profiles the tenant's features turn on), each service's own copy of its credentials under `svc/`, the proxy's `caddy/Caddyfile` and Hindsight's env file |
-| `avatars` | every voice's avatar PNG and the PWA icon set, into `<tenant dir>/build/` |
+| `avatars` | every agent's avatar PNG and the PWA icon set, into `<tenant dir>/build/` |
 | `all` (default) | all of the above |
 
 `render` never runs `docker`. Credential refs resolve under `<clients dir>/<tenant>/` (`VERA_CLIENTS_DIR`, default `~/.config/vera/credentials`). A value typed in the Settings area is a vault file; `render env` decrypts it into `secrets.env`.
@@ -80,7 +80,7 @@ Loads the tenant and writes the requested target into `--out` (default `~/.local
 
 ## `sync [--write] [--record]`
 
-Runs `src/render/sync-agents.mjs` for the tenant: it creates or updates one head agent per voice and rewrites the `modelSpecs` block of the rendered `librechat.yaml`, remembering the voice to agent map in `<state>/agents.json`. Without `--write` it only prints what it would do. Both also name every prompt and skill that describes a tool as it no longer is ([skills.md](../develop/skills.md), "When a tool changes under a skill"). `--record` forwards to the sync script.
+Runs `src/render/sync-agents.mjs` for the tenant: it creates or updates one record in the head per agent and rewrites the `modelSpecs` block of the rendered `librechat.yaml`, remembering which head record each agent id has in `<state>/agents.json`. Without `--write` it only prints what it would do. Both also name every prompt and skill that describes a tool as it no longer is ([skills.md](../develop/skills.md), "When a tool changes under a skill"). `--record` forwards to the sync script.
 
 ## `up [--compose <path>] [--dry-run]`
 
@@ -111,7 +111,7 @@ Read-only. It proves the deployment works, not that it looks configured:
 6. With `features.subscriptionProxy`: the proxy runs, answers its management API on loopback and nothing answers on another interface.
 7. The feature rows: one `feature <name>: skipped (feature disabled)` line per flag that is off, and the checks of each flag that is on (the escalation service reports no gate that failed to deliver for over a minute, the Meilisearch healthcheck, an `access` row that proves the identity key exists and is private, and so on).
 8. A server of the tenant that names the machine underneath (a loopback port nothing of the project serves, a path of the host's home) fails the install: `install-server <name>: fail (...)`.
-9. `people-addresses`: the head's accounts are read as the sync account, and an account whose address no roster lists, while the file keys an inbox sender (or `access.ownerUserId`) of its id to another address, makes the row a warning (never a failure, so it cannot fail an apply). It reports counts only, of the voices, servers with their browser profiles, keys and push routes those accounts lost: a person renamed at the provider and not in the file is a member now and has lost them. It is read-only; People's "Change address" is the repair (`docs/administer/multi-user.md`, "A person's address changes"). A head that does not answer, or a sync login that is missing, is `skipped`.
+9. `people-addresses`: the head's accounts are read as the sync account, and an account whose address no roster lists, while the file keys an inbox sender (or `access.ownerUserId`) of its id to another address, makes the row a warning (never a failure, so it cannot fail an apply). It reports counts only, of the agents, servers with their browser profiles, keys and push routes those accounts lost: a person renamed at the provider and not in the file is a member now and has lost them. It is read-only; People's "Change address" is the repair (`docs/administer/multi-user.md`, "A person's address changes"). A head that does not answer, or a sync login that is missing, is `skipped`.
 
 Credential values are never printed. `--json` prints the report as JSON. `--offline` replaces the checks that need live infrastructure (3, 4, 5 and the sign-in discovery) with `skipped (offline)` lines, for a tenant that is not stood up yet.
 
@@ -143,8 +143,8 @@ A shell is the operator, so these are bound by the schema, not by what a person'
 
 For a tenant with `features.browser` on ([servers/browser-container.md](../develop/servers/browser-container.md)); any other tenant exits 2.
 
-- `reset` removes a voice's browser container, its egress sidecar and its network, and deletes its profile volume (cookies, logins, history) so the next call starts a clean browser. The workspace volume is kept. Without `--voice` it resets every browser the tenant file names; `--voice <profile>` also takes a profile made in Settings, which is emptied and kept. It prints one line per voice saying what existed.
-- `token` derives a voice's bearer from the master secret (`containerBrowser.secretFile` in the credential root) and writes it to `browser-<voice>.token` (0600) beside it, so the voice's MCP mount can name it in `credentials:`. It prints the path, never the value. Run it again after rotating the master.
+- `reset` removes an agent's browser container, its egress sidecar and its network, and deletes its profile volume (cookies, logins, history) so the next call starts a clean browser. The workspace volume is kept. Without `--voice` it resets every browser the tenant file names; `--voice <profile>` also takes a profile made in Settings, which is emptied and kept. It prints one line per agent saying what existed.
+- `token` derives an agent's bearer from the master secret (`containerBrowser.secretFile` in the credential root) and writes it to `browser-<voice>.token` (0600) beside it, so the agent's MCP mount can name it in `credentials:`. It prints the path, never the value. Run it again after rotating the master.
 
 ## `self-monitor [--json]`
 

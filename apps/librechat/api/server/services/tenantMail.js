@@ -35,7 +35,14 @@ const KEPT_SECONDS = 30 * 24 * 60 * 60;
 /** One address and nothing else: a mail library reads `name<other@host>` or a list as somebody else than what is stored. */
 const BARE_ADDRESS = /^[^\s@<>()[\]\\,;:"]{1,64}@[^\s@<>()[\]\\,;:"]{1,255}$/;
 /** The kinds an invitation's row reports on. */
-const INVITATION_KINDS = Object.freeze(['invite', 'invite_company', 'guest', 'reset', 'verify']);
+const INVITATION_KINDS = Object.freeze([
+  'invite',
+  'invite_company',
+  'invite_join',
+  'guest',
+  'reset',
+  'verify',
+]);
 const HOUR_MS = 60 * 60 * 1000;
 
 const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');

@@ -163,7 +163,7 @@ function tagsFor(caller, agent, name, voices, rpcId) {
   if (agent === undefined || !voices) return caller.tags;
   const own = voices(agent);
   if (own === null) {
-    if (!READ_TOOL.test(String(name))) throw new Refusal(403, "memory gate: this agent is not a voice of the tenant, so what it writes could not be tagged with its client", rpcId);
+    if (!READ_TOOL.test(String(name))) throw new Refusal(403, "memory gate: this agent is not one of the tenant's, so what it writes could not be tagged with its client", rpcId);
     return caller.tags;
   }
   return union(caller.tags, own);

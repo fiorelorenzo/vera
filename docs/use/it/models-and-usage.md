@@ -6,7 +6,7 @@ Scegli quale modello risponde in una chat e guarda quanto hai usato.
 
 1. Premi il nome del modello accanto alla casella del messaggio.
 2. Scegli un modello in **Modello di questa conversazione**. Vale solo per questa chat.
-3. Premi **Usa il modello della voce** per tornare indietro.
+3. Premi **Usa il modello dell'agente** per tornare indietro.
 
 Vedi solo i modelli che il tuo ruolo e i tuoi account permettono.
 
