@@ -210,6 +210,25 @@ async function seedAgentWithCrossOwnerFiles({
   });
 }
 
+async function makeEditor(user: UserDoc, agentObjectId: ObjectId, grantedBy: UserDoc) {
+  const now = new Date();
+  await withMongo((db) =>
+    db.collection('aclentries').insertOne({
+      principalType: 'user',
+      principalId: user._id,
+      principalModel: 'User',
+      resourceType: 'agent',
+      resourceId: agentObjectId,
+      permBits: 1 | 2,
+      grantedBy: grantedBy._id,
+      grantedAt: now,
+      ...(user.tenantId ? { tenantId: user.tenantId } : {}),
+      createdAt: now,
+      updatedAt: now,
+    }),
+  );
+}
+
 async function cleanupSeededRecords({
   agentObjectId,
   agentId,
@@ -289,6 +308,13 @@ test.describe('agent file ownership', () => {
         [contextFileId, searchFileId].sort(),
       );
       expect(agentFiles.find((file) => file.file_id === contextFileId)?.text).toBeUndefined();
+      /* An agent lends the files of its author or editors only: until the owner of these may edit it, the author is refused. */
+      const refused = await page.request.get(
+        `/api/files/${encodeURIComponent(contextFileId)}/preview`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      expect(refused.status()).toBe(403);
+      await makeEditor(secondaryUser, agentObjectId, primaryUser);
 
       await expect
         .poll(

@@ -6,12 +6,15 @@
  * the person hides it, which is remembered per person on this device.
  */
 import { useId, useState } from 'react';
+import { BookOpen } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
 import { Button } from '@librechat/client';
 import { useNavigate } from 'react-router-dom';
 import type { TranslationKeys } from '~/hooks';
 import { useConversationsInfiniteQuery } from '~/data-provider';
 import useHelp from '~/components/FirstMinutes/useHelp';
+import { GUIDE_PLACES } from '~/components/Guide/places';
+import { useOpenGuide } from '~/components/Guide/state';
 import { useAuthContext, useLocalize } from '~/hooks';
 import useDeviceReach from '~/hooks/useDeviceReach';
 import type { ReachState } from '~/hooks/useDeviceReach';
@@ -64,6 +67,7 @@ export default function StillMissing() {
   const userId = user?.id ?? '';
   const [hidden, setHidden] = useState(() => readHidden(userId));
   const reach = useDeviceReach(token);
+  const openGuide = useOpenGuide();
 
   const conversations = useConversationsInfiniteQuery(
     {},
@@ -138,6 +142,15 @@ export default function StillMissing() {
           </Item>
         ) : null}
       </ul>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        className="border-border-light text-link focus-visible:ring-text-primary flex min-h-11 w-full items-center gap-2 border-t text-start text-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
+        onClick={(event) => openGuide(GUIDE_PLACES['first-chat'], event.currentTarget)}
+      >
+        <BookOpen className="size-4 shrink-0" aria-hidden="true" />
+        {localize('com_guide_first_chat')}
+      </button>
     </section>
   );
 }

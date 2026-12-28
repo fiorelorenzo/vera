@@ -126,7 +126,7 @@ locale:
 legal: { privacy: legal/privacy.md, terms: legal/terms.md }
 welcome: "Hi. Ask me anything, or tell me what you'd like me to remember."
 footer: "Vera · a daily-driver agent platform"
-helpUrl: /                        # optional: where Help goes; unset the head's documentation, "/" hides the entry
+helpUrl: /                        # optional: a help page of your own, a row of the account menu beside the guide; unset or "/" adds none
 ```
 
 `locale` may be written as a bare tag (`locale: it-IT` means `{ default: it-IT, supported: [it-IT] }`). Every tag is resolved the way the head resolves one (`it-IT` is `it`, `pt` is `pt-PT`); a tag the head ships no language for fails the load with the list it ships, and `default` must be one of `supported`. `locale.default` drives the head's language for a person who has not chosen one, the persona prompt's "answer in", the announcements, the PWA manifest language and the title language where `models.titles.language` is `locale`. It does not decide the language of a conversation.

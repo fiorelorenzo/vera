@@ -32,6 +32,14 @@ export function stageConnect(buildRoot, productRoot = PRODUCT_ROOT) {
   return to;
 }
 
+/** The guide a person reads inside the head (`docs/use`, `docs/administer`, pictures included), copied into `<buildRoot>/guide` for the image's `/app/guide`. */
+export function stageGuide(buildRoot, productRoot = PRODUCT_ROOT) {
+  const to = join(buildRoot, "guide");
+  rmSync(to, { recursive: true, force: true });
+  for (const door of ["use", "administer"]) cpSync(join(productRoot, "docs", door), join(to, door), { recursive: true });
+  return to;
+}
+
 /** The pinned MCP packages the image installs under `/app/mcp` (`mcp/package.json` and its lockfile) the launcher of the PostgreSQL connector it carries beside them and the script that fetches a tenant's `npx` packages, copied beside the Dockerfile when the context is not the checkout's own directory. */
 export function stageMcpPackages(contextDir, from = HERE) {
   mkdirSync(join(contextDir, "mcp"), { recursive: true });

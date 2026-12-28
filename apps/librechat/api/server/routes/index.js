@@ -77,6 +77,8 @@ const tenantConnectorCheck = require('./tenantConnectorCheck');
 const tenantPostgresTest = require('./tenantPostgresTest');
 /** TENANT-ONLY (see routes/tenantTeamSkills.js). Must never reach a pr/* branch. */
 const tenantTeamSkills = require('./tenantTeamSkills');
+/** TENANT-ONLY (see routes/tenantGuide.js). Must never reach a pr/* branch. */
+const tenantGuide = require('./tenantGuide');
 /** TENANT-ONLY (see routes/tenantProjectPages.js). Must never reach a pr/* branch. */
 const tenantProjectPages = require('./tenantProjectPages');
 /** TENANT-ONLY (see routes/tenantPlans.js). Must never reach a pr/* branch. */
@@ -145,6 +147,7 @@ module.exports = {
   tenantConnectorCheck,
   tenantPostgresTest,
   tenantTeamSkills,
+  tenantGuide,
   tenantProjectPages,
   tenantPlans,
   tenantProjectWork,

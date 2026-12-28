@@ -1,3 +1,4 @@
+import GuideHelp from '~/components/Guide/GuideHelp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
 import { Brain, PanelLeftOpen, Search, SlidersHorizontal } from 'lucide-react';
@@ -523,6 +524,7 @@ export default function MemoryBrowserView() {
               <option value="group">{localize('com_memory_archive_group')}</option>
             </select>
           ) : null}
+          <GuideHelp place="memory" />
         </>
       }
       title={
