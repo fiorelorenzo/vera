@@ -90,6 +90,7 @@ const ROLE_READS = {
   'api/server/services/messageDirectory.js': [['principals'], 1, 0],
   'api/server/services/outside/asks.js': [['principals', 'record'], 2, 0],
   'api/server/services/outside/programKeys.js': [['principals'], 1, 0],
+  'api/server/services/ownAgentDoors.js': [['admin'], 1, 0],
   'api/server/services/ownAgents.js': [['principals'], 1, 0],
   'api/server/services/publishedArtifactAnswers.js': [['not-head'], 2, 0],
   'api/server/services/publishedArtifactShare.js': [['guest', 'not-head'], 2, 0],

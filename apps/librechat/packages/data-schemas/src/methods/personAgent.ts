@@ -1,6 +1,10 @@
 import type { Types } from 'mongoose';
 import type { PersonAgentFields, PersonAgentRecord } from '~/types';
+import { OWN_AGENT_PREFIX } from '~/tenant/ownAgentDoor';
 import { createIndexesWithRetry } from '~/utils/retry';
+import { installationWork } from '~/tenant/door';
+
+export { OWN_AGENT_PREFIX };
 
 /**
  * The agents people make for themselves. Every method takes the person who asks and reaches their records alone: another
@@ -8,6 +12,8 @@ import { createIndexesWithRetry } from '~/utils/retry';
  */
 export interface PersonAgentMethods {
   listPersonAgents: (userId: string) => Promise<PersonAgentRecord[]>;
+  /** Every record of theirs, the draft included, in one indexed read. */
+  listPersonAgentRecords: (userId: string) => Promise<PersonAgentRecord[]>;
   getPersonAgent: (userId: string, id: string) => Promise<PersonAgentRecord | null>;
   getPersonAgentDraft: (userId: string) => Promise<PersonAgentRecord | null>;
   replacePersonAgentDraft: (
@@ -38,11 +44,6 @@ export interface PersonAgentMethods {
   deleteUserPersonAgents: (userId: string) => Promise<void>;
 }
 
-/**
- * The id of the agent document written from a record is this prefix and the record's id: each is told from the other with no
- * table, and no other agent's id starts with it.
- */
-export const OWN_AGENT_PREFIX = 'agent_own_';
 /** The category of the agent holding the base of people's own agents. The sync writes it (`render-prompt.mjs`, `BASE_AGENT_CATEGORY`). */
 export const OWN_BASE_CATEGORY = 'own-base';
 
@@ -116,6 +117,13 @@ export function createPersonAgentMethods(
   async function listPersonAgents(userId: string): Promise<PersonAgentRecord[]> {
     const stored = await mongoose.models.PersonAgent.find({ ...ownedBy(userId), state: 'live' })
       .sort({ createdAt: 1 })
+      .lean<StoredPersonAgent[]>();
+    return stored.map(toRecord);
+  }
+
+  async function listPersonAgentRecords(userId: string): Promise<PersonAgentRecord[]> {
+    const stored = await mongoose.models.PersonAgent.find(ownedBy(userId))
+      .sort({ state: 1, createdAt: 1 })
       .lean<StoredPersonAgent[]>();
     return stored.map(toRecord);
   }
@@ -203,19 +211,23 @@ export function createPersonAgentMethods(
   }
 
   async function deleteUserPersonAgents(userId: string) {
-    /* The person only views their documents, so the sweep of the agents they own does not reach them. */
-    const documents = await mongoose.models.Agent.find(
-      { author: ownedBy(userId).user, id: { $regex: `^${OWN_AGENT_PREFIX}` } },
-      { id: 1 },
-    ).lean<{ id: string }[]>();
-    for (const { id } of documents) {
-      await deps.deleteAgent({ id });
-    }
+    /* Whoever asks, the person or an administrator: their documents are written by nobody else. */
+    await installationWork('erasure', async () => {
+      /* The person only views their documents, so the sweep of the agents they own does not reach them. */
+      const documents = await mongoose.models.Agent.find(
+        { author: ownedBy(userId).user, id: { $regex: `^${OWN_AGENT_PREFIX}` } },
+        { id: 1 },
+      ).lean<{ id: string }[]>();
+      for (const { id } of documents) {
+        await deps.deleteAgent({ id });
+      }
+    });
     await mongoose.models.PersonAgent.deleteMany(ownedBy(userId));
   }
 
   return {
     listPersonAgents,
+    listPersonAgentRecords,
     getPersonAgent,
     getPersonAgentDraft,
     replacePersonAgentDraft,

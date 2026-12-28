@@ -203,6 +203,7 @@ jest.mock('~/server/services/MCP', () => ({
 jest.mock('~/server/services/tenantAccess', () => ({
   canReachConnector: () => true,
   isServiceServer: () => false,
+  installationVoices: (modelSpecs) => modelSpecs?.list ?? [],
 }));
 jest.mock('~/cache', () => ({
   getLogStores: jest.fn(() => ({})),

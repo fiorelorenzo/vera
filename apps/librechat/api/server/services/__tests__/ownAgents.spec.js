@@ -35,6 +35,7 @@ jest.mock('~/server/services/tenantModel', () => ({
 
 const { AccessRoleIds, PermissionBits, ResourceType } = require('librechat-data-provider');
 const { applyDeferredToolLoading } = require('@librechat/api');
+const { runAsPerson, installationWork } = require('@librechat/data-schemas');
 const { asRun, neverATarget } = require('../ownAgents');
 const { keepHeldMcpTools } = require('../mcpToolHold');
 const agents = require('../tenantOwnAgents');
@@ -125,7 +126,9 @@ async function saved(changes = {}, user = ada) {
   return (await agents.saveDraft(user)).agent;
 }
 
-const documentOf = (record) => db.getAgent({ id: `agent_own_${record.id}` });
+/* What is stored, whoever's it is: the model shows it to its author alone. */
+const documentOf = (record) =>
+  installationWork('maintenance', () => db.getAgent({ id: `agent_own_${record.id}` }));
 const run = async (record, user = ada) => asRun(turn(user), await documentOf(record));
 
 describe('the document a saved agent is written as', () => {
@@ -355,18 +358,21 @@ describe('a turn of a saved agent', () => {
     const record = await saved();
     const agent = await run(record);
     const names = ['recall_mcp_memory', 'search_mcp_wiki'];
+    /* As the person's turn reads the document again. */
     const held = () =>
-      keepHeldMcpTools({
-        agent,
-        toolRegistry: new Map(),
-        toolNames: names,
-        getAgent: db.getAgent,
-        getServers: async () => ({
-          names: Object.keys(mockConfigs),
-          aliases: new Map(),
-          healNames: [],
+      runAsPerson(ada.id, () =>
+        keepHeldMcpTools({
+          agent,
+          toolRegistry: new Map(),
+          toolNames: names,
+          getAgent: db.getAgent,
+          getServers: async () => ({
+            names: Object.keys(mockConfigs),
+            aliases: new Map(),
+            healNames: [],
+          }),
         }),
-      });
+      );
     expect(await held()).toEqual(names);
 
     await agents.makeDraft(ada, { edit: record.id });
@@ -392,7 +398,8 @@ describe('a turn of a saved agent', () => {
     expect(await asRun(turn(), await db.getAgent({ id: 'agent_base' }))).toBeNull();
     const target = neverATarget(db.getAgent);
     expect((await target({ id: 'agent_first' })).id).toBe('agent_first');
-    expect(await target({ id: `agent_own_${record.id}` })).toBeNull();
+    /* Its owner finds the document, and still nothing hands off to it. */
+    expect(await runAsPerson(ada.id, () => target({ id: `agent_own_${record.id}` }))).toBeNull();
     expect(await target({ id: 'agent_base' })).toBeNull();
   });
 });

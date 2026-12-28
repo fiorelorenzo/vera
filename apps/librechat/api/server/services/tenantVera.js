@@ -18,7 +18,13 @@
  * the workspace and the rest of `serviceServers`) are never turned off: the product depends on them.
  */
 const { Constants, stripAgentIdSuffix } = require('librechat-data-provider');
-const { canReachConnector, canUseVoice, isServiceServer, tenantAccess } = require('./tenantAccess');
+const {
+  canReachConnector,
+  canUseVoice,
+  installationVoices,
+  isServiceServer,
+  tenantAccess,
+} = require('./tenantAccess');
 const { keepReachableMcpTools, mountedServers } = require('./mcpToolHold');
 const { buildMcpKeyServers } = require('./mcpKeyServers');
 const {
@@ -35,7 +41,7 @@ const LOOK_VALUES = Object.freeze({ ...ALL_LOOK_VALUES, character: WOMEN });
 
 /** The spec of the first agent: the one a new chat opens on (`softDefault`), or the only one, as the faces read it. */
 function rootSpec(modelSpecs) {
-  const list = modelSpecs?.list ?? [];
+  const list = installationVoices(modelSpecs);
   return (
     list.find((spec) => spec.softDefault === true) ?? (list.length === 1 ? list[0] : undefined)
   );

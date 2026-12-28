@@ -1,4 +1,5 @@
 const { updateUser, getUserById } = require('~/models');
+const { ownFavorites } = require('~/server/services/ownAgentDoors');
 
 const MAX_FAVORITES = 50;
 const MAX_STRING_LENGTH = 256;
@@ -86,7 +87,8 @@ const updateFavoritesController = async (req, res) => {
       }
     }
 
-    const user = await updateUser(userId, { favorites });
+    /* TENANT: an agent of a person's own that they do not have is no favourite of theirs. */
+    const user = await updateUser(userId, { favorites: await ownFavorites(req, favorites) });
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
@@ -115,7 +117,7 @@ const getFavoritesController = async (req, res) => {
       await updateUser(userId, { favorites: [] });
     }
 
-    return res.status(200).json(favorites);
+    return res.status(200).json(await ownFavorites(req, favorites));
   } catch (error) {
     console.error('Error fetching favorites:', error);
     return res.status(500).json({ message: 'Internal server error' });

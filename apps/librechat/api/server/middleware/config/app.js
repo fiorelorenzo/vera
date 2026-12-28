@@ -8,10 +8,15 @@ const {
 const { getAppConfig } = require('~/server/services/Config');
 /* TENANT: a turn an app's question started keeps its own tool policy however often the config is read. */
 const { askedConfig } = require('~/server/services/outside/askedPolicy');
+/* TENANT: the person's own agents are listed for their request alone, on a copy of what is loaded. */
+const { withOwnAgents } = require('~/server/services/ownAgentDoors');
 
 const configMiddleware = async (req, res, next) => {
   try {
-    req.config = askedConfig(req, await getAppConfig(getAppConfigOptionsFromUser(req.user)));
+    req.config = await withOwnAgents(
+      req,
+      askedConfig(req, await getAppConfig(getAppConfigOptionsFromUser(req.user))),
+    );
 
     next();
   } catch (error) {
@@ -22,7 +27,10 @@ const configMiddleware = async (req, res, next) => {
     });
 
     try {
-      req.config = askedConfig(req, await getAppConfig({ tenantId: req.user?.tenantId }));
+      req.config = await withOwnAgents(
+        req,
+        askedConfig(req, await getAppConfig({ tenantId: req.user?.tenantId })),
+      );
       next();
     } catch (fallbackError) {
       logger.error('Fallback config middleware error:', getSafeErrorMetadata(fallbackError));
@@ -34,7 +42,10 @@ const configMiddleware = async (req, res, next) => {
 /** The same resolution, without the fallback; `resolveStrictAppConfig` owns that choice. */
 const strictConfigMiddleware = async (req, res, next) => {
   try {
-    req.config = askedConfig(req, await resolveStrictAppConfig(getAppConfig, req.user));
+    req.config = await withOwnAgents(
+      req,
+      askedConfig(req, await resolveStrictAppConfig(getAppConfig, req.user)),
+    );
     next();
   } catch (error) {
     logger.error('Strict config middleware error:', {

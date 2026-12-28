@@ -1,3 +1,4 @@
+const { closeOwnAgents } = require('@librechat/data-schemas');
 const { PermissionTypes, Permissions } = require('librechat-data-provider');
 const {
   generateCheckAccess,
@@ -68,11 +69,18 @@ const requireRemoteAgentAuth = (req, res, next) =>
     }
   });
 
-const requireAgentManagementAuth = createAgentManagementAuth({
+const managementAuth = createAgentManagementAuth({
   findUser: db.findUser,
   isPrincipalActive: isPrincipalActive,
   getAppConfig,
 });
+
+/** TENANT-ONLY: a program signs in here, whoever it is bound to: no agent of a person's own is there for it. */
+const requireAgentManagementAuth = (req, res, next) =>
+  managementAuth(req, res, (error) => {
+    closeOwnAgents();
+    next(error);
+  });
 
 const checkRemoteAgentsFeature = generateCheckAccess({
   permissionType: PermissionTypes.REMOTE_AGENTS,
