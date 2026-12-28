@@ -66,20 +66,20 @@ test("a tenant with its own words gives each by language, the default language a
 
 test("a man or a creature on the root voice is refused, naming the voice and who is allowed; so is one on a tenant's only voice", () => {
   for (const [character, kind] of [["teo", "man"], ["fox", "creature"]]) {
-    assert.throws(() => withAvatars({ chat: { kind: "character", character } }), new RegExp(`voice "chat" avatar names "${character}", a ${kind}: the root voice takes only a woman \\(allowed: bob, rossella,.*neve\\)`));
+    assert.throws(() => withAvatars({ chat: { kind: "character", character } }), new RegExp(`agent "chat" avatar names "${character}", a ${kind}: the first agent takes only a woman \\(allowed: bob, rossella,.*neve\\)`));
   }
   assert.throws(() => tenantWith((t) => {
     t.voices = t.voices.filter((v) => v.id === "chat");
     delete t.voices[0].softDefault;
     delete t.voices[0].subagents;
     t.voices[0].avatar = { kind: "character", character: "teo" };
-  }), /the root voice takes only a woman/);
+  }), /the first agent takes only a woman/);
 });
 
 test("an unknown character, color, accessory or style is refused, naming the voice, the value and the allowed ones", () => {
-  assert.throws(() => withAvatars({ studio: { kind: "character", character: "unicorn" } }), /voice "studio" avatar names unknown character "unicorn" \(allowed: bob,.*planet\)/);
-  assert.throws(() => withAvatars({ studio: { kind: "character", character: "owl", color: "pink" } }), /voice "studio" avatar names unknown color "pink" \(allowed: petrol,/);
-  assert.throws(() => withAvatars({ studio: { kind: "character", character: "owl", accessory: "monocle" } }), /voice "studio" avatar names unknown accessory "monocle" \(allowed: clip,.*none\)/);
+  assert.throws(() => withAvatars({ studio: { kind: "character", character: "unicorn" } }), /agent "studio" avatar names unknown character "unicorn" \(allowed: bob,.*planet\)/);
+  assert.throws(() => withAvatars({ studio: { kind: "character", character: "owl", color: "pink" } }), /agent "studio" avatar names unknown color "pink" \(allowed: petrol,/);
+  assert.throws(() => withAvatars({ studio: { kind: "character", character: "owl", accessory: "monocle" } }), /agent "studio" avatar names unknown accessory "monocle" \(allowed: clip,.*none\)/);
   assert.throws(() => tenantWith((t) => { t.brand.faceStyle = "pixel"; }), /brand\.faceStyle.*'flat' \| 'ink'.*received 'pixel'/);
 });
 

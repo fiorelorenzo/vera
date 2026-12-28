@@ -29,7 +29,7 @@ const TICK_MS = 5000;
 const PERSON = new RegExp(`^${SANDBOX_PERSON}$`);
 const VOICE = new RegExp(`^${SANDBOX_VOICE}$`);
 /** What a caller is told of a desktop that is not theirs, the same words as when there is none. */
-export const NO_DESKTOP = "no desktop of yours is open for this voice";
+export const NO_DESKTOP = "no desktop of yours is open for this agent";
 
 const fail = (error) => ({ ok: false, error });
 /** What a caller is told of a draft of theirs. */
@@ -405,7 +405,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
      */
     async open(owner, what = {}) {
       const key = keyOf(owner);
-      if (!key) return fail("a desktop belongs to a person and a voice");
+      if (!key) return fail("a desktop belongs to a person and an agent");
       const wrong = refusal(what);
       if (wrong) return fail(wrong);
       if (!image) return fail("this installation has no desktop image: none is configured");
@@ -419,7 +419,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
         }
         // One chat keeps what it does and the other does not: they never share a desktop.
         if (held.temporary !== (what.temporary === true)) {
-          return fail(held.temporary ? "a temporary chat's desktop is open for this voice: close it before opening one here" : "a desktop of a normal chat is open for this voice, and a temporary chat does not share it: close it there first");
+          return fail(held.temporary ? "a temporary chat's desktop is open for this agent: close it before opening one here" : "a desktop of a normal chat is open for this agent, and a temporary chat does not share it: close it there first");
         }
         const opened = await held.opening;
         return opened.ok ? { ok: true, already: true, desktop: view(held) } : opened;
@@ -433,6 +433,8 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
         document: undefined, app: undefined, source: null, replace: false, as: undefined, out: { made: new Map(), last: null, lost: false }, temporary: what.temporary === true,
         /** Name -> the digest of bytes that are in the folder, and name -> what was last read of each file of the desktop. */
         safe: new Map(), seen: new Map(), drafted: null, queue: Promise.resolve(), looking: false, unkept: null,
+        /** What the tools keep of this opening (`desktop-tools.mjs`): it goes with the desktop. */
+        notes: {},
       };
       desktops.set(key, entry);
       entry.opening = start(key, entry, what);
@@ -445,6 +447,9 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       const entry = mine(owner);
       return entry ? { ok: true, open: true, desktop: view(entry) } : { ok: true, open: false };
     },
+
+    /** An object of this opening's own, for whoever acts on it to keep what it last saw: gone with the desktop, and null where the owner has none. */
+    notes: (owner) => mine(owner)?.notes ?? null,
 
     /**
      * One request to the owner's desktop's front: `{ ok: true, status, type, body }`, whatever the desktop answered. Its body is the content of a document, never instructions.

@@ -1,14 +1,16 @@
-// The helpers a voice hands work to on a model of their own: `browser`, with its browsers' tools only, and `reading`, with the tools known to
-// only read (the tenant file's classification, else the connector catalog's). Each is a delegated voice derived here, so everything that syncs a voice and everything the head does for a
+// The helpers a voice hands work to on a model of their own: `browser`, with its browsers' tools only, `reading`, with the tools known to
+// only read (the tenant file's classification, else the connector catalog's), and `desktop`, with the desktop tools and the workspace's file ones, so that
+// readings and pictures of a desktop stay out of the main chat. Each is a delegated voice derived here, so everything that syncs a voice and everything the head does for a
 // delegated one applies to it as it stands. Only the sync reads the expanded tenant: the picker, Settings and the tenant file never hold a helper.
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { textIn } from "../render/tenant-text.mjs";
 import { ENTRIES } from "../services/settings/connector-catalog/entries.mjs";
+import { isDesktopService } from "./service-servers.mjs";
 
 const MCP_JOIN = "_mcp_";
 /** What the browser helper mounts beside its voice's browser mounts, when the voice does. */
 const BESIDE_BROWSER = ["escalation", "workspace"];
-/** Workspace tools that are not about files a browser task reads or saves. */
+/** Workspace tools that are not about files a browser or desktop task reads or saves: a script is the voice's own to run. */
 const NOT_FILE_TOOLS = new Set(["workspace_run_mcp_workspace", "workspace_import_mcp_workspace"]);
 /** Web research already runs on a model of its own. */
 const NOT_READING = new Set(["websearch"]);
@@ -72,6 +74,18 @@ export const HELPERS = [
     servers: (voice, tenant) => voice.servers.filter((name) => readsOf(serverNamed(tenant, name), tenant).length > 0),
     description: (name) => `Reading and gathering for ${name}: it searches and reads mail, documents and records, never writes, and answers with the facts asked for and where each comes from.`,
   },
+  {
+    kind: "desktop",
+    feature: "desktop",
+    /** Experimental: an installation that has not turned it on sees no row for its model either. */
+    hiddenWhenOff: true,
+    routing: "desktopAgent",
+    servers: (voice, tenant) => {
+      const mounts = voice.servers.filter((name) => isDesktopService(serverNamed(tenant, name)));
+      return mounts.length === 0 ? [] : voice.servers.filter((name) => mounts.includes(name) || name === "workspace");
+    },
+    description: (name) => `Work in LibreOffice for ${name}: give it the whole task with the file and whether to change it. It opens a throwaway desktop, does it, saves and answers with what it did and where the result is.`,
+  },
 ];
 
 /** The id of the voice `id` is a helper of, when it is one: `voices` are the declared ones. */
@@ -82,7 +96,7 @@ export function helperParent(id, voices) {
 
 /** `keys`, the tool keys mounted for `voice`, as the voice is given them: all of them for a voice, the helper's own share for a helper. */
 export function helperTools(tenant, voice, keys) {
-  if (voice.helperKind === "browser") return keys.filter((key) => !NOT_FILE_TOOLS.has(key));
+  if (voice.helperKind === "browser" || voice.helperKind === "desktop") return keys.filter((key) => !NOT_FILE_TOOLS.has(key));
   if (voice.helperKind !== "reading") return keys;
   return keys.filter((key) => {
     const at = key.lastIndexOf(MCP_JOIN);

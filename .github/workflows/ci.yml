@@ -144,6 +144,23 @@ jobs:
           VERA_TEST_SANDBOX_IMAGE: vera-sandbox:ci
         run: pnpm test
 
+      # Erasing a person whose scripts left 5,000 nested folders and 500,000 entries, by the workspace service held to 512 MB in a container, under the runner's own AppArmor
+      # profile, which is what names every file by its whole path (`tools/proofs/deep-erase-proof.mjs`). Only a change to what walks or removes such a tree pays for it here;
+      # the night runs it whatever changed. With no base to compare with, it runs.
+      - name: Did the walk over a script's tree change
+        id: tree
+        if: env.HEAVY == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          changed=true
+          if git cat-file -e "${BASE_SHA:-none}^{commit}" 2>/dev/null && git diff --quiet "$BASE_SHA" HEAD -- src/shared/tree.mjs src/erasure src/services/workspace tools/proofs/deep-erase-proof.mjs; then changed=false; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: A person with a tree too deep and too large is erased
+        if: env.HEAVY == 'true' && steps.tree.outputs.changed == 'true'
+        run: node tools/proofs/deep-erase-proof.mjs "$(sed -n 's/^ARG NODE_IMAGE=//p' deploy/install/Dockerfile)"
+
       # The contract lane of the pinned omp (`runner/contract.test.mjs`, `runner/hostile-repo.test.mjs`, where there is no network at all) downloads the 330 MB binary and drives it for a few minutes, so only a change to the runner, its
       # image or the pin (`runner/omp-pin.json`) pays for it here; the night runs it whatever changed (`nightly.yml`). With no base to compare with, it runs.
       - name: Did the runner or its pin change

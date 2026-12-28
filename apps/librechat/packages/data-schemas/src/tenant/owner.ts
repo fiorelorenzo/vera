@@ -2,7 +2,7 @@
  * TENANT-ONLY. Whether a query or a record names its owner, as pure rules over plain objects. Which collections have a person
  * for an owner, and by which field, is `config/record-owners.js`.
  */
-import { PERSON, SHARED } from '../../../../config/record-owners';
+import { PERSON, SHARED, TEAM } from '../../../../config/record-owners';
 import type { OwnedCollection } from '../../../../config/record-owners';
 
 /** `unnamed`: no person is named. `another`: a person other than the one of the request is. */
@@ -11,9 +11,13 @@ export type OwnerGap = 'unnamed' | 'another';
 /** The owner's value of these is an account id, so it can be compared with the person of the request. */
 const ACCOUNT_ID = new Set(['objectId', 'string']);
 
-const owned = new Map<string, OwnedCollection>(
-  Object.entries({ ...PERSON, ...SHARED }).filter(([, entry]) => entry.holds !== 'encrypted'),
-);
+const owned = new Map<string, OwnedCollection>([
+  ...Object.entries({ ...PERSON, ...SHARED }).filter(([, entry]) => entry.holds !== 'encrypted'),
+  /* A group or a role has no owner field. */
+  ...Object.entries(TEAM).filter(
+    (one): one is [string, OwnedCollection] => typeof one[1] !== 'string',
+  ),
+]);
 
 /** A lookup that never names its owner, on purpose: said here, so that it is no report. */
 export interface OwnerException {
@@ -35,7 +39,10 @@ export const OWNER_EXCEPTIONS: readonly OwnerException[] = [
   },
 ];
 
-/** The owner of a person's or a shared collection; undefined for every other one, and where no field can name the person. */
+/**
+ * The owner of a person's, a shared or a team's collection; undefined for every other one, and where no field can name an
+ * owner.
+ */
 export function ownerOf(collection: string): OwnedCollection | undefined {
   return owned.get(collection);
 }
@@ -118,6 +125,21 @@ export function ownerGap(
     return undefined;
   }
   return named.every((value) => idOf(value) === person) ? undefined : 'another';
+}
+
+/**
+ * What is missing from a query or a record, `named` answering what it names by a field. A team's row is also the person's it
+ * is about. Which teams the person is in is not known here, so another team's id is not told apart.
+ */
+export function gapOf(
+  owner: OwnedCollection,
+  named: (field: string) => readonly unknown[] | undefined,
+  person: string | undefined,
+): OwnerGap | undefined {
+  const gap = ownerGap(owner, named(owner.field), person);
+  return gap && owner.member
+    ? ownerGap({ ...owner, holds: 'objectId' }, named(owner.member), person)
+    : gap;
 }
 
 /** The owner a record holds, as `ownerGap` takes it. */

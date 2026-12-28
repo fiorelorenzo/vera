@@ -26,11 +26,11 @@ const skill = {
   body: "Read the `ci` check on the PR before saying it is green.",
 };
 
-async function withApi(fn, { usage } = {}) {
+async function withApi(fn, { usage, ...doors } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "skills-library-http-"));
   const store = createStore({ dir, knownVoices: ["chat"] });
   await store.init();
-  const server = serveMcp({ port: 0, token: "bearer-token", serverName: "skills", tools: [], call: async () => ({ text: "" }), http: createLibraryRoutes({ store, authorize, usage }) });
+  const server = serveMcp({ port: 0, token: "bearer-token", serverName: "skills", tools: [], call: async () => ({ text: "" }), http: createLibraryRoutes({ store, authorize, usage, ...doors }) });
   await new Promise((resolve) => server.once("listening", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (method, path, { who, body, headers = {} } = {}) => {
@@ -48,6 +48,21 @@ async function withApi(fn, { usage } = {}) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test("somebody outside the installation reads and writes their own rules files, and reaches nothing else", async () => {
+  /* The members' door does not know them; the one of the rules files does, as `server.mjs` builds the two. */
+  const members = (headers, capability) => (String(headers["x-vera-identity"]).startsWith("outside:") ? { ok: false, status: 401, reason: "identity refused" } : authorize(headers, capability));
+  const anyone = (headers) => (String(headers["x-vera-identity"]).startsWith("outside:") ? { ok: true, caller: { userId: B, outside: true } } : authorize(headers));
+  await withApi(async ({ call, dir }) => {
+    const who = `outside:${B}`;
+    assert.equal((await call("PUT", "/v1/library/rules/profile.md", { who, body: { text: "I keep bees.\n" } })).status, 200);
+    assert.equal((await call("GET", "/v1/library/rules", { who })).body.files.profile, "I keep bees.\n");
+    assert.equal(readFileSync(join(dir, "people", B, "rules", "profile.md"), "utf8"), "I keep bees.\n");
+    for (const path of ["/v1/library/skills", "/v1/library/view", "/v1/library/history", "/v1/library/proposals", "/v1/library/sources"]) assert.equal((await call("GET", path, { who })).status, 401, path);
+    assert.equal((await call("PUT", "/v1/library/skills/checking-ci-before-merge", { who, body: skill })).status, 401);
+    assert.equal((await call("PUT", "/v1/library/rules/rules.md", { who: `${B}:b@example.com`, body: { text: "x" } })).status, 403, "a member is still asked for skills.create");
+  }, { authorize: members, authorizeAnyone: anyone });
+});
 
 test("a request with no identity is 401 and changes nothing", async () => {
   await withApi(async ({ call, store }) => {

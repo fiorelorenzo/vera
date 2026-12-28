@@ -5,6 +5,7 @@
 //   loop                a request loop against the head's door until SIGTERM: how many requests, how many were not answered, the longest wait
 //   stream              a slow generation read as the head's page reads it (SSE) until it ends: the one an update must not cut
 //   conversation <id>   how many messages the conversation has and whether the baseline's reply is still there
+//   vendor              which agents hold the tools of the vendor's server
 //   calls               reads of every service called as a person, made from each head that runs, until SIGTERM (`update-proof.mjs --from`)
 //   settings <call>     `update` | `rollback` | `check` | `state` through the Settings service, as the head makes the call, then (for the first two) follows the
 //                       update's own status until it ends, printing each phase it passes with the time
@@ -64,6 +65,20 @@ async function baseline(L) {
   if (!textOf(done.reply).includes(BASELINE_REPLY)) throw new Error(`the reply is not the double's: ${JSON.stringify(textOf(done.reply).slice(0, 200))}`);
   log(`conversation ${conversationId} holds ${done.count} messages`);
   result({ conversationId, messages: done.count });
+}
+
+/** The tools of the vendor's server (`vendor.mjs`) the agents hold, by agent. */
+async function vendorTools(L) {
+  const session = await signIn(L);
+  const agents = {};
+  for (const [voice, id] of Object.entries(JSON.parse(readFileSync(join(L.state, "agents.json"), "utf8")))) {
+    const res = await fetch(`${HEAD}/api/agents/${id}/expanded`, { headers: session.headers });
+    if (!res.ok) throw new Error(`agent ${voice}: ${res.status}`);
+    const tools = ((await res.json()).tools ?? []).filter((key) => key.endsWith("_mcp_vendor"));
+    if (tools.length) agents[voice] = tools;
+  }
+  log(`agents holding the vendor's tools: ${JSON.stringify(agents)}`);
+  result({ agents });
 }
 
 async function conversation(L, _tenant, { id }) {
@@ -220,7 +235,7 @@ async function settings(L, tenantId, { call: what, to }) {
   result({ seen, final });
 }
 
-const STEPS = { baseline, conversation, loop, stream, settings, calls, seed, census };
+const STEPS = { baseline, conversation, loop, stream, settings, calls, seed, census, vendor: vendorTools };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" }, to: { type: "string" }, id: { type: "string" } } });

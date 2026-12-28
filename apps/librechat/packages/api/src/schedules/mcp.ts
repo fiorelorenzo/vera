@@ -43,6 +43,7 @@ import {
   createDeadlineAbortSignal,
 } from '../mcp/utils';
 import { ScheduledMCPPolicyError, isScheduledMCPCandidate } from './authorization/policy';
+import { isOutsideMCPServer, isUnansweredMCPError, namesMCPServer } from './unanswered';
 import { MCPConfigInitializationCanceledError } from '../mcp/registry/MCPServersRegistry';
 import { createMCPRequestContext, cleanupMCPRequestContext } from '../mcp/request';
 import { attachScheduledMCPBearer, ScheduledMCPBearerError } from './bearer';
@@ -456,24 +457,49 @@ export function createScheduleMCPPreflight(deps: ScheduleMCPDeps): ScheduleMCPPr
                   return outcomesForOwners(server, 'mcp_configuration_missing');
                 }
                 let reauth = false;
+                /* TENANT-ONLY (LOR-1704): an outside server gets part of the time the preflight has, so one that hangs is left out and does not fail the others. */
+                const outside = isOutsideMCPServer(serverConfig);
+                const budget =
+                  outside && options.deadlineMs != null
+                    ? Math.max(1_000, Math.floor((options.deadlineMs - Date.now()) * 0.6))
+                    : undefined;
+                const patience = budget != null ? AbortSignal.timeout(budget) : undefined;
+                const probeSignal =
+                  patience && signal ? AbortSignal.any([signal, patience]) : (patience ?? signal);
+                const notAnswering = () =>
+                  outcomesForOwners(server, 'mcp_unavailable').map((outcome) => ({
+                    ...outcome,
+                    detail: 'not_answering' as const,
+                  }));
+                const within = <T>(work: Promise<T>): Promise<T> =>
+                  patience && probeSignal ? detachOnAbort(work, probeSignal) : work;
                 try {
-                  const connection = await deps.connect({
-                    user,
-                    serverName: server,
-                    serverConfig,
-                    customUserVars,
-                    requestBody,
-                    requestScopedConnections: context,
-                    upstreamTokenProviderResolver,
-                    ephemeralConnection: true,
-                    returnOnOAuth: true,
-                    oauthStart: async () => {
-                      reauth = true;
-                    },
-                    signal,
-                  });
-                  const snapshot = await connection.fetchToolsSnapshot(options.deadlineMs, signal);
+                  const connection = await within(
+                    deps.connect({
+                      user,
+                      serverName: server,
+                      serverConfig,
+                      customUserVars,
+                      requestBody,
+                      requestScopedConnections: context,
+                      upstreamTokenProviderResolver,
+                      ephemeralConnection: true,
+                      returnOnOAuth: true,
+                      oauthStart: async () => {
+                        reauth = true;
+                      },
+                      signal: probeSignal,
+                    }),
+                  );
+                  const snapshot = await within(
+                    connection.fetchToolsSnapshot(
+                      budget != null ? Date.now() + budget : options.deadlineMs,
+                      probeSignal,
+                    ),
+                  );
                   if (snapshot.authenticationError) throw snapshot.authenticationError;
+                  /* TENANT-ONLY (LOR-1704): a list cut short is no answer, and is said before a consent is checked against it. */
+                  if (outside && !reauth && !snapshot.complete) return notAnswering();
                   if (execution) {
                     const authorizations: Array<Promise<unknown>> = [];
                     for (const [toolKey, owners] of toolAgentIds.get(server) ?? []) {
@@ -550,6 +576,9 @@ export function createScheduleMCPPreflight(deps: ScheduleMCPDeps): ScheduleMCPPr
                       }),
                     );
                   }
+                  if (outside && !reauth && !signal?.aborted) {
+                    if (patience?.aborted || isUnansweredMCPError(error)) return notAnswering();
+                  }
                   return outcomesForOwners(
                     server,
                     reauth ||
@@ -572,7 +601,22 @@ export function createScheduleMCPPreflight(deps: ScheduleMCPDeps): ScheduleMCPPr
         ),
       )
     ).flat();
-    if (outcomes.some((item) => item.status !== 'ready')) throw new ScheduleMCPError(outcomes);
+    /* TENANT-ONLY (LOR-1704): an outside server that does not answer is left out of the run. It still stops it when the run would have no
+     * connector at all, or the schedule was made for that one: its consent, or its own words naming it. */
+    const silent = new Set(
+      outcomes.filter((item) => item.detail === 'not_answering').map((item) => item.server),
+    );
+    if (
+      outcomes.some((item) => item.status !== 'ready' && item.detail !== 'not_answering') ||
+      (silent.size > 0 &&
+        (silent.size === selected.size ||
+          execution?.enrolled === true ||
+          [...silent].some((server) =>
+            namesMCPServer(options.text, server, servers[server]?.title),
+          )))
+    ) {
+      throw new ScheduleMCPError(outcomes);
+    }
     return outcomes;
   };
   return (agentId, principal, options) => {

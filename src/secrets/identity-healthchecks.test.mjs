@@ -96,3 +96,12 @@ test("the operator's identity passes every healthcheck the product writes, and a
     });
   }
 });
+
+test("the workspace is probed through the first agent where it mounts the server, whatever the file calls it", () => {
+  const server = checked.find((each) => each.name === "workspace");
+  const base = tenant.voices[0];
+  const voices = [{ ...base, id: "other", softDefault: false }, { ...base, id: "main", softDefault: true }];
+  const prepared = serverProbeHeaders({ server, tenant: { ...tenant, voices }, clientsDir: env.VERA_CLIENTS_DIR });
+  const claims = JSON.parse(Buffer.from(prepared.headers[IDENTITY_HEADER].split(".")[1], "base64url").toString("utf8"));
+  assert.equal(claims.voice, "main");
+});

@@ -56,6 +56,10 @@ const DRAWN: Readonly<Record<string, readonly [number, string]>> = {
   'client/src/components/Endpoints/MinimalIcon.tsx': [1, CATALOG],
   'client/src/components/Endpoints/ResolvedProviderIcon.tsx': [1, CATALOG],
   'client/src/components/Endpoints/URLIcon.tsx': [1, CATALOG],
+  'client/src/components/Guide/GuideText.tsx': [
+    1,
+    "a picture of the product's own guide: only its file name is read, and the head's path is put before it",
+  ],
   'client/src/components/Logo/Logo.tsx': [1, SESSION],
   'client/src/components/MCP/McpOAuthDialog.tsx': [1, CATALOG],
   'client/src/components/Messages/Content/Mermaid/Mermaid.tsx': [2, LOCAL],
@@ -168,6 +172,8 @@ const RENDERED: Readonly<Record<string, string>> = {
     'its components come from `getMarkdownComponents`, which holds `img`',
   'client/src/components/Chat/Messages/Content/MarkdownErrorBoundary.tsx': THROUGH,
   'client/src/components/Chat/Messages/Content/MarkdownLite.tsx': THROUGH,
+  'client/src/components/Guide/GuideText.tsx':
+    "the product's own pages, no raw HTML, and its pictures from the head's own path",
   'client/src/components/Prompts/display/PromptTextCard.tsx': THROUGH,
   'client/src/components/Prompts/editor/PromptEditor.tsx': THROUGH,
   'client/src/components/Prompts/forms/VariableForm.tsx': THROUGH,

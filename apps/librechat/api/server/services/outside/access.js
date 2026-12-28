@@ -419,7 +419,7 @@ function startOutsideSweep() {
   if (timer || !outsideConfig()) {
     return Promise.resolve();
   }
-  const run = () => sweep().catch(failed);
+  const run = () => installationWork('timed-job', sweep).catch(failed);
   timer = setInterval(run, SWEEP_EVERY_MS);
   timer.unref();
   return run();
@@ -431,24 +431,33 @@ async function nameOf(grantId) {
   return record?.name ?? 'an app';
 }
 
+/**
+ * What is asked by the id of a grant, before there is a person or beside them: the sign-in of an app presents it, or a token
+ * of it, and that is the check.
+ */
+const byGrant =
+  (work) =>
+  (...args) =>
+    installationWork('grant-check', () => work(...args));
+
 module.exports = {
-  issued,
-  addMade,
-  madeBy,
-  nameOf,
+  issued: byGrant(issued),
+  addMade: byGrant(addMade),
+  madeBy: byGrant(madeBy),
+  nameOf: byGrant(nameOf),
   mayConnect,
   mayLetIn,
   personFor,
   give,
   end,
   endForUser,
-  notify,
-  toldSince,
-  retried,
-  activeAccess,
+  notify: byGrant(notify),
+  toldSince: byGrant(toldSince),
+  retried: byGrant(retried),
+  activeAccess: byGrant(activeAccess),
   lastEnded,
   recordsOf,
-  sweep,
+  sweep: () => installationWork('timed-job', sweep),
   eraseUser,
   startOutsideSweep,
 };

@@ -12,9 +12,9 @@ Vale entro pochi secondi, senza riavvii. Spostare qualcuno in un altro ruolo, o 
 
 ## Ruoli
 
-- Premi **Aggiungi un ruolo** per crearne uno. Un ruolo ha i permessi, **Quali voci**, **Quali connettori** e **Cosa vedono in Vera**.
+- Premi **Aggiungi un ruolo** per crearne uno. Un ruolo ha i permessi, **Quali agenti**, **Quali connettori** e **Cosa vedono in Vera**.
 - Ogni persona ha un solo ruolo. Chi non ne ha nessuno ha quello di **Tutti gli altri**.
-- **Mostra il selettore delle voci**: spento, com'è in partenza, le persone del ruolo non vedono nessun elenco di voci e ogni nuova chat parte dalla loro voce predefinita.
+- **Mostra il selettore degli agenti**: spento, com'è in partenza, le persone del ruolo non vedono nessun elenco di agenti e ogni nuova chat parte dal loro agente predefinito.
 
 ## Cambiare o chiudere l'accesso
 
@@ -24,6 +24,10 @@ Sulla riga della persona:
 - **Rimuovi accesso**: resta fuori lo stesso giorno e i suoi dati si conservano. Per cancellarli, [cancella la persona](erasing-a-person.md).
 
 **Ospiti esterni** elenca chi è stato invitato a leggere ciò che è stato condiviso con lui: lì si termina o si estende.
+
+## Chi ha già un account suo
+
+Chi è solo in un team ha un account che è suo, non tuo. Puoi aggiungere il suo indirizzo a un ruolo, ma la sua riga offre solo l'invito: arriva nella sua casella e tu il link non lo vedi mai, quindi la posta deve essere configurata (con l'accesso aziendale entra al prossimo accesso). Non puoi reimpostare la sua password né cambiare il suo indirizzo. Entra da collegato, oppure, se gli avevi rimosso l'accesso, dal link e poi accede come prima. La pagina gli dice che da membro i tuoi amministratori possono chiudergli l'accesso e reimpostare la password. Chi è ancora in un team suo prima lo lascia o lo passa a qualcun altro.
 
 ## Cosa si può collegare
 

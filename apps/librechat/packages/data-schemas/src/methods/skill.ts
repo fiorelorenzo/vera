@@ -2130,9 +2130,12 @@ export function createSkillMethods(
     expectedFileId?: string,
   ): Promise<void> {
     const SkillFile = mongoose.models.SkillFile as Model<ISkillFileDocument>;
-    await SkillFile.updateOne(
-      { skillId, relativePath, ...(expectedFileId != null ? { file_id: expectedFileId } : {}) },
-      { $set: update },
+    /* TENANT-ONLY: the text of a file kept beside it, filled by whoever may read the skill. */
+    await installationWork('installation-record', () =>
+      SkillFile.updateOne(
+        { skillId, relativePath, ...(expectedFileId != null ? { file_id: expectedFileId } : {}) },
+        { $set: update },
+      ),
     );
   }
 
@@ -2167,7 +2170,10 @@ export function createSkillMethods(
      * tenant injection ends up dropping rows, the warn log makes it
      * visible instead of failing closed.
      */
-    const result = await tenantSafeBulkWrite(SkillFile, ops);
+    /* TENANT-ONLY: where a run left the files of a skill it may use, its owner's or not. */
+    const result = await installationWork('installation-record', () =>
+      tenantSafeBulkWrite(SkillFile, ops),
+    );
     if (result.modifiedCount < updates.length) {
       logger.warn(
         `[updateSkillFileCodeEnvIds] Persisted ${result.modifiedCount}/${updates.length} codeEnvRefs (matched ${result.matchedCount}). Subsequent primes for unmatched files will re-upload.`,

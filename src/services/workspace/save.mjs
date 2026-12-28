@@ -122,14 +122,14 @@ export function createSaveHandler({ workspace, authorize, tenant, maxBytes = MAX
       json(res, status, { ok: false, error });
       return true;
     };
-    if (!caller.voice) return refuse(403, "this identity names no voice: a file is saved into a voice's folder");
+    if (!caller.voice) return refuse(403, "this identity names no agent: a file is saved into an agent's folder");
     const mount = url.searchParams.get("mount") ?? "";
     if (!MOUNT.test(mount) || !isBrowserMount(mount)) return refuse(400, "mount names a browser mount");
     const current = tenant();
     const { voice, own, refused } = callingVoice(current, caller);
     if (refused) return refuse(403, refused);
-    if (!voice.servers.includes("workspace")) return refuse(403, "this voice does not mount the workspace");
-    if (!own && !voice.servers.includes(mount)) return refuse(403, "this voice does not mount that browser");
+    if (!voice.servers.includes("workspace")) return refuse(403, "this agent does not mount the workspace");
+    if (!own && !voice.servers.includes(mount)) return refuse(403, "this agent does not mount that browser");
     const server = current.servers.find((entry) => entry.name === mount);
     if (!server || !canReachServer(current, caller, mount)) return refuse(403, "that browser profile is not this person's to use");
     const named = sanitizePath(url.searchParams.get("path"));

@@ -16,13 +16,13 @@ The guide of the running version ships with this skill. Answer such a question f
 
 If no page covers it, say that the guide does not say, and do not invent a button.
 
-Running the installation (people and roles, sign-in, models for everyone, voices, connectors, features, mail, storage, Vera Code, team skills, backup, updates, erasing somebody else) is for who administers it. With the `administering-vera` skill in your list, read that one. Without it, say that the owner or an administrator of the installation can help, even where the person's role manages people. Deleting their own account or their own data is theirs: `your-data`.
+Running the installation (people and roles, sign-in, models for everyone, agents, connectors, features, mail, storage, Vera Code, team skills, backup, updates, erasing somebody else) is for who administers it. With the `administering-vera` skill in your list, read that one. Without it, say that the owner or an administrator of the installation can help, even where the person's role manages people. Deleting their own account or their own data is theirs: `your-data`.
 
 | Page | Asked as | Chiesto come |
 | --- | --- | --- |
 | what-vera-does | what Vera is, what she can do | cos'è Vera, cosa sa fare |
 | first-chat | start a chat, send a message, attach a file to a chat, temporary chat | iniziare una chat, mandare un messaggio, allegare, chat temporanea |
-| voices | choose a voice, the picker, why several assistants | scegliere una voce, il selettore, più assistenti |
+| voices | choose an agent, the picker, why several agents | scegliere un agente, il selettore, più agenti |
 | asking-and-approving | the yes Vera waits for before she is let to send, pay or delete, send all messages, say manda, may have left, approval ledger | il sì che Vera aspetta prima di mandare, pagare o cancellare, invia tutti, scrivere manda, potrebbe essere partito, registro delle approvazioni |
 | projects-and-planning | make a project, plan a piece of work, create cards | creare un progetto, pianificare un lavoro, creare schede |
 | memory | what Vera remembers, forget something, pause the memory | cosa ricorda, dimenticare, mettere in pausa la memoria |

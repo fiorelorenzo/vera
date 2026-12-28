@@ -151,10 +151,7 @@ router.post('/:assistant_id', async (req, res) => {
     const promises = [];
 
     // Only update user field for new assistant documents
-    const assistantUpdateData = { actions };
-    if (!assistant_data) {
-      assistantUpdateData.user = req.user.id;
-    }
+    const assistantUpdateData = { actions, $setOnInsert: { user: req.user.id } };
     promises.push(db.updateAssistantDoc({ assistantId: assistant_id }, assistantUpdateData));
 
     // Only update user field for new actions
@@ -243,10 +240,7 @@ router.delete('/:assistant_id/:action_id/:model', async (req, res) => {
 
     const promises = [];
     // Only update user field if assistant document doesn't exist
-    const assistantUpdateData = { actions: updatedActions };
-    if (!assistant_data) {
-      assistantUpdateData.user = req.user.id;
-    }
+    const assistantUpdateData = { actions: updatedActions, $setOnInsert: { user: req.user.id } };
     promises.push(db.updateAssistantDoc({ assistantId: assistant_id }, assistantUpdateData));
     promises.push(db.deleteAction({ actionId: action_id, assistantId: assistant_id }));
 

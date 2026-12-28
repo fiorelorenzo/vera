@@ -43,8 +43,9 @@ const viaServiceAccess = (aud) => authorized(serviceAccess({ aud }).authorize);
 const viaAuthorizer = (aud) => authorized(createAuthorizer({ tenant, tenantId: "tenant", aud }));
 const erasure = (headers) => erasurePerson(headers, { tenant, key: readServiceIdentityKey(TENANT), secret: keys.shared }).ok;
 const exporting = (headers) => exportPerson(headers, { tenant, key: readServiceIdentityKey(TENANT) }).ok;
+const ownRules = authorized(createAuthorizer({ tenant, tenantId: "tenant", aud: "skills", outsiders: true }));
 /** The doors that serve somebody outside the installation too. A door joins when its service knows what to answer them. */
-const OPEN_TO_OUTSIDERS = new Set([erasure, exporting]);
+const OPEN_TO_OUTSIDERS = new Set([erasure, exporting, ownRules]);
 
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readServiceIdentityKey(TENANT) });
 const settingsDoor = (aud, signers) => (headers) => access.identify(headers, aud, signers).ok;
@@ -81,6 +82,7 @@ const DOORS = [
   ["planning", "tools and plans", "planning", viaServiceAccess("planning")],
   ["projects", "tools and pages", "projects", viaServiceAccess("projects")],
   ["skills", "tools and libraries", "skills", viaAuthorizer("skills")],
+  ["skills", "a person's own rules files", "skills", ownRules],
   ["watch", "tools", "watch", viaAuthorizer("watch")],
   ["websearch", "a person's model job", "websearch", jobs("websearch")],
   ["websearch", "the research relay", "code-read", relay],

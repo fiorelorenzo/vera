@@ -8,7 +8,7 @@ import { useMessagesHost } from '../../react/messages/host';
 import MessageTimestamp from './MessageTimestamp';
 import { getMessageRowWidthClass } from './width';
 import HeaderLabel from './HeaderLabel';
-import { answerModelRef } from './labels';
+import { answerModelRef, lostConnectorNotices } from './labels';
 import { WorkingRowSlotProvider } from '../../react/workingRow';
 
 type MessageRowProps = {
@@ -117,6 +117,7 @@ export default function MessageRow({
 }: MessageRowProps): ReactElement {
   const { renderFiles, renderAnswerModel } = useMessagesHost();
   const modelRef = answerModelRef(message);
+  const lost = lostConnectorNotices(message);
   const rowRef = useOffscreenRow();
   // Same column as ChatForm: max-width plus `sm:px-2`, so the body lines
   // up with the composer surface rather than the form's outer box.
@@ -238,6 +239,11 @@ export default function MessageRow({
                 {children}
               </div>
             )}
+            {lost.map((line) => (
+              <p key={line} className="text-text-secondary mt-1 text-xs">
+                {line}
+              </p>
+            ))}
             <div className={cn('w-full', isUserSide && 'flex justify-end')}>{footer}</div>
           </div>
         </div>

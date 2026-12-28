@@ -17,7 +17,7 @@
 // agents it already had instead of on empty ids, which made every voice answer "Model spec
 // mismatch" (measured 2026-10-15 and again 2026-10-20, from a change saved in Settings).
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { featureOf } from "../tenant/tenant.mjs";
+import { featureOf, isDesktopService } from "../tenant/tenant.mjs";
 import { liveServers } from "../tenant/assignment-tools.mjs";
 import { textIn } from "./tenant-text.mjs";
 import { legalPage } from "./render-legal.mjs";
@@ -333,8 +333,8 @@ function buildServerEntry(server, tenant) {
   if (delegated.length > 0) entry.loadedWhenDelegated = delegated;
   entry.timeout = server.timeout;
   entry.chatMenu = server.chatMenu;
-  // A browser's calls depend on each other (click, then type, then snapshot), so the head runs a step's calls to it in written order.
-  if (isBrowserMount(server.name)) entry.sequential = true;
+  // A browser's and a desktop's calls depend on each other (click, then type, then look), so the head runs a step's calls to it in written order.
+  if (isBrowserMount(server.name) || isDesktopService(server)) entry.sequential = true;
   return entry;
 }
 

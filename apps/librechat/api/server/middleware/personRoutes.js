@@ -61,6 +61,9 @@ const PERSON_ROUTES = [
   ['GET', '/api/tenant/accounts'],
   ['POST', '/api/tenant/accounts/keys'],
   ['DELETE', '/api/tenant/accounts/keys/:a'],
+  /* their profile and rules: the three files of their own library (`routes/tenantLibrary.js`) */
+  ['GET', '/api/tenant/library/rules'],
+  ['PUT', '/api/tenant/library/rules/:a'],
   ['*', '/api/tenant/first-minutes'],
   /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
   ['*', '/api/tenant/teams'],

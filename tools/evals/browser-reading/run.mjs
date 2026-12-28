@@ -72,7 +72,7 @@ const serveServices = () =>
  * chrome-devtools-mcp of the same container. The model's tools are what the server lists through the shim, with the schemas it
  * gives, but for the ones in `NOT_GIVEN`.
  */
-async function openBrowser(servicesOrigin) {
+async function openBrowser(servicesOrigin, readingLimit) {
   const name = `vera-eval-reading-${process.pid}`;
   const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const remove = () => {
@@ -108,7 +108,7 @@ async function openBrowser(servicesOrigin) {
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [SHIM, "--turn-tabs", "--", "docker", "exec", "--interactive", name, "node", DEVTOOLS, "--browserUrl", `http://127.0.0.1:${port}`, "--no-usage-statistics", "--no-performance-crux"],
-      env: { ...process.env, BROWSER_GATE_URL: `${servicesOrigin}/browser-gate`, BROWSER_BROKER_URL: `${servicesOrigin}/ensure`, BROWSER_INITIATOR: "person" },
+      env: { ...process.env, ...(readingLimit ? { BROWSER_READING_LIMIT: String(readingLimit) } : {}), BROWSER_GATE_URL: `${servicesOrigin}/browser-gate`, BROWSER_BROKER_URL: `${servicesOrigin}/ensure`, BROWSER_INITIATOR: "person" },
       stderr: "ignore",
     });
     client = new Client({ name: "browser-reading", version: "0" });
@@ -184,14 +184,14 @@ async function ask(model, browser, site, question) {
  * what was asked and names the rest as `missing`, with the reason in `stopped`.
  * @param {{ model: ReturnType<typeof import("../planning/replay/model.mjs").createModel>, pages: Record<string, { html: string }>, questions: object[], onResult?: (result: object) => void }} deps
  */
-export async function runEval({ model, pages, questions, onResult = () => {} }) {
+export async function runEval({ model, pages, questions, readingLimit, onResult = () => {} }) {
   const results = [];
   let stopped = null;
   const site = await serveSite(pages);
   const services = await serveServices();
   let browser;
   try {
-    browser = await openBrowser(services.origin);
+    browser = await openBrowser(services.origin, readingLimit);
     for (const question of questions) {
       const result = await ask(model, browser, site, question);
       results.push(result);

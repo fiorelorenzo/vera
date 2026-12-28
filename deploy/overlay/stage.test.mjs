@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stageBrowserGuard, stageConnect, stageMcpPackages, stageStdioPackages } from "./stage.mjs";
+import { stageBrowserGuard, stageConnect, stageGuide, stageMcpPackages, stageStdioPackages } from "./stage.mjs";
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "overlay-stage-"));
@@ -57,6 +57,13 @@ test("the image carries the client a machine downloads to connect, the installer
   const help = spawnSync(process.execPath, [join(dir, "vera.mjs"), "help"], { encoding: "utf8", cwd: root });
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /^vera /);
+});
+
+test("the image carries the guide the head serves: both doors, both languages and the pictures", (t) => {
+  const root = scratch(t);
+  const dir = stageGuide(root);
+  assert.deepEqual(readdirSync(dir).sort(), ["administer", "use"]);
+  for (const page of ["use/README.md", "use/it/README.md", "use/img/messages.it.png", "administer/it/README.md"]) assert.ok(existsSync(join(dir, page)), page);
 });
 
 // The head's image fetches the packages a tenant's `npx` servers run, once, while it is built: the next head an update starts beside the running one (and the sync through it)

@@ -12,6 +12,7 @@ const {
   OWN_AGENT_PREFIX,
   OWN_BASE_CATEGORY,
   writingOwnAgents,
+  installationWork,
 } = require('@librechat/data-schemas');
 const {
   Constants,
@@ -75,15 +76,19 @@ const pick = (source, fields) =>
  * could give one of theirs the category.
  */
 async function syncedBase() {
-  const admins = await db().findUsers({ role: SystemRoles.ADMIN }, '_id');
-  const bases = await db().getAgents(
-    { category: OWN_BASE_CATEGORY, author: { $in: admins.map((admin) => admin._id) } },
-    { instructions: 1, 'subagents.agent_ids': 1, updatedAt: 1 },
+  /* TENANT-ONLY: the base is what an administrator's sync wrote for the installation, read for whoever has an own agent. */
+  const shared = (work) => installationWork('installation-record', work);
+  const admins = await shared(() => db().findUsers({ role: SystemRoles.ADMIN }, '_id'));
+  const bases = await shared(() =>
+    db().getAgents(
+      { category: OWN_BASE_CATEGORY, author: { $in: admins.map((admin) => admin._id) } },
+      { instructions: 1, 'subagents.agent_ids': 1, updatedAt: 1 },
+    ),
   );
   bases.sort((a, b) => b.updatedAt - a.updatedAt);
   const [base] = bases;
   const id = base?.subagents?.agent_ids?.[0];
-  const first = id ? await db().getAgent({ id }) : null;
+  const first = id ? await shared(() => db().getAgent({ id })) : null;
   return first && base.instructions ? { instructions: base.instructions, first } : null;
 }
 
@@ -137,11 +142,11 @@ function toolOptions(first, tools) {
   };
 }
 
-function notReady(req) {
+function notReady(req, text = NOT_READY) {
   const { personLanguage } = require('@librechat/api');
-  const error = new Error(NOT_READY.en);
+  const error = new Error(text.en);
   error.code = NOT_READY_CODE;
-  error.userFacingText = NOT_READY[personLanguage(req.headers)];
+  error.userFacingText = text[personLanguage(req.headers)];
   return error;
 }
 
@@ -150,8 +155,9 @@ const isRefusal = (error) => error?.code === NOT_READY_CODE;
 
 /**
  * The agent `document` stands for, as a turn of `req.user`'s runs it: the base first, their text after, the first agent's
- * base tools, skills and model, and the connectors they chose. Null when the record is not theirs or is gone. Refuses
- * (`userFacingText`) rather than run without the base.
+ * base tools, skills and model, and the connectors they chose, without the ones they have lost since, which its model is
+ * told of (`ownAgentLevels.js`). Null when the record is not theirs or is gone. Refuses (`userFacingText`) rather than run
+ * without the base.
  */
 async function compile(req, document) {
   const recordId = stripAgentIdSuffix(document.id).slice(OWN_AGENT_PREFIX.length);
@@ -167,6 +173,10 @@ async function compile(req, document) {
   /* What this turn's calls may be signed with (`tenantIdentity.js`): the record was just read as this person's. */
   require('./tenantIdentity').noteOwnTurn(req.user.id, ownVoiceId(record.id), first.id);
   const tools = await baseTools(req, first);
+  const { lostConnectors, noteLost } = require('./ownAgentLevels');
+  const lost = await lostConnectors(req.user, record.connectors);
+  const gone = new Set(lost.map(({ server }) => server));
+  const note = noteLost(req, document.id, record.name, lost);
   return {
     ...pick(document, IDENTITY_FIELDS),
     ...pick(first, SKILL_FIELDS),
@@ -182,8 +192,54 @@ async function compile(req, document) {
     /* How this agent is asked to answer, added to the turn as for the first agent (`tenantVera.js`). */
     ownAnswer: record.answer,
     instructions: `${instructions}\n\n${personPart(record)}`,
-    tools: [...tools, ...record.connectors.map(({ server }) => `${WHOLE_SERVER}${server}`)],
+    tools: [
+      ...tools,
+      ...record.connectors
+        .filter(({ server }) => !gone.has(server))
+        .map(({ server }) => `${WHOLE_SERVER}${server}`),
+    ],
     tool_options: toolOptions(first, tools),
+    subagents: { enabled: false, allowSelf: false, agent_ids: [] },
+    ...(note && { additional_instructions: note }),
+  };
+}
+
+/** The id of the agent of somebody who is only in a team. No document stands behind it. */
+const OUTSIDER_AGENT_ID = 'agent_outsider';
+const OUTSIDER_NOT_READY = {
+  en: 'Vera cannot answer you here yet. Tell the people who run this installation.',
+  it: 'Vera non può ancora risponderti qui. Dillo a chi gestisce questa installazione.',
+};
+
+/** The base `renderOutsiderBase` wrote (`TENANT_OUTSIDER_BASE`, one JSON string), or null where the installation was told none. */
+function outsiderBase() {
+  const raw = process.env.TENANT_OUTSIDER_BASE;
+  return raw ? JSON.parse(raw) : null;
+}
+
+/**
+ * The agent of `req.user`, who is only in a team, on `model` of `provider`: the product's base, the question to ask them, and no
+ * connector, skill, subagent or anything else of the installation. Nothing of theirs or of the installation is read from the
+ * database for it, and no document stands behind it. Their rules and profile are put in the base as for any run
+ * (`personRules.ts`). Refuses (`userFacingText`) where there is no base.
+ * @param {import('express').Request} req
+ * @param {{ provider: string, model: string }} choice one of the product's vendors and a model of its list, which they hold a key for
+ */
+function outsiderAgent(req, { provider, model }) {
+  const instructions = outsiderBase();
+  if (!instructions) {
+    throw notReady(req, OUTSIDER_NOT_READY);
+  }
+  return {
+    id: OUTSIDER_AGENT_ID,
+    name: 'Vera',
+    provider,
+    model,
+    model_parameters: { model },
+    instructions,
+    ownAnswer: req.user.personalization?.vera?.answer,
+    tools: [AgentCapabilities.ask_user_question],
+    skills_enabled: false,
     subagents: { enabled: false, allowSelf: false, agent_ids: [] },
   };
 }
@@ -310,11 +366,11 @@ const writeDocument = (user, record, first) =>
   writingOwnAgents(user.id, async () => {
     const id = ownAgentId(record.id);
     const fields = documentFields(record, first);
-    let document = await db().getAgent({ id });
+    let document = await db().getAgent({ id, author: user.id });
     if (!document) {
       document = await db().createAgent({ ...fields, id, author: user.id });
     } else if (!isDeepStrictEqual(pick(document, Object.keys(fields)), fields)) {
-      await db().updateAgent({ id }, fields, { skipVersioning: true });
+      await db().updateAgent({ id, author: user.id }, fields, { skipVersioning: true });
     }
     await shareWithAuthor(user, document);
   });
@@ -354,6 +410,8 @@ async function repairDocuments(user, documents, { agents, draft }) {
 }
 
 module.exports = {
+  OUTSIDER_AGENT_ID,
+  outsiderAgent,
   isOwnAgentId,
   isBase,
   isRefusal,

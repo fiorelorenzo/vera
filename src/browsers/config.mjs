@@ -92,7 +92,7 @@ export const ContainerBrowserSchema = z
     cpus: z.number().positive().optional(),
     // Minutes without a call after which the broker stops a running profile; the next call wakes it.
     idleMinutes: z.number().int().min(1).default(15),
-    voices: z.record(ident("a voice name"), VoiceBrowserSchema),
+    voices: z.record(ident("an agent name"), VoiceBrowserSchema),
     // The profiles whose Chrome stays headed (a window on the container's display, the headless shell never started), by profile name: a voice's, the profile a browser mount drives, or one made
     // from Settings. A site that keeps challenging a headless browser is the reason to add a profile here; Settings, Browsers shows how often each profile met a challenge and writes this list.
     headed: z.array(ident("a profile name")).default([]),
@@ -103,7 +103,7 @@ export const ContainerBrowserSchema = z
   .superRefine((cfg, ctx) => {
     const names = Object.keys(cfg.voices);
     if (names.length === 0) {
-      ctx.addIssue({ code: "custom", path: ["voices"], message: "containerBrowser.voices names no voice" });
+      ctx.addIssue({ code: "custom", path: ["voices"], message: "containerBrowser.voices names no agent" });
     }
     const seen = new Map();
     for (const [name, v] of Object.entries(cfg.voices)) {
@@ -203,7 +203,7 @@ export function checkContainerBrowser(tenant, ctx) {
   const driven = new Set(mounts.map(({ server }) => profileOfMount(server)));
   for (const name of Object.keys(tenant.containerBrowser.voices)) {
     if (!voiceIds.has(name) && !driven.has(name)) {
-      issue(["containerBrowser", "voices", name], `containerBrowser.voices names "${name}", which is neither a voice nor the profile a browser mount drives (a mount's \`identity\`, or the <profile> of a mount named browser-<profile>)`);
+      issue(["containerBrowser", "voices", name], `containerBrowser.voices names "${name}", which is neither an agent nor the profile a browser mount drives (a mount's \`identity\`, or the <profile> of a mount named browser-<profile>)`);
       continue;
     }
     if (!isIdent(tenant.id)) continue;

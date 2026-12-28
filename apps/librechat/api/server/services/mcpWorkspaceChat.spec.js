@@ -272,7 +272,7 @@ describe('saveAttachmentToWorkspace: a file of the conversation into the voice�
   it('refuses a call that is no voice’s, an unknown argument and a missing id', async () => {
     const deps = attachmentDeps([upload]);
     await expect(save({ file_id: 'f-csv' }, deps, { agentId: 'agent_other' })).rejects.toThrow(
-      /not made by a voice/,
+      /not made by an agent/,
     );
     await expect(save({ file_id: 'f-csv', content: 'x' }, deps)).rejects.toThrow(
       /unknown argument/,
@@ -418,7 +418,7 @@ describe('sendWorkspaceFileToChat: a workspace file as an attachment of the answ
   it('refuses a call that is no voice’s and an argument it does not know', async () => {
     const { deps } = fileLinkDeps();
     await expect(send({ path: 'a.csv' }, deps, { agentId: 'agent_other' })).rejects.toThrow(
-      /not made by a voice/,
+      /not made by an agent/,
     );
     await expect(send({ path: 'a.csv', user: 'user-2' }, deps)).rejects.toThrow(/unknown argument/);
   });

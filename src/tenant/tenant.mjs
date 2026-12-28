@@ -22,7 +22,7 @@
 //   - `voices[].subagents`   <- `childVoices` / `allowSelf` on the `chat` entry in `VOICES`
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
-import { isCodeReaderService, isCodeService, isPlanningService } from "./service-servers.mjs";
+import { isCodeReaderService, isCodeService, isDesktopService, isPlanningService } from "./service-servers.mjs";
 import { isOwnVoice } from "./own-voice.mjs";
 import { teamsRefusalOf } from "../install/update/teams.mjs";
 import { parseTarget } from "../services/websearch/url-guard.mjs";
@@ -275,9 +275,10 @@ const ModelRoutingSchema = z
     // the other jobs are `models.services`. Both are optional: what a job runs on when the file names no model is `providers/model-jobs.mjs`'s.
     chat: nonEmpty().optional(),
     memoryAgent: nonEmpty().optional(),
-    // What a voice's browser helper and reading helper run on (`helpers.mjs`).
+    // What a voice's browser helper, reading helper and desktop helper run on (`helpers.mjs`).
     browserAgent: nonEmpty().optional(),
     readingAgent: nonEmpty().optional(),
+    desktopAgent: nonEmpty().optional(),
     // What a scheduled chat runs on when its schedule names no model. Unset, its voice's.
     schedules: nonEmpty().optional(),
   })
@@ -463,7 +464,7 @@ const ModelsSchema = z
     providers: z.array(ProviderSchema).min(1),
     routing: ModelRoutingSchema.prefault({}),
     // The effort of the jobs that are no voice, by job id; a voice's is `voices[].effort`.
-    efforts: z.object({ browser: z.enum(EFFORT_LEVELS).optional(), reading: z.enum(EFFORT_LEVELS).optional(), schedules: z.enum(EFFORT_LEVELS).optional() }).strict().optional(),
+    efforts: z.object({ browser: z.enum(EFFORT_LEVELS).optional(), reading: z.enum(EFFORT_LEVELS).optional(), desktop: z.enum(EFFORT_LEVELS).optional(), schedules: z.enum(EFFORT_LEVELS).optional() }).strict().optional(),
     defaults: ModelDefaultsSchema,
     titles: ModelTitlesSchema.prefault({}),
     services: ModelServicesSchema.prefault({}),
@@ -1172,7 +1173,7 @@ const VoiceSchema = z
     client: z.string().regex(CLIENT_SLUG, "a client is a lowercase slug (letters, digits, dots, hyphens, underscores), like `acme`").optional(),
     // whose this voice is. An email: the voice is that person's alone (nobody else sees it in the picker, in Settings or in a run, an
     // administrator included) and it mounts only servers owned by the same person or the installation's own services. Unset: shared.
-    owner: emailAddress("a voice owner must be an email address").optional(),
+    owner: emailAddress("an agent owner must be an email address").optional(),
     // Only a voice that can spawn children sets this (today: `chat` alone).
     subagents: SubagentsSchema.optional(),
     // Whether an outside tool may ask this voice (`outside.mjs`). Absent is closed.
@@ -1250,7 +1251,8 @@ const FeaturesSchema = z
     // service binds) and the `WORKSPACE_API_KEY` credential (its bearer). Its files live under the install's data directory.
     workspace: z.boolean().default(false),
     // EXPERIMENTAL: the workspace service may open a throwaway LibreOffice desktop for one person, voice and tenant, with no network
-    // (docs/develop/servers/desktop-container.md). Default false. Needs `workspace`; its limits are the `desktop` block.
+    // (docs/develop/servers/desktop-container.md). Default false. Needs `workspace`; its limits are the `desktop` block, and the voices
+    // that have the tools mount a `desktop` server, which answers on the workspace's own port and bearer.
     desktop: z.boolean().default(false),
     // The head's Artifacts page (`/artifacts`): the sketches, options and diagrams an agent
     // publishes into the tenant's artifacts directory (`artifacts.dir`), opened full screen in a
@@ -1579,6 +1581,7 @@ export const SERVER_FEATURE = {
   planning: "planning",
   artifacts: "artifacts",
   workspace: "workspace",
+  desktop: "desktop",
   code: "code",
   "code-reader": "codeReader",
 };
@@ -1586,9 +1589,9 @@ export const SERVER_FEATURE = {
 /** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
 /** `projects` is a likely name for somebody else's server too: only the one with this service's bearer is the product's. */
 export const isProjectsService = (server) => server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY";
-export { isCodeReaderService, isCodeService, isPlanningService };
+export { isCodeReaderService, isCodeService, isDesktopService, isPlanningService };
 /** The names a third party's server may carry too: only the one with the service's own bearer is the product's. */
-const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService, "code-reader": isCodeReaderService, planning: isPlanningService };
+const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService, "code-reader": isCodeReaderService, planning: isPlanningService, desktop: isDesktopService };
 export const featureOf = (server) => {
   if (server.memory) return "memory";
   if (NAMED_BY_BEARER[server.name]?.(server) === false) return undefined;
@@ -1702,7 +1705,7 @@ const WorkspaceJobsSchema = z
     memoryMb: z.number().int().min(256).max(8192).default(2048).describe("Memory one run may use, in MiB. It has no swap: a run past it is stopped."),
     timeoutSeconds: z.number().int().min(10).max(1800).default(300).describe("The longest a run may last, in seconds. A run past it is stopped."),
     outputMb: z.number().int().min(1).max(2048).default(500).describe("What a run may print, in MiB. A run past it loses the oldest lines."),
-    homeMb: z.number().int().min(100).max(51200).default(5120).describe("The size a person's home for one voice may reach, in MiB. Over it, the caches are cleared before the next run."),
+    homeMb: z.number().int().min(100).max(51200).default(5120).describe("The size a person's home for one agent may reach, in MiB. Over it, the caches are cleared before the next run."),
     concurrentPerPerson: z.number().int().min(1).max(8).default(2).describe("Runs one person may have going at once."),
     totalMemoryMb: z.number().int().min(512).max(32768).default(4096).describe("Memory, in MiB, that every run on the box may use at once. A run that would pass it is refused."),
   })
@@ -2099,7 +2102,7 @@ function checkAccess(tenant, ctx) {
   const serverNames = new Set(tenant.servers.map((s) => s.name));
   const checkLists = (path, source, label) => {
     for (const voice of source.voices ?? []) {
-      if (voice !== SCOPE_ALL && !voiceIds.has(voice)) issue([...path, "voices"], `${label} lists voice "${voice}", which this tenant does not define`);
+      if (voice !== SCOPE_ALL && !voiceIds.has(voice)) issue([...path, "voices"], `${label} lists agent "${voice}", which this tenant does not define`);
     }
     for (const server of source.connectors ?? []) {
       if (server !== SCOPE_ALL && !serverNames.has(server)) issue([...path, "connectors"], `${label} lists connector "${server}", which is not one of this tenant's servers`);
@@ -2148,7 +2151,7 @@ function checkHandoffMounts(tenant, ctx) {
 function checkWorkspaceMounts(tenant, ctx) {
   for (const [index, server] of tenant.servers.entries()) {
     if (!writesWorkspaceFlag(server)) continue;
-    ctx.addIssue({ code: "custom", path: ["servers", index, "transport", "args"], message: `"${WORKSPACE_TOOLS_FLAG}" is added by the renderer to a browser mount whose voice mounts the workspace (features.workspace): remove it from "${server.name}"` });
+    ctx.addIssue({ code: "custom", path: ["servers", index, "transport", "args"], message: `"${WORKSPACE_TOOLS_FLAG}" is added by the renderer to a browser mount whose agent mounts the workspace (features.workspace): remove it from "${server.name}"` });
   }
 }
 
@@ -2163,7 +2166,7 @@ function checkMemory(tenant, ctx) {
     issue(["servers", groups[1].index, "memory"], `at most one group memory server is allowed, found ${groups.length}: ${groups.map(({ server }) => `"${server.name}"`).join(", ")}`);
   }
   if (personal.length > 1) {
-    issue(["servers", personal[1].index], `a tenant has exactly one memory server per role, found ${personal.length} with memory: personal (${personal.map(({ server }) => `"${server.name}"`).join(", ")}): mount the one on every voice that needs it, and name a client voice's client with voices[].client (the memory gate tags its writes)`);
+    issue(["servers", personal[1].index], `a tenant has exactly one memory server per role, found ${personal.length} with memory: personal (${personal.map(({ server }) => `"${server.name}"`).join(", ")}): mount the one on every agent that needs it, and name a client agent's client with voices[].client (the memory gate tags its writes)`);
   }
   // The bank a memory server's URL mounts is the bank the page, the dispatch and the voice's tools read: its `identity` says which, so the two cannot differ.
   for (const { server, index } of [...personal, ...groups]) {
@@ -2453,10 +2456,9 @@ export const TenantSchema = z
     // Rendered as `CUSTOM_FOOTER` in librechat.env, the fork's only live footer
     // path: `interfaceSchema` has no `customFooter` key and strips one from librechat.yaml.
     footer: translatable(),
-    // The account menu's Help/FAQ link. Optional with no default on purpose: unset,
-    // the `HELP_AND_FAQ_URL` block is dropped from the rendered env and the fork's own
-    // `https://librechat.ai` stands. A tenant that wants the menu entry gone sets this to
-    // `/`, the one value the client hides the entry for (AccountSettings.tsx's `hasHelpFaq`).
+    // The account menu's Help/FAQ link, beside the product's guide. Optional with no default:
+    // unset, the `HELP_AND_FAQ_URL` block is dropped from the rendered env and the menu has no
+    // such row; `/` says the same (AccountSettings.tsx's `hasHelpFaq`).
     helpUrl: nonEmpty().optional(),
     auth: AuthSchema,
     models: ModelsSchema,
@@ -2567,8 +2569,8 @@ export const TenantSchema = z
     const credentialRefs = new Set(Object.keys(tenant.credentials));
 
     tenant.voices.forEach((voice, index) => {
-      if (voice.outside !== undefined && voice.owner !== undefined) ctx.addIssue({ code: "custom", path: ["voices", index, "outside"], message: `voice "${voice.id}" is one person's own, so it takes no \`outside\` level` });
-      if (isOwnVoice(voice.id)) ctx.addIssue({ code: "custom", path: ["voices", index, "id"], message: `voice "${voice.id}": \`own-\` and 24 hex characters names a person's own agent, never a voice of the file` });
+      if (voice.outside !== undefined && voice.owner !== undefined) ctx.addIssue({ code: "custom", path: ["voices", index, "outside"], message: `agent "${voice.id}" is one person's own, so it takes no \`outside\` level` });
+      if (isOwnVoice(voice.id)) ctx.addIssue({ code: "custom", path: ["voices", index, "id"], message: `agent "${voice.id}": \`own-\` and 24 hex characters names a person's own agent, never an agent of the file` });
     });
 
     // The installation's level is for its own connectors: a service is not one, and what a person added is theirs (`outside.personalConnectors`).
@@ -2603,7 +2605,7 @@ export const TenantSchema = z
 
     if (anyVoiceMakesPictures(tenant) && pictureRoutes(tenant).length === 0) {
       for (const [index, voice] of tenant.voices.entries()) {
-        if (voice.pictures) ctx.addIssue({ code: "custom", path: ["voices", index, "pictures"], message: `voice "${voice.id}" has pictures: true, but no provider of this tenant can make pictures: add a ChatGPT plan, an openai, vertex or google provider, or a pictureModel on an openai-compatible one` });
+        if (voice.pictures) ctx.addIssue({ code: "custom", path: ["voices", index, "pictures"], message: `agent "${voice.id}" has pictures: true, but no provider of this tenant can make pictures: add a ChatGPT plan, an openai, vertex or google provider, or a pictureModel on an openai-compatible one` });
       }
     }
 
@@ -2673,7 +2675,7 @@ export const TenantSchema = z
       }
     }
     for (const [index, voice] of tenant.voices.entries()) {
-      if (voice.model !== undefined) checkModelRef(voice.model, ["voices", index, "model"], `voice "${voice.id}" model`);
+      if (voice.model !== undefined) checkModelRef(voice.model, ["voices", index, "model"], `agent "${voice.id}" model`);
     }
     // What a role (and the member role) may pick is a model a provider lists, like every other reference.
     for (const [index, role] of tenant.roles.entries()) for (const [at, ref] of role.models.entries()) checkModelRef(ref, ["roles", index, "models", at], `role "${role.name}" models`);
@@ -2861,12 +2863,12 @@ export const TenantSchema = z
     for (const [index, voice] of tenant.voices.entries()) {
       const { avatar } = voice;
       if (avatar.kind === "character") {
-        const refuse = (field, message) => ctx.addIssue({ code: "custom", path: ["voices", index, "avatar", field], message: `voice "${voice.id}" avatar ${message}` });
+        const refuse = (field, message) => ctx.addIssue({ code: "custom", path: ["voices", index, "avatar", field], message: `agent "${voice.id}" avatar ${message}` });
         const chosen = CHARACTERS.find(({ id }) => id === avatar.character);
         if (!chosen) {
           refuse("character", `names unknown character "${avatar.character}" (allowed: ${(voice === rootVoice ? ROOT_CHARACTER_IDS : CHARACTER_IDS).join(", ")})`);
         } else if (voice === rootVoice && chosen.kind !== "woman") {
-          refuse("character", `names "${chosen.id}", a ${chosen.kind}: the root voice takes only a woman (allowed: ${ROOT_CHARACTER_IDS.join(", ")})`);
+          refuse("character", `names "${chosen.id}", a ${chosen.kind}: the first agent takes only a woman (allowed: ${ROOT_CHARACTER_IDS.join(", ")})`);
         }
         if (avatar.color !== undefined && !CHARACTER_COLORS.includes(avatar.color)) {
           refuse("color", `names unknown color "${avatar.color}" (allowed: ${CHARACTER_COLORS.join(", ")})`);
@@ -2878,7 +2880,7 @@ export const TenantSchema = z
         ctx.addIssue({
           code: "custom",
           path: ["voices", index, "avatar", "hue"],
-          message: `voice "${voice.id}" avatar references undefined palette hue "${avatar.hue}"`,
+          message: `agent "${voice.id}" avatar references undefined palette hue "${avatar.hue}"`,
         });
       }
       for (const name of voice.servers) {
@@ -2886,7 +2888,7 @@ export const TenantSchema = z
           ctx.addIssue({
             code: "custom",
             path: ["voices", index, "servers"],
-            message: `voice "${voice.id}" mounts undefined server "${name}"`,
+            message: `agent "${voice.id}" mounts undefined server "${name}"`,
           });
         }
         const mounted = tenant.servers.find((server) => server.name === name);
@@ -2895,7 +2897,7 @@ export const TenantSchema = z
           ctx.addIssue({
             code: "custom",
             path: ["voices", index, "servers"],
-            message: `voice "${voice.id}" mounts server "${name}" whose feature "${gatingFeature}" is off`,
+            message: `agent "${voice.id}" mounts server "${name}" whose feature "${gatingFeature}" is off`,
           });
         }
       }
@@ -2905,7 +2907,7 @@ export const TenantSchema = z
           ctx.addIssue({
             code: "custom",
             path: ["voices", index],
-            message: `voice "${voice.id}" names undefined server "${name}" in deny/keep`,
+            message: `agent "${voice.id}" names undefined server "${name}" in deny/keep`,
           });
         }
       }
@@ -2915,13 +2917,13 @@ export const TenantSchema = z
           ctx.addIssue({
             code: "custom",
             path: ["voices", index, "subagents", "childVoices"],
-            message: `voice "${voice.id}" names undefined child voice "${child}"`,
+            message: `agent "${voice.id}" names undefined child agent "${child}"`,
           });
         } else if (found.owner && found.owner !== voice.owner) {
           ctx.addIssue({
             code: "custom",
             path: ["voices", index, "subagents", "childVoices"],
-            message: `voice "${voice.id}" names child voice "${child}", which belongs to ${found.owner}: only a voice of the same person may spawn it`,
+            message: `agent "${voice.id}" names child agent "${child}", which belongs to ${found.owner}: only an agent of the same person may spawn it`,
           });
         }
       }
@@ -2933,7 +2935,7 @@ export const TenantSchema = z
           ctx.addIssue({
             code: "custom",
             path: ["voices", index, "servers"],
-            message: `voice "${voice.id}" belongs to ${voice.owner} and mounts "${name}", which ${mounted.owner ? `belongs to ${mounted.owner}` : "is shared"}: a personal voice mounts servers owned by the same person or the installation's own services only`,
+            message: `agent "${voice.id}" belongs to ${voice.owner} and mounts "${name}", which ${mounted.owner ? `belongs to ${mounted.owner}` : "is shared"}: a personal agent mounts servers owned by the same person or the installation's own services only`,
           });
         }
       }
@@ -2943,7 +2945,7 @@ export const TenantSchema = z
       const voiceIds = new Set(tenant.voices.map((v) => v.id));
       for (const [i, voice] of (tenant.skillTrees.voices ?? []).entries()) {
         if (!voiceIds.has(voice)) {
-          ctx.addIssue({ code: "custom", path: ["skillTrees", "voices", i], message: `skillTrees.voices names undefined voice "${voice}"` });
+          ctx.addIssue({ code: "custom", path: ["skillTrees", "voices", i], message: `skillTrees.voices names undefined agent "${voice}"` });
         }
       }
     }
@@ -3134,6 +3136,15 @@ export const TenantSchema = z
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "workspace" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
       } else if (workspace.auth.kind !== "header" || workspace.auth.ref !== WORKSPACE_CREDENTIAL || workspace.healthcheck?.tool !== "workspace_list") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: `server "workspace" must use header auth with ref ${WORKSPACE_CREDENTIAL} and healthcheck tool workspace_list, so doctor can prove it with a real call` });
+      }
+    }
+    // The desktop tools are the workspace service's second address: the same port and bearer, on a path of their own, so that a voice mounts them apart from the file tools.
+    const desktopServer = tenant.features.desktop && tenant.servers.find(isDesktopService);
+    if (desktopServer) {
+      const workspace = tenant.servers.find((s) => s.name === "workspace");
+      const port = workspace && loopbackServerPort(workspace);
+      if (port && (desktopServer.transport.kind !== "streamable-http" || desktopServer.transport.url !== `http://127.0.0.1:${port}/desktop/mcp` || desktopServer.auth.kind !== "header")) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: `server "desktop" must be streamable-http on http://127.0.0.1:${port}/desktop/mcp with header auth: the workspace service answers it` });
       }
     }
     // The request-only services' addresses are held by the activator, which listens on the ports of these servers and keeps 8340 to 8345 for itself and for the services' own backends

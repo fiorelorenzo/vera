@@ -95,7 +95,7 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
   if (dryRun) {
     if (restartClass === "render") log(`[dry-run] up --tenant ${tenantId} (render, recreate${skipSync ? "; the sync is the next step's" : `, sync, restart api${skipDoctor ? "" : ", doctor"}`})`);
     else {
-      log(`[dry-run] render avatars --tenant ${tenantId} (a voice's picture is drawn before the sync uploads it)`);
+      log(`[dry-run] render avatars --tenant ${tenantId} (an agent's picture is drawn before the sync uploads it)`);
       log(`[dry-run] sync --write --tenant ${tenantId}`);
       if (restartClass === "sync") log(`[dry-run] docker compose ... restart the head (the next head answers while it restarts; plain docker compose restart api where there is no door), then wait for it`);
     }
@@ -118,13 +118,13 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
       const stateDir = deps.stateDir ?? defaultOutDir(tenantId);
       const changed = avatarsChanged(drawn, avatarDigests(tenantDir));
       if (restartClass === "pictures" && !changed && !avatarsPending(stateDir)) {
-        log("no voice's picture changed");
+        log("no agent's picture changed");
         return { exitCode };
       }
       const agentsFile = join(stateDir, AGENTS_FILE);
       const agentsBefore = existsSync(agentsFile) ? readFileSync(agentsFile, "utf8") : null;
       const synced = uploadingPictures(stateDir, changed, (avatars) => {
-        if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
+        if (avatars) log("an agent's picture changed: the sync uploads the pictures again");
         return (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
       });
       refuseFailedSync(synced, stateDir, agentsBefore);

@@ -267,9 +267,9 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
         machines: requested?.machines === undefined ? base.machines : requested.machines,
       };
       const sameVoices = JSON.stringify([...next.voices].sort()) === JSON.stringify([...base.voices].sort());
-      if (isAgent(actor) && !sameVoices) throw new SkillError("scope not allowed", ["only its person chooses which voices get a skill"]);
+      if (isAgent(actor) && !sameVoices) throw new SkillError("scope not allowed", ["only its person chooses which agents get a skill"]);
       if (isLearner(actor) && (!sameVoices || next.agents !== base.agents || JSON.stringify(next.machines) !== JSON.stringify(base.machines))) {
-        throw new SkillError("scope not allowed", ["a learned skill is for this voice alone; only its person chooses who else gets it"]);
+        throw new SkillError("scope not allowed", ["a learned skill is for this agent alone; only its person chooses who else gets it"]);
       }
       return next;
     }

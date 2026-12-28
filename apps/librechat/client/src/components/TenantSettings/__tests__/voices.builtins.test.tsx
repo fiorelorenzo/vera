@@ -65,7 +65,7 @@ it("offers the installation's own services to a voice, and ticking one keeps the
   const onChange = jest.fn();
   render(<Voices {...props(onChange)} />);
   fireEvent.click(screen.getByText('Studio'));
-  const group = screen.getByRole('group', { name: /Installation tools this voice may use/ });
+  const group = screen.getByRole('group', { name: /Installation tools this agent may use/ });
   const websearch = within(group).getByRole('checkbox', { name: /websearch/i });
   fireEvent.click(websearch);
   expect(onChange).toHaveBeenLastCalledWith(

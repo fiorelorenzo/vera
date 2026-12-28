@@ -1,4 +1,6 @@
 import React from 'react';
+import { RecoilRoot } from 'recoil';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AcceptInvite, { navigation } from '../AcceptInvite';
@@ -15,10 +17,14 @@ jest.mock('~/hooks', () => {
 });
 
 const mockPost = jest.fn();
+const mockSession = jest.fn();
 jest.mock('librechat-data-provider', () => ({
   ...jest.requireActual('librechat-data-provider'),
   apiBaseUrl: () => '',
-  request: { post: (...args: unknown[]) => mockPost(...args) },
+  request: {
+    post: (...args: unknown[]) => mockPost(...args),
+    refreshToken: () => mockSession(),
+  },
 }));
 
 const TOKEN = 'k'.repeat(43);
@@ -28,21 +34,35 @@ const PASSWORD = `pw-${'x'.repeat(12)}`;
 let assign: jest.SpyInstance;
 const setError = jest.fn();
 const setHeaderText = jest.fn();
+const setHeaderValues = jest.fn();
 
 function Shell() {
-  return <Outlet context={{ setError, setHeaderText, startupConfig: { minPasswordLength: 8 } }} />;
+  return (
+    <Outlet
+      context={{
+        setError,
+        setHeaderText,
+        setHeaderValues,
+        startupConfig: { minPasswordLength: 8 },
+      }}
+    />
+  );
 }
 
 const mount = () =>
   render(
-    <MemoryRouter initialEntries={['/invite']}>
-      <Routes>
-        <Route element={<Shell />}>
-          <Route path="/invite" element={<AcceptInvite />} />
-          <Route path="/login" element={<p>{LOGIN_PAGE}</p>} />
-        </Route>
-      </Routes>
-    </MemoryRouter>,
+    <RecoilRoot>
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/invite']}>
+          <Routes>
+            <Route element={<Shell />}>
+              <Route path="/invite" element={<AcceptInvite />} />
+              <Route path="/login" element={<p>{LOGIN_PAGE}</p>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </RecoilRoot>,
   );
 
 const seen = (over = {}) => ({
@@ -151,5 +171,76 @@ describe('the page behind an invite or reset link', () => {
     expect(screen.queryByLabelText('Password')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
     expect(assign).toHaveBeenCalledWith('/oauth/openid');
+  });
+});
+
+describe('the invitation of an address that holds an account of its own', () => {
+  const account = (over = {}) => seen({ hasAccount: true, ended: false, team: 'Acme', ...over });
+  const signedIn = (email: string) =>
+    mockSession.mockResolvedValue({ token: 't', user: { email } });
+  const answer = (redeem: () => Promise<unknown>, over = {}) =>
+    mockPost.mockImplementation(async (url: string) =>
+      url.endsWith('/inspect') ? account(over) : redeem(),
+    );
+
+  beforeEach(() => {
+    mockPost.mockReset();
+    mockSession.mockReset();
+    window.location.hash = `#${TOKEN}`;
+    assign = jest.spyOn(navigation, 'go').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    assign.mockRestore();
+  });
+
+  it('joins signed in as itself, says first what that gives the administrators, and asks no password', async () => {
+    signedIn('sam@example.com');
+    answer(async () => ({ kind: 'join' }));
+    mount();
+
+    expect(
+      await screen.findByText(/Once you are a member of Acme, its administrators can end/),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    expect(setHeaderText).toHaveBeenCalledWith('com_tenant_invite_header_join');
+    expect(setHeaderValues).toHaveBeenCalledWith({ team: 'Acme' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/c/new'));
+    expect(mockPost).toHaveBeenLastCalledWith('/api/tenant/invites/redeem', { token: TOKEN });
+  });
+
+  it('offers only to sign in where nobody is', async () => {
+    mockSession.mockResolvedValue(undefined);
+    answer(async () => ({ kind: 'join' }));
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText(LOGIN_PAGE)).toBeTruthy();
+  });
+
+  it('links each team that is still to leave', async () => {
+    signedIn('sam@example.com');
+    answer(async () => {
+      throw {
+        response: {
+          status: 409,
+          data: { code: 'leave_teams_first', teams: [{ id: 't1', name: 'Sales' }] },
+        },
+      };
+    });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Join' }));
+    const link = await screen.findByRole('link', { name: 'Open Sales' });
+    expect(link.getAttribute('href')).toBe('/teams/t1');
+  });
+
+  it('says of a closed account in a team that it is open again, and how to go on', async () => {
+    mockSession.mockResolvedValue(undefined);
+    answer(async () => ({ kind: 'reopened' }), { ended: true });
+    mount();
+    expect(await screen.findByText(/your account here is closed/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }));
+    expect(await screen.findByText(/Your account is open again/)).toBeTruthy();
+    expect(assign).not.toHaveBeenCalled();
   });
 });

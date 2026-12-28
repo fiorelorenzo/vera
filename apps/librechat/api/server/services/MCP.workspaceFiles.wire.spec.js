@@ -400,7 +400,7 @@ describe('a workspace file handed to another server tool, on a real MCP wire', (
     tool = await buildTool(declared(), 'agent_not_a_voice');
     await expect(
       call({ file_name: 'x', base64_content: { workspace_path: 'a.pdf' } }),
-    ).rejects.toThrow(/not made by a voice/);
+    ).rejects.toThrow(/not made by an agent/);
     expect(workspace.state.requests).toEqual([]);
     expect(drive.state.calls).toEqual([]);
   });

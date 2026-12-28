@@ -77,26 +77,27 @@ function normaliseScript(text) {
   return `s:${tokens(text).join(" ")}`;
 }
 
-// A uid is "<snapshot>_<node>": a read-only snapshot renumbers the first half without anything
-// on the page changing, so the retry after one is the same click.
-function normaliseUid(uid) {
-  return String(uid).replace(/^\d+_/, "");
+// A uid is "<snapshot>_<n>": the snapshot that first saw the element and its place among the new ones there. An element
+// that stays keeps its whole uid, so an approval is for that uid. A form drawn again gives its new elements numbers that
+// repeat the old ones' second half, which only a decline goes by: there the loose match is the safe side.
+function normaliseUid(uid, exact) {
+  return exact ? String(uid) : String(uid).replace(/^\d+_/, "");
 }
 
-function normaliseValue(v, key = "") {
+function normaliseValue(v, key = "", exact = false) {
   if (typeof v === "string") {
-    if (/uid$/i.test(key)) return `uid:${normaliseUid(v)}`;
+    if (/uid$/i.test(key)) return `uid:${normaliseUid(v, exact)}`;
     if (SCRIPT_KEYS.has(key)) return normaliseScript(v);
     return /^https?:\/\//i.test(v.trim()) ? (normaliseUrl(v.trim()) ?? normaliseText(v)) : normaliseText(v);
   }
   if (typeof v === "number" || typeof v === "boolean" || v === null) return v;
-  if (Array.isArray(v)) return v.map((x) => normaliseValue(x, key));
+  if (Array.isArray(v)) return v.map((x) => normaliseValue(x, key, exact));
   if (v && typeof v === "object") {
     return Object.fromEntries(
       Object.keys(v)
         .filter((k) => !NOISE_KEYS.has(k))
         .sort()
-        .map((k) => [k, normaliseValue(v[k], k)]),
+        .map((k) => [k, normaliseValue(v[k], k, exact)]),
     );
   }
   return String(v);
@@ -105,14 +106,14 @@ function normaliseValue(v, key = "") {
 /**
  * The equivalence hash of a call: tool, where it acts and what it says, after normalisation.
  * `origin` is the page the call acts on (the same origin the approval key uses); a navigation
- * names its own target, so the page it starts from is not part of it.
+ * names its own target, so the page it starts from is not part of it. `exact` keeps each uid whole, for an approval.
  */
-export function callHash({ tool, args, origin = "" } = {}) {
+export function callHash({ tool, args, origin = "", exact = false } = {}) {
   const name = String(tool ?? "");
   // A navigation that names a URL is its own target; reload, back and forward carry none, so the
   // page they act on stays part of the hash or one decline would block them on every site.
   const navigates = (name === "navigate_page" || name === "new_page") && typeof args?.url === "string";
-  const canonical = JSON.stringify([name, navigates ? "" : String(origin).toLowerCase(), normaliseValue(args ?? {})]);
+  const canonical = JSON.stringify([name, navigates ? "" : String(origin).toLowerCase(), normaliseValue(args ?? {}, "", exact)]);
   return createHash("sha256").update(canonical).digest("hex").slice(0, 32);
 }
 

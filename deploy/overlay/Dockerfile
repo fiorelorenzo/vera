@@ -38,6 +38,8 @@ COPY --chown=node:node build/legal/ /app/client/dist/legal/
 COPY --chown=node:node build/browser-guard/ /app/browser-guard/
 # The client a person's machine downloads to connect, `vera.mjs` and `connect.sh` of `connect`, which the head serves at `/connect/vera.mjs` and `/connect.sh`.
 COPY --chown=node:node build/connect/ /app/connect/
+# The guide of this version, `docs/use` and `docs/administer` with their pictures, which the head serves at `/api/tenant/guide`.
+COPY --chown=node:node build/guide/ /app/guide/
 # A released base carries these packages already (the fork's Dockerfile, `mcp-pins`): they are installed here only when it does not, or when its lockfile is another, so a
 # host with no internet builds its head from the loaded base.
 COPY --chown=node:node mcp/package.json mcp/package-lock.json /tmp/mcp-pins/

@@ -2029,7 +2029,7 @@
      "it": {
       "ask": "Do la skill \"{name}\" anche ai tuoi agenti di codice?",
       "line": [
-       "Voci: {voices:list}.",
+       "Agenti: {voices:list}.",
        "Si può cambiare quando vuoi."
       ],
       "yes": "Cambia chi la riceve",
@@ -2038,7 +2038,7 @@
      "en": {
       "ask": "Give the skill \"{name}\" to your coding agents too?",
       "line": [
-       "Voices: {voices:list}.",
+       "Agents: {voices:list}.",
        "You can change it any time."
       ],
       "yes": "Change who gets it",
@@ -2053,7 +2053,7 @@
      "it": {
       "ask": "Cambio chi riceve la skill \"{name}\"?",
       "line": [
-       "Voci: {voices:list}.",
+       "Agenti: {voices:list}.",
        "Si può cambiare quando vuoi."
       ],
       "yes": "Cambia chi la riceve",
@@ -2062,7 +2062,7 @@
      "en": {
       "ask": "Change who gets the skill \"{name}\"?",
       "line": [
-       "Voices: {voices:list}.",
+       "Agents: {voices:list}.",
        "You can change it any time."
       ],
       "yes": "Change who gets it",
@@ -7271,8 +7271,8 @@
      "en": "Path"
     },
     "voices": {
-     "it": "Voci",
-     "en": "Voices"
+     "it": "Agenti",
+     "en": "Agents"
     },
     "agents": {
      "it": "Agenti di codice",

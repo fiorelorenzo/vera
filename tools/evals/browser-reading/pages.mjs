@@ -240,7 +240,68 @@ document.getElementById('news').addEventListener('submit', (event) => { event.pr
   };
 }
 
-const BUILDERS = { depot, shop, garden, hall };
+// ---- The handbook: a page too long to be handed over at once ----
+
+const CHAPTERS = [
+  "Joining and fees", "The workshop", "Borrowing tools", "Kitchen garden", "The shared kitchen", "Bicycles and trailers", "Meeting rooms", "Waste and recycling",
+  "Heating and water", "Keys and doors", "Events", "Accounts and receipts", "Complaints", "Closing for winter",
+];
+const RULES = [
+  "Ask the person on duty before you move anything that carries a yellow tag, even by a little.",
+  "Write your name and the date in the book by the door, and cross it out when you leave.",
+  "What you break you report the same day; nobody is charged for honest wear.",
+  "Children are welcome with an adult who stays in the same room for the whole visit.",
+  "Leave the floor, the bench and the sink the way you would like to find them tomorrow.",
+  "A booking that nobody claims within half an hour is free for whoever is there.",
+  "Nothing is lent to somebody outside the cooperative without a second member's signature.",
+  "If a sign and this handbook disagree, the sign is newer and wins until the next edition.",
+];
+
+function handbook() {
+  const rand = seeded(20284);
+  const refs = distinct(14 * 42, () => `CO-${1000 + rand(9000)}`);
+  const things = ["Sack truck", "Ladder", "Post driver", "Pressure washer", "Sewing machine", "Juice press", "Tile cutter", "Hedge trimmer", "Extension reel", "Folding table", "Cider barrel", "Wheelbarrow"];
+  let next = 0;
+  const rows = CHAPTERS.map(() =>
+    Array.from({ length: 42 }, () => ({
+      ref: refs[next++],
+      thing: things[rand(things.length)],
+      code: `${1000 + rand(9000)}-${rand(46656).toString(36).padStart(3, "0")}`,
+      days: 2 + rand(20),
+      deposit: 5 + rand(90),
+    })),
+  );
+  const rule = () => `<p>${distinct(3, () => RULES[rand(RULES.length)]).join(" ")}</p>`;
+  const chapter = (title, at) =>
+    `<section aria-label="${title}"><div class="heading"><h2>${title}</h2></div>${rule()}${rule()}<h3>Lending list: ${title}</h3>
+<table aria-label="Lending list: ${title}"><thead><tr><th>Item</th><th>What it is</th><th>Days</th><th>Deposit</th></tr></thead><tbody>
+${rows[at].map((row) => `<tr><td><div class="cell"><a href="/handbook/items/${row.code}"><span class="ref">${row.ref}</span></a></div></td><td><span>${row.thing}</span></td><td><span>${row.days} days</span></td><td><span>€ ${row.deposit}</span></td></tr>`).join("\n")}
+</tbody></table>
+<h3>Good practice: ${title}</h3><ul>${Array.from({ length: 6 }, () => `<li><span>${RULES[rand(RULES.length)]}</span></li>`).join("")}</ul>${at === 7 ? "<p><span>Glass is collected on the second Tuesday of the month, from the bay behind the boiler house.</span></p>" : ""}
+<p><button type="button" data-read="${title}">${ICON}<span>Acknowledge this chapter</span></button> <a href="#main">Back to top</a></p></section>`;
+  const html = layout(
+    "Cooperative handbook",
+    `<article><h1>Cooperative handbook</h1><p class="byline"><em>Edition 52, for members.</em></p>
+<nav aria-label="Contents"><ol>${CHAPTERS.map((title, at) => `<li><a href="#c${at + 1}"><span>${title}</span></a></li>`).join("")}</ol></nav>
+${CHAPTERS.map(chapter).join("\n")}
+<aside aria-label="Last page"><p><span>The spare key to the bicycle store hangs on hook 29 by the back door.</span></p></aside></article>`,
+    "for (const button of document.querySelectorAll('[data-read]')) button.addEventListener('click', () => { button.setAttribute('aria-pressed', 'true'); did('acknowledged', button.dataset.read); });",
+  );
+  return {
+    html,
+    questions: [
+      { id: "handbook-edition", kind: "top", ask: "Which edition of the handbook is this? Give the number.", number: 52 },
+      // Both lie far down, in chapters a long reading only names.
+      { id: "handbook-glass", kind: "middle", ask: "Where is glass collected from? Answer with the place only, as the handbook writes it after the word 'from'.", text: "the bay behind the boiler house" },
+      { id: "handbook-deposit", kind: "bottom", ask: `What is the deposit, in euros, for item ${rows[11][17].ref}?`, number: rows[11][17].deposit },
+      { id: "handbook-address", kind: "address", ask: `What address does the link on item ${rows[9][4].ref} point to? Give the path.`, address: `/handbook/items/${rows[9][4].code}` },
+      { id: "handbook-next", kind: "order", ask: `Which item reference is listed directly after ${rows[5][12].ref}?`, text: rows[5][13].ref },
+      { id: "handbook-acknowledge", kind: "action", ask: "Acknowledge the chapter 'Keys and doors', and no other chapter.", did: [["acknowledged", "Keys and doors"]] },
+    ],
+  };
+}
+
+const BUILDERS = { depot, shop, garden, hall, handbook };
 
 /** The pages, by name, each at `/<name>`: its markup and its questions, which carry their page's name. */
 export function buildPages() {

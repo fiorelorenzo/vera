@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { logger, isValidObjectIdString } from '@librechat/data-schemas';
+import { logger, isValidObjectIdString, openGranted } from '@librechat/data-schemas';
 import {
   PermissionBits,
   ResourceType,
@@ -531,6 +531,8 @@ export function createPromptHandlers(deps: PromptHandlersDeps): PromptHandlers {
             .status(403)
             .send({ error: 'Insufficient permissions to view prompts in this group' });
         }
+        /* TENANT-ONLY: the grant that was just read opens the group's revisions. */
+        openGranted(ResourceType.PROMPTGROUP, { _id: groupId }, permissions, req.user?.id);
         return res
           .status(200)
           .send(await service.getPrompts({ groupId, filters: req.config?.filters }));

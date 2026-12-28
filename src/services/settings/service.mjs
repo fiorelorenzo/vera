@@ -19,6 +19,7 @@ import { normalizeEmail } from "../../tenant/capabilities.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadInstallEnv, clientsDir } from "../../tenant/install.mjs";
+import { LOOK_EVERY_MS } from "./outside-retry.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { credentialRootFor, ensureSettingsKey, resolveCredentialPath, settingsKeyPath } from "../../render/render-env.mjs";
@@ -70,7 +71,7 @@ try {
 const { readServiceIdentityKey } = await import("../../secrets/identity-service.mjs");
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readServiceIdentityKey(tenant.id) });
 
-const { settings, store, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, where, eraser, exporters } = await wireSettings({ tenant, tenantDir, can: access.can });
+const { settings, store, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, githubTracker, where, eraser, exporters, outsideRetry } = await wireSettings({ tenant, tenantDir, can: access.can });
 // The sign-ins kept in the database move to each person's key the same way, without holding up the service: a database that is not up yet leaves them for the next start.
 github.reseal().then(
   ({ moved, failed }) => (moved || failed.length) && log({ level: failed.length ? "warn" : "info", msg: "sign-ins sealed with their owners' keys", moved, failed }),
@@ -81,6 +82,13 @@ if (store.pull) {
   await store.republish().catch((error) => log({ level: "warn", msg: "the settings' view for the head was not made again", error: error.message }));
   setInterval(() => store.pull(), 2000).unref();
 }
+const lookOutside = () =>
+  outsideRetry().then(
+    (names) => names.length && log({ level: "info", msg: "outside servers answer again: a sync is queued", servers: names }),
+    (error) => log({ level: "warn", msg: "the outside servers that did not answer could not be asked again", error: error.message }),
+  );
+setTimeout(lookOutside, 60_000).unref();
+setInterval(lookOutside, LOOK_EVERY_MS).unref();
 const erase = createErasureRoute({
   tenant: () => {
     try {

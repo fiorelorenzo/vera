@@ -203,10 +203,11 @@ describe('tenantIdentity', () => {
     });
 
     it('is signed only for the audiences that serve somebody outside the installation', () => {
-      expect(open).toEqual(['own-keys', 'own-key']);
-      for (const aud of ['settings', 'skills', 'memory', 'artifacts', undefined]) {
+      expect(open).toEqual(['skills', 'own-keys', 'own-key']);
+      for (const aud of ['settings', 'memory', 'artifacts', undefined]) {
         expect(signIdentity(person, { aud, now: NOW })).toBeNull();
       }
+      expect(signIdentity(person, { aud: 'skills', now: NOW })).toMatch(/^v3\./);
       expect(personOf(person)).toBeNull();
     });
 

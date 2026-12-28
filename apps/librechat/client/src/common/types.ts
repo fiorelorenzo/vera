@@ -424,6 +424,8 @@ export type TLoginLayoutContext = {
   setError: React.Dispatch<React.SetStateAction<string | null>>;
   headerText: string;
   setHeaderText: React.Dispatch<React.SetStateAction<string>>;
+  /** TENANT-ONLY: what the header's sentence names, a team's name. */
+  setHeaderValues: React.Dispatch<React.SetStateAction<Record<string, string> | undefined>>;
 };
 
 export type ConvoGenerator = (params: NewConversationParams) => void | t.TConversation;

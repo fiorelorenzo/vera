@@ -86,7 +86,7 @@ export type Slot = {
   id: string;
   path: Path;
   /** `voice` for a voice's `model`; `service` for an internal service's (`serviceId` says which); the others are the routing entries. */
-  kind: 'voice' | 'chat' | 'memory' | 'browser' | 'reading' | 'service';
+  kind: 'voice' | 'chat' | 'memory' | 'browser' | 'reading' | 'desktop' | 'service';
   /** Set for a `service` slot. */
   serviceId?: ServiceId;
   /** What it reads as: a voice by its name, a use by its plain name. */
@@ -102,6 +102,7 @@ export type SlotWords = {
   memory: string;
   browser: string;
   reading: string;
+  desktop: string;
   services: Record<ServiceId, string>;
 };
 
@@ -144,6 +145,7 @@ export function slotsOf(
   const helpers = [
     ['browser', 'browserAgent'],
     ['reading', 'readingAgent'],
+    ['desktop', 'desktopAgent'],
   ] as const;
   for (const [kind, name] of helpers) {
     const job = jobOf(jobs, kind);

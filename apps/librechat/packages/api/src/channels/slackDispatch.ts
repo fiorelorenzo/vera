@@ -115,8 +115,12 @@ export function createSlackDispatchHandlers(deps: {
         res.sendStatus(400);
         return;
       }
+      /* TENANT-ONLY: the gateway's work on what Slack sends, for whoever its ids name. */
       await tenantStorage.run(
-        { tenantId: input.data.tenantId === '_' ? undefined : input.data.tenantId },
+        {
+          tenantId: input.data.tenantId === '_' ? undefined : input.data.tenantId,
+          installation: 'inbound',
+        },
         async () => {
           const settings = await deps.readSettings(input.data.appId);
           if (!enabled(settings) || !settings.app) {
@@ -169,56 +173,62 @@ export function createSlackDispatchHandlers(deps: {
         res.sendStatus(404);
         return;
       }
-      await tenantStorage.run({ tenantId: workspace.tenantId }, async () => {
-        let channelId: string | null;
-        let retiredThread = false;
-        if (target.kind === 'thread') {
-          channelId = await deps.dispatch.thread(
-            workspace.workspaceId,
-            target.actorId,
-            target.externalThreadKey,
-          );
-          retiredThread = Boolean(channelId);
-          if (!channelId)
-            channelId =
-              (await deps.routes.resolve(workspace.workspaceId, target.externalChannelId))
-                ?.channelId ?? null;
-        } else if (target.kind === 'run')
-          channelId = await deps.dispatch.run(workspace.workspaceId, target.runId);
-        else if (target.kind === 'link') channelId = await deps.dispatch.link(target.linkId);
-        else
-          channelId = await deps.dispatch.message(workspace.workspaceId, target.externalMessageKey);
-        if (channelId) {
-          const channel = await deps.channels.getAgentChannelMetadata(channelId);
-          if (
-            channel?.status === 'active' &&
-            channel.workspaceId === workspace.workspaceId &&
-            channel.credentialMode === 'per_user'
-          ) {
-            res.json({
-              kind: 'bound',
-              workspaceId: workspace.workspaceId,
-              tenantId: workspace.tenantId || '_',
-              channelId,
-            } satisfies SharedSlackRoute);
+      await tenantStorage.run(
+        { tenantId: workspace.tenantId, installation: 'inbound' },
+        async () => {
+          let channelId: string | null;
+          let retiredThread = false;
+          if (target.kind === 'thread') {
+            channelId = await deps.dispatch.thread(
+              workspace.workspaceId,
+              target.actorId,
+              target.externalThreadKey,
+            );
+            retiredThread = Boolean(channelId);
+            if (!channelId)
+              channelId =
+                (await deps.routes.resolve(workspace.workspaceId, target.externalChannelId))
+                  ?.channelId ?? null;
+          } else if (target.kind === 'run')
+            channelId = await deps.dispatch.run(workspace.workspaceId, target.runId);
+          else if (target.kind === 'link') channelId = await deps.dispatch.link(target.linkId);
+          else
+            channelId = await deps.dispatch.message(
+              workspace.workspaceId,
+              target.externalMessageKey,
+            );
+          if (channelId) {
+            const channel = await deps.channels.getAgentChannelMetadata(channelId);
+            if (
+              channel?.status === 'active' &&
+              channel.workspaceId === workspace.workspaceId &&
+              channel.credentialMode === 'per_user'
+            ) {
+              res.json({
+                kind: 'bound',
+                workspaceId: workspace.workspaceId,
+                tenantId: workspace.tenantId || '_',
+                channelId,
+              } satisfies SharedSlackRoute);
+              return;
+            }
+          }
+          if (target.kind !== 'thread') {
+            res.sendStatus(404);
             return;
           }
-        }
-        if (target.kind !== 'thread') {
-          res.sendStatus(404);
-          return;
-        }
-        const current = await deps.workspaces.read(workspace.workspaceId);
-        if (current?.status !== 'active' || !current.encryptedBotToken) {
-          res.sendStatus(404);
-          return;
-        }
-        res.json({
-          kind: retiredThread ? 'retired_thread' : 'unmapped',
-          workspace,
-          botToken: await decryptCredential(current.encryptedBotToken),
-        } satisfies SharedSlackRoute);
-      });
+          const current = await deps.workspaces.read(workspace.workspaceId);
+          if (current?.status !== 'active' || !current.encryptedBotToken) {
+            res.sendStatus(404);
+            return;
+          }
+          res.json({
+            kind: retiredThread ? 'retired_thread' : 'unmapped',
+            workspace,
+            botToken: await decryptCredential(current.encryptedBotToken),
+          } satisfies SharedSlackRoute);
+        },
+      );
     }),
     discover: global(async (req, res, { channels }) => {
       const workers = channels.slackApp?.gateway;
@@ -257,28 +267,33 @@ export function createSlackDispatchHandlers(deps: {
         res.sendStatus(204);
         return;
       }
-      await tenantStorage.run({ tenantId: workspace.tenantId }, async () => {
-        const current = await deps.workspaces.read(workspace.workspaceId);
-        if (current?.status !== 'active' || !current.encryptedBotToken) return;
-        const response = await deps.fetch('https://slack.com/api/auth.test', {
-          method: 'POST',
-          redirect: 'error',
-          headers: {
-            Authorization: `Bearer ${await decryptCredential(current.encryptedBotToken)}`,
-          },
-          signal: AbortSignal.timeout(app.requestTimeoutMs),
-        });
-        if (!response.ok) throw new Error('Slack credential verification unavailable');
-        const status = credentialStatus.parse(await readSlackJSON(response, app.maxResponseBytes));
-        if (status.ok) {
-          if (status.team_id !== current.teamId || status.user_id !== current.botUserId)
-            throw new Error('Slack credential identity changed');
-          return;
-        }
-        if (!status.error || !invalidCredentials.has(status.error))
-          throw new Error('Slack credential verification unavailable');
-        await deps.workspaces.disconnect(current.workspaceId, current.revision);
-      });
+      await tenantStorage.run(
+        { tenantId: workspace.tenantId, installation: 'inbound' },
+        async () => {
+          const current = await deps.workspaces.read(workspace.workspaceId);
+          if (current?.status !== 'active' || !current.encryptedBotToken) return;
+          const response = await deps.fetch('https://slack.com/api/auth.test', {
+            method: 'POST',
+            redirect: 'error',
+            headers: {
+              Authorization: `Bearer ${await decryptCredential(current.encryptedBotToken)}`,
+            },
+            signal: AbortSignal.timeout(app.requestTimeoutMs),
+          });
+          if (!response.ok) throw new Error('Slack credential verification unavailable');
+          const status = credentialStatus.parse(
+            await readSlackJSON(response, app.maxResponseBytes),
+          );
+          if (status.ok) {
+            if (status.team_id !== current.teamId || status.user_id !== current.botUserId)
+              throw new Error('Slack credential identity changed');
+            return;
+          }
+          if (!status.error || !invalidCredentials.has(status.error))
+            throw new Error('Slack credential verification unavailable');
+          await deps.workspaces.disconnect(current.workspaceId, current.revision);
+        },
+      );
       res.sendStatus(204);
     }),
   };

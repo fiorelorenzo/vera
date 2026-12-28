@@ -19,6 +19,7 @@ const {
   describeConnector,
 } = require('./tenantAgentParts');
 const { canReachConnector, isServiceServer, tenantAccess } = require('./tenantAccess');
+const { LEVELS, lostConnectors, lostLines, offeredLevels } = require('./ownAgentLevels');
 const ownAgents = require('./ownAgents');
 const { resolveRef, mayPick } = require('./tenantModel');
 const { logger, personAgentNameKey } = require('@librechat/data-schemas');
@@ -33,7 +34,6 @@ const LIMITS = Object.freeze({
   description: 160,
   instructions: 8000,
 });
-const LEVELS = Object.freeze(['read', 'prepare', 'write']);
 /** Every character that ends a line. */
 const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/;
 
@@ -66,17 +66,25 @@ async function reachableConnectors(user) {
   );
 }
 
-/** What the person may choose from, as the sheet shows it. */
-async function optionsFor(user) {
+/**
+ * What the person may choose from, as the sheet shows it: of each connector they reach, the levels it can offer now and why
+ * each other one is missing (`offeredLevels`).
+ * @param {object} user
+ * @param {object} config the request's app configuration, whose approval policy says what would ask
+ */
+async function optionsFor(user, config) {
   const owners = tenantAccess(user.tenantId)?.serverOwners ?? {};
-  const connectors = Object.entries(await reachableConnectors(user))
-    .map(([name, config]) => {
-      const { title, mine } = describeConnector(name, config, owners);
+  const reachable = await reachableConnectors(user);
+  const levels = await offeredLevels({ user, config }, reachable);
+  const connectors = Object.entries(reachable)
+    .map(([name, server]) => {
+      const { title, mine } = describeConnector(name, server, owners);
       return {
         server: name,
         label: title,
-        logo: config.iconPath || `/api/tenant/settings/logos/connector/${encodeURIComponent(name)}`,
+        logo: server.iconPath || `/api/tenant/settings/logos/connector/${encodeURIComponent(name)}`,
         mine,
+        ...levels[name],
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label));
@@ -322,8 +330,13 @@ async function saveDraft(user) {
   return { agent, dropped };
 }
 
-/** The person's agents and draft. Listing is also where a document left off by a failed write is mended. */
-async function listAgents(user) {
+/**
+ * The person's agents and draft, each with the connectors it has lost (`lost`, left out when none). Listing is also where a
+ * document left off by a failed write is mended.
+ * @param {object} user
+ * @param {'en' | 'it'} [language] the person's, for the line of a lost connector
+ */
+async function listAgents(user, language = 'en') {
   const documents = await ownAgents.listDocuments(user);
   const [agents, draft] = await Promise.all([
     db.listPersonAgents(user.id),
@@ -334,7 +347,21 @@ async function listAgents(user) {
   } catch (error) {
     logger.error(`[tenant/agents] could not mend the documents: ${error?.message ?? error}`);
   }
-  return { agents, draft };
+  const lost = await lostConnectors(
+    user,
+    [...agents, draft].filter(Boolean).flatMap((record) => record.connectors),
+  );
+  const gone = new Map(lost.map((each) => [each.server, each]));
+  const shown = (record) => {
+    const without = record.connectors.filter(({ server }) => gone.has(server));
+    if (without.length === 0) {
+      return record;
+    }
+    const each = without.map(({ server }) => gone.get(server));
+    const lines = lostLines(each, record.name, language);
+    return { ...record, lost: each.map((connector, at) => ({ ...connector, notice: lines[at] })) };
+  };
+  return { agents: agents.map(shown), draft: draft && shown(draft) };
 }
 
 const discardDraft = (user) => db.deletePersonAgentDraft(user.id);

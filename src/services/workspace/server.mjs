@@ -11,7 +11,7 @@
 //   VERA_WORKSPACE_HOST_DIR  WORKSPACE_DIR as the Docker daemon sees it on the host (a run's mounts are named there; compose.yml `VERA_WORKSPACE_HOST_DIR`)
 //   DOCKER_HOST              the sandbox guard's socket, `unix://...`; unset, the service runs no code (the file tools are unaffected)
 //   VERA_SANDBOX_IMAGE       the image a run executes in; none, no run
-//   VERA_DESKTOP_IMAGE       the image a desktop is of (`features.desktop`, experimental; `desktop.mjs`); none, no desktop
+//   VERA_DESKTOP_IMAGE       the image a desktop is of (`features.desktop`, experimental; `desktop.mjs`); none, no desktop. A voice has the desktop's tools at `/desktop/mcp` (`desktop-tools.mjs`)
 //   VERA_SANDBOX_SOCKETS     the directory of the sandbox egress service's sockets, absolute, the same path on the host and in this container (compose.yml); unset, a run has no way out
 //   BROKER_KEY_FILE, BROKER_URL, BROKER_PORT   how a run's keys are leased (`src/secrets/broker-key.mjs`): the key is this service's own (`sandbox-jobs.key`), which mints and ends a run's token and nothing else
 //
@@ -40,6 +40,7 @@ import { createSandbox } from "./sandbox.mjs";
 import { createDesktops, stayAwakeAt } from "./desktop.mjs";
 import { desktopRuntime } from "./desktop-runtime.mjs";
 import { createDrafts } from "./desktop-drafts.mjs";
+import { createDesktopTools } from "./desktop-tools.mjs";
 import { controlClient } from "../sandbox-egress/control.mjs";
 import { CHECK_KEY_FILE } from "../../shared/code-check.mjs";
 import { readServiceKey } from "../../secrets/service-key.mjs";
@@ -113,9 +114,12 @@ const erase = createErasureRoute({
   exporters: workspaceExporters({ dir, drafts, egress: egressControl }),
 });
 
+// The voice's five desktop tools, on a path of their own so that a voice mounts them apart from the file tools. Off, the address lists none.
+const desktopTools = createDesktopTools({ desktops, enabled: tenant.features.desktop, authorize: access.authorize, log });
 const server = serveMcp({
   port: PORT,
   token,
+  mounts: { "/desktop/mcp": { serverName: "desktop", tools: desktopTools.definitions, call: desktopTools.call } },
   // The code reader's way in for a project's check: a key of its own, which opens this and nothing else.
   keys: { "/v1/check": () => readServiceKey(join(clientsDir(), tenant.id), CHECK_KEY_FILE) },
   serverName: "workspace",

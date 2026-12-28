@@ -185,6 +185,7 @@ const EXPECTED_THROUGH_PERSON = [
   'GET /api/roles/PERSON',
   'GET /api/tenant/accounts',
   'GET /api/tenant/first-minutes',
+  'GET /api/tenant/library/rules',
   'GET /api/tenant/teams',
   'GET /api/tenant/teams/invitations',
   'GET /api/tenant/teams/x',
@@ -233,6 +234,7 @@ const EXPECTED_THROUGH_PERSON = [
   'POST /api/user/verify',
   'POST /api/user/verify/resend',
   'PUT /api/tenant/first-minutes',
+  'PUT /api/tenant/library/rules/x',
   'PUT /api/tenant/teams/x/members/x',
 ];
 const EXPECTED_THROUGH = [

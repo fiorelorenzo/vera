@@ -8557,7 +8557,10 @@ class GenerationJobManagerClass {
     return marked;
   }
 
-  /** Release exact provider proof after its canonical external terminal journal committed. */
+  /**
+   * Release exact provider proof after its canonical external terminal journal committed.
+   * A Stop and the run's own settlement both release it: the one that finds the job gone was overtaken, not refused.
+   */
   async finishProviderTerminalPersistence(
     streamId: string,
     expectedCreatedAt: number,
@@ -8587,7 +8590,10 @@ class GenerationJobManagerClass {
       )
         return false;
     }
-    return this.recordProviderExecutionDrain(streamId, expectedCreatedAt, providerExecutionId);
+    if (await this.recordProviderExecutionDrain(streamId, expectedCreatedAt, providerExecutionId))
+      return true;
+    /* The other releaser can finish between the read above and the record, taking the job with it. */
+    return (await this.jobStore.getJob(streamId)) == null;
   }
 
   /** Starts the initial provider owner only if account deletion, abort, or a

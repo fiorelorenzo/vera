@@ -72,7 +72,7 @@ const scheduleRunSchema: Schema<IScheduleRunDocument> = new Schema(
           _id: false,
           server: { type: String, required: true },
           agentId: { type: String },
-          detail: { type: String, enum: ['unattended_auth_required'] },
+          detail: { type: String, enum: ['unattended_auth_required', 'not_answering'] },
           reason: { type: String, enum: scheduledMCPFailureReasonSchema.options },
           recovery: {
             type: String,
@@ -92,6 +92,11 @@ const scheduleRunSchema: Schema<IScheduleRunDocument> = new Schema(
           },
         },
       ],
+      default: undefined,
+    },
+    /** TENANT-ONLY (LOR-1704): the connectors that did not answer, which the run went without. */
+    unanswered: {
+      type: [String],
       default: undefined,
     },
     droppedFileIds: {

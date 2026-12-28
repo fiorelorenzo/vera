@@ -283,6 +283,18 @@ describe('userGroup methods', () => {
       expect(types).toContain(PrincipalType.PUBLIC);
     });
 
+    /* TENANT-ONLY: a person account is not of the installation. */
+    it('gives a person account nothing but the grants that name it, group or not', async () => {
+      const user = await createTestUser({ role: SystemRoles.PERSON, idOnTheSource: 'person-ext' });
+      await Group.create({ name: 'Sales', source: 'local', memberIds: ['person-ext'] });
+
+      for (const role of [SystemRoles.PERSON, undefined]) {
+        expect(await methods.getUserPrincipals({ userId: user._id.toString(), role })).toEqual([
+          { principalType: PrincipalType.USER, principalId: user._id },
+        ]);
+      }
+    });
+
     it('includes group principals when user is a member', async () => {
       const user = await createTestUser({ idOnTheSource: 'user-ext-1' });
       const group = await Group.create({

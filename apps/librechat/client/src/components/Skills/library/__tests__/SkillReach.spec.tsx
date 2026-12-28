@@ -355,7 +355,7 @@ describe('a skill’s line, "Arriva a" and "Storia"', () => {
       }),
     );
     const reach = await reachBox();
-    expect(reach).toHaveTextContent('Voices and coding tools');
+    expect(reach).toHaveTextContent('Agents and coding tools');
     expect(within(reach).queryByRole('checkbox')).not.toBeInTheDocument();
     expect(
       screen.getByText(/^Product · built into the product, for everyone$/),
@@ -369,7 +369,7 @@ describe('a skill’s line, "Arriva a" and "Storia"', () => {
     world.library.canWrite = false;
     show(full());
     const reach = await reachBox();
-    await waitFor(() => expect(reach).toHaveTextContent('Voice Vera'));
+    await waitFor(() => expect(reach).toHaveTextContent('Agent Vera'));
     expect(within(reach).queryByRole('checkbox')).not.toBeInTheDocument();
     const history = await screen.findByRole('region', { name: 'History' });
     await within(history).findByText(/Changed by omp on devbox/);
