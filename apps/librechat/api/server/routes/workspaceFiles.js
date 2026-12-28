@@ -14,6 +14,7 @@ const {
 } = require('~/server/services/workspaceFiles');
 const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
+const { isPerson } = require('~/server/services/guestRole');
 
 /**
  * Product patch: the Files page's data (docs/develop/head/files.md, "The Files page").
@@ -45,7 +46,11 @@ function requireConfigured(_req, res, next) {
   return next();
 }
 
-const gate = [requireJwtAuth, requireSection('files'), requireConfigured];
+const filesSection = requireSection('files');
+/** Somebody only in a team holds no section: they have one folder of their own, which the service keeps them to (`person-http.mjs`). */
+const section = (req, res, next) => (isPerson(req.user) ? next() : filesSection(req, res, next));
+
+const gate = [requireJwtAuth, section, requireConfigured];
 
 /** Whether `value` is an object holding no name outside `allowed`. */
 const hasOnly = (value, allowed) =>
