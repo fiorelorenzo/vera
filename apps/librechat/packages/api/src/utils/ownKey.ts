@@ -24,6 +24,7 @@ import type { Model } from 'mongoose';
 import { resolveTenantPlaceholders } from './tenantPlaceholders';
 import { AWAY_MS, pause } from './subscriptionPrefix';
 import { ownKeyRecordOf } from './env';
+import { ownVendorOf } from './ownVendors';
 
 export const OWN_KEY_OFF_CODE = 'own_key_off';
 export const OWN_KEY_REFUSED_CODE = 'own_key_refused';
@@ -291,7 +292,9 @@ export async function ownKeyFor({
   }
   const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
   const bearer = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
-  const provider = base === '' || bearer === '' ? undefined : keyProviderOf(endpoint, model);
+  /* A person account reaches the product's own vendors alone, never a provider of the installation. */
+  const providerFor = only ? ownVendorOf : keyProviderOf;
+  const provider = base === '' || bearer === '' ? undefined : providerFor(endpoint, model);
   const email = String(user.email ?? '').trim();
   if (provider == null || (!only && isOutsiderRole(role)) || uid === '') {
     return none();

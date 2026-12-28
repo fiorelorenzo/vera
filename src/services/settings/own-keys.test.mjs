@@ -219,3 +219,45 @@ test("over HTTP: only the head's model client and the host services that spend i
   assert.equal((await call("/v1/accounts/keys/compat", { method: "DELETE", as: "bob:settings" })).status, 404);
   assert.deepEqual((await call("/v1/accounts/keys/compat", { method: "DELETE" })).json, { removed: true, provider: "compat" });
 });
+
+test("a person account adds, tries and removes a key of the product's vendors, at the vendor's own address, and reaches nothing else", async (t) => {
+  const tried = [];
+  const models = async (url, init) => {
+    tried.push({ url: String(url), auth: init.headers.authorization ?? init.headers["x-api-key"] ?? init.headers["x-goog-api-key"] });
+    return { ok: true, status: 200, json: async () => ({ output: [{ type: "message", content: [{ type: "output_text", text: "pong" }] }], usage: {} }), text: async () => "" };
+  };
+  // The installation's providers sit at an address of its own, which nothing of a person account's may reach.
+  const { r, dir } = await start(t, { tryKey: createKeyTry({ fetchImpl: models }) });
+  const PAT = { userId: "u-pat", address: "pat@outside.test", outside: true };
+  const HEAD = "h".repeat(40);
+  const server = createServer({
+    settings: {},
+    accounts: r.accounts,
+    bearer: () => HEAD,
+    identify: (headers, audiences = "settings", signers, outsiders) => {
+      if (![audiences].flat().includes(headers["x-vera-identity"]) || !outsiders) return { ok: false, status: 401, reason: "not for this door" };
+      return { ok: true, caller: PAT };
+    },
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const call = async (path, { method = "GET", body, as = "own-keys" } = {}) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${HEAD}`, "x-vera-identity": as, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, json: await res.json() };
+  };
+  const listed = (await call("/v1/accounts")).json;
+  assert.deepEqual([listed.accounts, listed.keys.offered.map((each) => each.provider), listed.keys.mine], [[], ["vendor-anthropic", "vendor-openai", "vendor-google"], []]);
+  assert.deepEqual((await call("/v1/accounts/keys", { method: "POST", body: { provider: "vendor-openai", key: SECRET } })).json, { provider: "vendor-openai" });
+  assert.deepEqual(tried, [{ url: "https://api.openai.com/v1/responses", auth: `Bearer ${SECRET}` }]);
+  assert.equal((await call("/v1/accounts/keys", { method: "POST", body: { provider: "compat", key: SECRET } })).status, 403, "no provider of the installation's");
+  assert.equal((await call("/v1/accounts/own-key?provider=vendor-openai", { as: "own-key" })).json.key, SECRET);
+  assert.deepEqual((await call("/v1/accounts/own-key?provider=compat", { as: "own-key" })).json, { provider: "compat", own: false });
+  assert.ok(!readFileSync(join(dir, "own-keys", "own-keys.json"), "utf8").includes(SECRET));
+  assert.equal((await call("/v1/accounts/jobs")).status, 401, "no other route takes them");
+  assert.equal((await call("/v1/accounts/keys/vendor-openai", { method: "DELETE" })).status, 200);
+  assert.deepEqual((await call("/v1/accounts/own-key?provider=vendor-openai", { as: "own-key" })).json, { provider: "vendor-openai", own: false });
+});

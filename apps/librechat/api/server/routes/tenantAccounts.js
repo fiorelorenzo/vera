@@ -24,13 +24,19 @@
  */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
-const { noteOwnKeyHolder, forgetOwnKeyHolder } = require('@librechat/api');
+const { noteOwnKeyHolder, forgetOwnKeyHolder, spendsOwnKeyOnly } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
-const { identityHeaders } = require('~/server/services/tenantIdentity');
+const { identityHeaders, OUTSIDE_AUDIENCES } = require('~/server/services/tenantIdentity');
 
 const router = express.Router();
 
 const AUDIENCE = 'settings';
+/** A person account reaches their own keys and nothing else: the list, adding (which tries the key) and removing, under an audience of its own. */
+const OUTSIDE_AUDIENCE = 'own-keys';
+const OUTSIDE_KINDS = ['list', 'addKey', 'removeKey'];
+/* The Settings service's doors that take somebody outside the installation: these routes, and the key's own read by the model client. */
+OUTSIDE_AUDIENCES.add(OUTSIDE_AUDIENCE);
+OUTSIDE_AUDIENCES.add('own-key');
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_REDIRECT_URL_CHARS = 4096;
 const TIMEOUT_MS = 30_000;
@@ -281,14 +287,15 @@ async function note(req, route, target, response, answer, noted) {
 
 router.use(async (req, res) => {
   const route = routeOf(req.method, req.path);
-  if (route == null) {
+  const outside = spendsOwnKeyOnly(req.user);
+  if (route == null || (outside && !OUTSIDE_KINDS.includes(route.kind))) {
     return refuse(res, 404, 'not_found', 'not found');
   }
   const target = plan(req, route);
   if (Array.isArray(target)) {
     return refuse(res, ...target);
   }
-  const identity = identityHeaders(req.user, { aud: AUDIENCE });
+  const identity = identityHeaders(req.user, { aud: outside ? OUTSIDE_AUDIENCE : AUDIENCE });
   if (Object.keys(identity).length === 0) {
     return refuse(
       res,

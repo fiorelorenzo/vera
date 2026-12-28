@@ -6,7 +6,8 @@ import type {
 } from '~/types';
 import { loadAnthropicVertexCredentials, getVertexCredentialOptions } from './vertex';
 import { checkUserKeyExpiry, isEnabled, mergeHeaders, subscriptionFetch } from '~/utils';
-import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
+import { markOwnKey, ownKeyFor, spendsOwnKeyOnly } from '~/utils/ownKey'; // TENANT-ONLY
+import { initializeOwnVendor } from '../ownVendor'; // TENANT-ONLY
 import { resolveEndpointRuntime } from '~/types';
 import { getLLMConfig } from './llm';
 
@@ -23,6 +24,15 @@ export async function initializeAnthropic(
 ): Promise<InitializeResultBase> {
   const { endpoint, model_parameters, db, signal } = params;
   const { appConfig, user, requestBody } = resolveEndpointRuntime(params);
+  /** TENANT-ONLY: a person account's client is their own key at the vendor's address, from nothing configured here. */
+  if (user != null && spendsOwnKeyOnly(user)) {
+    return initializeOwnVendor({
+      user,
+      endpoint,
+      modelParameters: model_parameters,
+      signal: params.signal,
+    });
+  }
   const { ANTHROPIC_API_KEY, ANTHROPIC_REVERSE_PROXY, PROXY } = process.env;
   const { key: expiresAt } = requestBody;
 
@@ -40,8 +50,6 @@ export async function initializeAnthropic(
     (vertexConfig && vertexConfig.enabled !== false) || isEnabled(process.env.ANTHROPIC_USE_VERTEX);
 
   if (useVertexAI) {
-    /** TENANT-ONLY: Vertex takes no key of a person's own, so a person account is refused. */
-    await ownKeyFor({ user, endpoint, keyless: true });
     // Load credentials with optional YAML config overrides
     const credentialOptions = vertexConfig ? getVertexCredentialOptions(vertexConfig) : undefined;
     credentials = await loadAnthropicVertexCredentials(credentialOptions);
@@ -100,11 +108,7 @@ export async function initializeAnthropic(
 
   const result = getLLMConfig(credentials, clientOptions);
   if (ownKey != null) {
-    markOwnKey(result.llmConfig, {
-      user,
-      endpoint,
-      model: model_parameters?.model as string,
-    });
+    markOwnKey(result.llmConfig);
   }
 
   /**

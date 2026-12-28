@@ -184,6 +184,7 @@ import { getAgentCheckpointer } from '~/agents/checkpointer';
 import type { LazyMongoSaver } from '~/agents/checkpointer';
 import { getPluginHookSource } from '~/agents/hooks/source';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
+import { ownVendorConfig } from '~/endpoints/ownVendor'; // TENANT-ONLY
 import { subscriptionFetch } from '~/utils/subscriptionPrefix';
 import { markOwnKey, ownKeyFor, ownKeyNeededError, spendsOwnKeyOnly } from '~/utils/ownKey'; // TENANT-ONLY
 import { createStepBudgetHook } from '~/agents/stepBudget';
@@ -1385,6 +1386,25 @@ function resolveSummarizationProvider(
     });
     /** TENANT-ONLY: summaries on another provider than the agent's are paid with the person's own key of it, where they have one. */
     const ownKey = headerContext.ownKeys?.get(rawProvider);
+    /** TENANT-ONLY: a person account's summarizer is its own key at the vendor's address; a key was read for no other provider. */
+    if (ownKey != null && spendsOwnKeyOnly(headerContext.user)) {
+      const { llmConfig, configOptions } = ownVendorConfig(
+        rawProvider,
+        ownKey,
+        {},
+        headerContext.user,
+      );
+      const {
+        model: _model,
+        modelName: _modelName,
+        ...paid
+      } = llmConfig as Record<string, unknown>;
+      if (configOptions) {
+        paid.configuration = configOptions;
+      }
+      markOwnKey(paid);
+      return { provider: overrideProvider, clientOverrides: paid as SummarizationClientOverrides };
+    }
     if (!customEndpointConfig) {
       const overrides = resolveBuiltInClientOverrides(
         overrideProvider,

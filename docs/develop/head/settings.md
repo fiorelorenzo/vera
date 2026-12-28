@@ -223,6 +223,8 @@ The services do the same for `{ userId, address, outside: true }` (`src/provider
 
 `api/server/services/__tests__/personPayer.walk.spec.js` lists from the sources every file that builds a model client, calls a paid service or reads an installation key, fails on one it does not know, and calls each as a person account with no key: the refusal, and no request to the model double. A new builder is added there with its case.
 
+**Their providers are the product's, not the installation's.** A person account brings a key for Anthropic, OpenAI or Google and no other: a short list in the product (`packages/api/src/utils/ownVendors.ts`, the same in `src/providers/own-vendors.mjs`), ids `vendor-*`, which a tenant file may not use. For them the three built-in initializers build the client with `initializeOwnVendor` (`endpoints/ownVendor.ts`): their key at the vendor's own address, and nothing the installation configured (no proxy or base URL, no header, no Vertex or Azure, no second credential from the SDKs' environment). Nothing is rendered for it, so no member sees an endpoint for it: whatever is written in `librechat.yaml` is listed to everybody. They list, add (which tries the key with one small call) and remove their keys on `/api/tenant/accounts` and `/api/tenant/accounts/keys`, signed under the audience `own-keys`; every other account route refuses them. There is no screen for it until a person account can load the app.
+
 ## The subscription prefix
 `docs/operate/subscription-proxy.md` and `docs/self-host/tenants.md` (kind `subscription`) have the host's half: each person signs in to their
 own Claude and ChatGPT (Codex) subscription from Settings, Accounts, the accounts live in the subscription proxy (CLIProxyAPI), and

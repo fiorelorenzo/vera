@@ -57,6 +57,10 @@ const PERSON_ROUTES = [
   ['POST', '/api/user/export/ticket'],
   ['GET', '/api/user/export/file'],
   ['GET', '/api/roles/PERSON'],
+  /* their own keys of the product's vendors: listed, added and removed (`routes/tenantAccounts.js` forwards nothing else for them) */
+  ['GET', '/api/tenant/accounts'],
+  ['POST', '/api/tenant/accounts/keys'],
+  ['DELETE', '/api/tenant/accounts/keys/:a'],
   ['*', '/api/tenant/first-minutes'],
   /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
   ['*', '/api/tenant/teams'],

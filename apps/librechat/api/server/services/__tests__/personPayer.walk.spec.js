@@ -73,6 +73,7 @@ const KNOWN = {
   'packages/api/src/endpoints/google/llm.ts': { because: BY_OPTIONS },
   'packages/api/src/endpoints/models.ts': { because: NO_CALL },
   'packages/api/src/endpoints/openai/config.ts': { because: BY_OPTIONS },
+  'packages/api/src/endpoints/ownVendor.ts': { called: 'OpenAI' },
   'packages/api/src/endpoints/openai/initialize.ts': { called: 'OpenAI' },
   'packages/api/src/files/mistral/crud.ts': {
     because: '`process.js` picks no configured OCR for a person account (`process.spec.js`)',
@@ -351,6 +352,30 @@ describe('a person account never spends the installation’s money', () => {
     expect(modelCalls).toEqual([]);
   });
 
+  it('builds their client at the vendor’s own address, with their key and nothing configured here', async () => {
+    const api = require('@librechat/api');
+    api.setTenantPlaceholderResolver((value) => value.replace('{{VERA_IDENTITY:own-key}}', 'signed'));
+    await api.noteOwnKeyHolder(uid, ['vendor-openai', 'vendor-anthropic', 'vendor-google']);
+    keyAnswer = { own: true, key: 'sk-pat-own' };
+    process.env.ANTHROPIC_USE_VERTEX = 'true';
+    const openai = await options('openAI', 'gpt-5.6');
+    const anthropic = await options('anthropic', 'claude-sonnet-5');
+    const google = await options('google', 'gemini-3.5-flash');
+    expect(openai.configOptions.baseURL).toBe('https://api.openai.com/v1');
+    expect(anthropic.llmConfig.anthropicApiUrl).toBe('https://api.anthropic.com');
+    expect(anthropic.llmConfig.clientOptions.baseURL).toBe('https://api.anthropic.com');
+    for (const built of [openai, anthropic, google]) {
+      const said = JSON.stringify(built);
+      expect(said).toContain('sk-pat-own');
+      expect(said).not.toContain(INSTALLATION);
+      expect(said).not.toContain(base);
+    }
+    await expect(options('openAI', 'gpt-5')).rejects.toThrow(NEEDED);
+    for (const vendor of ['vendor-openai', 'vendor-anthropic', 'vendor-google']) {
+      await api.forgetOwnKeyHolder(uid, vendor);
+    }
+  });
+
   it('ends a turn whose key was removed in the middle of it, before the next call', async () => {
     const api = require('@librechat/api');
     const { initializeModel } = require('@librechat/agents');
@@ -359,11 +384,11 @@ describe('a person account never spends the installation’s money', () => {
       signedFor.push(who.role);
       return value.replace('{{VERA_IDENTITY:own-key}}', 'signed');
     });
-    await api.noteOwnKeyHolder(uid, ['openai']);
+    await api.noteOwnKeyHolder(uid, ['vendor-openai']);
     keyAnswer = { own: true, key: 'sk-pat-own' };
-    const { llmConfig, configOptions } = await options('openAI', 'gpt-5');
+    const { llmConfig, configOptions } = await options('openAI', 'gpt-5.6');
     expect(llmConfig.apiKey).toBe('sk-pat-own');
-    await api.forgetOwnKeyHolder(uid, 'openai');
+    await api.forgetOwnKeyHolder(uid, 'vendor-openai');
     keyAnswer = { own: false };
     const model = initializeModel({
       provider: 'openAI',
