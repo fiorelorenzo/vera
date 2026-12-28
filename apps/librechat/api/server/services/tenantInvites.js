@@ -128,12 +128,18 @@ const teamInvites = () => require('./tenantTeamInvites').defaultTeamInvites();
  *   roleExists: (name: string) => Promise<boolean>,
  *   deleteAllUserSessions: (query: { userId: unknown }) => Promise<unknown>,
  *   updateUser?: (userId: unknown, update: object) => Promise<unknown>,
+ *   mailOn?: () => boolean,
+ *   mayJoinInstallation?: (userId: unknown) => Promise<boolean>,
  *   now?: () => number,
  * }} deps `updateUser` writes an account through the head's own method, which also drops the cached document; a spec lets it fall back to a plain update.
  */
 function createInvites(deps) {
   const { Token, User, createUser, roleExists, deleteAllUserSessions } = deps;
   const now = deps.now ?? Date.now;
+  const mailOn = deps.mailOn ?? (() => require('./tenantMail').mailOn());
+  const mayJoinInstallation =
+    deps.mayJoinInstallation ??
+    ((userId) => require('./tenantTeamPermissions').mayJoinInstallation(userId));
   const Invited = () => deps.Invited ?? invitedModel();
   const updateAccount =
     deps.updateUser ?? ((userId, update) => User.updateOne({ _id: userId }, { $set: update }));
@@ -243,9 +249,13 @@ function createInvites(deps) {
   }
 
   /**
-   * Makes a link. `kind` is `invite` (the address must be in a declared role and have no account yet) or `reset` (the address
-   * must have a password account). Any earlier link of the same kind for the address stops working.
-   * @returns {Promise<{ ok: true, token: string, kind: string, email: string, role: string | null, expiresAt: Date } | { ok: false, status: number, code: string }>}
+   * Makes a link. `kind` is `invite` (the address must be in a declared role and have no account of the installation yet) or
+   * `reset` (the address must have a password account of the installation). Any earlier link of the same kind for the address
+   * stops working.
+   *
+   * A person account is not the installation's to open: no reset link is made for one (they ask for their own, by mail), and an
+   * invite of theirs is `mailOnly`, a token for their mailbox that the caller never shows.
+   * @returns {Promise<{ ok: true, token: string, kind: string, email: string, role: string | null, expiresAt: Date, mailOnly?: boolean } | { ok: false, status: number, code: string }>}
    */
   async function mint({ actor, email: rawEmail, kind }) {
     if (!tenantActive() || tenantAccess() === null) {
@@ -275,13 +285,21 @@ function createInvites(deps) {
     }
     const ended = account?.accessEndedAt != null;
     const role = rosterRoleOf(email);
+    const person = isPerson(account);
+    if (person && kind === 'reset') {
+      return failure(403, 'person_account');
+    }
     if (kind === 'invite') {
       if (!role) {
         return failure(409, 'no_role');
       }
       /* A person's own account of a listed address is taken into the installation by this invitation. */
-      if (account && !ended && !isPerson(account)) {
+      if (account && !ended && !person) {
         return failure(409, 'has_account');
+      }
+      /* With a password to sign in by, mail is the only way the link can reach them and nobody else. */
+      if (person && passwordsOn() && !mailOn()) {
+        return failure(409, 'needs_mail');
       }
     } else {
       if (!passwordsOn()) {
@@ -319,7 +337,15 @@ function createInvites(deps) {
     logger.info(
       `[tenant/invites] ${kind} link made for ${email} by ${String(actor?.id ?? actor?._id ?? '')}`,
     );
-    return { ok: true, token, kind, email, role: role?.name ?? null, expiresAt };
+    return {
+      ok: true,
+      token,
+      kind,
+      email,
+      role: role?.name ?? null,
+      expiresAt,
+      ...(person ? { mailOnly: true } : {}),
+    };
   }
 
   /** What the page behind a link needs to say, or null for any link that does not work (unknown, used, expired). */
@@ -366,6 +392,10 @@ function createInvites(deps) {
       role: role?.name ?? null,
       passwords: passwordsOn(),
       expiresAt: record.expiresAt,
+      /* A person account is taken in as it is: they accept signed in, or, one whose access was ended, sign in after. */
+      ...(kind === 'invite' && isPerson(account)
+        ? { hasAccount: true, ended: account.accessEndedAt != null }
+        : {}),
     };
   }
 
@@ -401,12 +431,79 @@ function createInvites(deps) {
     return { ok: true, kind: 'verify', userId: account._id, email: claimed.email };
   }
 
+  /** Whether the address the link of `token` was made for holds a person account. */
+  async function holdsPersonAccount(token) {
+    const query = claimable(token);
+    const record = query
+      ? await installationWork('sign-in', () => Token.findOne(query, 'email').lean())
+      : null;
+    if (!record) {
+      return false;
+    }
+    return isPerson(
+      await installationWork('sign-in', () => User.findOne({ email: record.email }, 'role').lean()),
+    );
+  }
+
+  /**
+   * An invite of an address that holds a person account: the account is taken into the installation as it is, so nothing of how
+   * it signs in changes and nobody is signed in. A live one accepts signed in as itself (`signedInAs`), past its second factor;
+   * one whose access was ended has no session to show, and signs in after with what it had. Its teams come first: the
+   * installation is a team of its own, and a person is in one.
+   */
+  async function takeIn(token, signedInAs) {
+    const query = claimable(token);
+    const record = query
+      ? await installationWork('sign-in', () => Token.findOne(query).lean())
+      : null;
+    if (!record) {
+      return failure(404, 'invalid_link');
+    }
+    const { email } = record;
+    if (await require('./tenantErasure').isErasingAddress(email)) {
+      return failure(409, 'erasing');
+    }
+    const account = await installationWork('sign-in', () =>
+      User.findOne({ email }, '_id role accessEndedAt').lean(),
+    );
+    const role = rosterRoleOf(email);
+    if (!role || !isPerson(account)) {
+      return failure(404, 'invalid_link');
+    }
+    if (await require('./tenantErasureRecords').isErased(account._id)) {
+      return failure(409, 'erasing');
+    }
+    const ended = account.accessEndedAt != null;
+    if (!ended && String(account._id) !== String(signedInAs ?? '')) {
+      return failure(409, 'sign_in_to_accept');
+    }
+    if (!(await mayJoinInstallation(account._id))) {
+      return failure(409, 'leave_teams_first');
+    }
+    /* Claimed last, so a refusal above leaves the link, and atomically, so it works once. */
+    const claimed = await installationWork('sign-in', () => Token.findOneAndDelete(query).lean());
+    if (!claimed) {
+      return failure(404, 'invalid_link');
+    }
+    await updateAccount(account._id, {
+      ...(ended ? { ...LIFT, credentialsChangedAt: new Date(now()) } : {}),
+      role: await headRoleOf(role),
+    });
+    if (ended) {
+      await deleteAllUserSessions({ userId: account._id });
+      await liftAddress(email);
+    }
+    logger.info(`[tenant/invites] invite used for ${email} (a person account taken in)`);
+    return { ok: true, kind: 'join', userId: account._id, email };
+  }
+
   /**
    * Uses a link: sets the password the person typed. An invite makes the account (the role read from the file now) and a reset
    * changes the password and ends that person's other sessions. The record is claimed first, atomically, so a link works once.
+   * A person account is given no password by any of them but its own mailed reset.
    * @returns {Promise<{ ok: true, kind: string, userId: unknown, email: string } | { ok: false, status: number, code: string }>}
    */
-  async function redeem({ token, password, name }) {
+  async function redeem({ token, password, name, signedInAs }) {
     const pending = await pendingType(token);
     if (pending === TYPES.verify) {
       return confirmAddress(token);
@@ -417,6 +514,9 @@ function createInvites(deps) {
     /* A guest's link needs no company password door: the guest's own is the one it signs in by. */
     if (!passwordsOn() && pending !== GUEST_TYPE) {
       return failure(400, 'passwords_off');
+    }
+    if (pending === TYPES.invite && (await holdsPersonAccount(token))) {
+      return takeIn(token, signedInAs);
     }
     if (!passwordOk(password)) {
       return failure(400, 'weak_password');
@@ -461,17 +561,18 @@ function createInvites(deps) {
       }
       if (kind === 'reset') {
         const account = await installationWork('sign-in', () =>
-          User.findOne({ email }, '_id provider accessEndedAt').lean(),
+          User.findOne({ email }, '_id role provider accessEndedAt').lean(),
         );
+        /* A link that came by mail proves the address too. */
+        const mailed = claimed.metadata?.get?.('mailed') ?? claimed.metadata?.mailed;
         if (
           !account ||
           account.accessEndedAt != null ||
-          (account.provider ?? 'local') !== 'local'
+          (account.provider ?? 'local') !== 'local' ||
+          (isPerson(account) && mailed !== true)
         ) {
           return failure(404, 'invalid_link');
         }
-        /* A link that came by mail proves the address too. */
-        const mailed = claimed.metadata?.get?.('mailed') ?? claimed.metadata?.mailed;
         /* The cutoff retires every token issued before now, sessions or not: who changes a password may have been broken into. */
         await updateAccount(account._id, {
           password: hash,
@@ -490,6 +591,11 @@ function createInvites(deps) {
       );
       if (!role || (earlier && earlier.accessEndedAt == null && !isPerson(earlier))) {
         return failure(404, 'invalid_link');
+      }
+      /* The account was made while the link was being used: it is theirs, and no password is set on it. */
+      if (isPerson(earlier)) {
+        await restore();
+        return failure(409, 'sign_in_to_accept');
       }
       if (earlier && (await require('./tenantErasureRecords').isErased(earlier._id))) {
         await restore();
@@ -561,10 +667,14 @@ function createInvites(deps) {
         expiresAt: record.expiresAt,
       }));
     const listed = rosteredEmails();
+    /* A listed person with a person account has none of the installation yet: what their row offers is the invite. */
     const accounts =
       listed.length > 0
         ? await installationWork('invitation-list', () =>
-            User.find({ email: { $in: listed }, accessEndedAt: null }, 'email').lean(),
+            User.find(
+              { email: { $in: listed }, accessEndedAt: null, role: { $ne: SystemRoles.PERSON } },
+              'email',
+            ).lean(),
           )
         : [];
     return {

@@ -24,9 +24,20 @@ function onceKey(mail: MailState | undefined): TranslationKeys {
 export function LinkPanel({ made, language }: { made: MadeLink; language: string }) {
   const t = useLocalize();
   const [copied, setCopied] = useState(false);
+  if (!made.link) {
+    return (
+      <>
+        <p className="text-sm font-medium">
+          {t('com_tenant_settings_people_link_private', { email: made.email })}
+        </p>
+        <MailNote mail={made.mail} />
+      </>
+    );
+  }
+  const link = made.link;
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(made.link);
+      await navigator.clipboard.writeText(link);
       setCopied(true);
     } catch {
       // No clipboard (an insecure page): the field is selected, so the person can copy it by hand.
@@ -47,7 +58,7 @@ export function LinkPanel({ made, language }: { made: MadeLink; language: string
           spellCheck={false}
           aria-label={t('com_tenant_settings_people_link_field', { email: made.email })}
           className={`${CONTROL} min-w-0 flex-1 basis-60 font-mono text-xs`}
-          value={made.link}
+          value={link}
           onFocus={(e) => e.currentTarget.select()}
         />
         <Button type="button" variant="outline" className="min-h-11" onClick={copy}>

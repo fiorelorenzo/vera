@@ -60,6 +60,8 @@ describe('invite and reset links', () => {
   let Session;
   let Role;
   let clock;
+  let mail;
+  let mayJoin;
   let invites;
   let createUser;
 
@@ -83,6 +85,8 @@ describe('invite and reset links', () => {
         .map((m) => m.deleteMany({})),
     );
     clock = Date.now();
+    mail = true;
+    mayJoin = true;
     createUser = jest.fn((data) => User.create(data));
     invites = createInvites({
       Token,
@@ -90,6 +94,8 @@ describe('invite and reset links', () => {
       createUser,
       roleExists: async (name) => (await Role.exists({ name })) !== null,
       deleteAllUserSessions: ({ userId }) => Session.deleteMany({ user: userId }),
+      mailOn: () => mail,
+      mayJoinInstallation: async () => mayJoin,
       now: () => clock,
     });
   });
@@ -195,26 +201,6 @@ describe('invite and reset links', () => {
       expect(member.guestExpiresAt).toBeNull();
       expect(member.accessEndedAt).toBeNull();
       expect(isAccessEnded(member, clock + 400 * 24 * 60 * 60 * 1000)).toBe(false);
-    });
-
-    it('takes a person account of a listed address into its role, so nobody stays stuck outside', async () => {
-      await Role.create({ name: 'Support', permissions: {} });
-      const own = await User.create({
-        email: 'sam@example.com',
-        provider: 'local',
-        username: 'sam-own',
-        name: 'sam',
-        role: 'PERSON',
-        emailVerified: true,
-      });
-      const made = await invite('boss@example.com', 'sam@example.com');
-      expect(made).toMatchObject({ ok: true, role: 'Support' });
-      expect(await invites.inspect(made.token)).toMatchObject({ ok: true, kind: 'invite' });
-      expect(await invites.redeem({ token: made.token, password: FIRST })).toMatchObject({
-        ok: true,
-        userId: own._id,
-      });
-      expect((await User.findById(own._id).lean()).role).toBe('Support');
     });
 
     it('is used once even when two people open it at the same moment', async () => {
@@ -569,6 +555,125 @@ describe('invite and reset links', () => {
         status: 404,
       });
       expect(await User.countDocuments({})).toBe(0);
+    });
+  });
+
+  /* A person account is its person's: nothing here sets its password, signs anybody into it or hands anybody a link to it. */
+  describe('an address that holds a person account', () => {
+    const own = (extra = {}) =>
+      User.create({
+        email: 'sam@example.com',
+        provider: 'local',
+        username: 'sam-own',
+        name: 'sam',
+        role: 'PERSON',
+        emailVerified: true,
+        password: bcrypt.hashSync(FIRST, 4),
+        ...extra,
+      });
+    const stored = (id) => User.findById(id).select('+password').lean();
+
+    beforeEach(() => Role.create({ name: 'Support', permissions: {} }));
+
+    it('gets no reset link from an administrator', async () => {
+      await own();
+      expect(await reset('boss@example.com', 'sam@example.com')).toMatchObject({
+        ok: false,
+        status: 403,
+        code: 'person_account',
+      });
+      expect(await Token.countDocuments({})).toBe(0);
+    });
+
+    it('is invited by mail alone, and not at all where no mail is sent', async () => {
+      await own();
+      mail = false;
+      expect(await invite('boss@example.com', 'sam@example.com')).toMatchObject({
+        ok: false,
+        code: 'needs_mail',
+      });
+      mail = true;
+      expect(await invite('boss@example.com', 'sam@example.com')).toMatchObject({
+        ok: true,
+        mailOnly: true,
+      });
+      expect(await invite('boss@example.com', 'sue@example.com')).not.toHaveProperty('mailOnly');
+    });
+
+    it('is taken in only signed in as itself, and keeps its password', async () => {
+      const account = await own();
+      const made = await invite('boss@example.com', 'sam@example.com');
+      expect(await invites.inspect(made.token)).toMatchObject({ hasAccount: true, ended: false });
+
+      for (const signedInAs of [undefined, new mongoose.Types.ObjectId()]) {
+        expect(
+          await invites.redeem({ token: made.token, password: SECOND, signedInAs }),
+        ).toMatchObject({ ok: false, status: 409, code: 'sign_in_to_accept' });
+      }
+      expect((await stored(account._id)).role).toBe('PERSON');
+
+      expect(
+        await invites.redeem({ token: made.token, password: SECOND, signedInAs: account._id }),
+      ).toMatchObject({ ok: true, kind: 'join' });
+      const taken = await stored(account._id);
+      expect(taken.role).toBe('Support');
+      expect(bcrypt.compareSync(FIRST, taken.password)).toBe(true);
+      expect(await invites.inspect(made.token)).toMatchObject({ ok: false, status: 404 });
+    });
+
+    it('stays out while it is in a team of its own, and the link stays good', async () => {
+      const account = await own();
+      const made = await invite('boss@example.com', 'sam@example.com');
+      mayJoin = false;
+      expect(await invites.redeem({ token: made.token, signedInAs: account._id })).toMatchObject({
+        ok: false,
+        code: 'leave_teams_first',
+      });
+      expect((await stored(account._id)).role).toBe('PERSON');
+      mayJoin = true;
+      expect(await invites.redeem({ token: made.token, signedInAs: account._id })).toMatchObject({
+        ok: true,
+      });
+    });
+
+    it('whose access was ended is opened again with what it signed in with, and no new password', async () => {
+      const account = await own({ accessEndedAt: new Date(clock - 1000) });
+      const made = await invite('boss@example.com', 'sam@example.com');
+      expect(await invites.redeem({ token: made.token, password: SECOND })).toMatchObject({
+        ok: true,
+        kind: 'join',
+      });
+      const taken = await stored(account._id);
+      expect(taken.accessEndedAt).toBeNull();
+      expect(bcrypt.compareSync(FIRST, taken.password)).toBe(true);
+    });
+
+    it('is not opened by a link made for the address before it had the account', async () => {
+      const made = await invite('boss@example.com', 'sam@example.com');
+      const account = await own();
+      expect(await invites.redeem({ token: made.token, password: SECOND })).toMatchObject({
+        ok: false,
+        code: 'sign_in_to_accept',
+      });
+      expect(bcrypt.compareSync(FIRST, (await stored(account._id)).password)).toBe(true);
+    });
+
+    it('takes no password from a reset an administrator was shown before', async () => {
+      const account = await own({ role: 'Support' });
+      const made = await reset('boss@example.com', 'sam@example.com');
+      await User.updateOne({ _id: account._id }, { $set: { role: 'PERSON' } });
+      expect(await invites.redeem({ token: made.token, password: SECOND })).toMatchObject({
+        ok: false,
+        status: 404,
+      });
+      expect(bcrypt.compareSync(FIRST, (await stored(account._id)).password)).toBe(true);
+    });
+
+    it('is listed as having no account of the installation, so the row offers the invite', async () => {
+      await own();
+      expect((await invites.list(actor('boss@example.com'))).accounts).not.toContain(
+        'sam@example.com',
+      );
     });
   });
 

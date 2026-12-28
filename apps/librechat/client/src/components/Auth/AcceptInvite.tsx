@@ -7,6 +7,7 @@ import type { TLoginLayoutContext } from '~/common';
 import { useLocalize } from '~/hooks';
 import TeamInvite, { baseHref, InviteEnded } from './TeamInvite';
 import type { TeamLink } from './TeamInvite';
+import JoinInvite from './JoinInvite';
 import useLang from '~/hooks/useLang';
 import { formatDay } from '~/utils/format';
 
@@ -27,6 +28,9 @@ type Seen = {
   passwords: boolean;
   /** For a guest: the day it stops working. */
   guestUntil?: string;
+  /** For an invite: the address holds a person account, and whether its access was ended. */
+  hasAccount?: boolean;
+  ended?: boolean;
 };
 type Phase =
   | { name: 'checking' }
@@ -258,6 +262,17 @@ export default function AcceptInvite() {
           {localize('com_tenant_invite_submit_verify')}
         </Button>
       </div>
+    );
+  }
+
+  if (passwords && phase.link.hasAccount) {
+    return (
+      <JoinInvite
+        link={phase.link}
+        token={token}
+        go={(to) => navigation.go(to)}
+        onInvalid={() => setPhase({ name: 'invalid' })}
+      />
     );
   }
 

@@ -6,13 +6,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
-import { apiBaseUrl, request, setTokenHeader } from 'librechat-data-provider';
+import { apiBaseUrl, request } from 'librechat-data-provider';
 import { Button, Input, SecretInput } from '@librechat/client';
 import type { TranslationKeys } from '~/hooks';
 import type { InvitedRole } from '~/data-provider/Teams';
 import { TeamSees } from '~/components/Teams/TeamInvitations';
-import { endSessionClientState } from '~/hooks/AuthContext';
-import { useLogoutUserMutation } from '~/data-provider';
+import { useInviteSession } from './useInviteSession';
 import TeamMark from '~/components/Teams/TeamMark';
 import { invitedRoleNames } from '~/components/Teams/model';
 import { useLocalize } from '~/hooks';
@@ -33,8 +32,6 @@ export type TeamLink = {
 };
 
 type Form = { name: string; password: string };
-/** Whose session this browser holds: not yet known, nobody's, or an address with its bearer. */
-type Session = undefined | null | { email: string; token: string };
 
 const statusOf = (error: unknown): number | undefined =>
   (error as { response?: { status?: number } } | null)?.response?.status;
@@ -82,11 +79,14 @@ export default function TeamInvite({
 }) {
   const localize = useLocalize();
   const navigate = useNavigate();
-  const [session, setSession] = useState<Session>(undefined);
   const [hasAccount, setHasAccount] = useState(link.hasAccount);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<TranslationKeys | null>(null);
-  const logout = useLogoutUserMutation();
+  const {
+    session: held,
+    signOut: leave,
+    signingOut,
+  } = useInviteSession(go, () => setFailure('com_tenant_invite_error_failed'));
   const {
     register,
     handleSubmit,
@@ -97,53 +97,19 @@ export default function TeamInvite({
   const goRef = useRef(go);
   goRef.current = go;
 
-  useEffect(() => {
-    let live = true;
-    /* This page is outside the app, so it asks who is signed in the way the app does when it opens. */
-    request
-      .refreshToken()
-      .then((answer: { token?: string; user?: { email?: string } } | undefined) => {
-        if (!live) return;
-        const email = answer?.user?.email;
-        if (!answer?.token || !email) {
-          setSession(null);
-        } else if (email.toLowerCase() === invited && link.guest) {
-          /* The invited guest stays: the form below is what makes their account a person's. */
-          setSession(null);
-        } else if (email.toLowerCase() === invited) {
-          /* Signed in as who was invited: the invitation waits in the app. */
-          goRef.current(`${baseHref()}c/new`);
-        } else {
-          setSession({ email, token: answer.token });
-        }
-      })
-      .catch(() => live && setSession(null));
-    return () => {
-      live = false;
-    };
-  }, [invited, link.guest]);
+  const self = held != null && held.email.toLowerCase() === invited;
+  /* Signed in as who was invited: the invitation waits in the app. */
+  const waits = self && !link.guest;
+  /* The invited guest stays: the form below is what makes their account a person's. */
+  const session = self && link.guest ? null : held;
 
-  /* The app's own sign-out and its cleanup, so nothing of the account that leaves is left for the one that joins. */
+  useEffect(() => {
+    if (waits) goRef.current(`${baseHref()}c/new`);
+  }, [waits]);
+
   const signOut = () => {
-    if (!session) return;
     setFailure(null);
-    setTokenHeader(session.token);
-    logout.mutate(undefined, {
-      onSuccess: ({ redirect }) => {
-        endSessionClientState();
-        setTokenHeader(undefined);
-        if (redirect) {
-          /* The company's sign-out page: without it the next sign-in would be the same account again. */
-          go(redirect);
-          return;
-        }
-        setSession(null);
-      },
-      onError: () => {
-        endSessionClientState();
-        setFailure('com_tenant_invite_error_failed');
-      },
-    });
+    leave();
   };
 
   const submit = async (data: Form) => {
@@ -182,7 +148,7 @@ export default function TeamInvite({
     }
   };
 
-  if (session === undefined) {
+  if (session === undefined || waits) {
     return (
       <p role="status" className="text-text-secondary mt-6 text-center text-sm">
         {localize('com_tenant_invite_checking')}
@@ -214,7 +180,7 @@ export default function TeamInvite({
           type="button"
           variant="outline"
           className="min-h-11"
-          loading={logout.isLoading}
+          loading={signingOut}
           onClick={signOut}
         >
           {localize('com_teams_link_switch')}

@@ -29,6 +29,13 @@ async function inATeam(person) {
   return (await db.findMembershipsOfUser(String(person.id ?? person._id))).length > 0;
 }
 
+/**
+ * Whether an account in no role of the installation may be taken into it: the installation is a team, so their made teams
+ * must be left or handed on first.
+ */
+const mayJoinInstallation = async (userId) =>
+  secondTeamAllowed() || (await db.findMembershipsOfUser(String(userId))).length === 0;
+
 /** Whether an account in no role of the installation is in more teams than it may be, asked after one was added. */
 const inTooManyTeams = async (userId) =>
   !secondTeamAllowed() && (await db.findMembershipsOfUser(userId)).length > 1;
@@ -80,4 +87,12 @@ async function mayInvite(person, team, address) {
   );
 }
 
-module.exports = { teamsOn, mayJoinTeam, inTooManyTeams, mayMakeTeam, inviteReach, mayInvite };
+module.exports = {
+  teamsOn,
+  mayJoinTeam,
+  mayJoinInstallation,
+  inTooManyTeams,
+  mayMakeTeam,
+  inviteReach,
+  mayInvite,
+};
