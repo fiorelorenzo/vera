@@ -4349,6 +4349,8 @@ export type TStartupConfig = {
    * picker and the voice mention; a new chat then opens on the spec marked `default`. Absent on a head that predates it: shown.
    */
   voicePicker?: boolean;
+  /** TENANT-ONLY: the signed-in person makes agents of their own. Absent: the pages of those are not offered. */
+  ownAgents?: boolean;
   /**
    * Product patch: the groups (one per account, plan or key) with only the models the signed-in person may use, for
    * the composer's model chip and a project's default model. Empty: the voice's own model only.

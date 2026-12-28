@@ -2,7 +2,8 @@
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Each person's Vera").
  *
  * How she looks, for this person: a few faces, all of them on request, then colour and details. Each choice is saved at once;
- * what is not chosen stays the installation's.
+ * what is not chosen stays the installation's. The sheet of a person's own agent draws the same choices, with any character
+ * and none worn until one is picked.
  */
 import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -11,6 +12,7 @@ import { Button } from '@librechat/client';
 import type { CharacterId, FaceAccessory, FaceStyle } from '~/components/Face/ids';
 import type { FaceLook } from '~/components/Face/look';
 import type { VeraChange, VeraLook } from '~/data-provider';
+import type { TranslationKeys } from '~/hooks';
 import { ChoiceList, ToggleChip } from '~/components/TenantSettings/Choices';
 import {
   ACCESSORY_NAMES,
@@ -49,11 +51,13 @@ export default function VeraLookSection({
   onSettle,
   labelledBy,
   reset = true,
+  characters: offered = { few: FEW, all: WOMEN },
+  startingLabel = 'com_vera_look_starting',
 }: {
   /** What she wears now: the starting look with this person's parts over it. */
-  look: FaceLook;
+  look: Partial<FaceLook>;
   own: VeraLook;
-  starting: FaceLook;
+  starting: Partial<FaceLook>;
   faceStyle: FaceStyle;
   onChange: (change: VeraChange, later?: boolean) => void;
   onSettle: () => void;
@@ -61,6 +65,10 @@ export default function VeraLookSection({
   labelledBy?: string;
   /** Whether the way back to how she was set up is offered. */
   reset?: boolean;
+  /** The faces offered first, and on request. */
+  characters?: { few: readonly CharacterId[]; all: readonly CharacterId[] };
+  /** What the choice of no colour and no accessory of one's own reads. */
+  startingLabel?: TranslationKeys;
 }) {
   const localize = useLocalize();
   const headingId = useId();
@@ -70,8 +78,12 @@ export default function VeraLookSection({
   const ownGlasses = useOwnGlasses(look.character);
 
   /* The one she wears is always among the few, in the last place when it is not one of them. */
-  const few = FEW.includes(look.character) ? FEW : [...FEW.slice(0, -1), look.character];
-  const characters: readonly CharacterId[] = all ? WOMEN : few;
+  const worn = look.character;
+  const few =
+    worn === undefined || offered.few.includes(worn)
+      ? offered.few
+      : [...offered.few.slice(0, -1), worn];
+  const characters: readonly CharacterId[] = all ? offered.all : few;
   const set = (key: keyof VeraLook, value: string | boolean | null, later?: boolean) =>
     onChange({ part: 'look', key, value }, later);
 
@@ -110,23 +122,25 @@ export default function VeraLookSection({
         >
           {localize(all ? 'com_vera_look_fewer' : 'com_vera_look_more')}
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          className="min-h-11"
-          aria-expanded={details}
-          aria-controls={details ? detailsId : undefined}
-          onClick={() => setDetails((shown) => !shown)}
-        >
-          {localize('com_vera_look_details')}
-          <ChevronDown
-            aria-hidden="true"
-            className={cn(
-              'ml-1.5 size-4 motion-safe:transition-transform',
-              details && 'rotate-180',
-            )}
-          />
-        </Button>
+        {worn === undefined ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11"
+            aria-expanded={details}
+            aria-controls={details ? detailsId : undefined}
+            onClick={() => setDetails((shown) => !shown)}
+          >
+            {localize('com_vera_look_details')}
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(
+                'ml-1.5 size-4 motion-safe:transition-transform',
+                details && 'rotate-180',
+              )}
+            />
+          </Button>
+        )}
         {reset && Object.keys(own).length > 0 ? (
           <Button
             type="button"
@@ -151,7 +165,7 @@ export default function VeraLookSection({
                   value={own.color ?? STARTING}
                   onChange={(next) => set('color', next === STARTING ? null : next, walking())}
                   options={[
-                    { value: STARTING, label: localize('com_vera_look_starting') },
+                    { value: STARTING, label: localize(startingLabel) },
                     ...FACE_COLORS.map((color) => ({
                       value: color,
                       label: localize(COLOR_NAMES[color]),
@@ -184,7 +198,7 @@ export default function VeraLookSection({
                       set('accessory', next === STARTING ? null : next, walking())
                     }
                     options={[
-                      { value: STARTING, label: localize('com_vera_look_starting') },
+                      { value: STARTING, label: localize(startingLabel) },
                       ...(['none', ...FACE_ACCESSORIES.filter((v) => v !== 'none')] as const).map(
                         (value: FaceAccessory) => ({
                           value,

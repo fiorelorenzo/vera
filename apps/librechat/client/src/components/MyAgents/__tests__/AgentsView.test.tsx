@@ -27,6 +27,7 @@ jest.mock('librechat-data-provider', () => ({
 }));
 jest.mock('~/data-provider', () => ({
   ...jest.requireActual('~/data-provider/Vera'),
+  ...jest.requireActual('~/data-provider/OwnAgents'),
   useGetStartupConfig: () => ({
     data: {
       voicePicker: !mockPickerOff,

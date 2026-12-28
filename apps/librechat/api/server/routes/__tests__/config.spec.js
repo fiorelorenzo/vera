@@ -1924,6 +1924,21 @@ describe('GET /api/config for several people', () => {
     expect(await flag()).toBe(false);
   });
 
+  it('says a person makes agents of their own only with the switch on', async () => {
+    process.env.TENANT_ACCESS = JSON.stringify(access);
+    mockGetAppConfig.mockResolvedValue(baseAppConfig);
+    const config = async () =>
+      (await request(createApp(person('sam@example.com'))).get('/api/config')).body;
+
+    expect((await config()).ownAgents).toBeUndefined();
+    process.env.VERA_OWN_AGENTS = 'true';
+    try {
+      expect((await config()).ownAgents).toBe(true);
+    } finally {
+      delete process.env.VERA_OWN_AGENTS;
+    }
+  });
+
   it('tells each person whether they see the voice picker, and opens a new chat on their start voice when they do not', async () => {
     process.env.TENANT_ACCESS = JSON.stringify({
       ...access,

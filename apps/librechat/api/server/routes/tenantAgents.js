@@ -15,7 +15,8 @@
  *   DELETE /api/tenant/agents/draft        { ok }
  *   DELETE /api/tenant/agents/:id          { ok }
  *
- * `dropped` names the servers asked for that the person does not reach now. A refusal is `{ error, code }`.
+ * `dropped` names the servers asked for that the person does not reach now. A refusal is `{ error, code }`, with `field`
+ * where it is about one field of the sheet.
  */
 const express = require('express');
 const { personLanguage } = require('@librechat/api');
@@ -42,7 +43,8 @@ const answer = (work) => async (req, res) => {
     return res.json(await work(req));
   } catch (error) {
     if (error instanceof agents.AgentRefusal) {
-      return res.status(error.status).json({ error: error.message, code: error.code });
+      const { message, code, field } = error;
+      return res.status(error.status).json({ error: message, code, ...(field && { field }) });
     }
     logger.error(`[tenant/agents] ${req.method} failed: ${error?.message ?? error}`);
     return res.status(500).json({ error: 'could not do that' });

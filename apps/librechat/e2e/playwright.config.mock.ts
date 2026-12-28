@@ -165,6 +165,8 @@ const vanillaOverrides = {
   /* TENANT-ONLY: the specs make accounts of their own and expect the chat: they are made without the first minutes, and
      `first-minutes.spec.ts` puts its own account in them (`docs/develop/head/new-chat.md`, "The first minutes"). */
   TENANT_FIRST_MINUTES: 'false',
+  /* TENANT-ONLY: people make agents of their own (`own-agents.spec.ts`); with none made, nothing else looks different. */
+  VERA_OWN_AGENTS: 'true',
   VERA_TENANT_ID: E2E_TENANT_ID,
   TRUST_TENANT_HEADER: 'true',
   ALLOW_PASSKEY_LOGIN: 'true',

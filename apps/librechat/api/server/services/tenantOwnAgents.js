@@ -38,13 +38,15 @@ const LIMITS = Object.freeze({
 const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/;
 
 class AgentRefusal extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, field) {
     super(message);
     this.status = status;
     this.code = code;
+    /** The field of the sheet the refusal is about, where one request carries several. */
+    this.field = field;
   }
 }
-const invalid = (code, message) => new AgentRefusal(400, code, message);
+const invalid = (code, message, field) => new AgentRefusal(400, code, message, field);
 const conflict = (code, message) => new AgentRefusal(409, code, message);
 const notFound = () => new AgentRefusal(404, 'not_found', 'there is no such agent');
 const noDraft = () => new AgentRefusal(404, 'no_draft', 'there is no draft');
@@ -94,14 +96,14 @@ async function optionsFor(user, config) {
 /** A text of the sheet, trimmed and within its length. */
 function text(field, value) {
   if (typeof value !== 'string') {
-    throw invalid('invalid', `${field} is a text`);
+    throw invalid('invalid', `${field} is a text`, field);
   }
   const trimmed = value.trim();
   if (field === 'name' && LINE_BREAK.test(trimmed)) {
-    throw invalid('line_break', 'a name is one line');
+    throw invalid('line_break', 'a name is one line', field);
   }
   if (trimmed.length > LIMITS[field]) {
-    throw invalid('too_long', `${field} holds at most ${LIMITS[field]} characters`);
+    throw invalid('too_long', `${field} holds at most ${LIMITS[field]} characters`, field);
   }
   return trimmed;
 }
@@ -112,7 +114,7 @@ function parts(field, value, values) {
     !isObject(value) ||
     !Object.entries(value).every(([key, part]) => isLookOrAnswerPart(values, key, part))
   ) {
-    throw invalid('unknown_value', `${field} has no such value`);
+    throw invalid('unknown_value', `${field} has no such value`, field);
   }
   return known(value, values);
 }

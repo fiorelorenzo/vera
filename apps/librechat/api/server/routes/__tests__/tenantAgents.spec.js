@@ -236,6 +236,14 @@ it.each([
   expect(res.body.code).toBe(code);
 });
 
+it('names the field a refusal is about, where one request carries several', async () => {
+  await as('ada').post('/draft', { empty: true });
+  const res = await as('ada')
+    .put({ name: 'Scout', instructions: 'x'.repeat(8001) })
+    .expect(400);
+  expect(res.body).toMatchObject({ code: 'too_long', field: 'instructions' });
+});
+
 it('holds an agent to thirty connectors', async () => {
   const servers = Array.from({ length: 31 }, (_, n) => `s${n}`);
   process.env.TENANT_ACCESS = JSON.stringify({

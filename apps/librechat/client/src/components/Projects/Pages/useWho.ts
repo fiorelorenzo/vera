@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import type { ProjectPageEntry } from '~/data-provider';
-import { isOwnVoice } from '~/components/Nav/Favorites/voiceFavorites';
+import { isOwnVoice } from '~/utils/ownAgents';
 import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
 import useLang from '~/hooks/useLang';
