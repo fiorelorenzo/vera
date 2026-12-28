@@ -156,9 +156,12 @@ async function labelsOf(groupBy, keys, language) {
   }
   try {
     if (groupBy === 'voice') {
-      const agents = await mongoose.models.Agent?.find({ id: { $in: present.map(storedAgentId) } })
-        .select('id name')
-        .lean();
+      /* The names of what the report's rows are of, read after the report's own scope. */
+      const agents = await installationWork('admin-usage', () =>
+        mongoose.models.Agent?.find({ id: { $in: present.map(storedAgentId) } })
+          .select('id name')
+          .lean(),
+      );
       const names = new Map((agents ?? []).map((agent) => [agent.id, agent.name]));
       return new Map(
         present.flatMap((key) => {
@@ -168,9 +171,11 @@ async function labelsOf(groupBy, keys, language) {
       );
     }
     if (groupBy === 'person') {
-      const users = await mongoose.models.User?.find({ _id: { $in: present } })
-        .select('name username email')
-        .lean();
+      const users = await installationWork('admin-usage', () =>
+        mongoose.models.User?.find({ _id: { $in: present } })
+          .select('name username email')
+          .lean(),
+      );
       return new Map(
         (users ?? []).map((u) => [String(u._id), u.name || u.username || u.email || null]),
       );

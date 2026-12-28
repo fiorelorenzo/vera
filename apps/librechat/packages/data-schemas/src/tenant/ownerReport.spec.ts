@@ -167,6 +167,18 @@ describe('the report', () => {
     ]);
   });
 
+  it("says a team's record read with neither its team nor the person it is about", async () => {
+    const teams = tenantCollection(mongoose.connection.collection('veramemberships'));
+    await asPerson('ada', async () => {
+      await teams.findOne({ teamId: 't1' });
+      await teams.findOne({ userId: 'ada' });
+      await teams.findOne({ roles: 'owner' });
+      await teams.findOne({ userId: 'bob' });
+    });
+
+    expect(reports().map(({ why }) => why)).toEqual(['unnamed', 'another']);
+  });
+
   it('says a record inserted with no owner and a native query apart', async () => {
     await asPerson('ada', () => Message.create({ text: 'no owner' }));
     await asPerson('ada', async () => {

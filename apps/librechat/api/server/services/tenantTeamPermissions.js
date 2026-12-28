@@ -9,6 +9,7 @@ const { teamPermissions } = require('@librechat/api');
 const { can, tenantActive, tenantAccess } = require('~/server/services/tenantAccess');
 const { isOutsider } = require('~/server/services/guestRole');
 const { isAccessEnded } = require('~/server/services/accessEnded');
+const { installationWork } = require('@librechat/data-schemas');
 const db = require('~/models');
 
 /** The installation has teams: `features.teams` of the tenant file. */
@@ -72,7 +73,10 @@ async function mayInvite(person, team, address) {
     return false;
   }
   return (
-    reach === 'anybody' || (await db.findUser({ email: address.toLowerCase() }, '_id')) != null
+    reach === 'anybody' ||
+    (await installationWork('directory', () =>
+      db.findUser({ email: address.toLowerCase() }, '_id'),
+    )) != null
   );
 }
 

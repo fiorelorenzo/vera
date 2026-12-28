@@ -733,8 +733,10 @@ const primeFiles = async (options) => {
   // Get all files first
   /* TENANT-ONLY: where the access filter below runs, the files are read before it cuts them to what this person reaches. */
   const filtered = Boolean(req?.user?.id && agentId) && !isEphemeralAgentId(agentId);
+  /* With no filter after it, the read is of the person's own files. */
+  const own = !filtered && req?.user?.id ? { user: req.user.id } : {};
   const load = () =>
-    getFiles({ file_id: { $in: Array.from(candidateFileIds) } }, null, { text: 0 });
+    getFiles({ file_id: { $in: Array.from(candidateFileIds) }, ...own }, null, { text: 0 });
   const allFiles = (await (filtered ? installationWork('grant-check', load) : load())) ?? [];
 
   // Filter by access if user and agent are provided

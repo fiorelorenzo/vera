@@ -382,7 +382,12 @@ export function createChannelHandlers(deps: ChannelDependencies): {
           res.status(404).json({ error: 'channel_not_found' });
           return;
         }
-        await tenantStorage.run({ tenantId: channel.tenantId || undefined }, async () => {
+        /* TENANT-ONLY: an event from outside, found by the channel's own id. */
+        const inbound = {
+          tenantId: channel.tenantId || undefined,
+          installation: 'inbound' as const,
+        };
+        await tenantStorage.run(inbound, async () => {
           const loaded = await deps.config(req, channel);
           if (!loaded?.enabled) {
             res.status(404).json({ error: 'channels_disabled' });

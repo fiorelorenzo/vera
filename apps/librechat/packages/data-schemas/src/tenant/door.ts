@@ -101,7 +101,13 @@ export const SHARED_KINDS: Record<SharedKind, Kind> = {
     record: 'promptgroups',
     named: ['_id'],
     changes: ['prompts'],
-    brings: { prompts: { groupId: (group) => group._id } },
+    /* A route that names a prompt hands its group in with it (`canAccessPromptViaGroup`). */
+    brings: {
+      prompts: {
+        groupId: (group) => group._id,
+        _id: (group) => (group.prompt as Plain | undefined)?._id,
+      },
+    },
   },
   mcpServer: { record: 'mcpservers', named: ['_id', 'serverName'], brings: {} },
   codeEnvironment: { record: 'codeenvironments', named: ['_id'], brings: {} },

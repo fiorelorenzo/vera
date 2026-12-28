@@ -513,11 +513,14 @@ export function createPromptMethods(
     }
 
     const PromptGroup = mongoose.models.PromptGroup as Model<IPromptGroupDocument>;
-    const result = await PromptGroup.findByIdAndUpdate(
-      groupId,
-      { $inc: { numberOfGenerations: 1 } },
-      { new: true, select: 'numberOfGenerations' },
-    ).lean();
+    /* TENANT-ONLY: a counter of uses, which whoever may see the group moves. The caller checked that. */
+    const result = await installationWork('installation-record', () =>
+      PromptGroup.findByIdAndUpdate(
+        groupId,
+        { $inc: { numberOfGenerations: 1 } },
+        { new: true, select: 'numberOfGenerations' },
+      ).lean(),
+    );
 
     if (!result) {
       throw new Error('Prompt group not found');
@@ -568,8 +571,8 @@ export function createPromptMethods(
         .select('-__v')
         .exec();
 
-      newPromptGroup = (await PromptGroup.findByIdAndUpdate(
-        newPromptGroup!._id,
+      newPromptGroup = (await PromptGroup.findOneAndUpdate(
+        { _id: newPromptGroup!._id, author },
         { productionId: newPrompt!._id },
         { new: true },
       )
