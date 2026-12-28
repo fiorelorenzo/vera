@@ -36,7 +36,14 @@ export interface TeamMethods {
   /** Puts a removed membership back as it was. */
   restoreMembership: (membership: MembershipRecord) => Promise<void>;
   /** Passes on every team `userId` alone owns: to the longest-standing administrator, else member, else it closes. */
-  handOnTeamsOf: (userId: string) => Promise<TeamHandOn[]>;
+  handOnTeamsOf: (userId: string, rules?: HandOnRules) => Promise<TeamHandOn[]>;
+}
+
+export interface HandOnRules {
+  /** Those of `userIds` who can own a team: an account that ended, a guest's or one being erased cannot. */
+  eligible?: (userIds: string[]) => Promise<string[]>;
+  /** Run before a team nobody can own is closed. */
+  closing?: (teamId: string) => Promise<unknown>;
 }
 
 export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMethods {
@@ -45,6 +52,8 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
 
   /** The installation's own team, made once: a second start finds it, and two starting together leave one. */
   async function ensureHomeTeam(): Promise<void> {
+    /* The unique index is what keeps one: two heads start together in an update, and it may not be there yet. */
+    await teams().createIndexes();
     try {
       await teams().updateOne(
         { kind: 'home' },
@@ -108,7 +117,7 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     await memberships().create(membership);
   };
 
-  const handOnTeamsOf: TeamMethods['handOnTeamsOf'] = async (userId) => {
+  const handOnTeamsOf: TeamMethods['handOnTeamsOf'] = async (userId, rules = {}) => {
     const handed: TeamHandOn[] = [];
     for (const held of await findMembershipsOfUser(userId)) {
       const teamId = String(held.teamId);
@@ -116,14 +125,19 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
       if (team == null) {
         continue;
       }
-      const others = (await listTeamMembers(teamId)).filter(
+      let others = (await listTeamMembers(teamId)).filter(
         (member) => String(member.userId) !== userId,
       );
+      if (rules.eligible) {
+        const able = new Set(await rules.eligible(others.map((member) => String(member.userId))));
+        others = others.filter((member) => able.has(String(member.userId)));
+      }
       if (others.some((member) => member.roles.includes('owner'))) {
         continue;
       }
       const heir = others.find((member) => member.roles.includes('administrator')) ?? others[0];
       if (heir == null) {
+        await rules.closing?.(teamId);
         await closeTeam(teamId);
       } else {
         await setMembershipRoles(teamId, String(heir.userId), ['owner', ...heir.roles]);
