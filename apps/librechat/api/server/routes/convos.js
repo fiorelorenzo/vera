@@ -85,6 +85,8 @@ const assistantClients = {
   [EModelEndpoint.assistants]: require('~/server/services/Endpoints/assistants'),
 };
 
+const { outsiderDelete } = require('~/server/services/outsiderTurn'); // TENANT-ONLY
+
 const router = express.Router();
 const archiveAllHandler = createArchiveAllHandler({ archiveAllConvos: db.archiveAllConvos });
 const archiveHandler = createArchiveHandler({
@@ -513,7 +515,8 @@ async function deleteOwnerConversationPersistence(userId, filter, tenantId, chec
   return { ...result, conversationIds: targets };
 }
 
-router.delete('/', configMiddleware, async (req, res) => {
+/** TENANT-ONLY: `outsiderDelete` keeps somebody only in a team to one conversation of theirs. */
+router.delete('/', outsiderDelete, configMiddleware, async (req, res) => {
   let filter = {};
   const { conversationId, source, thread_id, endpoint } = req.body?.arg ?? {};
 
