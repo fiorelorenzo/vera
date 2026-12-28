@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -18,6 +18,7 @@ const PROJECT = 'a'.repeat(24);
 const mockCreate = jest.fn(async () => ({ _id: PROJECT, name: 'March event' }));
 const mockShare = jest.fn();
 const mockAsk = jest.fn();
+const mockArm = jest.fn();
 let mockMayShare = true;
 let mockPrincipals: object[] = [];
 let mockJobs: { activeJobIds: string[]; waitingJobIds?: string[] } = { activeJobIds: [] };
@@ -63,6 +64,7 @@ jest.mock('~/data-provider', () => ({
   useProjectWorkQuery: () => ({ data: { links: [], connectors: [] } }),
   useProjectPagesQuery: () => ({ refetch: () => Promise.resolve() }),
   useActiveJobs: () => ({ data: mockJobs }),
+  useArmFirstBrief: () => ({ mutateAsync: mockArm, isLoading: false }),
 }));
 jest.mock('~/components/MyAgents/useVeraFace', () => ({ __esModule: true, default: () => ({}) }));
 jest.mock('~/components/Face', () => ({ Face: () => null }));
@@ -90,6 +92,7 @@ beforeEach(() => {
   mockCreate.mockClear();
   mockShare.mockReset();
   mockAsk.mockClear();
+  mockArm.mockReset().mockResolvedValue({});
   mockMayShare = true;
   mockPrincipals = [];
   mockJobs = { activeJobIds: [] };
@@ -153,12 +156,26 @@ const question = () =>
 const composer = () => screen.getByRole('textbox', { name: 'com_ui_project_first_title' });
 
 describe('the first question', () => {
-  it('sends the words to a chat of the project', () => {
+  it('arms with the words, then sends them to a chat of the project', async () => {
     question();
     fireEvent.change(composer(), { target: { value: ' A dinner in March ' } });
     fireEvent.click(screen.getByRole('button', { name: 'com_nav_send_message' }));
-    expect(mockAsk).toHaveBeenCalledWith(PROJECT, 'A dinner in March');
+    await waitFor(() => expect(mockAsk).toHaveBeenCalledWith(PROJECT, 'A dinner in March'));
+    expect(mockArm).toHaveBeenCalledWith('A dinner in March');
+    expect(mockArm.mock.invocationCallOrder[0]).toBeLessThan(mockAsk.mock.invocationCallOrder[0]);
     expect(readFirstBrief(PROJECT)?.text).toBe('A dinner in March');
+  });
+
+  it('sends nothing when the person left before it was armed', async () => {
+    let armed: (answer: object) => void = () => undefined;
+    mockArm.mockReturnValue(new Promise((done) => (armed = done)));
+    const { unmount } = question();
+    fireEvent.change(composer(), { target: { value: 'A dinner' } });
+    fireEvent.click(screen.getByRole('button', { name: 'com_nav_send_message' }));
+    unmount();
+    await act(async () => armed({}));
+    expect(mockAsk).not.toHaveBeenCalled();
+    expect(readFirstBrief(PROJECT)).toBeNull();
   });
 
   it('says the brief is being written while the turn runs', () => {

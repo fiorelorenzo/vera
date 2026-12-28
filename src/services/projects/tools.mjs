@@ -120,7 +120,7 @@ export function createTools({ projects, authorize, repositories = async () => []
         const id = target(args, caller, { write: true });
         if (args.path === BRIEF) {
           if (typeof args.content !== "string" || !args.content.trim()) throw new ProjectError("invalid", "the brief changes only when the person accepts: use propose_brief_change");
-          const written = await projects.writeFirstBrief(caller, id, args.content, actorOf(caller, ctx));
+          const written = await projects.writeFirstBrief(caller, id, args.content, actorOf(caller, ctx), ctx.conversationId);
           return ok({ path: BRIEF, version: written.files[0].version, saved: written.commit !== null });
         }
         const path = writable(text(args, "path"), caller);
