@@ -43,16 +43,25 @@ const KNOWN = {
   'api/app/clients/tools/util/handleTools.js': { calls: 5, called: 'paid tools' },
   'api/server/controllers/agents/client.js': { calls: 5, because: BY_OPTIONS },
   'api/server/controllers/tools.js': { calls: 1, because: NO_CALL },
-  'api/server/middleware/moderateText.js': { calls: 1, because: 'the moderation endpoint is free of charge' },
+  'api/server/middleware/moderateText.js': {
+    calls: 1,
+    because: 'the moderation endpoint is free of charge',
+  },
   'api/server/routes/codeModels.js': { calls: 3, because: BY_OPTIONS },
   'api/server/services/Config/EndpointService.js': { calls: 2, because: NO_CALL },
   'api/server/services/Endpoints/agents/initialize.js': { calls: 1, because: NO_CALL },
   'api/server/services/Endpoints/assistants/initalize.js': { calls: 1, called: 'assistants' },
-  'api/server/services/Endpoints/azureAssistants/initialize.js': { calls: 1, called: 'Azure assistants' },
+  'api/server/services/Endpoints/azureAssistants/initialize.js': {
+    calls: 1,
+    called: 'Azure assistants',
+  },
   'api/server/services/Files/Audio/STTService.js': { calls: 2, called: 'speech to text' },
   'api/server/services/Files/Audio/TTSService.js': { calls: 3, called: 'text to speech' },
   'api/server/services/Files/VectorDB/crud.js': { calls: 1, called: 'embeddings' },
-  'api/server/services/Files/strategies.js': { calls: 2, because: '`process.js` picks no configured OCR for a person account (`process.spec.js`)' },
+  'api/server/services/Files/strategies.js': {
+    calls: 2,
+    because: '`process.js` picks no configured OCR for a person account (`process.spec.js`)',
+  },
   'api/server/services/ToolService.js': { calls: 1, called: 'code execution' },
   'api/server/services/firstMinutes.js': { calls: 2, because: BY_OPTIONS },
   'api/server/services/quickPrompts/model.js': { calls: 3, because: BY_OPTIONS },
@@ -78,8 +87,14 @@ const KNOWN = {
   'packages/api/src/endpoints/openai/config.ts': { calls: 3, because: BY_OPTIONS },
   'packages/api/src/endpoints/ownVendor.ts': { calls: 3, called: 'OpenAI' },
   'packages/api/src/endpoints/openai/initialize.ts': { calls: 2, called: 'OpenAI' },
-  'packages/api/src/files/mistral/crud.ts': { calls: 2, because: '`process.js` picks no configured OCR for a person account (`process.spec.js`)' },
-  'packages/api/src/files/provision/service.ts': { calls: 1, because: 'sends files to the code sandbox; embeddings go through `uploadVectors`' },
+  'packages/api/src/files/mistral/crud.ts': {
+    calls: 2,
+    because: '`process.js` picks no configured OCR for a person account (`process.spec.js`)',
+  },
+  'packages/api/src/files/provision/service.ts': {
+    calls: 1,
+    because: 'sends files to the code sandbox; embeddings go through `uploadVectors`',
+  },
   'packages/api/src/files/rag.ts': { calls: 1, called: 'document search' },
   'packages/api/src/files/rag/context.ts': { calls: 1, called: 'document search' },
   'packages/api/src/files/rag/search.ts': { calls: 1, called: 'document search' },
@@ -392,7 +407,10 @@ describe('a person account never spends the installation’s money', () => {
       Object.fromEntries(Object.entries(KNOWN).map(([file, { calls }]) => [file, calls])),
     );
     for (const [file, { called, because }] of Object.entries(KNOWN)) {
-      expect([file, called == null ? because != null : CASES[called] != null]).toEqual([file, true]);
+      expect([file, called == null ? because != null : CASES[called] != null]).toEqual([
+        file,
+        true,
+      ]);
     }
   });
 
