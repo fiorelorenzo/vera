@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse, stringify } from "yaml";
+import { prepareChange } from "../../services/settings/changes.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { TEAMS_REFUSAL, knowsPersonAccounts, teamsRefusal } from "./teams.mjs";
 
@@ -41,14 +42,17 @@ test("this release says it knows person accounts", () => {
   assert.equal(knowsPersonAccounts(repo), true);
 });
 
-test("the loader refuses a tenant file that turns teams on", () => {
+test("the loader and Settings refuse a tenant file that turns teams on", async () => {
   const dir = mkdtempSync(join(tmpdir(), "teams-tenant-"));
   const was = process.env.VERA_STATE;
   process.env.VERA_STATE = dir;
   try {
-    const tenant = parse(readFileSync(join(repo, "examples/tenants/example/tenant.yaml"), "utf8"));
-    writeFileSync(join(dir, "tenant.yaml"), stringify({ ...tenant, features: { ...tenant.features, teams: true } }));
+    const text = readFileSync(join(repo, "examples/tenants/example/tenant.yaml"), "utf8");
+    const tenant = parse(text);
+    const on = stringify({ ...tenant, features: { ...tenant.features, teams: true } });
+    writeFileSync(join(dir, "tenant.yaml"), on);
     assert.throws(() => loadTenant(dir), (err) => err.message.endsWith(TEAMS_REFUSAL));
+    await assert.rejects(prepareChange({ text, afterText: on, trusted: true }), (err) => err.message === TEAMS_REFUSAL);
   } finally {
     if (was === undefined) delete process.env.VERA_STATE;
     else process.env.VERA_STATE = was;
