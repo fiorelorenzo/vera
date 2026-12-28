@@ -76,6 +76,7 @@ const ROLE_READS = {
   'api/server/services/Files/Audio/getCustomConfigSpeech.js': [['principals'], 1, 0],
   'api/server/services/Files/Audio/getVoices.js': [['principals'], 1, 0],
   'api/server/services/Files/Code/process.js': [['principals'], 1, 0],
+  'api/server/services/Files/permissions.js': [['principals'], 1, 0],
   'api/server/services/MCP.js': [['principals'], 12, 0],
   'api/server/services/OboPolicyService.js': [['sum'], 1, 0],
   'api/server/services/Responses.js': [['record'], 2, 0],
