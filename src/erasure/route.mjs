@@ -55,7 +55,7 @@ export function erasurePerson(headers, { tenant, key, secret, now }) {
   if (!ACCOUNT_ID.test(userId)) return { ok: false, status: 400, reason: "not an account id" };
   // Without the tenant file nobody knows who the owner is, and the owner is never erased.
   if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
-  if (userId === tenant.access?.ownerUserId || (!outside && email === normalizeEmail(ownerEmail(tenant)))) return { ok: false, status: 403, reason: "the installation's owner is not erased" };
+  if (userId === tenant.access?.ownerUserId || email === normalizeEmail(ownerEmail(tenant))) return { ok: false, status: 403, reason: "the installation's owner is not erased" };
   return { ok: true, person: { userId, email, addresses, ...(outside ? { outside } : {}), opaque: secret ? opaqueIdOf(userId, secret) : "erased-unnamed" } };
 }
 
