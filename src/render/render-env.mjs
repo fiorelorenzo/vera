@@ -19,6 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
+import { renderOutsiderBase } from "./render-prompt.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
 import { appsSandbox } from "../tenant/apps-host.mjs";
 import { DEFAULT_PLANNING_PORT, DEFAULT_SESSION_DAYS, MAIL_PASSWORD_REF, OIDC_SESSION_SECRET_REF, PLANNING_CREDENTIAL, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, isProjectsService, loopbackServerPort } from "../tenant/tenant.mjs";
@@ -426,6 +427,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     tenantTexts: tenantTextsValue(tenant),
     // Only read inside the `face` block, which only renders with `features.face`.
     faceJson: faceValue(tenant),
+    // Only read inside the `teams` block.
+    outsiderBaseJson: `'${JSON.stringify(renderOutsiderBase()).replaceAll("'", "\\u0027")}'`,
     // Only read inside the `outside` block, which only renders with `features.outside`.
     outsideJson: outsideValue(tenant),
     // Only read inside the `pictures` block, which renders when a voice has `pictures: true`.

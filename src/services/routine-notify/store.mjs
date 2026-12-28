@@ -24,7 +24,7 @@ export function createStore({ mongo, ownerUserId }) {
       return db
         .collection("scheduleruns")
         .find({ user: owner, status: { $in: OUTCOMES }, updatedAt: { $gte: cursor } })
-        .project({ scheduleId: 1, status: 1, error: 1, conversationId: 1, updatedAt: 1 })
+        .project({ scheduleId: 1, status: 1, error: 1, mcp: 1, unanswered: 1, conversationId: 1, updatedAt: 1 })
         .sort({ updatedAt: 1 })
         .limit(200)
         .toArray();

@@ -4,18 +4,21 @@
  * The agents the signed-in person made for themselves. The person is `req.user` of the verified session, never a query or a
  * body: somebody else's agent is not found, an administrator's asking included, and a guest has none. A saved agent runs
  * (`services/ownAgents.js`), is its person's alone (`services/ownAgentDoors.js`), is a voice to the host services and holds its
- * connectors at their levels (`services/ownAgentLevels.js`); no page makes one yet, so every route answers 404 unless
- * `VERA_OWN_AGENTS` is `true`.
+ * connectors at their levels (`services/ownAgentLevels.js`). The Agents page makes them (`client/src/components/MyAgents`);
+ * every route answers 404 unless `VERA_OWN_AGENTS` is `true`.
  *
  *   GET    /api/tenant/agents              { agents, draft }; an agent that lost a connector says which (`lost`)
  *   GET    /api/tenant/agents/options      { connectors: [{ server, label, logo, mine, levels, missing }], look, answer, limits }
- *   POST   /api/tenant/agents/draft        { empty: true } | { from: id } | { edit: id }: { draft, dropped }; { sentence } is 501
- *   PUT    /api/tenant/agents/draft        any of name, description, look, answer, instructions, model, connectors: { draft, dropped }
- *   POST   /api/tenant/agents/draft/save   { agent, dropped }
+ *   POST   /api/tenant/agents/draft        { empty: true } | { from: id } | { edit: id, version }: { draft, dropped }; { sentence } is 501
+ *   PUT    /api/tenant/agents/draft        { draft: id } and any of name, description, look, answer, instructions, model,
+ *                                          connectors: { draft, dropped }
+ *   POST   /api/tenant/agents/draft/save   { draft: id }: { agent, dropped }
  *   DELETE /api/tenant/agents/draft        { ok }
  *   DELETE /api/tenant/agents/:id          { ok }
  *
- * `dropped` names the servers asked for that the person does not reach now. A refusal is `{ error, code }`.
+ * `dropped` names the servers asked for that the person does not reach now. A refusal is `{ error, code }`, with `field`
+ * where it is about one field of the sheet, and `current`, the record as it is now, where the request was made of an older
+ * one (`draft_changed`: another draft is in its place; `agent_changed`: the agent was saved since `version`).
  */
 const express = require('express');
 const { personLanguage } = require('@librechat/api');
@@ -30,7 +33,6 @@ const missing = (res) => res.status(404).json({ error: 'not found', code: 'not_f
 
 router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
-  /* Closed until a page makes agents: delete this line to open the routes. */
   if (process.env.VERA_OWN_AGENTS !== 'true') return missing(res);
   return next();
 });
@@ -42,7 +44,10 @@ const answer = (work) => async (req, res) => {
     return res.json(await work(req));
   } catch (error) {
     if (error instanceof agents.AgentRefusal) {
-      return res.status(error.status).json({ error: error.message, code: error.code });
+      const { message, code, field, current } = error;
+      return res
+        .status(error.status)
+        .json({ error: message, code, ...(field && { field }), ...(current && { current }) });
     }
     logger.error(`[tenant/agents] ${req.method} failed: ${error?.message ?? error}`);
     return res.status(500).json({ error: 'could not do that' });
@@ -58,17 +63,34 @@ router.get(
   configMiddleware,
   answer((req) => agents.optionsFor(req.user, req.config)),
 );
+/** What a sheet must say of what it was made from: without it, it could write over another's work. */
+const named = (value, what) => {
+  if (typeof value !== 'string') {
+    throw new agents.AgentRefusal(400, 'invalid', `${what} is named`);
+  }
+  return value;
+};
+
 router.post(
   '/draft',
-  answer((req) => agents.makeDraft(req.user, req.body)),
+  answer((req) => {
+    if (req.body?.edit !== undefined) {
+      named(req.body.version, 'the version an edit starts from');
+    }
+    return agents.makeDraft(req.user, req.body);
+  }),
 );
 router.put(
   '/draft',
-  answer((req) => agents.changeDraft(req.user, req.body)),
+  answer((req) => {
+    const { draft, ...fields } = req.body ?? {};
+    return agents.changeDraft(req.user, fields, named(draft, 'the draft'));
+  }),
 );
 router.post(
   '/draft/save',
-  answer((req) => agents.saveDraft(req.user)),
+  configMiddleware,
+  answer((req) => agents.saveDraft(req.user, named(req.body?.draft, 'the draft'), req.config)),
 );
 router.delete(
   '/draft',

@@ -16,6 +16,7 @@ import {
 import type * as t from 'librechat-data-provider';
 import type { LocalizeFunction } from '~/common';
 import { getTimestampedValue } from './timestamps';
+import { isOwnAgentId, isOwnVoice } from './ownAgents';
 import { getAgentAvatarUrl } from './agents';
 
 /**
@@ -372,8 +373,9 @@ export function getDefaultModelSpec(startupConfig?: t.TStartupConfig):
   const lastSetup = parseStoredModelSelection(
     localStorage.getItem(LocalStorageKeys.LAST_CONVO_SETUP + '_0'),
   );
+  /* TENANT-ONLY: a new chat never starts from an agent of the person's own, whatever they used last. */
   const lastSpec = hasSelectionValue(lastSetup?.spec)
-    ? list.find((spec) => spec.name === lastSetup?.spec)
+    ? list.find((spec) => spec.name === lastSetup?.spec && !isOwnVoice(spec.name))
     : undefined;
   if (lastSpec) {
     return { last: lastSpec };
@@ -404,7 +406,9 @@ export function agentToKeepOnNewChat(
     !isAgentsEndpoint(conversation?.endpoint ?? '') ||
     !hasSelectionValue(agentId) ||
     isEphemeralAgentId(agentId ?? '') ||
-    hasSelectionValue(conversation?.spec)
+    hasSelectionValue(conversation?.spec) ||
+    /* TENANT-ONLY: a new chat starts from the first agent, never from one of the person's own. */
+    isOwnAgentId(agentId)
   ) {
     return;
   }

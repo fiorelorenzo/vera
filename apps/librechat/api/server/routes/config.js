@@ -573,6 +573,11 @@ router.get('/', async function (req, res) {
        */
       voicePicker: canPickVoice(req.user),
       /**
+       * TENANT-ONLY: the person makes agents of their own (`VERA_OWN_AGENTS`), so the Agents page offers it. Absent otherwise:
+       * the page then asks for nothing of theirs.
+       */
+      ...(process.env.VERA_OWN_AGENTS === 'true' && req.user != null ? { ownAgents: true } : {}),
+      /**
        * TENANT-ONLY: `modelChoices`, the providers and models this person may pick for a project or a conversation, with the names the
        * picker shows (the Settings service's groups for them, one per plan account or key they may use), `voiceModels`, the model each
        * voice on a plan, or with a model they chose, answers them with, by agent id, and `chosenVoiceModels`, those of them they chose;

@@ -1,12 +1,6 @@
 import type { TStartupConfig } from 'librechat-data-provider';
 import type { Favorite } from '~/store/favorites';
-
-/**
- * TENANT-ONLY. Whether the spec `name` is an agent the person made for themselves (`own-<record id>`, `tenantAccess.js`): theirs
- * to start whatever the voice picker switch says.
- */
-export const isOwnVoice = (name: string | null | undefined): boolean =>
-  /^own-[0-9a-f]{24}$/.test(name ?? '');
+import { isOwnVoice } from '~/utils/ownAgents';
 
 /**
  * TENANT-ONLY. With the voice picker off (`startupConfig.voicePicker === false`) a favourite that points to a voice other
