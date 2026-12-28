@@ -1,12 +1,14 @@
 /**
  * TENANT-ONLY. Who reaches a thing shared with a team (docs/develop/identity.md, "Teams as a principal"): a project at both levels, a
- * shared chat and an artifact, against a real database and the real rules. Nothing can write a grant to a team yet, so the rows are
- * written by hand.
+ * shared chat and an artifact, against a real database and the real rules, a guest and a person account held to their lists by the
+ * real gate. Nothing can write a grant to a team yet, so the rows are written by hand.
  */
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const express = require('express');
+const jwt = require('jsonwebtoken');
+const passport = require('passport');
 const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
@@ -63,6 +65,15 @@ const TENANT = {
   member: { grants: [] },
   roles: [{ name: 'sales', admin: false, members: ['ada@example.com'], grants: ['sharing'] }],
 };
+
+const JWT_SECRET = 'a-jwt-secret-for-the-tests';
+
+/** A request as `user`: the bearer the gate reads, and who the routes' own check (replaced above) takes it for. */
+const send = (user, method, url) =>
+  request(app)
+    [method](url)
+    .set('x-user', user.id)
+    .set('authorization', `Bearer ${jwt.sign({ id: user.id }, JWT_SECRET)}`);
 
 let mongoServer;
 let models;
@@ -197,9 +208,9 @@ async function reach(user) {
   const { readManifest, listArtifacts } = require('~/server/services/publishedArtifacts');
   const level = async (id) =>
     (await as(user, () => methods.getChatProject(user.id, id)))?.access ?? null;
-  const listed = (await request(app).get('/api/share/with-me/chats').set('x-user', user.id)).body;
+  const listed = (await send(user, 'get', '/api/share/with-me/chats')).body;
   const opens = async (link) =>
-    (await request(app).get(`/api/share/${link.shareId}`).set('x-user', user.id)).status === 200;
+    (await send(user, 'get', `/api/share/${link.shareId}`)).status === 200;
   return as(user, async () => ({
     view: await level(things.viewProject),
     edit: await level(things.editProject),
@@ -245,30 +256,42 @@ const HOME_ONLY = {
   homeArtifact: 'reader',
   listed: ['for-everybody'],
 };
-/** In the made team and in no role of the installation. */
+/**
+ * In the made team and in no role of the installation: what the principals of such an account resolve to. The chats are what the gate
+ * then serves, and a person account is served none.
+ */
 const TEAM_ONLY = {
   ...ALL,
   home: null,
-  chats: ['Team notes'],
+  chats: [],
+  opensTeamChat: false,
   opensHomeChat: false,
   homeArtifact: null,
   listed: ['for-the-team'],
 };
+/** A guest in the made team: the link opens to them, and the list of what was shared is not on a guest's list. */
+const GUEST_MEMBER = { ...TEAM_ONLY, opensTeamChat: true };
 
 beforeAll(async () => {
   saved = {
+    JWT_SECRET: process.env.JWT_SECRET,
     TENANT_ACCESS: process.env.TENANT_ACCESS,
     TENANT_ARTIFACTS_DIR: process.env.TENANT_ARTIFACTS_DIR,
   };
   artifacts = fs.mkdtempSync(path.join(os.tmpdir(), 'team-artifacts-'));
+  process.env.JWT_SECRET = JWT_SECRET;
   process.env.TENANT_ACCESS = JSON.stringify(TENANT);
   process.env.TENANT_ARTIFACTS_DIR = artifacts;
   mongoServer = await MongoMemoryServer.create();
   await mongoose.connect(mongoServer.getUri());
   models = createModels(mongoose);
   methods = require('~/models');
+  /* A shared link waits for its lock's index, which a loaded machine may not have built by the first test. */
+  await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
+  passport.use('jwt', require('~/strategies/jwtStrategy')());
   app = express();
   app.use(express.json());
+  app.use(require('~/server/middleware/guestSession').guestGate);
   app.use('/api/share', require('../share'));
 });
 
@@ -319,8 +342,9 @@ beforeEach(async () => {
     gil: await account('Gil', 'GUEST', { guestExpiresAt: new Date(Date.now() + 600_000) }),
     pat: await account('Pat', 'PERSON'),
     far: await account('Far', 'PERSON'),
+    gus: await account('Gus', 'GUEST', { guestExpiresAt: new Date(Date.now() + 600_000) }),
   };
-  for (const name of ['bea', 'lee', 'end', 'exp', 'pat']) {
+  for (const name of ['bea', 'lee', 'end', 'exp', 'pat', 'gus']) {
     await join(teams.made, people[name]);
   }
   await join(teams.closed, people.cat);
@@ -367,7 +391,8 @@ describe('a thing shared with a team', () => {
     ['an account whose access ended', 'end', NONE],
     ['an account whose days ran out', 'exp', NONE],
     ['a guest', 'gil', NONE],
-    ['a person account in the team', 'pat', TEAM_ONLY],
+    ['what the principals of a person account in the team resolve to', 'pat', TEAM_ONLY],
+    ['a guest who is a member of the team', 'gus', GUEST_MEMBER],
     ['somebody whose memberships cross installations', 'far', NONE],
   ])('reaches %s as far as that account is let', async (_who, name, expected) => {
     expect(await reach(people[name])).toEqual(expected);
@@ -398,13 +423,10 @@ describe('a thing shared with a team', () => {
 
   it('records that a member of the team opened the shared chat', async () => {
     const { bea } = people;
-    await request(app)
-      .get(`/api/share/${things.teamChat.shareId}`)
-      .set('x-user', bea.id)
-      .expect(200);
+    await send(bea, 'get', `/api/share/${things.teamChat.shareId}`).expect(200);
     const { markSharedLinkSeen } = require('~/models');
     await Promise.all(markSharedLinkSeen.mock.results.map((result) => result.value));
-    const { body } = await request(app).get('/api/share/with-me/chats').set('x-user', bea.id);
+    const { body } = await send(bea, 'get', '/api/share/with-me/chats');
 
     expect(body.chats.find((chat) => chat.title === 'Team notes').seen).toBe(true);
   });
@@ -413,22 +435,19 @@ describe('a thing shared with a team', () => {
     const { bea, ada } = people;
     await models.User.updateOne({ _id: ada._id }, { $set: { email: 'gone@example.com' } });
 
-    const { body } = await request(app).get('/api/share/with-me/chats').set('x-user', bea.id);
+    const { body } = await send(bea, 'get', '/api/share/with-me/chats');
     expect(body.chats).toEqual([]);
-    await request(app)
-      .get(`/api/share/${things.teamChat.shareId}`)
-      .set('x-user', bea.id)
-      .expect(404);
+    await send(bea, 'get', `/api/share/${things.teamChat.shareId}`).expect(404);
   });
 
-  it('computes a person account’s team, and opens them no door to use it', async () => {
+  it('computes a person account’s team, and refuses them the door to what it names', async () => {
     const { pat } = people;
     const principals = await as(pat, () => methods.getUserPrincipals({ userId: pat.id }));
     expect(principals.map((each) => each.principalType)).toEqual(['user', 'team']);
-    const { PERSON_ROUTES } = require('~/server/middleware/personRoutes');
-    expect(
-      PERSON_ROUTES.filter(([, route]) => /\/api\/(share|projects|artifacts)\b/.test(route)),
-    ).toEqual([]);
+    for (const url of [`/api/share/${things.teamChat.shareId}`, '/api/share/with-me/chats']) {
+      const { status, body } = await send(pat, 'get', url);
+      expect([status, body.code]).toEqual([403, 'PERSON_FORBIDDEN']);
+    }
   });
 
   it('is named with the team’s name in the list of who may see it', async () => {
