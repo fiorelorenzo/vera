@@ -66,12 +66,15 @@ jest.mock('~/server/services/quickPrompts/model', () => ({
 }));
 jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));
 const mockPeople = new Map();
+/** Where set, the configuration waits for it, and is told of the response it holds up. */
+let mockSlowConfig = null;
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, _res, next) => {
     req.user = mockPeople.get(req.get('x-user'));
     next();
   },
-  configMiddleware: (req, _res, next) => {
+  configMiddleware: async (req, res, next) => {
+    await mockSlowConfig?.(res);
     const allow = ['get_x_mcp_*', 'draft_x_mcp_*'];
     req.config = {
       endpoints: { agents: { toolApproval: { enabled: true, mode: 'default', allow } } },
@@ -146,6 +149,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  mockSlowConfig = null;
   process.env.TENANT_ACCESS = JSON.stringify({
     owner: 'owner@example.com',
     member: { grants: [], voices: ['*'], connectors: ['crm', 'wiki'] },
@@ -267,6 +271,72 @@ it('prepares one at a time, and stops the call of a person who leaves', async ()
   await until(() => signal.aborted);
   await ask(name).expect(200);
   server.close();
+});
+
+it('keeps no place for a person who left before their turn came', async () => {
+  const { name } = person();
+  const held = Promise.withResolvers();
+  let response;
+  mockSlowConfig = (res) => {
+    response = res;
+    return held.promise;
+  };
+  const server = app.listen(0);
+  const left = http.request({
+    port: server.address().port,
+    method: 'POST',
+    path: '/api/tenant/agents/draft',
+    headers: { 'x-user': name, 'content-type': 'application/json' },
+  });
+  left.on('error', () => undefined);
+  left.end(JSON.stringify({ sentence: SENTENCE }));
+  await until(() => response !== undefined);
+  left.destroy();
+  await until(() => response.destroyed);
+  mockSlowConfig = null;
+  held.resolve();
+  await tick();
+  await ask(name).expect(200);
+  server.close();
+});
+
+it('does not count a request refused because one is being prepared', async () => {
+  const { name } = person();
+  const answered = Promise.withResolvers();
+  mockComplete.mockImplementationOnce(() => answered.promise);
+  /* A request is sent when it is read, not when it is made. */
+  const first = ask(name).then((res) => res);
+  await until(() => mockComplete.mock.calls.length === 1);
+  for (let n = 0; n < 25; n += 1) {
+    await ask(name).expect(409);
+  }
+  answered.resolve({ text: JSON.stringify(ANSWER) });
+  expect((await first).status).toBe(200);
+  for (let n = 0; n < 19; n += 1) {
+    await ask(name).expect(200);
+  }
+  await ask(name).expect(429);
+});
+
+it('calls no model for who has no room for one more agent', async () => {
+  const { name, user } = person();
+  const db = require('~/models');
+  for (let n = 0; n < 20; n += 1) {
+    const fields = {
+      name: `Agent ${n}`,
+      description: '',
+      look: {},
+      answer: {},
+      instructions: '',
+      model: null,
+      connectors: [],
+    };
+    const draft = await db.replacePersonAgentDraft(user.id, fields);
+    await db.publishPersonAgentDraft(user.id, draft, fields);
+  }
+  const { body } = await ask(name).expect(409);
+  expect(body.code).toBe('agent_limit');
+  expect(mockComplete).not.toHaveBeenCalled();
 });
 
 it('prepares twenty an hour for a person', async () => {

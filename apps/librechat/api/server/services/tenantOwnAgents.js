@@ -336,6 +336,13 @@ async function takenNames(user, config) {
   return [...new Set([...own.map((agent) => agent.name), ...others].filter(Boolean))];
 }
 
+/** Refuses where `user` has no room for one more agent. */
+async function assertRoom(user) {
+  if ((await db.listPersonAgents(user.id)).length >= LIMITS.agents) {
+    throw conflict('agent_limit', `a person has at most ${LIMITS.agents} agents`);
+  }
+}
+
 /** The live record the draft as read becomes; the unique index on the name is the caller's to tell. */
 async function publish(user, draft, fields, current) {
   if (draft.draftOf) {
@@ -348,9 +355,7 @@ async function publish(user, draft, fields, current) {
     return agent;
   }
   /* Counted after the draft was read and published only as read: a second agent in between needs a second draft. */
-  if ((await db.listPersonAgents(user.id)).length >= LIMITS.agents) {
-    throw conflict('agent_limit', `a person has at most ${LIMITS.agents} agents`);
-  }
+  await assertRoom(user);
   const agent = await db.publishPersonAgentDraft(user.id, draft, fields);
   if (!agent) {
     throw changed();
@@ -514,6 +519,7 @@ module.exports = {
   AgentRefusal,
   reachableConnectors,
   takenNames,
+  assertRoom,
   copyName,
   optionsFor,
   listAgents,

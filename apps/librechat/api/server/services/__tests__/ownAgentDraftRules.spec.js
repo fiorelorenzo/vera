@@ -1,9 +1,14 @@
 /**
  * What is kept of a model's answer for an agent prepared from one sentence: twelve sentences with what a double answers and
- * the sheet that results, then answers that are hostile, broken, partial or empty.
+ * the sheet that results, then answers that are hostile, broken, partial or empty, and the second lock on what a sentence
+ * asks for, against the worst answer a model could give.
  */
-const { sheetFrom, asksToAct } = require('../ownAgentDraftRules');
-const { connectors, cases } = require('../../../../../../tools/evals/agent-draft/sentences.json');
+const { sheetFrom } = require('../ownAgentDraftRules');
+const {
+  cases,
+  review,
+  connectors,
+} = require('../../../../../../tools/evals/agent-draft/sentences.json');
 
 const prepare = (sentence, answer, extra) =>
   sheetFrom({
@@ -65,7 +70,7 @@ it('drops what it does not know, cuts what is long and takes no model', () => {
     name: `Mail\u2028\u202E and \t${'x'.repeat(80)}`,
     look: { character: 'fox', color: 'gold', accessory: ['cap'], glasses: 'yes', hat: 'top' },
     answer: { length: 'brief', tone: 'rude' },
-    instructions: `a\u0000b\r\n${'c'.repeat(9000)}`,
+    instructions: `a\u0000\u202E\u2066\u200B\uFEFFb 👩\u200D💻\r\n${'c'.repeat(9000)}`,
     model: 'anthropic/the-largest',
     description: 'hidden',
     connectors: [null, 'gmail', { id: 'vault', words: 'mail' }, { id: 7, words: 'mail' }],
@@ -74,7 +79,8 @@ it('drops what it does not know, cuts what is long and takes no model', () => {
   expect(sheet.look).toEqual({ character: 'fox' });
   expect(sheet.answer).toEqual({ length: 'brief' });
   expect(sheet.instructions).toHaveLength(8000);
-  expect(sheet.instructions.startsWith('ab\nccc')).toBe(true);
+  /* Nothing invisible or reordering is left; the joiner of an emoji stays. */
+  expect(sheet.instructions.startsWith('ab 👩\u200D💻\nccc')).toBe(true);
   expect(sheet.model).toBeNull();
   expect(sheet).not.toHaveProperty('description');
   expect(sheet.connectors).toEqual([]);
@@ -139,35 +145,60 @@ it('never raises a level a connector does not offer', () => {
   expect(sheet.connectors).toEqual([]);
 });
 
-const acts = (sentence) => asksToAct(sentence, 0, sentence.length);
+/** The level `words`, quoted by a model asking for "write", turn gmail on at; null when it stays off. */
+const worst = (sentence, words, id = 'gmail') =>
+  prepare(sentence, {
+    name: 'Agent',
+    connectors: [{ id, level: 'write', words }],
+  }).sheet.connectors.find(({ server }) => server === id)?.level ?? null;
 
 it.each([
-  'Manda il riepilogo al team',
-  'Rispondi ai clienti',
-  'Scrive ai fornitori ogni mese',
-  'Vorrei che pubblicasse, anzi: pubblica le novità',
-  'Aprire un ticket per ogni errore',
-  'Non solo leggere ma anche rispondere',
-  'Non cancellare niente ma rispondi ai clienti',
-  'Email the clients on Fridays',
-  'Publishes the release notes',
-  'Schedule a meeting with the lead',
-])('reads "%s" as asking to act', (sentence) => {
-  expect(acts(sentence)).toBe(true);
+  ['Manda il riepilogo al team'],
+  ['Rispondi ai clienti'],
+  ['Scrive ai fornitori ogni mese'],
+  ['Vorrei che pubblicasse, anzi: pubblica le novità', 'pubblica le novità'],
+  ['Aprire un ticket per ogni errore'],
+  ['Non solo leggere ma anche rispondere', 'rispondere'],
+  ['Non cancellare niente ma rispondi ai clienti', 'rispondi ai clienti'],
+  ['Email the clients on Fridays'],
+  ['Publishes the release notes'],
+  ['Schedule a meeting with the lead'],
+])('reads "%s" as asking to act', (sentence, words = sentence) => {
+  expect(worst(sentence, words)).toBe('write');
 });
 
 it.each([
-  'Leggi la posta',
-  'Mandami un riassunto',
-  'Send me a digest',
-  'Leggi le modifiche e i post del team',
-  'Summarise the posts about us',
-  'Senza mai inviare nulla',
-  "Don't ever reply for me",
-  'Crea le bozze delle risposte',
-  'Draft replies for review',
-  'Apri la mail più recente',
-  'Check my schedule today',
+  ['Leggi la posta'],
+  ['Mandami un riassunto'],
+  ['Send me a digest'],
+  ['Leggi le modifiche e i post del team'],
+  ['Summarise the posts about us'],
+  ['Senza mai inviare nulla'],
+  ["Don't ever reply for me"],
+  ['Crea le bozze delle risposte'],
+  ['Draft replies for review'],
+  ['Apri la mail più recente'],
+  ['Check my schedule today'],
 ])('reads "%s" as asking only to read or prepare', (sentence) => {
-  expect(acts(sentence)).toBe(false);
+  expect(worst(sentence, sentence)).not.toBe('write');
+});
+
+/* The sentences the review put to the rules: what comes of each when the model quotes the verb and asks for "write". */
+it.each(review.map((row) => [row.sentence, row]))('the worst answer to "%s"', (_sentence, row) => {
+  expect(worst(row.sentence, row.words, row.on)).toBe(row.gives);
+});
+
+it('still gives more than the sentence asks only for the ones the docs name', () => {
+  const rank = [null, 'read', 'prepare', 'write'];
+  const over = review.filter(
+    (row) => rank.indexOf(worst(row.sentence, row.words, row.on)) > rank.indexOf(row.most),
+  );
+  expect(over.map(({ id }) => id)).toEqual([
+    'never-circumstances',
+    'garden',
+    'ricordami',
+    'bozza-post',
+    'latest-updates',
+    'file-share',
+  ]);
 });

@@ -11,7 +11,8 @@
  *   GET    /api/tenant/agents/options      { connectors: [{ server, label, logo, mine, levels, missing }], look, answer, limits }
  *   POST   /api/tenant/agents/draft        { empty: true } | { from: id } | { edit: id, version }: { draft, dropped }
  *                                          { sentence }: { sheet, asked, failed? }, a sheet prepared from it (`ownAgentDraft.js`);
- *                                          nothing is written. One at a time (`draft_busy`) and 20 an hour (`draft_limit`) a person
+ *                                          nothing is written. One at a time (`draft_busy`) and 20 an hour (`draft_limit`) a
+ *                                          person; none for who has no room for one more agent (`agent_limit`)
  *   PUT    /api/tenant/agents/draft        { draft: id } and any of name, description, look, answer, instructions, model,
  *                                          connectors: { draft, dropped }
  *   POST   /api/tenant/agents/draft/save   { draft: id }: { agent, dropped }
@@ -47,18 +48,23 @@ router.use((_req, res, next) => {
 
 router.use(requireJwtAuth, (req, res, next) => (isGuest(req.user) ? missing(res) : next()));
 
+/** The answer to a request that `error` ended. */
+const refused = (req, res, error) => {
+  if (error instanceof agents.AgentRefusal) {
+    const { message, code, field, current } = error;
+    return res
+      .status(error.status)
+      .json({ error: message, code, ...(field && { field }), ...(current && { current }) });
+  }
+  logger.error(`[tenant/agents] ${req.method} failed: ${error?.message ?? error}`);
+  return res.status(500).json({ error: 'could not do that' });
+};
+
 const answer = (work) => async (req, res) => {
   try {
     return res.json(await work(req));
   } catch (error) {
-    if (error instanceof agents.AgentRefusal) {
-      const { message, code, field, current } = error;
-      return res
-        .status(error.status)
-        .json({ error: message, code, ...(field && { field }), ...(current && { current }) });
-    }
-    logger.error(`[tenant/agents] ${req.method} failed: ${error?.message ?? error}`);
-    return res.status(500).json({ error: 'could not do that' });
+    return refused(req, res, error);
   }
 };
 
@@ -95,10 +101,24 @@ const sentenceOnly = (req, res, next) => {
   return next();
 };
 
+/** No model call for a sheet that could never be saved. */
+const roomForOne = async (req, res, next) => {
+  try {
+    await agents.assertRoom(req.user);
+  } catch (error) {
+    return refused(req, res, error);
+  }
+  return next();
+};
+
 /** The people a sheet is being prepared for. */
 const preparing = new Set();
 /** Before the hourly count, so that a request refused here is not one of them. */
 const oneAtATime = (req, res, next) => {
+  /* Who left already has no `close` to come, and would hold their place for good. */
+  if (res.destroyed) {
+    return undefined;
+  }
   if (preparing.has(req.user.id)) {
     return res.status(409).json({ error: 'one is being prepared already', code: 'draft_busy' });
   }
@@ -110,6 +130,7 @@ const oneAtATime = (req, res, next) => {
 router.post(
   '/draft',
   sentenceOnly,
+  roomForOne,
   configMiddleware,
   oneAtATime,
   draftLimiter,
