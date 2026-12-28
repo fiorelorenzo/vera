@@ -330,7 +330,7 @@ export function createStore(config) {
       const problems = lintSkill(skill, { knownVoices: null, requireVoices: false, limits, ownerName });
       if (problems.length) throw new SkillError("the skill was refused", problems);
       if (!existing && names(TEAM).length + 1 > limits.perVoice) {
-        throw new SkillError("the team catalog is full", [`the team already has ${names(TEAM).length} skills (limit ${limits.perVoice}): every voice gets all of them, so remove or merge one before adding another`]);
+        throw new SkillError("the team catalog is full", [`the team already has ${names(TEAM).length} skills (limit ${limits.perVoice}): every agent gets all of them, so remove or merge one before adding another`]);
       }
 
       if (meta.dryRun) return { action: existing ? "update" : "create", name: skill.name, commit: null, dryRun: true };

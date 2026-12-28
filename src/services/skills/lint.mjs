@@ -288,11 +288,11 @@ export function lintSkill(skill, { knownVoices, limits: override, requireVoices 
 
   const named = Array.isArray(voices) && voices.length > 0;
   if (!named) {
-    if (requireVoices || (voices !== undefined && !Array.isArray(voices))) problems.push("voices must name at least one voice");
+    if (requireVoices || (voices !== undefined && !Array.isArray(voices))) problems.push("`voices` must name at least one agent");
   } else {
     const unknown = knownVoices ? voices.filter((v) => !knownVoices.includes(v)) : voices.filter((v) => typeof v !== "string" || !/^[a-z][a-z0-9-]*$/.test(v));
-    if (unknown.length) problems.push(`unknown voice${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}${knownVoices ? ` (known: ${knownVoices.join(", ")})` : ""}`);
-    if (new Set(voices).size !== voices.length) problems.push("voices lists the same voice twice");
+    if (unknown.length) problems.push(`unknown agent${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}${knownVoices ? ` (known: ${knownVoices.join(", ")})` : ""}`);
+    if (new Set(voices).size !== voices.length) problems.push("`voices` lists the same agent twice");
   }
 
   if (references.length > limits.references) problems.push(`at most ${limits.references} references files`);
@@ -405,7 +405,7 @@ export function lintLibrarySkill(skill, { knownVoices, limits: override, ownerNa
   // A skill some voice gets is shown by the head, which cuts a description at 250 (an external source's text keeps its own ceiling).
   if (!vendored && audience.voices?.length) limits.descriptionMax = Math.min(limits.descriptionMax, SKILL_DESCRIPTION_MAX_CHARS);
   const problems = lintSkill({ ...skill, voices: audience.voices }, { knownVoices, limits, requireVoices: false, ownerName, vendored, style, contact, scans, tally });
-  if (!unheld && !audience.voices?.length && audience.agents !== true) problems.push("a skill nobody gets: name a voice, or give it to the coding agents");
+  if (!unheld && !audience.voices?.length && audience.agents !== true) problems.push("a skill nobody gets: name an agent, or give it to the coding agents");
   if (audience.machines !== null && audience.machines !== undefined) {
     if (!Array.isArray(audience.machines) || audience.machines.length === 0) problems.push("machines, when given, names at least one machine");
     else {

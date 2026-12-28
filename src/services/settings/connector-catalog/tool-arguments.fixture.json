@@ -60,6 +60,13 @@
       "user_google_email",
       "values"
     ],
+    "batch_modify_gmail_message_labels": [
+      "add_label_ids",
+      "message_ids",
+      "remove_label_ids",
+      "user_google_email",
+      "verify"
+    ],
     "batch_update_doc": [
       "after_heading",
       "alignment",
@@ -181,6 +188,17 @@
       "parent_folder_id",
       "user_google_email"
     ],
+    "create_calendar": [
+      "description",
+      "summary",
+      "timezone",
+      "user_google_email"
+    ],
+    "create_doc": [
+      "content",
+      "title",
+      "user_google_email"
+    ],
     "create_drive_file": [
       "base64_content",
       "base64_sha256",
@@ -196,6 +214,37 @@
     "create_drive_folder": [
       "folder_name",
       "parent_folder_id",
+      "user_google_email"
+    ],
+    "create_form": [
+      "description",
+      "document_title",
+      "title",
+      "user_google_email"
+    ],
+    "create_presentation": [
+      "title",
+      "user_google_email"
+    ],
+    "create_sheet": [
+      "insert_sheet_index",
+      "sheet_name",
+      "source_sheet_name",
+      "spreadsheet_id",
+      "user_google_email"
+    ],
+    "create_spreadsheet": [
+      "sheet_names",
+      "title",
+      "user_google_email"
+    ],
+    "create_table_with_data": [
+      "bold_headers",
+      "document_id",
+      "header_rows",
+      "index",
+      "tab_id",
+      "table_data",
       "user_google_email"
     ],
     "draft_gmail_message": [
@@ -220,6 +269,29 @@
       "folder_id",
       "pdf_filename",
       "user_google_email"
+    ],
+    "find_and_replace_doc": [
+      "document_id",
+      "find_text",
+      "match_case",
+      "replace_text",
+      "tab_id",
+      "user_google_email"
+    ],
+    "format_sheet_range": [
+      "background_color",
+      "bold",
+      "font_size",
+      "horizontal_alignment",
+      "italic",
+      "number_format_pattern",
+      "number_format_type",
+      "range_name",
+      "spreadsheet_id",
+      "text_color",
+      "user_google_email",
+      "vertical_alignment",
+      "wrap_strategy"
     ],
     "get_gmail_message_content": [
       "body_format",
@@ -257,6 +329,16 @@
       "file_url",
       "folder_id",
       "source_format",
+      "user_google_email"
+    ],
+    "insert_doc_elements": [
+      "columns",
+      "document_id",
+      "element_type",
+      "index",
+      "list_type",
+      "rows",
+      "text",
       "user_google_email"
     ],
     "insert_doc_image": [
@@ -425,6 +507,35 @@
       "spreadsheet_id",
       "user_google_email"
     ],
+    "modify_doc_text": [
+      "background_color",
+      "baseline_offset",
+      "bold",
+      "clear_link",
+      "document_id",
+      "end_index",
+      "end_of_segment",
+      "font_family",
+      "font_size",
+      "font_weight",
+      "italic",
+      "link_url",
+      "segment_id",
+      "small_caps",
+      "start_index",
+      "strikethrough",
+      "tab_id",
+      "text",
+      "text_color",
+      "underline",
+      "user_google_email"
+    ],
+    "modify_gmail_message_labels": [
+      "add_label_ids",
+      "message_id",
+      "remove_label_ids",
+      "user_google_email"
+    ],
     "modify_sheet_values": [
       "clear_values",
       "range_name",
@@ -433,12 +544,49 @@
       "value_input_option",
       "values"
     ],
+    "move_sheet_rows": [
+      "destination_sheet",
+      "end_row",
+      "source_sheet",
+      "spreadsheet_id",
+      "start_row",
+      "user_google_email"
+    ],
+    "resize_sheet_dimensions": [
+      "auto_resize_columns",
+      "auto_resize_rows",
+      "column_sizes",
+      "delete_columns",
+      "delete_row_range",
+      "delete_rows",
+      "frozen_column_count",
+      "frozen_row_count",
+      "hide_columns",
+      "hide_rows",
+      "insert_columns",
+      "insert_columns_at",
+      "insert_rows",
+      "insert_rows_at",
+      "row_sizes",
+      "sheet_name",
+      "spreadsheet_id",
+      "unhide_columns",
+      "unhide_rows",
+      "user_google_email"
+    ],
     "set_drive_file_permissions": [
       "copy_requires_writer_permission",
       "file_id",
       "link_sharing",
       "user_google_email",
       "writers_can_share"
+    ],
+    "update_doc_headers_footers": [
+      "content",
+      "document_id",
+      "header_footer_type",
+      "section_type",
+      "user_google_email"
     ],
     "update_drive_file": [
       "add_parents",
@@ -458,6 +606,38 @@
       "trashed",
       "user_google_email",
       "writers_can_share"
+    ],
+    "update_paragraph_style": [
+      "alignment",
+      "avoid_widow_and_orphan",
+      "border_color",
+      "border_dash",
+      "border_edges",
+      "border_padding",
+      "border_width",
+      "bullet_preset",
+      "direction",
+      "document_id",
+      "end_index",
+      "heading_level",
+      "indent_end",
+      "indent_first_line",
+      "indent_start",
+      "keep_lines_together",
+      "keep_with_next",
+      "line_spacing",
+      "list_nesting_level",
+      "list_type",
+      "named_style_type",
+      "page_break_before",
+      "segment_id",
+      "shading_color",
+      "space_above",
+      "space_below",
+      "spacing_mode",
+      "start_index",
+      "tab_id",
+      "user_google_email"
     ]
   },
   "linear": {
@@ -804,6 +984,28 @@
       "title",
       "type",
       "url"
+    ],
+    "PinDocument": [
+      "documents",
+      "id",
+      "pinned"
+    ],
+    "PrepareFileUpload": [
+      "contentType",
+      "filename",
+      "size"
+    ],
+    "SetReminder": [
+      "comment",
+      "date",
+      "dateTime",
+      "duration",
+      "entity",
+      "id",
+      "issue",
+      "next",
+      "remindAt",
+      "type"
     ],
     "UpdateAttachment": [
       "attachment",

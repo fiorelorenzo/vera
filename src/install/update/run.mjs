@@ -832,7 +832,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       if (roles.code !== 0) throw new UpdateError(`the sync of the roles through the next head failed (exit ${roles.code}): ${tail(roles)}`);
       say(`the head's roles: ${(roles.stdout || "").trim().split("\n").at(-1) || "synced"}`);
       if (specAgents(read()) !== specAgents(was)) {
-        say("the sync changed which agent a voice opens: the next head starts again");
+        say("the sync changed which head agent one of the agents opens: the next head starts again");
         await phase("restarting the next head", async () => {
           await must(["restart", NEXT_CONTAINER], "restarting the next head");
           await waitHealthy(NEXT_PORT, "the next head");

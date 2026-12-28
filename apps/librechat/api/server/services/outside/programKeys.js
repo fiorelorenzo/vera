@@ -364,7 +364,7 @@ async function ofAgents(user, id, agents, config, unknown) {
 
 const REFUSED = {
   error: {
-    message: 'This key reaches only the voices its person opened to the outside.',
+    message: 'This key reaches only the agents its person opened to the outside.',
     type: 'permission_error',
     code: 'access_denied',
   },

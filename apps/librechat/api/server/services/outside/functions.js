@@ -304,7 +304,7 @@ function saved({ status, body }) {
 const whyOf = ({ app }, why) => cut(`${app}, from outside${why ? `: ${why}` : ''}`, 200);
 
 const IN_USE =
-  'This skill is already given to a voice or a coding agent, so it is not changed from outside Vera: ask the person to change it there.';
+  'This skill is already given to an agent or a coding agent, so it is not changed from outside Vera: ask the person to change it there.';
 
 /**
  * The skill at `path` as it is, or null where there is none. One that a voice or a coding agent already has is refused: an app
@@ -571,7 +571,7 @@ const TOOLS = [
     name: 'write_skill',
     ...writes(true),
     description:
-      "Create a skill in the person's library, or replace one in full that no voice and no coding agent has. A new one is given to nobody until the person does. `description` is one line starting 'Use when'. Refused with reasons when the skill does not pass the checks.",
+      "Create a skill in the person's library, or replace one in full that no agent and no coding agent has. A new one is given to nobody until the person does. `description` is one line starting 'Use when'. Refused with reasons when the skill does not pass the checks.",
     inputSchema: schema(
       {
         name: SKILL,
@@ -588,7 +588,7 @@ const TOOLS = [
     name: 'edit_skill',
     ...writes(true),
     description:
-      'Replace one exact excerpt in the instructions or a reference file of a skill nobody uses yet. old_text must match exactly one place. A skill a voice or a coding agent has is changed by the person, in Vera.',
+      'Replace one exact excerpt in the instructions or a reference file of a skill nobody uses yet. old_text must match exactly one place. A skill an agent or a coding agent has is changed by the person, in Vera.',
     inputSchema: schema(
       {
         name: SKILL,

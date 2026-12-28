@@ -141,7 +141,7 @@ describe('the Skills panel', () => {
         within(destination())
           .getAllByRole('option')
           .map((option) => option.textContent),
-      ).toEqual(['Everywhere', 'Voices', 'Coding tools', 'devbox', 'portatile']),
+      ).toEqual(['Everywhere', 'Agents', 'Coding tools', 'devbox', 'portatile']),
     );
 
     fireEvent.change(destination(), { target: { value: 'machine:portatile' } });

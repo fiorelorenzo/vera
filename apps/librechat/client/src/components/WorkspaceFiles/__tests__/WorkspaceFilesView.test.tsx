@@ -26,6 +26,10 @@ jest.mock('~/hooks', () => {
     },
   };
 });
+let mockSpecs: Array<{ name: string; label: string }> = [];
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: { modelSpecs: { list: mockSpecs } } }),
+}));
 jest.mock('~/components/Chat/Menus/OpenSidebar', () => () => null);
 jest.mock('@librechat/client', () => ({
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -227,6 +231,7 @@ describe('WorkspaceFilesView', () => {
     mockFolderCalls.length = 0;
     mockMoveState = {};
     mockRestoreState = {};
+    mockSpecs = [];
     mockDownload.mockResolvedValue(undefined);
     (globalThis as { __docked?: boolean }).__docked = true;
     mockFolders = {
@@ -742,5 +747,57 @@ describe('WorkspaceFilesView', () => {
     expect(screen.getByTestId('files-pick')).toHaveTextContent('Scegli un file');
     expect(screen.getByTestId('files-upload')).toHaveAccessibleName('Carica nella cartella chat');
     expect(screen.getByTestId('files-open-trash').textContent).toBe('Cestino');
+  });
+
+  it('shows each agent’s folder by its name, told apart and sorted by it, while addresses keep the id', () => {
+    const own = `own-${'a'.repeat(24)}`;
+    const deleted = `own-${'b'.repeat(24)}`;
+    mockSpecs = [
+      { name: 'main', label: 'Vera' },
+      { name: 'acme', label: 'Studio' },
+      { name: own, label: 'Studio' },
+    ];
+    const ids = ['main', 'acme', own, deleted, 'retired'];
+    mockFolders = {
+      '': listing(
+        '',
+        ids.map((id) => folder(id)),
+      ),
+      main: listing('main', [file('notes.txt', 11)]),
+    };
+    mockTrash = {
+      data: { items: [{ ...TRASH[0], voice: deleted }] },
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    };
+    renderView('/files/main');
+
+    const roots = ids.map((id) => treeFolder(id));
+    expect(roots.map((row) => row.getAttribute('title'))).toEqual([
+      'Vera',
+      'Studio (acme)',
+      'Studio (yours)',
+      'An agent you deleted',
+      'retired',
+    ]);
+    const drawn = screen
+      .getAllByTestId(/^files-tree-folder-/)
+      .map((row) => row.getAttribute('title'));
+    expect(drawn).toEqual([...drawn].sort((a, b) => (a ?? '').localeCompare(b ?? '')));
+    expect(screen.getByText('Current folder: Vera')).toBeInTheDocument();
+    expect(screen.getByTestId('files-upload')).toHaveAccessibleName('Upload to the folder Vera');
+    expect(screen.getByTestId('files-upload')).toHaveAttribute(
+      'title',
+      'Upload to the folder Vera',
+    );
+
+    fireEvent.click(treeFolder(deleted));
+    expect(where()).toBe(`/files/${deleted}`);
+
+    fireEvent.click(screen.getByTestId('files-open-trash'));
+    expect(screen.getByTestId('files-trash-table')).toHaveTextContent(
+      'An agent you deleted/reports',
+    );
   });
 });

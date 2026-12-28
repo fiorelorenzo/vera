@@ -114,7 +114,7 @@ test("a conversation of a person who is not the owner lands in that person's lib
     assert.deepEqual(await r.store.library(OWNER).list(), [], "the owner's library is untouched");
     assert.deepEqual(r.store.libraryKeys(), [MEMBER]);
     const prompt = r.seen[0].messages[0].content;
-    assert.match(prompt, /Voice: Acme \(acme\)/);
+    assert.match(prompt, /Agent: Acme \(acme\)/);
   } finally {
     r.done();
   }
@@ -124,7 +124,7 @@ test("a conversation with an agent of a person's own is never learned from, aske
   const agent = `agent_own_${"a".repeat(24)}`;
   const r = await rig({ script: [], io: { conversation: async () => ({ agent_id: agent, user: OWNER }) } });
   try {
-    assert.match((await r.learner.reflect({ conversationId: "own", force: true })).skipped, /not on one of the tenant's voices/);
+    assert.match((await r.learner.reflect({ conversationId: "own", force: true })).skipped, /not on one of the tenant's agents/);
     assert.equal(r.seen.length, 0);
     assert.deepEqual(r.store.libraryKeys(), []);
   } finally {
@@ -493,7 +493,7 @@ test("the weekly review runs for one person and one voice at a time, on that per
   const r = await rig({
     script: [(args) => {
       const prompt = args.messages[0].content;
-      assert.match(prompt, /Voice: Aria \(chat\)/);
+      assert.match(prompt, /Agent: Aria \(chat\)/);
       for (const name of names) assert.ok(prompt.includes(name), name);
       assert.ok(!prompt.includes("booking-a-room") && !prompt.includes("writing-release-notes"), "neither another person's skill nor one the person wrote is part of the review");
       return reply(use("finish", { learned: false, summary: "left alone" }));

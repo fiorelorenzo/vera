@@ -79,6 +79,8 @@ const lists = (tools, name, servers) => {
  *   revision change makes them necessary
  * @param {(serverName: string | null) => boolean} [params.canReachServer] TENANT-ONLY: with it, a name on a server
  *   it refuses is dropped too (the servers are then always fetched, and a failed fetch refuses every MCP name)
+ * @param {(calls: { key: string, server: string }[]) => Promise<Set<string>>} [params.mayRun] TENANT-ONLY: the levels of a
+ *   person's own agent (`ownAgentLevels.js`): of the MCP names the agent holds, the ones it may run now
  * @returns {Promise<string[]>}
  */
 async function keepHeldMcpTools({
@@ -88,6 +90,7 @@ async function keepHeldMcpTools({
   getAgent,
   getServers,
   canReachServer,
+  mayRun,
 }) {
   if (!toolNames.some(isMcp)) {
     return toolNames;
@@ -112,6 +115,7 @@ async function keepHeldMcpTools({
     if (
       moved ||
       canReachServer != null ||
+      mayRun != null ||
       (Array.isArray(agent?.tools) && agent.tools.some(isWholeServer))
     ) {
       servers = await getServers();
@@ -158,7 +162,21 @@ async function keepHeldMcpTools({
       `[loadToolsForExecution] Refused MCP tool(s) the executing agent does not hold: ${refused.join(', ')} | Agent: ${agent?.id ?? 'unknown'}`,
     );
   }
-  return toolNames.filter((name) => !refused.includes(name));
+  const kept = toolNames.filter((name) => !refused.includes(name));
+  if (mayRun == null) {
+    return kept;
+  }
+  const calls = kept
+    .filter(isMcp)
+    .map((key) => ({ key, server: servers == null ? null : serverOf(key, servers) }));
+  const open = servers == null ? new Set() : await mayRun(calls);
+  const closed = calls.filter(({ key }) => !open.has(key)).map(({ key }) => key);
+  if (closed.length > 0) {
+    logger.warn(
+      `[loadToolsForExecution] Refused MCP tool(s) past the agent's level: ${closed.join(', ')} | Agent: ${agent?.id}`,
+    );
+  }
+  return kept.filter((name) => !closed.includes(name));
 }
 
 /**
@@ -196,4 +214,4 @@ function mountedServers({ tools, servers }) {
   return [...found];
 }
 
-module.exports = { keepHeldMcpTools, keepReachableMcpTools, mountedServers };
+module.exports = { keepHeldMcpTools, keepReachableMcpTools, mountedServers, serverOf };

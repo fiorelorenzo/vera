@@ -16,7 +16,7 @@ import { markById, markOfKind } from "./marks.mjs";
 
 const markOfEntry = (entry) => (markById(entry.id) ?? markOfKind(entry.auth.hosted)).id;
 
-const base = { summary: { en: "x", it: "x" }, access: { en: "x", it: "x" }, readTools: ["get_*", "list_*"], voices: "chat", check: { tool: "list_things", arguments: {}, noun: { en: "things", it: "cose" } }, sources: [] };
+const base = { summary: { en: "x", it: "x" }, access: { en: "x", it: "x" }, readTools: ["get_*", "list_*"], check: { tool: "list_things", arguments: {}, noun: { en: "things", it: "cose" } }, sources: [] };
 const OAUTH = { ...base, id: "acme", name: "Acme", url: "https://mcp.acme.example/mcp", auth: { kind: "oauth" } };
 const KEY = { ...base, id: "keyed", name: "Keyed", url: "https://mcp.keyed.example/mcp", auth: { kind: "key", header: "Authorization", scheme: "Bearer", keyUrl: "https://keyed.example/keys", keyName: { en: "key", it: "chiave" }, keyHelp: { en: [], it: [] } } };
 const APP = { ...base, id: "appy", name: "Appy", url: "https://mcp.appy.example/mcp", auth: { kind: "app", authorizationUrl: "https://appy.example/oauth/authorize", tokenUrl: "https://appy.example/oauth/token", scope: "read write", appUrl: "https://appy.example/apps", appHelp: { en: [], it: [] } } };

@@ -111,7 +111,6 @@ const GOOGLE_ENTRY = {
     ports: {},
   },
   readTools: [],
-  voices: 'chat',
   check: { tool: 'list_calendars', arguments: {}, noun: {} },
   added: ['gws-work'],
 };

@@ -15,6 +15,7 @@ const { logger, installationWork } = require('@librechat/data-schemas');
 const { isEnabled, personLanguage, shouldUseSecureCookie } = require('@librechat/api');
 const { defaultMailer, mailOn } = require('./tenantMail');
 const { describeDevice, formatWhen, LANGUAGES } = require('./tenantMailTexts');
+const { homeTeamName } = require('./tenantAccess');
 
 const DEVICE_COOKIE = 'vera_device';
 const DEVICE_TOKEN = /^[\w-]{32}$/;
@@ -73,19 +74,27 @@ function createAccountMail(deps = {}) {
   };
 
   /**
-   * Mails a link an administrator or an inviter just made. Under company sign-in an invitation says to use the company account.
-   * @param {{ kind: 'invite' | 'reset' | 'guest', email: string, token: string, expiresAt: Date, guestUntil?: Date, headers?: object, by?: string }} args
+   * Mails a link an administrator or an inviter just made. Under company sign-in an invitation says to use the company account,
+   * and one for a person account (`mailOnly`) says to join, since it sets no password.
+   * @param {{ kind: 'invite' | 'reset' | 'guest', email: string, token: string, expiresAt: Date, guestUntil?: Date, mailOnly?: boolean, headers?: object, by?: string }} args
    *   `by` is who invited a guest, whose mails are limited
    */
-  const link = ({ kind, email, token, expiresAt, guestUntil, headers, by }) =>
+  const link = ({ kind, email, token, expiresAt, guestUntil, mailOnly, headers, by }) =>
     guarded(kind, async () => {
       const { language, timeZone } = await readerAt(email, headers);
+      let sent = kind;
+      if (kind === 'invite' && !passwordsOn()) {
+        sent = 'invite_company';
+      } else if (kind === 'invite' && mailOnly) {
+        sent = 'invite_join';
+      }
       return mailer().send({
         to: email,
-        kind: kind === 'invite' && !passwordsOn() ? 'invite_company' : kind,
+        kind: sent,
         language,
         by,
         prepare: async (url) => ({
+          ...(mailOnly ? { team: homeTeamName() } : {}),
           link: `${url}/invite#${token}`,
           until: formatWhen(new Date(expiresAt), language, timeZone),
           ...(guestUntil

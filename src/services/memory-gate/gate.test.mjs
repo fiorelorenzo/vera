@@ -433,7 +433,7 @@ test("a write by an agent that is no voice of a tenant with a client voice is re
   await throughVoiceGate(async () => {
     const refused = await call("/mcp/sam/", { body: rpcAs("agent_unknown", "retain", { content: "a" }, 7) });
     assert.equal(refused.status, 403);
-    assert.match(refused.json.error.message, /not a voice of the tenant/);
+    assert.match(refused.json.error.message, /not one of the tenant's/);
     assert.equal(refused.json.id, 7);
     assert.equal(seen.length, 0);
     const read = await call("/mcp/sam/", { body: rpcAs("agent_unknown", "recall", { query: "q" }) });

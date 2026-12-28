@@ -2,7 +2,7 @@
 
 # A PostgreSQL connector (dbhub)
 
-A voice can query a Postgres database through `@bytebase/dbhub`, as a connector a person adds from the Connectors area: the catalog's **PostgreSQL** entry, `id: postgres`,
+An agent can query a Postgres database through `@bytebase/dbhub`, as a connector a person adds from the Connectors area: the catalog's **PostgreSQL** entry, `id: postgres`,
 `auth.kind: "database"`. Whoever holds `connectors.add_supported` and `credentials.write` fills in a form, the wizard proves the connection, and the connector is a server of the tenant file
 like any other, named after what the person called it (`postgres`, `postgres-2`, ...).
 
@@ -70,9 +70,9 @@ wrong stops it with a sentence that names the field and never a value; a value h
 and runs the statement in a read-only transaction (an `insert` and a data-modifying CTE are refused). The catalog makes it a decision per connector, written where both the launcher and the approval
 list can see it (the `--read-only` argument and `readTools`), never in a credential: a person who may only replace a connection cannot turn a read-only connector into one that writes unasked.
 
-- **Read only** (the default): `search_objects` and `execute_sql` run without asking, and the connector is safe to give to a voice that also reads the web and mail.
+- **Read only** (the default): `search_objects` and `execute_sql` run without asking, and the connector is safe to give to an agent that also reads the web and mail.
 - **Not read only**: `search_objects` runs unasked; `execute_sql` asks first, every time, and a statement that changes data runs with whatever the database user may do. Check what role the user is
-  (`has_database_privilege(..., 'CREATE')` and a DML grant): a master role can create, insert, update and delete. The better protection is a dedicated Postgres role with only the grants the voice needs.
+  (`has_database_privilege(..., 'CREATE')` and a DML grant): a master role can create, insert, update and delete. The better protection is a dedicated Postgres role with only the grants the agent needs.
 
 `doctor` skips these servers' tool call (no healthcheck, `auth: none`); on a compose install it does check what they name: a command with a path outside the image is a failure naming the server (the launcher and dbhub are inside it).
-The proof is the tool count `veractl sync` prints for the voice and the child processes in the container (`ps | grep dbhub`).
+The proof is the tool count `veractl sync` prints for the agent and the child processes in the container (`ps | grep dbhub`).
