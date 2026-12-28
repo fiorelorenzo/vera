@@ -18,7 +18,7 @@ const { createAgentTriggerEnvelope, GenerationJobManager } = require('@librechat
 const { Constants, ContentTypes } = require('librechat-data-provider');
 const { Problem } = require('./problem');
 const { hold } = require('./askedPolicy');
-const { inTurn } = require('./turn');
+const { claimInTurn } = require('./turn');
 const { outsideConfig } = require('./config');
 const db = require('~/models');
 
@@ -169,7 +169,7 @@ async function outcome(record, deadline) {
  */
 async function admit(claim) {
   const { userId, grantId } = claim;
-  const { _id, earlier } = await inTurn(`outside-asks:${userId}`, async () => {
+  const { _id, earlier } = await claimInTurn(`outside-asks:${userId}`, async () => {
     const { _id } = await askModel().create(claim);
     const earlier = await askModel()
       .find({

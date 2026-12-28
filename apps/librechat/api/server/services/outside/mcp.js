@@ -19,7 +19,7 @@ const { connectorTools, USE } = require('./connectors');
 const { Problem, MAYBE_DONE } = require('./problem');
 const { LIMITS, enter, reached, reachedWriting, tellUnusual, watchUse } = require('./limits');
 const access = require('./access');
-const { inTurn } = require('./turn');
+const { claimInTurn } = require('./turn');
 
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
@@ -175,7 +175,7 @@ function serverFor({ person, grantId, clientId }, config) {
      * arriving together cannot all pass the same count. A call that cannot be recorded is not made, a read no more than a write. */
     let past;
     try {
-      past = await inTurn(`outside-calls:${person.id}`, async () => {
+      past = await claimInTurn(`outside-calls:${person.id}`, async () => {
         context.row = await openCall({
           userId: person.id,
           grantId,

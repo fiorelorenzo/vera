@@ -12,7 +12,7 @@ const db = require('~/models');
 /** A head that dies in its turn frees it after `ttlMs`; a claim that does not get one within `waitMs` fails. */
 const TURN = Object.freeze({ ttlMs: 10_000, waitMs: 5_000, againMs: 10 });
 
-async function inTurn(key, run) {
+async function claimInTurn(key, run) {
   const turn = { key, ownerId: randomUUID() };
   const until = Date.now() + TURN.waitMs;
   while (!(await db.acquireResourceLock({ ...turn, ttlMs: TURN.ttlMs }))) {
@@ -28,4 +28,4 @@ async function inTurn(key, run) {
   }
 }
 
-module.exports = { inTurn };
+module.exports = { claimInTurn };
