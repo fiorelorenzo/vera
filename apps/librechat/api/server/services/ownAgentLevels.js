@@ -802,6 +802,7 @@ module.exports = {
   LEVELS,
   connectorAbout,
   offeredLevels,
+  allowed,
   lostConnectors,
   lostForSchedule,
   lostLines,

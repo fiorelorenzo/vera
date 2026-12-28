@@ -21,6 +21,7 @@
 // reaches the model and the MCP server over loopback, nothing is published for it, and nothing
 // on the host or the bridge can reach it: no `0.0.0.0` bind anywhere. The cost is that the host
 // cannot talk to it either, so its journals are read with `docker exec` (`double`).
+import { SYNC_HEADERS } from "../src/shared/head-agents.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -211,7 +212,7 @@ async function createAgents(origin, headers, tenant) {
         ? { subagents: { enabled: true, allowSelf: voice.subagents.allowSelf, agent_ids: voice.subagents.childVoices.map((c) => agentIds[c]) } }
         : {}),
     };
-    const res = await fetch(`${origin}/api/agents`, { method: "POST", headers, body: JSON.stringify(body) });
+    const res = await fetch(`${origin}/api/agents`, { method: "POST", headers: { ...headers, ...SYNC_HEADERS }, body: JSON.stringify(body) });
     if (!res.ok) throw new BootFailure(`creating the ${voice.id} agent answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
     agentIds[voice.id] = (await res.json()).id;
   }

@@ -9,6 +9,7 @@
  *
  *   GET    /api/tenant/agents              { agents, draft }; an agent that lost a connector says which (`lost`)
  *   GET    /api/tenant/agents/options      { connectors: [{ server, label, logo, mine, levels, missing }], look, answer, limits }
+ *   DELETE /api/tenant/agents/old/:id      one of the old builder's (`services/ownAgentOld.js`), which `old` of the list names
  *   POST   /api/tenant/agents/draft        { empty: true } | { from: id } | { edit: id, version }: { draft, dropped }
  *                                          { sentence }: { sheet, asked, failed? }, a sheet prepared from it (`ownAgentDraft.js`);
  *                                          nothing is written. One at a time (`draft_busy`) and 20 an hour (`draft_limit`) a
@@ -22,13 +23,6 @@
  *   DELETE /api/tenant/agents/trial        { draft: id }: { ok }, the trial's chat and draft gone
  *   DELETE /api/tenant/agents/:id          { ok }
  *
- * What the move from the old builder has to say (`services/ownAgentImport.js`) is `imported` of the list, when there is
- * anything: `{ came: [{ name, lost }], shared: [{ name, by? }], waiting: [{ id, name }] }`.
- *
- *   POST   /api/tenant/agents/import/:agentId  a waiting one, brought over now: { agent }
- *   DELETE /api/tenant/agents/import/notice    { ok }, `came` and `shared` read
- *   DELETE /api/tenant/agents/import/waiting   { ok }, the waiting ones left as they are
- *
  * `dropped` names the servers asked for that the person does not reach now. A refusal is `{ error, code }`, with `field`
  * where it is about one field of the sheet, and `current`, the record as it is now, where the request was made of an older
  * one (`draft_changed`: another draft is in its place; `agent_changed`: the agent was saved since `version`).
@@ -39,9 +33,8 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 const { isGuest } = require('~/server/services/guestRole');
 const agents = require('~/server/services/tenantOwnAgents');
+const old = require('~/server/services/ownAgentOld');
 const { prepareSheet } = require('~/server/services/ownAgentDraft');
-const moved = require('~/server/services/ownAgentImport');
-const ownAgents = require('~/server/services/ownAgents');
 const { SENTENCE_MAX } = require('~/server/services/ownAgentDraftRules');
 const draftLimiter = require('~/server/middleware/limiters/tenantAgentDraftLimiter');
 
@@ -79,43 +72,19 @@ const answer = (work) => async (req, res) => {
 
 router.get(
   '/',
-  configMiddleware,
   answer(async (req) => {
-    const [list, imported] = await Promise.all([
+    const [listed, made] = await Promise.all([
       agents.listAgents(req.user, personLanguage(req.headers)),
-      moved.noticeFor(req.user, req.config),
+      old.listOld(req.user),
     ]);
-    return { ...list, ...(imported && { imported }) };
+    return { ...listed, ...(made.length > 0 && { old: made }) };
   }),
 );
 router.delete(
-  '/import/notice',
+  '/old/:id',
   answer(async (req) => {
-    await moved.dismissReport(req.user);
+    await old.deleteOld(req.user, req.params.id);
     return { ok: true };
-  }),
-);
-router.delete(
-  '/import/waiting',
-  configMiddleware,
-  answer(async (req) => {
-    await moved.leaveWaiting(req.user, req.config);
-    return { ok: true };
-  }),
-);
-router.post(
-  '/import/:agentId',
-  configMiddleware,
-  answer(async (req) => {
-    await agents.assertRoom(req.user);
-    if (!(await ownAgents.installationFirstAgent())) {
-      throw new agents.AgentRefusal(409, 'not_ready', 'the installation has no agent yet');
-    }
-    const agent = await moved.importByHand(req.user, req.params.agentId, req.config);
-    if (!agent) {
-      throw new agents.AgentRefusal(404, 'not_found', 'there is no such agent');
-    }
-    return { agent };
   }),
 );
 router.get(
@@ -198,7 +167,12 @@ router.post(
 );
 router.post(
   '/draft',
+  configMiddleware,
   answer((req) => {
+    /* An agent of the old builder is named by the head's own id, an agent of the person's by its record's. */
+    if (typeof req.body?.from === 'string' && req.body.from.startsWith('agent_')) {
+      return old.draftOld(req, req.body.from);
+    }
     if (req.body?.edit !== undefined) {
       named(req.body.version, 'the version an edit starts from');
     }

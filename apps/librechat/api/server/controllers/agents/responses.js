@@ -126,7 +126,6 @@ const {
   neverATarget,
   onChosenModel,
 } = require('~/server/services/ownAgents');
-const { runnableOnly } = require('~/server/services/tenantBuilder');
 const {
   getSkillToolDeps,
   getSkillDbMethods,
@@ -857,7 +856,7 @@ const executeResponse = async (envelope, { req, res }) => {
         };
         const discoveryDeps = {
           /* TENANT: a program key finds no voice behind a handoff or a subagent that it does not reach. */
-          getAgent: neverATarget(runnableOnly(req, programKeys.narrowing(req)(db.getAgent))),
+          getAgent: neverATarget(programKeys.narrowing(req)(db.getAgent)),
           checkPermission: async ({ userId, role, resourceId, requiredPermission }) => {
             const permissions = await getRemoteAgentPermissions(
               { getEffectivePermissions },

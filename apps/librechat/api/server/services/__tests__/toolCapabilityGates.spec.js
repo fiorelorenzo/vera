@@ -26,8 +26,6 @@ const CLASSIFIED = {
   // -- Gates: capability AND grant --------------------------------------------
   /** 7 gates + 2 map entries + 2 warning-list entries. */
   'api/server/services/ToolService.js': 11,
-  /** Reads what an agent of the old builder held, to tell its person what theirs came without: it runs and grants nothing. */
-  'api/server/services/ownAgentImport.js': 1,
   /** `codeEnvAvailable` and `fileSearchAvailable`, both paired after the
    *  startup batch from the one grant read that batch joins. */
   'api/server/services/Endpoints/agents/initialize.js': 2,

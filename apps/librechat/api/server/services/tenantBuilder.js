@@ -13,7 +13,7 @@
 const { Types } = require('mongoose');
 const { personLanguage } = require('@librechat/api');
 const { OWN_AGENT_PREFIX, installationWork } = require('@librechat/data-schemas');
-const { SystemRoles, stripAgentIdSuffix, isMessageFileUpload } = require('librechat-data-provider');
+const { SystemRoles, isMessageFileUpload } = require('librechat-data-provider');
 
 const db = () => require('~/models');
 
@@ -96,59 +96,19 @@ async function writesClosedAgent(req, { agent_id: agentId, message_file: message
 }
 
 /**
- * The agents `req.user` is offered, as a condition on the agent documents: the installation's, and their own that the import
- * has not turned into one of their agents.
+ * The agents `req.user` is offered for a new chat, as a condition on the agent documents: the installation's, and their
+ * own made on the Agents page. One made with the old builder keeps running where it already does, and is offered nowhere.
  */
 const offeredFilter = (req) => ({
   $or: [
     { id: { $in: installationAgentIds(req.config) } },
     { category: HELPER_CATEGORY },
-    { author: new Types.ObjectId(req.user.id), 'imported.record': null },
+    { author: new Types.ObjectId(req.user.id), id: { $regex: `^${OWN_AGENT_PREFIX}` } },
   ],
 });
 
 /**
- * Whether a turn of `req.user`'s may run `agent`: the installation's, or one of theirs, brought over or not (a question
- * left open on it is still answered). An agent somebody shared with them no longer runs for them.
- * @param {import('express').Request} req
- * @param {{ id: string, category?: string, author?: unknown }} agent the stored document
- */
-function runsFor(req, agent) {
-  return (
-    !oneBuilder() ||
-    String(agent.id).startsWith(OWN_AGENT_PREFIX) ||
-    agent.category === HELPER_CATEGORY ||
-    String(agent.author) === String(req.user?.id) ||
-    installationAgentIds(req.config).includes(agent.id)
-  );
-}
-
-/** Whether every agent named that exists may run for `req.user`. */
-async function runsAll(req, agentIds) {
-  const agents = await installationWork('grant-check', () =>
-    db().getAgents(
-      { id: { $in: agentIds.map((id) => stripAgentIdSuffix(id)) } },
-      { id: 1, author: 1, category: 1 },
-    ),
-  );
-  return agents.every((agent) => runsFor(req, agent));
-}
-
-/**
- * `load` for an agent another one delegates or hands off to: one that no longer runs for the person is not there.
- * @template {unknown[]} A
- * @param {import('express').Request} req
- * @param {(...args: A) => Promise<{ id: string, category?: string, author?: unknown } | null>} load
- */
-const runnableOnly =
-  (req, load) =>
-  async (...args) => {
-    const agent = await load(...args);
-    return agent && !runsFor(req, agent) ? null : agent;
-  };
-
-/**
- * `entries` (favourites, presets) without those of an agent the person is not offered. One that names no agent, or an agent
+ * `entries` (presets) without those of an agent the person is not offered. One that names no agent, or an agent
  * that is not there, is left as it is.
  * @template E
  * @param {import('express').Request} req
@@ -189,8 +149,5 @@ module.exports = {
   refuse,
   writesClosedAgent,
   offeredFilter,
-  runsFor,
-  runsAll,
-  runnableOnly,
   onlyOffered,
 };

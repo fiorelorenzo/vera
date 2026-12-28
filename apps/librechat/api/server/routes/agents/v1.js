@@ -72,7 +72,8 @@ router.get('/categories', v1.getAgentCategories);
  * @param {AgentCreateParams} req.body - The agent creation parameters.
  * @returns {Agent} 201 - Success response - application/json
  */
-router.post('/', syncOnly, tenantAgentBuilder, checkAgentCreate, configMiddleware, v1.createAgent);
+/* The configuration first: it names the voices the sync is told by. */
+router.post('/', configMiddleware, syncOnly, tenantAgentBuilder, checkAgentCreate, v1.createAgent);
 
 /**
  * Retrieves basic agent information (VIEW permission required).

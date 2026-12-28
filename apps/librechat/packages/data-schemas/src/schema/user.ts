@@ -319,24 +319,6 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
        *  asks for it explicitly with `+pinnedOrder`. */
       select: false,
     },
-    /**
-     * TENANT-ONLY: the import of their agents of the old builder (`api/server/services/ownAgentImport.js`). `done` once the first
-     * pass brought what fits; `came` the agents that lost something on the way, `shared` those of somebody else's they had and no
-     * longer have, `left` the old agents they said to leave as they are. Read only for the Agents page's notice.
-     */
-    agentImport: {
-      type: new Schema(
-        {
-          done: Boolean,
-          came: [new Schema({ agent: String, name: String, lost: [String] }, { _id: false })],
-          shared: [new Schema({ agent: String, name: String, by: String }, { _id: false })],
-          left: [String],
-        },
-        { _id: false },
-      ),
-      default: undefined,
-      select: false,
-    },
     skillStates: {
       type: Map,
       of: Boolean,

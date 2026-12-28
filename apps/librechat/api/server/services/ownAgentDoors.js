@@ -33,7 +33,6 @@ const { isOwnAgentId, ownVoiceId } = require('./ownAgents');
 const { LOOK_VALUES, known } = require('./tenantAgentParts');
 const { isGuest } = require('./guestRole');
 const { trialTurn } = require('./ownAgentTrial');
-const { oneBuilder, runsAll, onlyOffered } = require('./tenantBuilder');
 
 const db = () => require('~/models');
 
@@ -162,8 +161,7 @@ async function withOwnLooks(req, face) {
 /**
  * The chat chain's gate, before anything looks an agent up: a turn that names an agent or a voice of a person's own that is
  * not the asker's is refused in one sentence, whoever asks, an added conversation's included. The same answer whether the
- * agent was deleted, is somebody else's or never was. So is a turn on an agent of the old builder that somebody shared with
- * them, where there is one builder (`tenantBuilder.js`). A turn on the asker's draft is its trial or is refused
+ * agent was deleted, is somebody else's or never was. A turn on the asker's draft is its trial or is refused
  * (`trialTurn`), and a trial's chat takes no other turn.
  */
 async function ownAgentGate(req, res, next) {
@@ -190,12 +188,6 @@ async function ownAgentGate(req, res, next) {
       return (await trialTurn(req, res, draft)) ? next() : undefined;
     }
     if (body.conversationId && records?.some((record) => record.trial === body.conversationId)) {
-      return res.status(404).json({ type: GONE_TYPE, message: GONE[personLanguage(req.headers)] });
-    }
-    const upstream = [body.agent_id, added.agent_id].filter(
-      (id) => typeof id === 'string' && id.startsWith('agent_') && !isOwnAgentId(id),
-    );
-    if (oneBuilder() && upstream.length > 0 && !(await runsAll(req, upstream))) {
       return res.status(404).json({ type: GONE_TYPE, message: GONE[personLanguage(req.headers)] });
     }
     return next();
@@ -267,12 +259,11 @@ const voicesOfFavorite = ({ agentId, spec }) => [
 
 /**
  * `favorites` without those of an agent the person does not have: kept out rather than refused, so that one deleted agent
- * does not block the rest of the list. Nor those of an agent of the old builder they are no longer offered.
+ * does not block the rest of the list.
  * @param {import('express').Request} req
- * @param {{ agentId?: string, spec?: string }[]} all
+ * @param {{ agentId?: string, spec?: string }[]} favorites
  */
-async function ownFavorites(req, all) {
-  const favorites = await onlyOffered(req, all, (favorite) => favorite.agentId);
+async function ownFavorites(req, favorites) {
   if (favorites.every((favorite) => voicesOfFavorite(favorite).length === 0)) {
     return favorites;
   }

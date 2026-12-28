@@ -5,7 +5,7 @@
  */
 import '@testing-library/jest-dom';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RecoilRoot } from 'recoil';
 import type { ConnectorOption, OwnAgent } from '~/data-provider';
@@ -204,22 +204,6 @@ const press = async (name: string) => {
   fireEvent.click(screen.getByRole('button', { name: 'com_ui_more_options' }));
   fireEvent.click(await screen.findByRole('menuitem', { name }));
 };
-
-it('says at the top of the page what the move from the old builder left to say, and on a phone’s list', async () => {
-  server.imported = { came: [], shared: [{ name: 'Sales' }], waiting: [], limit: 20 };
-  open();
-  expect(await screen.findByTestId('imported-notice')).toHaveTextContent(
-    'com_own_agents_moved_shared Sales',
-  );
-  cleanup();
-  mockPhone = true;
-  open(`/agents/new?sheet=1`);
-  await sheet();
-  expect(screen.queryByTestId('imported-notice')).not.toBeInTheDocument();
-  cleanup();
-  open();
-  expect(await screen.findByTestId('imported-notice')).toBeInTheDocument();
-});
 
 it('asks nothing of own agents and offers none with the switch off', async () => {
   mockOn = false;

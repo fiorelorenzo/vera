@@ -44,7 +44,10 @@ export default function AgentTools({
   onChange,
   error,
   asked,
+  unchecked,
 }: {
+  /** Services left off because nobody could say what they do. */
+  unchecked?: string[];
   /** The services the person reaches; undefined while they are read. */
   options: ConnectorOption[] | undefined;
   failed: boolean;
@@ -135,6 +138,11 @@ export default function AgentTools({
               <Logo logo={{ kind: 'connector', name: server }} name={label} hue={server} />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium break-words">{label}</span>
+                {unchecked?.includes(server) ? (
+                  <span className="text-status-warning block text-xs">
+                    {localize('com_own_agents_old_unchecked')}
+                  </span>
+                ) : null}
                 <span id={whoseId} className="text-text-secondary block text-xs">
                   {localize(mine ? 'com_own_agents_whose_mine' : 'com_own_agents_whose_shared')}
                 </span>

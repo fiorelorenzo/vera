@@ -162,6 +162,10 @@ export default function AgentSheet({
   initial,
   agent,
   notCopied,
+  without,
+  unchecked,
+  from,
+  savedExtra,
   justSaved,
   menuItems = [],
   menuRef,
@@ -173,6 +177,13 @@ export default function AgentSheet({
   agent?: OwnAgent;
   /** Services a copy was made without, by name. */
   notCopied?: string[];
+  /** Of an old builder's agent the sheet was filled from: what it cannot hold, and the services nobody could check. */
+  without?: string[];
+  unchecked?: string[];
+  /** What the sheet was filled from. */
+  from?: string;
+  /** What a sheet just saved says besides. */
+  savedExtra?: ReactNode;
   /** The agent was saved a moment ago, on the sheet that made it. */
   justSaved?: { dropped: string[] };
   /** What the header's menu offers beside undoing the changes: a saved agent's copy and end. */
@@ -194,7 +205,15 @@ export default function AgentSheet({
   const { announcePolite } = useLiveAnnouncer();
   const version = agent?.updatedAt ?? '';
   const [sheet, setSheet] = useState<KeptSheet>(
-    () => keptSheet(storageKey) ?? { version, base: initial, values: initial, notCopied },
+    () =>
+      keptSheet(storageKey) ?? {
+        version,
+        base: initial,
+        values: initial,
+        notCopied,
+        without,
+        unchecked,
+      },
   );
   const [error, setError] = useState<SheetError | null>(null);
   const [saved, setSaved] = useState(justSaved ?? null);
@@ -336,7 +355,7 @@ export default function AgentSheet({
         }
         navigate(`/agents/${ownVoiceId(written.id)}`, {
           replace: true,
-          state: { saved: { id: written.id, dropped: names } },
+          state: { saved: { id: written.id, dropped: names, from } },
         });
       },
     });
@@ -610,6 +629,7 @@ export default function AgentSheet({
                       {localize('com_own_agents_dropped', { services: saved.dropped.join(', ') })}
                     </p>
                   ) : null}
+                  {savedExtra}
                 </div>
               ) : null}
               {sheet.prepared ? (
@@ -624,6 +644,15 @@ export default function AgentSheet({
               {sheet.notCopied && sheet.notCopied.length > 0 ? (
                 <p className="text-status-warning mt-4 text-sm">
                   {localize('com_own_agents_not_copied', { services: sheet.notCopied.join(', ') })}
+                </p>
+              ) : null}
+              {sheet.without && sheet.without.length > 0 ? (
+                <p className="text-status-warning mt-4 text-sm">
+                  {localize('com_own_agents_old_without', {
+                    things: sheet.without
+                      .map((code) => localize(`com_own_agents_old_lost_${code}` as TranslationKeys))
+                      .join(', '),
+                  })}
                 </p>
               ) : null}
 
@@ -764,6 +793,7 @@ export default function AgentSheet({
                     chosen={shown.connectors}
                     asked={sheet.prepared?.asked}
                     lost={lost}
+                    unchecked={sheet.unchecked}
                     onChange={(connectors) => change({ connectors }, 'tools')}
                     error={errorText('tools')}
                   />

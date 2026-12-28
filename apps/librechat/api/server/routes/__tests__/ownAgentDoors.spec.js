@@ -1197,10 +1197,8 @@ describe('the old builder, where there is one builder', () => {
       const { owner, stranger } = people;
       made.theirs = await agent('agent_theirs', owner);
       made.shared = await agent('agent_shared', stranger);
-      made.moved = await agent('agent_moved', owner, { imported: { record: newId() } });
       for (const [document, holder] of [
         [made.theirs, owner],
-        [made.moved, owner],
         [made.shared, stranger],
       ]) {
         await inContext(holder, () => grant(document, holder, AccessRoleIds.AGENT_OWNER));
@@ -1323,73 +1321,37 @@ describe('the old builder, where there is one builder', () => {
       (each) => each.id,
     );
 
-  test('a person is offered the installation’s agents and their own, the sync every one', async () => {
+  test('a person is offered the installation’s agents and those made on the Agents page, the sync every one', async () => {
     const theirs = await listed('owner');
-    expect(theirs).toEqual(expect.arrayContaining(['agent_first', 'agent_theirs', mine.id]));
+    expect(theirs).toEqual(expect.arrayContaining(['agent_first', mine.id]));
     expect(theirs).not.toContain('agent_shared');
-    expect(theirs).not.toContain('agent_moved');
-    expect(await listed('admin')).not.toContain('agent_theirs');
+    expect(theirs).not.toContain('agent_theirs');
     expect(await listed('sync', { sync: true })).toEqual(
-      expect.arrayContaining(['agent_shared', 'agent_theirs', 'agent_moved']),
+      expect.arrayContaining(['agent_shared', 'agent_theirs']),
     );
     expect(await listed('sync')).not.toContain('agent_shared');
 
     delete process.env.VERA_OWN_AGENTS;
-    const before = await listed('owner');
-    expect(before).toEqual(expect.arrayContaining(['agent_shared', 'agent_moved']));
-    expect(before).not.toContain(mine.id);
-    process.env.VERA_OWN_AGENTS = 'true';
-  });
-
-  test('a turn on a shared agent of somebody else’s is refused, on their own it runs', async () => {
-    const shared = await call('owner', 'post', '/chat/agents', {
-      body: turn({ agent_id: 'agent_shared' }),
-    });
-    expect([shared.status, shared.body.type]).toEqual([404, 'own_agent_gone']);
-    const beside = await call('owner', 'post', '/chat/agents', {
-      body: turn({
-        agent_id: 'agent_first',
-        addedConvo: { endpoint: 'agents', agent_id: 'agent_shared' },
-      }),
-    });
-    expect(beside.status).toBe(404);
-    for (const id of ['agent_theirs', 'agent_moved']) {
-      const own = await call('owner', 'post', '/chat/agents', { body: turn({ agent_id: id }) });
-      expect([id, own.status]).toEqual([id, 200]);
-    }
-
-    delete process.env.VERA_OWN_AGENTS;
-    const before = await call('owner', 'post', '/chat/agents', {
-      body: turn({ agent_id: 'agent_shared' }),
-    });
-    expect(before.status).toBe(200);
-    process.env.VERA_OWN_AGENTS = 'true';
-  });
-
-  test('a shared agent is no subagent or handoff target either', async () => {
-    const { runnableOnly } = require('~/server/services/tenantBuilder');
-    const load = runnableOnly({ user: people.owner, config: mockInstallation }, async (id) =>
-      inTenant(() => db.getAgent({ id })),
+    expect(await listed('owner')).toEqual(
+      expect.arrayContaining(['agent_shared', 'agent_theirs']),
     );
-    expect(await load('agent_shared')).toBeNull();
-    expect((await load('agent_first')).id).toBe('agent_first');
-    expect((await load('agent_theirs')).id).toBe('agent_theirs');
+    process.env.VERA_OWN_AGENTS = 'true';
   });
 
-  test('favourites and presets keep no agent the person is not offered', async () => {
-    const favorites = [
-      { agentId: 'agent_shared' },
-      { agentId: 'agent_moved' },
-      { agentId: 'agent_theirs' },
-    ];
-    const kept = await call('owner', 'post', '/favorites', { body: { favorites } });
-    expect(kept.body.map((each) => each.agentId)).toEqual(['agent_theirs']);
-    for (const { agentId } of favorites) {
+  test('a chat on an agent of the old builder, one’s own or shared, still takes a turn', async () => {
+    for (const id of ['agent_theirs', 'agent_shared']) {
+      const sent = await call('owner', 'post', '/chat/agents', { body: turn({ agent_id: id }) });
+      expect([id, sent.status]).toEqual([id, 200]);
+    }
+  });
+
+  test('a preset on an agent the person is not offered is not offered either', async () => {
+    for (const agentId of ['agent_theirs', 'agent_first']) {
       await call('owner', 'post', '/presets', {
         body: { presetId: `preset-${agentId}`, endpoint: 'agents', agent_id: agentId },
       });
     }
     const presets = await call('owner', 'get', '/presets');
-    expect(presets.body.map((each) => each.agent_id)).toEqual(['agent_theirs']);
+    expect(presets.body.map((each) => each.agent_id)).toEqual(['agent_first']);
   });
 });

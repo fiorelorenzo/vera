@@ -6,7 +6,6 @@ const {
   logger,
   installationWork,
   OWN_BASE_CATEGORY,
-  OWN_AGENT_PREFIX,
   OWN_DRAFT_CATEGORY,
 } = require('@librechat/data-schemas');
 const {
@@ -1534,7 +1533,6 @@ const duplicateAgentHandler = async (req, res) => {
       tool_resources: _tool_resources = {},
       versions: _versions,
       /* TENANT-ONLY: a copy was never moved by the import of people's agents. */
-      imported: _imported,
       __v: _v,
       ...cloneData
     } = agent;
@@ -1870,9 +1868,6 @@ const getListAgentsHandler = async (req, res) => {
      * opens (`services/tenantBuilder.js`); the installation's sync lists every one, to find the voices it wrote. */
     if (oneBuilder() && !(await isSync(req))) {
       filter.$and = [offeredFilter(req)];
-    } else if (!oneBuilder()) {
-      /* With the switch off again, a person's own agents are not agents to pick: their chats are back on the old ones. */
-      filter.id = { $not: new RegExp(`^${OWN_AGENT_PREFIX}`) };
     }
 
     // Handle promoted filter - only from query param

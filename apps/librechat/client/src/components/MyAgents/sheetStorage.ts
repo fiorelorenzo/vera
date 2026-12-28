@@ -16,6 +16,10 @@ export type KeptSheet = {
   values: AgentFields;
   /** Services a copy was made without, by name. */
   notCopied?: string[];
+  without?: string[];
+  unchecked?: string[];
+  without?: string[];
+  unchecked?: string[];
   /** The agent these words were typed for was deleted elsewhere: a save makes a new one. */
   gone?: boolean;
   /** Vera prepared this sheet from a sentence; `asked` holds the words of each connector until it is changed. */

@@ -330,6 +330,15 @@ async function otherNames(user, config) {
   ];
 }
 
+/** `name`, or the first `<name> <n>` where `taken` already holds it. */
+const freeName = (name, taken) =>
+  taken.some((other) => personAgentNameKey(other) === personAgentNameKey(name))
+    ? copyName(
+        name,
+        taken.map((other) => ({ name: other })),
+      )
+    : name;
+
 /** Every name a new agent of `user`'s should not repeat: their own agents' and the others they can talk to, each once. */
 async function takenNames(user, config) {
   const [own, others] = await Promise.all([db.listPersonAgents(user.id), otherNames(user, config)]);
@@ -521,6 +530,7 @@ module.exports = {
   takenNames,
   assertRoom,
   copyName,
+  freeName,
   optionsFor,
   listAgents,
   makeDraft,

@@ -39,6 +39,6 @@ Puoi avere 20 agenti.
 
 ## Gli agenti di prima
 
-Se avevi creato agenti con il vecchio editor, ora sono nella pagina **Agenti**, con le loro chat, le pianificazioni e i preferiti. Un avviso lì dice cosa è arrivato mancante, per esempio file o azioni, e propone di portare quelli che non ci stavano. Gli agenti che qualcun altro aveva condiviso con te non sono più tuoi da usare: l'avviso li elenca.
+Se avevi creato agenti con il vecchio editor, continuano a funzionare nelle chat e nelle chat pianificate che li usano, ma non puoi iniziarne di nuove. La pagina **Agenti** li elenca sotto **Fatti con il vecchio editor**. **Portalo qui** apre una scheda nuova compilata a partire da uno di loro e dice cosa non viene copiato, per esempio file o azioni: rileggila, provala e salvala come le altre. Il vecchio resta finché non lo elimini, e le sue chat restano leggibili anche dopo. Un agente che qualcun altro aveva condiviso con te continua a funzionare nelle chat che hai già con lui.
 
 Per gli agenti che ti dà l'installazione, vedi [Gli agenti](voices.md).

@@ -777,10 +777,6 @@ const startServer = async () => {
         require('./services/outside/access').startOutsideSweep();
         /** TENANT-ONLY: ends machine keys nobody uses, and tells their person a week before (`services/machines.js`). */
         require('./services/machines').startKeySweep();
-        /** TENANT-ONLY: with one builder, the agents made with the old one become people's agents; with the switch off again,
-         * everything moves back (`services/ownAgentImport.js`). In the background: nothing waits for it, and it never stops
-         * the head. */
-        void require('./services/ownAgentImport').startAgentImport();
       });
       serverReady = true;
       logger.info('Server readiness checks passing.');

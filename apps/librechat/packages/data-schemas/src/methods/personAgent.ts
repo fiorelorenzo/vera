@@ -12,16 +12,6 @@ export { OWN_AGENT_PREFIX };
  */
 export interface PersonAgentMethods {
   listPersonAgents: (userId: string) => Promise<PersonAgentRecord[]>;
-  /**
-   * The saved agent an agent of the old builder becomes, under the id its document was marked with: written once, and left as
-   * it is where it is already there, so that a move stopped half way is finished and never makes two.
-   */
-  importPersonAgent: (
-    userId: string,
-    id: string,
-    fields: PersonAgentFields,
-    createdAt: Date,
-  ) => Promise<PersonAgentRecord>;
   /** Every record of theirs, the draft included, in one indexed read. */
   listPersonAgentRecords: (userId: string) => Promise<PersonAgentRecord[]>;
   getPersonAgent: (userId: string, id: string) => Promise<PersonAgentRecord | null>;
@@ -169,33 +159,6 @@ export function createPersonAgentMethods(
     return findOne({ ...ownedBy(userId), state: 'draft' });
   }
 
-  async function importPersonAgent(
-    userId: string,
-    id: string,
-    fields: PersonAgentFields,
-    createdAt: Date,
-  ): Promise<PersonAgentRecord> {
-    await ensureIndexes();
-    await mongoose.models.PersonAgent.updateOne(
-      { _id: id, ...ownedBy(userId) },
-      {
-        $setOnInsert: {
-          ...fields,
-          state: 'live',
-          nameKey: personAgentNameKey(fields.name),
-          createdAt,
-          updatedAt: createdAt,
-        },
-      },
-      { upsert: true, timestamps: false },
-    );
-    const stored = await findOne({ _id: id, ...ownedBy(userId) });
-    if (!stored) {
-      throw new Error(`the imported agent ${id} was not written`);
-    }
-    return stored;
-  }
-
   async function replacePersonAgentDraft(
     userId: string,
     fields: PersonAgentFields,
@@ -320,7 +283,6 @@ export function createPersonAgentMethods(
   }
 
   return {
-    importPersonAgent,
     listPersonAgents,
     listPersonAgentRecords,
     getPersonAgent,
