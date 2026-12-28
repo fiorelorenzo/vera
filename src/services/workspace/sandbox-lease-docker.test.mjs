@@ -14,7 +14,7 @@ import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { DEPLOY, MEMBER, OWNER, VALUE, makeBroker } from "../secrets-broker/broker.fixture.mjs";
 import { createBrokerServer } from "../secrets-broker/http.mjs";
 import { createSandboxEgress } from "../sandbox-egress/egress.mjs";
-import { dockerClient } from "./docker-api.mjs";
+import { dockerClient, sandboxRuntime } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { createWorkspace } from "./workspace.mjs";
 
@@ -92,7 +92,7 @@ describe("a run's keys, in a real container", { skip: SKIP }, () => {
     await new Promise((resolve) => (guard.listening ? resolve() : guard.once("listening", resolve)));
     sandbox = createSandbox({
       workspace,
-      docker: dockerClient({ socketPath: socket }),
+      runs: sandboxRuntime(dockerClient({ socketPath: socket })),
       tenantId: "ls",
       image: IMAGE,
       hostRoot: realpathSync(data),
