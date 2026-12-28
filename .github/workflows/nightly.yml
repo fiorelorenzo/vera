@@ -156,6 +156,12 @@ jobs:
       # The specs load the built packages.
       - run: npm run build:packages
 
+      # A head spec that asks the host's Settings service runs it from `src` (`outsideServe.spec.js`), so the host's dependencies too.
+      - uses: pnpm/action-setup@v6
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+
       # `--json --outputFile` is what `nightly-report.mjs` reads to name a failing test. The api workspace's setup file calls `jest.setTimeout`, which wins over `--testTimeout`, so it reads
       # `JEST_TEST_TIMEOUT_MS`. Never `--runInBand`: a suite that leaves a timer open would keep jest's own process alive after every spec passed.
       - name: Jest
