@@ -104,7 +104,12 @@ const renderDialog = (schedule?: Partial<TSchedule>, onOpenChange = jest.fn()) =
     return createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement(MemoryRouter, null, createElement(ToastProvider, null, children), createElement(Where)),
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(ToastProvider, null, children),
+        createElement(Where),
+      ),
     );
   }
   return render(
@@ -225,9 +230,9 @@ describe('ScheduleFormPanel', () => {
     expect(await listed()).toBe(0);
     fresh.unmount();
     renderDialog(storedSchedule({ agent_id: 'agent-old' }));
-    expect(
-      screen.getByRole('combobox', { name: 'com_ui_schedule_voice' }),
-    ).toHaveTextContent('Old Agent');
+    expect(screen.getByRole('combobox', { name: 'com_ui_schedule_voice' })).toHaveTextContent(
+      'Old Agent',
+    );
     expect(await listed()).toBe(1);
   });
 

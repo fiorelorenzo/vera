@@ -113,10 +113,15 @@ export default function useTarget(
     enabled: needsModel && !needsAgent && !!endpoints.data?.[endpoint],
   });
   const identity = targetIdentity(conversation);
-  const startAgent = config?.modelSpecs?.list.find((spec) => spec.default)?.preset.agent_id;
-  const defaultAgent = needsAgent
-    ? (agents.data?.data.find((each) => each.id === startAgent) ?? agents.data?.data[0])?.id
+  /* In place of an agent offered nowhere comes the one a new chat starts on, so not before the config names it. */
+  const startAgent = notOffered
+    ? config?.modelSpecs?.list.find((spec) => spec.default)?.preset.agent_id
     : undefined;
+  const awaitsConfig = notOffered && !config;
+  const defaultAgent =
+    needsAgent && !awaitsConfig
+      ? (agents.data?.data.find((each) => each.id === startAgent) ?? agents.data?.data[0])?.id
+      : undefined;
   const assistantDetailsReady =
     assistantEnabled &&
     !assistant.isError &&
@@ -152,7 +157,7 @@ export default function useTarget(
   if (isAssistant) targetReady = assistantDetailsReady && assistant.data != null;
   const empty =
     (needsModel && models.isSuccess && !defaultModel) ||
-    (needsAgent && agents.isSuccess && !defaultAgent) ||
+    (needsAgent && !awaitsConfig && agents.isSuccess && !defaultAgent) ||
     (assistantEnabled &&
       needsAssistant &&
       assistants.isSuccess &&

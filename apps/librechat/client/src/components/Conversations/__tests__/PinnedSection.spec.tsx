@@ -239,7 +239,10 @@ describe('PinnedSection unified list', () => {
   it('does not draw a pin of an agent offered nowhere, and keeps the favourite', () => {
     mockAgentsMap = { 'agent-old': { id: 'agent-old', notOffered: true } };
     mockFavoritesData.agentsMap = mockAgentsMap;
-    mockFavoritesData.favorites = [{ agentId: 'agent-old' }, { model: 'gpt-4o', endpoint: 'openAI' }];
+    mockFavoritesData.favorites = [
+      { agentId: 'agent-old' },
+      { model: 'gpt-4o', endpoint: 'openAI' },
+    ];
     renderSection([]);
     expect(screen.getAllByTestId('favorite-item')).toHaveLength(1);
     expect(mockReorderFavorites).not.toHaveBeenCalled();

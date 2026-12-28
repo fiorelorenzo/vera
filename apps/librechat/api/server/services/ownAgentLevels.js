@@ -429,9 +429,7 @@ async function coveringLevel(req, server, calls) {
     return 'read';
   }
   const prepared = await Promise.all(
-    open.map(
-      (call) => entry.reads.has(call.upstream) || lets(req, 'prepare', entry, call),
-    ),
+    open.map((call) => entry.reads.has(call.upstream) || lets(req, 'prepare', entry, call)),
   );
   return prepared.every(Boolean) ? 'prepare' : 'write';
 }

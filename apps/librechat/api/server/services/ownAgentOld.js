@@ -91,9 +91,7 @@ async function sharing(user, agents) {
     const members = new Map(groups.map((group) => [String(group._id), group.memberIds ?? []]));
     const own = await User.findById(user.id, { idOnTheSource: 1 }).lean();
     const mine = new Set([user.id, own?.idOnTheSource].filter(Boolean));
-    const everyoneElse = entries.some(
-      ({ principalType }) => principalType === PrincipalType.PUBLIC,
-    )
+    const everyoneElse = entries.some(({ principalType }) => principalType === PrincipalType.PUBLIC)
       ? await User.countDocuments({ _id: { $ne: user.id } })
       : 0;
     return new Map(

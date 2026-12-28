@@ -193,7 +193,8 @@ test.afterAll(async () => {
 });
 
 /** The chat's header, which shows the agent the chat is with. */
-const header = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Select a model' });
+const header = (page: Page) =>
+  page.getByRole('main').getByRole('button', { name: 'Select a model' });
 
 async function picture(page: Page, out: string) {
   await page.evaluate(() => localStorage.setItem('lang', JSON.stringify('it-IT')));
