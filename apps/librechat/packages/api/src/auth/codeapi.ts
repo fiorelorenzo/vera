@@ -3,6 +3,7 @@ import { createHash, createPrivateKey, randomUUID, sign as cryptoSign } from 'cr
 import type { KeyObject, webcrypto } from 'crypto';
 import type { ServerRequest } from '~/types';
 import { isEnabled } from '~/utils';
+import { ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
 
 type CodeApiJwtAlg = 'EdDSA' | 'RS256';
 type PrincipalSource = 'librechat_jwt' | 'openid_reuse';
@@ -427,6 +428,8 @@ export async function getCodeApiAuthHeaders(
   req?: ServerRequest,
   codeWorkerId?: string,
 ): Promise<Record<string, string>> {
+  /* TENANT-ONLY: every call to the code sandbox asks here, and the sandbox is the installation's: a person account is refused. */
+  await ownKeyFor({ user: req?.user, endpoint: 'execute_code', keyless: true });
   if (!req || !isCodeApiJwtAuthEnabled()) {
     return {};
   }

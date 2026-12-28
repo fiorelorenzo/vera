@@ -165,6 +165,7 @@ const recordPicture = (picture, req, userId, agentId) =>
 const FREE_TOOLS = new Set(['calculator', 'github_compare']);
 const spendsInstallationKey = (tool, constructors) =>
   tool === Tools.web_search ||
+  tool === Tools.execute_code ||
   (tool === Tools.file_search && !!process.env.RAG_API_URL) ||
   (!FREE_TOOLS.has(tool) && constructors.some((each) => Object.hasOwn(each, tool)));
 

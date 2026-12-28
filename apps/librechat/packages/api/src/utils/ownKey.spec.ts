@@ -74,7 +74,11 @@ beforeEach(async () => {
   const User = mongoose.models.User as mongoose.Model<IUser>;
   await User.deleteMany({});
   await User.collection.insertMany(
-    [ann(), bob()].map(({ id, email }) => ({ _id: new mongoose.Types.ObjectId(id), email })),
+    [ann(), bob()].map(({ id, email }) => ({
+      _id: new mongoose.Types.ObjectId(id),
+      email,
+      role: 'USER',
+    })),
   );
   await noteOwnKeyHolder(IDS.ann, ['claude', 'openai']);
   keys = { 'ann@example.com': { own: true, key: 'sk-ann-own' } };

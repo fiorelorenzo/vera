@@ -58,13 +58,27 @@ export function ownKeyNeededError(): Error {
   return refusalError(OWN_KEY_NEEDED_CODE);
 }
 
-/** The role on the record of somebody a caller named without one. */
-async function recordedRole(uid: string): Promise<string | undefined> {
+/**
+ * The role who pays is decided by: the caller's, else the record's. In a process that keeps a record of people (the head), somebody with no
+ * record, or a role that cannot be read, is refused like a person account: a member always has a record, so a doubt never pays.
+ */
+async function payerRole(user: Partial<IUser>, uid: string): Promise<string | undefined> {
   const User = people();
-  if (User == null || !mongoose.isValidObjectId(uid)) {
-    return undefined;
+  if (user.role || User == null) {
+    return user.role;
   }
-  return (await User.findById(uid).select('role').lean<Pick<IUser, 'role'>>())?.role;
+  let role: string | undefined;
+  try {
+    role = mongoose.isValidObjectId(uid)
+      ? (await User.findById(uid).select('role').lean<Pick<IUser, 'role'>>())?.role
+      : undefined;
+  } catch (error) {
+    logger.error('[ownKey] could not read who pays', error);
+  }
+  if (!role) {
+    throw ownKeyNeededError();
+  }
+  return role;
 }
 
 /** The provider kinds a person may bring a key for (`OWN_KEY_KINDS`, `src/providers/model-providers.mjs`). */
@@ -277,7 +291,7 @@ export async function ownKeyFor({
     return undefined;
   }
   const uid = String(user.id ?? user._id ?? '');
-  const role = user.role ?? (await recordedRole(uid));
+  const role = await payerRole(user, uid);
   const only = role === PERSON_ROLE;
   /** What a call with no key of theirs comes to: the installation's for its own people, a refusal for a person account. */
   const none = (): undefined => {
