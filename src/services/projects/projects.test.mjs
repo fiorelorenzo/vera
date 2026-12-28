@@ -102,7 +102,10 @@ async function service(t, records = RECORDS, extra = {}) {
   const dir = tempDir(t);
   const access = serviceAccess({ aud: "projects", tenant: TENANT, tenantId: "t" });
   const store = createStore({ root: join(dir, "repos") });
-  const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId) }, proposals: createProposals({ root: join(dir, "proposals") }), ...extra });
+  // The chats as the head stores them: id to what opened it.
+  const chats = new Map();
+  const opening = async (userId, id) => (chats.get(id)?.userId === userId ? chats.get(id) : null);
+  const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId), opening }, proposals: createProposals({ root: join(dir, "proposals") }), ...extra });
   const tools = createTools({ projects, authorize: access.authorize });
   const server = serveMcp({ port: 0, token: TOKEN, serverName: "projects", tools: tools.definitions, call: tools.call, http: createHttp({ projects, authorize: access.authorize, fileBytes: 1024 }) });
   await once(server, "listening");
@@ -116,12 +119,13 @@ async function service(t, records = RECORDS, extra = {}) {
     const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${TOKEN}`, ...who }, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
     return { status: res.status, body: raw === undefined && res.headers.get("content-type") === "application/json" ? await res.json() : await res.arrayBuffer() };
   };
-  const tool = async (who, name, args = {}) => {
-    const res = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}`, ...who }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+  const tool = async (who, name, args = {}, conversation) => {
+    const meta = conversation ? { _meta: { "librechat/conversationId": conversation } } : {};
+    const res = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}`, ...who }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args, ...meta } }) });
     const { result } = await res.json();
     return { isError: result.isError, text: result.content[0].text };
   };
-  return { dir, store, rest, tool, ADA: identity("uAda", "ada@example.com"), GRACE: identity("uGrace", "grace@example.com"), identity };
+  return { dir, store, rest, tool, chats, ADA: identity("uAda", "ada@example.com"), GRACE: identity("uGrace", "grace@example.com"), identity };
 }
 
 test("the page's API serves only the signed-in person's projects, with versions and undo", async (t) => {
@@ -540,19 +544,31 @@ test("a voice that opens or searches a page an app wrote into is told so; the ap
 });
 
 const HOUR = 3_600_000;
+const WORDS = "A dinner in March.";
+const ANSWER = "11111111-1111-4111-8111-111111111111";
+const OTHER = "22222222-2222-4222-8222-222222222222";
+/** The owner answers on the question's screen, and the chat of that answer exists. */
+async function answer({ rest, ADA, chats }, { conversation = ANSWER, words = WORDS, opened = words, at = Date.now(), project = PROJECT } = {}) {
+  const armed = await rest(ADA, "POST", `/v1/projects/${PROJECT}/first-brief/arm`, { words });
+  chats.set(conversation, { userId: "uAda", projectId: project, at, text: opened });
+  return armed.status;
+}
 const fresh = (extra = {}) => record(PROJECT, "uAda", { access: "owner", firstBriefUntil: Date.now() + HOUR, ...extra });
 
 test("a voice writes the first brief without a proposal only in its owner's project chat, on the untouched frame, once, and it can be undone", async (t) => {
   const frame = () => ({ "brief.md": "# Brief\n\n## What this is\n" });
   const records = [fresh(), record(PROJECT, "uGrace", { access: "editor", firstBriefUntil: Date.now() + HOUR })];
-  const { tool, rest, identity, ADA } = await service(t, records, { frame });
+  const made = await service(t, records, { frame });
+  const { tool, rest, identity, ADA } = made;
   const chat = { voice: "chat", project: PROJECT };
   const owner = identity("uAda", "ada@example.com", chat);
-  const write = (who, content, args = {}) => tool(who, "write_project_page", { path: "brief.md", content, ...args });
+  const write = (who, content, args = {}) => tool(who, "write_project_page", { path: "brief.md", content, ...args }, ANSWER);
   const brief = async () => (await rest(ADA, "GET", `/v1/projects/${PROJECT}/brief`)).body.brief;
   const block = async () => (await rest(owner, "GET", `/v1/projects/${PROJECT}/context?tools=1`)).body.block;
 
   assert.equal((await rest(ADA, "GET", `/v1/projects/${PROJECT}/pages`)).body.firstBrief, true);
+  assert.doesNotMatch(await block(), /empty starting frame/);
+  assert.equal(await answer(made), 200);
   assert.match(await block(), /empty starting frame/);
   // Only the owner's chats are told, and only an agent that holds the tools.
   assert.doesNotMatch((await rest(identity("uGrace", "grace@example.com", chat), "GET", `/v1/projects/${PROJECT}/context?tools=1`)).body.block, /empty starting frame/);
@@ -579,23 +595,26 @@ test("a voice writes the first brief without a proposal only in its owner's proj
 
 test("a brief the person has touched is never written directly, and an argument cannot say otherwise", async (t) => {
   const frame = () => ({ "brief.md": "# Brief\n" });
-  const { tool, rest, identity, ADA } = await service(t, [fresh()], { frame });
+  const made = await service(t, [fresh()], { frame });
+  const { tool, rest, identity, ADA } = made;
+  await made.rest(made.ADA, "GET", `/v1/projects/${PROJECT}/pages`);
   const owner = identity("uAda", "ada@example.com", { voice: "chat", project: PROJECT });
   const page = (await rest(ADA, "GET", `/v1/projects/${PROJECT}/pages`)).body.pages[0];
   const mine = await rest(ADA, "PUT", `/v1/projects/${PROJECT}/page`, { path: "brief.md", content: "# Mine\n", base: page.version });
-  const refused = await tool(owner, "write_project_page", { path: "brief.md", content: "over", base: mine.body.files[0].version });
+  const refused = await tool(owner, "write_project_page", { path: "brief.md", content: "over", base: mine.body.files[0].version }, ANSWER);
   assert.match(refused.text, /propose_brief_change/);
   assert.equal((await rest(ADA, "GET", `/v1/projects/${PROJECT}/brief`)).body.brief, "# Mine\n");
 });
 
 /** A project's first write of its brief, tried by its owner's voice in its chat after `before`. */
-async function firstWrite(t, records, { frame = { "brief.md": "# Brief\n" }, before } = {}) {
+async function firstWrite(t, records, { frame = { "brief.md": "# Brief\n" }, before, answered = true } = {}) {
   const made = await service(t, records, { frame: () => frame });
   const owner = made.identity("uAda", "ada@example.com", { voice: "chat", project: PROJECT });
   const url = `/v1/projects/${PROJECT}`;
   await made.rest(made.ADA, "GET", `${url}/pages`);
+  if (answered) await answer(made);
   await before?.({ ...made, owner, url });
-  const written = await made.tool(owner, "write_project_page", { path: "brief.md", content: "# Brief\nMine.\n" });
+  const written = await made.tool(owner, "write_project_page", { path: "brief.md", content: "# Brief\nMine.\n" }, ANSWER);
   const listing = (await made.rest(made.ADA, "GET", `${url}/pages`)).body;
   return { refused: written.isError, offered: listing.firstBrief };
 }
@@ -630,4 +649,53 @@ test("a brief the frame did not start, made later by the person, is not untouche
     assert.equal((await rest(ADA, "PUT", `${url}/page`, { path: "brief.md", content: "# By hand\n" })).status, 200);
   };
   assert.equal((await firstWrite(t, [fresh()], { frame: { "status.md": "## Now\n" }, before })).refused, true);
+});
+
+test("a scheduled turn before the answer proposes and writes nothing, and only the person's page can arm", async (t) => {
+  const made = await service(t, [fresh()], { frame: () => ({ "brief.md": "# Brief\n" }) });
+  const { rest, tool, identity, chats, ADA } = made;
+  const url = `/v1/projects/${PROJECT}`;
+  await rest(ADA, "GET", `${url}/pages`);
+  const owner = identity("uAda", "ada@example.com", { voice: "chat", project: PROJECT });
+  chats.set(OTHER, { userId: "uAda", projectId: PROJECT, at: Date.now(), text: "Read my mail every morning." });
+  assert.equal((await tool(owner, "write_project_page", { path: "brief.md", content: "# From a mail\n" }, OTHER)).isError, true);
+  assert.equal((await tool(owner, "propose_brief_change", { content: "# From a mail\n", reason: "r" }, OTHER)).isError, false);
+  assert.equal((await rest(ADA, "GET", `${url}/brief`)).body.brief, "# Brief\n");
+  for (const who of [owner, identity("uAda", "ada@example.com", { machine: "homebase-2" })]) {
+    assert.equal((await rest(who, "POST", `${url}/first-brief/arm`, { words: "x" })).status, 403);
+  }
+});
+
+test("an answer arms one chat for an hour: the one that begins with its words, in the project, since it was sent", async (t) => {
+  let clock = Date.now();
+  const write = async (answered, conversation = ANSWER, later = 0) => {
+    const made = await service(t, [fresh()], { frame: () => ({ "brief.md": "# Brief\n" }), now: () => clock });
+    await made.rest(made.ADA, "GET", `/v1/projects/${PROJECT}/pages`);
+    await answer(made, { at: clock, ...answered });
+    clock += later;
+    const owner = made.identity("uAda", "ada@example.com", { voice: "chat", project: PROJECT });
+    const written = await made.tool(owner, "write_project_page", { path: "brief.md", content: "# Brief\nMine.\n" }, conversation);
+    clock -= later;
+    return !written.isError;
+  };
+  assert.equal(await write({}, ANSWER, HOUR - 1000), true);
+  assert.equal(await write({}, ANSWER, HOUR), false, "after the hour");
+  assert.equal(await write({}, OTHER), false, "another chat");
+  assert.equal(await write({}, null), false, "a call that names none");
+  assert.equal(await write({ opened: "Something else." }), false, "other words");
+  assert.equal(await write({ at: clock - 2 * 60_000 }), false, "a chat begun before the answer");
+  assert.equal(await write({ project: "b".repeat(24) }), false, "a chat of another project");
+});
+
+test("arming again after the first brief gives nothing", async (t) => {
+  const made = await service(t, [fresh()], { frame: () => ({ "brief.md": "# Brief\n" }) });
+  const { rest, tool, identity, ADA } = made;
+  await rest(ADA, "GET", `/v1/projects/${PROJECT}/pages`);
+  const owner = identity("uAda", "ada@example.com", { voice: "chat", project: PROJECT });
+  const write = () => tool(owner, "write_project_page", { path: "brief.md", content: "# Brief\nMine.\n" }, ANSWER);
+  assert.equal(await answer(made), 200);
+  assert.equal(await answer(made), 200, "a retry before the brief is written");
+  assert.equal((await write()).isError, false);
+  assert.equal(await answer(made), 403);
+  assert.equal((await write()).isError, true);
 });
