@@ -282,8 +282,10 @@ async function resolveLife(headers, costs, listed, agentIds, unread) {
       // The head may still list a server that just went down, from memory, while its schemas could not be read: that is an outage too.
       if (outside && tools && unread.has(server.name) && (await silent())) tools = null;
     } catch (err) {
-      failure = verdict?.state === "refused" ? new Error(`${server.name} refused our key (${verdict.reason}): ${err.message}`, { cause: err }) : err;
+      failure = err;
     }
+    // A refusal is said as one, and stops the sync even where the head still lists the tools from memory.
+    if (verdict?.state === "refused") failure = new Error(`${server.name} refused our key (${verdict.reason})${failure ? `: ${failure.message}` : ""}`, { cause: failure });
     if (outside && !failure) {
       if (tools === null) {
         const since = RECORDED.down[server.name]?.since ?? new Date().toISOString();
@@ -309,7 +311,8 @@ async function resolveLife(headers, costs, listed, agentIds, unread) {
       // server's pin instead (the head expands it, at run time, into the tools of the connection of whoever is asking), which is safe only because the
       // server asks first for every tool nobody classified (`gateUnclassified`) and no voice narrows it by name.
       const pin = `${ALL_TOOLS_PIN}${server.name}`;
-      console.warn(`warning: ${server.name}: the sync account has not signed in to it, so its tools are not listed here; its voices mount all of its tools through the server pin, and a tool nobody classified asks first`);
+      const why = down[server.name] ? `it does not answer (${down[server.name].reason}), since ${down[server.name].since}` : "the sync account has not signed in to it";
+      console.warn(`warning: ${server.name}: ${why}, so its tools are not listed here; its voices mount all of its tools through the server pin, and a tool nobody classified asks first`);
       measuredNow[server.name] = { tools: 0 };
       console.log(`${server.name}: all of its tools (a pin, listed by each person's own sign-in) -> ${owners.map((v) => v.id).join("+")}`);
       for (const owner of owners) life.get(owner.id).push(pin);

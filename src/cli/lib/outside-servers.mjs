@@ -4,7 +4,7 @@
 //
 // The record is `<state>/self-monitor/outside-servers.json` (the one directory of the state the self-monitor's container is given):
 //
-//   down    the servers the last sync could not read, `{ since, reason }`
+//   down    the servers the last sync could not read, `{ since, reason, refused? }`: `refused` once it answers again and turns our key down
 //   tools   for each outside server the last list a sync read, `{ <tool>: <budget tokens or null> }`: what is mounted when no agent holds any, and what
 //           an eager tool costs while its schema cannot be read
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -22,10 +22,13 @@ export function isOutsideServer(server, tenant) {
   return ![tenant.domain, ...(tenant.domainAliases ?? [])].includes(new URL(server.transport.url).hostname);
 }
 
+/** Whether what a call got is no answer: the network, a timeout, a 5xx, or a server too busy or too slow to take it (408, 429). */
+export const isNoAnswer = (answer) => Boolean(answer.unanswered) || answer.status >= 500 || answer.status === 408 || answer.status === 429;
+
 /**
  * Asks the server itself, with its key where it has one the host holds.
  *
- * `down` is no answer (network, timeout, 5xx). `refused` is a 401 or 403 to our key. Everything else is `up`, the 401 of a server each person
+ * `down` is no answer (`isNoAnswer`). `refused` is a 401 or 403 to our key. Everything else is `up`, the 401 of a server each person
  * signs in to included: asked without their token, that is its ordinary answer.
  *
  * @returns {Promise<{ state: "up" | "down" | "refused", reason?: string }>}
@@ -40,15 +43,14 @@ export async function probeServer(server, tenant, clientsDir, { list = listTools
   }
   const answer = await list({ url: server.transport.url, headers, timeoutMs });
   if (answer.ok) return { state: "up" };
-  if (answer.unanswered) return { state: "down", reason: answer.reason };
-  if (answer.status >= 500) return { state: "down", reason: `it answers HTTP ${answer.status}` };
+  if (isNoAnswer(answer)) return { state: "down", reason: answer.unanswered ? answer.reason : `it answers HTTP ${answer.status}` };
   if (server.auth.kind === "header" && (answer.status === 401 || answer.status === 403)) return { state: "refused", reason: `HTTP ${answer.status}` };
   return { state: "up", reason: answer.reason };
 }
 
 export const outageFile = (stateDir) => join(stateDir, "self-monitor", "outside-servers.json");
 
-/** @returns {{ version: 1, down: Record<string, { since: string, reason: string }>, tools: Record<string, Record<string, number | null>> }} */
+/** @returns {{ version: 1, down: Record<string, { since: string, reason: string, refused?: boolean }>, tools: Record<string, Record<string, number | null>> }} */
 export function readOutages(stateDir) {
   try {
     const data = JSON.parse(readFileSync(outageFile(stateDir), "utf8"));
@@ -66,7 +68,7 @@ export function writeOutages(stateDir, { down, tools }) {
   renameSync(`${file}.tmp`, file);
 }
 
-/** `{ <name>: { since, reason } }` of those of `names` the last sync could not read. */
+/** `{ <name>: { since, reason, refused? } }` of those of `names` the last sync could not read. */
 export function outagesOf(stateDir, names) {
   const { down } = readOutages(stateDir);
   return Object.fromEntries(names.filter((name) => Object.hasOwn(down, name)).map((name) => [name, down[name]]));

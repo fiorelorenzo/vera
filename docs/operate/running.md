@@ -211,7 +211,7 @@ It makes the missing keys, starts again the services that were given one and rol
 
 ### When somebody else's server is down
 
-A server outside the installation (reached at an address that is not this machine, one of its containers, a server it hosts or its own domain) that does not answer (a network error, a timeout, a 5xx) stops no update, `veractl up`, `apply` or settings change:
+A server outside the installation (reached at an address that is not this machine, one of its containers, a server it hosts or its own domain) that does not answer (a network error, a timeout, a 5xx, a 408 or a 429) stops no update, `veractl up`, `apply` or settings change:
 
 - each voice keeps the tools of it that its agent holds, else the last list a sync read; a tool never seen is not added, and what asks first is unchanged;
 - the sync's lines, in the update's log too, say which server, why and since when; `veractl doctor` warns; Settings, Connectors and the installation's check say since when;

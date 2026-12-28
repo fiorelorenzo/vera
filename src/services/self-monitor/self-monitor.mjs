@@ -304,7 +304,7 @@ export function outageRows(stateDir) {
   return [...new Set([...Object.keys(tools), ...Object.keys(down)])].map((name) => {
     const row = { name: `${name}${UNANSWERED}`, failAfter: 1 };
     return down[name]
-      ? { ...row, status: "fail", since: down[name].since, reason: `did not answer the last sync (${down[name].reason}): the agents keep the tools they had of it` }
+      ? { ...row, status: "fail", since: down[name].since, reason: down[name].refused ? "answers again and refuses our key: the agents keep the tools they had of it" : `did not answer the last sync (${down[name].reason}): the agents keep the tools they had of it` }
       : { ...row, status: "pass" };
   });
 }

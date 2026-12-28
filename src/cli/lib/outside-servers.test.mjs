@@ -43,6 +43,8 @@ async function vendor() {
     req.on("end", () => {
       double.calls += 1;
       if (double.mode === "down") return void res.writeHead(500, { "content-type": "application/problem+json" }).end('{"title":"Worker threw exception"}');
+      if (double.mode === "busy") return void res.writeHead(429).end("slow down");
+      if (double.mode === "errors") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(data).id, error: { message: "backend error" } }));
       if (double.mode === "refuse") return void res.writeHead(401).end("no");
       const { id, method } = JSON.parse(data);
       if (double.mode === "calls fail" && method === "tools/call") return void res.writeHead(503).end("busy");
@@ -86,7 +88,7 @@ async function installation(double, { url = double.url } = {}) {
       const at = new URL(req.url, "http://head");
       if (at.pathname === "/api/auth/login") return send(res, { token: "a.b.c" });
       if (at.pathname === "/api/user") return send(res, { id: "sync" });
-      if (at.pathname === "/api/mcp/tools") return send(res, { servers: { vendor: { tools: double.mode === "up" ? [{ name: "find" }, { name: "send" }] : [] } } });
+      if (at.pathname === "/api/mcp/tools") return send(res, { servers: { vendor: { tools: double.mode === "up" || double.remembered ? [{ name: "find" }, { name: "send" }] : [] } } });
       if (at.pathname === "/api/mcp/vendor/reinitialize") double.reinitialized += double.mode === "up" ? 1 : 0;
       if (at.pathname === "/api/mcp/vendor/reinitialize") return send(res, { success: false, message: "Failed to reinitialize MCP server 'vendor'" });
       if (at.pathname.startsWith("/api/permissions/")) return send(res, { principals: [] });
@@ -181,6 +183,51 @@ test("a refusal of our key stops the sync and is said as a refusal", async () =>
   assert.deepEqual(install.held(), ["find_mcp_vendor"], "nothing was written");
 });
 
+test("a refusal stops the sync even where the head still lists the tools from memory", async () => {
+  const double = await vendor();
+  const install = await installation(double);
+  await install.sync();
+  Object.assign(double, { mode: "refuse", remembered: true });
+  writeOutages(install.dir, { down: { vendor: { since: "2026-01-01T00:00:00.000Z", reason: "x" } }, tools: {} });
+  const out = await install.sync();
+  assert.notEqual(out.code, 0, out.out);
+  assert.match(out.out, /vendor refused our key \(HTTP 401\)/);
+  assert.doesNotMatch(out.out, /answers again/);
+  assert.ok(readOutages(install.dir).down.vendor, "the record stays");
+});
+
+test("a key no header can carry is a fault of ours, not a server that does not answer, and is not written out", async () => {
+  const double = await vendor();
+  const install = await installation(double);
+  writeFileSync(join(install.dir, "clients", install.tenant.id, "vendor.token"), "secret\nsecond\n");
+  const tenant = { ...install.tenant, credentials: { VENDOR_KEY: "vendor.token" } };
+  const verdict = await probeServer(tenant.servers[0], tenant, join(install.dir, "clients"));
+  assert.equal(verdict.state, "up");
+  assert.doesNotMatch(verdict.reason, /secret|second/);
+});
+
+test("a server too busy to take the call is down", async () => {
+  const double = await vendor();
+  double.mode = "busy";
+  assert.equal((await probeServer({ name: "o", transport: { url: double.url }, auth: { kind: "oauth" } }, {}, scratch)).state, "down");
+});
+
+test("a connector that falls back to its pin because it does not answer says that", async () => {
+  const double = await vendor();
+  const install = await installation(double);
+  const file = join(install.dir, "tenant", "tenant.yaml");
+  const tenant = parse(readFileSync(file, "utf8"));
+  const { healthcheck, ...server } = tenant.servers[0];
+  tenant.servers = [{ ...server, auth: { kind: "oauth" }, gateUnclassified: true }];
+  Object.assign(tenant.voices[0], { eager: [], deny: {} });
+  writeFileSync(file, stringify(tenant));
+  double.mode = "down";
+  const out = await install.sync();
+  assert.equal(out.code, 0, out.out);
+  assert.match(out.out, /warning: vendor: it does not answer .* through the server pin/);
+  assert.doesNotMatch(out.out, /has not signed in/);
+});
+
 test("a server of the installation's own that fails is an error as ever", async () => {
   const double = await vendor();
   const install = await installation(double, { url: double.url.replace("0.0.0.0", "127.0.0.1") });
@@ -247,6 +294,21 @@ test("the self-monitor shows a server a sync could not read since that sync, and
   writeOutages(dir, { down: {}, tools: { vendor: { find: 1 } } });
   for (const now of ["2026-01-02T00:01:00.000Z", "2026-01-02T00:02:00.000Z"]) state = step(state, outageRows(dir).map((row) => ({ ...row, group: "outage" })), { now, ran: ["outage"] });
   assert.equal(state.checks["vendor (no answer)"].status, "ok");
+});
+
+test("Settings marks a server that answers again by refusing our key, and queues no sync for one that answers it with errors", async () => {
+  const dir = mkdtempSync(join(scratch, "k-"));
+  const since = "2026-01-01T00:00:00.000Z";
+  writeOutages(dir, { down: { vendor: { since, reason: "x" } }, tools: {} });
+  let verdict = { state: "refused", reason: "HTTP 401" };
+  const queued = [];
+  const look = createOutsideRetry({ stateDir: dir, clientsDir: dir, tenantNow: async () => ({ servers: [{ name: "vendor", auth: { kind: "header" } }] }), jobs: { list: () => [], enqueue: (job) => queued.push(job) }, probe: async () => verdict });
+  await look();
+  assert.deepEqual(readOutages(dir).down.vendor, { since, reason: "x", refused: true });
+  verdict = { state: "up", reason: "initialize: backend error" };
+  await look();
+  assert.deepEqual(readOutages(dir).down.vendor, { since, reason: "x" });
+  assert.equal(queued.length, 0);
 });
 
 test("Settings queues one sync once a server answers again, none while it does not or while a change is being applied", async () => {

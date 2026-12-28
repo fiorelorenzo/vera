@@ -64,7 +64,7 @@ import { BEDROCK_CREDENTIALS_FILE, FORBIDDEN_HEAD_AWS, bedrockCredentialRef, bed
 import { parseAwsSecret } from "../../secrets/aws-secret.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { probeHealthcheck, listTools } from "./mcp-probe.mjs";
-import { isOutsideServer, probeServer, readOutages } from "./outside-servers.mjs";
+import { isNoAnswer, isOutsideServer, probeServer, readOutages } from "./outside-servers.mjs";
 import { toolPatternToRegex, unclassifiedTools } from "../../shared/tool-pattern.mjs";
 import { chatRules } from "../../services/settings/connector-catalog/chat.mjs";
 import { checkOpenHandoffs } from "./doctor-handoffs.mjs";
@@ -271,7 +271,7 @@ export function checkServers({ tenant, clientsDir, compose, checkEnvVarFn = make
 async function judgeOutage({ answer, ...row }, { server, tenant, clientsDir, recorded, probeTimeoutMs }) {
   if (!isOutsideServer(server, tenant) || (row.status === "fail" && !answer) || (row.status !== "fail" && !recorded)) return row;
   const silent = (reason) => ({ name: server.name, status: "warn", reason: `does not answer${recorded ? ` since ${recorded.since}` : ""} (${reason}). It is outside the installation: the agents keep the tools they had of it` });
-  if (answer?.unanswered || answer?.status >= 500) return silent(answer.status ? `it answers HTTP ${answer.status}` : row.reason);
+  if (answer && isNoAnswer(answer)) return silent(answer.status ? `it answers HTTP ${answer.status}` : row.reason);
   const verdict = await probeServer(server, tenant, clientsDir, { timeoutMs: probeTimeoutMs });
   if (verdict.state === "down") return silent(verdict.reason);
   if (verdict.state === "refused") return { name: server.name, status: "fail", reason: `it refused our key (${verdict.reason})` };

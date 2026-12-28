@@ -20,14 +20,16 @@ async function rpc(url, headers, body, sessionId, { timeoutMs = PROBE_TIMEOUT_MS
     const unanswered = (err) => {
       throw Object.assign(err, { unanswered: true });
     };
+    // Built before the call, so a key no header can carry is our own fault and not a server that does not answer. The error leaves the value out.
+    let sent;
+    try {
+      sent = new Headers({ "content-type": "application/json", accept: "application/json, text/event-stream", ...headers, ...(sessionId ? { "mcp-session-id": sessionId } : {}) });
+    } catch {
+      throw new Error("a header value, most likely the key, holds a character a header cannot carry");
+    }
     const res = await fetch(url, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-        ...headers,
-        ...(sessionId ? { "mcp-session-id": sessionId } : {}),
-      },
+      headers: sent,
       body: JSON.stringify(body),
       signal: controller.signal,
     }).catch(unanswered);

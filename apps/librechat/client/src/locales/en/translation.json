@@ -6694,6 +6694,7 @@
   "com_tenant_settings_cw_state_failing": "Failing",
   "com_tenant_settings_cw_state_failing_unknown": "no reason was given",
   "com_tenant_settings_cw_state_no_answer": "Does not answer since {{when}}. Its tools are kept.",
+  "com_tenant_settings_cw_state_refused": "Refuses our key. Save a new one. Its tools are kept.",
   "com_tenant_settings_cw_state_key": "Key missing",
   "com_tenant_settings_cw_state_sign_in": "Sign-in missing",
   "com_tenant_settings_cw_state_unchecked": "Not checked",
