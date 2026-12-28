@@ -456,8 +456,8 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
     /* A chat turn of a member reads the record again (its plan, its context). */
     leaveOpen(pass);
-    /** The owner's activity, older tags and tracker links are theirs: a member gets their own activity and no link. */
-    const { trackerLinks: _links, ...record } = project;
+    /** The owner's activity, older tags, tracker links and first question are theirs: a member gets their own activity alone. */
+    const { trackerLinks: _links, firstBriefUntil: _until, ...record } = project;
     return { ...record, ...(await ownActivity(user, project)), access } as IChatProject;
   }
 

@@ -50,11 +50,19 @@ const url = (id: string, what: string, path?: string) =>
     path === undefined ? '' : `?path=${encodeURIComponent(path)}`
   }`;
 
-/** The owner will not be asked what the project is about again. */
-export const useSetFirstQuestionAside = (id: string) => {
+/** The owner will not be asked what this project is about again: gone at once, and back if the head did not take it. */
+export const useSetFirstQuestionAside = () => {
   const queryClient = useQueryClient();
-  return useMutation(() => request.post(url(id, 'first-brief'), {}), {
-    onSuccess: () => queryClient.invalidateQueries([KEY, id, 'pages']),
+  return useMutation((id: string) => request.post(url(id, 'first-brief'), {}), {
+    onMutate: async (id) => {
+      const key = [KEY, id, 'pages'];
+      await queryClient.cancelQueries(key);
+      queryClient.setQueryData<{ firstBrief?: boolean }>(
+        key,
+        (listing) => listing && { ...listing, firstBrief: false },
+      );
+    },
+    onSettled: (_answer, _error, id) => queryClient.invalidateQueries([KEY, id, 'pages']),
   });
 };
 

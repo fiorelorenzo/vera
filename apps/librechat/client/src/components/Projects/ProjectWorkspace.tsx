@@ -167,12 +167,12 @@ export default function ProjectWorkspace() {
   /** TENANT-ONLY: the question in place of the pages of a project nobody has written in yet. */
   const listing = useProjectPagesQuery(projectId).data;
   const pageList = listing?.pages;
-  const setAside = useSetFirstQuestionAside(projectId);
+  const setAside = useSetFirstQuestionAside();
   const asking =
     pagesOn &&
     asksFirstQuestion({
       shared: shared != null,
-      offered: listing?.firstBrief === true && !setAside.isSuccess && !setAside.isLoading,
+      offered: listing?.firstBrief === true,
       pending: readFirstBrief(projectId) != null,
       pages: pageList,
     });
@@ -501,7 +501,7 @@ export default function ProjectWorkspace() {
       onLinkCode={mayLinkCode ? () => startLinking() : undefined}
       onInstructions={() => setIsInstructionsOpen(true)}
       onAside={() => {
-        setAside.mutate();
+        setAside.mutate(projectId);
         /* The question goes with its button: the focus goes to the project's name. */
         requestAnimationFrame(() => titleButtonRef.current?.focus());
       }}
