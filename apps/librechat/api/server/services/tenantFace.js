@@ -19,7 +19,7 @@ const { z } = require('zod');
 const { logger } = require('@librechat/data-schemas');
 const { fetchFace, settingsConfigured } = require('~/server/services/tenantChoices');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
-const { canUseVoice, installationVoices } = require('~/server/services/tenantAccess');
+const { canUseVoice } = require('~/server/services/tenantAccess');
 const { isGuest } = require('~/server/services/guestRole');
 
 /** The expressions the tenant may write words for (`FACE_EXPRESSIONS` in `src/render/brand/face.mjs`). */
@@ -148,7 +148,7 @@ function forgetLiveFace() {
  * @param {{ list?: { name?: string, softDefault?: boolean }[] } | undefined} modelSpecs every voice, before any cut by role
  */
 function looksOf(user, looks, modelSpecs) {
-  const list = installationVoices(modelSpecs);
+  const list = modelSpecs?.list ?? [];
   const main =
     list.find((spec) => spec.softDefault === true) ?? (list.length === 1 ? list[0] : null);
   const guest = isGuest(user);

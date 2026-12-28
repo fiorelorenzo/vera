@@ -19,6 +19,7 @@ import {
   logger,
   clearMessagesCache,
 } from '~/utils';
+import { isOwnVoice } from '~/components/Nav/Favorites/voiceFavorites';
 import {
   usePrefetchConversationMessages,
   useGetConvoIdQuery,
@@ -215,8 +216,9 @@ export default function ChatRoute() {
         queryParams[key] = value;
       }
     });
-    // TENANT-ONLY: with the voice picker off a link cannot start a chat on another voice, which the head would refuse.
-    if (startupConfig?.voicePicker === false) {
+    // TENANT-ONLY: with the voice picker off a link cannot start a chat on another voice, which the head would refuse; an agent
+    // of the person's own is not one.
+    if (startupConfig?.voicePicker === false && !isOwnVoice(queryParams.spec)) {
       delete queryParams.spec;
     }
     const querySettings = processValidSettings(queryParams);

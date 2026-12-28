@@ -35,7 +35,6 @@ const { checkCapability, getEndpointsConfig } = require('~/server/services/Confi
 const v1 = require('~/server/controllers/agents/v1');
 const db = require('~/models');
 const { requireAgentManagementAuth } = require('./middleware');
-const { ownAgentReadOnly } = require('~/server/services/ownAgentDoors');
 
 const router = express.Router();
 const readHandlers = createAgentManagementReadHandlers({
@@ -156,8 +155,6 @@ const handleUploadError = (error, _req, res, _next) => {
 router.use(requireAgentManagementAuth);
 router.use(requireTermsAcceptance);
 router.use(checkBan);
-/** TENANT-ONLY: a person's own agent is not changed through the management API either. */
-router.use('/:id', ownAgentReadOnly('id'));
 
 router.post('/', configMiddleware, createHandler);
 router.get('/', readHandlers.list);

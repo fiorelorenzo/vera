@@ -60,6 +60,8 @@ const isOwnAgentId = (id) => typeof id === 'string' && id.startsWith(OWN_AGENT_P
 /** An agent with no category is never the base. */
 const isBase = (agent) => agent.category != null && agent.category === OWN_BASE_CATEGORY;
 const ownAgentId = (recordId) => `${OWN_AGENT_PREFIX}${recordId}`;
+/** The voice id of the agent of the record `recordId`. */
+const ownVoiceId = (recordId) => `own-${recordId}`;
 
 const pick = (source, fields) =>
   Object.fromEntries(
@@ -352,6 +354,7 @@ module.exports = {
   isBase,
   isRefusal,
   ownAgentId,
+  ownVoiceId,
   asRun,
   setAccount,
   onChosenModel,

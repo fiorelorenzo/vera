@@ -12,6 +12,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@librechat/client';
 import PageShell, { usePagePhone } from '~/components/PageShell/PageShell';
+import { isOwnVoice } from '~/components/Nav/Favorites/voiceFavorites';
 import TeamsNearby from '~/components/Teams/TeamsNearby';
 import { useGetStartupConfig, useVeraQuery } from '~/data-provider';
 import { Loading } from '~/components/Loading';
@@ -30,9 +31,11 @@ export default function AgentsView() {
   const vera = useVeraQuery(true);
 
   const specs = startupConfig?.modelSpecs?.list ?? [];
-  /* With the picker off a new chat starts on one agent only: the others could not be started. */
+  /* With the picker off a new chat starts on one agent, or on one of the person's own: the others could not be started. */
   const usable =
-    startupConfig?.voicePicker === false ? specs.filter((spec) => spec.default === true) : specs;
+    startupConfig?.voicePicker === false
+      ? specs.filter((spec) => spec.default === true || isOwnVoice(spec.name))
+      : specs;
   const root = vera.data
     ? usable.find((spec) => spec.preset?.agent_id === vera.data.agentId)
     : undefined;

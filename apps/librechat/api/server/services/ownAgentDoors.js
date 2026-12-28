@@ -17,13 +17,14 @@
 const { Types } = require('mongoose');
 const { personLanguage } = require('@librechat/api');
 const {
+  logger,
   closeOwnAgents,
   OWN_AGENT_PREFIX,
   ResourceCapabilityMap,
 } = require('@librechat/data-schemas');
 const { ResourceType, SystemRoles, stripAgentIdSuffix } = require('librechat-data-provider');
 const { isOwnVoice, holdOwnVoices, holdsOwnVoice } = require('./tenantAccess');
-const { isOwnAgentId } = require('./ownAgents');
+const { isOwnAgentId, ownVoiceId } = require('./ownAgents');
 const { isGuest } = require('./guestRole');
 
 const db = () => require('~/models');
@@ -56,7 +57,7 @@ const refuseWrite = (req, res) =>
 
 /** The voice the agent `agentId` of a person's own is, an added conversation's suffix aside. */
 const voiceOfOwnAgent = (agentId) =>
-  `own-${stripAgentIdSuffix(agentId).slice(OWN_AGENT_PREFIX.length)}`;
+  ownVoiceId(stripAgentIdSuffix(agentId).slice(OWN_AGENT_PREFIX.length));
 
 /** Whether a program is behind the request: a key, or what a key or an outside app started. */
 function madeByProgram(req) {
@@ -65,7 +66,8 @@ function madeByProgram(req) {
 
 /**
  * The records of the request's person, the draft included, and their voices held on `req.user`. None for a guest, for a
- * program (to which their documents are closed too) and with the feature off, and then nothing is read.
+ * program (to which their documents are closed too) and with the feature off, and then nothing is read. Null when they
+ * could not be read: nothing is held, so their own agents are refused, and the rest of the request goes on.
  */
 function ownRecords(req) {
   if (process.env.VERA_OWN_AGENTS !== 'true' || !req.user?.id || isGuest(req.user)) {
@@ -80,9 +82,13 @@ function ownRecords(req) {
     .then((records) => {
       holdOwnVoices(
         req.user,
-        records.map((record) => `own-${record.id}`),
+        records.map((record) => ownVoiceId(record.id)),
       );
       return records;
+    })
+    .catch((error) => {
+      logger.error(`[own agents] the records could not be read: ${error?.message ?? error}`);
+      return null;
     });
   return req[RECORDS];
 }
@@ -90,7 +96,7 @@ function ownRecords(req) {
 /** An own record as the picker's entries are written. The draft is resolved by name and never offered. */
 function specOf(record, maxContextTokens) {
   return {
-    name: `own-${record.id}`,
+    name: ownVoiceId(record.id),
     label: record.name,
     ...(record.description && { description: record.description }),
     ...(record.state === 'draft' && { showInMenu: false }),
@@ -112,7 +118,7 @@ function specOf(record, maxContextTokens) {
  */
 async function withOwnAgents(req, config) {
   const records = await ownRecords(req);
-  if (records.length === 0) {
+  if (!records?.length) {
     return config;
   }
   const list = config?.modelSpecs?.list ?? [];
@@ -221,21 +227,27 @@ async function ownFavorites(req, favorites) {
   if (favorites.every((favorite) => voicesOfFavorite(favorite).length === 0)) {
     return favorites;
   }
-  await ownRecords(req);
+  /* Unread records are no reason to forget a favourite. */
+  if ((await ownRecords(req)) === null) {
+    return favorites;
+  }
   return favorites.filter((favorite) =>
     voicesOfFavorite(favorite).every((voice) => holdsOwnVoice(req.user, voice)),
   );
 }
 
-/** For a project's routes: a voice of a person's own that the asker does not have is no voice id. */
+/**
+ * For a project's routes: a voice of a person's own is a voice id only for a saved agent of the asker's; a draft, which may
+ * be thrown away with no trace, takes no project.
+ */
 async function ownProjectVoice(req, res, next) {
   try {
     const voice = req.body?.voice;
     if (!isOwnVoice(voice)) {
       return next();
     }
-    await ownRecords(req);
-    if (holdsOwnVoice(req.user, voice)) {
+    const records = await ownRecords(req);
+    if (records?.some((record) => record.state === 'live' && ownVoiceId(record.id) === voice)) {
       return next();
     }
     return res.status(400).json({ error: 'voice must be a voice id or null' });
