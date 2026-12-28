@@ -42,6 +42,7 @@ const {
   rosteredEmails,
   mayManagePerson,
   joinsByRoster,
+  homeTeamName,
 } = require('./tenantAccess');
 
 /** `Token.type` of an invite, of a reset and of an address to confirm. */
@@ -129,7 +130,7 @@ const teamInvites = () => require('./tenantTeamInvites').defaultTeamInvites();
  *   deleteAllUserSessions: (query: { userId: unknown }) => Promise<unknown>,
  *   updateUser?: (userId: unknown, update: object) => Promise<unknown>,
  *   mailOn?: () => boolean,
- *   mayJoinInstallation?: (userId: unknown) => Promise<boolean>,
+ *   teamsToLeave?: (userId: unknown) => Promise<Array<{ id: string, name: string }>>,
  *   now?: () => number,
  * }} deps `updateUser` writes an account through the head's own method, which also drops the cached document; a spec lets it fall back to a plain update.
  */
@@ -137,9 +138,8 @@ function createInvites(deps) {
   const { Token, User, createUser, roleExists, deleteAllUserSessions } = deps;
   const now = deps.now ?? Date.now;
   const mailOn = deps.mailOn ?? (() => require('./tenantMail').mailOn());
-  const mayJoinInstallation =
-    deps.mayJoinInstallation ??
-    ((userId) => require('./tenantTeamPermissions').mayJoinInstallation(userId));
+  const teamsToLeave =
+    deps.teamsToLeave ?? ((userId) => require('./tenantTeamPermissions').teamsToLeave(userId));
   const Invited = () => deps.Invited ?? invitedModel();
   const updateAccount =
     deps.updateUser ?? ((userId, update) => User.updateOne({ _id: userId }, { $set: update }));
@@ -394,7 +394,7 @@ function createInvites(deps) {
       expiresAt: record.expiresAt,
       /* A person account is taken in as it is: they accept signed in, or, one whose access was ended, sign in after. */
       ...(kind === 'invite' && isPerson(account)
-        ? { hasAccount: true, ended: account.accessEndedAt != null }
+        ? { hasAccount: true, ended: account.accessEndedAt != null, team: homeTeamName() }
         : {}),
     };
   }
@@ -449,7 +449,8 @@ function createInvites(deps) {
    * An invite of an address that holds a person account: the account is taken into the installation as it is, so nothing of how
    * it signs in changes and nobody is signed in. A live one accepts signed in as itself (`signedInAs`), past its second factor;
    * one whose access was ended has no session to show, and signs in after with what it had. Its teams come first: the
-   * installation is a team of its own, and a person is in one.
+   * installation is a team of its own, and a person is in one. An ended account still in a team cannot sign in to leave it, so
+   * for it the link only opens the account again, as it was and in no role, and stays good for joining after.
    */
   async function takeIn(token, signedInAs) {
     const query = claimable(token);
@@ -477,24 +478,33 @@ function createInvites(deps) {
     if (!ended && String(account._id) !== String(signedInAs ?? '')) {
       return failure(409, 'sign_in_to_accept');
     }
-    if (!(await mayJoinInstallation(account._id))) {
-      return failure(409, 'leave_teams_first');
+    const teams = await teamsToLeave(account._id);
+    if (teams.length > 0) {
+      if (!ended) {
+        return { ...failure(409, 'leave_teams_first'), teams };
+      }
+      await openAgain(account._id, email);
+      return { ok: true, kind: 'reopened', userId: account._id, email };
     }
     /* Claimed last, so a refusal above leaves the link, and atomically, so it works once. */
     const claimed = await installationWork('sign-in', () => Token.findOneAndDelete(query).lean());
     if (!claimed) {
       return failure(404, 'invalid_link');
     }
-    await updateAccount(account._id, {
-      ...(ended ? { ...LIFT, credentialsChangedAt: new Date(now()) } : {}),
-      role: await headRoleOf(role),
-    });
     if (ended) {
-      await deleteAllUserSessions({ userId: account._id });
-      await liftAddress(email);
+      await openAgain(account._id, email);
     }
+    await updateAccount(account._id, { role: await headRoleOf(role) });
     logger.info(`[tenant/invites] invite used for ${email} (a person account taken in)`);
     return { ok: true, kind: 'join', userId: account._id, email };
+  }
+
+  /** Lifts the end of an account's access and leaves how it signs in alone, every credential of before retired. */
+  async function openAgain(userId, email) {
+    await updateAccount(userId, { ...LIFT, credentialsChangedAt: new Date(now()) });
+    await deleteAllUserSessions({ userId });
+    await liftAddress(email);
+    logger.info(`[tenant/invites] the account of ${email} was opened again by its invite`);
   }
 
   /**

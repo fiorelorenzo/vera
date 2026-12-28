@@ -30,11 +30,17 @@ async function inATeam(person) {
 }
 
 /**
- * Whether an account in no role of the installation may be taken into it: the installation is a team, so their made teams
- * must be left or handed on first.
+ * The made teams an account in no role of the installation must leave or hand on before it is taken into it (the installation
+ * is a team of its own): `[{ id, name }]`, none where nothing is in the way.
  */
-const mayJoinInstallation = async (userId) =>
-  secondTeamAllowed() || (await db.findMembershipsOfUser(String(userId))).length === 0;
+async function teamsToLeave(userId) {
+  if (secondTeamAllowed()) {
+    return [];
+  }
+  const held = await db.findMembershipsOfUser(String(userId));
+  const teams = await Promise.all(held.map((membership) => db.findTeam(String(membership.teamId))));
+  return teams.filter(Boolean).map((team) => ({ id: String(team._id), name: team.name ?? '' }));
+}
 
 /** Whether an account in no role of the installation is in more teams than it may be, asked after one was added. */
 const inTooManyTeams = async (userId) =>
@@ -90,7 +96,7 @@ async function mayInvite(person, team, address) {
 module.exports = {
   teamsOn,
   mayJoinTeam,
-  mayJoinInstallation,
+  teamsToLeave,
   inTooManyTeams,
   mayMakeTeam,
   inviteReach,

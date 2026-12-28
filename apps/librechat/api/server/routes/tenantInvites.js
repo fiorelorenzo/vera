@@ -38,7 +38,12 @@ function linkBase(req) {
 }
 
 const reply = (res, result) =>
-  res.status(result.status).json({ code: result.code, message: result.code });
+  res.status(result.status).json({
+    code: result.code,
+    message: result.code,
+    /* The teams to leave first, told to their own member alone (`sign_in_to_accept` comes before). */
+    ...(result.teams ? { teams: result.teams } : {}),
+  });
 
 /**
  * @param {{ invites?: () => ReturnType<typeof defaultInvites>, signIn?: (userId: unknown, res: object, req: object) => Promise<unknown>, limiter?: import('express').RequestHandler,
@@ -80,7 +85,7 @@ function createRouter({
         expiresAt,
         ...(guestUntil ? { guestUntil } : {}),
         ...(kind === 'invite' && result.hasAccount
-          ? { hasAccount: true, ended: result.ended }
+          ? { hasAccount: true, ended: result.ended, team: result.team }
           : {}),
         ...(kind === 'team'
           ? {

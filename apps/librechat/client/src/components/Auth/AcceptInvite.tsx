@@ -28,9 +28,10 @@ type Seen = {
   passwords: boolean;
   /** For a guest: the day it stops working. */
   guestUntil?: string;
-  /** For an invite: the address holds a person account, and whether its access was ended. */
+  /** For an invite: the address holds a person account, whether its access was ended, and what it is joining. */
   hasAccount?: boolean;
   ended?: boolean;
+  team?: string;
 };
 type Phase =
   | { name: 'checking' }
@@ -67,7 +68,8 @@ export default function AcceptInvite() {
   const localize = useLocalize();
   const lang = useLang();
   const navigate = useNavigate();
-  const { setError, setHeaderText, startupConfig } = useOutletContext<TLoginLayoutContext>();
+  const { setError, setHeaderText, setHeaderValues, startupConfig } =
+    useOutletContext<TLoginLayoutContext>();
   const [phase, setPhase] = useState<Phase>({ name: 'checking' });
   const [busy, setBusy] = useState(false);
   const token = window.location.hash.replace(/^#/, '');
@@ -119,6 +121,9 @@ export default function AcceptInvite() {
         setHeaderText('com_tenant_invite_header_verify');
       } else if (!passwords) {
         setHeaderText('com_tenant_invite_header_google');
+      } else if (phase.link.hasAccount) {
+        setHeaderValues({ team: phase.link.team ?? '' });
+        setHeaderText('com_tenant_invite_header_join');
       } else {
         if (kind === 'guest') {
           setHeaderText('com_tenant_invite_header_guest');
@@ -133,7 +138,7 @@ export default function AcceptInvite() {
     } else if (phase.name === 'confirmed') {
       setHeaderText('com_tenant_invite_header_verified');
     }
-  }, [phase, setHeaderText]);
+  }, [phase, setHeaderText, setHeaderValues]);
 
   /** Confirming an address sets nothing but the fact that mail reaches it. */
   const confirm = useCallback(async () => {

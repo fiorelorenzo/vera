@@ -25,10 +25,16 @@ export function LinkPanel({ made, language }: { made: MadeLink; language: string
   const t = useLocalize();
   const [copied, setCopied] = useState(false);
   if (!made.link) {
+    const left = made.mail?.state === 'sent' || made.mail?.state === 'sending';
     return (
       <>
         <p className="text-sm font-medium">
-          {t('com_tenant_settings_people_link_private', { email: made.email })}
+          {t(
+            left
+              ? 'com_tenant_settings_people_link_private'
+              : 'com_tenant_settings_people_link_private_unmailed',
+            { email: made.email },
+          )}
         </p>
         <MailNote mail={made.mail} />
       </>

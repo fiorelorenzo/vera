@@ -44,7 +44,7 @@ const {
 const { getAppConfig } = require('~/server/services/Config');
 const getLogStores = require('~/cache/getLogStores');
 const { isInvitedAddress } = require('~/server/services/tenantInvites');
-const { mayJoinInstallation } = require('~/server/services/tenantTeamPermissions');
+const { teamsToLeave } = require('~/server/services/tenantTeamPermissions');
 const { admitsTeamInvitee } = require('~/server/services/tenantTeamInvites');
 const { joinsByRoster, isListedAddress } = require('~/server/services/tenantAccess');
 const { isEndedAddress } = require('~/server/services/endedAddresses');
@@ -901,7 +901,7 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
     user.role === SystemRoles.PERSON &&
     admitted === 'ok' &&
     (await isInvitedAddress(email)) &&
-    (await mayJoinInstallation(user._id));
+    (await teamsToLeave(user._id)).length === 0;
   claimsRole ??=
     user.role === SystemRoles.PERSON && !takenIn
       ? PERSON_CLAIMS
