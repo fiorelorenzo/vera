@@ -41,7 +41,10 @@ export type TeamInvite = {
 };
 
 export type MayInvite = 'nobody' | 'accounts' | 'anybody';
+/** What a team owns, by kind: `project`, `artifact`, `agent`, `connection`, `memory`. */
 export type TeamOwned = { kind: string; count: number };
+/** A role as an invitation names it, to somebody who cannot read the team's roles yet. */
+export type InvitedRole = { key: string; name: string | null };
 
 export type TeamDetail = {
   team: Team;
@@ -58,8 +61,10 @@ export type TeamList = { teams: Team[]; mayMake: boolean };
 export type WaitingInvitation = {
   id: string;
   team: { id: string; name: string };
+  /** How many people are in the team. */
+  people: number;
   from: { name: string; email: string } | null;
-  roles: string[];
+  roles: InvitedRole[];
   endsAt: string;
 };
 
@@ -133,27 +138,33 @@ async function readTeams(): Promise<TeamList | null> {
   }
 }
 
+/** An installation that answered it has no teams is not asked again for as long as the page lives. */
+const unlessNone = (query: { state: { data?: unknown } }) => query.state.data !== null;
+
+/** The one read of the list, shared by every place that draws from it; `null` where the installation has no teams. */
+function useTeamsQuery() {
+  return useQuery<TeamList | null>(TEAMS_KEY, readTeams, {
+    staleTime: STALE_MS,
+    retry: false,
+    retryOnMount: false,
+    refetchOnMount: unlessNone,
+    refetchOnWindowFocus: unlessNone,
+    refetchOnReconnect: unlessNone,
+  });
+}
+
 /**
  * The person's teams, or undefined while they are not known, where the installation has none and where they could not be
  * read: in all three nothing about teams is shown.
  */
 export function useTeams(): TeamList | undefined {
-  const query = useQuery<TeamList | null>(TEAMS_KEY, readTeams, {
-    staleTime: STALE_MS,
-    retry: false,
-    retryOnMount: false,
-  });
+  const query = useTeamsQuery();
   return query.isError ? undefined : (query.data ?? undefined);
 }
 
 /** Whether the installation is known to have no teams, so a team's address is no page at all. */
 export function useTeamsOff(): boolean {
-  const query = useQuery<TeamList | null>(TEAMS_KEY, readTeams, {
-    staleTime: STALE_MS,
-    retry: false,
-    retryOnMount: false,
-  });
-  return query.data === null;
+  return useTeamsQuery().data === null;
 }
 
 export function useTeam(teamId: string) {
@@ -177,6 +188,18 @@ export function useTeamInvitations(): WaitingInvitation[] {
 export function useRefreshTeams() {
   const client = useQueryClient();
   return useCallback(() => client.invalidateQueries(TEAMS_KEY), [client]);
+}
+
+/**
+ * Reads again the list alone. For a team found gone: invalidating its own read too would put it back to loading and ask for
+ * it for ever.
+ */
+export function useRefreshTeamList() {
+  const client = useQueryClient();
+  return useCallback(
+    () => client.invalidateQueries({ queryKey: TEAMS_KEY, exact: true }),
+    [client],
+  );
 }
 
 /** One write of the teams; whatever it answers, what is on screen is read again. */

@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
 import { ANNA, TEAM_ID, studioNove, createTeamsDouble } from '../../../../test/teamsDouble';
 import type { DoubleSeed, TeamsDouble } from '../../../../test/teamsDouble';
 import { renderTeams } from '../../../../test/teamsHarness';
@@ -37,8 +38,9 @@ const seed = (over: Partial<DoubleSeed> = {}): DoubleSeed => ({ me: ANNA, ...ove
 const waiting = {
   id: 'inv-1',
   team: { id: TEAM_ID, name: 'Studio Nove' },
+  people: 3,
   from: { name: 'Marta Riva', email: 'marta@example.com' },
-  roles: ['member'],
+  roles: [{ key: 'member', name: null }],
   endsAt: '2027-01-03T10:00:00.000Z',
 };
 
@@ -53,6 +55,7 @@ const settled = (client: ReturnType<typeof open>['client']) =>
 describe('beside one’s own things', () => {
   it.each([
     ['the installation has no teams', { off: true, mayMake: true }],
+    ['the account is a guest’s', { guest: true, mayMake: true }],
     ['there is no team and none may be made', { mayMake: false }],
   ])('shows nothing where %s', async (_why, over) => {
     const { client } = open(
@@ -87,6 +90,22 @@ describe('beside one’s own things', () => {
     );
     await settled(client);
     expect(mockDouble.calls).toHaveLength(1);
+  });
+
+  it('asks an installation with no teams once, whatever draws it later or looks at the window', async () => {
+    const { client, rerender } = open(<TeamsNearby />, { off: true });
+    await settled(client);
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await act(async () => {
+      jest.setSystemTime(Date.now() + 60 * 60_000);
+      rerender(<span />);
+    });
+    await settled(client);
+    expect(mockDouble.calls).toHaveLength(1);
+    focusManager.setFocused(undefined);
   });
 
   it('never holds the first screen', async () => {
@@ -153,6 +172,21 @@ describe('the offer in a share panel', () => {
   });
 });
 
+describe('making a team from the offer', () => {
+  it('lands on the new team, although the list names it before the dialog has closed', async () => {
+    open(<TeamOffer />, { mayMake: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Create a team' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Studio Nove' } });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create the team' }));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('address')).toHaveTextContent(`/teams/${mockDouble.teams[0]?.id}`),
+    );
+  });
+});
+
 describe('an invitation that waits', () => {
   const answer = async (name: string) => {
     fireEvent.click(await screen.findByRole('button', { name: 'View' }));
@@ -168,7 +202,7 @@ describe('an invitation that waits', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'View' }));
     const dialog = await screen.findByTestId('team-invitation-dialog');
     expect(dialog).toHaveTextContent('Marta Riva invites you to Studio Nove');
-    expect(dialog).toHaveTextContent('You join as Member');
+    expect(dialog).toHaveTextContent('3 people. You join as Member');
     expect(dialog).toHaveTextContent('What they will see of youYour name and address');
     expect(dialog).toHaveTextContent('What stays yours onlyChats, memory, files and accounts');
     await act(async () => {

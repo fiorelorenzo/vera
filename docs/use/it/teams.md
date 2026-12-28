@@ -18,7 +18,7 @@ Gli inviti tutti insieme sono limitati. Dopo un'attesa breve la pagina continua 
 
 ## Rispondere a un invito
 
-- **Non hai un account:** il link nella mail ti chiede nome e password, poi conosci la tua Vera.
+- **Non hai un account:** il link nella mail ti chiede nome e password, poi conosci la tua Vera. Sopra il pulsante dice cosa vedrà il team di te e cosa resta solo tuo.
 - **Hai un account:** accedi, poi premi **Guarda** nella nuova chat. Dice cosa vedrà il team di te (nome e indirizzo) e cosa resta solo tuo (chat, memoria, file e account). Premi **Accetta** o **No, grazie**. La password non ti viene chiesta di nuovo.
 - **L'installazione accede con l'account aziendale:** accedi con quello e rispondi allo stesso modo.
 

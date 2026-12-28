@@ -14,6 +14,7 @@ import {
 } from '../../../../test/teamsDouble';
 import type { DoubleSeed, TeamsDouble } from '../../../../test/teamsDouble';
 import { renderTeams } from '../../../../test/teamsHarness';
+import { teamsApi } from '~/data-provider/Teams';
 import TeamPage from '../TeamPage';
 
 let mockDouble: TeamsDouble;
@@ -87,13 +88,55 @@ describe('a team the person owns', () => {
       within(row(ANNA.userId)).getByText('Hand over or close the team to leave'),
     ).toBeVisible();
     expect(within(row(ANNA.userId)).queryByRole('button', { name: 'Leave the team' })).toBeNull();
-    /* The last owner's owner role cannot be taken off. */
-    expect(screen.queryByRole('button', { name: 'Take the role Owner away from You' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Take the role .* from You$/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Remove Marta Riva' })).toBeInTheDocument();
     expect(
       screen.getByText('3 people, you are its owner', { selector: 'span' }),
     ).toBeInTheDocument();
     expect(addresses()).toBeInTheDocument();
+  });
+
+  it("never takes the owner's role off the last owner, whatever else they hold", async () => {
+    const team = studioNove();
+    team.people[0].roles = ['owner', 'member'];
+    open({ teams: [team] });
+    await screen.findByTestId('team-people');
+    expect(
+      screen.getByRole('button', { name: 'Take the role Member away from You' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Take the role Owner away from You' })).toBeNull();
+  });
+
+  it('keeps the controls while a change is on its way, and then moves the focus to the row', async () => {
+    open();
+    await screen.findByTestId('team-people');
+    const take = screen.getByRole('button', { name: 'Take the role Sviluppo away from Elio Sala' });
+    const add = screen.getByRole('button', { name: 'Add a role to Marta Riva' });
+    /* The change is held on its way until the screen has been looked at. */
+    const original = teamsApi.setRoles;
+    let release = () => {};
+    const held = jest.spyOn(teamsApi, 'setRoles').mockImplementation(
+      (...args) =>
+        new Promise((resolve) => {
+          release = () => resolve(original(...args));
+        }),
+    );
+    take.focus();
+    await act(async () => {
+      fireEvent.click(take);
+    });
+    /* Still there and still focused, marked as waiting; a second press does nothing. */
+    await waitFor(() => expect(take).toHaveAttribute('aria-disabled', 'true'));
+    expect(add).toHaveAttribute('aria-disabled', 'true');
+    expect(take).toHaveFocus();
+    await act(async () => {
+      fireEvent.click(take);
+    });
+    expect(held).toHaveBeenCalledTimes(1);
+    await act(async () => release());
+    await waitFor(() => expect(take).not.toBeInTheDocument());
+    await waitFor(() => expect(within(row(ELIO.userId)).getByText('Elio Sala')).toHaveFocus());
+    held.mockRestore();
   });
 
   it('adds and removes a role in place', async () => {
@@ -346,12 +389,25 @@ it("shows the installation's own team read only, with the way to Settings", asyn
   expect(screen.queryByText('Actions')).toBeNull();
 });
 
-it('says in one line that a team is gone, and leads back', async () => {
+it('says in one line that a team is gone, and leads back, having asked for it once', async () => {
   open({ teams: [] });
   expect(
     await screen.findByText('This team is no longer there, or you are no longer in it.'),
   ).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveAttribute('href', '/c/new');
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 300)));
+  const reads = (path: string) => mockDouble.calls.filter((call) => call.path === path).length;
+  expect(reads(`/api/tenant/teams/${TEAM_ID}`)).toBe(1);
+  /* The list once as the page opens and once because a team in it may be gone. */
+  expect(reads('/api/tenant/teams')).toBeLessThanOrEqual(2);
+  expect(screen.getByText(/no longer there/)).toBeInTheDocument();
+});
+
+it('asks for nothing at an address that names no team', async () => {
+  open({}, '/teams/invitations');
+  expect(await screen.findByText(/no longer there/)).toBeInTheDocument();
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
+  expect(mockDouble.calls.map((call) => call.path)).not.toContain('/api/tenant/teams/invitations');
 });
 
 it('is no page at all where the installation has no teams', async () => {

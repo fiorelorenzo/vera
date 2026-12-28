@@ -7,6 +7,7 @@ import type {
   Team,
   MayInvite,
   TeamOwned,
+  InvitedRole,
   TeamRole,
   TeamPerson,
   TeamInvite,
@@ -27,6 +28,8 @@ export type DoubleLink = {
   email: string;
   teamName: string;
   fromName: string | null;
+  people: number;
+  roles: InvitedRole[];
   hasAccount: boolean;
   passwords: boolean;
   ended?: boolean;
@@ -36,6 +39,8 @@ export type DoubleSeed = {
   me: { userId: string; name: string; email: string };
   /** An installation with no teams: the whole base answers 404. */
   off?: boolean;
+  /** Somebody from outside the installation: the whole base answers 403. */
+  guest?: boolean;
   mayMake?: boolean;
   /** An installation where a person is in one team only. */
   oneTeam?: boolean;
@@ -72,7 +77,11 @@ const BURST = 10;
 const REFILL_MS = 12_000;
 const HOUR_MS = 3_600_000;
 const PER_HOUR = 20;
-const MAX_ROLES = 10;
+/** A team's own roles, the built-in ones apart. */
+const MAX_OWN_ROLES = 20;
+/** What the head takes for a password. */
+const PASSWORD_MIN = 8;
+const PASSWORD_MAX = 128;
 const WEEK_MS = 7 * 24 * HOUR_MS;
 
 export const builtInRoles = (): TeamRole[] => [
@@ -205,6 +214,9 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
     const roles = Array.isArray(body.roles) ? (body.roles as string[]) : ['member'];
     const email = typeof body.email === 'string' ? body.email.toLowerCase() : '';
     if (!covers(team, ['members'])) return refuse(403, 'not_permitted');
+    if (roles.some((key) => !team.roles.some((one) => one.key === key))) {
+      return refuse(409, 'unknown_role');
+    }
     if (!covers(team, rolesCan(team, roles))) return refuse(403, 'beyond_own');
     if ((seed.mayInvite ?? 'anybody') === 'nobody') return refuse(403, 'invite_not_allowed');
     if (!email.includes('@')) return refuse(400, 'invalid');
@@ -234,7 +246,9 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
       if (!change.name || !change.can) return refuse(400, 'invalid');
       if (!covers(team, change.can)) return refuse(403, 'beyond_own');
       if (taken(change.name)) return refuse(409, 'name_taken');
-      if (team.roles.length >= MAX_ROLES) return refuse(409, 'too_many');
+      if (team.roles.filter((one) => !one.builtIn).length >= MAX_OWN_ROLES) {
+        return refuse(409, 'too_many');
+      }
       const made = { key: `role-${++ids}`, name: change.name, builtIn: false, can: change.can };
       team.roles.push(made);
       return ok({ role: made }, 201);
@@ -252,7 +266,9 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
       return ok({ role: found });
     }
     if (found.builtIn) return refuse(409, 'built_in');
-    if (team.people.some((one) => one.roles.includes(found.key))) return refuse(409, 'role_held');
+    if ([...team.people, ...team.invitations].some((one) => one.roles.includes(found.key))) {
+      return refuse(409, 'role_held');
+    }
     team.roles = team.roles.filter((one) => one !== found);
     return ok();
   }
@@ -346,12 +362,20 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
       };
       teams.push(team);
     }
-    team.people.push({ ...me, roles: invitation.roles, joinedAt: new Date(now()).toISOString() });
+    team.people.push({
+      ...me,
+      roles: invitation.roles.map((role) => role.key),
+      joinedAt: new Date(now()).toISOString(),
+    });
     return ok({ team: view(team) });
   }
 
-  function publicInvite(what: string, body: { token?: string }): Answer {
-    const link = seed.links?.[body.token ?? ''];
+  /** Tokens already used: a link works once. */
+  const used = new Set<string>();
+
+  function publicInvite(what: string, body: { token?: string; password?: unknown }): Answer {
+    const token = body.token ?? '';
+    const link = used.has(token) ? undefined : seed.links?.[token];
     if (!link) return refuse(404, 'invalid_link');
     if (link.ended) return refuse(410, 'ended');
     const { ended: _ended, ...seen } = link;
@@ -359,6 +383,17 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
       return ok({ kind: 'team', ...seen, expiresAt: new Date(now() + WEEK_MS).toISOString() });
     }
     if (link.hasAccount) return refuse(409, 'sign_in_to_accept');
+    if (!link.passwords) return refuse(400, 'passwords_off');
+    const { password } = body;
+    if (
+      typeof password !== 'string' ||
+      password.length < PASSWORD_MIN ||
+      password.length > PASSWORD_MAX ||
+      password.trim() === ''
+    ) {
+      return refuse(400, 'weak_password');
+    }
+    used.add(token);
     return ok({ kind: 'team', email: link.email, signedIn: true });
   }
 
@@ -367,6 +402,7 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
     if (invites) return publicInvite(invites[1], (body ?? {}) as { token?: string });
     const at = /\/api\/tenant\/teams(\/.*)?$/.exec(path);
     if (!at || seed.off) return refuse(404, 'not_found');
+    if (seed.guest) return refuse(403, 'GUEST_FORBIDDEN');
     const parts = (at[1] ?? '').split('/').filter(Boolean);
     if (parts.length === 0) {
       if (method === 'POST') return make((body ?? {}) as { name?: unknown });

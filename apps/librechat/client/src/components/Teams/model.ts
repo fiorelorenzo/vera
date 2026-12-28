@@ -1,6 +1,6 @@
 /** TENANT-ONLY. The words and rules of a team the screens share. */
 import { teamErrorCode } from '~/data-provider/Teams';
-import type { TeamPerson, TeamRole } from '~/data-provider/Teams';
+import type { InvitedRole, TeamPerson, TeamRole } from '~/data-provider/Teams';
 import type { TranslationKeys } from '~/hooks';
 
 /** The six permissions of a team, in the order a person reads them. */
@@ -52,7 +52,11 @@ export function roleName(
   return Object.hasOwn(BUILT_IN_NAMES, key) ? localize(BUILT_IN_NAMES[key]) : key;
 }
 
-/** The built-in roles' names among `keys`; empty where one is a team's own, whose name an invitation does not carry. */
+/** The roles somebody is invited with, by name. */
+export const invitedRoleNames = (roles: InvitedRole[], localize: Localize): string =>
+  roles.map((role) => roleName(role, role.key, localize)).join(', ');
+
+/** The built-in roles' names among `keys`; empty where one is a team's own, whose name a list of teams does not carry. */
 export function builtInRoleNames(keys: string[], localize: Localize): string {
   return keys.every((key) => Object.hasOwn(BUILT_IN_NAMES, key))
     ? keys.map((key) => localize(BUILT_IN_NAMES[key])).join(', ')

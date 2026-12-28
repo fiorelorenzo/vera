@@ -14,7 +14,8 @@ export default function TeamOffer() {
   const [creating, setCreating] = useState(false);
   const list = useTeams();
 
-  if (!list?.mayMake || list.teams.length > 0) {
+  /* While the team is being made the offer stays: the list names the new team before the dialog has taken the person to it. */
+  if (!creating && (!list?.mayMake || list.teams.length > 0)) {
     return null;
   }
 

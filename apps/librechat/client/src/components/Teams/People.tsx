@@ -2,16 +2,17 @@
  * TENANT-ONLY. A team's people: one table of who is in it and who was invited, their roles added and removed in place, and at
  * a phone's width one row each that opens what can be done. What the person may not do is not offered.
  */
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { ChevronRight, Plus } from 'lucide-react';
+import { ChevronRight, Plus, X } from 'lucide-react';
 import {
   Chip,
   Button,
   Checkbox,
   OGDialog,
+  IconButton,
   DropdownPopup,
   buttonVariants,
   useToastContext,
@@ -21,7 +22,7 @@ import {
 } from '@librechat/client';
 import type { TeamDetail, TeamInvite, TeamPerson, TeamRole } from '~/data-provider/Teams';
 import type { InviteBatch } from './useInviteBatch';
-import { teamsApi, useForgetTeam, useTeamWrite } from '~/data-provider/Teams';
+import { teamsApi, useForgetTeam, useRefreshTeams, useTeamWrite } from '~/data-provider/Teams';
 import { covers, isOwner, permissionsOf, roleName, teamErrorKey } from './model';
 import type { Localize } from './model';
 import InviteForm, { InviteOutcome } from './InviteForm';
@@ -91,6 +92,8 @@ function RoleAdd({
       trigger={
         <Ariakit.MenuButton
           disabled={disabled}
+          /* It keeps the focus while a change is on its way. */
+          accessibleWhenDisabled
           aria-label={localize('com_teams_role_add', { name })}
           className={cn(buttonVariants({ variant: 'ghost', size: 'icon-sm' }))}
         >
@@ -172,7 +175,11 @@ function PeopleTable({
                   <div className="flex items-center gap-3">
                     <TeamMark name={person.name} round />
                     <div className="min-w-0">
-                      <p className="text-text-primary font-medium [overflow-wrap:anywhere]">
+                      <p
+                        tabIndex={-1}
+                        data-focus={person.userId}
+                        className="text-text-primary font-medium [overflow-wrap:anywhere]"
+                      >
                         {name}
                       </p>
                       <p className="text-text-secondary text-xs [overflow-wrap:anywhere]">
@@ -190,19 +197,23 @@ function PeopleTable({
                         <Chip
                           key={key}
                           tone="surface"
-                          onRemove={
-                            removable && !busy
-                              ? () =>
+                          trailing={
+                            removable ? (
+                              <IconButton
+                                label={localize('com_teams_role_take', { role: named(key), name })}
+                                size="xs"
+                                aria-disabled={busy}
+                                onClick={() =>
                                   onRoles(
                                     person,
                                     person.roles.filter((held) => held !== key),
                                   )
-                              : undefined
+                                }
+                              >
+                                <X className="size-3" aria-hidden="true" />
+                              </IconButton>
+                            ) : undefined
                           }
-                          removeLabel={localize('com_teams_role_take', {
-                            role: named(key),
-                            name,
-                          })}
                         >
                           {named(key)}
                         </Chip>
@@ -282,7 +293,7 @@ function PeopleTable({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      disabled={batchBusy}
+                      aria-disabled={batchBusy}
                       aria-label={localize('com_teams_resend_named', { email: invite.email })}
                       onClick={() => onResend(invite)}
                     >
@@ -294,7 +305,7 @@ function PeopleTable({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      disabled={busy}
+                      aria-disabled={busy}
                       aria-label={localize('com_teams_cancel_invite_named', {
                         email: invite.email,
                       })}
@@ -452,16 +463,18 @@ function PeopleList(props: RowsProps) {
                       >
                         <Checkbox
                           checked={held}
-                          disabled={busy || !enabled}
+                          aria-disabled={busy || !enabled}
                           aria-label={roleName(role, role.key, localize)}
-                          onCheckedChange={() =>
-                            onRoles(
-                              person,
-                              held
-                                ? person.roles.filter((key) => key !== role.key)
-                                : [...person.roles, role.key],
-                            )
-                          }
+                          onCheckedChange={() => {
+                            if (enabled) {
+                              onRoles(
+                                person,
+                                held
+                                  ? person.roles.filter((key) => key !== role.key)
+                                  : [...person.roles, role.key],
+                              );
+                            }
+                          }}
                         />
                         <span>{roleName(role, role.key, localize)}</span>
                       </label>
@@ -536,13 +549,31 @@ export default function People({ detail, batch }: { detail: TeamDetail; batch: I
   const [asked, setAsked] = useState<TeamPerson | null>(null);
   const { team, roles, mayInvite } = detail;
   const may = rights(detail);
+  /* Where the focus belongs once what had it has been removed: a person's row, or the list's title. */
+  const root = useRef<HTMLDivElement>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const target = (at: string) => root.current?.querySelector<HTMLElement>(`[data-focus="${at}"]`);
+  useEffect(() => {
+    if (focus == null) {
+      return;
+    }
+    /* Only where the control went with what it removed. */
+    if (!document.activeElement || document.activeElement === document.body) {
+      target(focus)?.focus();
+    }
+    setFocus(null);
+  }, [focus, detail]);
+  const removed = useRef(false);
 
   const setRoles = useTeamWrite(({ userId, keys }: { userId: string; keys: string[] }) =>
     teamsApi.setRoles(team.id, userId, keys),
   );
   const cancel = useTeamWrite((id: string) => teamsApi.cancelInvite(team.id, id));
   const remove = useTeamWrite((userId: string) => teamsApi.removePerson(team.id, userId));
+  const refresh = useRefreshTeams();
   const leave = useMutation((userId: string) => teamsApi.removePerson(team.id, userId), {
+    /* Refused: what the person may do here has changed, so it is read again. */
+    onError: () => void refresh(),
     onSuccess: () => {
       forget(team.id);
       showToast({ message: localize('com_teams_left', { team: team.name }), status: 'success' });
@@ -552,14 +583,22 @@ export default function People({ detail, batch }: { detail: TeamDetail; batch: I
 
   const asking = asked?.you ? leave : remove;
   const failed = setRoles.error ?? cancel.error;
+  const busy = setRoles.isLoading || cancel.isLoading;
   const rows: RowsProps = {
     detail,
     may,
-    busy: setRoles.isLoading || cancel.isLoading,
+    busy,
     batchBusy: batch.busy,
+    /* The controls stay while a change is on its way, so a second press is let go here. */
     onRoles: (person, keys) => {
+      if (busy) {
+        return;
+      }
       cancel.reset();
-      setRoles.mutate({ userId: person.userId, keys });
+      setRoles.mutate(
+        { userId: person.userId, keys },
+        { onSuccess: () => setFocus(person.userId) },
+      );
     },
     onAsk: (person) => {
       remove.reset();
@@ -568,13 +607,19 @@ export default function People({ detail, batch }: { detail: TeamDetail; batch: I
     },
     onResend: (invite) => void batch.send([invite.email], invite.roles, { fromField: false }),
     onCancel: (invite) => {
+      if (busy) {
+        return;
+      }
       setRoles.reset();
-      cancel.mutate(invite.id);
+      cancel.mutate(invite.id, { onSuccess: () => setFocus('list') });
     },
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={root} className="flex flex-col gap-3">
+      <h2 tabIndex={-1} data-focus="list" className="sr-only">
+        {localize('com_teams_tab_people')}
+      </h2>
       {mayInvite !== 'nobody' ? (
         <InviteForm
           batch={batch}
@@ -604,7 +649,20 @@ export default function People({ detail, batch }: { detail: TeamDetail; batch: I
         error={asking.error != null ? localize(teamErrorKey(asking.error)) : null}
         onConfirm={() => {
           if (asked) {
-            asking.mutate(asked.userId, { onSuccess: () => setAsked(null) });
+            asking.mutate(asked.userId, {
+              onSuccess: () => {
+                removed.current = true;
+                setAsked(null);
+              },
+            });
+          }
+        }}
+        /* The button that asked went with the person: the focus goes to the list's title. */
+        onCloseAutoFocus={(event) => {
+          if (removed.current) {
+            removed.current = false;
+            event.preventDefault();
+            target('list')?.focus();
           }
         }}
       >

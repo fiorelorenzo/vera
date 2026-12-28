@@ -118,7 +118,8 @@ export default function InviteForm({
           aria-describedby={mayInvite === 'accounts' ? hintId : undefined}
           placeholder={localize('com_teams_invite_placeholder')}
           value={field}
-          disabled={busy}
+          /* Read only rather than disabled while sending: the field keeps the focus. */
+          readOnly={busy}
           onChange={(event) => setField(event.target.value)}
           className="min-w-0 flex-1 max-md:min-h-11"
         />
@@ -140,8 +141,7 @@ export default function InviteForm({
             type="submit"
             variant="submit"
             className="max-md:min-h-11"
-            loading={busy}
-            disabled={busy || addresses.length === 0}
+            aria-disabled={busy || addresses.length === 0}
           >
             {localize('com_teams_invite')}
           </Button>

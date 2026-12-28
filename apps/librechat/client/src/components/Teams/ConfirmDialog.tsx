@@ -23,6 +23,7 @@ export default function ConfirmDialog({
   destructive = false,
   error,
   testId,
+  onCloseAutoFocus,
   children,
 }: {
   open: boolean;
@@ -35,6 +36,8 @@ export default function ConfirmDialog({
   destructive?: boolean;
   error?: string | null;
   testId?: string;
+  /** Where the focus goes once closed, for a question that removes what asked it. */
+  onCloseAutoFocus?: (event: Event) => void;
   children: ReactNode;
 }) {
   const localize = useLocalize();
@@ -50,6 +53,7 @@ export default function ConfirmDialog({
       <OGDialogContent
         aria-describedby={undefined}
         data-testid={testId}
+        onCloseAutoFocus={onCloseAutoFocus}
         className="flex max-h-[85dvh] w-11/12 max-w-md flex-col gap-3 overflow-y-auto"
       >
         <OGDialogHeader>

@@ -93,6 +93,20 @@ describe('the roles table', () => {
     expect(screen.getByText('Studio Nove', { selector: 'dd' })).toBeInTheDocument();
   });
 
+  it('refuses to delete a role a pending invitation gives, naming the address', async () => {
+    const team = studioNove();
+    team.people[2].roles = ['member'];
+    team.invitations[0].roles = ['role-dev'];
+    await open({ teams: [team] });
+    await press(screen.getByRole('button', { name: 'Options of the role Sviluppo' }));
+    await press(await screen.findByRole('menuitem', { name: 'Delete the role' }));
+    const dialog = await screen.findByTestId('team-role-delete');
+    expect(dialog).toHaveTextContent(
+      'Cancel first the invitations that give it: nora@example.com.',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Delete the role' })).toBeDisabled();
+  });
+
   it('refuses to delete a role somebody holds, naming who has to be moved', async () => {
     await open();
     await press(screen.getByRole('button', { name: 'Options of the role Sviluppo' }));
@@ -118,7 +132,7 @@ describe('the roles table', () => {
 
   it.each([
     ['name_taken', 'A role with this name already exists.'],
-    ['too_many', 'The team has as many roles as it can.'],
+    ['too_many', 'A team can have 20 roles of its own at most.'],
     ['built_in', 'A built-in role cannot be changed this way.'],
     ['beyond_own', 'This holds a permission you do not have.'],
   ])('keeps the new role form open and says %s', async (code, words) => {
@@ -181,14 +195,16 @@ describe('closing the team', () => {
       { kind: 'project', count: 4 },
       { kind: 'artifact', count: 1 },
       { kind: 'agent', count: 2 },
+      { kind: 'connection', count: 1 },
+      { kind: 'memory', count: 12 },
     ];
     await open({ teams: [team] });
     await press(screen.getByRole('button', { name: 'Close the team' }));
     const dialog = await screen.findByTestId('team-close');
     expect(dialog).toHaveTextContent('3 people lose access at once.');
     expect(dialog).toHaveTextContent('4 projects, 1 artifact, and 2 agents');
-    expect(dialog).toHaveTextContent('connected accounts are disconnected');
-    expect(dialog).toHaveTextContent('shared memory is deleted');
+    expect(dialog).toHaveTextContent('Disconnected: 1 connected account.');
+    expect(dialog).toHaveTextContent('Deleted: 12 shared memories.');
     const confirm = within(dialog).getByRole('button', { name: 'Close the team' });
     const name = within(dialog).getByLabelText('Type Studio Nove to confirm');
     fireEvent.change(name, { target: { value: 'studio nove' } });
@@ -197,6 +213,27 @@ describe('closing the team', () => {
     await press(confirm);
     await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('/c/new'));
     expect(mockDouble.teams).toHaveLength(0);
+  });
+
+  it('says nothing of accounts or memory where the team has none', async () => {
+    await open();
+    await press(screen.getByRole('button', { name: 'Close the team' }));
+    const dialog = await screen.findByTestId('team-close');
+    expect(dialog).not.toHaveTextContent(/Disconnected|Deleted|become yours/);
+  });
+
+  it('asks for the new name when another owner has renamed the team meanwhile', async () => {
+    await open();
+    await press(screen.getByRole('button', { name: 'Close the team' }));
+    const dialog = await screen.findByTestId('team-close');
+    mockDouble.teams[0].name = 'Studio Dieci';
+    fireEvent.change(within(dialog).getByLabelText('Type Studio Nove to confirm'), {
+      target: { value: 'Studio Nove' },
+    });
+    await press(within(dialog).getByRole('button', { name: 'Close the team' }));
+    expect(
+      await within(dialog).findByLabelText('Type Studio Dieci to confirm'),
+    ).toBeInTheDocument();
   });
 
   it.each([

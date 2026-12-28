@@ -2,7 +2,7 @@
  * TENANT-ONLY. A team's roles: one table of what each role may do, changed cell by cell where the person may, and at a
  * phone's width one row for each role that opens its six permissions. A team's own roles are made, renamed and deleted here.
  */
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { ChevronRight, Ellipsis, Plus } from 'lucide-react';
 import {
@@ -10,7 +10,6 @@ import {
   Label,
   Button,
   Switch,
-  disabledInkClasses,
   Checkbox,
   OGDialog,
   DropdownPopup,
@@ -118,24 +117,28 @@ function RoleForm({
   );
 }
 
-/** Deleting a role: refused while somebody holds it, and it says who has to be moved first. */
+/** Deleting a role: refused while somebody or a pending invitation has it, and it says who has to be moved first. */
 function RoleDelete({
   detail,
   role,
   onClose,
+  onDeleted,
+  onCloseAutoFocus,
 }: {
   detail: TeamDetail;
   role: TeamRole;
   onClose: () => void;
+  onDeleted: () => void;
+  onCloseAutoFocus: (event: Event) => void;
 }) {
   const localize = useLocalize();
   const remove = useTeamWrite(() => teamsApi.removeRole(detail.team.id, role.key));
   const holders = detail.people.filter((person) => person.roles.includes(role.key));
   const invited = detail.invitations.filter((invite) => invite.roles.includes(role.key));
-  const names = [
-    ...holders.map((person) => (person.you ? localize('com_teams_you') : person.name)),
-    ...invited.map((invite) => invite.email),
-  ].join(', ');
+  const names = holders
+    .map((person) => (person.you ? localize('com_teams_you') : person.name))
+    .join(', ');
+  const addresses = invited.map((invite) => invite.email).join(', ');
   const name = roleName(role, role.key, localize);
 
   return (
@@ -147,16 +150,27 @@ function RoleDelete({
       title={localize('com_teams_role_delete_title', { role: name })}
       confirmLabel={localize('com_teams_role_delete')}
       busy={remove.isLoading}
-      /* An invitation may still carry it: whether that holds the role is the head's to say. */
-      disabled={holders.length > 0}
+      disabled={holders.length > 0 || invited.length > 0}
       error={remove.error != null ? localize(teamErrorKey(remove.error)) : null}
-      onConfirm={() => remove.mutate(undefined, { onSuccess: onClose })}
+      onConfirm={() =>
+        remove.mutate(undefined, {
+          onSuccess: () => {
+            onDeleted();
+            onClose();
+          },
+        })
+      }
+      onCloseAutoFocus={onCloseAutoFocus}
     >
       {names ? (
         <p className="text-text-primary">{localize('com_teams_role_held_by', { names })}</p>
-      ) : (
-        <p>{localize('com_teams_role_delete_body')}</p>
-      )}
+      ) : null}
+      {addresses ? (
+        <p className="text-text-primary">
+          {localize('com_teams_role_invited_with', { addresses })}
+        </p>
+      ) : null}
+      {!names && !addresses ? <p>{localize('com_teams_role_delete_body')}</p> : null}
     </ConfirmDialog>
   );
 }
@@ -214,13 +228,29 @@ export default function Roles({ detail }: { detail: TeamDetail }) {
   const manages = team.kind !== 'home' && mine.includes('roles');
   /** The owner's role is never edited, and nobody edits a role holding a permission they lack. */
   const editable = (role: TeamRole) => manages && role.key !== 'owner' && covers(mine, role.can);
-  const toggle = (role: TeamRole, permission: TeamPermission) =>
+  /* While a change is on its way the cells stay where they are and keep the focus; another press is let go. */
+  const toggle = (role: TeamRole, permission: TeamPermission) => {
+    if (change.isLoading) {
+      return;
+    }
     change.mutate({
       key: role.key,
       can: role.can.includes(permission)
         ? role.can.filter((one) => one !== permission)
         : ordered([...role.can, permission]),
     });
+  };
+  /** A deleted role takes its column and the button that asked with it: the focus goes to the section's title. */
+  const heading = useRef<HTMLHeadingElement>(null);
+  const deleted = useRef(false);
+  const refocus = (event: Event) => {
+    if (!deleted.current) {
+      return;
+    }
+    deleted.current = false;
+    event.preventDefault();
+    heading.current?.focus();
+  };
 
   const picked = opened != null ? roles.find((role) => role.key === opened) : undefined;
   const target = doing && doing.kind !== 'new' ? roles.find((r) => r.key === doing.key) : undefined;
@@ -234,7 +264,12 @@ export default function Roles({ detail }: { detail: TeamDetail }) {
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className="flex min-h-9 items-center justify-between gap-3">
-        <h2 id={headingId} className="text-text-primary text-sm font-semibold">
+        <h2
+          id={headingId}
+          ref={heading}
+          tabIndex={-1}
+          className="text-text-primary text-sm font-semibold"
+        >
           {localize('com_teams_roles')}
         </h2>
         {manages ? (
@@ -331,11 +366,10 @@ export default function Roles({ detail }: { detail: TeamDetail }) {
                             role="switch"
                             aria-checked={has}
                             aria-label={`${roleName(role, role.key, localize)}: ${localize(PERMISSION_LABELS[permission])}`}
-                            disabled={change.isLoading}
+                            aria-disabled={change.isLoading}
                             onClick={() => toggle(role, permission)}
                             className={cn(
-                              'border-border-medium hover:bg-surface-hover focus-visible:ring-text-primary min-h-8 min-w-12 rounded-md border px-2 focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60',
-                              disabledInkClasses,
+                              'border-border-medium hover:bg-surface-hover focus-visible:ring-text-primary min-h-8 min-w-12 rounded-md border px-2 focus-visible:ring-2 focus-visible:outline-none',
                               tone,
                             )}
                           >
@@ -378,7 +412,7 @@ export default function Roles({ detail }: { detail: TeamDetail }) {
                         <Switch
                           aria-label={label}
                           checked={picked.can.includes(permission)}
-                          disabled={change.isLoading}
+                          aria-disabled={change.isLoading}
                           onCheckedChange={() => toggle(picked, permission)}
                         />
                       ) : (
@@ -433,7 +467,13 @@ export default function Roles({ detail }: { detail: TeamDetail }) {
         <RoleForm teamId={team.id} mine={mine} role={target} onClose={() => setDoing(null)} />
       ) : null}
       {doing?.kind === 'delete' && target ? (
-        <RoleDelete detail={detail} role={target} onClose={() => setDoing(null)} />
+        <RoleDelete
+          detail={detail}
+          role={target}
+          onClose={() => setDoing(null)}
+          onDeleted={() => (deleted.current = true)}
+          onCloseAutoFocus={refocus}
+        />
       ) : null}
     </section>
   );

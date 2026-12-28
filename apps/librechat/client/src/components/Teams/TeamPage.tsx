@@ -8,7 +8,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Button, buttonVariants } from '@librechat/client';
 import type { TeamDetail } from '~/data-provider/Teams';
-import { teamErrorStatus, useRefreshTeams, useTeam, useTeamsOff } from '~/data-provider/Teams';
+import { teamErrorStatus, useRefreshTeamList, useTeam, useTeamsOff } from '~/data-provider/Teams';
 import { PageShell, PageTabs, pageTabId, pageTabPanelId } from '~/components/PageShell';
 import { useGetStartupConfig } from '~/data-provider';
 import TeamInvitations from './TeamInvitations';
@@ -102,9 +102,26 @@ function Team({ detail }: { detail: TeamDetail }) {
   );
 }
 
+/** A team that is not there for this person: closed, left, or an address that is no team's. */
+function Gone() {
+  const localize = useLocalize();
+  const refresh = useRefreshTeamList();
+  /* The list beside the page may still name it. */
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  return (
+    <Notice title={localize('com_teams_page_title')}>
+      <p className="text-text-secondary text-sm">{localize('com_teams_gone')}</p>
+      <Link to="/c/new" className={buttonVariants({ variant: 'outline' })}>
+        {localize('com_teams_back')}
+      </Link>
+    </Notice>
+  );
+}
+
 function TeamRead({ teamId }: { teamId: string }) {
   const localize = useLocalize();
-  const refresh = useRefreshTeams();
   const query = useTeam(teamId);
   const gone = query.isError && teamErrorStatus(query.error) === 404;
   const { data: startup } = useGetStartupConfig();
@@ -112,23 +129,8 @@ function TeamRead({ teamId }: { teamId: string }) {
     pageTitle(query.data?.team.name ?? localize('com_teams_page_title'), startup?.appTitle),
   );
 
-  /* The list beside the page still names a team that is gone. */
-  useEffect(() => {
-    if (gone) {
-      void refresh();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once when it is found gone; reading again would ask forever
-  }, [gone]);
-
   if (gone) {
-    return (
-      <Notice title={localize('com_teams_page_title')}>
-        <p className="text-text-secondary text-sm">{localize('com_teams_gone')}</p>
-        <Link to="/c/new" className={buttonVariants({ variant: 'outline' })}>
-          {localize('com_teams_back')}
-        </Link>
-      </Notice>
-    );
+    return <Gone />;
   }
   if (query.data) {
     return <Team key={teamId} detail={query.data} />;
@@ -152,8 +154,14 @@ function TeamRead({ teamId }: { teamId: string }) {
   );
 }
 
+/** What a team's id looks like: anything else names another route or nothing, and is not asked for. */
+const TEAM_ID = /^[0-9a-f]{24}$/i;
+
 export default function TeamPage() {
   const { teamId = '' } = useParams();
   const off = useTeamsOff();
-  return off ? <NotFound /> : <TeamRead teamId={teamId} />;
+  if (off) {
+    return <NotFound />;
+  }
+  return TEAM_ID.test(teamId) ? <TeamRead teamId={teamId} /> : <Gone />;
 }

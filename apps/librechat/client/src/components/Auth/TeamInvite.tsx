@@ -3,13 +3,18 @@
  * invited address; somebody who has an account signs in and answers from the app, and is never asked for a password here;
  * under company sign-in there is no form. A session signed in as another address is told so first.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import { apiBaseUrl, request, setTokenHeader } from 'librechat-data-provider';
 import { Button, Input, SecretInput } from '@librechat/client';
 import type { TranslationKeys } from '~/hooks';
+import type { InvitedRole } from '~/data-provider/Teams';
+import { TeamSees } from '~/components/Teams/TeamInvitations';
+import { endSessionClientState } from '~/hooks/AuthContext';
+import { useLogoutUserMutation } from '~/data-provider';
 import TeamMark from '~/components/Teams/TeamMark';
+import { invitedRoleNames } from '~/components/Teams/model';
 import { useLocalize } from '~/hooks';
 
 export type TeamLink = {
@@ -17,6 +22,9 @@ export type TeamLink = {
   email: string;
   teamName: string;
   fromName: string | null;
+  /** How many people are in the team, and the roles one would join with. */
+  people: number;
+  roles: InvitedRole[];
   hasAccount: boolean;
   passwords: boolean;
   expiresAt: string;
@@ -76,6 +84,7 @@ export default function TeamInvite({
   const [hasAccount, setHasAccount] = useState(link.hasAccount);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<TranslationKeys | null>(null);
+  const logout = useLogoutUserMutation();
   const {
     register,
     handleSubmit,
@@ -109,20 +118,28 @@ export default function TeamInvite({
     };
   }, [invited]);
 
-  const signOut = useCallback(async () => {
+  /* The app's own sign-out and its cleanup, so nothing of the account that leaves is left for the one that joins. */
+  const signOut = () => {
     if (!session) return;
-    setBusy(true);
-    try {
-      setTokenHeader(session.token);
-      await request.post(`${apiBaseUrl()}/api/auth/logout`);
-      setTokenHeader(undefined);
-      setSession(null);
-    } catch {
-      setFailure('com_tenant_invite_error_failed');
-    } finally {
-      setBusy(false);
-    }
-  }, [session]);
+    setFailure(null);
+    setTokenHeader(session.token);
+    logout.mutate(undefined, {
+      onSuccess: ({ redirect }) => {
+        endSessionClientState();
+        setTokenHeader(undefined);
+        if (redirect) {
+          /* The company's sign-out page: without it the next sign-in would be the same account again. */
+          go(redirect);
+          return;
+        }
+        setSession(null);
+      },
+      onError: () => {
+        endSessionClientState();
+        setFailure('com_tenant_invite_error_failed');
+      },
+    });
+  };
 
   const submit = async (data: Form) => {
     setBusy(true);
@@ -144,6 +161,10 @@ export default function TeamInvite({
         onInvalid();
       } else if (codeOf(error) === 'sign_in_to_accept') {
         setHasAccount(true);
+      } else if (codeOf(error) === 'weak_password') {
+        setFailure('com_teams_link_weak_password');
+      } else if (codeOf(error) === 'passwords_off') {
+        setFailure('com_teams_link_passwords_off');
       } else {
         setFailure('com_tenant_invite_error_failed');
       }
@@ -180,8 +201,8 @@ export default function TeamInvite({
           type="button"
           variant="outline"
           className="min-h-11"
-          loading={busy}
-          onClick={() => void signOut()}
+          loading={logout.isLoading}
+          onClick={signOut}
         >
           {localize('com_teams_link_switch')}
         </Button>
@@ -197,6 +218,12 @@ export default function TeamInvite({
           ? localize('com_teams_invitation_from', { name: link.fromName, team: link.teamName })
           : localize('com_teams_invitation_unnamed', { team: link.teamName })}
       </h2>
+      <p className="text-text-secondary text-sm">
+        {`${localize('com_teams_people_count', { count: link.people })}. ${localize(
+          'com_teams_link_as',
+          { role: invitedRoleNames(link.roles, localize) },
+        )}`}
+      </p>
     </div>
   );
 
@@ -284,6 +311,7 @@ export default function TeamInvite({
           aria-invalid={!!errors.password}
           {...register('password', {
             required: localize('com_auth_password_required'),
+            validate: (value) => value.trim() !== '' || localize('com_auth_password_required'),
             minLength: {
               value: minPasswordLength,
               message: localize('com_auth_password_min_length'),
@@ -298,6 +326,7 @@ export default function TeamInvite({
         </span>
       ) : null}
       {error}
+      <TeamSees />
       <Button type="submit" variant="submit" loading={busy} className="h-12 w-full">
         {localize('com_teams_link_join', { team: link.teamName })}
       </Button>

@@ -18,7 +18,7 @@ Inviting many at once is limited. After a short wait the page goes on by itself;
 
 ## Answer an invitation
 
-- **You have no account:** the link in the mail asks for your name and a password, then you meet your Vera.
+- **You have no account:** the link in the mail asks for your name and a password, then you meet your Vera. Above the button it says what the team will see of you and what stays yours.
 - **You have an account:** sign in, then press **View** on the new chat. It says what the team will see of you (your name and address) and what stays yours (chats, memory, files and accounts). Press **Accept** or **No, thanks**. Your password is never asked again.
 - **The installation signs in with the company account:** sign in with it and answer the same way.
 

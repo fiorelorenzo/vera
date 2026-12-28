@@ -11,7 +11,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { teamErrorCode, teamsApi, useTeamInvitations, useTeamWrite } from '~/data-provider/Teams';
 import type { WaitingInvitation } from '~/data-provider/Teams';
-import { builtInRoleNames, teamErrorKey } from './model';
+import { invitedRoleNames, teamErrorKey } from './model';
 import useLang from '~/hooks/useLang';
 import { formatDay } from '~/utils/format';
 import { useLocalize } from '~/hooks';
@@ -30,6 +30,25 @@ function Line({ icon: Icon, title, text }: { icon: LucideIcon; title: string; te
   );
 }
 
+/** What the team will see of who joins, and what stays theirs: said before anybody joins. */
+export function TeamSees() {
+  const localize = useLocalize();
+  return (
+    <div className="flex flex-col">
+      <Line
+        icon={Eye}
+        title={localize('com_teams_invitation_seen_title')}
+        text={localize('com_teams_invitation_seen')}
+      />
+      <Line
+        icon={Lock}
+        title={localize('com_teams_invitation_kept_title')}
+        text={localize('com_teams_invitation_kept')}
+      />
+    </div>
+  );
+}
+
 /** Accept or decline one invitation, saying what the team will see of the person and what stays theirs. */
 function Answer({ invitation, onClose }: { invitation: WaitingInvitation; onClose: () => void }) {
   const localize = useLocalize();
@@ -39,7 +58,7 @@ function Answer({ invitation, onClose }: { invitation: WaitingInvitation; onClos
   const busy = accept.isLoading || decline.isLoading;
   const failure = accept.error ?? decline.error;
   const ended = failure != null && teamErrorCode(failure) === 'ended';
-  const role = builtInRoleNames(invitation.roles, localize);
+  const role = invitedRoleNames(invitation.roles, localize);
   const team = invitation.team.name;
 
   return (
@@ -76,22 +95,12 @@ function Answer({ invitation, onClose }: { invitation: WaitingInvitation; onClos
         ) : (
           <>
             <p className="text-text-secondary text-center text-sm">
-              {role
-                ? localize('com_teams_invitation_as', { role })
-                : localize('com_teams_invitation_as_yourself')}
+              {`${localize('com_teams_people_count', { count: invitation.people })}. ${localize(
+                'com_teams_invitation_as',
+                { role },
+              )}`}
             </p>
-            <div className="flex flex-col">
-              <Line
-                icon={Eye}
-                title={localize('com_teams_invitation_seen_title')}
-                text={localize('com_teams_invitation_seen')}
-              />
-              <Line
-                icon={Lock}
-                title={localize('com_teams_invitation_kept_title')}
-                text={localize('com_teams_invitation_kept')}
-              />
-            </div>
+            <TeamSees />
             {failure != null ? (
               <p role="alert" className="text-status-error text-sm">
                 {localize(teamErrorKey(failure))}
