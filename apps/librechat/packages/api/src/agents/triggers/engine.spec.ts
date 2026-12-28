@@ -79,6 +79,7 @@ describe('createAgentTriggerDeliveryEngine', () => {
         attempt: 1,
         maxAttempts: 8,
         deliveryClaimToken: 'claim-1',
+        deliveryKey: expect.any(String),
       },
     );
     expect(store.beginAttempt).toHaveBeenCalledWith({
@@ -746,7 +747,7 @@ describe('createAgentTriggerDeliveryEngine', () => {
       code: 'x'.repeat(128),
       message: 'x'.repeat(2_048),
     });
-    expect(deliveryFailure).toEqual(sourceFailure);
+    expect({ ...deliveryFailure, deliveryKey: expect.any(String) }).toEqual(sourceFailure);
   });
 
   it('releases the delivery when source terminalization fails before dead-lettering', async () => {

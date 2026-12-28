@@ -41,6 +41,8 @@ export interface IMachine {
   keyPrefix: string;
   lastSeenAt?: Date | null;
   lastSyncAt?: Date | null;
+  endCountsFrom?: Date;
+  endToldAt?: Date;
   revokedAt?: Date | null;
   skills?: {
     authored: number;

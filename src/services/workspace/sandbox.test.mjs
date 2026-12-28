@@ -9,6 +9,7 @@ import { checkSandboxCreate, sandboxPolicyFromTenant } from "../../install/docke
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { createBrokerServer } from "../secrets-broker/http.mjs";
 import { DEPLOY, MEMBER, OWNER, VALUE, makeBroker } from "../secrets-broker/broker.fixture.mjs";
+import { sandboxRuntime } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { COPY_LIMIT } from "./run-snapshot.mjs";
@@ -73,7 +74,7 @@ function setup(t, { docker = fakeDocker(), jobs = JOBS, image = IMAGE, quotaByte
   const dir = mkdtempSync(join(tmpdir(), "sandbox-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const workspace = createWorkspace({ dir, ...(quotaBytes ? { quotaBytes } : {}), ...(runWaitMs ? { runWaitMs } : {}) });
-  const sandbox = createSandbox({ workspace, docker, tenantId: "t", image, hostRoot: HOST, jobs, ...timing });
+  const sandbox = createSandbox({ workspace, runs: sandboxRuntime(docker), tenantId: "t", image, hostRoot: HOST, jobs, ...timing });
   const files = (user = "uA", voice = "chat") => join(dir, "people", `u-${user}`, "files", voice);
   return { dir, workspace, sandbox, docker, files, home: (user = "uA", voice = "chat") => join(dir, "people", `u-${user}`, "home", voice) };
 }

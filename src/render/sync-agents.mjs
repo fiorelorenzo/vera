@@ -33,7 +33,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { modelSpecCount, toolApprovalEnabled } from "./librechat-config-check.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { voiceTools } from "../shared/voice-tools.mjs";
+import { delegatedExtras, voiceTools } from "../shared/voice-tools.mjs";
 import { isCodeReaderService } from "../tenant/service-servers.mjs";
 import { withGateTools } from "../tenant/memory-gate-tools.mjs";
 import { buildToolOptions } from "./tool-options.mjs";
@@ -445,6 +445,9 @@ for (const voice of inSyncOrder()) {
   // Before the PATCH, deliberately: an agent that is over the ceiling would already be the
   // live one by the time a check after the write noticed.
   enforceCeiling(voice.id, eager, COSTS, asking.ownTools, voice.ceiling);
+  // The head loads these per delegated run (`loadedWhenDelegated`), so the eager set above and its ceiling do not hold them: said, with their price.
+  const extra = delegatedExtras(tenant, voice, { mounted, eager, costs: COSTS, known: TOOL_COSTS });
+  if (extra) console.log(`${voice.id}: delegated, it also holds ${extra.keys.join(", ")} from its first step, outside its ceiling: ${extra.total.toLocaleString("en-US")} more budget tokens${extra.unmeasured.length ? ` (${extra.unmeasured.join(", ")} not priced)` : ""}`);
   const agentTools = agentToolKeys(asking, mounted);
   // After the fit, so the prompt never names a tool this agent was left without.
   const instructions = renderPrompt(tenant, voice.id, { tenantDir: TENANT_DIR, asks: asking.asks });
