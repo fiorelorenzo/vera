@@ -1,3 +1,4 @@
+import GuideHelp from '~/components/Guide/GuideHelp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowLeft, Folder, FolderOpen, Trash2 } from 'lucide-react';
@@ -458,7 +459,12 @@ export default function WorkspaceFilesView() {
       width="wide"
       fullWidth
       bleed={!trashView && !notConfigured}
-      actions={notConfigured ? undefined : actions}
+      actions={
+        <>
+          {notConfigured ? null : actions}
+          <GuideHelp place="files" />
+        </>
+      }
     >
       {notConfigured ? unavailable : content}
       {moving ? (

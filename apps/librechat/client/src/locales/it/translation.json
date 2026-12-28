@@ -9972,5 +9972,18 @@
   "com_teams_owned_memory_one": "1 ricordo comune",
   "com_teams_owned_memory_other": "{{count}} ricordi comuni",
   "com_teams_role_invited_with": "Annulla prima gli inviti che lo danno: {{addresses}}.",
-  "com_teams_link_way_back": "Se finisci sulla pagina di accesso, riapri il link nella mail: ti riporta qui."
+  "com_teams_link_way_back": "Se finisci sulla pagina di accesso, riapri il link nella mail: ti riporta qui.",
+  "com_guide_title": "Guida",
+  "com_guide_search": "Cerca nella guida",
+  "com_guide_group_use": "Usare {{0}}",
+  "com_guide_loading": "Carico la guida",
+  "com_guide_group_administer": "Amministrare",
+  "com_guide_help": "Guida su questo",
+  "com_guide_open_full": "Apri nella guida",
+  "com_guide_back": "Torna all'elenco",
+  "com_guide_found": "Pagine trovate: {{0}}",
+  "com_guide_none": "Nessuna pagina ha queste parole.",
+  "com_guide_failed": "Non riesco a caricare la guida.",
+  "com_guide_missing": "Questa pagina non è nella tua guida.",
+  "com_guide_first_chat": "Leggi nella guida: La prima chat"
 }

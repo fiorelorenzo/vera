@@ -105,7 +105,7 @@ welcome: "Hi. Ask me anything, or tell me what you'd like me to remember."
 # The line shown at the foot of the interface, naming the tenant and the product.
 footer: "Vera · a daily-driver agent platform"
 
-# The account menu's Help/FAQ link, rendered as `HELP_AND_FAQ_URL` in librechat.env.
+# A help page of the installation's own: a "Help & FAQ" row of the account menu, beside the product's guide. Rendered as `HELP_AND_FAQ_URL` in librechat.env.
 # Optional: unset, the fork's own `https://librechat.ai` stands, which a whitelabel tenant
 # rarely wants. `/` is the one value that HIDES the entry entirely (the client treats it as
 # absent); a tenant with no help page of its own yet sets this to `/` rather than leaving it

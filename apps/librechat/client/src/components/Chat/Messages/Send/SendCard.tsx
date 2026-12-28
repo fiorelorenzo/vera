@@ -3,6 +3,7 @@
  * each message as it will look, one button that sends them all in order and, once nothing waits, one line that opens to what was
  * sent. It draws what it is given and reports what was pressed; it posts nothing itself.
  */
+import GuideHelp from '~/components/Guide/GuideHelp';
 import { useId, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -54,7 +55,11 @@ function Groups({
     0,
   );
   return groups.map((group, index) => (
-    <div key={group.items[0].id} className={index > 0 ? 'border-border-light border-t' : undefined}>
+    <div
+      key={group.items[0].id}
+      /* The first header leaves its corner to the card's "?". */
+      className={index > 0 ? 'border-border-light border-t' : '[&>*:first-child]:pr-12'}
+    >
       <GroupHeader group={group} locked={locked} onEdit={onEdit} />
       <ol className="grid gap-2 px-3.5 pb-3">
         {group.items.map((item) => (
@@ -303,6 +308,7 @@ function CardBody({
       <h3 id={titleId} className="sr-only">
         {localize('com_ui_send_card_title')}
       </h3>
+      <GuideHelp place="approvals" className="absolute top-1 right-1 z-10" />
       <Groups
         groups={groupSends(shown)}
         several={shown.length > 1}
