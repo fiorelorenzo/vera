@@ -244,6 +244,16 @@ describe('agentToKeepOnNewChat', () => {
     ).toBeUndefined();
   });
 
+  it('never starts a new chat from an agent of the person’s own, even as their last choice', () => {
+    const own = createModelSpec(`own-${'d'.repeat(24)}`);
+    const shared = createModelSpec('shared');
+    persistAppliedSpec(own);
+
+    expect(
+      getDefaultModelSpec(createStartupConfig([shared, own], { prioritize: false })),
+    ).toBeUndefined();
+  });
+
   it('leaves a chat on a spec to the spec, the soft default included', () => {
     expect(agentToKeepOnNewChat(agentsOnly, { ...agentChat, spec: 'soft-spec' })).toBeUndefined();
   });

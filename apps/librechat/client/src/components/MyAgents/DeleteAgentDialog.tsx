@@ -38,19 +38,25 @@ export default function DeleteAgentDialog({
   const navigate = useNavigate();
   const client = useQueryClient();
   const { showToast } = useToastContext();
+  const deleted = () => {
+    onDeleted();
+    navigate('/agents', { replace: true, state: { deleted: true } });
+    showToast({ message: localize('com_own_agents_deleted'), status: 'success' });
+    return refreshOwnAgents(client);
+  };
   const remove = useMutation(() => deleteOwnAgent(agent.id), {
-    onSuccess: () => {
-      onDeleted();
-      navigate('/agents', { replace: true });
-      showToast({ message: localize('com_own_agents_deleted'), status: 'success' });
-      return refreshOwnAgents(client);
-    },
-    onError: () =>
+    onSuccess: deleted,
+    onError: (failure: { response?: { data?: { code?: string } } }) => {
+      /* Deleted elsewhere already: what they asked for is so. */
+      if (failure.response?.data?.code === 'not_found') {
+        return deleted();
+      }
       showToast({
         message: localize('com_own_agents_delete_failed'),
         severity: NotificationSeverity.ERROR,
         showIcon: true,
-      }),
+      });
+    },
   });
 
   return (

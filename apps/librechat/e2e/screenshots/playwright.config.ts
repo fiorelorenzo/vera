@@ -29,6 +29,7 @@ export default defineConfig({
   ...mockConfig,
   testDir: '.',
   testMatch: 'pilot.spec.ts',
+  projects: mockConfig.projects?.slice(0, 1),
   outputDir: path.resolve(process.cwd(), 'e2e/specs/.test-results'),
   fullyParallel: false,
   workers: 1,

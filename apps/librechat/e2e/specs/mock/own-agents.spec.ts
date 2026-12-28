@@ -1,8 +1,8 @@
 /**
  * TENANT-ONLY: an agent of a person's own is made on its sheet, talked to at once, changed and deleted, and its chat then
- * reads with the refusal in the composer's place (`docs/develop/head/new-chat.md`, "Agents of a person's own"). The suite
- * runs with `VERA_OWN_AGENTS`; no sync runs here, so the first agent and the base the head builds on are written as the sync
- * would leave them.
+ * reads with the refusal in the composer's place (`docs/develop/head/new-chat.md`, "Agents of a person's own"). This spec
+ * alone runs against a head with `VERA_OWN_AGENTS` (the `own-agents` project); no sync runs here, so the first agent and the
+ * base the head builds on are written as the sync would leave them.
  */
 import { ObjectId } from 'mongodb';
 import { getE2EUser } from '../../setup/user';

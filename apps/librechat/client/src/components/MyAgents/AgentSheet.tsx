@@ -24,10 +24,13 @@ import type {
 import type { CharacterId, FaceStyle } from '~/components/Face/ids';
 import type { FaceLook } from '~/components/Face/look';
 import type { SheetError, SheetField } from './sheetWords';
+import type { KeptSheet } from './sheetStorage';
 import type { TranslationKeys } from '~/hooks';
 import { labelForRef, selectedRefOf } from '~/components/Chat/Input/ModelChoice/modelChoice';
 import { useModelGroups } from '~/components/Chat/Input/ModelChoice/useModelChoice';
 import { saveOwnAgent, refreshOwnAgents, useAgentOptionsQuery } from '~/data-provider';
+import { keepSheet, keptSheet } from './sheetStorage';
+import { useLiveAnnouncer } from '~/Providers';
 import { CHARACTER_IDS } from '~/components/Face/ids';
 import { styleOf } from '~/components/Face/look';
 import { LIMITS, refusalOf } from './sheetWords';
@@ -42,7 +45,6 @@ import store from '~/store';
 
 export const EMPTY_FIELDS: AgentFields = {
   name: '',
-  description: '',
   look: {},
   answer: {},
   instructions: '',
@@ -52,7 +54,6 @@ export const EMPTY_FIELDS: AgentFields = {
 
 export const fieldsOf = ({
   name,
-  description,
   look,
   answer,
   instructions,
@@ -60,13 +61,23 @@ export const fieldsOf = ({
   connectors,
 }: AgentFields): AgentFields => ({
   name,
-  description,
   look,
   answer,
   instructions,
   model,
   connectors,
 });
+
+/** Whether two sheets say the same, whatever the order their keys were written in. */
+const sameFields = (one: AgentFields, other: AgentFields): boolean => {
+  const sorted = (fields: AgentFields) =>
+    JSON.stringify(fields, (_key, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+        : value,
+    );
+  return sorted(one) === sorted(other);
+};
 
 /** A few faces of each kind; all of them on request. */
 const FACES: { few: readonly CharacterId[]; all: readonly CharacterId[] } = {
@@ -111,21 +122,6 @@ const ANSWERS: ReadonlyArray<{
     ],
   },
 ];
-
-const storagePrefix = 'vera.agentSheet.';
-
-export const sheetKey = (userId: string | undefined, sheet: string): string =>
-  `${storagePrefix}${userId ?? ''}.${sheet}`;
-
-/** What this tab keeps of the sheet `key`, while the agent is as it was when it was typed (`version`). */
-export function keptSheet(key: string, version: string): AgentFields | null {
-  try {
-    const kept = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-    return kept?.version === version ? { ...EMPTY_FIELDS, ...kept.values } : null;
-  } catch {
-    return null;
-  }
-}
 
 /** One row of the sheet: its name, then what is chosen; one under the other on a phone. */
 function Row({
@@ -192,20 +188,39 @@ export default function AgentSheet({
   const { choices, groups } = useModelGroups();
   const limits = options.data?.limits ?? LIMITS;
 
+  const { announcePolite } = useLiveAnnouncer();
   const version = agent?.updatedAt ?? '';
-  const [values, setValues] = useState(() => keptSheet(storageKey, version) ?? initial);
+  const [sheet, setSheet] = useState<KeptSheet>(
+    () => keptSheet(storageKey) ?? { version, base: initial, values: initial, notCopied },
+  );
   const [error, setError] = useState<SheetError | null>(null);
   const [saved, setSaved] = useState(justSaved ?? null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const dirty = JSON.stringify(values) !== JSON.stringify(initial);
+  const [peeking, setPeeking] = useState(false);
+  const { values } = sheet;
+  const dirty = !sameFields(values, sheet.base);
+  /* Saved elsewhere since this sheet was made of it: with words of their own, the person chooses; without, it follows. */
+  const newer = version > sheet.version;
+  const stale = newer && dirty && !sameFields(values, initial);
+  if (newer && !stale) {
+    setSheet({ version, base: initial, values: initial });
+  }
+  const shown = stale && peeking ? initial : values;
 
   useEffect(() => {
     if (dirty) {
-      sessionStorage.setItem(storageKey, JSON.stringify({ version, values }));
+      keepSheet(storageKey, sheet);
     } else {
       sessionStorage.removeItem(storageKey);
     }
-  }, [values, dirty, version, storageKey]);
+  }, [sheet, dirty, storageKey]);
+
+  /* A new agent's sheet takes the focus to its heading once saved: the button that made it is gone. */
+  useEffect(() => {
+    if (justSaved) {
+      form.current?.querySelector<HTMLElement>('[data-sheet-heading]')?.focus();
+    }
+  }, [justSaved]);
 
   useEffect(() => {
     if (!error) {
@@ -220,27 +235,42 @@ export default function AgentSheet({
   }, [error]);
 
   const change = (patch: Partial<AgentFields>, field?: SheetField) => {
-    setValues((current) => ({ ...current, ...patch }));
+    setSheet((current) => ({ ...current, values: { ...current.values, ...patch } }));
     setSaved(null);
     if (field && error?.field === field) {
       setError(null);
     }
   };
 
-  const save = useMutation((fields: AgentFields) => saveOwnAgent(agent?.id, fields), {
-    onSuccess: async ({ agent: written }) => {
-      sessionStorage.removeItem(storageKey);
-      await refreshOwnAgents(client);
-      if (agent) {
-        setValues(fieldsOf(written));
-      }
+  const save = useMutation(
+    (from: string) => saveOwnAgent(agent && { id: agent.id, version: from }, values),
+    {
+      onSuccess: async ({ agent: written }) => {
+        sessionStorage.removeItem(storageKey);
+        if (agent) {
+          const fields = fieldsOf(written);
+          setSheet({ version: written.updatedAt, base: fields, values: fields });
+        }
+        await refreshOwnAgents(client);
+      },
+      onError: async (failure: { response?: { data?: AgentRefusal } }) => {
+        const refusal = failure.response?.data ?? {};
+        /* Deleted elsewhere: the words are kept as they are, for the page to offer them as a new agent. */
+        if (refusal.code === 'not_found') {
+          keepSheet(storageKey, sheet);
+        }
+        /* `agent_changed` is said by the sheet itself, once it reads the agent as it is now. */
+        if (refusal.code !== 'agent_changed') {
+          setError(refusalOf(refusal, limits));
+        }
+        /* A save may have landed and failed after: the list says what there is. */
+        await refreshOwnAgents(client);
+      },
     },
-    onError: (failure: { response?: { data?: AgentRefusal } }) =>
-      setError(refusalOf(failure.response?.data ?? {}, limits)),
-  });
+  );
 
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault();
+  /** Saves over the agent as it was at `from`. */
+  const publish = (from: string) => {
     if (save.isLoading) {
       return;
     }
@@ -249,7 +279,9 @@ export default function AgentSheet({
       return;
     }
     setError(null);
-    save.mutate(values, {
+    setPeeking(false);
+    announcePolite({ message: localize('com_own_agents_saving'), isStatus: true });
+    save.mutate(from, {
       onSuccess: ({ agent: written, dropped }) => {
         /* Named as the person knows them: the options still hold a service that was just dropped. */
         const names = dropped.map(
@@ -258,8 +290,10 @@ export default function AgentSheet({
             agent?.lost?.find((each) => each.server === server)?.label ??
             server,
         );
+        announcePolite({ message: localize('com_own_agents_saved'), isStatus: true });
         if (agent) {
           setSaved({ dropped: names });
+          form.current?.querySelector<HTMLElement>('[data-sheet-heading]')?.focus();
           return;
         }
         navigate(`/agents/${ownVoiceId(written.id)}`, {
@@ -270,6 +304,13 @@ export default function AgentSheet({
     });
   };
 
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!stale) {
+      publish(sheet.version);
+    }
+  };
+
   const errorText = (field: SheetField) =>
     error?.field === field ? localize(error.text, { max: error.max ?? 0 }) : undefined;
   const invalid = (field: SheetField) =>
@@ -277,19 +318,19 @@ export default function AgentSheet({
       ? { 'aria-invalid': true, 'aria-describedby': `${ids}-${field}-error` }
       : {};
 
-  const look = values.look as Partial<FaceLook>;
+  const look = shown.look as Partial<FaceLook>;
   const changeLook = (next: VeraChange) => {
     if (next.part !== 'look' || !('key' in next)) {
       return;
     }
-    const worn: Record<string, unknown> = { ...values.look, [next.key]: next.value };
+    const worn: Record<string, unknown> = { ...shown.look, [next.key]: next.value };
     if (next.value === null) {
       delete worn[next.key];
     }
     change({ look: worn as AgentFields['look'] }, 'look');
   };
 
-  const selectedRef = selectedRefOf(choices, values.model);
+  const selectedRef = selectedRefOf(choices, shown.model);
   const modelOptions = [
     { value: AUTO, label: localize('com_own_agents_model_auto') },
     ...groups.flatMap((group) =>
@@ -299,23 +340,26 @@ export default function AgentSheet({
       })),
     ),
     /* A model they may no longer pick is named as it is until they choose another. */
-    ...(values.model != null && selectedRef == null
+    ...(shown.model != null && selectedRef == null
       ? [
           {
-            value: values.model,
+            value: shown.model,
             label: localize('com_own_agents_model_gone', {
-              model: labelForRef(choices, values.model),
+              model: labelForRef(choices, shown.model),
             }),
           },
         ]
       : []),
   ];
 
-  const lostNames = Object.fromEntries(
-    (agent?.lost ?? []).map(({ server, label }) => [server, label]),
-  );
-  const name = values.name.trim();
-  const submitLabel: TranslationKeys = agent ? 'com_ui_save' : 'com_own_agents_create';
+  const lost = Object.fromEntries((agent?.lost ?? []).map((each) => [each.server, each]));
+  const name = shown.name.trim();
+  let submitLabel: TranslationKeys = agent ? 'com_ui_save' : 'com_own_agents_create';
+  if (save.isLoading) {
+    submitLabel = 'com_own_agents_saving';
+  } else if (sheet.gone) {
+    submitLabel = 'com_own_agents_save_as_new';
+  }
   const menu: MenuItemProps[] = [
     ...menuItems,
     ...(dirty
@@ -325,7 +369,12 @@ export default function AgentSheet({
             label: localize('com_own_agents_discard'),
             icon: <RotateCcw aria-hidden="true" />,
             onClick: () => {
-              setValues(initial);
+              /* Back to what the sheet started from, or to the agent as it is now. */
+              setSheet((current) =>
+                agent
+                  ? { version, base: initial, values: initial }
+                  : { ...current, values: current.base },
+              );
               setError(null);
             },
           },
@@ -380,12 +429,18 @@ export default function AgentSheet({
               type="button"
               variant="outline"
               className="min-h-11"
+              disabled={save.isLoading}
               onClick={() => navigate(`/c/new?spec=${ownVoiceId(agent.id)}`)}
             >
               {localize('com_own_agents_talk')}
             </Button>
           ) : null}
-          <Button type="submit" className="min-h-11" data-field="save" disabled={save.isLoading}>
+          <Button
+            type="submit"
+            className="min-h-11"
+            data-field="save"
+            disabled={save.isLoading || stale}
+          >
             {localize(submitLabel)}
           </Button>
         </div>
@@ -401,6 +456,7 @@ export default function AgentSheet({
             trigger={
               <Ariakit.MenuButton
                 ref={menuRef}
+                disabled={save.isLoading}
                 render={
                   <Button
                     type="button"
@@ -423,8 +479,39 @@ export default function AgentSheet({
         ) : null}
       </div>
 
+      {stale ? (
+        <div
+          role="alert"
+          className="border-border-medium mt-4 flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3"
+        >
+          <p className="min-w-0 flex-1 basis-60 text-sm">{localize('com_own_agents_changed')}</p>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            aria-pressed={peeking}
+            onClick={() => setPeeking((on) => !on)}
+          >
+            {localize(peeking ? 'com_own_agents_show_mine' : 'com_own_agents_show_new')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={save.isLoading}
+            onClick={() => publish(version)}
+          >
+            {localize('com_own_agents_save_over')}
+          </Button>
+        </div>
+      ) : null}
+      {sheet.gone ? (
+        <p role="alert" className="text-status-warning mt-4 text-sm">
+          {localize('com_own_agents_deleted_elsewhere')}
+        </p>
+      ) : null}
       {saved ? (
-        <div role="status" className="border-border-medium mt-4 rounded-lg border px-4 py-3">
+        <div className="border-border-medium mt-4 rounded-lg border px-4 py-3">
           <p className="text-sm font-medium">{localize('com_own_agents_saved')}</p>
           {saved.dropped.length > 0 ? (
             <p className="text-status-warning text-sm">
@@ -433,132 +520,138 @@ export default function AgentSheet({
           ) : null}
         </div>
       ) : null}
-      {notCopied && notCopied.length > 0 ? (
-        <p role="status" className="text-status-warning mt-4 text-sm">
-          {localize('com_own_agents_not_copied', { services: notCopied.join(', ') })}
+      {sheet.notCopied && sheet.notCopied.length > 0 ? (
+        <p className="text-status-warning mt-4 text-sm">
+          {localize('com_own_agents_not_copied', { services: sheet.notCopied.join(', ') })}
         </p>
       ) : null}
 
-      <div className="divide-border-medium mt-2 divide-y">
-        {faceConfig ? (
-          <Row label={localize('com_vera_look_title')} labelId={`${ids}-look`}>
-            <div data-field="look" tabIndex={-1}>
-              <VeraLookSection
-                look={look}
-                own={values.look}
-                starting={{}}
-                faceStyle={faceStyle}
-                onChange={changeLook}
-                onSettle={() => undefined}
-                labelledBy={`${ids}-look`}
-                reset={false}
-                characters={FACES}
-                startingLabel="com_own_agents_look_own"
-                strip
+      {/* While saving, and while the newer version is looked at, nothing is typed that the sheet would not keep. */}
+      <fieldset
+        disabled={save.isLoading || (stale && peeking)}
+        className="m-0 min-w-0 border-0 p-0"
+      >
+        <div className="divide-border-medium mt-2 divide-y">
+          {faceConfig ? (
+            <Row label={localize('com_vera_look_title')} labelId={`${ids}-look`}>
+              <div data-field="look" tabIndex={-1}>
+                <VeraLookSection
+                  look={look}
+                  own={shown.look}
+                  starting={{}}
+                  faceStyle={faceStyle}
+                  onChange={changeLook}
+                  onSettle={() => undefined}
+                  labelledBy={`${ids}-look`}
+                  reset={false}
+                  characters={FACES}
+                  startingLabel="com_own_agents_look_own"
+                  strip
+                />
+              </div>
+              <ErrorLine id={`${ids}-look-error`} text={errorText('look')} />
+            </Row>
+          ) : null}
+
+          <Row label={localize('com_own_agents_name')} htmlFor={`${ids}-name`}>
+            <Input
+              id={`${ids}-name`}
+              data-field="name"
+              value={shown.name}
+              maxLength={limits.name}
+              autoComplete="off"
+              required
+              className="min-h-11"
+              onChange={(event) => change({ name: event.target.value }, 'name')}
+              {...invalid('name')}
+            />
+            <ErrorLine id={`${ids}-name-error`} text={errorText('name')} />
+          </Row>
+
+          <Row label={localize('com_own_agents_answers')} labelId={`${ids}-answer`}>
+            <div
+              role="group"
+              aria-labelledby={`${ids}-answer`}
+              data-field="answer"
+              tabIndex={-1}
+              className="flex flex-wrap gap-2"
+            >
+              {ANSWERS.filter(
+                /* English has one "you": the choice between two is asked only where the language has both. */
+                (row) => row.key !== 'address' || !lang.startsWith('en'),
+              ).map((row) => (
+                <Dropdown
+                  key={row.key}
+                  value={shown.answer[row.key] ?? AUTO}
+                  onChange={(value) => {
+                    const answer: Record<string, string> = { ...shown.answer, [row.key]: value };
+                    if (value === AUTO) {
+                      delete answer[row.key];
+                    }
+                    change({ answer: answer as AgentFields['answer'] }, 'answer');
+                  }}
+                  options={[
+                    { value: AUTO, label: localize(row.auto) },
+                    ...row.values.map(([value, label]) => ({ value, label: localize(label) })),
+                  ]}
+                  ariaLabel={localize(row.label)}
+                  triggerClassName="min-h-11"
+                  testId={`agent-answer-${row.key}`}
+                />
+              ))}
+            </div>
+            <ErrorLine id={`${ids}-answer-error`} text={errorText('answer')} />
+          </Row>
+
+          <Row label={localize('com_own_agents_model')} labelId={`${ids}-model`}>
+            <div data-field="model" tabIndex={-1} className="w-fit max-w-full">
+              <Dropdown
+                value={selectedRef ?? shown.model ?? AUTO}
+                onChange={(value) => change({ model: value === AUTO ? null : value }, 'model')}
+                options={modelOptions}
+                ariaLabel={localize('com_own_agents_model')}
+                aria-invalid={error?.field === 'model'}
+                aria-describedby={error?.field === 'model' ? `${ids}-model-error` : undefined}
+                triggerClassName="min-h-11 min-w-48"
+                testId="agent-model"
               />
             </div>
-            <ErrorLine id={`${ids}-look-error`} text={errorText('look')} />
+            <ErrorLine id={`${ids}-model-error`} text={errorText('model')} />
           </Row>
-        ) : null}
 
-        <Row label={localize('com_own_agents_name')} htmlFor={`${ids}-name`}>
-          <Input
-            id={`${ids}-name`}
-            data-field="name"
-            value={values.name}
-            maxLength={limits.name}
-            autoComplete="off"
-            required
-            className="min-h-11"
-            onChange={(event) => change({ name: event.target.value }, 'name')}
-            {...invalid('name')}
-          />
-          <ErrorLine id={`${ids}-name-error`} text={errorText('name')} />
-        </Row>
-
-        <Row label={localize('com_own_agents_answers')} labelId={`${ids}-answer`}>
-          <div
-            role="group"
-            aria-labelledby={`${ids}-answer`}
-            data-field="answer"
-            tabIndex={-1}
-            className="flex flex-wrap gap-2"
-          >
-            {ANSWERS.filter(
-              /* English has one "you": the choice between two is asked only where the language has both. */
-              (row) => row.key !== 'address' || !lang.startsWith('en'),
-            ).map((row) => (
-              <Dropdown
-                key={row.key}
-                value={values.answer[row.key] ?? AUTO}
-                onChange={(value) => {
-                  const answer: Record<string, string> = { ...values.answer, [row.key]: value };
-                  if (value === AUTO) {
-                    delete answer[row.key];
-                  }
-                  change({ answer: answer as AgentFields['answer'] }, 'answer');
-                }}
-                options={[
-                  { value: AUTO, label: localize(row.auto) },
-                  ...row.values.map(([value, label]) => ({ value, label: localize(label) })),
-                ]}
-                ariaLabel={localize(row.label)}
-                triggerClassName="min-h-11"
-                testId={`agent-answer-${row.key}`}
-              />
-            ))}
-          </div>
-          <ErrorLine id={`${ids}-answer-error`} text={errorText('answer')} />
-        </Row>
-
-        <Row label={localize('com_own_agents_model')} labelId={`${ids}-model`}>
-          <div data-field="model" tabIndex={-1} className="w-fit max-w-full">
-            <Dropdown
-              value={selectedRef ?? values.model ?? AUTO}
-              onChange={(value) => change({ model: value === AUTO ? null : value }, 'model')}
-              options={modelOptions}
-              ariaLabel={localize('com_own_agents_model')}
-              aria-invalid={error?.field === 'model'}
-              aria-describedby={error?.field === 'model' ? `${ids}-model-error` : undefined}
-              triggerClassName="min-h-11 min-w-48"
-              testId="agent-model"
+          <Row label={localize('com_own_agents_instructions')} htmlFor={`${ids}-instructions`}>
+            <Textarea
+              id={`${ids}-instructions`}
+              data-field="instructions"
+              value={shown.instructions}
+              maxLength={limits.instructions}
+              rows={6}
+              placeholder={localize('com_own_agents_instructions_hint')}
+              className="resize-y"
+              onChange={(event) => change({ instructions: event.target.value }, 'instructions')}
+              {...invalid('instructions')}
             />
-          </div>
-          <ErrorLine id={`${ids}-model-error`} text={errorText('model')} />
-        </Row>
+            {shown.instructions.length >= limits.instructions * 0.9 ? (
+              <p className="text-text-secondary text-right text-xs">
+                {`${shown.instructions.length} / ${limits.instructions}`}
+              </p>
+            ) : null}
+            <ErrorLine id={`${ids}-instructions-error`} text={errorText('instructions')} />
+          </Row>
+        </div>
 
-        <Row label={localize('com_own_agents_instructions')} htmlFor={`${ids}-instructions`}>
-          <Textarea
-            id={`${ids}-instructions`}
-            data-field="instructions"
-            value={values.instructions}
-            maxLength={limits.instructions}
-            rows={6}
-            placeholder={localize('com_own_agents_instructions_hint')}
-            className="resize-y"
-            onChange={(event) => change({ instructions: event.target.value }, 'instructions')}
-            {...invalid('instructions')}
+        <div className="border-border-medium border-t pt-4">
+          <AgentTools
+            options={options.data?.connectors}
+            failed={options.isError}
+            onRetry={() => void options.refetch()}
+            chosen={shown.connectors}
+            lost={lost}
+            onChange={(connectors) => change({ connectors }, 'tools')}
+            error={errorText('tools')}
           />
-          {values.instructions.length >= limits.instructions * 0.9 ? (
-            <p className="text-text-secondary text-right text-xs">
-              {`${values.instructions.length} / ${limits.instructions}`}
-            </p>
-          ) : null}
-          <ErrorLine id={`${ids}-instructions-error`} text={errorText('instructions')} />
-        </Row>
-      </div>
-
-      <div className="border-border-medium border-t pt-4">
-        <AgentTools
-          options={options.data?.connectors}
-          failed={options.isError}
-          onRetry={() => void options.refetch()}
-          chosen={values.connectors}
-          lostNames={lostNames}
-          onChange={(connectors) => change({ connectors }, 'tools')}
-          error={errorText('tools')}
-        />
-      </div>
+        </div>
+      </fieldset>
     </form>
   );
 }

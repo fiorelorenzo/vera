@@ -13,7 +13,7 @@ import { useLocalize } from '~/hooks';
 const OFF = 'off';
 
 const ITEM =
-  'flex cursor-pointer items-start gap-2 rounded-lg px-3 py-2 outline-none data-[active-item]:bg-surface-hover aria-disabled:cursor-default';
+  'flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 outline-none data-[active-item]:bg-surface-hover aria-disabled:cursor-default';
 
 export default function LevelMenu({
   label,
@@ -85,9 +85,7 @@ export default function LevelMenu({
                 </span>
                 {line ? <span className="text-text-secondary block text-xs">{line}</span> : null}
               </span>
-              {level === value ? (
-                <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              ) : null}
+              {level === value ? <Check aria-hidden="true" className="size-4 shrink-0" /> : null}
             </Ariakit.SelectItem>
           );
         })}

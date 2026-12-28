@@ -18,11 +18,13 @@ import type { OwnAgent } from '~/data-provider';
 import { useGetStartupConfig, useOwnAgentsQuery, useVeraQuery } from '~/data-provider';
 import { CopyAgentPane, EditAgentPane, NewAgentPane } from './OwnAgentPanes';
 import PageShell, { usePagePhone } from '~/components/PageShell/PageShell';
-import { isOwnVoice, ownAgentId, ownVoiceId } from '~/utils/ownAgents';
+import { isOwnVoice, ownAgentId, ownVoiceId, recordIdOfVoice } from '~/utils/ownAgents';
+import { keepSheet, keptSheet, sheetKey } from './sheetStorage';
+import { useAuthContext, useLocalize } from '~/hooks';
+import { EMPTY_FIELDS } from './AgentSheet';
 import TeamsNearby from '~/components/Teams/TeamsNearby';
 import { Loading } from '~/components/Loading';
 import StartChatButton from './StartChatButton';
-import { useLocalize } from '~/hooks';
 import AgentFace from './AgentFace';
 import VeraSheet from './VeraSheet';
 import { cn } from '~/utils';
@@ -35,6 +37,7 @@ type Entry = { spec: TModelSpec; own?: OwnAgent };
 export default function AgentsView() {
   const localize = useLocalize();
   const navigate = useNavigate();
+  const { user } = useAuthContext();
   const phone = usePagePhone();
   const location = useLocation();
   const [search] = useSearchParams();
@@ -104,9 +107,62 @@ export default function AgentsView() {
     target?.focus();
   }, [voiceId, ready, phone]);
 
+  /* An agent deleted elsewhere while words for it were typed in this tab: they go to a new sheet, to be saved as one. */
+  const vanished =
+    making &&
+    mine.isSuccess &&
+    !mine.isFetching &&
+    voiceId != null &&
+    isOwnVoice(voiceId) &&
+    records.every((record) => ownVoiceId(record.id) !== voiceId)
+      ? recordIdOfVoice(voiceId)
+      : undefined;
+  useEffect(() => {
+    if (vanished == null) {
+      return;
+    }
+    const key = sheetKey(user?.id, vanished);
+    const kept = keptSheet(key);
+    if (!kept) {
+      return;
+    }
+    const taken = keptSheet(sheetKey(user?.id, NEW)) != null;
+    keepSheet(sheetKey(user?.id, taken ? `from:${vanished}` : NEW), {
+      version: '',
+      base: EMPTY_FIELDS,
+      values: kept.values,
+      gone: true,
+    });
+    sessionStorage.removeItem(key);
+    navigate(taken ? `/agents/${NEW}?from=${vanished}` : `/agents/${NEW}`, { replace: true });
+  }, [vanished, user?.id, navigate]);
+
+  /* After a delete the button it was asked from is gone: the focus goes to what is shown instead. */
+  const deleted = (location.state as { deleted?: boolean } | null)?.deleted === true;
+  useEffect(() => {
+    if (!deleted || !ready) {
+      return;
+    }
+    /* After the dialog has given up on returning the focus to that button. */
+    const timer = window.setTimeout(() => {
+      const shownNow =
+        page.current?.querySelector<HTMLElement>('[data-sheet-heading]') ??
+        page.current?.querySelector<HTMLElement>('[data-agent]');
+      shownNow?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [deleted, ready]);
+
   const row = ({ spec, own: record }: Entry) => {
     const current = spec === chosen?.spec;
-    const lost = record?.lost?.map(({ label }) => label).join(', ');
+    const expired = record?.lost?.filter(({ signIn }) => signIn) ?? [];
+    const removed = record?.lost?.filter(({ signIn }) => !signIn) ?? [];
+    const lines = (
+      [
+        ['com_own_agents_reconnect_row', expired],
+        ['com_own_agents_lost_row', removed],
+      ] as const
+    ).filter(([, of]) => of.length > 0);
     return (
       <Link
         key={spec.name}
@@ -122,11 +178,11 @@ export default function AgentsView() {
         <AgentFace spec={spec} className="size-8" />
         <span className="min-w-0">
           <span className="block truncate">{spec.label}</span>
-          {lost ? (
-            <span className="text-status-warning block truncate text-xs font-normal">
-              {localize('com_own_agents_lost_row', { services: lost })}
+          {lines.map(([line, of]) => (
+            <span key={line} className="text-status-warning block truncate text-xs font-normal">
+              {localize(line, { services: of.map(({ label }) => label).join(', ') })}
             </span>
-          ) : null}
+          ))}
         </span>
       </Link>
     );

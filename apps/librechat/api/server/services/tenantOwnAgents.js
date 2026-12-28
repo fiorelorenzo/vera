@@ -21,7 +21,9 @@ const {
   describeConnector,
 } = require('./tenantAgentParts');
 const { canReachConnector, isServiceServer, tenantAccess } = require('./tenantAccess');
+const { ResourceType, PermissionBits } = require('librechat-data-provider');
 const { LEVELS, lostConnectors, lostLines, offeredLevels } = require('./ownAgentLevels');
+const { isOwnVoice } = require('./ownVoiceIds');
 const ownAgents = require('./ownAgents');
 const { resolveRef, mayPick } = require('./tenantModel');
 const { logger, personAgentNameKey } = require('@librechat/data-schemas');
@@ -40,19 +42,25 @@ const LIMITS = Object.freeze({
 const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/;
 
 class AgentRefusal extends Error {
-  constructor(status, code, message, field) {
+  constructor(status, code, message, field, current) {
     super(message);
     this.status = status;
     this.code = code;
     /** The field of the sheet the refusal is about, where one request carries several. */
     this.field = field;
+    /** The record as it is now, where the request was made of an older one. */
+    this.current = current ?? undefined;
   }
 }
 const invalid = (code, message, field) => new AgentRefusal(400, code, message, field);
-const conflict = (code, message) => new AgentRefusal(409, code, message);
+const conflict = (code, message, current) =>
+  new AgentRefusal(409, code, message, undefined, current);
 const notFound = () => new AgentRefusal(404, 'not_found', 'there is no such agent');
 const noDraft = () => new AgentRefusal(404, 'no_draft', 'there is no draft');
-const changed = () => conflict('draft_changed', 'the draft changed meanwhile: save it again');
+const changed = (draft) =>
+  conflict('draft_changed', 'the draft changed meanwhile: save it again', draft);
+const agentChanged = (agent) =>
+  conflict('agent_changed', 'the agent was changed elsewhere meanwhile', agent);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -257,12 +265,18 @@ async function replaceDraft(user, fields, draftOf) {
 
 /**
  * A new draft in place of the one there was: `{ empty: true }`, `{ from: id }` (a new agent starting as that one) or
- * `{ edit: id }` (that agent's own sheet). `{ sentence }` is not built yet.
+ * `{ edit: id }` (that agent's own sheet), with the `version` (`updatedAt`) the sheet started from: an agent saved since is
+ * refused. `{ sentence }` is not built yet.
  */
 async function makeDraft(user, body) {
-  const asked = isObject(body) ? Object.keys(body) : [];
+  const { version, ...what } = isObject(body) ? body : {};
+  const asked = Object.keys(what);
   const [kind] = asked;
-  if (asked.length !== 1 || !['empty', 'from', 'edit', 'sentence'].includes(kind)) {
+  if (
+    asked.length !== 1 ||
+    !['empty', 'from', 'edit', 'sentence'].includes(kind) ||
+    (version !== undefined && kind !== 'edit')
+  ) {
     throw invalid('invalid', 'one of empty, from, edit, sentence');
   }
   if (kind === 'sentence') {
@@ -275,6 +289,9 @@ async function makeDraft(user, body) {
   if (!source) {
     throw notFound();
   }
+  if (version !== undefined && Date.parse(version) !== source.updatedAt.getTime()) {
+    throw agentChanged(source);
+  }
   const { connectors, dropped } = reachableOnly(
     source.connectors,
     await reachableConnectors(user),
@@ -284,26 +301,59 @@ async function makeDraft(user, body) {
   const fields = { ...fieldsOf(source), connectors };
   if (kind === 'from') {
     fields.name = copyName(source.name, await db.listPersonAgents(user.id));
+    /* No sheet shows a description yet, so a copy keeps none nobody can read or change. */
+    fields.description = '';
   }
   const draft = await replaceDraft(user, fields, kind === 'edit' ? source.id : undefined);
   return { draft, dropped };
 }
 
-async function changeDraft(user, body) {
+/**
+ * @param {string} [named] the draft the sheet was made on; another one in its place is refused, so that a sheet never writes
+ *   into the draft of another
+ */
+async function changeDraft(user, body, named) {
   const { changes, dropped } = await changesOf(user, body);
-  const draft = await db.updatePersonAgentDraft(user.id, changes);
+  const draft = await db.updatePersonAgentDraft(user.id, changes, named);
   if (!draft) {
-    throw noDraft();
+    const other = named === undefined ? null : await db.getPersonAgentDraft(user.id);
+    throw other ? changed(other) : noDraft();
   }
   return { draft, dropped };
 }
 
+/**
+ * The names of the agents `user` can talk to that are no record of theirs: the installation's voices, in every language, and
+ * the agents shared with them.
+ */
+async function otherNames(user, config) {
+  const { getTenantTexts } = require('@librechat/api');
+  const { filterModelSpecs, voiceLabels } = require('./tenantVoices');
+  const { findAccessibleResources } = require('./PermissionService');
+  const texts = getTenantTexts();
+  const specs = filterModelSpecs(user, config?.modelSpecs, texts)?.list ?? [];
+  const ids = await findAccessibleResources({
+    userId: user.id,
+    role: user.role,
+    resourceType: ResourceType.AGENT,
+    requiredPermissions: PermissionBits.VIEW,
+  });
+  const documents = ids.length ? await db.getAgents({ _id: { $in: ids } }, { id: 1, name: 1 }) : [];
+  return [
+    ...specs.filter((spec) => !isOwnVoice(spec.name)).flatMap((spec) => voiceLabels(spec, texts)),
+    ...documents
+      .filter(({ id }) => !ownAgents.isOwnAgentId(id))
+      .map((document) => document.name ?? ''),
+  ];
+}
+
 /** The live record the draft as read becomes; the unique index on the name is the caller's to tell. */
-async function publish(user, draft, fields) {
+async function publish(user, draft, fields, current) {
   if (draft.draftOf) {
-    const agent = await db.updatePersonAgent(user.id, draft.draftOf, fields);
+    const agent = await db.updatePersonAgent(user.id, draft.draftOf, fields, current.updatedAt);
     if (!agent) {
-      throw notFound();
+      const now = await db.getPersonAgent(user.id, draft.draftOf);
+      throw now ? agentChanged(now) : notFound();
     }
     await db.deletePersonAgentDraft(user.id, draft);
     return agent;
@@ -319,19 +369,39 @@ async function publish(user, draft, fields) {
   return agent;
 }
 
-/** The draft becomes its agent: a new one, or the one it edits. Everything is judged again as of now. */
-async function saveDraft(user) {
+/**
+ * The draft becomes its agent: a new one, or the one it edits. Everything is judged again as of now.
+ * @param {object} user
+ * @param {string} [named] the draft the sheet was made on
+ * @param {object} [config] the request's app configuration, whose voices' names a new name must not repeat
+ */
+async function saveDraft(user, named, config) {
   const draft = await db.getPersonAgentDraft(user.id);
   if (!draft) {
     throw noDraft();
   }
+  if (named !== undefined && draft.id !== named) {
+    throw changed(draft);
+  }
   if (!draft.name) {
     throw invalid('name_required', 'an agent has a name');
+  }
+  const current = draft.draftOf ? await db.getPersonAgent(user.id, draft.draftOf) : null;
+  if (draft.draftOf && !current) {
+    throw notFound();
+  }
+  /* Saved by another sheet after this draft was made of it: that save is not written over. */
+  if (current && current.updatedAt > draft.createdAt) {
+    throw agentChanged(current);
+  }
+  const key = personAgentNameKey(draft.name);
+  if ((await otherNames(user, config)).some((name) => personAgentNameKey(name) === key)) {
+    throw conflict('name_taken', 'there is already an agent with this name');
   }
   const { connectors, dropped } = reachableOnly(
     draft.connectors,
     await reachableConnectors(user),
-    await heldBy(user, draft),
+    serversOf(current),
   );
   const fields = { ...fieldsOf(draft), connectors, model: await modelOf(user, draft.model) };
   /* Asked before the record changes: without it no document can be written, and nothing of the agent could run. */
@@ -341,10 +411,10 @@ async function saveDraft(user) {
   }
   let agent;
   try {
-    agent = await publish(user, draft, fields);
+    agent = await publish(user, draft, fields, current);
   } catch (error) {
     if (error?.code === 11000) {
-      throw conflict('name_taken', 'you already have an agent with this name');
+      throw conflict('name_taken', 'there is already an agent with this name');
     }
     throw error;
   }
@@ -373,7 +443,14 @@ async function listAgents(user, language = 'en') {
     user,
     [...agents, draft].filter(Boolean).flatMap((record) => record.connectors),
   );
-  const gone = new Map(lost.map((each) => [each.server, each]));
+  /* One they still reach is lost for want of their account or sign-in on it, which they can give again. */
+  const reachable = lost.length > 0 ? await reachableConnectors(user) : {};
+  const gone = new Map(
+    lost.map((each) => [
+      each.server,
+      { ...each, ...(Object.hasOwn(reachable, each.server) && { signIn: true }) },
+    ]),
+  );
   const shown = (record) => {
     const without = record.connectors.filter(({ server }) => gone.has(server));
     if (without.length === 0) {

@@ -17,7 +17,6 @@ export type AgentConnector = { server: string; level: AgentLevel };
 /** What a person chooses on a sheet. */
 export type AgentFields = {
   name: string;
-  description: string;
   look: VeraLook;
   answer: VeraAnswerStyle;
   instructions: string;
@@ -28,8 +27,8 @@ export type AgentFields = {
 export type OwnAgent = AgentFields & {
   id: string;
   updatedAt: string;
-  /** The connectors it was given and cannot use now. */
-  lost?: { server: string; label: string; notice: string }[];
+  /** The connectors it was given and cannot use now; `signIn` where signing in again brings one back. */
+  lost?: { server: string; label: string; notice: string; signIn?: boolean }[];
 };
 
 export type ConnectorOption = {
@@ -100,16 +99,23 @@ export function useAgentCopyQuery(id: string | null) {
 }
 
 /**
- * Publishes the sheet as the agent `id`, or as a new one. Answers the agent and the connectors the head left out because
- * the person no longer reaches them.
+ * Publishes the sheet as the saved agent it was made of, or as a new one. Every request names the draft this sheet made, and
+ * an edit the version it started from, so that a sheet never writes over another's work. Answers the agent and the
+ * connectors the head left out because the person no longer reaches them.
  */
 export async function saveOwnAgent(
-  id: string | undefined,
+  of: { id: string; version: string } | undefined,
   fields: AgentFields,
 ): Promise<{ agent: OwnAgent; dropped: string[] }> {
-  await request.post(url('/draft'), id ? { edit: id } : { empty: true });
-  const changed: { dropped: string[] } = await request.put(url('/draft'), fields);
-  const saved: { agent: OwnAgent; dropped: string[] } = await request.post(url('/draft/save'), {});
+  const made: { draft: { id: string } } = await request.post(
+    url('/draft'),
+    of ? { edit: of.id, version: of.version } : { empty: true },
+  );
+  const draft = made.draft.id;
+  const changed: { dropped: string[] } = await request.put(url('/draft'), { ...fields, draft });
+  const saved: { agent: OwnAgent; dropped: string[] } = await request.post(url('/draft/save'), {
+    draft,
+  });
   return { agent: saved.agent, dropped: [...new Set([...changed.dropped, ...saved.dropped])] };
 }
 

@@ -7,8 +7,9 @@
  */
 import { useId } from 'react';
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { Button, Spinner } from '@librechat/client';
-import type { AgentConnector, AgentLevel, ConnectorOption } from '~/data-provider';
+import type { AgentConnector, AgentLevel, ConnectorOption, OwnAgent } from '~/data-provider';
 import { Logo } from '~/components/Logo';
 import { useLocalize } from '~/hooks';
 import LevelMenu from './LevelMenu';
@@ -32,7 +33,7 @@ export default function AgentTools({
   failed,
   onRetry,
   chosen,
-  lostNames,
+  lost: gone,
   onChange,
   error,
 }: {
@@ -41,8 +42,8 @@ export default function AgentTools({
   failed: boolean;
   onRetry: () => void;
   chosen: AgentConnector[];
-  /** The names of services the agent has and lost, by server. */
-  lostNames: Record<string, string>;
+  /** The services the agent has and lost, by server. */
+  lost: Record<string, NonNullable<OwnAgent['lost']>[number]>;
   onChange: (connectors: AgentConnector[]) => void;
   error?: string;
 }) {
@@ -53,7 +54,7 @@ export default function AgentTools({
 
   const lost = chosen.filter(
     ({ server }) =>
-      Object.hasOwn(lostNames, server) || options?.some((each) => each.server === server) === false,
+      Object.hasOwn(gone, server) || options?.some((each) => each.server === server) === false,
   );
   const listed = options?.filter(({ server }) => !lost.some((each) => each.server === server));
 
@@ -80,15 +81,27 @@ export default function AgentTools({
     body = (
       <ul className="divide-border-medium border-border-medium divide-y border-y">
         {lost.map(({ server }) => {
-          const name = lostNames[server] ?? server;
+          const name = gone[server]?.label ?? server;
           return (
             <li key={server} data-server={server} className="flex min-h-14 items-center gap-3 py-2">
               <Logo logo={{ kind: 'connector', name: server }} name={name} hue={server} />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium break-words">{name}</span>
-                <span className="text-status-warning block text-xs">
-                  {localize('com_own_agents_tool_gone')}
-                </span>
+                {gone[server]?.signIn ? (
+                  <span className="text-status-warning block text-xs">
+                    {localize('com_own_agents_reconnect')}{' '}
+                    <Link
+                      to="/connections"
+                      className="text-text-primary inline-flex min-h-6 items-center font-medium underline"
+                    >
+                      {localize('com_own_agents_reconnect_link')}
+                    </Link>
+                  </span>
+                ) : (
+                  <span className="text-status-warning block text-xs">
+                    {localize('com_own_agents_tool_gone')}
+                  </span>
+                )}
               </span>
               <Button
                 type="button"

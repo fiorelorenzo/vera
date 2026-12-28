@@ -9,7 +9,8 @@ import { useNavigate } from 'react-router-dom';
 import { Copy, Trash2 } from 'lucide-react';
 import { Button } from '@librechat/client';
 import type { OwnAgent } from '~/data-provider';
-import AgentSheet, { EMPTY_FIELDS, fieldsOf, keptSheet, sheetKey } from './AgentSheet';
+import AgentSheet, { EMPTY_FIELDS, fieldsOf } from './AgentSheet';
+import { keptSheet, sheetKey } from './sheetStorage';
 import { useAgentCopyQuery } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
 import DeleteAgentDialog from './DeleteAgentDialog';
@@ -26,8 +27,8 @@ export function CopyAgentPane({ from, agents }: { from: string; agents: OwnAgent
   const localize = useLocalize();
   const { user } = useAuthContext();
   const key = sheetKey(user?.id, `from:${from}`);
-  /* Words already typed in this tab are not asked for again. */
-  const [kept] = useState(() => keptSheet(key, '') != null);
+  /* Words already typed in this tab are not asked for again: the sheet holds what they started from. */
+  const [kept] = useState(() => keptSheet(key) != null);
   const copy = useAgentCopyQuery(kept ? null : from);
 
   if (kept) {
@@ -112,7 +113,10 @@ export function EditAgentPane({
         open={deleting}
         onOpenChange={setDeleting}
         triggerRef={trigger}
-        onDeleted={() => sessionStorage.removeItem(key)}
+        onDeleted={() => {
+          sessionStorage.removeItem(key);
+          sessionStorage.removeItem(sheetKey(user?.id, `from:${agent.id}`));
+        }}
       />
     </>
   );

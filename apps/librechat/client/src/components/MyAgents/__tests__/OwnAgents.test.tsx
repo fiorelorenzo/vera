@@ -78,7 +78,6 @@ const record = (extra: object = {}): OwnAgent => ({
   id: ID,
   updatedAt: '2026-01-01T00:00:00.000Z',
   name: 'Ledger',
-  description: 'Keeps the books.',
   look: {},
   answer: {},
   instructions: 'Read the invoices.',
@@ -120,10 +119,11 @@ function head() {
       return { draft: record({ name: 'Ledger 2' }), dropped: [] };
     }
     draft = {};
-    return { draft, dropped: [] };
+    return { draft: { id: 'dr1' }, dropped: [] };
   });
   mockPut.mockImplementation(async (_url: string, body: Record<string, unknown>) => {
-    draft = body;
+    const { draft: _id, ...fields } = body;
+    draft = fields;
     return { draft, dropped: [] };
   });
   mockDelete.mockImplementation(async () => {
@@ -133,6 +133,12 @@ function head() {
 }
 
 const refused = (code: string) => Promise.reject({ response: { data: { code } } });
+/** The head refuses the request to `path` with `code`; every other answers as a draft of the sheet's. */
+const refuse = (path: string, code: string) =>
+  mockPost.mockImplementation(async (url: string) =>
+    url.endsWith(path) ? refused(code) : { draft: { id: 'dr1' }, dropped: [] },
+  );
+const keptKey = (sheet: string, user = 'u1') => `vera.agentSheet.${user}.${sheet}`;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -237,9 +243,7 @@ it('keeps what was typed through a refusal and a reload, and says the refusal by
   const first = open('/agents/new');
   await sheet();
   fireEvent.change(nameField(), { target: { value: 'Ledger' } });
-  mockPost.mockImplementation(async (url: string) =>
-    url.endsWith('/draft/save') ? refused('name_taken') : { draft: {}, dropped: [] },
-  );
+  refuse('/draft/save', 'name_taken');
   fireEvent.click(create());
   await waitFor(() =>
     expect(nameField()).toHaveAccessibleDescription('com_own_agents_err_name_taken 0'),
@@ -264,9 +268,7 @@ it.each([
   open('/agents/new');
   await sheet();
   fireEvent.change(nameField(), { target: { value: 'Ledger' } });
-  mockPost.mockImplementation(async (url: string) =>
-    url.endsWith('/draft/save') ? refused(code) : { draft: {}, dropped: [] },
-  );
+  refuse('/draft/save', code);
   fireEvent.click(create());
   expect((await screen.findByRole('alert')).textContent).toBe(words);
 });
@@ -334,14 +336,14 @@ it('saves what was chosen, says it can be talked to now and starts that chat', a
   await waitFor(() => expect(where()).toBe(`/agents/own-${ID}`));
   expect(mockPut.mock.calls[0][1]).toEqual({
     name: 'Ledger',
-    description: '',
     look: {},
     answer: {},
     instructions: '',
     model: null,
     connectors: [{ server: 'crm', level: 'prepare' }],
+    draft: 'dr1',
   });
-  expect(mockPost.mock.calls.map(([, body]) => body)).toEqual([{ empty: true }, {}]);
+  expect(mockPost.mock.calls.map(([, body]) => body)).toEqual([{ empty: true }, { draft: 'dr1' }]);
   expect(invalidate).toHaveBeenCalledWith(['startupConfig']);
   expect(invalidate).toHaveBeenCalledWith(['agents']);
   expect(sessionStorage.length).toBe(0);
@@ -372,11 +374,122 @@ it.each([
   }
   fireEvent.click(screen.getByRole('button', { name: 'com_ui_save' }));
   await waitFor(() => expect(mockPut).toHaveBeenCalled());
-  expect(mockPost.mock.calls[0][1]).toEqual({ edit: ID });
-  expect(mockPut.mock.calls[0][1]).toMatchObject({
-    connectors: kept,
-    description: 'Keeps the books.',
+  expect(mockPost.mock.calls[0][1]).toEqual({ edit: ID, version: '2026-01-01T00:00:00.000Z' });
+  expect(mockPut.mock.calls[0][1]).toMatchObject({ connectors: kept });
+});
+
+it('says a signed-out service is to be connected again, with the way there', async () => {
+  server.agents = [
+    record({
+      connectors: [{ server: 'crm', level: 'write' }],
+      lost: [{ server: 'crm', label: 'Sales CRM', notice: 'Sales CRM is gone.', signIn: true }],
+    }),
+  ];
+  open(`/agents/own-${ID}`);
+  const form = await sheet();
+  expect(
+    await within(form).findByRole('link', { name: 'com_own_agents_reconnect_link' }),
+  ).toHaveAttribute('href', '/connections');
+  expect(screen.queryByText('com_own_agents_tool_gone')).toBeNull();
+  expect(screen.getByText('com_own_agents_reconnect_row Sales CRM')).toBeInTheDocument();
+  expect(screen.queryByText(/com_own_agents_lost_row/)).toBeNull();
+});
+
+const theirs = { instructions: 'Theirs.', updatedAt: '2026-03-03T00:00:00.000Z' };
+const field = () => screen.getByRole('textbox', { name: 'com_own_agents_instructions' });
+const save = () => screen.getByRole('button', { name: 'com_ui_save' });
+
+it('keeps their words when the agent was changed elsewhere, shows the new one and saves over it', async () => {
+  server.agents = [record()];
+  open(`/agents/own-${ID}`);
+  await sheet();
+  fireEvent.change(nameField(), { target: { value: 'Mine' } });
+  server.agents = [record(theirs)];
+  refuse('/draft', 'agent_changed');
+  fireEvent.click(save());
+
+  expect(await screen.findByText('com_own_agents_changed')).toBeInTheDocument();
+  expect(screen.queryByText(/com_own_agents_err/)).toBeNull();
+  expect(nameField()).toHaveValue('Mine');
+  expect(save()).toBeDisabled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_show_new' }));
+  expect(field()).toHaveValue('Theirs.');
+  expect(nameField()).toHaveValue('Ledger');
+  expect(nameField()).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_show_mine' }));
+  expect(nameField()).toHaveValue('Mine');
+
+  head();
+  mockPost.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_save_over' }));
+  await waitFor(() => expect(screen.queryByText('com_own_agents_changed')).toBeNull());
+  expect(mockPost.mock.calls[0][1]).toEqual({ edit: ID, version: theirs.updatedAt });
+  expect(mockPut.mock.calls[mockPut.mock.calls.length - 1][1]).toMatchObject({ name: 'Mine' });
+});
+
+it('knows after a reload that words were typed over an older version, for this person alone', async () => {
+  const base = { name: 'Ledger', look: {}, answer: {}, instructions: 'Read the invoices.' };
+  const words = (name: string) =>
+    JSON.stringify({
+      version: '2026-01-01T00:00:00.000Z',
+      base: { ...base, model: null, connectors: [] },
+      values: { ...base, name, model: null, connectors: [] },
+    });
+  sessionStorage.setItem(keptKey(ID), words('Mine'));
+  sessionStorage.setItem(keptKey(ID, 'u2'), words('Somebody else’s'));
+  server.agents = [record(theirs)];
+  open(`/agents/own-${ID}`);
+  await sheet();
+  expect(nameField()).toHaveValue('Mine');
+  expect(screen.getByText('com_own_agents_changed')).toBeInTheDocument();
+});
+
+it('locks the sheet while it saves and says so', async () => {
+  open('/agents/new');
+  await sheet();
+  fireEvent.change(nameField(), { target: { value: 'Ledger' } });
+  mockPut.mockImplementation(() => new Promise(() => undefined));
+  fireEvent.click(create());
+  expect(await screen.findByRole('button', { name: 'com_own_agents_saving' })).toBeDisabled();
+  expect(nameField()).toBeDisabled();
+});
+
+it('offers the words for an agent deleted elsewhere as a new one', async () => {
+  server.agents = [record()];
+  open(`/agents/own-${ID}`);
+  await sheet();
+  fireEvent.change(nameField(), { target: { value: 'Mine' } });
+  server.agents = [];
+  refuse('/draft', 'not_found');
+  fireEvent.click(save());
+
+  await waitFor(() => expect(where()).toBe('/agents/new'));
+  expect(await screen.findByText('com_own_agents_deleted_elsewhere')).toBeInTheDocument();
+  expect(nameField()).toHaveValue('Mine');
+  head();
+  mockPost.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_save_as_new' }));
+  await waitFor(() => expect(where()).toBe(`/agents/own-${ID}`));
+  expect(mockPost.mock.calls[0][1]).toEqual({ empty: true });
+});
+
+it('takes a delete of an agent already deleted elsewhere as done', async () => {
+  server.agents = [record()];
+  open(`/agents/own-${ID}`);
+  await sheet();
+  mockDelete.mockImplementation(async () => {
+    server.agents = [];
+    return refused('not_found');
   });
+  await press('com_ui_delete');
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'com_ui_delete' }),
+  );
+  await waitFor(() => expect(where()).toBe('/agents'));
+  expect(mockToast).toHaveBeenCalledWith(
+    expect.objectContaining({ message: 'com_own_agents_deleted' }),
+  );
 });
 
 it('names the services a save left out', async () => {
@@ -419,7 +532,6 @@ it('opens a sheet with the copy the head names, and saves it as a new agent', as
   expect(mockPost.mock.calls[1][1]).toEqual({ empty: true });
   expect(mockPut.mock.calls[0][1]).toMatchObject({
     name: 'Ledger 2',
-    description: 'Keeps the books.',
     instructions: 'Read the invoices.',
   });
 });

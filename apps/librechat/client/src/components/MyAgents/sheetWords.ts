@@ -62,6 +62,7 @@ export function refusalOf({ code, field }: AgentRefusal, limits: Limits = LIMITS
     case 'name_required':
       return { field: 'name', text: 'com_own_agents_err_name_required' };
     case 'name_taken':
+      /* Another agent's name, their own or not. */
       return { field: 'name', text: 'com_own_agents_err_name_taken' };
     case 'line_break':
       return { field: 'name', text: 'com_own_agents_err_line_break' };

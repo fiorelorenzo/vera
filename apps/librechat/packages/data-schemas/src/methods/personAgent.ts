@@ -21,9 +21,11 @@ export interface PersonAgentMethods {
     fields: PersonAgentFields,
     draftOf?: string,
   ) => Promise<PersonAgentRecord>;
+  /** With `draftId`, only that draft: null where another is in its place. */
   updatePersonAgentDraft: (
     userId: string,
     changes: Partial<PersonAgentFields>,
+    draftId?: string,
   ) => Promise<PersonAgentRecord | null>;
   /** The draft as read becomes a live agent; null when it changed or went away since. */
   publishPersonAgentDraft: (
@@ -31,10 +33,12 @@ export interface PersonAgentMethods {
     draft: PersonAgentRecord,
     fields: PersonAgentFields,
   ) => Promise<PersonAgentRecord | null>;
+  /** With `updatedAt`, only while the agent is still as saved then. */
   updatePersonAgent: (
     userId: string,
     id: string,
     fields: PersonAgentFields,
+    updatedAt?: Date,
   ) => Promise<PersonAgentRecord | null>;
   /** Drops the draft; with `draft`, only while it is still as read. */
   deletePersonAgentDraft: (userId: string, draft?: PersonAgentRecord) => Promise<boolean>;
@@ -77,8 +81,9 @@ const toRecord = (stored: StoredPersonAgent): PersonAgentRecord => ({
   updatedAt: stored.updatedAt,
 });
 
-/** Two names that read the same are the same. */
-export const personAgentNameKey = (name: string): string => name.normalize('NFKC').toLowerCase();
+/** Two names that read the same are the same, their case and spaces aside. */
+export const personAgentNameKey = (name: string): string =>
+  name.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 
 export function createPersonAgentMethods(
   mongoose: typeof import('mongoose'),
@@ -164,8 +169,18 @@ export function createPersonAgentMethods(
     }
   }
 
-  async function updatePersonAgentDraft(userId: string, changes: Partial<PersonAgentFields>) {
-    return updateOne({ ...ownedBy(userId), state: 'draft' }, changes);
+  async function updatePersonAgentDraft(
+    userId: string,
+    changes: Partial<PersonAgentFields>,
+    draftId?: string,
+  ) {
+    if (draftId !== undefined && !isId(draftId)) {
+      return null;
+    }
+    return updateOne(
+      { ...ownedBy(userId), state: 'draft', ...(draftId && { _id: draftId }) },
+      changes,
+    );
   }
 
   async function publishPersonAgentDraft(
@@ -179,10 +194,15 @@ export function createPersonAgentMethods(
     );
   }
 
-  async function updatePersonAgent(userId: string, id: string, fields: PersonAgentFields) {
+  async function updatePersonAgent(
+    userId: string,
+    id: string,
+    fields: PersonAgentFields,
+    updatedAt?: Date,
+  ) {
     return isId(id)
       ? updateOne(
-          { _id: id, ...ownedBy(userId), state: 'live' },
+          { _id: id, ...ownedBy(userId), state: 'live', ...(updatedAt && { updatedAt }) },
           { ...fields, nameKey: personAgentNameKey(fields.name) },
         )
       : null;

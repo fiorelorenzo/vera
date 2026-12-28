@@ -9,12 +9,27 @@ import type { ReactNode } from 'react';
 import { Button } from '@librechat/client';
 import { QueryKeys } from 'librechat-data-provider';
 import { useQueryClient } from '@tanstack/react-query';
-import type { TConversation } from 'librechat-data-provider';
+import type { TConversation, TModelSpec } from 'librechat-data-provider';
 import { clearMessagesCache, getModelSpecPreset } from '~/utils';
 import { firstSpec, ownVoiceOfChat } from '~/utils/ownAgents';
 import { useGetStartupConfig } from '~/data-provider';
 import { useChatContext } from '~/Providers';
 import { useLocalize } from '~/hooks';
+
+/** The voice of the own agent `conversation` is on where the config no longer lists it. */
+function useMissingVoice(
+  conversation: TConversation | null | undefined,
+): [voice: string | undefined, specs: TModelSpec[]] {
+  const { data: startupConfig } = useGetStartupConfig();
+  const specs = startupConfig?.modelSpecs?.list ?? [];
+  const voice = startupConfig?.ownAgents ? ownVoiceOfChat(conversation) : undefined;
+  return [specs.some((spec) => spec.name === voice) ? undefined : voice, specs];
+}
+
+/** Whether the chat's agent is gone: its messages offer nothing that would run it again. */
+export function useGoneAgent(conversation: TConversation | null | undefined): boolean {
+  return useMissingVoice(conversation)[0] != null;
+}
 
 export default function GoneAgent({
   conversation,
@@ -27,19 +42,17 @@ export default function GoneAgent({
   const localize = useLocalize();
   const client = useQueryClient();
   const { newConversation } = useChatContext();
-  const { data: startupConfig } = useGetStartupConfig();
-  const specs = startupConfig?.modelSpecs?.list ?? [];
-  const voice = startupConfig?.ownAgents ? ownVoiceOfChat(conversation) : undefined;
-  const missing = voice != null && !specs.some((spec) => spec.name === voice);
+  const [voice, specs] = useMissingVoice(conversation);
+  const missing = voice != null;
   const [checked, setChecked] = useState<string>();
 
   /* An agent made in another tab is missing from a config read before it: it is read once more before saying it is gone. */
   useEffect(() => {
-    if (!missing || voice == null || checked === voice) {
+    if (voice == null || checked === voice) {
       return;
     }
     void client.invalidateQueries([QueryKeys.startupConfig]).then(() => setChecked(voice));
-  }, [client, missing, voice, checked]);
+  }, [client, voice, checked]);
 
   if (!missing || checked !== voice) {
     return <>{children}</>;

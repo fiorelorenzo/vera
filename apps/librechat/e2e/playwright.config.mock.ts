@@ -159,14 +159,25 @@ const passkeyOrigin = (() => {
   return url.origin;
 })();
 
+/**
+ * TENANT-ONLY: `VERA_OWN_AGENTS` is on for `own-agents.spec.ts` alone, on a second head beside the one every other spec
+ * uses: the rest of the suite holds the pages as they are with the switch off. Not started for the runs that replace the
+ * suite (model recording, MCP Apps).
+ */
+const OWN_AGENTS_SPEC = /own-agents\.spec\.ts$/;
+const ownAgentsHead = !modelFixtureRecording && !enableMcpApps;
+const ownAgentsURL = (() => {
+  const url = new URL(baseURL);
+  url.port = process.env.E2E_OWN_AGENTS_PORT ?? String(Number(url.port || 80) + 100);
+  return url.origin;
+})();
+
 const vanillaOverrides = {
   /* TENANT-ONLY: strict, as an installation runs the head; a spec that writes the database itself stamps what it wrote (`db.ts`). */
   TENANT_ISOLATION_STRICT: 'true',
   /* TENANT-ONLY: the specs make accounts of their own and expect the chat: they are made without the first minutes, and
      `first-minutes.spec.ts` puts its own account in them (`docs/develop/head/new-chat.md`, "The first minutes"). */
   TENANT_FIRST_MINUTES: 'false',
-  /* TENANT-ONLY: people make agents of their own (`own-agents.spec.ts`); with none made, nothing else looks different. */
-  VERA_OWN_AGENTS: 'true',
   VERA_TENANT_ID: E2E_TENANT_ID,
   TRUST_TENANT_HEADER: 'true',
   ALLOW_PASSKEY_LOGIN: 'true',
@@ -620,11 +631,25 @@ export default defineConfig({
   projects: [
     {
       name: chromiumChannel ?? 'chromium',
+      testIgnore: OWN_AGENTS_SPEC,
       use: {
         ...devices['Desktop Chrome'],
         ...(chromiumChannel ? { channel: chromiumChannel } : {}),
       },
     },
+    ...(ownAgentsHead
+      ? [
+          {
+            name: 'own-agents',
+            testMatch: OWN_AGENTS_SPEC,
+            use: {
+              ...devices['Desktop Chrome'],
+              ...(chromiumChannel ? { channel: chromiumChannel } : {}),
+              baseURL: ownAgentsURL,
+            },
+          },
+        ]
+      : []),
   ],
   webServer: [
     {
@@ -761,5 +786,25 @@ export default defineConfig({
       timeout: 120_000,
       reuseExistingServer: false,
     },
+    ...(ownAgentsHead
+      ? [
+          {
+            command: `node ${path.resolve(rootPath, 'e2e/setup/start-server-own-agents.js')}`,
+            cwd: rootPath,
+            env: {
+              ...process.env,
+              VERA_OWN_AGENTS: 'true',
+              PORT: new URL(ownAgentsURL).port,
+              DOMAIN_CLIENT: ownAgentsURL,
+              DOMAIN_SERVER: ownAgentsURL,
+            },
+            url: ownAgentsURL,
+            stdout: 'pipe' as const,
+            ignoreHTTPSErrors: true,
+            timeout: 120_000,
+            reuseExistingServer: false,
+          },
+        ]
+      : []),
   ],
 });

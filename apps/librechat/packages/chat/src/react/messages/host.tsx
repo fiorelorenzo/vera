@@ -289,6 +289,8 @@ export interface MessagesHost {
   /** Whether a response by the agent the header's model selector shows drops its avatar and name
    *  (`interface.messageAuthor: whenDifferent`). */
   useHideSelectedAuthor: () => boolean;
+  /** TENANT-ONLY: whether the thread can only be read, copied, forked and shared: its agent is gone. */
+  useIsReadOnlyChat?: (conversation: TConversation | null) => boolean;
   /** The agents the viewer can see by id, or `undefined` until they load. */
   useAgentsMap: () => Record<string, Agent | undefined> | undefined;
   /** Renders a row's text body when it has no content parts. */

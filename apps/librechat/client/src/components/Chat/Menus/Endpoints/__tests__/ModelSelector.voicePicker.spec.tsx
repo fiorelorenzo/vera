@@ -10,8 +10,19 @@ jest.mock('../ModelSelectorChatContext', () => ({
   ModelSelectorChatProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+/** The voices the picker was handed. */
+const mockOffered = jest.fn();
 jest.mock('../ModelSelectorContext', () => ({
-  ModelSelectorProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  ModelSelectorProvider: ({
+    children,
+    startupConfig,
+  }: {
+    children: React.ReactNode;
+    startupConfig?: { modelSpecs?: { list: { label: string }[] } };
+  }) => {
+    mockOffered(startupConfig?.modelSpecs?.list.map((spec) => spec.label));
+    return <>{children}</>;
+  },
   useModelSelectorContext: () => ({ selectedValues: {}, modelSpecs: [], mappedEndpoints: [] }),
 }));
 
@@ -35,7 +46,6 @@ jest.mock('~/hooks/useKeyboardShortcuts', () => ({
 jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key }));
 
 import ModelSelector from '../ModelSelector';
-import { pickerOffSpecs } from '~/utils/ownAgents';
 
 const voices = [
   { name: 'vera', label: 'Vera', preset: { endpoint: 'agents', agent_id: 'agent_vera' } },
@@ -64,12 +74,11 @@ describe('the voice picker in the chat header', () => {
   it('is drawn with it off for a person with an agent of their own, beside the start voice', () => {
     const own = { name: `own-${'a'.repeat(24)}`, label: 'Ledger', preset: voices[0].preset };
     const list = [{ ...voices[0], default: true }, voices[1], own];
-    const { unmount } = render(
+    render(
       <ModelSelector startupConfig={config({ voicePicker: false, modelSpecs: specs(list) })} />,
     );
     expect(screen.queryByTestId('the-picker')).not.toBeNull();
-    unmount();
-    expect(pickerOffSpecs(list).map((spec) => spec.label)).toEqual(['Vera', 'Ledger']);
+    expect(mockOffered).toHaveBeenLastCalledWith(['Vera', 'Ledger']);
   });
 
   it('waits for a second agent where people make their own', () => {
