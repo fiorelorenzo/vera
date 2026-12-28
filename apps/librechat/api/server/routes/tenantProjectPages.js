@@ -28,7 +28,7 @@ const ROUTES = [
   ['GET', at('(?:pages|page|file|history|brief|proposals)')],
   ['PUT', at('page')],
   ['DELETE', at('page')],
-  ['POST', at('(?:undo|proposals/[0-9a-f]{16})')],
+  ['POST', at('(?:undo|first-brief|first-brief/arm|proposals/[0-9a-f]{16})')],
 ];
 const QUERY = ['path', 'limit'];
 

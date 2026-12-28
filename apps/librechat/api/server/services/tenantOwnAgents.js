@@ -1,8 +1,12 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Agents of a person's own").
  *
- * The rules of the agents a person makes for themselves. This only stores what they chose: nothing runs on a record yet, no
- * agent document is written from it and no turn reads it.
+ * The rules of the agents a person makes for themselves. A live record is what they chose; the agent document written from it,
+ * and what a turn makes of both, are `ownAgents.js`'s. A draft has no document.
+ *
+ * A save writes the record first and the document after, a delete removes the document first and the record after. A failure
+ * in between leaves a live record whose document is missing or behind, never a document for good without one: the next save
+ * of that agent or the next listing (`listAgents`) writes or removes what is off.
  *
  * What a body says is never taken as it is: a look or an answer holds only ids the head knows, a connector only one the person
  * reaches now (the others are dropped and named). A refusal is an `AgentRefusal` with a code.
@@ -15,8 +19,9 @@ const {
   describeConnector,
 } = require('./tenantAgentParts');
 const { canReachConnector, isServiceServer, tenantAccess } = require('./tenantAccess');
+const ownAgents = require('./ownAgents');
 const { resolveRef, mayPick } = require('./tenantModel');
-const { personAgentNameKey } = require('@librechat/data-schemas');
+const { logger, personAgentNameKey } = require('@librechat/data-schemas');
 const db = require('~/models');
 
 const LIMITS = Object.freeze({
@@ -267,10 +272,28 @@ async function changeDraft(user, body) {
   return { draft, dropped };
 }
 
-/**
- * The draft becomes its agent: a new one, or the one it edits. Everything is judged again as of now. Nothing runs on the
- * saved record yet.
- */
+/** The live record the draft as read becomes; the unique index on the name is the caller's to tell. */
+async function publish(user, draft, fields) {
+  if (draft.draftOf) {
+    const agent = await db.updatePersonAgent(user.id, draft.draftOf, fields);
+    if (!agent) {
+      throw notFound();
+    }
+    await db.deletePersonAgentDraft(user.id, draft);
+    return agent;
+  }
+  /* Counted after the draft was read and published only as read: a second agent in between needs a second draft. */
+  if ((await db.listPersonAgents(user.id)).length >= LIMITS.agents) {
+    throw conflict('agent_limit', `a person has at most ${LIMITS.agents} agents`);
+  }
+  const agent = await db.publishPersonAgentDraft(user.id, draft, fields);
+  if (!agent) {
+    throw changed();
+  }
+  return agent;
+}
+
+/** The draft becomes its agent: a new one, or the one it edits. Everything is judged again as of now. */
 async function saveDraft(user) {
   const draft = await db.getPersonAgentDraft(user.id);
   if (!draft) {
@@ -281,43 +304,46 @@ async function saveDraft(user) {
   }
   const { connectors, dropped } = reachableOnly(draft.connectors, await reachableConnectors(user));
   const fields = { ...fieldsOf(draft), connectors, model: await modelOf(user, draft.model) };
+  /* Asked before the record changes: without it no document can be written, and nothing of the agent could run. */
+  const first = await ownAgents.installationFirstAgent();
+  if (!first) {
+    throw conflict('not_ready', 'the installation has no agent yet: its agent sync has not run');
+  }
+  let agent;
   try {
-    if (draft.draftOf) {
-      const agent = await db.updatePersonAgent(user.id, draft.draftOf, fields);
-      if (!agent) {
-        throw notFound();
-      }
-      await db.deletePersonAgentDraft(user.id, draft);
-      return { agent, dropped };
-    }
-    /* Counted after the draft was read and published only as read: a second agent in between needs a second draft. */
-    if ((await db.listPersonAgents(user.id)).length >= LIMITS.agents) {
-      throw conflict('agent_limit', `a person has at most ${LIMITS.agents} agents`);
-    }
-    const agent = await db.publishPersonAgentDraft(user.id, draft, fields);
-    if (!agent) {
-      throw changed();
-    }
-    return { agent, dropped };
+    agent = await publish(user, draft, fields);
   } catch (error) {
     if (error?.code === 11000) {
       throw conflict('name_taken', 'you already have an agent with this name');
     }
     throw error;
   }
+  await ownAgents.writeDocument(user, agent, first);
+  return { agent, dropped };
 }
 
+/** The person's agents and draft. Listing is also where a document left off by a failed write is mended. */
 async function listAgents(user) {
+  const documents = await ownAgents.listDocuments(user);
   const [agents, draft] = await Promise.all([
     db.listPersonAgents(user.id),
     db.getPersonAgentDraft(user.id),
   ]);
+  try {
+    await ownAgents.repairDocuments(user, documents, { agents, draft });
+  } catch (error) {
+    logger.error(`[tenant/agents] could not mend the documents: ${error?.message ?? error}`);
+  }
   return { agents, draft };
 }
 
 const discardDraft = (user) => db.deletePersonAgentDraft(user.id);
 
 async function deleteAgent(user, id) {
+  if (!(await db.getPersonAgent(user.id, id))) {
+    throw notFound();
+  }
+  await ownAgents.removeDocument(user, id);
   if (!(await db.deletePersonAgent(user.id, id))) {
     throw notFound();
   }

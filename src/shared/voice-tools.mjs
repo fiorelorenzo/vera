@@ -44,6 +44,28 @@ function priced(voice, mounted, { costs, known, subagents, doors = [] }) {
 }
 
 /**
+ * The tools of a server a run another voice delegated holds from its first step, by the server's own names (`loadedWhenDelegated` of
+ * `librechat.yaml`): the memory rule has a voice recall first, and its skills run through the sandbox. Without them its model searches
+ * for both before it does anything.
+ */
+export const loadedWhenDelegated = (server) => (server.memory === "personal" ? ["recall"] : server.name === "workspace" ? ["run"] : []);
+
+/**
+ * What a delegated run of `voice` loads besides its eager set, so outside the ceiling that prices that set: the keys and their
+ * budget tokens. Null for a voice no other delegates to, or one that loads nothing more.
+ *
+ * @param {object} tenant the loaded tenant
+ * @param {object} voice
+ * @param {{ mounted: string[], eager: string[], costs: object, known: object }} set
+ */
+export function delegatedExtras(tenant, voice, { mounted, eager, costs, known }) {
+  if (!tenant.voices.some((other) => other.subagents?.childVoices.includes(voice.id))) return null;
+  const held = new Set(tenant.servers.flatMap((server) => loadedWhenDelegated(server).map((tool) => `${tool}_mcp_${server.name}`)));
+  const keys = mounted.filter((key) => held.has(key) && !eager.includes(key));
+  return keys.length === 0 ? null : { keys, ...estimateSet(keys, costs, known, {}) };
+}
+
+/**
  * As `priced`, with the code reader where the product mounted it (`reader`): its door loaded, else waiting behind `tool_search`, else
  * left out, whichever is the first that stays under the ceiling and takes away nothing the voice had without it. `noRoom` says it was
  * left out: a server nobody wrote in the file never fails a sync.

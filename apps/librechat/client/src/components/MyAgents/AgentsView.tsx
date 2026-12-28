@@ -12,6 +12,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@librechat/client';
 import PageShell, { usePagePhone } from '~/components/PageShell/PageShell';
+import TeamsNearby from '~/components/Teams/TeamsNearby';
 import { useGetStartupConfig, useVeraQuery } from '~/data-provider';
 import { Loading } from '~/components/Loading';
 import StartChatButton from './StartChatButton';
@@ -83,6 +84,8 @@ export default function AgentsView() {
     </nav>
   );
 
+  const teams = <TeamsNearby className="border-border-light mt-3 border-t pt-3" />;
+
   let sheet: ReactNode = null;
   if (chosen && chosen === root && vera.data) {
     sheet = <VeraSheet spec={chosen} data={vera.data} />;
@@ -110,12 +113,22 @@ export default function AgentsView() {
   if (vera.isLoading) {
     body = <Loading label={localize('com_ui_loading')} />;
   } else if (phone) {
-    body = <div className="min-h-0 flex-1 overflow-y-auto p-4">{sheet ?? list}</div>;
+    body = (
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        {sheet ?? (
+          <>
+            {list}
+            {teams}
+          </>
+        )}
+      </div>
+    );
   } else {
     body = (
       <div className="flex min-h-0 flex-1">
         <div className="border-border-medium w-64 shrink-0 overflow-y-auto border-r p-3">
           {list}
+          {teams}
         </div>
         <div className="min-w-0 flex-1 overflow-y-auto">
           <div className="max-w-[45rem] px-6 py-6">{sheet}</div>

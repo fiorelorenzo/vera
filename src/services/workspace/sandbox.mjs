@@ -16,7 +16,6 @@
 import { randomBytes } from "node:crypto";
 import { MAX_JOB_SECRETS, SECRET_NAME } from "../../secrets/secret-schema.mjs";
 import { CHECK } from "../../shared/code-check.mjs";
-import { sandboxRuntime } from "./docker-api.mjs";
 import { SCRATCH } from "./workspace.mjs";
 import { SANDBOX_CHECK_MARK, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_RUNTIMES, SANDBOX_SCRATCH, SANDBOX_WORK, capsOf, sandboxEgressDirName, sandboxMounts } from "./sandbox-shape.mjs";
 
@@ -62,8 +61,7 @@ export const checkScript = (command, folder) =>
 /**
  * @param {{
  *   workspace: ReturnType<typeof import("./workspace.mjs").createWorkspace>,
- *   docker?: ReturnType<typeof import("./docker-api.mjs").dockerClient>,
- *   runs?: ReturnType<typeof import("../../../runner/runtime.mjs").defineRuntime>,
+ *   runs: ReturnType<typeof import("../../../runner/runtime.mjs").defineRuntime>,
  *   tenantId: string,
  *   image: string | null,
  *   hostRoot: string,
@@ -77,7 +75,7 @@ export const checkScript = (command, folder) =>
  * egress sockets as the daemon sees it on the host, and `egress.control` is how the egress service is asked to have a person's socket ready; without `egress` a run has no way out at all. `leases` is how a
  * run's keys are asked of the secrets broker (the workspace service's own key, which mints and ends a job's token and nothing else); without it a call that names keys is refused.
  */
-export function createSandbox({ workspace, docker, runs = sandboxRuntime(docker), tenantId, image, hostRoot, egress = null, leases = null, jobs, checks = null, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000, keysRetryMs = 200, stopKeysMs = STOP_KEYS_MS }) {
+export function createSandbox({ workspace, runs, tenantId, image, hostRoot, egress = null, leases = null, jobs, checks = null, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000, keysRetryMs = 200, stopKeysMs = STOP_KEYS_MS }) {
   const caps = capsOf(jobs);
   /** Runs going now: by person (a count), by person and voice (one at a time: two would snapshot each other's changes) and the containers to remove on shutdown. */
   const perPerson = new Map();

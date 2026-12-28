@@ -5,7 +5,7 @@
 // taken away stops at the next one.
 import { ObjectId } from "mongodb";
 
-const FIELDS = { name: 1, description: 1, instructions: 1, parentProjectId: 1, voice: 1, user: 1, memoryTags: 1, trackerLinks: 1, repositories: 1 };
+const FIELDS = { name: 1, description: 1, instructions: 1, parentProjectId: 1, voice: 1, user: 1, memoryTags: 1, trackerLinks: 1, repositories: 1, firstBriefUntil: 1 };
 const MAX_PROJECTS = 1000;
 const OBJECT_ID = /^[0-9a-f]{24}$/;
 /** The head's `PermissionBits`. */
@@ -19,6 +19,8 @@ const toRecord = (doc) => ({
   instructions: doc.instructions ?? "",
   parentId: typeof doc.parentProjectId === "string" && OBJECT_ID.test(doc.parentProjectId) ? doc.parentProjectId : null,
   voice: typeof doc.voice === "string" && doc.voice !== "" ? doc.voice : null,
+  // Set by the head where the person made it (`schema/chatProject.ts`): until then its first brief may be written unasked.
+  firstBriefUntil: doc.firstBriefUntil instanceof Date ? doc.firstBriefUntil.getTime() : 0,
   userId: String(doc.user),
   memoryTags: Array.isArray(doc.memoryTags) ? doc.memoryTags.filter((tag) => typeof tag === "string") : [],
   trackerLinks: Array.isArray(doc.trackerLinks) ? doc.trackerLinks.map(({ server, kind, name }) => ({ server: String(server), kind: String(kind), name: String(name) })) : [],
@@ -72,6 +74,14 @@ export function createRecords({ mongo }) {
         // The names of the owner's tracker projects are not for a member's chats: they read the open work with their own connectors.
         return { ...record, ...(access === "owner" ? {} : { trackerLinks: [] }), access };
       });
+    },
+    /** The first thing that person said in their chat, when the chat began and where it is filed; null where there is none. */
+    async opening(userId, conversationId) {
+      const db = await mongo.db();
+      const chat = await db.collection("conversations").findOne({ conversationId, user: userId }, { projection: { chatProjectId: 1, createdAt: 1 } });
+      if (!chat) return null;
+      const [said] = await db.collection("messages").find({ conversationId, user: userId, isCreatedByUser: true }, { projection: { text: 1 } }).sort({ createdAt: 1 }).limit(1).toArray();
+      return said ? { projectId: String(chat.chatProjectId ?? ""), at: Number(chat.createdAt), text: String(said.text ?? "") } : null;
     },
     /** Keeps these projects, by id, among those that were shared (`tenantErasureRecords.js`): their owner's erasure passes them on. */
     async rememberShared(ids) {

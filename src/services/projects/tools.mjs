@@ -114,10 +114,15 @@ export function createTools({ projects, authorize, repositories = async () => []
     {
       name: "write_project_page",
       description:
-        "Write a text page of a project (status.md, people.md, glossary.md, decisions.md, drafts/...). Two forms: content replaces the whole page (give base, the version you read, unless the page is new), or find and replace change the one place where find occurs exactly once (prefer this for a small change). Saved at once, in the person's history, and can be undone. Never brief.md.",
+        "Write a text page of a project (status.md, people.md, glossary.md, decisions.md, drafts/...). Two forms: content replaces the whole page (give base, the version you read, unless the page is new), or find and replace change the one place where find occurs exactly once (prefer this for a small change). Saved at once, in the person's history, and can be undone. brief.md only while it is still the empty starting frame, in a chat of the owner's project, with content; after that propose_brief_change.",
       inputSchema: schema({ project: PROJECT, path: PATH, content: { type: "string" }, base: { type: "string", description: "The version from read_project_page" }, find: { type: "string" }, replace: { type: "string" } }, ["path"]),
       run: async (args, caller, ctx) => {
         const id = target(args, caller, { write: true });
+        if (args.path === BRIEF) {
+          if (typeof args.content !== "string" || !args.content.trim()) throw new ProjectError("invalid", "the brief changes only when the person accepts: use propose_brief_change");
+          const written = await projects.writeFirstBrief(caller, id, args.content, actorOf(caller, ctx), ctx.conversationId);
+          return ok({ path: BRIEF, version: written.files[0].version, saved: written.commit !== null });
+        }
         const path = writable(text(args, "path"), caller);
         let { content, base } = args;
         if (args.find !== undefined || args.replace !== undefined) {

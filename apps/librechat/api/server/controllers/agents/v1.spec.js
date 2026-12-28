@@ -3939,6 +3939,22 @@ describe('Agent Controllers - Mass Assignment Protection', () => {
       expect(response.data[0].category).toBe('productivity');
     });
 
+    test("leaves the base of people's own agents out of a list, unless its category is asked", async () => {
+      await Agent.updateOne({ _id: agentA1._id }, { category: 'own-base' });
+      mockReq.user.id = userB.toString();
+      findAccessibleResources.mockResolvedValue([agentA1._id, agentA2._id]);
+      findPubliclyAccessibleResources.mockResolvedValue([]);
+      const listed = async (category) => {
+        mockRes.json.mockClear();
+        mockReq.query.category = category;
+        await getListAgentsHandler(mockReq, mockRes);
+        return mockRes.json.mock.calls[0][0].data.map((agent) => agent.id);
+      };
+
+      expect(await listed(undefined)).toEqual([agentA2.id]);
+      expect(await listed('own-base')).toEqual([agentA1.id]);
+    });
+
     test('should apply search filter correctly with ACL', async () => {
       // User has access to multiple agents but searches for specific one
       mockReq.user.id = userB.toString();
@@ -4594,7 +4610,10 @@ describe('Agent Controllers - Mass Assignment Protection', () => {
 
         expect(listSpy).toHaveBeenCalledTimes(1);
         expect(listSpy).toHaveBeenCalledWith(
-          expect.objectContaining({ includeSkillConfig: true, otherParams: {} }),
+          expect.objectContaining({
+            includeSkillConfig: true,
+            otherParams: { category: { $ne: 'own-base' } },
+          }),
         );
         expect(refreshS3Url).not.toHaveBeenCalled();
         const responseData = mockRes.json.mock.calls[0][0];

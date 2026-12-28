@@ -90,6 +90,7 @@ jest.mock('~/components/Face', () => ({
 }));
 
 jest.mock('~/components/Chat/StillMissing', () => () => null);
+jest.mock('~/components/Teams/TeamInvitations', () => () => null);
 jest.mock('~/components/FirstMinutes/account', () => ({
   useFirstChatGreeting: () => mockFirstChatGreeting,
 }));

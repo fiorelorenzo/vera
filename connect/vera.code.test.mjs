@@ -243,6 +243,22 @@ test("a tag that moved runs the new image's code at the next card, and the old c
   assert.equal((await runnerCode(ctx, engine, tag)).dir, next.dir);
 });
 
+test("an ended key stops the runner asking, and it says so once", async (t) => {
+  const { head, ctx, err, ops } = await setup(t);
+  await codeEnable(ctx);
+  const message = "This machine's key ended after 90 days without use: pair the machine again, from Connections, Machines in Vera.";
+  head.state.answers.poll = { status: 410, body: { code: "MACHINE_KEY_ENDED", message } };
+  head.state.requests.length = 0;
+  err.length = 0;
+  const stop = new AbortController();
+  const running = runRunner(ctx, { signal: stop.signal, retryMs: 2, refusedMs: 2, execute: async () => {} });
+  await until(() => err.length > 0);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  stop.abort();
+  await running;
+  assert.deepEqual([ops(), err], [["poll"], [`vera: ${message}`]]);
+});
+
 test("a card whose run keeps breaking is given back, then failed with what broke it", async (t) => {
   const { head, ctx, ops } = await setup(t);
   await codeEnable(ctx);

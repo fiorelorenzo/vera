@@ -233,7 +233,7 @@ jobs:
         working-directory: apps/librechat/api
         env:
           JEST_TEST_TIMEOUT_MS: '120000'
-        run: npm run test:ci -- --coverage=false tenantAccess tenantBank tenantMcp tenantIsolation
+        run: npm run test:ci -- --coverage=false tenantAccess tenantBank tenantMcp tenantIsolation roleReads
 
       # The type-check is `bun check` (TypeScript 7's checker, in Bun) when Bun provides it (`scripts/typecheck.mts`), and the repository's `tsc` otherwise; the fork is held to the
       # first, at the version its script names.
@@ -249,6 +249,13 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npm run typecheck
+
+      # A head spec that asks the host's Settings service runs it from `src` (`outsideServe.spec.js`), so the host's dependencies too. After the type-check, which must not see them.
+      - uses: pnpm/action-setup@v6
+        if: steps.fork.outputs.changed == 'true'
+
+      - run: pnpm install --frozen-lockfile
+        if: steps.fork.outputs.changed == 'true'
 
       # In each workspace, the specs jest relates to what changed since the base. The 30 s a spec gets by default is for a quiet machine, and a spec that loads the built package cold
       # takes longer: `--testTimeout` raises it for most workspaces, and the api workspace's setup file calls `jest.setTimeout`, which wins over the flag, so it reads
