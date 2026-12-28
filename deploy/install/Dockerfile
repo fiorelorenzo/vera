@@ -69,7 +69,8 @@ COPY examples ./examples
 # The guide of `docs/use` and `docs/administer` as the references of the skills that answer from it, so it is the running version's.
 COPY docs/use ./docs/use
 COPY docs/administer ./docs/administer
-RUN node src/services/skills/guide.mjs && rm -rf docs
+# The two folders stay: the head's image takes them from here too (`deploy/overlay/stage.mjs`), for the guide read inside the head.
+RUN node src/services/skills/guide.mjs
 # What was copied keeps the checkout's modes, and a checkout made under a strict umask has directories only its owner can open: the same rule as above, for the rest of the tree.
 RUN chmod -R go-w,a+rX /opt/vera
 

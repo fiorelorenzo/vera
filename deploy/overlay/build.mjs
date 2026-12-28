@@ -25,7 +25,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { forkBaseTag } from "../fork/base-tag.mjs";
-import { stageBrowserGuard, stageConnect, stageMcpPackages, stageStdioPackages } from "./stage.mjs";
+import { stageBrowserGuard, stageConnect, stageGuide, stageMcpPackages, stageStdioPackages } from "./stage.mjs";
 import { loadTenant } from "../../src/tenant/tenant.mjs";
 import { loadInstallEnv, tenantDirFor } from "../../src/tenant/install.mjs";
 import { renderAvatars } from "../../src/render/brand/render-avatars.mjs";
@@ -254,6 +254,7 @@ async function main(argv) {
   // What the image carries of the product's own tree (the browser guard); from this tree, not `--repo`, which is the fork's source.
   stageBrowserGuard(buildRoot, REPO_ROOT);
   stageConnect(buildRoot, REPO_ROOT);
+  stageGuide(buildRoot, REPO_ROOT);
   // The packages the tenant's `npx` servers run, fetched into the image once (the Dockerfile's last RUN of `/app/mcp`).
   stageStdioPackages(buildRoot, tenant);
 
