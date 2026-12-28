@@ -2315,9 +2315,12 @@ export class MCPConnection extends EventEmitter {
     if (this.isCircuitOpen()) {
       this.connectionState = 'error';
       this.emit('connectionChange', 'error');
-      throw new Error(`${this.getLogPrefix()} Circuit breaker is open, connection attempt blocked`, {
-        cause: this.getCircuitBreaker().lastFailure,
-      });
+      throw new Error(
+        `${this.getLogPrefix()} Circuit breaker is open, connection attempt blocked`,
+        {
+          cause: this.getCircuitBreaker().lastFailure,
+        },
+      );
     }
 
     this.emit('connectionChange', 'connecting');
