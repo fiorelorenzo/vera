@@ -585,7 +585,7 @@ describe('GET /api/config', () => {
         expect(other).toEqual(looks);
       });
 
-      it("should tell each person the looks of their own voices, never of somebody else's, and a guest the main one's", async () => {
+      it("should tell each person the looks of their own voices, never of somebody else's", async () => {
         process.env.TENANT_ACCESS = JSON.stringify({
           owner: 'owner@example.com',
           member: { grants: [], voices: ['*'], connectors: ['*'], voicePicker: true },
@@ -604,14 +604,12 @@ describe('GET /api/config', () => {
         process.env.TENANT_FACE = JSON.stringify({ ...face, looks });
         const ada = { ...mockUser, id: 'ada', email: 'ada@example.com' };
         const bea = { ...mockUser, id: 'bea', email: 'bea@example.com' };
-        const guest = { id: 'g1', email: 'guest@example.com', role: 'GUEST' };
         const sees = async (user) =>
           Object.keys((await request(createApp(user)).get('/api/config')).body.face.looks).sort();
         const expectCut = async () => {
           expect(await sees(ada)).toEqual(['chat', 'diary']);
           expect(await sees(bea)).toEqual(['chat', 'notes']);
           expect(await sees(mockUser)).toEqual(['chat']);
-          expect(await sees(guest)).toEqual(['chat']);
         };
 
         /* The rendered faces, then the ones the Settings service answers. */
@@ -1800,7 +1798,7 @@ describe('GET /api/config for several people', () => {
     });
   });
 
-  it('names the voice of the agents a person may use and of no other, and none to a guest', async () => {
+  it('names the voice of the agents a person may use and of no other', async () => {
     process.env.TENANT_ACCESS = JSON.stringify(access);
     process.env.TENANT_PROJECTS_URL = 'http://127.0.0.1:8335';
     process.env.PROJECTS_API_KEY = 'projects-key';
@@ -1814,13 +1812,56 @@ describe('GET /api/config for several people', () => {
       (await request(createApp(user)).get('/api/config')).body.projectVoices;
     try {
       expect(await voicesFor(person('olga@example.com'))).toEqual({ agent_support: 'support' });
-      expect(await voicesFor({ ...person('guest@example.com'), role: 'GUEST' })).toBeUndefined();
     } finally {
       delete process.env.TENANT_PROJECTS_URL;
       delete process.env.PROJECTS_API_KEY;
       delete process.env.TENANT_VOICE_AGENTS;
     }
   });
+
+  it.each([
+    ['GUEST', ['artifacts']],
+    ['PERSON', []],
+  ])(
+    'tells a %s account what a signed-out caller is told and what its own pages draw from, and nothing else',
+    async (role, sections) => {
+      process.env.TENANT_ACCESS = JSON.stringify({ ...access, adminRole: 'Bosses' });
+      process.env.TENANT_PROJECTS_URL = 'http://127.0.0.1:8335';
+      process.env.PROJECTS_API_KEY = 'projects-key';
+      process.env.TENANT_FACE = JSON.stringify({ default: 'en', looks: {} });
+      mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, modelSpecs: specs });
+      try {
+        const anonymous = (await request(createApp(null)).get('/api/config')).body;
+        /* an address the file lists, so only the role keeps the installation's from them */
+        const sent = (
+          await request(createApp({ ...person('owner@example.com'), role })).get('/api/config')
+        ).body;
+        const added = Object.keys(sent).filter((key) => !(key in anonymous));
+        const allowed = [
+          'analyticsGtmId',
+          'customFooter',
+          'helpAndFaqURL',
+          'allowAccountDeletion',
+          'allowEmailChange',
+          'maxPasskeysPerUser',
+          'openidReuseTokens',
+          'sharedLinksEnabled',
+          'artifactsEnabled',
+          'settingsAccess',
+          'sections',
+          'cannotConnect',
+          'canShareChats',
+        ];
+        expect(added.filter((key) => !allowed.includes(key))).toEqual([]);
+        expect(sent).toMatchObject({ sections, cannotConnect: [], canShareChats: false });
+        expect(Object.values(sent.settingsAccess)).not.toContain(true);
+      } finally {
+        delete process.env.TENANT_PROJECTS_URL;
+        delete process.env.PROJECTS_API_KEY;
+        delete process.env.TENANT_FACE;
+      }
+    },
+  );
 
   it('tells each person whether their role may share a chat, and how long a link stays open', async () => {
     process.env.TENANT_ACCESS = JSON.stringify({

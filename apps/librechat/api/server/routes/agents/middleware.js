@@ -13,15 +13,20 @@ const { getEffectivePermissions } = require('~/server/services/PermissionService
 const { getAppConfig } = require('~/server/services/Config');
 const db = require('~/models');
 const { isAccessEnded } = require('~/server/services/accessEnded');
+const { isOutsider } = require('~/server/services/guestRole');
 const programKeys = require('~/server/services/outside/programKeys');
 
 /**
- * TENANT-ONLY: a person whose access an administrator ended is no active principal. The agent API (a key, or the remote-agent door) and every run
+ * TENANT-ONLY: a person whose access an administrator ended is no active principal, nor is a guest or a person account. The agent API (a key, or the remote-agent door) and every run
  * it admitted ask this, so the key of a person who left stops answering and a run in flight stops being admitted (`tenantEndAccess.js`).
  */
-const isPrincipalActive = async (userId) =>
-  (await db.isAgentTriggerPrincipalActive(userId)) &&
-  !isAccessEnded(await db.getUserById(String(userId), 'accessEndedAt guestExpiresAt'));
+const isPrincipalActive = async (userId) => {
+  if (!(await db.isAgentTriggerPrincipalActive(userId))) {
+    return false;
+  }
+  const person = await db.getUserById(String(userId), 'role accessEndedAt guestExpiresAt');
+  return !isAccessEnded(person) && !isOutsider(person);
+};
 
 const apiKeyMiddleware = createRequireApiKeyAuth({
   authorizeBinding: (...args) =>

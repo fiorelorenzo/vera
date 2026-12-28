@@ -14,6 +14,8 @@ import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session
 
 /** The head's built-in role of a guest from outside the installation (`SystemRoles.GUEST` of the fork). */
 const GUEST_ROLE = "GUEST";
+/** The head's built-in role of a person's own account, which is in no role of the installation (`SystemRoles.PERSON`). */
+const PERSON_ROLE = "PERSON";
 
 /** The head's container in the compose project. */
 export const HEAD_CONTAINER = "vera-librechat";
@@ -116,15 +118,16 @@ export async function inspectAccount({ container, docker, email }) {
 /**
  * The local (password) accounts of the head other than the sync account: with company sign-in the form is hidden but `ALLOW_EMAIL_LOGIN_OVERRIDE` leaves the password route open to
  * every account that has a password, whoever it was made for, with no provider, no domain rule and no offboarding at the provider. An installation that changed kind is half done
- * while any is left (`veractl auth link-accounts` ends them). A guest (the head's `GUEST` role, docs/administer/multi-user.md) is the one password account that stays: it is from outside
- * the installation, has no provider account, and ends on its own date. Read over the head's admin API, as the sync account.
+ * while any is left (`veractl auth link-accounts` ends them). A guest and a person account (the head's `GUEST` and `PERSON` roles,
+ * docs/administer/multi-user.md) are the password accounts that stay: neither is of the installation's company sign-in. Read over
+ * the head's admin API, as the sync account.
  *
  * @returns {Promise<string[]>} their emails
  */
 export async function leftoverLocalAccounts({ tenant, credentialDir, base, fetchImpl = fetch }) {
   const email = syncAccountEmail(tenant);
   const accounts = await listHeadAccounts({ credentialDir, base, expectEmail: email, fetchImpl });
-  return accounts.filter((user) => user.provider === "local" && user.role !== GUEST_ROLE && user.email.toLowerCase() !== email).map((user) => user.email);
+  return accounts.filter((user) => user.provider === "local" && user.role !== GUEST_ROLE && user.role !== PERSON_ROLE && user.email.toLowerCase() !== email).map((user) => user.email);
 }
 
 /**

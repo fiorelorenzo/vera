@@ -22,7 +22,7 @@
  */
 const { createHash, createHmac, createPrivateKey, createPublicKey, sign } = require('node:crypto');
 const { readFileSync } = require('node:fs');
-const { isGuest } = require('./guestRole');
+const { isOutsider } = require('./guestRole');
 const { isOwnVoice, ownVoiceOfAgent } = require('./ownVoiceIds');
 
 /** The audience that erases a person (`src/erasure/route.mjs`). Only `signErasureIdentity` signs it: never `signIdentity`, so no header placeholder, tool or model reaches it. */
@@ -129,7 +129,7 @@ const canSign = (env = process.env) => headKey(env) !== null && TENANT.test(tena
  * (`middleware/guestSession.js`, docs/administer/multi-user.md, "Guests").
  */
 function personOf(user) {
-  if (isGuest(user)) {
+  if (isOutsider(user)) {
     return null;
   }
   const uid = String(user?.id ?? user?._id ?? '');

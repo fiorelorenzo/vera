@@ -230,6 +230,25 @@ export async function findUserByEmail(base, token, email) {
 }
 
 /**
+ * The accounts of the head that are in no role of the installation, `address -> what it is`: a person's own (`PERSON`) and a guest's (`GUEST`). Read once and only
+ * when something is about to be given to an address: the file gives such an account nothing (the head refuses to), and only a new invitation changes what it is.
+ * Empty on a head without those roles.
+ */
+function outsiderAccounts(base, token) {
+  let read = null;
+  const of = (role, what) => readMembers(base, token, role).then(
+    (members) => members.map((member) => [member.email, what]),
+    (err) => {
+      if (!String(err.message).includes("-> 404")) throw err;
+      return [];
+    },
+  );
+  return () => (read ??= Promise.all([of("PERSON", "a person account"), of("GUEST", "a guest account")]).then((found) => new Map(found.flat())));
+}
+
+const outsiderWarning = (email, what) => `${email} has ${what}, which is in no role of the installation; the file gives it none`;
+
+/**
  * The head roles `email` holds beside the one their account takes: every other declared role that lists them, and `USER` where
  * `access.member.members` names them too. None for a person in no declared role, whose one role is `USER`.
  */
@@ -256,7 +275,7 @@ async function readExtraRoles(base, token) {
  * account's extra roles when its one role changes, so a moved account is given them again. The head lets nobody change their
  * own, the syncing account included.
  */
-async function planExtraRoles(tenant, base, token, moves, warnings, selfEmail) {
+async function planExtraRoles(tenant, base, token, moves, warnings, selfEmail, outsiders) {
   const wanted = new Map();
   for (const email of new Set(rosteredEmails(tenant))) {
     const names = extraHeadRoles(tenant, email);
@@ -279,6 +298,7 @@ async function planExtraRoles(tenant, base, token, moves, warnings, selfEmail) {
       warnings.push(`leaving ${email}'s other roles as they are: it is the syncing account, and nobody changes their own`);
       continue;
     }
+    if (holder === undefined && (await outsiders()).has(email)) continue;
     const userId = holder?.userId ?? (await findUserByEmail(base, token, email))?.id;
     if (userId === undefined) {
       warnings.push(`${email} has no account yet; their other roles are given once they sign in`);
@@ -299,6 +319,8 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
   const steps = [];
   const warnings = [];
   const declaredAnywhere = new Set(tenant.roles.flatMap((r) => r.members.map((e) => e.toLowerCase())));
+
+  const outsiders = outsiderAccounts(base, token);
 
   for (const role of tenant.roles) {
     // An `admin: true` role is the ADMIN system document: its grants are seeded with
@@ -321,6 +343,11 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
     const current = exists ? await readMembers(base, token, target) : [];
     for (const email of declared) {
       if (current.some((m) => m.email === email)) continue;
+      const outsider = (await outsiders()).get(email);
+      if (outsider !== undefined) {
+        warnings.push(outsiderWarning(email, outsider));
+        continue;
+      }
       const user = await findUserByEmail(base, token, email);
       if (!user) {
         warnings.push(`role "${role.name}": member ${email} has no account yet; nothing to assign until they sign in`);
@@ -349,7 +376,7 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
   }
   steps.push(...planMember(tenant, await readRole(base, token, "USER")));
   steps.push(...planAdmin(await readRole(base, token, "ADMIN"), tenant));
-  steps.push(...(await planExtraRoles(tenant, base, token, steps, warnings, selfEmail)));
+  steps.push(...(await planExtraRoles(tenant, base, token, steps, warnings, selfEmail, outsiders)));
   return { steps, warnings };
 }
 

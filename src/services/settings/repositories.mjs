@@ -35,7 +35,7 @@ const absent = (error) => error?.status === 404 || error?.status === 410 || erro
 export const personIn = (mongo) => async (userId) => {
   if (!OBJECT_ID.test(String(userId ?? ""))) return null;
   const user = await (await mongo.db()).collection("users").findOne({ _id: new ObjectId(userId) }, { projection: { email: 1, role: 1, accessEndedAt: 1 } });
-  return user?.email && user.role !== "GUEST" && !user.accessEndedAt ? { userId: String(userId), email: user.email.toLowerCase() } : null;
+  return user?.email && user.role !== "GUEST" && user.role !== "PERSON" && !user.accessEndedAt ? { userId: String(userId), email: user.email.toLowerCase() } : null;
 };
 
 /** A folder of a repository as it is kept: no leading or trailing slash, no way out of the tree; "" for the whole of it. */

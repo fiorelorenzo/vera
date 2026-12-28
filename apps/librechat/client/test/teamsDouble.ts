@@ -31,6 +31,7 @@ export type DoubleLink = {
   people: number;
   roles: InvitedRole[];
   hasAccount: boolean;
+  guest?: boolean;
   passwords: boolean;
   ended?: boolean;
 };

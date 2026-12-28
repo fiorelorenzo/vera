@@ -26,28 +26,26 @@
  *
  * Paths are matched as they arrive, case sensitive, with at most one trailing slash. Express routes without regard to case and to
  * doubled slashes, so a path spelled in an unusual way is refused here even where a router would have served it: the list errs to refusing.
+ *
+ * A person account (role `PERSON`, docs/administer/multi-user.md, "Person accounts") passes the same gate with a list of its own,
+ * `personRoutes.js`: its sign-in and second factor, its own record, address, terms, export and erasure, the reading of its own role,
+ * the screens of its first minutes and its teams. Nothing shared by the installation is on it.
  */
 const cookies = require('cookie');
 const passport = require('passport');
 const { isEnabled } = require('@librechat/api');
-const { isGuest } = require('~/server/services/guestRole');
+const { isGuest, isPerson, isOutsider } = require('~/server/services/guestRole');
+const { OWN_ACCOUNT, PERSON_ROUTES } = require('./personRoutes');
 
 /** One segment of a path: anything but a slash (`req.path` is not decoded, so an encoded slash stays inside it). */
 const SEG = '[^/]+';
 
+/** A row of `personRoutes.js` as the gate matches it: `:name` is one segment. */
+const compiled = ([method, path]) => [method, new RegExp(`^${path.replace(/:\w+/g, SEG)}$`)];
+
 /** `[method, path]` pairs a guest may call. A method is `GET` (which also lets `HEAD` through) or `*` for every method. */
 const ALLOWED = [
-  ['GET', new RegExp('^/api/config$')],
-  /* the guest's own sign-in: password, reset and an optional passkey; never register, two-factor, the cloud and OBO token routes */
-  ['POST', new RegExp('^/api/auth/(login|logout|refresh|requestPasswordReset|resetPassword)$')],
-  ['POST', new RegExp('^/api/auth/passkey/(login|register)/(options|verify)$')],
-  ['GET', new RegExp('^/api/auth/passkey$')],
-  ['PATCH', new RegExp(`^/api/auth/passkey/${SEG}$`)],
-  ['DELETE', new RegExp(`^/api/auth/passkey/${SEG}$`)],
-  ['GET', new RegExp('^/api/user$')],
-  ['GET', new RegExp('^/api/user/terms$')],
-  ['POST', new RegExp('^/api/user/terms/accept$')],
-  ['DELETE', new RegExp('^/api/user/delete$')],
+  ...OWN_ACCOUNT.map(compiled),
   ['GET', new RegExp('^/api/roles/GUEST$')],
   ['GET', new RegExp(`^/api/share/${SEG}$`)],
   ['GET', new RegExp(`^/api/share/${SEG}/config$`)],
@@ -59,18 +57,26 @@ const ALLOWED = [
   ['GET', new RegExp(`^/api/artifacts/public/${SEG}/${SEG}(/.*)?$`)],
 ];
 
+/** `[method, path]` pairs a person account may call. */
+const PERSON_ALLOWED = PERSON_ROUTES.map(compiled);
+
+function allows(list, method, path) {
+  const verb = method === 'HEAD' ? 'GET' : method;
+  const bare = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+  return list.some(
+    ([allowed, pattern]) => (allowed === '*' || allowed === verb) && pattern.test(bare),
+  );
+}
+
 /**
  * Whether a guest may make this request.
  * @param {string} method the request's method
  * @param {string} path the request's path, without its query
  */
-function isGuestAllowed(method, path) {
-  const verb = method === 'HEAD' ? 'GET' : method;
-  const bare = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
-  return ALLOWED.some(
-    ([allowed, pattern]) => (allowed === '*' || allowed === verb) && pattern.test(bare),
-  );
-}
+const isGuestAllowed = (method, path) => allows(ALLOWED, method, path);
+
+/** Whether a person account may make this request. */
+const isPersonAllowed = (method, path) => allows(PERSON_ALLOWED, method, path);
 
 const hasBearer = (req) => /^Bearer\s+\S/i.test(String(req.headers.authorization ?? ''));
 
@@ -94,11 +100,11 @@ function userBy(strategy, req, res) {
 
 /**
  * Who the request's session stands for, by every strategy a route's own check may accept it with (`requireJwtAuth`,
- * `optionalJwtAuth`): a guest by any of them is a guest here.
+ * `optionalJwtAuth`): a guest or a person account by any of them is one here.
  */
 async function sessionUser(req, res) {
   const first = openIdSession(req) ? await userBy('openidJwt', req, res) : null;
-  return isGuest(first) ? first : ((await userBy('jwt', req, res)) ?? first);
+  return isOutsider(first) ? first : ((await userBy('jwt', req, res)) ?? first);
 }
 
 /**
@@ -116,21 +122,31 @@ function createGuestGate({ authenticate = sessionUser } = {}) {
     } catch (error) {
       return next(error);
     }
-    if (isGuestAllowed(req.method, req.path)) {
-      return next();
-    }
     /* A company session nobody could read is nobody's to pass: the answer a route's own check gives it, and the client renews. */
-    if (user == null && openIdSession(req)) {
+    if (user == null && openIdSession(req) && !isGuestAllowed(req.method, req.path)) {
       return res.status(401).json({ message: 'Unauthorized' });
     }
-    if (!isGuest(user)) {
-      return next();
+    if (isGuest(user) && !isGuestAllowed(req.method, req.path)) {
+      return res.status(403).json({
+        code: 'GUEST_FORBIDDEN',
+        message: 'This account can only read what was shared with it',
+      });
     }
-    return res.status(403).json({
-      code: 'GUEST_FORBIDDEN',
-      message: 'This account can only read what was shared with it',
-    });
+    if (isPerson(user) && !isPersonAllowed(req.method, req.path)) {
+      return res.status(403).json({
+        code: 'PERSON_FORBIDDEN',
+        message: 'This account is in no role of this installation',
+      });
+    }
+    return next();
   };
 }
 
-module.exports = { ALLOWED, isGuestAllowed, createGuestGate, guestGate: createGuestGate() };
+module.exports = {
+  ALLOWED,
+  PERSON_ALLOWED,
+  isGuestAllowed,
+  isPersonAllowed,
+  createGuestGate,
+  guestGate: createGuestGate(),
+};

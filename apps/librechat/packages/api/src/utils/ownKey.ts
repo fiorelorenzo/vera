@@ -13,7 +13,7 @@
  */
 import mongoose from 'mongoose';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { SystemRoles } from 'librechat-data-provider';
+import { isOutsiderRole } from 'librechat-data-provider';
 import { logger, runAsSystem } from '@librechat/data-schemas';
 import type { IUser } from '@librechat/data-schemas';
 import type { Model } from 'mongoose';
@@ -240,7 +240,7 @@ export async function ownKeyFor({
   const uid = String(user?.id ?? user?._id ?? '');
   const email = String(user?.email ?? '').trim();
   /* With no person at all (a model list) there is nobody's key to spend. */
-  if (provider == null || user == null || user.role === SystemRoles.GUEST || uid === '') {
+  if (provider == null || user == null || isOutsiderRole(user.role) || uid === '') {
     return undefined;
   }
   const answered = ownKeyRecordOf(user);

@@ -27,7 +27,7 @@
  */
 
 const { isDeepStrictEqual } = require('node:util');
-const { isGuest } = require('./guestRole');
+const { isOutsider, isPerson } = require('./guestRole');
 const { isOwnVoice } = require('./ownVoiceIds');
 const settings = require('./tenantSettings');
 
@@ -57,11 +57,15 @@ const CAPABILITIES = Object.freeze([
   'accounts.plan',
   'accounts.github',
   'accounts.key',
+  'teams.create',
+  'teams.invite',
+  'teams.invite.new',
 ]);
 /** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`). */
 const IMPLIED = Object.freeze({
   'settings.write': ['connectors.add_supported', 'connectors.add_custom', 'browsers.add'],
   'browser.use': ['browsers.add'],
+  'teams.invite.new': ['teams.invite'],
 });
 /** `grants` and what they imply, as a set. */
 function withImplied(grants) {
@@ -195,6 +199,9 @@ const GUEST = Object.freeze({
   voicePicker: false,
 });
 
+/** What a person account holds of the installation (`guestRole.js`), whatever the tenant file says: nothing, not one section. */
+const PERSON = Object.freeze({ ...GUEST, kind: 'person', grants: new Set(), sections: [] });
+
 /**
  * What `accessOf` answers when the tenant layer is inactive (plain upstream): no Settings grant, the product's own scoping and
  * skill grants, every voice, connector, model, and every section the rail can show.
@@ -280,8 +287,8 @@ function roleAccess(access, user) {
  * @param {{ email?: string, tenantId?: string } | null | undefined} user the verified session's user
  */
 function accessOf(user) {
-  if (isGuest(user)) {
-    return GUEST;
+  if (isOutsider(user)) {
+    return isPerson(user) ? PERSON : GUEST;
   }
   if (!tenantActive()) {
     return PLAIN;
@@ -355,7 +362,7 @@ const installationVoices = (modelSpecs) =>
  * included; any other voice is held by the roles whose `voices` list it.
  */
 function canUseVoice(user, voiceId) {
-  if (isGuest(user)) {
+  if (isOutsider(user)) {
     return false;
   }
   if (isOwnVoice(voiceId)) {
@@ -391,7 +398,7 @@ function canPickVoice(user) {
  * reached by the roles whose `connectors` list it.
  */
 function canReachConnector(user, serverName) {
-  if (isGuest(user)) {
+  if (isOutsider(user)) {
     return false;
   }
   if (!tenantActive()) {
@@ -504,7 +511,7 @@ function requireSection(section) {
  * (`callerOf` in `src/tenant/scope.mjs`).
  */
 function isOwner(user) {
-  if (isGuest(user)) {
+  if (isOutsider(user)) {
     return false;
   }
   if (!tenantActive()) {
@@ -675,7 +682,7 @@ function requireSkillCreate(req, res, next) {
  * anyone's.
  */
 function ownsRecord(user, stampedUserId) {
-  if (!tenantActive() && !isGuest(user)) {
+  if (!tenantActive() && !isOutsider(user)) {
     return true;
   }
   const uid = String(user?.id ?? user?._id ?? '');
@@ -696,7 +703,7 @@ const USER_KEY = /^[a-z0-9-]{1,64}$/;
  * @returns {string | null}
  */
 function bankOf(user) {
-  if (isGuest(user)) {
+  if (isOutsider(user)) {
     return null;
   }
   const identity = tenantAccess(user?.tenantId)?.memoryServer?.identity;

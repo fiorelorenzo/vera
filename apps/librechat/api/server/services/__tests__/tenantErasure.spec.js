@@ -593,6 +593,7 @@ describe('the head’s own records', () => {
       decrypt: (value) => value,
       ownerAccountId: async () => OWNER,
       forgetSharedLinkViewer: (userId) => createMethods(mongoose).forgetSharedLinkViewer(userId),
+      handOnTeams: (userId) => createMethods(mongoose).handOnTeamsOf(userId),
       /** Stands for upstream's cascade, which its own specs cover: the account and the chat projects still under its name. */
       eraseAccount: async (userId) => {
         await mongoose.models.ChatProject.collection.deleteMany({ user: userId });
@@ -740,10 +741,15 @@ describe('the head’s own records', () => {
     }
     const left = await models.VeraMembership.collection.find({ teamId }).toArray();
     expect(left.map((row) => String(row.userId))).toEqual([GRACE]);
+    /* The team they alone owned passed on before their membership went. */
+    expect(left[0].roles).toEqual(['owner', 'member']);
     /* The team stays, and neither it nor who they asked in names them any more. */
     const team = await models.VeraTeam.collection.findOne({ _id: teamId });
     expect([team.createdBy, left[0].invitedBy]).toEqual([person().opaque, person().opaque]);
-    await models.VeraMembership.collection.updateOne(asked, { $unset: { invitedBy: '' } });
+    await models.VeraMembership.collection.updateOne(asked, {
+      $set: { roles: ['member'] },
+      $unset: { invitedBy: '' },
+    });
     expect(await theirs(GRACE)).toEqual(before);
     const passed = await mongoose.models.ChatProject.collection.findOne({ _id: shared });
     expect(passed.user).toBe(OWNER);

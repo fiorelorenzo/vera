@@ -522,7 +522,7 @@ function planTrackerOf() {
   const { githubAvailable, githubCall } = require('~/server/services/tenantGithubCalls');
   const { projectsService } = require('~/server/services/projectPages');
   const { identityHeaders } = require('~/server/services/tenantIdentity');
-  const { isGuest } = require('~/server/services/guestRole');
+  const { isOutsider } = require('~/server/services/guestRole');
   planTracker = createPlanTracker({
     getUser: (id) => db.getUserById(id, 'email role accessEndedAt personalization.vera'),
     offForVoice: require('~/server/services/tenantVera').offForVoice,
@@ -534,7 +534,7 @@ function planTrackerOf() {
     githubCall,
     projectsService,
     identityHeaders,
-    isGuest,
+    isGuest: isOutsider,
   });
   return planTracker;
 }
