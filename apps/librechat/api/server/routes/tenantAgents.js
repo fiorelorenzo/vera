@@ -14,6 +14,9 @@
  *                                          connectors: { draft, dropped }
  *   POST   /api/tenant/agents/draft/save   { draft: id }: { agent, dropped }
  *   DELETE /api/tenant/agents/draft        { ok }
+ *   PUT    /api/tenant/agents/trial        the sheet's fields, `draft` (the one tried last) and `edit`: { draft, dropped },
+ *                                          the draft a chat turn on `agent_own_<draft>` then tries (`ownAgentTrial.js`)
+ *   DELETE /api/tenant/agents/trial        { draft: id }: { ok }, the trial's chat and draft gone
  *   DELETE /api/tenant/agents/:id          { ok }
  *
  * `dropped` names the servers asked for that the person does not reach now. A refusal is `{ error, code }`, with `field`
@@ -96,6 +99,17 @@ router.delete(
   '/draft',
   answer(async (req) => {
     await agents.discardDraft(req.user);
+    return { ok: true };
+  }),
+);
+router.put(
+  '/trial',
+  answer((req) => agents.prepareTrial(req.user, req.body)),
+);
+router.delete(
+  '/trial',
+  answer(async (req) => {
+    await agents.discardTrial(req.user, named(req.body?.draft, 'the draft'));
     return { ok: true };
   }),
 );

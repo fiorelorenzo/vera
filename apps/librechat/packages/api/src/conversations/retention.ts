@@ -94,6 +94,10 @@ export function isTemporaryTurn(req?: TurnConversationRequest): boolean {
 export const TEMPORARY_CHAT_REFUSAL =
   'This is a temporary chat, so nothing from it is kept: nothing was saved or changed. Tell the person if it matters (they can ask again in a normal chat). Do not retry and do not work around it.';
 
+/** TENANT-ONLY: what a tool a trial of an agent does not hold answers when it is called all the same (`ownAgentTrial.js`). */
+export const TRIAL_REFUSAL =
+  'This is a trial of an agent being made, so nothing is written: this tool did not run. Do not try it again in another way; write here in the chat what you would have done.';
+
 /**
  * TENANT-ONLY: whether nothing of this turn may be kept (no memory, skill, project page or plan is written). The stored chat decides:
  * a request's own `isTemporary` counts only where no stored chat says otherwise (a chat that begins, a resumed job's flag), so a chat

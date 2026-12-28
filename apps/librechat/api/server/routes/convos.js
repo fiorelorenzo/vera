@@ -64,6 +64,8 @@ const {
 } = require('~/server/middleware');
 const { forkConversation, duplicateConversation } = require('~/server/utils/import/fork');
 const { followCopy } = require('~/server/services/outside/asks');
+/* TENANT-ONLY: the chat of an agent's trial is neither forked nor duplicated. */
+const { noTrialChat } = require('~/server/services/ownAgentTrial');
 const { storage, importFileFilter } = require('~/server/routes/files/multer');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { overrideRefusal } = require('~/server/services/tenantModel');
@@ -837,6 +839,8 @@ router.post(
   },
 );
 
+const noTrialCopy = noTrialChat((req) => req.body?.conversationId);
+
 /**
  * POST /fork
  * This route handles forking a conversation based on the TForkConvoRequest and responds with TForkConvoResponse.
@@ -845,47 +849,55 @@ router.post(
  * @param {express.Response<TForkConvoResponse>} res - Express response object.
  * @returns {Promise<void>} - The response after forking the conversation.
  */
-router.post('/fork', forkIpLimiter, forkUserLimiter, configMiddleware, async (req, res) => {
-  try {
-    /** @type {TForkConvoRequest} */
-    const { conversationId, messageId, option, splitAtTarget, latestMessageId, excludeFiles } =
-      req.body;
-    const result = await forkConversation({
-      requestUserId: req.user.id,
-      originalConvoId: conversationId,
-      targetMessageId: messageId,
-      latestMessageId,
-      records: true,
-      splitAtTarget,
-      option,
-      excludeFiles: excludeFiles === true,
-      interfaceConfig: req.config?.interfaceConfig,
-      filters: req.config?.filters,
-      ...(req.config?.messageFilter?.pii == null
-        ? {}
-        : { legacyPii: req.config.messageFilter.pii }),
-    });
+router.post(
+  '/fork',
+  forkIpLimiter,
+  forkUserLimiter,
+  configMiddleware,
+  noTrialCopy,
+  async (req, res) => {
+    try {
+      /** @type {TForkConvoRequest} */
+      const { conversationId, messageId, option, splitAtTarget, latestMessageId, excludeFiles } =
+        req.body;
+      const result = await forkConversation({
+        requestUserId: req.user.id,
+        originalConvoId: conversationId,
+        targetMessageId: messageId,
+        latestMessageId,
+        records: true,
+        splitAtTarget,
+        option,
+        excludeFiles: excludeFiles === true,
+        interfaceConfig: req.config?.interfaceConfig,
+        filters: req.config?.filters,
+        ...(req.config?.messageFilter?.pii == null
+          ? {}
+          : { legacyPii: req.config.messageFilter.pii }),
+      });
 
-    /* TENANT: a fork of a chat an app asked in keeps its mark (`services/outside/asks.js`). */
-    await followCopy(req.user.id, conversationId, result?.conversation?.conversationId);
-    res.json(withToolCallPreviews(req, result));
-  } catch (error) {
-    if (isContentFilterError(error)) {
-      return res.status(error.statusCode).json(error.body);
+      /* TENANT: a fork of a chat an app asked in keeps its mark (`services/outside/asks.js`). */
+      await followCopy(req.user.id, conversationId, result?.conversation?.conversationId);
+      res.json(withToolCallPreviews(req, result));
+    } catch (error) {
+      if (isContentFilterError(error)) {
+        return res.status(error.statusCode).json(error.body);
+      }
+      if (isConversationImportError(error)) {
+        return res.status(error.statusCode).json(error.body);
+      }
+      logger.error('Error forking conversation:', error);
+      res.status(500).send('Error forking conversation');
     }
-    if (isConversationImportError(error)) {
-      return res.status(error.statusCode).json(error.body);
-    }
-    logger.error('Error forking conversation:', error);
-    res.status(500).send('Error forking conversation');
-  }
-});
+  },
+);
 
 router.post(
   '/duplicate',
   forkIpLimiter,
   forkUserLimiter,
   configMiddleware,
+  noTrialCopy,
   filterConversationTitle,
   async (req, res) => {
     const { conversationId, title } = req.body;

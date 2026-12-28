@@ -18,6 +18,8 @@
  * connectors: an agent holds them as the first voice does, and no level touches them.
  *
  * A view of an MCP App an own agent made calls its server at the same level: its binding names the agent (`mayAppCall`).
+ * On a draft's trial (`ownAgentTrial.js`) every connector is held to `read` whatever its level on the sheet, and the record
+ * read is the draft's, never a saved agent's: a save while the trial runs leaves it nothing.
  *
  * A connector is lost when the person no longer reaches it, the installation no longer has it, or their account or sign-in
  * on it waits for them. It is left out of the turn, refused where a call runs, told to the model once and to the person in
@@ -483,9 +485,18 @@ async function offeredLevels(req, reachable) {
   );
 }
 
+/** The draft `recordId` of `userId` as a trial runs it, every connector held to `read`; null when it is not their draft. */
+async function triedDraft(userId, recordId) {
+  const draft = await db().getPersonAgentDraft(userId);
+  if (draft?.id !== recordId) {
+    return null;
+  }
+  return { ...draft, connectors: draft.connectors.map((each) => ({ ...each, level: 'read' })) };
+}
+
 /**
  * The levels of the agent `agentId` as its record says them now, or null for an agent that is not a person's own.
- * A record that is gone, or not this person's, holds no connector.
+ * A record that is gone, or not this person's, holds no connector. On a trial they are all `read`.
  * @param {import('express').Request} req
  * @param {string | undefined} agentId
  */
@@ -494,7 +505,10 @@ async function connectorGate(req, agentId) {
   if (!recordId) {
     return null;
   }
-  const record = await db().getPersonAgent(req.user.id, recordId);
+  const record =
+    req.ownTrial?.id === recordId
+      ? await triedDraft(req.user.id, recordId)
+      : await db().getPersonAgent(req.user.id, recordId);
   const levels = levelsOf(record);
   const unanswered = new Set();
 
@@ -586,7 +600,12 @@ function refuseCalls({ userId, userEmail, tenantId, appConfig }) {
       return undefined;
     }
     try {
-      const record = await db().getPersonAgent(userId, recordId);
+      const saved = await db().getPersonAgent(userId, recordId);
+      /* A draft on trial, or an agent deleted while it runs: nothing of its raises a card. */
+      if (!saved && asking) {
+        return REFUSED;
+      }
+      const record = saved ?? (await triedDraft(userId, recordId));
       const connector = connectorOf(record, toolName);
       if (!connector) {
         const service = isServiceServer(toolName.slice(at + Constants.mcp_delimiter.length));

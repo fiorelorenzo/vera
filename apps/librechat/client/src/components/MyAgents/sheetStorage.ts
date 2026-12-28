@@ -23,6 +23,41 @@ export type KeptSheet = {
 export const sheetKey = (userId: string | undefined, sheet: string): string =>
   `${PREFIX}${userId ?? ''}.${sheet}`;
 
+/** Whether two sheets say the same, whatever the order their keys were written in. */
+export const sameFields = (one: AgentFields, other: AgentFields): boolean => {
+  const sorted = (fields: AgentFields) =>
+    JSON.stringify(fields, (_key, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+        : value,
+    );
+  return sorted(one) === sorted(other);
+};
+
+/** What a tab keeps of the trial beside the sheet `storageKey`, until the sheet is saved or the trial started again. */
+export type KeptTrial = {
+  /** The draft it runs on. */
+  draft: string;
+  /** Its conversation, once the head gave it one. */
+  conversationId?: string;
+  /** The sheet as the last message was sent with. */
+  said: AgentFields;
+};
+
+export const trialKey = (storageKey: string): string => `${storageKey}.trial`;
+
+export function keptTrial(storageKey: string): KeptTrial | null {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(trialKey(storageKey)) ?? 'null');
+    return kept?.draft && kept.said ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+export const keepTrial = (storageKey: string, kept: KeptTrial): void =>
+  sessionStorage.setItem(trialKey(storageKey), JSON.stringify(kept));
+
 export function keptSheet(key: string): KeptSheet | null {
   try {
     const kept = JSON.parse(sessionStorage.getItem(key) ?? 'null');

@@ -12,6 +12,9 @@
  * reaches now (the others are dropped and named). One a saved agent already has stays with it when it is no longer reached,
  * until the person takes it off: it gives nothing while lost (`ownAgentLevels.js`) and works again when it is back.
  * A refusal is an `AgentRefusal` with a code.
+ *
+ * A draft is tried on a document of its own (`prepareTrial`, `ownAgentTrial.js`). Whatever ends the draft, a save, a discard,
+ * a delete of the agent it edits or another draft in its place, ends its trial with it.
  */
 const {
   LOOK_VALUES,
@@ -25,6 +28,7 @@ const { ResourceType, PermissionBits } = require('librechat-data-provider');
 const { LEVELS, lostConnectors, lostLines, offeredLevels } = require('./ownAgentLevels');
 const { isOwnVoice } = require('./ownVoiceIds');
 const ownAgents = require('./ownAgents');
+const { dropDraft, removeConversation } = require('./ownAgentTrial');
 const { resolveRef, mayPick } = require('./tenantModel');
 const { logger, personAgentNameKey } = require('@librechat/data-schemas');
 const db = require('~/models');
@@ -253,6 +257,7 @@ function copyName(name, agents) {
 
 /** Puts `fields` in the draft's place; more asks at once than the method retries are a refusal. */
 async function replaceDraft(user, fields, draftOf) {
+  await dropDraft(user, await db.getPersonAgentDraft(user.id));
   try {
     return await db.replacePersonAgentDraft(user.id, fields, draftOf);
   } catch (error) {
@@ -422,8 +427,44 @@ async function saveDraft(user, named, config) {
     }
     throw error;
   }
+  /* Saved, the trial is over: its chat goes, and the document of a draft that edited an agent with it. */
+  if (draft.trial) {
+    await removeConversation(user.id, draft.trial);
+  }
+  if (agent.id !== draft.id) {
+    await ownAgents.removeDocument(user, draft.id);
+  }
   await ownAgents.writeDocument(user, agent, first);
   return { agent, dropped };
+}
+
+/**
+ * The draft a trial runs on, as the sheet is now: the one named if it is still there, else a new one (of the agent `edit`,
+ * or empty), with `fields` put in it and its document written. The saved agent is not touched.
+ * @param {object} user
+ * @param {{ draft?: string, edit?: string } & Record<string, unknown>} body `draft`, the one the page tried last
+ * @returns {Promise<{ draft: string, trial?: string, dropped: string[] }>} `trial`, the conversation the draft's trial is in
+ */
+async function prepareTrial(user, body) {
+  const { draft: named, edit, ...fields } = isObject(body) ? body : {};
+  const first = await ownAgents.installationFirstAgent();
+  if (!first) {
+    throw conflict('not_ready', 'the installation has no agent yet: its agent sync has not run');
+  }
+  const current = await db.getPersonAgentDraft(user.id);
+  const same = current != null && current.id === named;
+  const id = same ? named : (await makeDraft(user, edit ? { edit } : { empty: true })).draft.id;
+  const { draft, dropped } = await changeDraft(user, fields, id);
+  await ownAgents.writeDocument(user, draft, first);
+  return { draft: draft.id, ...(draft.trial && { trial: draft.trial }), dropped };
+}
+
+/** Ends the trial the page knows as the draft `named`, if it is still the draft. */
+async function discardTrial(user, named) {
+  const draft = await db.getPersonAgentDraft(user.id);
+  if (draft && draft.id === named) {
+    await discardDraft(user);
+  }
 }
 
 /**
@@ -467,11 +508,18 @@ async function listAgents(user, language = 'en') {
   return { agents: agents.map(shown), draft: draft && shown(draft) };
 }
 
-const discardDraft = (user) => db.deletePersonAgentDraft(user.id);
+async function discardDraft(user) {
+  await dropDraft(user, await db.getPersonAgentDraft(user.id));
+  return db.deletePersonAgentDraft(user.id);
+}
 
 async function deleteAgent(user, id) {
   if (!(await db.getPersonAgent(user.id, id))) {
     throw notFound();
+  }
+  const draft = await db.getPersonAgentDraft(user.id);
+  if (draft?.draftOf === id) {
+    await dropDraft(user, draft);
   }
   await ownAgents.removeDocument(user, id);
   /* A project bound to its voice is bound to none once it is gone; before the record, so a failure is asked again. */
@@ -491,4 +539,6 @@ module.exports = {
   saveDraft,
   discardDraft,
   deleteAgent,
+  prepareTrial,
+  discardTrial,
 };

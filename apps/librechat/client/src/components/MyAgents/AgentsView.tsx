@@ -232,7 +232,7 @@ export default function AgentsView() {
   const teams = <TeamsNearby className="border-border-light mt-3 border-t pt-3" />;
 
   let sheet: ReactNode = null;
-  /* A sheet's header stays in sight as it scrolls, so it meets the top of the column with no space above. */
+  /* A sheet of one's own fills the column, its trial beside it, and scrolls on its own: its header meets the top. */
   const editing = adding || chosen?.own != null;
   if (adding) {
     const from = search.get('from');
@@ -271,9 +271,11 @@ export default function AgentsView() {
   let body: ReactNode;
   if (!ready) {
     body = <Loading label={localize('com_ui_loading')} />;
+  } else if (phone && editing) {
+    body = <div className="flex min-h-0 flex-1">{sheet}</div>;
   } else if (phone) {
     body = (
-      <div className={cn('min-h-0 flex-1 overflow-y-auto p-4', sheet && editing && 'pt-0')}>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {sheet ?? (
           <>
             {list}
@@ -289,9 +291,13 @@ export default function AgentsView() {
           {list}
           {teams}
         </div>
-        <div className="min-w-0 flex-1 overflow-y-auto">
-          <div className={cn('max-w-[45rem] px-6 pb-6', !editing && 'pt-6')}>{sheet}</div>
-        </div>
+        {editing ? (
+          <div className="flex min-w-0 flex-1">{sheet}</div>
+        ) : (
+          <div className="min-w-0 flex-1 overflow-y-auto">
+            <div className="max-w-[45rem] px-6 py-6">{sheet}</div>
+          </div>
+        )}
       </div>
     );
   }

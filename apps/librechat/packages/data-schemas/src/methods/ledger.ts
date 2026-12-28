@@ -39,6 +39,13 @@ const CODING_AGENT_KIND = 'coding-agent';
 
 const DUPLICATE_KEY = 11000;
 
+/**
+ * TENANT-ONLY: the `context` of every row of the trial of an agent being made (`ownAgentTrial.js`), and what stands for its
+ * agent and its conversation in the groupings: a trial is no chat of the person's.
+ */
+export const TRIAL_USAGE_CONTEXT = 'trial';
+export const TRIAL_USAGE_KEY = 'agent-trial';
+
 /** Credits a transaction's `tokenValue` is written in: one US dollar is this many (`computeUsageCostUSD`). */
 const CREDITS_PER_USD = 1e6;
 
@@ -185,11 +192,21 @@ const JOB_OF_ROW = {
   $switch: {
     branches: [
       { case: { $in: ['$context', ['memory', 'memoryAgent']] }, then: 'memory' },
-      { case: { $in: ['$context', ['skills', 'research', 'initiative']] }, then: '$context' },
+      {
+        case: {
+          $in: ['$context', ['skills', 'research', 'initiative', TRIAL_USAGE_CONTEXT]],
+        },
+        then: '$context',
+      },
     ],
     default: 'chat',
   },
 };
+
+/** `field`, or for a trial's row what stands for it. */
+const unlessTrial = (field: string) => ({
+  $cond: [{ $eq: ['$context', TRIAL_USAGE_CONTEXT] }, TRIAL_USAGE_KEY, field],
+});
 
 function keyExpression(
   groupBy: UsageGroupBy,
@@ -200,7 +217,7 @@ function keyExpression(
     case 'person':
       return { $toString: '$user' };
     case 'voice':
-      return '$agentId';
+      return unlessTrial('$agentId');
     case 'model':
       return '$model';
     case 'provider':
@@ -210,7 +227,7 @@ function keyExpression(
     case 'project':
       return '$projectId';
     case 'conversation':
-      return '$conversationId';
+      return unlessTrial('$conversationId');
     case 'job':
       return JOB_OF_ROW;
     case 'day':

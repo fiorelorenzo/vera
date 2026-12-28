@@ -2799,6 +2799,14 @@ export async function initializeAgent(
     semanticIntentBlockedToolNames = intentSanitized.semanticIntentBlockedToolNames;
   }
 
+  /* TENANT-ONLY: a trial holds only the tools it allows (`ownAgentTrial.js`), whatever registered itself above. */
+  const trial = params.req?.ownTrial;
+  if (trial != null) {
+    toolDefinitions = toolDefinitions?.filter((definition) => trial.allows(definition.name));
+    toolRegistry =
+      toolRegistry && new Map([...toolRegistry].filter(([name]) => trial.allows(name)));
+  }
+
   /**
    * Deferral runs on the final definition set so system tools registered above
    * (code, memory, file authoring, the skill catalog) can be deferred like MCP

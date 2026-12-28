@@ -10,7 +10,13 @@ import { ObjectId } from 'mongodb';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { getE2EUser } from '../../setup/user';
-import { MOCK_ENDPOINTS, NEW_CHAT_PATH, mockReply, sendMessage } from './helpers';
+import {
+  MOCK_ENDPOINTS,
+  MOCK_REPLY_TEXT,
+  NEW_CHAT_PATH,
+  mockReply,
+  sendMessage,
+} from './helpers';
 import { expect, test } from './fixtures';
 import { withMongo } from './db';
 
@@ -156,4 +162,40 @@ test('an agent of one’s own is made, talked to, changed and deleted', async ({
   await expect(page.getByRole('textbox', { name: 'Message input' })).toHaveCount(0);
   await page.getByRole('button', { name: /^New chat with / }).click();
   await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
+});
+
+test('an agent is tried beside its sheet before it is saved', async ({ page }) => {
+  await page.goto(NEW_CHAT_PATH);
+  await page.goto('/agents/new');
+  await page.getByRole('textbox', { name: 'Name' }).fill('Scout');
+
+  const trial = page.getByTestId('agent-trial');
+  const empty = trial.getByText('Write to it as you would. A trial writes nothing.');
+  await expect(empty).toBeVisible();
+  await trial.getByRole('textbox', { name: 'Write a trial message' }).fill('Hello');
+  await trial.getByTestId('send-button').click();
+  await expect(trial.getByText(new RegExp(MOCK_REPLY_TEXT, 'i'))).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole('textbox', { name: 'Instructions' }).fill('Read the invoices.');
+  await expect(trial.getByText('The next message uses the new version.')).toBeVisible();
+
+  await trial.getByRole('button', { name: 'Start again' }).click();
+  await expect(empty).toBeVisible();
+  await trial.getByRole('textbox', { name: 'Write a trial message' }).fill('Again');
+  await trial.getByTestId('send-button').click();
+  await expect(trial.getByText(new RegExp(MOCK_REPLY_TEXT, 'i'))).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole('button', { name: 'Create agent' }).click();
+  await expect(page).toHaveURL(/\/agents\/own-[0-9a-f]{24}$/);
+
+  /* Saving closed the trial: its chat is gone, and it was never a chat of the list. */
+  await expect
+    .poll(() =>
+      withMongo((db) =>
+        db
+          .collection('conversations')
+          .countDocuments({ agent_id: /^agent_own_/, expiredAt: { $ne: null } }),
+      ),
+    )
+    .toBe(0);
 });

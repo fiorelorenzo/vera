@@ -3953,6 +3953,11 @@ describe('Agent Controllers - Mass Assignment Protection', () => {
 
       expect(await listed(undefined)).toEqual([agentA2.id]);
       expect(await listed('own-base')).toEqual([agentA1.id]);
+
+      /* A draft being tried is in no list, whatever category is asked. */
+      await Agent.updateOne({ _id: agentA2._id }, { category: 'own-draft' });
+      expect(await listed(undefined)).toEqual([]);
+      expect(await listed('own-draft')).toEqual([]);
     });
 
     test('should apply search filter correctly with ACL', async () => {
@@ -4612,7 +4617,7 @@ describe('Agent Controllers - Mass Assignment Protection', () => {
         expect(listSpy).toHaveBeenCalledWith(
           expect.objectContaining({
             includeSkillConfig: true,
-            otherParams: { category: { $ne: 'own-base' } },
+            otherParams: { category: { $nin: ['own-base', 'own-draft'] } },
           }),
         );
         expect(refreshS3Url).not.toHaveBeenCalled();

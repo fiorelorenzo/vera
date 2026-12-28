@@ -64,8 +64,10 @@ async function notifyReplyEnded({
   startedAt,
 }) {
   const user = req?.user;
-  /** A head with no key to the service has none to push through; a child conversation of an event is no chat of the person's. */
+  /** A head with no key to the service has none to push through; a child conversation of an event is no chat of the person's,
+   *  and neither is the trial of an agent, whose answer is read where it is asked. */
   if (
+    req?.ownTrial != null ||
     !process.env.BROWSER_GATE_KEY ||
     !user?.id ||
     !conversationId ||
