@@ -210,14 +210,26 @@ async function fetchInitiativeReads(user, voice, tools) {
  * be told.
  * @param {{ id?: string, _id?: unknown, email?: string }} user
  * @param {Record<string, { name: string, readOnly: boolean }[]>} tools
- * @returns {Promise<Record<string, { reads: string[], denied: string[], writeOnly?: boolean }> | null>}
+ * @returns {Promise<Record<string, { reads: string[], prepares: string[], judged: string[], denied: string[], writeOnly?: boolean }> | null>}
  */
 async function fetchAgentConnectorTools(user, tools) {
   const answer = await ask(user, '/v1/agents/tools', { tools });
   return answer?.servers && typeof answer.servers === 'object' ? answer.servers : null;
 }
 
+/**
+ * Whether a person's own agent that reads and prepares may make this call (`POST /v1/agents/call`); false when it cannot be
+ * told.
+ * @param {{ id?: string, _id?: unknown, email?: string }} user
+ * @param {{ server: string, tool: string, args: object, readOnly: boolean }} call
+ */
+async function fetchAgentCall(user, call) {
+  const answer = await ask(user, '/v1/agents/call', call);
+  return answer?.prepares === true;
+}
+
 module.exports = {
+  fetchAgentCall,
   fetchAgentConnectorTools,
   fetchFace,
   fetchInitiativeReads,

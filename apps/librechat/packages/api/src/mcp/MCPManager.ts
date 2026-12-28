@@ -1,5 +1,5 @@
 import pick from 'lodash/pick';
-import { logger } from '@librechat/data-schemas';
+import { logger, OWN_AGENT_PREFIX } from '@librechat/data-schemas';
 import { CallToolResultSchema, ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import {
   Permissions,
@@ -7,6 +7,7 @@ import {
   DEFAULT_MCP_APPS_POLICY,
   normalizeServerName,
   stripServerNamePrefixes,
+  stripAgentIdSuffix,
 } from 'librechat-data-provider';
 import type { RequestOptions } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import type { TokenMethods, IUser } from '@librechat/data-schemas';
@@ -2345,15 +2346,19 @@ Please follow these instructions when using tools from the respective MCP server
 
         const serverBinding =
           resourceMeta && connection && checkedOutTarget && userId && this.appBindingCodec
-            ? this.appBindingCodec.create(
-                this.getAppBindingSubject(
+            ? this.appBindingCodec.create({
+                ...this.getAppBindingSubject(
                   serverName,
                   userId,
                   user?.tenantId,
                   checkedOutTarget,
                   connection,
                 ),
-              )
+                /* TENANT-ONLY: a view an agent of a person's own made calls at that agent's level (`mcpApps.js`). */
+                ...(agentId?.startsWith(OWN_AGENT_PREFIX) && {
+                  agentId: stripAgentIdSuffix(agentId),
+                }),
+              })
             : undefined;
         if (resourceMeta && !serverBinding) {
           resourceMeta = undefined;

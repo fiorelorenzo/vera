@@ -35,6 +35,13 @@ test("a level names only tools the vendor listed, so a misspelt one does not sit
   assert.deepEqual(stray, []);
 });
 
+test("what removes is one of the writes, so it is taken from what reads and prepares runs", () => {
+  for (const [id, levels] of Object.entries(CATALOG_LEVELS)) {
+    const writes = [...(levels.write ?? []), ...Object.keys(levels.calls ?? {})];
+    assert.deepEqual([...(levels.removes ?? []), ...Object.keys(levels.removing ?? {})].filter((tool) => !writes.includes(tool)), [], id);
+  }
+});
+
 test("no tool the catalog calls a read is one it also sends with or refuses", () => {
   // Reads in the chat, where the head fetches the file itself; from outside the link they answer is open to anybody.
   const links = ["get_gmail_attachment_content", "get_drive_file_download_url"];

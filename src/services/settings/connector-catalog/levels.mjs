@@ -7,6 +7,8 @@
 //   read    tools that only read and are not in `readTools`, which also decides what asks in the chat and is left alone here
 //   files   a call that names a file of the server's own machine (`file_path`, `file:`, an attachment by path) is `never`, whatever the tool
 //   calls   a tool whose arguments decide, and writes only on its closed list of keys with plain texts (`closed`): `from` is the lowest level any call of it can have (what lists it), `to` the highest, `of(args)` the level of one call, the strict one when the arguments do not say
+//   removes     the write tools that delete, archive or bring back: no access from outside is changed by it; an agent of a person's own at "reads and prepares" runs none
+//   removing    a write tool some of whose calls do one of those, told by its arguments: `(args)` is whether this call does
 //
 // A tool in none of these is unknown and offered to nobody. A connector added here or a tool its vendor adds stays so until somebody classifies it.
 //
@@ -123,6 +125,9 @@ const closed = (tool, keys, addresses = []) => {
   };
   return { from: tool.from, to: tool.to, keys: known, of };
 };
+
+/** Whether an argument of that name is anywhere in `value`, whatever it says: unarchiving is `false`. */
+const holdsName = (value, key) => value !== null && typeof value === "object" && Object.entries(value).some(([name, inner]) => name === key || holdsName(inner, key));
 
 /** Whether `key` is given a value anywhere in `value`. */
 const holdsKey = (value, key) => value !== null && typeof value === "object" && Object.entries(value).some(([name, inner]) => (name === key && given(inner)) || holdsKey(inner, key));
@@ -306,6 +311,26 @@ const telegram = {
     list_photos list_topics open_photo preview_custom_emoji search_public_chats transcribe_voice wait_for_events wait_for_new_message wait_for_settled_message`),
   send: names("forward_message reply_to_message send_message send_reaction"),
 };
+
+/** A Gmail label change that trashes, marks as spam or takes out of the inbox, or brings back from the trash or spam. */
+const movesMail = (args) => /TRASH|SPAM/i.test(JSON.stringify([args.add_label_ids ?? null, args.remove_label_ids ?? null])) || /INBOX/i.test(JSON.stringify(args.remove_label_ids ?? null));
+const present = (value) => value !== undefined && value !== null;
+google.removing = {
+  batch_modify_gmail_message_labels: movesMail,
+  modify_gmail_message_labels: movesMail,
+  modify_sheet_values: (args) => given(args.clear_values),
+  // The trash, both ways, and content replaced by none.
+  update_drive_file: (args) => present(args.trashed),
+  find_and_replace_doc: (args) => args.replace_text === "",
+  modify_doc_text: (args) => args.text === "",
+  manage_doc_tab: (args) => given(args.replace_existing),
+};
+/* A retired label is an archived one. */
+linear.removes = names(`
+  DeleteDocument DeleteInitiative DeleteIssue DeleteProject RestoreDocument RestoreInitiative RestoreInitiativeLabel RestoreIssue RestoreIssueLabel RestoreProject
+  RestoreProjectLabel RetireInitiativeLabel RetireIssueLabel RetireProjectLabel`);
+linear.removing = Object.fromEntries(Object.keys(linear.calls).map((tool) => [tool, (args) => holdsName(args, "isArchived")]));
+whatsapp.removes = ["LabelRemoveFromChat"];
 
 /**
  * The arguments of the tools judged on their arguments that a write is never made with, by connector, as their schemas list them

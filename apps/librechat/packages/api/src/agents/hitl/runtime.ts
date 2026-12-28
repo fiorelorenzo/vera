@@ -14,7 +14,7 @@ import { isHITLEnabled, mapToolApprovalPolicy } from './policy';
 import type { ToolHolder } from './unknownTool';
 import { createRunToolCatalog, createUnknownToolHook } from './unknownTool';
 import { lateServerAsk } from './lateServers';
-import { buildAskRefusals, buildToolApprovalHooks } from './hooks';
+import { buildToolRefusals, buildToolApprovalHooks } from './hooks';
 import { createAskCallsHook, createReadCallsHook, withCallRuleAllows } from './readCalls';
 import { WRITER_HOOK_TIMEOUT_MS } from '../writer/writer';
 import { PRESENT_TOOL_NAME } from './present';
@@ -169,23 +169,26 @@ export function buildHITLRunWiring(
   const registeredAliases = new Set(
     aliases.map(({ name, aliasName }) => `${name}\u0000${aliasName}`),
   );
-  /* TENANT-ONLY: an `ask` some hook answers is a `deny` where the run has a reason not to ask (`registerAskRefusal`). */
-  const refusals = buildAskRefusals(context);
+  /* TENANT-ONLY: what the run refuses (`registerToolRefusal`): any call, and in place of an `ask` some hook answers. */
+  const refusals = buildToolRefusals(context);
+  const refusal = async (
+    input: Parameters<HookCallback<'PreToolUse'>>[0],
+    asking: boolean,
+  ): Promise<{ decision: 'deny'; reason: string } | undefined> => {
+    for (const refuse of refusals) {
+      const reason = await refuse(input, asking);
+      if (reason != null) {
+        return { decision: 'deny', reason };
+      }
+    }
+    return undefined;
+  };
   const refusing = (hook: HookCallback<'PreToolUse'>): HookCallback<'PreToolUse'> =>
     refusals.length === 0
       ? hook
       : async (input, signal) => {
           const answer = await hook(input, signal);
-          if (answer?.decision !== 'ask') {
-            return answer;
-          }
-          for (const refuse of refusals) {
-            const reason = await refuse(input);
-            if (reason != null) {
-              return { decision: 'deny', reason };
-            }
-          }
-          return answer;
+          return answer?.decision === 'ask' ? ((await refusal(input, true)) ?? answer) : answer;
         };
   /** TENANT-ONLY: a matcher of a run that writes waits for the writing, then asks its hook about what will run. */
   const onPreToolUse = (given: HookCallback<'PreToolUse'>) => {
@@ -253,6 +256,10 @@ export function buildHITLRunWiring(
   }
   /* TENANT-ONLY: a connector added since this run read its rules has none in them. */
   const addedSince = lateServerAsk(context.appConfig?.mcpConfig);
+  /* TENANT-ONLY: a refused call is refused whatever the policy allows; a `deny` outranks every other answer. */
+  if (refusals.length > 0) {
+    onPreToolUse(async (input) => (await refusal(input, false)) ?? {});
+  }
   // Static config-driven policy (mode/allow/deny/ask) — the baseline.
   onPreToolUse(
     withNormalizedEdits(async (input, signal) => {
