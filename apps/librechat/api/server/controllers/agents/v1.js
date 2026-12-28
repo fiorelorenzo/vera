@@ -217,13 +217,15 @@ const blockFilteredAgentContent = async (req, res, agentData) => {
          * canonical rows for content inspection.
          */
         getFiles: ({ file_id, tenantId }, sort, select) =>
-          db.getFiles(
-            {
-              file_id,
-              ...(tenantId != null && { tenantId }),
-            },
-            sort,
-            select,
+          installationWork('grant-check', () =>
+            db.getFiles(
+              {
+                file_id,
+                ...(tenantId != null && { tenantId }),
+              },
+              sort,
+              select,
+            ),
           ),
       });
       opaqueAgentData = fileInspection.sanitizedInput;
@@ -1709,7 +1711,7 @@ const duplicateAgentHandler = async (req, res) => {
       const fullActionId = `${domain}${actionDelimiter}${newActionId}`;
 
       const newAction = await db.updateAction(
-        { actionId: newActionId, agentId: newAgentId },
+        { actionId: newActionId, agentId: newAgentId, user: userId },
         {
           metadata: action.metadata,
           agent_id: newAgentId,

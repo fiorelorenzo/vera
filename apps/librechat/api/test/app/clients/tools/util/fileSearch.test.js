@@ -14,6 +14,7 @@ jest.mock('@librechat/api', () => {
 });
 
 jest.mock('@librechat/data-schemas', () => ({
+  installationWork: (_reason, work) => work(),
   logger: {
     warn: jest.fn(),
     error: jest.fn(),

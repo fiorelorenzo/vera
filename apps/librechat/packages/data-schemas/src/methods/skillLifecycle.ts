@@ -9,6 +9,7 @@ import type { ISkillFile, ISkillFileDocument } from '~/types/skill';
 import type { ISkillDocument } from '~/types/skill';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { runAsSystem } from '~/config/tenantContext';
+import { installationWork } from '~/tenant/door';
 import logger from '~/config/winston';
 
 type SkillRow = ISkillDocument & { _id: Types.ObjectId };
@@ -378,9 +379,11 @@ export function createSkillLifecycleMethods(
       }
       return intent;
     } catch (error) {
-      await intentModel().updateOne(
-        { fileId: input.fileId, writerId: input.writerId, state: 'uploading' },
-        { $set: { state: 'abandoned' } },
+      await installationWork('installation-record', () =>
+        intentModel().updateOne(
+          { fileId: input.fileId, writerId: input.writerId, state: 'uploading' },
+          { $set: { state: 'abandoned' } },
+        ),
       );
       throw error;
     }
@@ -392,12 +395,15 @@ export function createSkillLifecycleMethods(
     from: ISkillUploadIntent['state'],
     to: ISkillUploadIntent['state'],
   ): Promise<boolean> {
-    const result = await intentModel().updateOne(
-      { fileId, writerId, state: from },
-      { $set: { state: to } },
-    );
-    if (result.modifiedCount === 1) return true;
-    return Boolean(await intentModel().exists({ fileId, writerId, state: to }));
+    /* TENANT-ONLY: the journal of stored blobs, kept by the installation so none is left behind; its caller made the ids. */
+    return installationWork('installation-record', async () => {
+      const result = await intentModel().updateOne(
+        { fileId, writerId, state: from },
+        { $set: { state: to } },
+      );
+      if (result.modifiedCount === 1) return true;
+      return Boolean(await intentModel().exists({ fileId, writerId, state: to }));
+    });
   }
 
   async function listSkillUploadIntents(

@@ -1337,9 +1337,9 @@ export function createAgentMethods(
     tenantId?: string,
     viewer?: { userId: string },
   ): Promise<string | undefined> {
-    const agent = await getAgent(
-      { id, tenantId: tenantId ?? null },
-      { name: 1, tenantId: 1, _id: 1 },
+    /* TENANT-ONLY: the name alone, for a viewer the caller then checks. */
+    const agent = await installationWork('grant-check', () =>
+      getAgent({ id, tenantId: tenantId ?? null }, { name: 1, tenantId: 1, _id: 1 }),
     );
     if (!agent || (agent.tenantId ?? undefined) !== tenantId) return undefined;
     if (viewer) {
@@ -1609,7 +1609,10 @@ export function createAgentMethods(
 
         if (actionIds.length > 0) {
           try {
-            const actions = await getActions({ actionId: actionIds }, true);
+            /* TENANT-ONLY: the actions of the agent being changed, whoever made them. */
+            const actions = await installationWork('grant-check', () =>
+              getActions({ actionId: actionIds }, true),
+            );
 
             actionsHash = await generateActionMetadataHash(
               currentAgent.actions,
@@ -2959,8 +2962,18 @@ export function createAgentMethods(
     revertAgentVersion,
     countPromotedAgents,
     addAgentResourceFile,
-    getListAgentsByAccess,
-    getAgentManagementListByAccess,
+    /* TENANT-ONLY: the ids these lists are given are what the grants answered. */
+    /* With no ids at all it is a manager listing everybody's agents. */
+    getListAgentsByAccess: (params: Parameters<typeof getListAgentsByAccess>[0]) =>
+      installationWork(params.accessibleIds === null ? 'administration' : 'grant-check', () =>
+        getListAgentsByAccess(params),
+      ),
+    getAgentManagementListByAccess: (
+      params: Parameters<typeof getAgentManagementListByAccess>[0],
+    ) =>
+      installationWork(params.accessibleIds === null ? 'administration' : 'grant-check', () =>
+        getAgentManagementListByAccess(params),
+      ),
     removeAgentResourceFiles,
     generateActionMetadataHash,
     removeAgentFromUserFavorites,

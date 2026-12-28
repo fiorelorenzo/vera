@@ -223,7 +223,9 @@ export function openGranted(
 ): void {
   const kind = KIND_OF[resourceType];
   if (kind && isAsking(userId)) {
-    leaveOpen(passOf(kind, record), permission);
+    /* A grant on the remote agent is a grant to use it: the agent's record is not changed by it. */
+    const bits = resourceType === 'remoteAgent' ? permission & PermissionBits.VIEW : permission;
+    leaveOpen(passOf(kind, record), bits);
   }
 }
 

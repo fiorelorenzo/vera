@@ -1604,6 +1604,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     // set false at the flip and true only after bookkeeping lands, so a crash between is
     // re-applied by the reconciler (getUnbookkeptRuns) while countedFor keeps counters idempotent.
     const runFilter = {
+      ...askingOwner(),
       scheduleId: params.scheduleId,
       scheduledFor: params.scheduledFor,
       status: { $in: ['started', 'requires_action'] },
@@ -1719,7 +1720,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       });
     }
     await ScheduleRun().updateOne(
-      { scheduleId: params.scheduleId, scheduledFor: params.scheduledFor },
+      { scheduleId: params.scheduleId, scheduledFor: params.scheduledFor, ...askingOwner() },
       { $set: { bookkept: true } },
     );
   }
@@ -1909,7 +1910,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       });
     }
     await ScheduleRun().updateOne(
-      { scheduleId: params.scheduleId, scheduledFor: params.scheduledFor },
+      { scheduleId: params.scheduleId, scheduledFor: params.scheduledFor, ...askingOwner() },
       { $set: { bookkept: true } },
     );
   }

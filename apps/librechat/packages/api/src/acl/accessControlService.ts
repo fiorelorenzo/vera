@@ -4,6 +4,7 @@ import {
   getTransactionSupport,
   logger,
   openListed,
+  openGranted,
   runAfterTransaction,
 } from '@librechat/data-schemas';
 import {
@@ -201,7 +202,7 @@ export class AccessControlService {
           `Role ${accessRoleId} is for ${role.resourceType} resources, not ${resourceType}`,
         );
       }
-      return await this._dbMethods.grantPermission(
+      const entry = await this._dbMethods.grantPermission(
         principalType,
         principalId,
         resourceType,
@@ -213,6 +214,11 @@ export class AccessControlService {
         expiredAt,
         uniqueEntry,
       );
+      /* TENANT-ONLY: whoever is given a record in this request (they made it) has it open for the rest of it. */
+      if (principalType === PrincipalType.USER) {
+        openGranted(resourceType, { _id: resourceId }, role.permBits, principalId);
+      }
+      return entry;
     } catch (error) {
       logger.error(
         `[PermissionService.grantPermission] Error: ${error instanceof Error ? error.message : ''}`,
@@ -1022,12 +1028,16 @@ export class AccessControlService {
         return false;
       }
 
-      return await this._dbMethods.hasPermission(
+      const granted = await this._dbMethods.hasPermission(
         principals,
         resourceType,
         resourceId,
         requiredPermission,
       );
+      if (granted) {
+        openGranted(resourceType, { _id: resourceId }, requiredPermission, userId);
+      }
+      return granted;
     } catch (error) {
       if (error instanceof Error) {
         logger.error(`[PermissionService.checkPermission] Error: ${error.message}`);

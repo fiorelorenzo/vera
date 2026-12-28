@@ -36,6 +36,7 @@ import { BASE_CONFIG_PRINCIPAL_ID } from '~/admin/capabilities';
 import { MCP_AUTHORITY_PROOF_VERSION } from '~/types';
 import { getTenantId } from '~/config/tenantContext';
 import { rolesHeld } from '~/tenant/rolesHeld';
+import { installationWork } from '~/tenant/door';
 import logger from '~/config/winston';
 
 interface PinnableQuery {
@@ -1656,7 +1657,10 @@ export function createMCPAuthorityMethods(
         readConcern: { level: 'snapshot' },
         writeConcern: { w: 'majority' },
       });
-      const proof = await loadCurrentProof(userId, tenantId, boot, targets, session);
+      /* TENANT-ONLY: the proof of what a person may reach is a check of grants. */
+      const proof = await installationWork('grant-check', () =>
+        loadCurrentProof(userId, tenantId, boot, targets, session),
+      );
       await session.commitTransaction();
       return proof;
     } catch (error) {
