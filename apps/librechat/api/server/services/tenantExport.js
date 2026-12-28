@@ -19,6 +19,7 @@ const { createHash, randomBytes, randomUUID } = require('node:crypto');
 const mongoose = require('mongoose');
 const { logger, runAsSystem, runAsPerson, installationWork } = require('@librechat/data-schemas');
 const { exportHeaders } = require('./tenantIdentity');
+const { isPerson } = require('./guestRole');
 const { tenantSchema } = require('./tenantScope');
 const { createStaging, readBundle, zip } = require('./tenantExportBundle');
 const { indexPage } = require('./tenantExportIndex');
@@ -277,6 +278,7 @@ function createExports(deps) {
       email: account.email,
       addresses: await deps.addressesOf(job.userId, account.email),
       ...(account.tenantId ? { tenantId: account.tenantId } : {}),
+      ...(isPerson(account) ? { outside: true } : {}),
     };
     const work = workOf(job.ref);
     await fs.promises.mkdir(work, { recursive: true, mode: 0o700 });

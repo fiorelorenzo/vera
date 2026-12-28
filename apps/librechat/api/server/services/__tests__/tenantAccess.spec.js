@@ -15,7 +15,7 @@ const PEOPLE = [
   'dot@example.com',
   'mia@example.com',
   'mel@example.com',
-  '',
+  /* No empty address: the services give it no role, since that is somebody outside the installation, whom the head knows by role and never by address. */
 ];
 const VOICES = ['support', 'sales-bot', 'other', 'sam-private'];
 /** Whose a record is: the stamps a record may carry (none is the owner's) and the people who may ask, with the owner's head id too. */

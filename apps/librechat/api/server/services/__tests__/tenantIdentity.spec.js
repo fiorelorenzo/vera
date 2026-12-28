@@ -1,4 +1,4 @@
-const { createHmac } = require('node:crypto');
+const { createHmac, createPrivateKey } = require('node:crypto');
 const { mkdtempSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -8,6 +8,9 @@ const {
   identityHeaders,
   fillIdentity,
   personOf,
+  erasureHeaders,
+  exportHeaders,
+  OUTSIDE_AUDIENCES,
 } = require('../tenantIdentity');
 const { IDENTITY_ENV, verifiedClaims, coreVerify } = require('../../../test/identity');
 
@@ -160,5 +163,84 @@ describe('tenantIdentity', () => {
       'escalation',
     );
     expect(coreVerify(raw, { aud: 'browser-broker', now: NOW }).ok).toBe(true);
+  });
+
+  /* The same vector as `src/secrets/identity.test.mjs`: the two copies of the signer give a member the same bytes, the ones of before. */
+  it("signs a member's value byte for byte as before", () => {
+    const key = createPrivateKey({
+      key: Buffer.concat([
+        Buffer.from('302e020100300506032b657004220420', 'hex'),
+        Buffer.alloc(32, 7),
+      ]),
+      format: 'der',
+      type: 'pkcs8',
+    });
+    const file = join(mkdtempSync(join(tmpdir(), 'vector-')), 'head.pem');
+    writeFileSync(file, key.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+    const env = { ...IDENTITY_ENV, VERA_IDENTITY_SIGNING_KEY_FILE: file };
+    const value = signIdentity(user, {
+      aud: 'workspace',
+      voice: 'chat',
+      project: 'b'.repeat(24),
+      machine: 'laptop',
+      now: NOW,
+      env,
+    });
+    const signed =
+      '{"kid":"324be2dea8bc4446","tid":"acme","uid":"65f0c0ffee0123456789abcd","email":"ada@example.com","iat":1792411200,"exp":1792411260,"aud":"workspace","voice":"chat","project":"bbbbbbbbbbbbbbbbbbbbbbbb","machine":"laptop"}';
+    const MEMBER_SIGNATURE =
+      'uze71PiLYxJjHIZsxsh-UsykZOibcJAlJMdoi23hdVBlX9bZjcFEWZj70J0t6NZlfUXCVoEgEeGoPNMPU36FDQ';
+    expect(value).toBe(`v2.${Buffer.from(signed).toString('base64url')}.${MEMBER_SIGNATURE}`);
+  });
+
+  describe('a person account', () => {
+    const person = { ...user, role: 'PERSON' };
+
+    afterEach(() => OUTSIDE_AUDIENCES.clear());
+
+    it('is signed for no audience until one serves somebody outside the installation', () => {
+      for (const aud of ['settings', 'skills', 'memory', 'artifacts', 'own-key', undefined]) {
+        expect(signIdentity(person, { aud, now: NOW })).toBeNull();
+      }
+      expect(personOf(person)).toBeNull();
+    });
+
+    it('is signed for an opened audience as somebody outside, with an address and nothing of a voice', () => {
+      OUTSIDE_AUDIENCES.add('own-key');
+      const value = signIdentity(person, { aud: 'own-key', voice: 'chat', now: NOW });
+      expect(coreVerify(value, { aud: 'own-key', now: NOW }).ok).toBe(false);
+      const { identity } = coreVerify(value, { aud: 'own-key', now: NOW, outsiders: true });
+      expect(identity).toMatchObject({
+        userId: user.id,
+        address: 'ada@example.com',
+        outside: true,
+      });
+      expect(identity).not.toHaveProperty('email');
+      expect(identity).not.toHaveProperty('voice');
+      expect(signIdentity({ ...user, role: 'GUEST' }, { aud: 'own-key', now: NOW })).toBeNull();
+    });
+
+    it('is erased and exported as somebody outside, never inside a value of before', () => {
+      const ring = join(mkdtempSync(join(tmpdir(), 'keyring-')), 'keyring.json');
+      writeFileSync(ring, JSON.stringify({ keys: [], shared: { until: NOW / 1000 + 3600 } }));
+      const env = {
+        ...IDENTITY_ENV,
+        VERA_IDENTITY_KEY: 's'.repeat(64),
+        VERA_IDENTITY_KEYRING_FILE: ring,
+      };
+      const who = { userId: user.id, email: user.email, outside: true };
+      for (const [aud, headers] of [
+        ['erasure', erasureHeaders],
+        ['export', exportHeaders],
+      ]) {
+        const value = headers(who, { now: NOW, env })['x-vera-identity'];
+        expect(value.split('.')[0]).toBe('v3');
+        expect(coreVerify(value, { aud, now: NOW, outsiders: true }).identity).toMatchObject({
+          outside: true,
+          address: 'ada@example.com',
+          addresses: ['ada@example.com'],
+        });
+      }
+    });
   });
 });
