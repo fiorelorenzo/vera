@@ -7,6 +7,7 @@ import { outboundRequestBudget, getOutboundTimeoutMs } from '~/utils/timeouts';
 import { createConcurrencyLimiter } from '~/utils/promise';
 import { generateShortLivedToken } from '~/crypto/jwt';
 import { getSafeErrorMetadata } from '~/utils/errors';
+import { ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
 
 interface DeleteRagFileParams {
   /** The user ID. Required for authentication. If not provided, the function returns false and logs an error. */
@@ -75,6 +76,8 @@ export const ENTITY_EMBEDDINGS_PROBE_K = 10;
 interface EntityEmbeddingsParams {
   /** The requesting user, whose token authorizes the query. */
   userId: string;
+  /** Their role, so that who pays is not read from the record at every probe. */
+  role?: string;
   file_id: string;
   /** The namespace to look in, such as an agent id. */
   entity_id: string;
@@ -92,6 +95,7 @@ interface EntityEmbeddingsParams {
  */
 export async function hasEntityEmbeddings({
   userId,
+  role,
   file_id,
   entity_id,
   query,
@@ -100,6 +104,8 @@ export async function hasEntityEmbeddings({
   if (!process.env.RAG_API_URL) {
     return false;
   }
+  /* TENANT-ONLY: the query is embedded on the installation's key, never a person account's to spend. */
+  await ownKeyFor({ user: { id: userId, role }, endpoint: 'embeddings', keyless: true });
   const { data } = await axios.post<Array<[{ metadata?: { user_id?: string } }, number]>>(
     `${process.env.RAG_API_URL}/query`,
     { file_id, query, k: ENTITY_EMBEDDINGS_PROBE_K, entity_id },

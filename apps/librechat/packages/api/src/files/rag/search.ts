@@ -4,6 +4,7 @@ import type axios from 'axios';
 import type { FileCitationSelectionConfig, selectFileCitationSources } from '../citations';
 import type { logAxiosError } from '~/utils/axios';
 import { getOutboundTimeoutMs, outboundRequestBudget } from '~/utils/timeouts';
+import { ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
 
 type SearchFile = { file_id: string; fromAgent?: boolean };
 type FileSearchResult = [
@@ -44,6 +45,8 @@ interface SearchOptions {
   logAxiosError: typeof logAxiosError;
   selectFileCitationSources: typeof selectFileCitationSources;
   logger: Pick<typeof logger, 'debug'>;
+  /** Their role, so that who pays is not read from the record at every search. */
+  userRole?: string;
 }
 
 /** Executes a file-search tool call without sending malformed queries to RAG API. */
@@ -60,6 +63,7 @@ export async function executeFileSearchQuery({
   logAxiosError,
   selectFileCitationSources,
   logger,
+  userRole,
 }: SearchOptions): Promise<FileSearchResult> {
   if (files.length === 0) {
     return ['No files to search. Instruct the user to add files for the search.', undefined];
@@ -67,6 +71,8 @@ export async function executeFileSearchQuery({
   if (typeof query !== 'string' || query.trim().length === 0) {
     return ['A non-empty query is required to search the files.', undefined];
   }
+  /* TENANT-ONLY: the query is embedded on the installation's key, never a person account's to spend. */
+  await ownKeyFor({ user: { id: userId, role: userRole }, endpoint: 'embeddings', keyless: true });
   const jwtToken = generateShortLivedToken(userId);
   if (!jwtToken) {
     return ['There was an error authenticating the file search request.', undefined];

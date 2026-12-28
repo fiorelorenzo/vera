@@ -28,6 +28,7 @@ const OWN_KEY_OFF = 'own_key_off';
 const OWN_KEY_REFUSED = 'own_key_refused';
 const OWN_KEY_NO_CREDIT = 'own_key_no_credit';
 const OWN_KEY_AWAY = 'own_key_service_away';
+const OWN_KEY_NEEDED = 'own_key_needed';
 /** A new turn on an agent of the person's own that is gone (`ownAgentDoors.js`): a code of the tenant head. */
 const OWN_AGENT_GONE = 'own_agent_gone';
 /** The trial of an agent being made: one is already answering, or it was closed (`ownAgentTrial.js`). */
@@ -71,6 +72,7 @@ export const errorCopy: Record<string, TranslationKeys> = {
   [OWN_KEY_REFUSED]: 'com_error_own_key_refused',
   [OWN_KEY_NO_CREDIT]: 'com_error_own_key_no_credit',
   [OWN_KEY_AWAY]: 'com_error_own_key_service_away',
+  [OWN_KEY_NEEDED]: 'com_error_own_key_needed',
   [OWN_AGENT_GONE]: 'com_error_own_agent_gone',
   [OWN_AGENT_TRIAL_BUSY]: 'com_error_own_agent_trial_busy',
   [OWN_AGENT_TRIAL_OVER]: 'com_error_own_agent_trial_over',

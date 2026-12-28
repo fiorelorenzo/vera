@@ -19,6 +19,7 @@ import type {
 } from '~/types';
 import { getHttpsProxyAgent } from '~/utils/proxy';
 import { resolveEndpointRuntime } from '~/types';
+import { ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
 import { checkUserKeyExpiry } from '~/utils';
 
 const BEDROCK_CREDENTIALS_ERROR = 'Bedrock credentials not provided. Please provide them again.';
@@ -110,7 +111,8 @@ export async function initializeBedrock(
 ): Promise<InitializeResultBase> {
   const { endpoint, model_parameters, db } = params;
   const { appConfig, user, requestBody } = resolveEndpointRuntime(params);
-  void endpoint;
+  /** TENANT-ONLY: Bedrock takes no key of a person's own, so a person account is refused. */
+  await ownKeyFor({ user, endpoint, keyless: true });
   const bedrockConfig = appConfig?.endpoints?.[EModelEndpoint.bedrock] as
     | ({
         guardrailConfig?: GuardrailConfiguration;

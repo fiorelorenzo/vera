@@ -2054,6 +2054,7 @@
   "com_error_own_agent_trial_over": "This trial is closed. Send your message again to start a new one.",
   "com_error_own_key_off": "Your own API key for this provider was switched off or removed, so nothing more was sent. Send the message again, or remove the key in Settings if it is still there.",
   "com_error_own_key_refused": "The provider refused your own API key, so nothing else was tried. Add it again in Settings, or remove it to use the models your role gives you.",
+  "com_error_own_key_needed": "This needs an API key of your own: add your key in Settings, under Models and accounts. Nothing was sent to a model.",
   "com_error_own_key_no_credit": "Your own API key has no credit or quota left, so nothing else was tried. Add credit with the provider, or remove the key in Settings.",
   "com_error_own_key_service_away": "Vera could not check whether you pay with your own API key, so the model was not asked. Send the message again in a minute.",
   "com_ui_send_after_response": "Send after this response",

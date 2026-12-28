@@ -107,6 +107,7 @@ const primeFiles = async (options) => {
  */
 const createFileSearchTool = async ({
   userId,
+  userRole,
   files,
   entity_id,
   fileCitations = false,
@@ -117,6 +118,7 @@ const createFileSearchTool = async ({
       executeFileSearchQuery({
         query,
         userId,
+        userRole,
         files,
         entity_id,
         fileCitations,
