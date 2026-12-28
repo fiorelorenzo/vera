@@ -94,7 +94,7 @@ export default function Settings({ detail }: { detail: TeamDetail }) {
   return (
     <div className="flex flex-col gap-6">
       <TeamName detail={detail} />
-      <Roles detail={detail} />
+      {home ? null : <Roles detail={detail} />}
       {handsOver || closes ? (
         <div className="border-border-light flex flex-wrap gap-2 border-t pt-4">
           {handsOver ? (

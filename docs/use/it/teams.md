@@ -21,6 +21,10 @@ Gli inviti tutti insieme sono limitati. Dopo un'attesa breve la pagina continua 
 - **Non hai un account:** il link nella mail ti chiede nome e password, poi conosci la tua Vera. Sopra il pulsante dice cosa vedrà il team di te e cosa resta solo tuo.
 - **Hai un account:** accedi, poi premi **Guarda** nella nuova chat. Dice cosa vedrà il team di te (nome e indirizzo) e cosa resta solo tuo (chat, memoria, file e account). Premi **Accetta** o **No, grazie**. La password non ti viene chiesta di nuovo.
 - **L'installazione accede con l'account aziendale:** accedi con quello e rispondi allo stesso modo.
+- **Eri un ospite qui:** la pagina del link dice, prima di continuare, che ciò che è stato condiviso con te come ospite non sarà più raggiungibile.
+- **Il tuo indirizzo è nell'elenco dell'installazione:** il link non crea un account; chiedi a chi gestisce questa Vera di invitarti.
+
+Un invito annullato dice che è finito. Un link usato o scaduto non funziona.
 
 ## Persone e ruoli
 
@@ -34,4 +38,4 @@ Il nome del team e una tabella di cosa può fare ogni ruolo. Premi una casella p
 
 **Cedi il team a un altro** lo fa proprietario e poi toglie a te quel ruolo, così il team ne ha sempre uno. **Chiudi il team** toglie subito l'accesso a tutti. Le cose del team diventano tue e private, gli account collegati si scollegano e la memoria comune si cancella. Per confermare scrivi il nome del team.
 
-Il team dell'installazione mostra persone e ruoli in sola lettura: si gestiscono nelle **Impostazioni**.
+Il team dell'installazione mostra solo le persone: i loro ruoli si gestiscono nelle **Impostazioni**.

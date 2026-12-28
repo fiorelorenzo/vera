@@ -9960,7 +9960,7 @@
   "com_teams_yours": "I tuoi team",
   "com_teams_close_deleted": "Si cancella: {{list}}.",
   "com_teams_close_disconnected": "Si scollega: {{list}}.",
-  "com_teams_link_ask_installation": "Questo indirizzo è nell'elenco dell'installazione: chiedi un invito a un amministratore.",
+  "com_teams_link_ask_installation": "Chiedi a chi gestisce questa Vera di invitarti.",
   "com_teams_link_guest": "Ciò che è stato condiviso con te come ospite non sarà più raggiungibile dopo l'ingresso.",
   "com_teams_link_one_team": "Sei già in un team.",
   "com_teams_link_as": "Entri come {{role}}.",

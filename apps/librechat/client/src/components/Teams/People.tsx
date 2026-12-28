@@ -154,13 +154,15 @@ function PeopleTable({
             <th scope="col" className={GRID_HEAD}>
               {localize('com_teams_column_person')}
             </th>
-            <th scope="col" className={GRID_HEAD}>
-              {localize('com_teams_column_roles', { team: team.name })}
-            </th>
             {may.home ? null : (
-              <th scope="col" className={GRID_HEAD}>
-                {localize('com_teams_column_actions')}
-              </th>
+              <>
+                <th scope="col" className={GRID_HEAD}>
+                  {localize('com_teams_column_roles', { team: team.name })}
+                </th>
+                <th scope="col" className={GRID_HEAD}>
+                  {localize('com_teams_column_actions')}
+                </th>
+              </>
             )}
           </tr>
         </thead>
@@ -191,78 +193,85 @@ function PeopleTable({
                     </div>
                   </div>
                 </td>
-                <td className={GRID_CELL}>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {person.roles.map((key) => {
-                      const role = roles.find((one) => one.key === key);
-                      const removable = role != null && may.removable(person, role);
-                      return (
-                        <Chip
-                          key={key}
-                          tone="surface"
-                          trailing={
-                            removable ? (
-                              <Waiting on={busy}>
-                                <IconButton
-                                  label={localize('com_teams_role_take', {
-                                    role: named(key),
-                                    name,
-                                  })}
-                                  size="xs"
-                                  aria-disabled={busy}
-                                  onClick={() =>
-                                    onRoles(
-                                      person,
-                                      person.roles.filter((held) => held !== key),
-                                    )
-                                  }
-                                >
-                                  <X className="size-3" aria-hidden="true" />
-                                </IconButton>
-                              </Waiting>
-                            ) : undefined
-                          }
-                        >
-                          {named(key)}
-                        </Chip>
-                      );
-                    })}
-                    {addable.length > 0 ? (
-                      <Waiting on={busy}>
-                        <RoleAdd
-                          name={name}
-                          roles={addable}
-                          disabled={busy}
-                          onAdd={(key) => onRoles(person, [...person.roles, key])}
-                        />
-                      </Waiting>
-                    ) : null}
-                  </div>
-                </td>
                 {may.home ? null : (
-                  <td className={GRID_CELL}>
-                    {person.you && may.lastOwner(person) ? (
-                      <span className="text-text-secondary text-xs">
-                        {localize('com_teams_last_owner')}
-                      </span>
-                    ) : null}
-                    {may.leaves(person) ? (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => onAsk(person)}>
-                        {localize('com_teams_leave')}
-                      </Button>
-                    ) : null}
-                    {may.removes(person) ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={localize('com_teams_remove_named', { name })}
-                        onClick={() => onAsk(person)}
-                      >
-                        {localize('com_teams_remove')}
-                      </Button>
-                    ) : null}
-                  </td>
+                  <>
+                    <td className={GRID_CELL}>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {person.roles.map((key) => {
+                          const role = roles.find((one) => one.key === key);
+                          const removable = role != null && may.removable(person, role);
+                          return (
+                            <Chip
+                              key={key}
+                              tone="surface"
+                              trailing={
+                                removable ? (
+                                  <Waiting on={busy}>
+                                    <IconButton
+                                      label={localize('com_teams_role_take', {
+                                        role: named(key),
+                                        name,
+                                      })}
+                                      size="xs"
+                                      aria-disabled={busy}
+                                      onClick={() =>
+                                        onRoles(
+                                          person,
+                                          person.roles.filter((held) => held !== key),
+                                        )
+                                      }
+                                    >
+                                      <X className="size-3" aria-hidden="true" />
+                                    </IconButton>
+                                  </Waiting>
+                                ) : undefined
+                              }
+                            >
+                              {named(key)}
+                            </Chip>
+                          );
+                        })}
+                        {addable.length > 0 ? (
+                          <Waiting on={busy}>
+                            <RoleAdd
+                              name={name}
+                              roles={addable}
+                              disabled={busy}
+                              onAdd={(key) => onRoles(person, [...person.roles, key])}
+                            />
+                          </Waiting>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td className={GRID_CELL}>
+                      {person.you && may.lastOwner(person) ? (
+                        <span className="text-text-secondary text-xs">
+                          {localize('com_teams_last_owner')}
+                        </span>
+                      ) : null}
+                      {may.leaves(person) ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onAsk(person)}
+                        >
+                          {localize('com_teams_leave')}
+                        </Button>
+                      ) : null}
+                      {may.removes(person) ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={localize('com_teams_remove_named', { name })}
+                          onClick={() => onAsk(person)}
+                        >
+                          {localize('com_teams_remove')}
+                        </Button>
+                      ) : null}
+                    </td>
+                  </>
                 )}
               </tr>
             );
@@ -415,7 +424,7 @@ function PeopleList(props: RowsProps) {
     <div data-testid="team-people">
       {people.map((one) => {
         const opens = may.editsRoles(one) || may.removes(one) || may.leaves(one) || undefined;
-        const held = one.roles.map(named).join(', ');
+        const held = may.home ? one.email : one.roles.map(named).join(', ');
         return (
           <Row
             key={one.userId}
