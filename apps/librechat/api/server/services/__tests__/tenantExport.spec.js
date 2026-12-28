@@ -186,6 +186,18 @@ async function prepared(exports_, userId = ADA) {
 
 describe('a person’s export', () => {
   it('holds everything of theirs, nothing of anybody else, and no secret', async () => {
+    /* The chat of an agent's trial is no chat of theirs. */
+    await mongoose.models.PersonAgent.collection.updateOne(
+      { user: new mongoose.Types.ObjectId(ADA), state: 'draft' },
+      { $set: { trial: 'trial-chat', name: 'zz', connectors: [] } },
+      { upsert: true },
+    );
+    await mongoose.models.Conversation.collection.insertOne({
+      user: ADA,
+      conversationId: 'trial-chat',
+      title: 'zz-on-trial',
+      createdAt: new Date(),
+    });
     const { entries } = await prepared(make());
     const names = Object.keys(entries);
     const all = Object.values(entries).join('\n');
@@ -202,6 +214,7 @@ describe('a person’s export', () => {
     });
     expect(entries['made/connectors.json']).toContain('https://mcp.example.com');
     expect(entries['made/own agents.json']).toContain('zzada-wishes');
+    expect(all).not.toContain('zz-on-trial');
     expect(all).not.toMatch(/zzbea|Bea|bbbbbbbbbbbbbbbbbbbbbbbb/);
     expect(all).not.toMatch(/password-hash|totp-secret|key-value|header-secret|token-in-the-path/);
   });

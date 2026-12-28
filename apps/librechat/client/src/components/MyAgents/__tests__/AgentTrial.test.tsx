@@ -85,7 +85,7 @@ const KEY = 'vera.agentSheet.u1.new';
 const message = (messageId: string, text: string, isCreatedByUser: boolean) =>
   ({ messageId, text, isCreatedByUser, parentMessageId: null }) as unknown as TMessage;
 
-const panel = (sheet: AgentFields = fields) => (
+const panel = (sheet: AgentFields = fields, onBusy?: (busy: boolean) => void) => (
   <RecoilRoot>
     <QueryClientProvider client={new QueryClient()}>
       <TrialPanel
@@ -95,6 +95,7 @@ const panel = (sheet: AgentFields = fields) => (
         face={null}
         serviceName={(server) => server}
         titled
+        onBusy={onBusy}
       />
     </QueryClientProvider>
   </RecoilRoot>
@@ -178,9 +179,22 @@ it('throws the trial away on Start again', () => {
   fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_trial_restart' }));
 
   expect(mockDiscard).toHaveBeenCalledWith(DRAFT);
+  expect(field()).toHaveFocus();
   expect(kept()).toBeNull();
   expect(mockPane.conversation).toMatchObject({ conversationId: 'new' });
   expect(screen.queryByRole('button', { name: 'com_own_agents_trial_restart' })).toBeNull();
+});
+
+it('neither starts again nor lets the sheet be saved while a message is on its way', async () => {
+  sessionStorage.setItem(`${KEY}.trial`, JSON.stringify({ draft: DRAFT, said: fields }));
+  mockPrepare.mockReturnValue(new Promise(() => {}));
+  const onBusy = jest.fn();
+  render(panel(fields, onBusy));
+
+  send('Hi');
+
+  await waitFor(() => expect(onBusy).toHaveBeenLastCalledWith(true));
+  expect(screen.getByRole('button', { name: 'com_own_agents_trial_restart' })).toBeDisabled();
 });
 
 it('says in words why the trial did not start, and keeps the words typed', async () => {

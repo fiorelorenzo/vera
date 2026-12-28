@@ -5,7 +5,7 @@
  */
 import '@testing-library/jest-dom';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RecoilRoot } from 'recoil';
 import type { ConnectorOption, OwnAgent } from '~/data-provider';
@@ -607,4 +607,14 @@ it('shows the sheet and the trial as two tabs on a narrow page, and reads the ch
   /* Back on the sheet the trial stays, so that an answer on its way is not stopped. */
   fireEvent.click(tab('com_own_agents_trial_sheet'));
   expect(screen.getByTestId('trial-panel')).toBe(panel);
+});
+
+it('keeps the sheet from being saved while a trial message is on its way', async () => {
+  open('/agents/new');
+  await sheet();
+  await screen.findByTestId('trial-panel');
+  act(() => mockTrial.mock.lastCall[0].onBusy(true));
+  expect(create()).toBeDisabled();
+  act(() => mockTrial.mock.lastCall[0].onBusy(false));
+  expect(create()).toBeEnabled();
 });

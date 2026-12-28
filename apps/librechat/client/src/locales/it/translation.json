@@ -9283,7 +9283,7 @@
   "com_own_agents_tools_none": "Non hai servizi da dare a questo agente.",
   "com_own_agents_trial": "Provalo",
   "com_own_agents_trial_dropped": "Non li raggiungi più, quindi la prova va avanti senza: {{services}}.",
-  "com_own_agents_trial_empty": "Scrivigli come faresti. Una prova non scrive niente.",
+  "com_own_agents_trial_empty": "Scrivigli come faresti. In prova legge soltanto, non cambia niente.",
   "com_own_agents_trial_failed": "La prova non è partita. Riprova.",
   "com_own_agents_trial_newer": "Il prossimo messaggio userà la nuova versione.",
   "com_own_agents_trial_placeholder": "Scrivi una prova",

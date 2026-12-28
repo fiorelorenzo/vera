@@ -48,7 +48,12 @@ export type TrialProps = {
   serviceName: (server: string) => string;
   /** Whether the panel names itself: not as a tab, whose name it has. */
   titled: boolean;
+  /** A message is on its way to the draft: saving now would replace the draft under it. */
+  onBusy?: (busy: boolean) => void;
 };
+
+/** No rail of the thread's turns: the column is narrow and the thread short. */
+const NO_RAIL = { renderNav: () => null };
 
 /** The conversation the trial's pane is on; with no draft yet there is no one to send to. */
 const conversationOf = (draft?: string, conversationId?: string): TConversation => ({
@@ -70,6 +75,7 @@ function TrialChat({
   agentId,
   serviceName,
   titled,
+  onBusy,
 }: TrialProps & {
   messages: TMessage[] | null;
   trial: KeptTrial | null;
@@ -93,6 +99,20 @@ function TrialChat({
   const answered = messages?.some((message) => message.isCreatedByUser !== true) === true;
   const newer = answered && trial != null && !sameFields(trial.said, fields);
   const busy = preparing || pending != null;
+
+  useEffect(() => {
+    if (!busy) {
+      return;
+    }
+    onBusy?.(true);
+    return () => onBusy?.(false);
+  }, [busy, onBusy]);
+
+  /* The button goes with the trial: the composer takes the focus it had. */
+  const restart = () => {
+    onRestart();
+    field.current?.focus();
+  };
 
   const refused = (failure: { response?: { data?: AgentRefusal } }) => {
     const said = refusalOf(failure.response?.data ?? {});
@@ -164,7 +184,13 @@ function TrialChat({
             {localize('com_own_agents_trial')}
           </h3>
           {trial != null ? (
-            <Button type="button" variant="ghost" className="min-h-11" onClick={onRestart}>
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-11"
+              disabled={busy}
+              onClick={restart}
+            >
               {localize('com_own_agents_trial_restart')}
             </Button>
           ) : null}
@@ -177,7 +203,7 @@ function TrialChat({
 
       <div className="flex min-h-0 flex-1 flex-col">
         {tree.length > 0 ? (
-          renderMessages({ messagesTree: tree, messages })
+          renderMessages({ messagesTree: tree, messages, slots: NO_RAIL })
         ) : (
           <p className="text-text-secondary m-auto max-w-[18rem] px-4 text-center text-sm">
             {localize('com_own_agents_trial_empty')}

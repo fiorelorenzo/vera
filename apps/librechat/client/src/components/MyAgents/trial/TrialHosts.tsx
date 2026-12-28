@@ -120,8 +120,6 @@ export default function TrialHosts({
       ...appMessagesHost,
       useIsReadOnlyChat: () => true,
       useForkConversation: nothing,
-      /* No rail of the thread's turns: the column is narrow and the thread short. */
-      useConversationMessages: ignore,
       renderRecurring: nothing,
       renderMessageIcon: (props) =>
         props.iconData?.isCreatedByUser === true ? appMessagesHost.renderMessageIcon(props) : face,

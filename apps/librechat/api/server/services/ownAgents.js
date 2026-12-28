@@ -186,7 +186,12 @@ async function compile(req, document) {
   }
   const { instructions, first } = synced;
   /* What this turn's calls may be signed with (`tenantIdentity.js`): the record was just read as this person's. */
-  require('./tenantIdentity').noteOwnTurn(req.user.id, ownVoiceId(record.id), first.id);
+  require('./tenantIdentity').noteOwnTurn(
+    req.user.id,
+    ownVoiceId(record.id),
+    first.id,
+    trial && record.draftOf ? ownVoiceId(record.draftOf) : undefined,
+  );
   let tools = await baseTools(req, first);
   const { lostConnectors, noteLost } = require('./ownAgentLevels');
   const lost = await lostConnectors(req.user, record.connectors);

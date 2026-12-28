@@ -429,7 +429,10 @@ async function saveDraft(user, named, config) {
   }
   /* Saved, the trial is over: its chat goes, and the document of a draft that edited an agent with it. */
   if (draft.trial) {
-    await removeConversation(user.id, draft.trial);
+    /* The agent is saved whatever happens to the trial's chat, which is temporary and expires. */
+    await removeConversation(user.id, draft.trial).catch((error) =>
+      logger.warn(`[tenant/agents] a saved draft's trial stayed: ${error?.message ?? error}`),
+    );
   }
   if (agent.id !== draft.id) {
     await ownAgents.removeDocument(user, draft.id);

@@ -164,7 +164,9 @@ test('an agent is tried beside its sheet before it is saved', async ({ page }) =
   await page.getByRole('textbox', { name: 'Name' }).fill('Scout');
 
   const trial = page.getByTestId('agent-trial');
-  const empty = trial.getByText('Write to it as you would. A trial writes nothing.');
+  const empty = trial.getByText(
+    'Write to it as you would. In a trial it only reads, it changes nothing.',
+  );
   await expect(empty).toBeVisible();
   await trial.getByRole('textbox', { name: 'Write a trial message' }).fill('Hello');
   await trial.getByTestId('send-button').click();

@@ -209,6 +209,8 @@ export default function AgentSheet({
   }
   /* A new number is a trial started over. */
   const [round, setRound] = useState(0);
+  /* Saving while a trial message is on its way would replace the draft it names. */
+  const [sending, setSending] = useState(false);
   const endTrial = () => {
     const draft = keptTrial(storageKey)?.draft;
     sessionStorage.removeItem(trialKey(storageKey));
@@ -302,7 +304,7 @@ export default function AgentSheet({
 
   /** Saves over the agent as it was at `from`. */
   const publish = (from: string) => {
-    if (save.isLoading) {
+    if (save.isLoading || sending) {
       return;
     }
     if (values.name.trim() === '') {
@@ -508,7 +510,7 @@ export default function AgentSheet({
                   type="submit"
                   className="min-h-11"
                   data-field="save"
-                  disabled={save.isLoading || stale}
+                  disabled={save.isLoading || sending || stale}
                 >
                   {localize(submitLabel)}
                 </Button>
@@ -583,7 +585,7 @@ export default function AgentSheet({
                     type="button"
                     variant="outline"
                     className="min-h-11"
-                    disabled={save.isLoading}
+                    disabled={save.isLoading || sending}
                     onClick={() => publish(version)}
                   >
                     {localize('com_own_agents_save_over')}
@@ -772,6 +774,7 @@ export default function AgentSheet({
               agentId={agent?.id}
               face={face}
               titled={wide}
+              onBusy={setSending}
               serviceName={(server) =>
                 options.data?.connectors.find((each) => each.server === server)?.label ?? server
               }

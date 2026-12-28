@@ -149,6 +149,10 @@ async function trialTurn(req, res, draft) {
     busy(req, res);
     return false;
   }
+  /* Gone while the draft was read: `close` has passed, and the lock would be held until a restart. */
+  if (res.closed || res.destroyed) {
+    return false;
+  }
   starting.add(userId);
   res.once('close', () => starting.delete(userId));
   if (await running(draft.trial, body.clientRequestId)) {
@@ -219,8 +223,9 @@ async function closeTrial(user, draft) {
   if (!draft?.trial) {
     return;
   }
-  await db().bindPersonAgentTrial(user.id, draft.id, draft.trial, undefined);
+  /* Deleted first: a chat the draft no longer names is one any agent may take up, share or export. */
   await removeConversation(user.id, draft.trial);
+  await db().bindPersonAgentTrial(user.id, draft.id, draft.trial, undefined);
 }
 
 /** Ends the trial of the draft, and takes away the document the trial was run on. */

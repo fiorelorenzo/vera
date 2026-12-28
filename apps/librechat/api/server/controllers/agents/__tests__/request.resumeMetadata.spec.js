@@ -409,6 +409,15 @@ jest.mock('@librechat/api', () => ({
   }),
 }));
 
+const mockBindTrial = jest.fn();
+const mockSweepTrial = jest.fn();
+const mockBusy = jest.fn();
+jest.mock('~/server/services/ownAgentTrial', () => ({
+  bindTrial: (...args) => mockBindTrial(...args),
+  sweepTrial: (...args) => mockSweepTrial(...args),
+  busy: (...args) => mockBusy(...args),
+}));
+
 jest.mock('~/server/cleanup', () => ({
   disposeClient: jest.fn(),
 }));
@@ -7703,5 +7712,40 @@ describe('ResumableAgentController resume metadata', () => {
 
       expect(terminalCalls()).toEqual([expect.objectContaining({ status: 'interrupted' })]);
     });
+  });
+
+  it.each([
+    ['names the trial’s chat on the draft, and sweeps it after the turn', true],
+    ['starts nothing when the draft’s chat went to another turn', false],
+  ])('%s', async (_what, bound) => {
+    mockBindTrial.mockResolvedValue(bound);
+    const swept = new Promise((resolve) =>
+      mockSweepTrial.mockImplementation(async (...args) => resolve(args)),
+    );
+    const req = {
+      user: { id: 'user-123' },
+      ownTrial: { id: 'draft' },
+      body: {
+        text: 'Hello',
+        messageId: 'user-message',
+        parentMessageId: 'parent-message',
+        conversationId: 'conversation-123',
+        endpointOption: { endpoint: 'agents', modelOptions: { model: 'gpt-4.1' } },
+      },
+      config: {},
+    };
+    const sendMessage = jest.fn().mockRejectedValue(new Error('stop'));
+    const initializeClient = jest.fn().mockResolvedValue({ client: { options: {}, sendMessage } });
+    const res = createResumableResponse();
+
+    await AgentController(req, res, jest.fn(), initializeClient, null);
+
+    expect(mockBindTrial).toHaveBeenCalledWith(req, 'conversation-123');
+    if (!bound) {
+      expect(mockBusy).toHaveBeenCalledWith(req, res);
+      expect(initializeClient).not.toHaveBeenCalled();
+      return;
+    }
+    expect(await swept).toEqual([req, 'conversation-123']);
   });
 });

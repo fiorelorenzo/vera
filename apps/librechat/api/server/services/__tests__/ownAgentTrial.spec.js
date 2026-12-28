@@ -49,19 +49,20 @@ jest.mock('~/server/services/tenantChoices', () => ({
         .map(([server, tools]) => {
           const listed = tools.map(({ name }) => name);
           const of = (list = []) => list.filter((name) => listed.includes(name));
-          const { reads, prepares, denied } = mockSettings[server];
+          const { reads, prepares, judged, denied } = mockSettings[server];
           return [
             server,
             {
               reads: of(reads),
               prepares: [...of(reads), ...of(prepares)],
-              judged: [],
+              judged: of(judged),
               denied: of(denied),
             },
           ];
         }),
     ),
-  fetchAgentCall: async () => false,
+  /* A read one argument of which opens something (`full`) is no read. */
+  fetchAgentCall: async (_user, { args }) => !args.full,
 }));
 jest.mock('@librechat/api', () => ({
   ...jest.requireActual('@librechat/api'),
@@ -125,6 +126,8 @@ const {
 } = require('@librechat/api');
 const { installationWork, runAsPerson, tenantStorage } = require('@librechat/data-schemas');
 const { asRun } = require('../ownAgents');
+const { fillIdentity } = require('../tenantIdentity');
+const { IDENTITY_ENV, verifiedClaims } = require('../../../test/identity');
 const { ownAgentGate, ownFavorites } = require('../ownAgentDoors');
 const { noTrialChat, bindTrial, sweepTrial, trialAllows } = require('../ownAgentTrial');
 const { loadAgentTools, loadToolsForExecution } = require('../ToolService');
@@ -518,6 +521,55 @@ describe('what a trial holds and runs', () => {
     expect(decision).toBe('deny');
   });
 
+  it('asks what a read’s arguments do, and refuses one that does more than read', async () => {
+    mockSettings.crm.judged = ['get_record'];
+    const { draft } = await trialOf(ada);
+    const { req } = await turnOn(ada, draft);
+    const agent = await compile(req, draft);
+    await initialized(req, agent);
+    const wiring = buildHITLRunWiring(POLICY, { userId: ada.id, appConfig: req.config });
+    const decided = async (toolInput) =>
+      (
+        await runAsPerson(ada.id, () =>
+          executeHooks({
+            registry: wiring.hooks,
+            input: {
+              hook_event_name: 'PreToolUse',
+              runId: 'run',
+              toolName: 'get_record_mcp_crm',
+              toolInput,
+              toolUseId: 'call',
+              executingAgentId: agent.id,
+            },
+            matchQuery: 'get_record_mcp_crm',
+          }),
+        )
+      ).decision;
+    expect(await decided({ full: true })).toBe('deny');
+    expect(await decided({})).not.toBe('deny');
+  });
+
+  it('reads the folder of the saved agent it is a draft of, and is itself to every other service', async () => {
+    const kept = { ...process.env };
+    Object.assign(process.env, IDENTITY_ENV);
+    try {
+      await agents.makeDraft(ada, { empty: true });
+      await agents.changeDraft(ada, { name: 'Ledger' });
+      const { agent: saved } = await agents.saveDraft(ada);
+      const { draft } = await trialOf(ada, { name: 'Ledger' }, saved.id);
+      const { req } = await turnOn(ada, draft);
+      await compile(req, draft);
+      const told = (aud) =>
+        verifiedClaims(
+          fillIdentity(`{{VERA_IDENTITY:${aud}}}`, req.user, { agentId: `agent_own_${draft}` }),
+        ).voice;
+      expect(told('workspace')).toBe(`own-${saved.id}`);
+      expect(told('projects')).toBe(`own-${draft}`);
+    } finally {
+      process.env = kept;
+    }
+  });
+
   it('runs a draft nowhere but as the trial the gate marked', async () => {
     const { draft } = await trialOf(ada);
     expect(await compile(request(ada), draft)).toBeNull();
@@ -589,6 +641,39 @@ describe('who and where a trial runs', () => {
     expect(
       await ownFavorites(req, [{ agentId: `agent_own_${draft}` }, { spec: `own-${draft}` }]),
     ).toEqual([]);
+  });
+
+  it('lets one of two turns sent together through', async () => {
+    const { draft } = await trialOf(ada);
+    const first = await turnOn(ada, draft);
+    await runAsPerson(ada.id, () => bindTrial(first.req, 'trial-1'));
+    jest
+      .spyOn(GenerationJobManager, 'getJob')
+      .mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    const both = await Promise.all([
+      turnOn(ada, draft, { conversationId: 'trial-1' }),
+      turnOn(ada, draft, { conversationId: 'trial-1' }),
+    ]);
+    expect(both.map((turn) => turn.passed).sort()).toEqual([false, true]);
+  });
+
+  it('holds no lock for a request that was gone before its turn', async () => {
+    const { draft } = await trialOf(ada);
+    const req = request(ada, { agent_id: `agent_own_${draft}` });
+    const res = Object.assign(response(), { closed: true });
+    const next = jest.fn();
+    await ownAgentGate(req, res, next);
+    expect(next).not.toHaveBeenCalled();
+    expect((await turnOn(ada, draft)).passed).toBe(true);
+  });
+
+  it('gives the draft’s chat to one of two turns that started on the same one', async () => {
+    const { draft } = await trialOf(ada);
+    const first = await turnOn(ada, draft);
+    const second = await turnOn(ada, draft);
+    expect(await runAsPerson(ada.id, () => bindTrial(first.req, 'one'))).toBe(true);
+    expect(await runAsPerson(ada.id, () => bindTrial(second.req, 'two'))).toBe(false);
+    expect((await db.getPersonAgentDraft(ada.id)).trial).toBe('one');
   });
 
   it('answers one turn at a time', async () => {
@@ -684,6 +769,22 @@ describe('the chat of a trial', () => {
     expect(document == null || document.category === 'general').toBe(true);
   });
 
+  it('stays named by the draft when it cannot be deleted, and does not stop a save', async () => {
+    const { draft, conversationId } = await running();
+    jest.spyOn(db, 'deleteConvos').mockRejectedValue(new Error('down'));
+
+    await expect(runAsPerson(ada.id, () => agents.discardTrial(ada, draft))).rejects.toThrow(
+      'down',
+    );
+    expect((await db.getPersonAgentDraft(ada.id)).trial).toBe(conversationId);
+
+    const { agent } = await runAsPerson(ada.id, () => agents.saveDraft(ada));
+    const document = await installationWork('maintenance', () =>
+      db.getAgent({ id: `agent_own_${agent.id}` }),
+    );
+    expect(document.category).toBe('general');
+  });
+
   it('is deleted with the agent its draft edits', async () => {
     await agents.makeDraft(ada, { empty: true });
     await agents.changeDraft(ada, { name: 'Ledger' });
@@ -716,11 +817,9 @@ describe('the chat of a trial', () => {
       .spyOn(GenerationJobManager, 'getJob')
       .mockResolvedValueOnce({ status: 'running', createdAt: 7, metadata: {} });
 
-    await runAsPerson(ada.id, async () => {
-      await agents.makeDraft(ada, { empty: true });
-      await agents.changeDraft(ada, { name: 'Scout', connectors: SHEET.connectors });
-      await agents.saveDraft(ada);
-    });
+    /* The very draft on trial: its id is a saved agent's from here on. */
+    const { agent: saved } = await runAsPerson(ada.id, () => agents.saveDraft(ada));
+    expect(saved.id).toBe(draft);
     expect(abort).toHaveBeenCalledWith(conversationId, { expectedCreatedAt: 7 });
 
     await call(req, agent, toolRegistry, [

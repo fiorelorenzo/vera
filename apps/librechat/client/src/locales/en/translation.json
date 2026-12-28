@@ -9236,7 +9236,7 @@
   "com_own_agents_tools_none": "You have no service to give this agent.",
   "com_own_agents_trial": "Try it",
   "com_own_agents_trial_dropped": "You can no longer reach these, so the trial goes without: {{services}}.",
-  "com_own_agents_trial_empty": "Write to it as you would. A trial writes nothing.",
+  "com_own_agents_trial_empty": "Write to it as you would. In a trial it only reads, it changes nothing.",
   "com_own_agents_trial_failed": "The trial could not start. Try again.",
   "com_own_agents_trial_newer": "The next message uses the new version.",
   "com_own_agents_trial_placeholder": "Write a trial message",

@@ -175,6 +175,8 @@ The sheet has a small chat of its own (`client/src/components/MyAgents/trial`), 
 | Writing files and skills, code, memory writes, subagents, background tasks, asking the person | Refused |
 | Any tool not named above | Refused |
 
+A trial of a saved agent's draft reads that agent's workspace folder: the head signs its voice to the workspace in place of the draft's (`tenantIdentity.js`).
+
 No question is asked and none reaches the phone: the asking tool is not given, and a call that would raise an approval card is refused. The model is told it is a trial and to show in the chat what it would have written. No plan, watch, schedule or browser mount is started, the skills learner does not see it, and the head's own memory writers do not run on it.
 
 **It leaves no chat behind.** The conversation is temporary, so it is in no list, search, recent or usage by conversation; it cannot be forked or shared, takes no turn but the draft's, and is left out of the chats' export and of reply notices. A draft has one trial conversation at a time (`trial` on the record): the next one, Save, discarding the draft, deleting the agent, a new draft and **Start again** (`DELETE /api/tenant/agents/trial`) delete it, a running turn stopped first; otherwise it expires like any temporary chat. A person has one trial turn at a time.
