@@ -15,6 +15,7 @@ const PAGE_ROUTES = [
   '/approvals',
   '/code',
   '/settings',
+  '/guide',
 ] as const;
 
 export function isPageRoute(pathname: string): boolean {

@@ -218,6 +218,49 @@ describe('the last pass', () => {
     expect(known.map((matter) => matter.title)).not.toContain('An old suggestion');
   });
 
+  it('tells a round what the person answered, marked closed, and not what a round settled', async () => {
+    const note = (ref) =>
+      matters.noteMatter('alice', {
+        voice: 'acme',
+        sources: [{ kind: 'mail', ref }],
+        title: ref,
+        prepared: [{ kind: 'brief', text: 'why' }],
+      });
+    await matters.answerMatter('alice', await note('m-done'), 'used', {});
+    await matters.answerMatter('alice', await note('m-refused'), 'refused', {});
+    await matters.setMatterState('alice', await note('m-settled'), 'settled');
+    await note('m-open');
+    const known = new Map(
+      (await knownMatters({ person, voice: 'acme' })).map((one) => [one.title, one.closed]),
+    );
+    expect(known.get('m-done')).toBe(true);
+    expect(known.get('m-refused')).toBe(true);
+    expect(known.has('m-settled')).toBe(false);
+    expect(known.has('m-open')).toBe(true);
+    expect(known.get('m-open')).toBeUndefined();
+  });
+
+  it('tells a round of an old answered matter where one of its new items is what it rests on', async () => {
+    const answered = async (ref, at) => {
+      const key = await matters.noteMatter('alice', {
+        voice: 'acme',
+        sources: [{ kind: 'whatsapp', ref }],
+        title: ref,
+        prepared: [{ kind: 'brief', text: 'why' }],
+      });
+      await matters.answerMatter('alice', key, 'used', {}, at);
+    };
+    const now = Date.now();
+    await answered('sam@c.us', now - 40 * 60_000);
+    for (let index = 0; index < 30; index += 1) {
+      await answered(`other-${index}@c.us`, now - index * 60_000);
+    }
+    const titles = async (items) =>
+      (await knownMatters({ person, voice: 'acme', items })).map((one) => one.title);
+    expect(await titles()).not.toContain('sam@c.us');
+    expect(await titles([{ kind: 'whatsapp', id: 'sam@c.us' }])).toContain('sam@c.us');
+  });
+
   it('shows no matter beside the question that now asks about what it rests on', async () => {
     const before = await feed();
     const asked = await matters.noteMatter('alice', {
@@ -317,7 +360,7 @@ describe('the last pass', () => {
     answer({ order: [1], line: null });
     await pass();
     const { brief } = await mongoose.models.InitiativeCheck.findOne({ user: 'alice' }).lean();
-    expect(brief.urgent).toHaveLength(1);
+    expect(brief.urgent).toEqual([expect.objectContaining({ held: true })]);
   });
 
   it('dates a mark again when the day it is due changes', async () => {

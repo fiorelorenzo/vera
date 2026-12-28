@@ -6,7 +6,9 @@
 //   2  an update to the second release, started from the Settings service as the head makes the call, while
 //        - a request loop hits the head's door every 100 ms and must see no refused or failed request,
 //        - a chat answer that takes minutes is being streamed and must reach its end, whichever head it was started on,
-//      and afterwards every container runs the second release's images and the conversation that was there is there
+//      and afterwards every container runs the second release's images and the conversation that was there is there. With `--from` a connector of somebody
+//      else's (`update-proof/vendor.mjs`) is down, answering 500, for that whole update: the update goes through, the agent keeps its tools, the sync and
+//      `doctor` say it does not answer, and once it is back the Settings service syncs by itself
 //   3  an update to a third release that is broken on purpose (one service of it never stays up): `doctor` fails, the installation goes back to the second release by itself,
 //      the loop saw no error, and the data is as it was
 //   4  `install.sh rollback`: back to the first release, the loop sees no error
@@ -48,6 +50,10 @@ const ROOT = "/srv/vera";
 const TENANT = "vera";
 const REGISTRY = "127.0.0.1:5000/vera";
 const DOUBLE_PORT = 4410;
+// The connector of somebody else's: on an address of the dind that is nobody's private range, which the head's guard against requests into a private
+// network lets through, and that no one takes for the installation's own.
+const VENDOR_IP = "11.11.11.11";
+const VENDOR_PORT = 4411;
 const ALL_STEPS = ["version", "update", "broken", "rollback", "again", "lost"];
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -213,7 +219,19 @@ async function loadImages(headBase) {
   out("the registry answers inside the dind at 127.0.0.1:5000");
   void headBase;
   await startDouble();
+  if (FROM) await startVendor();
 }
+
+async function startVendor() {
+  await dxMust(["ip", "addr", "add", `${VENDOR_IP}/32`, "dev", "lo"]);
+  await dxMust(["docker", "run", "-d", "--name", "update-vendor", "--network", "host", "--init", base.tools, "node", "tools/proofs/update-proof/vendor.mjs", String(VENDOR_PORT)]);
+  for (let i = 0; (await dx(["wget", "-qO-", "--post-data=", `http://${VENDOR_IP}:${VENDOR_PORT}/up`])).code !== 0; i++) {
+    assert(i < 29, "the vendor's server did not start");
+    await sleep(1000);
+  }
+  out(`the vendor's server listens at http://${VENDOR_IP}:${VENDOR_PORT}`);
+}
+const vendor = (mode) => dxMust(["wget", "-qO-", "--post-data=", `http://${VENDOR_IP}:${VENDOR_PORT}/${mode}`]);
 
 async function startDouble() {
   const dir = stageDir("double");
@@ -280,7 +298,7 @@ async function installFirst(headBase) {
     "--anthropic-base-url", `http://127.0.0.1:${DOUBLE_PORT}`, "--anthropic-api-key-file", "/root/secrets/anthropic-key", "--admin-email", "admin@example.test", "--admin-password-file", "/root/secrets/admin-password", "--yes"];
   if (FROM) {
     await dxMust([...args, "--skip-up"], { echo: true });
-    await dxMust([...asInstaller(["-i"]), base.tools, "node", "--input-type=module", "-"], { input: TENANT_SCRIPT });
+    await dxMust([...asInstaller(["-i", "-e", `VENDOR_URL=http://${VENDOR_IP}:${VENDOR_PORT}/mcp`]), base.tools, "node", "--input-type=module", "-"], { input: TENANT_SCRIPT });
     out("the services that are called as a person are switched on in the tenant file");
   }
   const r = await dx(args, { echo: true });
@@ -450,6 +468,12 @@ function judgeLoop(loop, { gapAllowed }) {
 
 async function stepUpdate() {
   if (opts.legacy) await legacyLayout();
+  const heldBefore = FROM ? resultOf(await steps_("vendor")).agents : null;
+  if (FROM) {
+    assert(Object.keys(heldBefore).length > 0, "no agent holds the vendor's tools before the update");
+    await vendor("down");
+    out("the vendor's server is down: it answers 500 from here on");
+  }
   await startCalls("a");
   await startLoop("a");
   await detached("driver", ["settings", "update", "--to", VERSIONS.second]);
@@ -494,7 +518,30 @@ async function stepUpdate() {
   const convo = resultOf(await steps_("conversation", ["--id", state.conversationId]));
   assert(convo.messages >= state.messages && convo.replyIntact, "the conversation from before the update is not as it was");
   out(`the conversation from before is intact (${convo.messages} messages)`);
+  // The vendor is checked and brought back before the data is read: a scheduled run of an agent is refused while a connector of its is not there.
+  if (FROM) await vendorOutage(heldBefore, log);
   await census("after-update");
+}
+
+/** What the update left of a connector that was down all through it, and what happens once it answers again. */
+async function vendorOutage(heldBefore, updateLog) {
+  const held = resultOf(await steps_("vendor")).agents;
+  assert(JSON.stringify(held) === JSON.stringify(heldBefore), `the agents do not hold the vendor's tools as before: ${JSON.stringify(held)}, before ${JSON.stringify(heldBefore)}`);
+  assert(/vendor does not answer/.test(updateLog), "the update's log does not say the vendor did not answer");
+  const doctor = await dx(["docker", "exec", "vera-settings", "node", "src/cli/bin/veractl.mjs", "doctor", "--tenant", TENANT]);
+  assert(/server vendor: warn \(does not answer since/.test(doctor.stdout), `doctor does not warn about the vendor: ${doctor.stdout.split("\n").filter((l) => /vendor/.test(l)).join(" | ")}`);
+  await vendor("up");
+  out("the vendor's server is back: waiting for the Settings service to sync by itself");
+  const state = `${ROOT}/admin/.local/state/vera/${TENANT}`;
+  const t0 = Date.now();
+  for (;;) {
+    const record = JSON.parse((await dxMust(["cat", `${state}/self-monitor/outside-servers.json`])).stdout);
+    const busy = (await dx(["sh", "-c", `grep -lE '"status": "(queued|running)"' ${state}/settings/jobs/*.json`])).stdout.trim();
+    if (!record.down.vendor && !busy) break;
+    assert(Date.now() - t0 < 12 * 60_000, "nothing synced by itself after the vendor's server came back");
+    await sleep(10_000);
+  }
+  out(`synced by itself ${Math.round((Date.now() - t0) / 1000)} s after it answered again`);
 }
 
 async function stepBroken() {

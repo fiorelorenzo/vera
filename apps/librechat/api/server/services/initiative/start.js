@@ -101,6 +101,13 @@ async function rootVoice(person) {
   return startVoice(person, (await getAppConfig({ baseOnly: true })).modelSpecs);
 }
 
+/** What the person reads as a voice's name. */
+async function labelOf(voice) {
+  const { getAppConfig } = require('~/server/services/Config/app');
+  const { modelSpecs } = await getAppConfig({ baseOnly: true });
+  return (modelSpecs?.list ?? []).find((spec) => spec.name === voice)?.label;
+}
+
 /** The person's switch for the push alone; on unless they turned it off. */
 async function wantsPush(person) {
   const found = await db.getUserById(person.id, 'personalization.initiativePush');
@@ -114,6 +121,7 @@ const urgentDeps = (zone) => ({
   zoneOf: zone,
   wants: wantsPush,
   rootVoice,
+  labelOf,
   languageOf,
   report: (person, matter) =>
     require('~/server/services/TenantEscalationClient').reportUrgent(person, matter),

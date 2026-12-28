@@ -1350,7 +1350,7 @@ describe('GET /api/config', () => {
 
       const response = await request(app).get('/api/config');
 
-      expect(response.body).toHaveProperty('helpAndFaqURL');
+      expect(response.body).not.toHaveProperty('helpAndFaqURL');
       expect(response.body).toHaveProperty('sharedLinksEnabled');
       expect(response.body).toHaveProperty('publicSharedLinksEnabled');
       expect(response.body).toHaveProperty('showBirthdayIcon');

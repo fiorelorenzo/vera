@@ -17,10 +17,22 @@ test("its title and when it is due, in the person's zone, opening it on the new 
   assert.deepEqual(pushed, [{ from: "Convert on the exchange", text: "Scade il 27 dicembre alle 00:59.", path: `/c/new?spec=chat&matter=${KEY}`, tag: `matter-${KEY}`, to: { userId: "alice" } }]);
 });
 
-test("a hidden one says only that there is something, whatever it is handed", async () => {
-  const { pushed } = await send({ ...matter, language: "en", hidden: true, title: "Convert on the exchange" });
-  assert.equal(pushed[0].from, "A deadline is near");
-  assert.equal(pushed[0].text, "Something is due within a day.");
+test("what was found follows when it is due, within what a lock screen holds", async () => {
+  const { pushed } = await send({ ...matter, title: "Convert on the exchange", detail: "The rate holds until midnight" });
+  assert.equal(pushed[0].text, "Scade il 27 dicembre alle 00:59. The rate holds until midnight.");
+  const long = await send({ ...matter, title: "Convert on the exchange", detail: "word ".repeat(60) });
+  assert.ok(long.pushed[0].text.length <= 90);
+  assert.match(long.pushed[0].text, /^Scade il 27 dicembre alle 00:59\. Word/);
+});
+
+test("a hidden one says when it is due, whose it is and where it comes from, and none of its words", async () => {
+  const words = { title: "Convert on the exchange", detail: "The rate holds until midnight" };
+  const { pushed } = await send({ ...matter, ...words, hidden: true, label: "Acme", source: "mail" });
+  assert.equal(pushed[0].from, "Acme: scadenza vicina");
+  assert.equal(pushed[0].text, "Scade il 27 dicembre alle 00:59, da una mail.");
+  const bare = await send({ ...matter, ...words, language: "en", hidden: true, source: "constructor" });
+  assert.equal(bare.pushed[0].from, "A deadline is near");
+  assert.equal(bare.pushed[0].text, "Due December 27 at 00:59.");
 });
 
 test("a request with no key, deadline or words pushes nothing", async () => {

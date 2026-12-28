@@ -223,6 +223,8 @@ export type SettingsState = {
   modelTests?: Record<string, ModelTestRecord>;
   /** The last check of each connector that still exists; absent from a service that predates it. */
   connectorChecks?: Record<string, ConnectorCheckRecord>;
+  /** The outside servers that did not answer the last sync; absent from a service that predates it. */
+  outages?: Record<string, { since: string; refused?: boolean }>;
   /** The connectors whose maker renamed or added tools since somebody last looked; absent from a service that predates it. */
   toolWatch?: Record<string, ToolChange>;
   /** The record of what connector tools say of themselves cannot be read, so apps outside get none of them. */

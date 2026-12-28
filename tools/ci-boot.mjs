@@ -120,7 +120,7 @@ import { ensureIdentityKeys, keyringFile, signingKeyFile } from "../src/secrets/
 import { configHome } from "../src/tenant/install.mjs";
 import { REVISION_LABEL, defaultBaseImage } from "../deploy/fork/base-image.mjs";
 import { forkTree } from "../deploy/fork/base-tag.mjs";
-import { stageBrowserGuard, stageConnect, stageMcpPackages, stageStdioPackages } from "../deploy/overlay/stage.mjs";
+import { stageBrowserGuard, stageConnect, stageGuide, stageMcpPackages, stageStdioPackages } from "../deploy/overlay/stage.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // `packages/cli/lib` -> the repo root, three levels up, the same derivation
@@ -601,6 +601,7 @@ async function buildOverlay({ tenant, tenantDir, stageDir, base, runId }) {
   // The browser guard and the pinned MCP packages the Dockerfile COPYs, staged the way build.mjs stages them.
   stageBrowserGuard(buildRoot, REPO_ROOT);
   stageConnect(buildRoot, REPO_ROOT);
+  stageGuide(buildRoot, REPO_ROOT);
   stageMcpPackages(stageDir, OVERLAY_DIR);
   stageStdioPackages(buildRoot, tenant);
 

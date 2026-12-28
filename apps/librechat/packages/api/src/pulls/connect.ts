@@ -1,5 +1,5 @@
 import express from 'express';
-import { logger, getTenantId, tenantStorage } from '@librechat/data-schemas';
+import { logger, getTenantId, tenantStorage, installationWork } from '@librechat/data-schemas';
 import type {
   PullRequestProvider,
   TPullRequestConnection,
@@ -172,7 +172,8 @@ export function createPullRequestConnectionHandlers(deps: {
         fail(res, 'invalid_state', claims.flowId);
         return;
       }
-      const finish = () => finishCallback(res, claims, code);
+      /* TENANT-ONLY: the provider's redirect carries no session: its signed state says whose it is. */
+      const finish = () => installationWork('sign-in', () => finishCallback(res, claims, code));
       if (claims.tenantId && current == null) {
         await tenantStorage.run({ tenantId: claims.tenantId }, finish);
         return;

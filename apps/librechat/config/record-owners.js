@@ -6,7 +6,8 @@
  *
  *   PERSON        one person's: `field` names them, `holds` says how.
  *   SHARED        one person's, read by others through what `grant` says.
- *   TEAM          what a group of the installation's people owns, with no owner field yet.
+ *   TEAM          what a group of the installation's people owns. A team's records name it by `field` (and `member` the person a
+ *                 row is about, who may ask for their own); a group or a role, which has no owner field, says why instead.
  *   INSTALLATION  the installation's own, nobody's.
  *
  * `holds`: `objectId` or `string` (the account id, stored that way), `email`, `ownerHash` (a hash of the account id and the
@@ -181,11 +182,6 @@ const PERSON = {
     holds: 'objectId',
     why: "an upload into a skill; a synced skill's author is no account",
   },
-  veramemberships: {
-    field: 'userId',
-    holds: 'objectId',
-    why: 'their place in a team; the rest of the team reads that they are in it, and `invitedBy` names who asked them',
-  },
   tenantguests: {
     field: 'userId',
     holds: 'string',
@@ -338,10 +334,19 @@ const SHARED = {
 };
 
 const TEAM = {
+  verateams: {
+    field: '_id',
+    holds: 'teamId',
+    why: 'a team: its name and roles; `createdBy` names who made it, pseudonymised when they are erased',
+  },
+  veramemberships: {
+    field: 'teamId',
+    member: 'userId',
+    holds: 'teamId',
+    why: 'who is in a team, read by the team; a person reads their own rows, and `invitedBy` names who asked them',
+  },
   roles: "a role's permissions, for everyone who has it",
   groups: 'a set of people, local or from the directory',
-  verateams:
-    'a team: its name and roles; `createdBy` names who made it, pseudonymised when they are erased',
   configs:
     "settings overrides of a role, a group or everyone; a `user` row is one person's, named by `principalId`, but an administrator writes it",
   systemgrants:

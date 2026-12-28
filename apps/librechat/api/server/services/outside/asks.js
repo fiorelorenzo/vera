@@ -196,7 +196,7 @@ async function admit(claim) {
     }
   }
   if (words) {
-    await askModel().deleteOne({ _id });
+    await askModel().deleteOne({ _id, userId });
     throw Object.assign(new Problem(words), { limited: true });
   }
 }
@@ -220,7 +220,7 @@ async function ask(person, { voice, question }, context) {
   try {
     await context.writing('write', conversationId);
   } catch (error) {
-    await askModel().deleteOne({ askId });
+    await askModel().deleteOne({ askId, userId: person.id });
     throw error;
   }
   const from = FROM[(process.env.TENANT_DEFAULT_LOCALE ?? '').slice(0, 2)] ?? FROM.en;
@@ -252,14 +252,14 @@ async function ask(person, { voice, question }, context) {
       throw error;
     }
     logger.warn(`[outside] a voice could not be asked: ${error.code}`);
-    await askModel().deleteOne({ askId });
+    await askModel().deleteOne({ askId, userId: person.id });
     throw new Problem('The voice could not be asked now. Try again later.');
   }
   const made = {
     responseMessageId: started.responseMessageId ?? null,
     generation: started.generationCreatedAt ?? null,
   };
-  await askModel().updateOne({ askId }, made);
+  await askModel().updateOne({ askId, userId: person.id }, made);
   return outcome({ ...record, ...made }, deadline);
 }
 

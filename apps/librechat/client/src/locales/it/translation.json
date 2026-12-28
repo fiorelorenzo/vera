@@ -5546,6 +5546,8 @@
   "com_tenant_settings_signin_link": "Link di accesso",
   "com_tenant_settings_cw_state_failing": "Non funziona",
   "com_tenant_settings_cw_state_failing_unknown": "nessun motivo indicato",
+  "com_tenant_settings_cw_state_no_answer": "Non risponde da {{when}}. I suoi strumenti restano.",
+  "com_tenant_settings_cw_state_refused": "Rifiuta la nostra chiave. Salvane una nuova. I suoi strumenti restano.",
   "com_tenant_settings_cw_state_key": "Chiave mancante",
   "com_tenant_settings_cw_state_sign_in": "Accesso mancante",
   "com_tenant_settings_cw_state_unchecked": "Non controllato",
@@ -10053,5 +10055,18 @@
   "com_teams_owned_memory_one": "1 ricordo comune",
   "com_teams_owned_memory_other": "{{count}} ricordi comuni",
   "com_teams_role_invited_with": "Annulla prima gli inviti che lo danno: {{addresses}}.",
-  "com_teams_link_way_back": "Se finisci sulla pagina di accesso, riapri il link nella mail: ti riporta qui."
+  "com_teams_link_way_back": "Se finisci sulla pagina di accesso, riapri il link nella mail: ti riporta qui.",
+  "com_guide_title": "Guida",
+  "com_guide_search": "Cerca nella guida",
+  "com_guide_group_use": "Usare {{0}}",
+  "com_guide_loading": "Carico la guida",
+  "com_guide_group_administer": "Amministrare",
+  "com_guide_help": "Guida su questo",
+  "com_guide_open_full": "Apri nella guida",
+  "com_guide_back": "Torna all'elenco",
+  "com_guide_found": "Pagine trovate: {{0}}",
+  "com_guide_none": "Nessuna pagina ha queste parole.",
+  "com_guide_failed": "Non riesco a caricare la guida.",
+  "com_guide_missing": "Questa pagina non è nella tua guida.",
+  "com_guide_first_chat": "Leggi nella guida: La prima chat"
 }

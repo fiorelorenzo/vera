@@ -61,7 +61,10 @@ export function createChannelCleanupRuntime(deps: ChannelCleanupDependencies) {
             for (const target of runs.runs) {
               if (stopped) break;
               await tenantStorage.run(
-                { tenantId: target.tenantId === '_' ? undefined : target.tenantId },
+                {
+                  tenantId: target.tenantId === '_' ? undefined : target.tenantId,
+                  installation: 'timed-job',
+                },
                 async () => {
                   try {
                     const run = await deps.storage.read(
@@ -104,7 +107,11 @@ export function createChannelCleanupRuntime(deps: ChannelCleanupDependencies) {
             }
             for (const target of deleting.channels) {
               if (stopped) break;
-              await tenantStorage.run({ tenantId: target.tenantId || undefined }, async () => {
+              const job = {
+                tenantId: target.tenantId || undefined,
+                installation: 'timed-job' as const,
+              };
+              await tenantStorage.run(job, async () => {
                 try {
                   const channel = await deps.channels.getAgentChannelMetadata(target.channelId);
                   if (channel?.status !== 'deleting') return;

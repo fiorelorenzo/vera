@@ -10,7 +10,7 @@ import { appendFileSync, existsSync, readFileSync } from 'fs';
 import { SourceMap } from 'module';
 import { dirname, isAbsolute, resolve } from 'path';
 import mongoose from 'mongoose';
-import { documentOwners, filterOwners, ownerGap, ownerOf, OWNER_EXCEPTIONS } from './owner';
+import { documentOwners, filterOwners, gapOf, ownerOf, OWNER_EXCEPTIONS } from './owner';
 import type { OwnerGap } from './owner';
 import { SYSTEM_TENANT_ID, tenantStorage } from '~/config/tenantContext';
 import { CONTEXT_FREE_EVENT } from '~/config/requestLogContext';
@@ -194,7 +194,7 @@ function judge(
       return;
     }
     const person = context?.userId;
-    const why = ownerGap(owner, named(owner.field), person);
+    const why = gapOf(owner, named, person);
     const excepted = why && OWNER_EXCEPTIONS.some((one) => one.of === collection && !one.from);
     if (!why || excepted) {
       return;
