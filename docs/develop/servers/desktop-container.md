@@ -1,6 +1,6 @@
 # The desktop container
 
-**EXPERIMENTAL.** The workspace service can open one (`features.desktop`), but nothing in Vera does yet: there is no route and no tool, and no release publishes the image.
+**EXPERIMENTAL.** A voice can work in one through five tools (`features.desktop`, [The tools](#the-tools)). There is no take over yet, and no release publishes the image.
 
 A throwaway desktop for one app and one document: LibreOffice (Writer, Calc or Impress) on its own X display, the desktop controller of [NVIDIA NOCA](https://github.com/NVIDIA/NOCA) (Apache 2.0, installed from source at a pinned commit, its licence and notices in `/opt/noca`), and a front of our own, which is the one way in. It has no network and writes nothing on the host.
 
@@ -10,7 +10,7 @@ A throwaway desktop for one app and one document: LibreOffice (Writer, Calc or I
 | the controller (NOCA's `computer_controller`) | python | `127.0.0.1:8000` of a container with no other interface, TLS, its own token |
 | Xtigervnc, the session and accessibility buses, openbox, LibreOffice | | unix sockets in `/tmp` only; no VNC port |
 
-`deploy/desktop-container/entrypoint.mjs` starts the display, the buses, the window manager and the controller, then the front, and waits. LibreOffice starts only when its document arrives (`PUT /document`), and the desktop is ready once its window shows. When any of them exits, LibreOffice closed by its own menu included, the container says `desktop: <which> exited` on stderr and ends; once the document showed, it ends 20 seconds later, so that what was saved is taken out first. Closing the document (Ctrl+W, File > Close) ends it in the same way, with `desktop: the document was closed` (`deploy/desktop-container/watch.py`); a dialog, a print preview, a second window of the document or saving it under another name does not. The controller's certificate and token are made at each start. LibreOffice's home is the document directory, so "Save" of a new document and "Save as" start where a saved file is taken out from.
+`deploy/desktop-container/entrypoint.mjs` starts the display, the buses, the window manager and the controller, then the front, and waits. LibreOffice starts only when its document arrives (`PUT /document`), and the desktop is ready once its window shows, or once a question it asks before the document has stayed up two seconds (the import settings of a CSV, a password). Whether to update a presentation's links is never among them: the watcher answers it. When any of them exits, LibreOffice closed by its own menu included, the container says `desktop: <which> exited` on stderr and ends; once the document showed, it ends 20 seconds later, so that what was saved is taken out first. Closing the document (Ctrl+W, File > Close) ends it in the same way, with `desktop: the document was closed` (`deploy/desktop-container/watch.py`); a dialog, a print preview, a second window of the document or saving it under another name does not. The controller's certificate and token are made at each start. LibreOffice's home is the document directory, so "Save" of a new document and "Save as" start where a saved file is taken out from.
 
 ## Build
 
@@ -68,7 +68,48 @@ What was saved in the app and not copied back outlives the desktop for **24 hour
 - The next opening by the same person and voice is told of it (which file, when it was saved, until when, whether it replaces the original) and does nothing else until it is taken up (`draft: "resume"`) or left (`draft: "discard"`, which deletes it once the desktop asked for is there). Taken up, it keeps the saving rule of its first opening.
 - It is deleted when it is copied back or left, when the file is saved back to what the folder holds, and after its day, also when nobody opens anything (the service stays up while a draft is kept; one stopped by hand deletes it at its next start, and never offers an old one).
 - Ending a person's access closes their desktops and keeps the draft, like their files, for what is left of its day. Erasing them deletes it, and their export holds it while it is kept.
-- **A temporary chat keeps none**: the caller says so (`temporary: true`) and no draft is written, offered or removed. It never shares a desktop with a normal chat: an opening whose `temporary` differs from the open desktop's is refused. The head's mark (`vera/temporary`) does not reach a desktop yet: the tools that will open one have to pass it on. A copy back writes into the folder, as `workspace_write` does in a temporary chat.
+- **A temporary chat keeps none**: the caller says so (`temporary: true`) and no draft is written, offered or removed. It never shares a desktop with a normal chat: an opening whose `temporary` differs from the open desktop's is refused. `desktop_open` passes on the head's mark (`vera/temporary`). A copy back writes into the folder, as `workspace_write` does in a temporary chat.
+
+## The tools
+
+A voice has them by mounting a server named `desktop`, the workspace service's second address: the same port, bearer and signed identity as `workspace`, on a path of its own.
+
+```yaml
+servers:
+  - name: desktop
+    transport: { kind: streamable-http, url: "http://127.0.0.1:8330/desktop/mcp" }
+    auth: { kind: header, header: Authorization, ref: WORKSPACE_API_KEY, scheme: Bearer }
+    chatMenu: false
+    timeout: 120000
+    identity: <who the workspace server acts as>
+voices:
+  - servers: [workspace, desktop]
+```
+
+With `features.desktop` off the address lists no tool, and a tenant file whose voice mounts it does not load. None of them is eager, so a voice finds them with `tool_search`; none takes a desktop's id, a person, a voice or an address. Which desktop it is comes from the signed person and voice and from the conversation: another chat of the same person and voice is told it is open elsewhere, and can only close it.
+
+| Tool | What it does |
+| --- | --- |
+| `desktop_open` | a file of the voice's folder (`path`), an empty document (`app`) or a draft, with the saving rule (`replace`, `as`). A dialog before the document is read at once |
+| `desktop_look` | with `find`, the controls whose role, name or content hold the words; without, a picture of the whole screen, and a dialog's controls |
+| `desktop_act` | `press`, `select`, `type` or `keys`, on a control by its `name` (and `role`), or by a point `x`, `y` of the last picture |
+| `desktop_save` | Ctrl+S in the app, then the copy back; `file` copies another saved file (a PDF export). A question of the app (keep the CSV format) comes back to be answered first |
+| `desktop_close` | closes it; what was saved and not copied stays as a draft |
+
+**An action is chosen from a reading** (`src/services/workspace/desktop-tools.mjs`): the windows there were, dialogs included, and for a name what a snapshot of the front one held. Before anything is sent the windows are asked again:
+
+- **They changed**: the action is not done and the new reading comes back (the picture, and a dialog's controls).
+- **The controller refused it as stale** with nothing sent: it is repeated once, only for the control of the same name, role and place, in the same windows.
+- **Its answer was lost** (no answer, a 5xx, an `unknown` result): it is never repeated, and the next action is refused until a new reading.
+- **After an action that was done**, the windows are asked once more, and a change is answered with the new reading. Where that look fails, the answer is still that it was done and must not be sent again, and the next action needs a new reading.
+
+A point is one of the last picture, and only until the next action. Readings give no coordinates: what LibreOffice's accessibility tree says of where a control is does not count its menu bar.
+
+**Consent.** No tool asks the person anything: in a desktop nothing can be paid, published, sent to anyone or deleted for good (no network, a copy of the file, the earlier version of a replaced one in the trash).
+
+**The helper.** A voice that mounts `desktop` is given a helper on `models.routing.desktopAgent` (unset, a faster model of the chat's provider), with these tools and the workspace's file tools, so that readings and pictures stay out of the main chat; the voice is told to hand it the work, and to run a script instead for what a script can do.
+
+**Record.** One line in the service's log for each call but `desktop_look` (`a desktop action`): the person's id, the voice, the tool, the kind of action and of control, how the control was chosen, how it ended and how long it took. No name, text or file of the document.
 
 ## Run
 
@@ -104,7 +145,7 @@ Every call carries `Authorization: Bearer <DESKTOP_TOKEN>`, except `GET /health`
 | --- | --- |
 | the document | `PUT /document?name=<name>` with its bytes, or `PUT /document?app=writer\|calc\|impress` for an empty one: taken once, then 409. `GET /document?name=<name>` gives back a plain file of the document directory, following no link. Both are bounded to 25 MiB, and a name is one file, never a path or a hidden name |
 | what was saved | `GET /documents`: `{ files: [{ name, size, modified }], ended }`, the plain files of the document directory (at most 100) and whether the document was closed |
-| look | `GET /health/ready`, `GET /accessibility/windows`, `GET /screenshot/`, `POST /accessibility/snapshot`, `POST /accessibility/search` |
+| look | `GET /health/ready`, `GET /accessibility/windows`, `GET /accessibility/roots`, `GET /screenshot/`, `POST /accessibility/snapshot`, `POST /accessibility/search` |
 | act | `POST /actions`, `POST /accessibility/action`, `POST /mouse/click`, `/mouse/moveTo`, `/mouse/drag`, `/mouse/scroll`, `POST /keyboard/type`, `/keyboard/keyPress`, `/keyboard/hotkey`, `/keyboard/keyDownUp` |
 
 The bodies and answers are the controller's own (its `controllers/docs/computer.md`); an action is bound to the `state_id` of an earlier look, and a window that changed since answers 409 `state_stale`. Two things a caller has to allow for:
@@ -114,7 +155,7 @@ The bodies and answers are the controller's own (its `controllers/docs/computer.
 
 ## What a hostile document can reach
 
-LibreOffice runs with macros and scripts off, no embedded object or DDE link activated, no linked content loaded and no offer to load it, and no presentation remote control (`deploy/desktop-container/lockdown.xcd`, every setting final, so neither a document nor a user profile changes it).
+LibreOffice runs with macros and scripts off, no link updated in Calc or Writer (DDE included), no linked content loaded and no offer to load it, and no presentation remote control (`deploy/desktop-container/lockdown.xcd`, every setting final, so neither a document nor a user profile changes it). Impress and Draw have no setting against updating links: they ask, with yes as the default, and the watcher answers no before the desktop is handed to anyone (`watch.py`). Embedded objects stay usable, since a chart is one and LibreOffice aborts on inserting a chart without them.
 
 Treat that as the first line only and assume a document can take LibreOffice over. **Everything in the container is one user, so it then owns the whole container**: without a capability or a setuid program the parts cannot run as different users. It can read the bearer (from `/proc/1/environ`), the controller's token and key, and the documents; it can stand in for the front, open as many connections to the service as it likes and lie in what it answers. So:
 
@@ -127,14 +168,13 @@ It reaches nothing: there is no network, no other desktop's socket and no file o
 
 ## Not there yet
 
-- Tools for the model, and any route.
 - Taking over its screen: the X server has no VNC port.
-- Settings, roles and `doctor` for it, and publishing the image with a release.
-- A file that shows no document window is not supported: a CSV (import settings), a password, a broken file LibreOffice refuses. The container ends after 60 seconds and says so. A broken file it can read as text opens as text.
+- Settings, roles and `doctor` for it, and publishing the image with a release. Until the roles, everyone who holds a voice that mounts `desktop` can open one.
+- A file LibreOffice refuses shows its error dialog, which is all there is to read. A broken file it can read as text opens as text.
 
 ## Test
 
-`deploy/desktop-container/front.test.mjs`, `document.test.mjs` and `src/services/workspace/desktop.test.mjs` (the service against a fake engine behind the real guard, files in and out and drafts included) and `desktop-server.test.mjs` (the real service and what it removes) need no Docker. The real image is exercised by `container.test.mjs` (the image under the shape above), `src/services/workspace/desktop-docker.test.mjs` (two tenants, two people, what a desktop can write, a flood of connections, a full tmpfs, a hostile desktop, a service killed; a file of a voice's folder in, edited and back, and its draft) and the runtime conformance suite; each is off unless `VERA_TEST_DESKTOP_IMAGE` names an image, and the nightly's `desktop` lane builds one and runs them.
+`deploy/desktop-container/front.test.mjs`, `document.test.mjs` and `src/services/workspace/desktop.test.mjs` (the service against a fake engine behind the real guard, files in and out and drafts included), `desktop-tools.test.mjs` (the tools over it, against a fake app) and `desktop-server.test.mjs` (the real service and what it removes) need no Docker. `src/services/workspace/desktop-tools-docker.test.mjs` is the tools on a real LibreOffice: a chart added to a sheet and saved, a CSV imported, a dialog that opens between a look and an action. The real image is exercised by `container.test.mjs` (the image under the shape above), `src/services/workspace/desktop-docker.test.mjs` (two tenants, two people, what a desktop can write, a flood of connections, a full tmpfs, a hostile desktop, a service killed; a file of a voice's folder in, edited and back, and its draft) and the runtime conformance suite; each is off unless `VERA_TEST_DESKTOP_IMAGE` names an image, and the nightly's `desktop` lane builds one and runs them.
 
 ```sh
 VERA_TEST_DESKTOP_IMAGE=vera-desktop:noca0.0.2 node --import ./deploy/test-sandbox/setup.mjs --test src/services/workspace/desktop-docker.test.mjs

@@ -187,7 +187,7 @@ function blockFlags(tenant) {
     secondRead: serviceModelRef(tenant, "secondRead") !== undefined,
     // Each voice another one hands work to, and the model such a run takes.
     delegatedModels: Object.keys(delegatedRuns(tenant)).length > 0,
-    helperJobs: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false,
+    helperJobs: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false || tenant.features?.desktop === true,
     timezone: tenant.locale.timezone !== undefined,
     mail: tenant.mail !== undefined,
     // The head loads deployment skills when there is any directory to load (the product's trees, the learned ones, or both).
@@ -285,7 +285,7 @@ const voiceAgentsValue = (tenant, agentIds) => {
   return `'${JSON.stringify(byAgent).replaceAll("'", "\\u0027")}'`;
 };
 
-/** `TENANT_HELPER_JOBS`: `{ "<helper agent id>": "browser" | "reading" }`, the job of each helper agent, which the Settings service answers a model for. */
+/** `TENANT_HELPER_JOBS`: `{ "<helper agent id>": "browser" | "reading" | "desktop" }`, the job of each helper agent, which the Settings service answers a model for. */
 const helperJobsOf = (tenant, agentIds) =>
   Object.fromEntries(
     Object.entries(agentIds ?? {}).flatMap(([id, agent]) => {

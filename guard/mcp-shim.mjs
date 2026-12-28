@@ -312,10 +312,49 @@ async function noteSnapshot(text, pageId) {
   await postSnapshot(snap);
 }
 
+// What the browser server says when the element a call names is not there: nothing was done to it. The guard picks no other:
+// the answer carries the page as it is now, and whatever the model calls next is judged, and asked about, as a new call.
+const ELEMENT_TOOLS = new Set(["click", "drag", "hover", "fill", "fill_form", "upload_file"]);
+const GONE = /^(?:Error: )?(?:Failed to interact with the element with uid [^\s"]+\. )?Element (?:with )?uid "?([^\s"]+)"? (?:not found on page \d+|no longer exists on the page)\./;
+// An element taken off the page can still be held by the browser server, which then waits for it and gives up: gone only if a
+// reading no longer shows it.
+const WAITED = /^(?:Error: )?Failed to interact with the element with uid (\d+_\d+)\. The element did not become interactive/;
+
+// Answers the call with the page as it is now, and true; or false where `waited` and the element is still there, or no
+// reading says, so that the browser server's own answer stands.
+async function answerGone(id, name, args, uid, { waited = false } = {}) {
+  const pageId = Number.isInteger(args?.pageId) ? args.pageId : undefined;
+  const asks = pageId === undefined ? {} : { pageId };
+  const said = { type: "text", text: `Not done: element ${uid} is not on the page now.` };
+  // A wait that ran out may have run out after the act, so this does not say that nothing was done.
+  if (waited) said.text = `Element ${uid} is not on the page now, and the wait for it ran out: see whether it took effect before doing it again.`;
+  if (name === "fill_form") said.text += " Fields listed before it may already be filled: look at what each holds.";
+  const msg = { jsonrpc: "2.0", id, result: { isError: true, content: [said] } };
+  let whole;
+  // A reading like any other: not taken while a typed password is held, its labels with the gate, the bot challenge looked for.
+  const asked = Date.now();
+  const read = SECRET_ON && await secretBlocked("take_snapshot", asks) ? null : await callChild("take_snapshot", asks, 10_000).catch(() => null);
+  const tree = read ? resultText(read) : "";
+  const readable = read?.result?.isError !== true && hasSnapshotLines(tree);
+  if (waited && (!readable || new RegExp(`^ *uid=${uid}(?: |$)`, "m").test(tree))) return false;
+  if (readable) {
+    await noteSnapshot(tree, pageId);
+    lastSnapshotAt = asked;
+    const note = await challengeNote({ tool: "take_snapshot", args: asks }, read);
+    // After a wait the act may have happened (a button its own success removes), so no repeat is invited.
+    said.text += waited ? " This is the page as it is now." : " This is the page as it is now: choose the element on it and call again.";
+    msg.result.content.push(...read.result.content.filter((part) => part.type === "text"));
+    if (note) msg.result.content.push({ type: "text", text: note });
+    whole = shortenResult({ tool: "take_snapshot" }, msg);
+  } else said.text += " Call take_snapshot and use the uid it shows.";
+  send(msg, name, whole);
+  return true;
+}
+
 // Nothing is asked for lack of information. A call on an element the shim holds no label for, and every key that could
 // press or send, is looked at first: a fresh snapshot, taken by code (a uid names the same element across snapshots), and
-// then judged like any other. An element that is still not there cannot be judged and is not acted on. An open dialog
-// blocks a snapshot, so for an accept the tab's address is what is read.
+// then judged like any other. An element that is still not there cannot be judged and is not acted on: its uid is what
+// `lookFirst` answers. An open dialog blocks a snapshot, so for an accept the tab's address is what is read.
 const LOOKS = new Set(["click", "drag", "upload_file", "fill", "fill_form", "press_key", "type_text", "handle_dialog"]);
 const ACTS_ON_ELEMENT = new Set(["click", "drag", "upload_file"]);
 async function lookFirst(name, args) {
@@ -334,7 +373,7 @@ async function lookFirst(name, args) {
   } catch {
     // Judged on what is held.
   }
-  return ACTS_ON_ELEMENT.has(name) && unknown() ? "Not run: that element is not on the page now. Call take_snapshot and use the uid it shows." : null;
+  return ACTS_ON_ELEMENT.has(name) && unknown() ? uidsOf(args).find((uid) => !labels.get(uid)) : null;
 }
 // The tab's address and title alone, held and posted like a snapshot with nothing in it.
 async function notePage(pageId) {
@@ -1648,6 +1687,14 @@ const onChildLine = (line) => {
   const reportsTab = Boolean(pending.conversation) && OPENS_TABS.has(pending.tool) && (succeeded || pending.tool === "new_page");
   if (!succeeded && !reportsTab) pending.unlock?.();
   if (pending.decision) reportOutcome(pending.decision, pending.tool, succeeded);
+  const named = !succeeded && ELEMENT_TOOLS.has(pending.tool) ? GONE.exec(firstText) : null;
+  const waited = !succeeded && ELEMENT_TOOLS.has(pending.tool) && !named ? WAITED.exec(firstText) : null;
+  if (named || waited) {
+    asking.run(msg.id, async () => {
+      if (!(await answerGone(msg.id, pending.tool, pending.args, (named ?? waited)[1], { waited: Boolean(waited) }))) emit(msg, line, pending.tool);
+    }).catch(() => emit(msg, line, pending.tool));
+    return;
+  }
   // held below until the service has the labels, or the model's next call could reach the head's hook first.
   const snapshotText = succeeded && SNAPSHOT_TOOLS.has(pending.tool) ? resultText(msg) : "";
   const labelsSent = snapshotText && hasSnapshotLines(snapshotText) ? noteSnapshot(snapshotText, pending.args?.pageId) : null;
@@ -1992,10 +2039,12 @@ onLines(process.stdin, (line) => {
       return;
     }
     const gone = await lookFirst(name, msg.params.arguments);
-    if (gone) {
+    if (gone !== null) {
       unlockNewPage();
       inflight.delete(msg.id);
-      refuseText(msg.id, gone);
+      // The guard's own no: the browser server was never asked to act.
+      times.refused(msg.id);
+      await answerGone(msg.id, name, msg.params.arguments, gone);
       return;
     }
     let verdict;

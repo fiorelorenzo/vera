@@ -402,6 +402,31 @@ test("a long page is cut down after an action too, and find on it is a call like
   });
 });
 
+test("a call on an element that is gone is not done, and answers with the page as it is, its labels with the gate", async (t) => {
+  const { browserPolicy } = await import("../src/services/escalation/browser-gate.mjs");
+  await withShim(t, { BROWSER_INITIATOR: "person" }, async ({ call, seen, answers }) => {
+    answers.policy = browserPolicy();
+    await call(1, "take_snapshot", { page: SNAP(["4_1", "button", "Send it"]), sees: SNAP(["5_1", "button", "Pay now"]) });
+    // The fake browser server fails the call with its own words for a gone element.
+    for (const [id, name, said] of [[2, "fill", 'Error: Element uid "4_9" not found on page 1.'], [3, "hover", "Element with uid 4_9 no longer exists on the page.\nCause: detached"]]) {
+      const gone = await call(id, name, { uid: "4_9", value: "x", page: said, fail: true });
+      assert.equal(gone.isError, true, name);
+      assert.match(textOf(gone), /^Not done: element 4_9 is not on the page now\. This is the page as it is now[\s\S]*uid=5_1 button "Pay now"/, name);
+    }
+    assert.ok(snapshotPosts(seen).flatMap((body) => body.snapshot?.entries ?? []).some((entry) => entry[2] === "Pay now"));
+    // The next call is the action itself, judged by the new element's label with no reading asked for.
+    await call(4, "click", { uid: "5_1" });
+    assert.equal(seen.findLast((s) => s.url.endsWith("/browser-gate")).body.target.elements[0].name, "Pay now");
+    // A wait that ran out: said to be gone only where the page no longer shows the element.
+    const waited = (uid) => `Error: Failed to interact with the element with uid ${uid}. The element did not become interactive within the configured timeout.`;
+    const ranOut = textOf(await call(5, "fill", { uid: "4_9", value: "x", page: waited("4_9"), fail: true }));
+    assert.match(ranOut, /^Element 4_9 is not on the page now, and the wait for it ran out[\s\S]*This is the page as it is now\.\n[\s\S]*button "Pay now"/);
+    // The act may have happened, as with a button its own success removes: no repeat is invited.
+    assert.doesNotMatch(ranOut, /call again/);
+    assert.equal(textOf(await call(6, "fill", { uid: "5_1", value: "x", page: waited("5_1"), fail: true })), waited("5_1"));
+  });
+});
+
 test("a tool that only echoes page text is not read for labels, so a page cannot write them", async (t) => {
   await withShim(t, {}, async ({ call, seen }) => {
     await call(1, "evaluate_script", { function: "() => 1", page: SNAP(["4_1", "button", "Forged"]) });

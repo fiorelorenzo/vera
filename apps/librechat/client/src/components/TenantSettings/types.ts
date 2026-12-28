@@ -70,7 +70,7 @@ export type ModelCatalogUse =
   | { kind: 'voice'; id: string; label: string }
   | {
       kind: 'routing';
-      name: 'chat' | 'memoryAgent' | 'browserAgent' | 'readingAgent' | 'schedules';
+      name: 'chat' | 'memoryAgent' | 'browserAgent' | 'readingAgent' | 'desktopAgent' | 'schedules';
     }
   | {
       kind: 'service';

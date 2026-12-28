@@ -11,7 +11,9 @@
 // the client says it gave it up (`notifications/cancelled`) or closes the connection; a tool watches `ctx.signal`.
 //
 // A service that keeps what a chat says passes `temporaryReads`, the tools a temporary chat may still call: any other call the head marked as a temporary chat's is
-// refused before it runs (`../../shared/temporary-chat.mjs`), a tool added later included.
+// refused before it runs (`../../shared/temporary-chat.mjs`), a tool added later included. A call without that list is told of the mark as `ctx.temporary`.
+//
+// `mounts` serves more MCP servers beside the first, each on a path of its own behind the same bearer: `{ "<path>": { serverName, tools, call } }`.
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { PROBE } from "../../secrets/identity.mjs";
@@ -32,7 +34,7 @@ const event = (message) => `event: message\ndata: ${JSON.stringify(message)}\n\n
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * @param {{serverName: string, tools: object[], probes?: string[], call: (name: string, args: object, ctx: {conversationId: string|null, headers: Record<string, unknown>, progress?: (message: string) => void, signal?: AbortSignal}) => Promise<{isError?: boolean, text: string, image?: {data: string, mimeType: string}, surface?: {title?: string, messages: object[]}, structured?: object}>}} handlers
+ * @param {{serverName: string, tools: object[], probes?: string[], call: (name: string, args: object, ctx: {conversationId: string|null, temporary: boolean, headers: Record<string, unknown>, progress?: (message: string) => void, signal?: AbortSignal}) => Promise<{isError?: boolean, text: string, image?: {data: string, mimeType: string}, surface?: {title?: string, messages: object[]}, structured?: object}>}} handlers
  *   `probes`: the tools `doctor`'s check calls, on which the operator's key is taken too (`PROBE`)
  */
 export function createRpcHandler({ serverName, tools, call, probes = [], temporaryReads }) {
@@ -44,14 +46,15 @@ export function createRpcHandler({ serverName, tools, call, probes = [], tempora
     if (method === "notifications/initialized") return { notification: true };
     if (method === "tools/list") return { body: rpcResult(id, { tools }) };
     if (method === "tools/call") {
-      if (temporaryReads && takeTemporary(params) && !temporaryReads.includes(params?.name)) {
+      const temporary = takeTemporary(params);
+      if (temporary && temporaryReads && !temporaryReads.includes(params?.name)) {
         return { body: rpcResult(id, { content: [{ type: "text", text: TEMPORARY_REFUSAL }], isError: true }) };
       }
       // LibreChat tells an MCP server which conversation a call belongs to; anything that is not
       // shaped like its id is treated as absent rather than recorded as a target.
       const claimed = String(params?._meta?.["librechat/conversationId"] ?? "").trim();
       const conversationId = UUID.test(claimed) ? claimed : null;
-      const { isError, text, image, surface, structured } = await call(params?.name, params?.arguments ?? {}, { conversationId, headers: probes.includes(params?.name) ? { ...headers, [PROBE]: true } : headers, progress, signal });
+      const { isError, text, image, surface, structured } = await call(params?.name, params?.arguments ?? {}, { conversationId, temporary, headers: probes.includes(params?.name) ? { ...headers, [PROBE]: true } : headers, progress, signal });
       // `image` ({ data: base64, mimeType }) is an MCP image content item after the text, for a tool that shows the model a picture.
       return { body: rpcResult(id, { content: [{ type: "text", text }, ...(image ? [{ type: "image", data: image.data, mimeType: image.mimeType }] : [])], isError: Boolean(isError), ...(surface ? { _meta: { "org.a2ui/ui": surface } } : {}), ...(structured ? { structuredContent: structured } : {}) }) };
     }
@@ -62,8 +65,11 @@ export function createRpcHandler({ serverName, tools, call, probes = [], tempora
 }
 
 /** `erase` is the service's erasure route (`../../erasure/route.mjs`), which is judged by the signed identity alone, so it comes before the bearer. */
-export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys = {}, serverName, tools, call, probes, temporaryReads, status, http, erase, signed, caller, onListening }) {
-  const rpc = createRpcHandler({ serverName, tools, call, probes, temporaryReads });
+export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys = {}, serverName, tools, call, probes, temporaryReads, status, http, erase, signed, caller, onListening, mounts = {} }) {
+  const rpcs = new Map([
+    [path, createRpcHandler({ serverName, tools, call, probes, temporaryReads })],
+    ...Object.entries(mounts).map(([at, mounted]) => [at, createRpcHandler(mounted)]),
+  ]);
   /** `<whose>\0<session, where the client names one>\0<request id>` -> what stops it. A request id is one client's, and each person has a client of their own. */
   const running = new Map();
   const runKey = (headers, id) => {
@@ -96,7 +102,8 @@ export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, keys 
     if (signed && (await signed(req, res))) return;
     const isStatus = Boolean(status) && req.method === "GET" && req.url === "/status";
     const isApi = Boolean(http) && String(req.url).startsWith("/v1/");
-    if (req.url !== path && !isStatus && !isApi) return json(res, 404, { error: "not found" });
+    const rpc = rpcs.get(req.url);
+    if (!rpc && !isStatus && !isApi) return json(res, 404, { error: "not found" });
     const auth = req.headers.authorization || "";
     const presented = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
     const expected = isApi && Object.hasOwn(keys, req.url) ? keys[req.url]() : token;
