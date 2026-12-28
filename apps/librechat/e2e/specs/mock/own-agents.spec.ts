@@ -126,7 +126,9 @@ test('an agent of one’s own is made, talked to, changed and deleted', async ({
   await page.getByRole('button', { name: 'Create agent' }).click();
   await expect(page).toHaveURL(/\/agents\/own-[0-9a-f]{24}$/);
   const sheet = page.url();
-  await expect(page.getByText('Saved. You can talk to it now.')).toBeVisible();
+  await expect(
+    page.getByTestId('own-agent-sheet').getByText('Saved. You can talk to it now.'),
+  ).toBeVisible();
 
   await page.getByRole('button', { name: 'Talk to it' }).click();
   await expect(page).toHaveURL(/\/c\/new/);
