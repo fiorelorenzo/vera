@@ -718,16 +718,17 @@ function createErasures(deps) {
 
   /** An administrator asks again now, without waiting for the next turn. */
   async function retry(ref) {
-    const job = await Jobs.findOne({ ref, state: { $in: OPEN } }, 'ref').lean();
+    const job = await installationWork('erasure', () =>
+      Jobs.findOne({ ref, state: { $in: OPEN } }, 'ref').lean(),
+    );
     return job ? run(ref) : get(ref);
   }
 
   /** The jobs whose turn has come, one after the other. */
   async function tick() {
-    const due = await Jobs.find(
-      { state: { $in: OPEN }, nextAttemptAt: { $lte: new Date(now()) } },
-      'ref',
-    ).lean();
+    const due = await installationWork('erasure', () =>
+      Jobs.find({ state: { $in: OPEN }, nextAttemptAt: { $lte: new Date(now()) } }, 'ref').lean(),
+    );
     for (const { ref } of due) {
       await run(ref).catch((error) =>
         logger.error(`[tenant/erasure] ${ref}: ${error?.message ?? error}`),

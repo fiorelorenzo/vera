@@ -503,15 +503,16 @@ function createExports(deps) {
   /** Removes the archives whose days ran out, and any file no job holds. */
   async function expire() {
     /** Outside the lease: nothing writes a ready one, and a preparation that takes long must not keep an expired archive on disk. */
-    const due = await Jobs.find(
-      { state: 'ready', expiresAt: { $lte: new Date(now()) } },
-      'ref',
-    ).lean();
+    const due = await installationWork('export', () =>
+      Jobs.find({ state: 'ready', expiresAt: { $lte: new Date(now()) } }, 'ref').lean(),
+    );
     for (const { ref } of due) {
       await removeFiles(ref);
-      await Jobs.updateOne(
-        { ref, state: 'ready' },
-        { $set: { state: 'expired' }, $unset: { ticket: '', ticketUntil: '' } },
+      await installationWork('export', () =>
+        Jobs.updateOne(
+          { ref, state: 'ready' },
+          { $set: { state: 'expired' }, $unset: { ticket: '', ticketUntil: '' } },
+        ),
       );
     }
     await alone(async () => {
@@ -543,10 +544,9 @@ function createExports(deps) {
     if (!deps.targets()) {
       return;
     }
-    const due = await Jobs.find(
-      { state: { $in: OPEN }, nextAttemptAt: { $lte: new Date(now()) } },
-      'ref',
-    ).lean();
+    const due = await installationWork('export', () =>
+      Jobs.find({ state: { $in: OPEN }, nextAttemptAt: { $lte: new Date(now()) } }, 'ref').lean(),
+    );
     for (const { ref } of due) {
       await run(ref).catch((error) =>
         logger.error(`[tenant/export] ${ref}: ${error?.message ?? error}`),

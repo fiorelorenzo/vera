@@ -1,5 +1,6 @@
 import type { Model } from 'mongoose';
 import type { IAgentCategory } from '~/types';
+import { installationWork } from '~/tenant/door';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 
 export function createAgentCategoryMethods(mongoose: typeof import('mongoose')): {
@@ -28,10 +29,12 @@ export function createAgentCategoryMethods(mongoose: typeof import('mongoose')):
     const Agent = mongoose.models.Agent;
 
     const [categoryCounts, categories] = await Promise.all([
-      Agent.aggregate([
-        { $match: { category: { $exists: true, $ne: null } } },
-        { $group: { _id: '$category', count: { $sum: 1 } } },
-      ]),
+      installationWork('metrics', () =>
+        Agent.aggregate([
+          { $match: { category: { $exists: true, $ne: null } } },
+          { $group: { _id: '$category', count: { $sum: 1 } } },
+        ]),
+      ),
       getActiveCategories(),
     ]);
 

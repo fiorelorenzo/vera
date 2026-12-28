@@ -189,7 +189,10 @@ function createReader({ person, contextOf, agents, now }) {
       )
       .limit(MAX_ITEMS)
       .toArray();
-    const chats = await withoutAsked(conversations.map((c) => c.conversationId));
+    const chats = await withoutAsked(
+      person.id,
+      conversations.map((c) => c.conversationId),
+    );
     const messages = await tenantCollection(mongoose.connection.collection('messages'))
       .find(
         {

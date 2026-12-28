@@ -335,10 +335,9 @@ function createInvites(deps) {
       return teamInvites().inspect(token);
     }
     const kind = kindOf(record);
-    const account = await User.findOne(
-      { email: record.email },
-      '_id role accessEndedAt guestExpiresAt',
-    ).lean();
+    const account = await installationWork('sign-in', () =>
+      User.findOne({ email: record.email }, '_id role accessEndedAt guestExpiresAt').lean(),
+    );
     if (kind === 'guest') {
       return liveGuest(account)
         ? {
