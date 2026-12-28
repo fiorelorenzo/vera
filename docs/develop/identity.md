@@ -167,7 +167,7 @@ A team may stand only on a **project** and on a **shared chat**: the access list
 | Take back from a made team | the thing's owner, or a member whose role there has `content.take` |
 | Take back from the installation's own team | the thing's owner |
 
-Membership is read at the write, not taken from the page that offered the team. A project is given to read or to edit, a chat to read. A request that names several changes is asked about all its teams before any of it is written, and one that only takes back from teams passes no owner's gate, so a member with `content.take` is answered there. With `features.teams` off both are refused and the list of who may see a thing names no team. Both are recorded (`acl.granted`, `acl.revoked`).
+Membership is read at the write, not taken from the page that offered the team. A project is given to read or to edit, a chat to read. A request that names several changes is asked about all its teams before any of it is written, and one that only takes back from teams passes no owner's gate, so a member with `content.take` is answered there. With `features.teams` off giving and a member's take-out are refused; the list of who may see a thing still names a team left from before, and its owner may still take the thing back, since that grant would open again with the feature. Both are recorded (`acl.granted`, `acl.revoked`).
 
 A project given to a made team **stays the person's**: the team holds a grant and nothing else, so the record, who manages it, erasure and ended access follow its owner as for any shared project. Making it the team's own comes later (LOR-2067, step 10).
 

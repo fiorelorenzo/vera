@@ -8,7 +8,8 @@
  *   installation's own team, which any account of the installation may;
  * - **take back**: the thing's owner, or somebody whose role in that made team has `content.take`.
  *
- * Membership is read at the write, never taken from the page that offered the team. With `features.teams` off everything is refused.
+ * Membership is read at the write, never taken from the page that offered the team. With `features.teams` off everything is refused but
+ * the owner taking their own thing back: a grant left from when teams were on would open again with them.
  * Both are audited as every other change of who reads something is (`acl.granted`, `acl.revoked`).
  */
 import { Types } from 'mongoose';
@@ -96,12 +97,9 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
     return { user, userId: String(user._id ?? user.id) };
   };
 
-  /** What every change asks first: teams on, a kind a team takes, ids that are ids. */
+  /** What every change asks first: a kind a team takes, ids that are ids. */
   function asked({ req, resourceType, resourceId, teamId }: TeamShare) {
     const actor = actorOf(req);
-    if (!deps.teamsOn(actor.user)) {
-      return notFound();
-    }
     const levels = LEVELS[resourceType];
     if (levels == null) {
       return refuse(400, 'team_not_for_this');
@@ -111,6 +109,13 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
     }
     return { ...actor, levels };
   }
+
+  /* An id in capitals names the same record, and the guard compares what is stored. */
+  const canonical = <T extends TeamShare>(share: T): T => ({
+    ...share,
+    resourceId: isId(share.resourceId) ? share.resourceId.toLowerCase() : share.resourceId,
+    teamId: isId(share.teamId) ? share.teamId.toLowerCase() : share.teamId,
+  });
 
   async function isOwner(userId: string, resourceType: ResourceType, resourceId: string) {
     if (resourceType === ResourceType.PROJECT) {
@@ -137,6 +142,9 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
   /** The team the actor may give this thing to, with the permission bits' role. */
   async function givable(share: TeamGrantShare) {
     const { user, userId, levels } = asked(share);
+    if (!deps.teamsOn(user)) {
+      return notFound();
+    }
     if (!levels.includes(share.accessRoleId)) {
       return refuse(400, 'team_level');
     }
@@ -174,6 +182,9 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
       return { user, userId };
     }
     /* Not theirs: a member who may take things out, of a team the thing was given to. Anybody else learns nothing. */
+    if (!deps.teamsOn(user)) {
+      return notFound();
+    }
     const team = await deps.findTeam(share.teamId);
     if (team == null || team.kind !== 'made') {
       return notFound();
@@ -227,10 +238,11 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
 
   return {
     async checkGrant(share) {
-      await givable(share);
+      await givable(canonical(share));
     },
 
-    async grantToTeam(share) {
+    async grantToTeam(asGiven) {
+      const share = canonical(asGiven);
       const { user, userId, team } = await givable(share);
       const { req, resourceType, resourceId, teamId, accessRoleId } = share;
       const role = (await deps.findRoleByIdentifier(accessRoleId)) ?? notFound();
@@ -270,10 +282,11 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
     },
 
     async checkRemoval(share) {
-      await takeable(share);
+      await takeable(canonical(share));
     },
 
-    async removeFromTeam(share) {
+    async removeFromTeam(asGiven) {
+      const share = canonical(asGiven);
       await takeable(share);
       const previous = snapshot(await entryOf(share));
       if (previous == null) {
