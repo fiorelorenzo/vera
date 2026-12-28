@@ -44,6 +44,14 @@ export function createToolApprovalGrantMethods(
     bindings: readonly ToolApprovalGrantBinding[],
   ) {
     if (bindings.length === 0) return [];
+    /* TENANT-ONLY: a grant remembered while its binding held the installation's tenant moves to the binding that does not. */
+    for (const { formerBinding, binding } of bindings) {
+      if (formerBinding == null) continue;
+      await mongoose.models.ToolApprovalGrant.updateMany(
+        { user: scope.userId, tenantId: scope.tenantId ?? null, binding: formerBinding },
+        { $set: { binding } },
+      );
+    }
     const recordsQuery = mongoose.models.ToolApprovalGrant.find({
       user: scope.userId,
       tenantId: scope.tenantId ?? null,

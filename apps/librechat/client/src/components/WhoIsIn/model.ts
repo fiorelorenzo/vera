@@ -62,6 +62,8 @@ export type MachineRecord = {
   name: string;
   createdAt: string;
   lastSeenAt: string | null;
+  /** When its key ends unless the machine is used before. */
+  endsAt?: string | null;
   revokedAt: string | null;
 };
 
@@ -175,6 +177,7 @@ export function entriesOf(sources: Sources, now = Date.now()): Entry[] {
         name: machine.name,
         since: machine.createdAt,
         lastUsed: machine.lastSeenAt,
+        ends: machine.endsAt ?? null,
         endedAt: machine.revokedAt,
         endedReason: machine.revokedAt ? 'closed' : null,
       }),

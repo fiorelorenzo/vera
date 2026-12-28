@@ -128,7 +128,7 @@ it('stops at once when the grant goes, and the chats of who lost it leave the pr
 
 it("tells a member of their own chats alone, never of the owner's activity or tracker links", async () => {
   const member = await account();
-  const project = await methods.createChatProject(owner, { name: 'Busy' });
+  const project = await methods.createChatProject(owner, { name: 'Busy', firstBrief: true });
   const id = String(project._id);
   await methods.updateChatProject(owner, id, {
     trackerLinks: [{ server: 'linear-acme', kind: 'linear', id: 'p1', name: 'Secret' }],
@@ -146,6 +146,7 @@ it("tells a member of their own chats alone, never of the owner's activity or tr
     expect(seen?.lastConversationId).toBeNull();
   }
   expect(one?.trackerLinks).toBeUndefined();
+  expect(one?.firstBriefUntil).toBeUndefined();
   expect((await methods.getChatProject(owner, id))?.conversationCount).toBe(1);
 });
 

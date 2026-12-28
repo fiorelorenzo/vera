@@ -27,6 +27,14 @@ const REQUEST_TTL_MS = 10 * 60 * 1000;
 const COLLECT_TTL_MS = 10 * 60 * 1000;
 /** A pairing row is removed long after every deadline above has passed. */
 const PAIRING_KEEP_MS = 2 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A key nobody used for this long has ended (LOR-1846); every use starts the count again. */
+const KEY_IDLE_MS = 90 * DAY_MS;
+const KEY_NOTICE_MS = 7 * DAY_MS;
+const KEY_SWEEP_EVERY_MS = 60 * 60 * 1000;
+/** What is said wherever an ended key is refused. */
+const KEY_ENDED_SENTENCE =
+  "This machine's key ended after 90 days without use: pair the machine again, from Connections, Machines in Vera.";
 const MAX_OPEN_TICKETS = 3;
 const MAX_AGENTS = 8;
 const MAX_NAME_CHARS = 60;
@@ -239,6 +247,36 @@ function parseHookStates(value) {
   return states;
 }
 
+/**
+ * When the count of a key's idle time last started: its last use, its last rotation or `endCountsFrom`, the day it was paired or,
+ * for a key made before keys had an end, the day the head first counted it.
+ */
+const countedFrom = (machine) =>
+  Math.max(
+    ...[machine.endCountsFrom, machine.lastSeenAt, machine.rotatedAt].map((at) =>
+      at ? new Date(at).getTime() : 0,
+    ),
+  );
+
+/** When the key ends unless it is used before; null for one not yet counted or already disconnected. */
+const endsAtOf = (machine) =>
+  machine.endCountsFrom == null || machine.revokedAt != null
+    ? null
+    : new Date(countedFrom(machine) + KEY_IDLE_MS);
+
+/** The `$or` of the machines whose key has not ended: `countedFrom` within the idle time, said to the database. */
+const notEnded = (now) => {
+  const since = new Date(now - KEY_IDLE_MS);
+  return [
+    /** A disconnected one is refused as disconnected, never as ended. */
+    { revokedAt: { $ne: null } },
+    { endCountsFrom: null },
+    { endCountsFrom: { $gt: since } },
+    { lastSeenAt: { $gt: since } },
+    { rotatedAt: { $gt: since } },
+  ];
+};
+
 const machineView = (machine) => ({
   id: machine.id,
   name: machine.name,
@@ -246,6 +284,7 @@ const machineView = (machine) => ({
   hostname: machine.hostname ?? null,
   createdAt: machine.createdAt,
   lastSeenAt: machine.lastSeenAt ?? null,
+  endsAt: endsAtOf(machine),
   lastSyncAt: machine.lastSyncAt ?? null,
   revokedAt: machine.revokedAt ?? null,
   skills: machine.skills ? { ...machine.skills, team: machine.skills.team ?? 0 } : null,
@@ -423,6 +462,10 @@ async function rotateKey(user, id) {
   const machine = await Machine.findOne(live).lean();
   if (!machine) {
     return null;
+  }
+  /* A new key would bring an ended one back: it is paired again, with the person approving it. */
+  if (endsAtOf(machine)?.getTime() <= Date.now()) {
+    return { refused: 'MACHINE_KEY_ENDED', message: KEY_ENDED_SENTENCE };
   }
   if (!machine.rotationHash) {
     return { refused: 'PAIR_AGAIN' };
@@ -728,6 +771,7 @@ async function insertMachine(pairing, key, rotationToken) {
     keyPrefix: key.slice(0, 11),
     lastSeenAt: null,
     lastSyncAt: null,
+    endCountsFrom: new Date(),
   };
   for (let suffix = 0; suffix < 100; suffix += 1) {
     const id = slugOf(pairing.name, suffix === 0 ? 0 : suffix + 1);
@@ -804,24 +848,87 @@ async function pollPairing(pollToken, rotationToken) {
 
 /**
  * The machine a key belongs to and the person it belongs to, or null for a key that is malformed, unknown or removed. The lookup is by
- * the key's hash and stamps `lastSeenAt` in the same write.
- * @returns {Promise<{ machine: object, user: { id: string, email: string } } | null>}
+ * the key's hash and stamps `lastSeenAt` in the same write, which is what renews the key. A key nobody used for the idle time is
+ * answered with `ended: true` and renews nothing.
+ * @returns {Promise<{ machine: object, user: { id: string, email: string }, ended?: true } | null>}
  */
 async function authenticateKey(key, { allowRevoked = false } = {}) {
   if (!KEY_SHAPE.test(key)) {
     return null;
   }
-  const machine = await Machine.findOneAndUpdate(
-    { keyHash: sha256(key), removedAt: null, ...(allowRevoked ? {} : { revokedAt: null }) },
+  const theirs = {
+    keyHash: sha256(key),
+    removedAt: null,
+    ...(allowRevoked ? {} : { revokedAt: null }),
+  };
+  const used = await Machine.findOneAndUpdate(
+    { ...theirs, $or: notEnded(Date.now()) },
     /** The first use of a rotated key ends the rotation. */
     { $set: { lastSeenAt: new Date(), keyPending: false } },
     { new: true },
   ).lean();
+  const machine = used ?? (await Machine.findOne(theirs).lean());
   if (!machine) {
     return null;
   }
   const user = await userRecord(machine.user);
-  return user ? { machine, user } : null;
+  if (!user) {
+    return null;
+  }
+  return used ? { machine, user } : { machine, user, ended: true };
+}
+
+/**
+ * Starts the count of the keys made before keys had an end, and tells each person, once for each end, of a machine that was used
+ * and whose key ends within the notice.
+ */
+async function sweepKeys(now = Date.now()) {
+  /* Loaded here: the notices reach the head's models, which every reader of a machine need not load. */
+  const { tell } = require('~/server/services/outside/notices');
+  /* Their last use is never later than now, so now is the later of the two. */
+  await Machine.updateMany(
+    { endCountsFrom: null },
+    { $set: { endCountsFrom: new Date(now) } },
+    { timestamps: false },
+  );
+  const soon = new Date(now - KEY_IDLE_MS + KEY_NOTICE_MS);
+  const ending = await Machine.find({
+    revokedAt: null,
+    removedAt: null,
+    lastSeenAt: { $ne: null, $lte: soon },
+    endCountsFrom: { $lte: soon },
+    rotatedAt: { $not: { $gt: soon } },
+    $or: notEnded(now),
+  }).lean();
+  for (const machine of ending) {
+    /* A use since the last notice moved the end: the next one is told again. */
+    if (machine.endToldAt && machine.endToldAt.getTime() >= countedFrom(machine)) {
+      continue;
+    }
+    const claimed = await Machine.updateOne(
+      { _id: machine._id, endToldAt: machine.endToldAt ?? null },
+      { $set: { endToldAt: new Date(now) } },
+      { timestamps: false },
+    );
+    if (claimed.modifiedCount === 1) {
+      await tell('machine', { userId: machine.user, grantId: machine.id, name: machine.name });
+    }
+  }
+}
+
+let keyTimer = null;
+/** At the head's start: the first pass, then one an hour. Never stops the head. */
+function startKeySweep() {
+  if (keyTimer) {
+    return Promise.resolve();
+  }
+  const run = () =>
+    sweepKeys().catch((error) =>
+      logger.error(`[machines] the key sweep failed: ${error?.message}`),
+    );
+  keyTimer = setInterval(run, KEY_SWEEP_EVERY_MS);
+  keyTimer.unref();
+  return run();
 }
 
 /**
@@ -1019,6 +1126,9 @@ module.exports = {
   decideRequest,
   pollPairing,
   authenticateKey,
+  sweepKeys,
+  startKeySweep,
+  KEY_ENDED_SENTENCE,
   revokeAllMachines,
   machineExists,
   recordStatus,

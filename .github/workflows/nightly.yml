@@ -148,8 +148,19 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
+      # The pinned suite one spec of `api` runs against the head's outside server (`outsideServe.spec.js`, "the MCP conformance suite").
+      - name: Install the MCP conformance suite
+        if: matrix.workspaces == 'api'
+        run: npm ci --prefix ../../deploy/ci/mcp-conformance --ignore-scripts --no-audit --no-fund
+
       # The specs load the built packages.
       - run: npm run build:packages
+
+      # A head spec that asks the host's Settings service runs it from `src` (`outsideServe.spec.js`), so the host's dependencies too.
+      - uses: pnpm/action-setup@v6
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
 
       # `--json --outputFile` is what `nightly-report.mjs` reads to name a failing test. The api workspace's setup file calls `jest.setTimeout`, which wins over `--testTimeout`, so it reads
       # `JEST_TEST_TIMEOUT_MS`. Never `--runInBand`: a suite that leaves a timer open would keep jest's own process alive after every spec passed.
@@ -158,6 +169,8 @@ jobs:
           JEST_TEST_TIMEOUT_MS: '120000'
           WORKSPACES: ${{ matrix.workspaces }}
           SHARD: ${{ matrix.shard }}
+          # Without it the conformance case is skipped, as on a pull request.
+          MCP_CONFORMANCE_DIR: ${{ matrix.workspaces == 'api' && format('{0}/deploy/ci/mcp-conformance', github.workspace) || '' }}
         run: |
           mkdir -p "$RUNNER_TEMP/jest"
           failed=""

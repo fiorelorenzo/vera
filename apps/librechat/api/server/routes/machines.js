@@ -220,7 +220,8 @@ router.post('/:id/rotate', async (req, res) => {
   try {
     const rotated = await machines.rotateKey(req.user, req.params.id);
     if (rotated?.refused) {
-      return res.status(409).json({ code: rotated.refused });
+      const { refused: code, message } = rotated;
+      return res.status(409).json({ code, ...(message ? { message } : {}) });
     }
     return rotated ? res.json(rotated) : res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
   } catch (error) {

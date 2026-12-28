@@ -14,6 +14,7 @@ Everything the product installs or pulls from outside this repository is pinned 
 | chrome-devtools-mcp | `deploy/browser-container` | exact version; the lockfile pins the tree |
 | NOCA's desktop controller | `deploy/desktop-container/Dockerfile` | version, the commit of its tag and the sha256 of that commit's archive; the desktop image's tag names the version. Its Python dependencies are locked by hash in `requirements.lock` |
 | the model double (`@copilotkit/aimock`) | `package.json`, `pnpm-lock.yaml` | exact version |
+| the MCP conformance suite the nightly runs | `deploy/ci/mcp-conformance` | exact version; the lockfile pins the tree, each package by its integrity value |
 | gitleaks | `.github/workflows/ci.yml` | version and the sha256 of the tarball |
 | omp, the harness of a delegated run | `runner/omp-pin.json`, `deploy/runner/Dockerfile` | version and the sha256 of each platform's binary, from the release's signed checksum list |
 

@@ -48,6 +48,8 @@ export function dispatchAgentTrigger<FireResult, ContinueResult, SteerResult>(
   envelope: unknown,
   handlers: AgentTriggerDispatchHandlers<FireResult, ContinueResult, SteerResult>,
   options?: {
+    /** TENANT-ONLY: the key the delivery is stored under, which an older release may have made another way. */
+    deliveryKey?: string;
     signal?: AbortSignal;
     attempt?: number;
     maxAttempts?: number;
@@ -62,7 +64,7 @@ export function dispatchAgentTrigger<FireResult, ContinueResult, SteerResult>(
     throw new AgentTriggerDispatchError(error instanceof Error ? error.message : String(error));
   }
   const context: AgentTriggerDispatchContext = {
-    idempotencyKey: getAgentTriggerIdempotencyKey(normalized),
+    idempotencyKey: options?.deliveryKey ?? getAgentTriggerIdempotencyKey(normalized),
     ...(options?.attempt != null && { attempt: options.attempt }),
     ...(options?.maxAttempts != null && { maxAttempts: options.maxAttempts }),
     ...(options?.deliveryClaimToken != null && { deliveryClaimToken: options.deliveryClaimToken }),

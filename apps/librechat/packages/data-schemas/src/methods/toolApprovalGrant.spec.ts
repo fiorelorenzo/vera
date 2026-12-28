@@ -538,3 +538,10 @@ test('batched OAuth and API-key tools on the same server resolve distinct effect
     await mongoose.models.Token.deleteOne({ _id: token._id });
   }
 });
+
+test('a grant remembered while its binding held a tenant answers to the binding that does not', async () => {
+  const before = { ...grant, binding: 'digest-with-tenant', scope: 'always' as const };
+  await storage.rememberToolApprovalGrants(scope, [before]);
+  const now = { ...before, binding: 'digest-without', formerBinding: 'digest-with-tenant' };
+  expect((await storage.getToolApprovalGrants(scope, [now]))[0].approved).toBe(true);
+});

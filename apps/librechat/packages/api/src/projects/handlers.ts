@@ -234,7 +234,8 @@ export function createProjectHandlers(
     try {
       const project = await deps.createChatProject(
         getUserId(req),
-        parsed.input,
+        /* TENANT-ONLY: a project made through this route is a person's own, and asks what it is about. */
+        { ...parsed.input, firstBrief: true },
         req.config?.projects,
       );
       return res.status(201).json(project);
