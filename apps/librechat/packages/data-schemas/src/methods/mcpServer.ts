@@ -10,6 +10,7 @@ import type { MCPOptions } from 'librechat-data-provider';
 import type { MCPServerDocument } from '../types';
 import { runAsSystem } from '~/config/tenantContext';
 import { permissionBitSupersets } from './aclEntry';
+import { installationWork } from '~/tenant/door';
 import logger from '~/config/winston';
 
 const NORMALIZED_LIMIT_DEFAULT = 20;
@@ -452,9 +453,11 @@ export function createMCPServerMethods(
     const legacyServers = authoredServers.filter((s) => !migratedIds.has(s._id.toString()));
     const aclOwnedServers =
       soleOwnedIds.length > 0
-        ? await MCPServer.find({ _id: { $in: soleOwnedIds } })
-            .select('_id serverName')
-            .lean<Array<{ _id: Types.ObjectId; serverName: string }>>()
+        ? await installationWork('erasure', () =>
+            MCPServer.find({ _id: { $in: soleOwnedIds } })
+              .select('_id serverName')
+              .lean<Array<{ _id: Types.ObjectId; serverName: string }>>(),
+          )
         : [];
     const found = new Set(aclOwnedServers.map((s) => s._id.toString()));
     /** Sole-owned ids whose server is already gone keep an empty name so the ACLs still get cleaned. */
@@ -481,10 +484,12 @@ export function createMCPServerMethods(
     }
     const identifier = `mcp:${serverName}`;
     /** Server names are unique per tenant, so a tenantless owner only matches tenantless tokens. */
-    const userIds = await Token.distinct('userId', {
-      tenantId: tenantId ?? null,
-      identifier: { $in: [identifier, `${identifier}:client`, `${identifier}:refresh`] },
-    });
+    const userIds = await installationWork('grant-change', () =>
+      Token.distinct('userId', {
+        tenantId: tenantId ?? null,
+        identifier: { $in: [identifier, `${identifier}:client`, `${identifier}:refresh`] },
+      }),
+    );
     return userIds.map(String);
   }
 
@@ -563,9 +568,11 @@ export function createMCPServerMethods(
     }
     const MCPServer = mongoose.models.MCPServer as Model<MCPServerDocument>;
     const objectIds = ids.map((id) => new mongoose.Types.ObjectId(id));
-    const servers = await MCPServer.find({ _id: { $in: objectIds } })
-      .select('serverName')
-      .lean<Array<{ serverName: string }>>();
+    const servers = await installationWork('erasure', () =>
+      MCPServer.find({ _id: { $in: objectIds } })
+        .select('serverName')
+        .lean<Array<{ serverName: string }>>(),
+    );
     await mongoose.models.MCPName.init();
     await Promise.all(
       servers.map(({ serverName }) =>
@@ -576,7 +583,9 @@ export function createMCPServerMethods(
         ),
       ),
     );
-    const result = await MCPServer.deleteMany({ _id: { $in: objectIds } });
+    const result = await installationWork('erasure', () =>
+      MCPServer.deleteMany({ _id: { $in: objectIds } }),
+    );
     /** ACL entries are the retry discovery key for sole-owned servers, so they go last. */
     await mongoose.models.AclEntry.deleteMany({
       resourceType: ResourceType.MCPSERVER,

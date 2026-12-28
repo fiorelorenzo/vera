@@ -11,7 +11,7 @@
  */
 const mongoose = require('mongoose');
 const { tenantSchema } = require('../tenantScope');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { outsideConfig } = require('./config');
 const { reachOf } = require('./apps');
 const { tell } = require('./notices');
@@ -120,14 +120,20 @@ async function isClosed(keyId) {
   if (!outsideConfig()) {
     return false;
   }
-  const key = await mongoose.models.AgentApiKey.findById(keyId, 'keyPrefix expiresAt').lean();
+  /* TENANT-ONLY: asked while the key is being checked, before its person is the request's. */
+  const key = await installationWork('sign-in', () =>
+    mongoose.models.AgentApiKey.findById(keyId, 'keyPrefix expiresAt').lean(),
+  );
   if (!key) {
     return true;
   }
   if (key.keyPrefix.startsWith(BOUND)) {
     return false;
   }
-  return closedBy(key, (await keyModel().exists({ keyId: String(keyId) })) != null) !== null;
+  const underRules = await installationWork('sign-in', () =>
+    keyModel().exists({ keyId: String(keyId) }),
+  );
+  return closedBy(key, underRules != null) !== null;
 }
 
 /** How many personal keys, of how many people, stop when the rules start to apply. */

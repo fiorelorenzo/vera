@@ -25,6 +25,8 @@ export const INSTALLATION_REASONS = [
   'admin-usage',
   'guest-list',
   'invitation-list',
+  'directory', // names and addresses of people, which pickers and member lists read with no grant
+  'administration', // an administrator's work on accounts, after the capability check
 ] as const;
 export type InstallationReason = (typeof INSTALLATION_REASONS)[number];
 

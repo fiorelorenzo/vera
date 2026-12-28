@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 const http = require('node:http');
 const https = require('node:https');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { HookSettings, Machine, MachineCall, MachinePairing, User } = require('~/db/models');
 const { accessFromEnv, bankFor } = require('~/server/services/tenantBank');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
@@ -861,13 +861,16 @@ async function authenticateKey(key, { allowRevoked = false } = {}) {
     removedAt: null,
     ...(allowRevoked ? {} : { revokedAt: null }),
   };
-  const used = await Machine.findOneAndUpdate(
-    { ...theirs, $or: notEnded(Date.now()) },
-    /** The first use of a rotated key ends the rotation. */
-    { $set: { lastSeenAt: new Date(), keyPending: false } },
-    { new: true },
-  ).lean();
-  const machine = used ?? (await Machine.findOne(theirs).lean());
+  /* TENANT-ONLY: the key is who is asking. */
+  const used = await installationWork('sign-in', () =>
+    Machine.findOneAndUpdate(
+      { ...theirs, $or: notEnded(Date.now()) },
+      /** The first use of a rotated key ends the rotation. */
+      { $set: { lastSeenAt: new Date(), keyPending: false } },
+      { new: true },
+    ).lean(),
+  );
+  const machine = used ?? (await installationWork('sign-in', () => Machine.findOne(theirs).lean()));
   if (!machine) {
     return null;
   }
@@ -886,27 +889,31 @@ async function sweepKeys(now = Date.now()) {
   /* Loaded here: the notices reach the head's models, which every reader of a machine need not load. */
   const { tell } = require('~/server/services/outside/notices');
   /* Their last use is never later than now, so now is the later of the two. */
-  await Machine.updateMany(
-    { endCountsFrom: null },
-    { $set: { endCountsFrom: new Date(now) } },
-    { timestamps: false },
+  await installationWork('timed-job', () =>
+    Machine.updateMany(
+      { endCountsFrom: null },
+      { $set: { endCountsFrom: new Date(now) } },
+      { timestamps: false },
+    ),
   );
   const soon = new Date(now - KEY_IDLE_MS + KEY_NOTICE_MS);
-  const ending = await Machine.find({
-    revokedAt: null,
-    removedAt: null,
-    lastSeenAt: { $ne: null, $lte: soon },
-    endCountsFrom: { $lte: soon },
-    rotatedAt: { $not: { $gt: soon } },
-    $or: notEnded(now),
-  }).lean();
+  const ending = await installationWork('timed-job', () =>
+    Machine.find({
+      revokedAt: null,
+      removedAt: null,
+      lastSeenAt: { $ne: null, $lte: soon },
+      endCountsFrom: { $lte: soon },
+      rotatedAt: { $not: { $gt: soon } },
+      $or: notEnded(now),
+    }).lean(),
+  );
   for (const machine of ending) {
     /* A use since the last notice moved the end: the next one is told again. */
     if (machine.endToldAt && machine.endToldAt.getTime() >= countedFrom(machine)) {
       continue;
     }
     const claimed = await Machine.updateOne(
-      { _id: machine._id, endToldAt: machine.endToldAt ?? null },
+      { _id: machine._id, user: machine.user, endToldAt: machine.endToldAt ?? null },
       { $set: { endToldAt: new Date(now) } },
       { timestamps: false },
     );
@@ -955,6 +962,7 @@ async function machineExists(machine, { door, receives } = {}) {
   return (
     (await Machine.exists({
       _id: machine._id,
+      user: machine.user,
       revokedAt: null,
       rotatedAt: machine.rotatedAt ?? null,
       ...(door ? { [`doors.${door}`]: { $ne: false } } : {}),
@@ -1078,7 +1086,7 @@ async function recordStatus(machine, body) {
   if (synced !== undefined) {
     set.lastSyncAt = new Date(Math.min(synced, Date.now()));
   }
-  await Machine.updateOne({ _id: machine._id }, { $set: set });
+  await Machine.updateOne({ _id: machine._id, user: machine.user }, { $set: set });
   return true;
 }
 

@@ -7,7 +7,7 @@
  */
 const { createHash, timingSafeEqual } = require('node:crypto');
 const express = require('express');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { SystemRoles } = require('librechat-data-provider');
 const db = require('~/models');
 
@@ -34,9 +34,9 @@ router.get('/person', async (req, res) => {
     return res.status(400).json({ message: 'Name one person, by `id` or by `email`' });
   }
   try {
-    const user = await db.findUser(
-      byId ? { _id: id } : { email: email.toLowerCase() },
-      'email role',
+    /* TENANT-ONLY: the memory service asks who pays for a person's bank. */
+    const user = await installationWork('installation-record', () =>
+      db.findUser(byId ? { _id: id } : { email: email.toLowerCase() }, 'email role'),
     );
     if (!user?.email || user.role === SystemRoles.GUEST) {
       return res.json({ person: null });

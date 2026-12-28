@@ -24,6 +24,7 @@ import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { stripYamlTrailingComment } from '~/utils/yaml';
 import { escapeRegExp } from '~/utils/string';
+import { installationWork } from '~/tenant/door';
 import logger from '~/config/winston';
 
 /** ---------- Validation helpers (pure) ---------- */
@@ -1702,24 +1703,28 @@ export function createSkillMethods(
     const ids = skillIds.map((id) => id.toLowerCase());
     const Agent = mongoose.models.Agent as Model<IAgent>;
     try {
-      await Agent.updateMany(
-        {
-          skills: { $in: ids, $not: { $elemMatch: { $nin: ids } } },
-          /** Only `all` and `selected` opt out: each already defines what an
-           *  empty allowlist means. A missing field (matched here because
-           *  `$nin` also matches absent) is the legacy shape, and an explicit
-           *  `none` with the master flag still true is a contradictory shape
-           *  the API accepts, which `skillDeps` would otherwise keep reading
-           *  as permission to expose the skill-authoring tools. */
-          skills_scope: { $nin: [SkillsScope.all, SkillsScope.selected] },
-        },
-        { $set: { skills: [], skills_enabled: false } },
-        { timestamps: false },
+      await installationWork('grant-change', () =>
+        Agent.updateMany(
+          {
+            skills: { $in: ids, $not: { $elemMatch: { $nin: ids } } },
+            /** Only `all` and `selected` opt out: each already defines what an
+             *  empty allowlist means. A missing field (matched here because
+             *  `$nin` also matches absent) is the legacy shape, and an explicit
+             *  `none` with the master flag still true is a contradictory shape
+             *  the API accepts, which `skillDeps` would otherwise keep reading
+             *  as permission to expose the skill-authoring tools. */
+            skills_scope: { $nin: [SkillsScope.all, SkillsScope.selected] },
+          },
+          { $set: { skills: [], skills_enabled: false } },
+          { timestamps: false },
+        ),
       );
-      await Agent.updateMany(
-        { skills: { $in: ids } },
-        { $pull: { skills: { $in: ids } } },
-        { timestamps: false },
+      await installationWork('grant-change', () =>
+        Agent.updateMany(
+          { skills: { $in: ids } },
+          { $pull: { skills: { $in: ids } } },
+          { timestamps: false },
+        ),
       );
       return true;
     } catch (error) {

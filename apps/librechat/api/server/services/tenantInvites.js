@@ -304,10 +304,9 @@ function createInvites(deps) {
       return failure(404, 'invalid_link');
     }
     const kind = kindOf(record);
-    const account = await User.findOne(
-      { email: record.email },
-      '_id role accessEndedAt guestExpiresAt',
-    ).lean();
+    const account = await installationWork('sign-in', () =>
+      User.findOne({ email: record.email }, '_id role accessEndedAt guestExpiresAt').lean(),
+    );
     if (kind === 'guest') {
       return liveGuest(account)
         ? {
