@@ -301,7 +301,7 @@ test("a new connector with its credential, in one change; and the rules a connec
   const server = { name: "crm", transport: { kind: "streamable-http", url: "https://crm.example.com/mcp" }, auth: { kind: "header", header: "Authorization", ref: "CONN_CRM_API_KEY", scheme: "Bearer" }, chatMenu: false, timeout: 30000, identity: "homebase", approval: { ask: ["delete_*"], deny: [] }, writeTools: [] };
   // A connector no voice mounts is refused before it is saved: the sync every apply runs would refuse it after the head
   // was already recreated (2026-10-20).
-  await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["credentials", "CONN_CRM_API_KEY"], value: "crm.token" }, { op: "append", path: ["servers"], value: server }], credentials: [{ ref: "CONN_CRM_API_KEY", action: "set", value: "crm-key-abcdefghijklmnop" }] }), { status: 422, match: /used by no voice/ });
+  await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["credentials", "CONN_CRM_API_KEY"], value: "crm.token" }, { op: "append", path: ["servers"], value: server }], credentials: [{ ref: "CONN_CRM_API_KEY", action: "set", value: "crm-key-abcdefghijklmnop" }] }), { status: 422, match: /used by no agent/ });
   assert.ok(!existsSync(join(s.clients, "homebase", "crm.token")), "a refused change writes no credential");
   const ok = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["credentials", "CONN_CRM_API_KEY"], value: "crm.token" }, { op: "append", path: ["servers"], value: server }, { op: "append", path: ["voices", 0, "servers"], value: "crm" }], credentials: [{ ref: "CONN_CRM_API_KEY", action: "set", value: "crm-key-abcdefghijklmnop" }] });
   assert.equal(ok.restart, "render");
@@ -998,7 +998,7 @@ test("the main voice takes only a woman: a man or a creature is refused, however
     const error = await s.settings.change(ADMIN, { ops: [face(0, character)] }).then(() => null, (e) => e);
     assert.equal(error?.status, 422, `${character} is refused`);
     assert.deepEqual(error.problems.map((problem) => problem.path), ["voices[0].avatar.character"]);
-    assert.match(error.problems[0].message, /the root voice takes only a woman/);
+    assert.match(error.problems[0].message, /the first agent takes only a woman/);
   }
   // The same rule when a voice that wears a creature is made the main one.
   const moved = await s.settings

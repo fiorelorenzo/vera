@@ -1,13 +1,13 @@
 # I file
 
-Ogni voce ha una sua cartella, dove Vera salva ciò che produce e ciò che le dai. La pagina c'è dove l'installazione ha attiva l'area di lavoro.
+Ogni agente ha una sua cartella, dove Vera salva ciò che produce e ciò che le dai. La pagina c'è dove l'installazione ha attiva l'area di lavoro.
 
 ![La pagina File](../img/files.it.png)
 
 ## Cosa fare
 
 1. Premi **File** nella barra laterale.
-2. Apri la cartella di una voce. Scegli un file per vederne l'anteprima.
+2. Apri la cartella di un agente. Scegli un file per vederne l'anteprima.
 3. Per aggiungerne uno, apri la cartella e premi **Carica nella cartella** (fino a 25 MB).
 
 ## Cos'altro puoi fare

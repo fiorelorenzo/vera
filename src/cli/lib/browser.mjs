@@ -37,7 +37,7 @@ export async function runBrowser({ repoRoot, tenant: tenantId, subcommand, voice
   const profiles = browsers ?? containerBrowserFor(tenant);
   const names = voice ? [voice] : profiles.profileNames;
   if (voice && !(await profiles.has(voice))) {
-    throw new CliError(`browser ${subcommand}: tenant "${tenant.id}" has no container browser for voice or profile "${voice}" (have: ${profiles.profileNames.join(", ")}, and the profiles made from Settings)`, { exitCode: 2 });
+    throw new CliError(`browser ${subcommand}: tenant "${tenant.id}" has no container browser for agent or profile "${voice}" (have: ${profiles.profileNames.join(", ")}, and the profiles made from Settings)`, { exitCode: 2 });
   }
 
   for (const name of names) {

@@ -83,6 +83,68 @@ export function checkClientLocales(en, it) {
   return keysMissingFrom(Object.keys(en), Object.keys(it)).map((key) => `client locale: "${key}" is in en and not in it`);
 }
 
+/**
+ * People read "agents" for what the code calls a voice, so a value that says voice (or voce) is wrong unless it speaks of a
+ * real voice or of an entry of a list. These are the keys that do.
+ */
+export const VOICE_KEYS = new Set([
+  // Speech: the Voice settings, speech to text, read aloud, voice messages.
+  "com_nav_enable_cloud_browser_voice",
+  "com_nav_setting_speech",
+  "com_nav_speech_to_text",
+  "com_nav_text_to_speech",
+  "com_nav_voice_select",
+  "com_settings_person_device_text",
+  "com_shortcut_read_aloud",
+  "com_ui_read_aloud",
+  "com_ui_settings_label_engine_stt",
+  "com_ui_settings_label_language_stt",
+  "com_ui_settings_label_voice",
+  "com_ui_settings_section_stt",
+  "com_ui_speech_not_supported",
+  "com_ui_speech_not_supported_use_external",
+  "com_ui_speech_while_submitting",
+  "com_ui_speech_while_uploading",
+  // Italian "voce" as an entry: of a directory, of the activity log, of the prompt library.
+  "com_ui_people_picker_admin_description",
+  "com_tenant_settings_chain_broken",
+  "com_ui_langfuse_prompt_sync_description",
+]);
+
+const VOICE_WORD = /\b(voices?|voce|voci)\b/i;
+
+/** What ordinary English and Italian say with the word about speech, menus and tone. A line of a page may also carry `<!-- voice -->`. */
+const VOICE_ALLOWED = new RegExp(
+  [
+    "\\bvoice[- ](input|output|messages?|notes?|mail|calls?|settings?|recognition|typing|mode|commands?)\\b",
+    "\\bvoice[- ]to[- ]text\\b",
+    "\\btext[- ]to[- ]voice\\b",
+    "\\b(tone of|own|your|their|his|her) voice\\b",
+    "\\bad alta voce\\b",
+    "\\b(tono di|la tua|la sua) voce\\b",
+    "\\b(voce|voci) (del|nel|di) menu\\b",
+    "\\b(voce|voci) (a|in) testo\\b",
+    "\\btesto (a|in) voce\\b",
+    "\\b(messaggi?|nota|note) vocal[ei]\\b|\\bmessaggi? a voce\\b",
+    "Impostazioni\\s*>\\s*\\*{0,2}Voce\\b",
+    "Settings\\s*>\\s*\\*{0,2}Voice\\b",
+    "\\*\\*(Voce|Da voce a testo|Voice)\\*\\*",
+    "\\bvoce \\*\\*[^*]+\\*\\*",
+    "\"A voice's face\"",
+    "<!-- voice -->.*|.*<!-- voice -->",
+  ].join("|"),
+  "gi",
+);
+
+/** Whether `text` says voice (or voce) of anything but speech, a menu or tone. */
+export const saysVoice = (text) => VOICE_WORD.test(String(text).replace(VOICE_ALLOWED, ""));
+
+export function checkVoiceWords(table, language) {
+  return Object.entries(table)
+    .filter(([key, value]) => !VOICE_KEYS.has(key) && saysVoice(String(value).replace(/\{\{[^}]*\}\}/g, "")))
+    .map(([key]) => `client locale: "${key}" (${language}) says voice where people read agent; reword it, or add the key to VOICE_KEYS if it means speech or an entry`);
+}
+
 export function checkPhrasebooks(en, it) {
   if (en === it) return ['phrasebook: chatStrings("it") resolved to the en table, so the it table does not exist'];
   const enLeaves = flattenLeaves(en);
@@ -117,7 +179,8 @@ function main(argv) {
   const enFile = path.join(forkLocales, "en/translation.json");
   const itFile = path.join(forkLocales, "it/translation.json");
   if (existsSync(enFile) && existsSync(itFile)) {
-    problems.push(...checkClientLocales(JSON.parse(readFileSync(enFile, "utf8")), JSON.parse(readFileSync(itFile, "utf8"))));
+    const [en, it] = [enFile, itFile].map((file) => JSON.parse(readFileSync(file, "utf8")));
+    problems.push(...checkClientLocales(en, it), ...checkVoiceWords(en, "en"), ...checkVoiceWords(it, "it"));
   } else {
     problems.push(`client locale: ${forkLocales} must hold en/translation.json and it/translation.json, and does not`);
   }
@@ -125,7 +188,7 @@ function main(argv) {
 
   if (problems.length) {
     for (const problem of problems) console.error(`i18n-parity: ${problem}`);
-    console.error(`i18n-parity: FAIL, ${problems.length} key(s) lost`);
+    console.error(`i18n-parity: FAIL, ${problems.length} problem(s)`);
     return 1;
   }
   console.log("i18n-parity: OK");

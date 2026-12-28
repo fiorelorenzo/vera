@@ -16,6 +16,7 @@ import { Button } from '@librechat/client';
 import { Loading } from '~/components/Loading';
 import { RowMenu } from '~/components/TenantSettings/RowMenu';
 import type { RowMenuItem } from '~/components/TenantSettings/RowMenu';
+import useAgentNames from '~/hooks/Config/useAgentNames';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { cn } from '~/utils';
@@ -97,7 +98,12 @@ type TreeProps = EntryHandlers & {
 };
 
 /** The tree is one tab stop: `stop` is the row that has it (with its menu), and `onStop` moves it to the row that takes focus. */
-type NodeProps = TreeProps & { stop: string; onStop: (key: string) => void };
+type NodeProps = TreeProps & {
+  stop: string;
+  onStop: (key: string) => void;
+  /** What an agent's folder, at the top, is shown as. */
+  agentName: (id: string) => string;
+};
 
 /** A row's key: a folder's path, empty for the root; a file's is marked, since a file and a folder could share a path over time. */
 const fileKey = (path: string) => `file:${path}`;
@@ -202,7 +208,7 @@ function FileRow({ entry, path, ...tree }: NodeProps & { entry: WorkspaceEntry; 
 function Node({ entry, path, ...tree }: NodeProps & { entry: WorkspaceEntry; path: string }) {
   const { current, openPath, expanded, onToggle, onOpen, stop, onStop } = tree;
   const localize = useLocalize();
-  const { name } = entry;
+  const name = path.includes('/') ? entry.name : tree.agentName(entry.name);
   const empty = entry.empty === true;
   const isOpen = expanded.has(path);
   const selected = current === path;
@@ -364,7 +370,14 @@ export default function FolderTree(tree: TreeProps) {
   const { current, openPath, onOpen, onToggle } = tree;
   const localize = useLocalize();
   const { data, isLoading } = useFolder('');
-  const roots = sortEntries(data?.entries.filter((entry) => entry.type === 'folder') ?? []);
+  const folders = data?.entries.filter((entry) => entry.type === 'folder') ?? [];
+  const agentName = useAgentNames(folders.map((entry) => entry.name));
+  const roots = [...folders].sort((a, b) =>
+    agentName(a.name).localeCompare(agentName(b.name), undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    }),
+  );
   const nav = useRef<HTMLElement>(null);
   const [stop, setStop] = useState(current);
   useEffect(() => setStop(current), [current]);
@@ -415,6 +428,7 @@ export default function FolderTree(tree: TreeProps) {
             {...tree}
             stop={stop}
             onStop={setStop}
+            agentName={agentName}
             entry={folder}
             path={folder.name}
           />

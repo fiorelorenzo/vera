@@ -5,7 +5,7 @@ Per chi gestisce un'installazione per le sue persone, una pagina per cosa da far
 - [Persone e ruoli](people-and-roles.md)
 - [Accesso](how-people-sign-in.md)
 - [Modelli e piani](models-and-plans.md)
-- [Le voci](voices.md)
+- [Gli agenti](voices.md)
 - [Connettori](connectors.md)
 - [Funzioni](features.md)
 - [La posta](sending-mail.md)

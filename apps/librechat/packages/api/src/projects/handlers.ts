@@ -125,7 +125,7 @@ const parentRefusal = (res: Response, error: unknown): Response | null =>
     : null;
 
 /** TENANT-ONLY: a voice id, `null` to unbind, `undefined` when not sent, `false` when it is neither. */
-const INVALID_VOICE = 'voice must be a voice id or null';
+const INVALID_VOICE = '`voice` must be an agent id or null';
 const parseVoice = (value: unknown): string | null | undefined | false => {
   if (value === undefined || value === null) {
     return value;

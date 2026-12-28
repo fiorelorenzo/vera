@@ -1,13 +1,13 @@
 # Files
 
-Every voice has a folder of its own, where Vera saves what she makes and what you give her. The page is there where the installation has the work area on.
+Every agent has a folder of its own, where Vera saves what she makes and what you give her. The page is there where the installation has the work area on.
 
 ![The Files page](img/files.en.png)
 
 ## Do this
 
 1. Press **Files** in the side bar.
-2. Open a voice's folder. Pick a file to preview it.
+2. Open an agent's folder. Pick a file to preview it.
 3. To add one, open the folder and press **Upload to the folder** (up to 25 MB).
 
 ## What else you can do

@@ -192,7 +192,7 @@ export function FaceEditor({
             )}
             {refused ? (
               <p role="alert" className="text-status-error text-sm">
-                {localize('com_tenant_settings_face_root_refused')}
+                {localize('com_tenant_settings_face_root_refused', { name: voiceName })}
               </p>
             ) : null}
             {group === 'logo' ? (

@@ -995,7 +995,6 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       host: entry.url ? new URL(entry.url).host : null,
       auth: entry.auth,
       readTools: entry.readTools,
-      voices: entry.voices,
       check: { tool: entry.check.tool, arguments: entry.check.arguments ?? {}, ...(entry.check.otherwise ? { otherwise: entry.check.otherwise } : {}), noun: entry.check.noun },
       // A messaging entry is added once per person: it reads "Added" for the caller when they have an account of that kind, whatever name it has.
       added: servers.filter((server) => (entry.auth.kind === "messaging" ? server.hosted?.kind === entry.auth.hosted && ownerOf(server) === normalizeEmail(caller?.email) : connectorCatalog.match(server) === entry.id && !(isPersonal(server) && ownerOf(server) !== normalizeEmail(caller?.email)))).map((server) => server.name),
@@ -1234,7 +1233,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         const held = holdingsOf(now.config, from);
         const owns = held.voices.length + held.servers.length + held.secrets.length > 0;
         if (owns && !(can(now.tenant, caller.email, CAPABILITY.write) && can(now.tenant, caller.email, CAPABILITY.secrets))) {
-          throw refuseWith("this person owns voices, connectors or keys, and moving them to an address no account of theirs holds takes settings.write and secrets.write, or an administrator", "forbidden", 403);
+          throw refuseWith("this person owns agents, connectors or keys, and moving them to an address no account of theirs holds takes settings.write and secrets.write, or an administrator", "forbidden", 403);
         }
       }
       userIds = idsOf(now.config, from);

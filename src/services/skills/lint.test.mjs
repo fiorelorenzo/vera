@@ -36,8 +36,8 @@ test("names the head would refuse never reach disk", () => {
 });
 
 test("a scope must name known voices, at least one, without repeats", () => {
-  assert.match(lint({ voices: [] }).join("\n"), /at least one voice/);
-  assert.match(lint({ voices: ["ghost"] }).join("\n"), /unknown voice: ghost/);
+  assert.match(lint({ voices: [] }).join("\n"), /at least one agent/);
+  assert.match(lint({ voices: ["ghost"] }).join("\n"), /unknown agent: ghost/);
   assert.match(lint({ voices: ["chat", "chat"] }).join("\n"), /twice/);
 });
 

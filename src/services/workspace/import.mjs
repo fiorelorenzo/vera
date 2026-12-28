@@ -51,12 +51,12 @@ async function readCapped(res, max) {
  */
 export function createImporter({ workspace, tenant, fetchImpl = fetch, maxBytes = MAX_SAVE_BYTES }) {
   return async function importLink(caller, { url, path, overwrite = false } = {}) {
-    if (!caller?.voice) return fail("a file is saved into a voice's folder");
+    if (!caller?.voice) return fail("a file is saved into an agent's folder");
     if (typeof overwrite !== "boolean") return fail("overwrite must be true or false");
     const current = tenant();
     const { voice, own, refused } = callingVoice(current, caller);
     if (refused) return fail(refused);
-    if (!voice.servers.includes("workspace")) return fail("this voice does not mount the workspace");
+    if (!voice.servers.includes("workspace")) return fail("this agent does not mount the workspace");
     const link = parseLink(url);
     const reasons = "url must be the temporary link a Google tool of yours answered with: http://localhost:<port>/attachments/<id>";
     if (!link) return fail(reasons);
@@ -72,7 +72,7 @@ export function createImporter({ workspace, tenant, fetchImpl = fetch, maxBytes 
     const hosted = hostedOf(current, "google-workspace").filter((entry) => portOf(entry) === link.port && canReachServer(current, caller, entry.name));
     const mounted = (current.servers ?? []).filter((entry) => (own || voice.servers.includes(entry.name)) && canReachServer(current, caller, entry.name));
     const server = hosted.find((account) => mounted.some((entry) => origin(entry) !== null && origin(entry) === origin(account)));
-    if (!server) return fail(`${reasons}; no Google server this voice mounts is on port ${link.port}`);
+    if (!server) return fail(`${reasons}; no Google server this agent mounts is on port ${link.port}`);
     const named = sanitizePath(path);
     if (!named.ok) return fail(named.error);
     let res;

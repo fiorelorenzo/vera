@@ -6,7 +6,7 @@ Choose which model answers a chat, and see how much you have used.
 
 1. Press the model's name next to the message box.
 2. Pick a model under **Model for this chat**. It holds for this chat only.
-3. Press **Use the voice's model** to go back.
+3. Press **Use the agent's model** to go back.
 
 You see only the models your role and your accounts allow.
 

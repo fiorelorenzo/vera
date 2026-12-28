@@ -245,15 +245,15 @@ async function resolveLife(headers, costs, listed, agentIds, unread) {
   for (const server of liveServers(tenant)) {
     const owners = tenant.voices.filter((v) => v.servers.includes(server.name));
     if (!owners.length) {
-      throw new Error(`${server.name} is a defined server but no voice mounts it: it would be silently unreachable from every agent`);
+      throw new Error(`${server.name} is a defined server but no agent mounts it: it would be silently unreachable from every agent`);
     }
     const keepOwners = owners.filter((v) => v.keep[server.name]);
     const denyOwners = owners.filter((v) => v.deny[server.name] !== undefined);
     if (new Set(keepOwners.map((v) => JSON.stringify(v.keep[server.name]))).size > 1) {
-      throw new Error(`${server.name}: its owning voices disagree on its allowlist`);
+      throw new Error(`${server.name}: its owning agents disagree on its allowlist`);
     }
     if (new Set(denyOwners.map((v) => JSON.stringify(v.deny[server.name]))).size > 1) {
-      throw new Error(`${server.name}: its owning voices disagree on its denylist`);
+      throw new Error(`${server.name}: its owning agents disagree on its denylist`);
     }
     const keepList = withGateTools(keepOwners[0]?.keep[server.name], server);
     const denyList = denyOwners[0]?.deny[server.name] ?? [];
@@ -262,7 +262,7 @@ async function resolveLife(headers, costs, listed, agentIds, unread) {
     // connectors are listed like shared ones (`isOthersConnector`).
     if (isOthersConnector(server, email)) {
       if (!isPinnedPersonal(server, keepOwners, denyOwners)) {
-        throw new Error(`${server.name} is a connector of ${server.owner}, reached by them alone, so its tools cannot be listed here: it is mounted as a whole, asking first for every tool nobody classified (gateUnclassified), and no voice narrows it by name`);
+        throw new Error(`${server.name} is a connector of ${server.owner}, reached by them alone, so its tools cannot be listed here: it is mounted as a whole, asking first for every tool nobody classified (gateUnclassified), and no agent narrows it by name`);
       }
       const pin = `${ALL_TOOLS_PIN}${server.name}`;
       measuredNow[server.name] = { tools: 0 };
@@ -312,7 +312,7 @@ async function resolveLife(headers, costs, listed, agentIds, unread) {
       // server asks first for every tool nobody classified (`gateUnclassified`) and no voice narrows it by name.
       const pin = `${ALL_TOOLS_PIN}${server.name}`;
       const why = down[server.name] ? `it does not answer (${down[server.name].reason}), since ${down[server.name].since}` : "the sync account has not signed in to it";
-      console.warn(`warning: ${server.name}: ${why}, so its tools are not listed here; its voices mount all of its tools through the server pin, and a tool nobody classified asks first`);
+      console.warn(`warning: ${server.name}: ${why}, so its tools are not listed here; its agents mount all of its tools through the server pin, and a tool nobody classified asks first`);
       measuredNow[server.name] = { tools: 0 };
       console.log(`${server.name}: all of its tools (a pin, listed by each person's own sign-in) -> ${owners.map((v) => v.id).join("+")}`);
       for (const owner of owners) life.get(owner.id).push(pin);
@@ -338,7 +338,7 @@ async function resolveLife(headers, costs, listed, agentIds, unread) {
     const expect = MEASURED[server.name];
     if (unanswered) {
       const next = tenant.features.settings ? "the Settings service asks it again every few minutes and syncs by itself once it answers" : "the next `veractl up`, `apply` or update reads its true list";
-      console.warn(`warning: ${server.name} does not answer (${unanswered.reason}), since ${unanswered.since}: its voices keep the ${kept.length} tools they had of it and no tool it may have added since is mounted; ${next}`);
+      console.warn(`warning: ${server.name} does not answer (${unanswered.reason}), since ${unanswered.since}: its agents keep the ${kept.length} tools they had of it and no tool it may have added since is mounted; ${next}`);
       if (expect) measuredNow[server.name] = expect;
       for (const owner of owners) life.get(owner.id).push(...kept.map((t) => `${t}_mcp_${server.name}`));
       continue;
@@ -377,7 +377,7 @@ async function shareWithMembers(agent, voice, headers) {
   const owner = voiceOwner(tenant, voice.id);
   if (owner !== null) {
     const user = await findUserByEmail(BASE, headers.authorization.replace(/^Bearer /, ""), owner);
-    if (!user) throw new Error(`${voice.label}: its owner ${owner} has no account in the head yet, so the voice cannot be shared with them`);
+    if (!user) throw new Error(`${voice.label}: its owner ${owner} has no account in the head yet, so the agent cannot be shared with them`);
     const current = await fetch(`${BASE}/api/permissions/agent/${agent._id}`, { headers });
     if (!current.ok) throw new Error(`${voice.label}: reading who holds it answered ${current.status}`);
     const principals = (await current.json()).principals ?? [];
@@ -521,7 +521,7 @@ for (const voice of inSyncOrder()) {
   if (voice.subagents) {
     const childIds = voice.subagents.childVoices.map((childId) => {
       const child = synced.find((s) => s.id === childId);
-      if (!child) throw new Error(`${voice.label}: child voice "${childId}" must appear earlier than its parent in the tenant's voices`);
+      if (!child) throw new Error(`${voice.label}: child agent "${childId}" must appear earlier than its parent in the tenant's agents`);
       return child.agentId;
     });
     if (childIds.every(Boolean)) {
@@ -721,11 +721,11 @@ const START = "# >>> generated by sync-agents.mjs, do not edit between the marke
 const END = "# <<< end generated modelSpecs";
 const block = [
   START,
-  "# The picker is the configuration surface: one pick sets the voice and the tool set together.",
+  "# The picker is the configuration surface: one pick sets the agent and the tool set together.",
   "# `enforce` is FALSE, and on purpose: a scheduled run posts `agent_id` with no `spec`, which",
   "# enforcement rejects behind a 200, so LibreChat's scheduler and this flag cannot both be on",
   "# (see interface.schedules). With modelSelect, presets and parameters all false the picker",
-  "# still offers only these voices; what is gone is the hard stop on the API.",
+  "# still offers only these agents; what is gone is the hard stop on the API.",
   "modelSpecs:",
   "  enforce: false",
   "  prioritize: true",
@@ -768,7 +768,7 @@ writeFileSync(CONFIG, yaml);
 writeFileSync(AGENTS_STATE, `${JSON.stringify(rememberedAgents, null, 2)}\n`);
 writeFileSync(HELPERS_STATE, `${JSON.stringify(helperAgents, null, 2)}\n`);
 writeOutages(dirname(CONFIG), { down, tools: seen });
-console.log(`wrote the modelSpecs block into ${CONFIG} and the voice -> agent map into ${AGENTS_STATE}`);
+console.log(`wrote the modelSpecs block into ${CONFIG} and the agent id -> head agent id map into ${AGENTS_STATE}`);
 console.log(`restart the api for it to be read: docker ${COMPOSE_ARGS.join(" ")} restart api`);
 // Last, once the voices are written down: a base that cannot be written stops nothing else, and still fails the sync.
 await syncBase();

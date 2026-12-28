@@ -59,7 +59,7 @@ describe('the machines a skill reaches', () => {
       'Reaches nobody now: only on a disconnected computer',
     );
     expect(reachWords(translate, { ...reach(['old-attic']), voices: 'all' }, directory)).toBe(
-      'Voices · Coding tools only on a disconnected computer',
+      'Agents · Coding tools only on a disconnected computer',
     );
   });
 

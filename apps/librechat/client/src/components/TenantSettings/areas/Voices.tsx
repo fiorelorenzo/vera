@@ -91,6 +91,7 @@ function VoiceEditor({ index, p, onBack }: { index: number; p: AreaProps; onBack
           }
           help={localize(
             isRoot ? 'com_tenant_settings_face_root_help' : 'com_tenant_settings_face_help',
+            { name },
           )}
         >
           <div className={card}>

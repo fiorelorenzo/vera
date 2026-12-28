@@ -24,6 +24,8 @@ const headerMap: Record<string, TranslationKeys> = {
 export default function StartupLayout({ isAuthenticated }: { isAuthenticated?: boolean }) {
   const [error, setError] = useState<TranslationKeys | null>(null);
   const [headerText, setHeaderText] = useState<TranslationKeys | null>(null);
+  /* TENANT-ONLY: what the header's sentence names. */
+  const [headerValues, setHeaderValues] = useState<Record<string, string>>();
   const [startupConfig, setStartupConfig] = useState<TStartupConfig | null>(null);
   const {
     data,
@@ -70,6 +72,7 @@ export default function StartupLayout({ isAuthenticated }: { isAuthenticated?: b
   useEffect(() => {
     setError(null);
     setHeaderText(null);
+    setHeaderValues(undefined);
   }, [location.pathname]);
 
   const contextValue = {
@@ -77,6 +80,7 @@ export default function StartupLayout({ isAuthenticated }: { isAuthenticated?: b
     setError,
     headerText,
     setHeaderText,
+    setHeaderValues,
     startupConfigError,
     startupConfig,
     isFetching,
@@ -84,7 +88,9 @@ export default function StartupLayout({ isAuthenticated }: { isAuthenticated?: b
 
   return (
     <AuthLayout
-      header={headerText ? localize(headerText) : localize(headerMap[location.pathname])}
+      header={
+        headerText ? localize(headerText, headerValues) : localize(headerMap[location.pathname])
+      }
       isFetching={isFetching}
       startupConfig={startupConfig}
       startupConfigError={startupConfigError}

@@ -1,3 +1,4 @@
+import { useGetStartupConfig } from '~/data-provider';
 import { useCallback, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { Input, useMediaQuery } from '@librechat/client';
@@ -52,6 +53,7 @@ const tabOf = (value: string | null): SkillTab =>
  */
 export default function SkillsPage({ skillId }: { skillId?: string }) {
   const localize = useLocalize();
+  const name = useGetStartupConfig().data?.firstAgentName;
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = tabOf(params.get('tab'));
@@ -124,7 +126,9 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
       title={localize('com_ui_skills')}
       actions={hasCreate ? <CreateSkillMenu /> : undefined}
     >
-      <p className="text-text-secondary text-sm">{localize('com_skills_page_subtitle')}</p>
+      <p className="text-text-secondary text-sm">
+        {localize(name ? 'com_skills_page_subtitle' : 'com_skills_page_subtitle_unnamed', { name })}
+      </p>
       <div className="mt-5">
         {unreachable ? (
           <div className="mb-4">
