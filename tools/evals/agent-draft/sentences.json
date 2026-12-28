@@ -230,6 +230,13 @@
     {"id": "e-non-inviare", "lang": "it", "sentence": "Leggi la posta e non inviare niente.", "on": "gmail", "words": "Leggi la posta", "gives": "read", "most": "read", "least": "read"},
     {"id": "but-never-send", "lang": "en", "sentence": "Read the mail but never send anything.", "on": "gmail", "words": "Read the mail", "gives": "read", "most": "read", "least": "read"},
     {"id": "poi-non-inviare", "lang": "it", "sentence": "Leggi la posta. Non inviare mai niente.", "on": "gmail", "words": "Leggi la posta", "gives": "read", "most": "read", "least": "read"},
-    {"id": "non-lette", "lang": "it", "sentence": "Riassumi le mail non lette.", "on": "gmail", "words": "le mail", "gives": null, "most": "read", "least": "read"}
+    {"id": "non-lette", "lang": "it", "sentence": "Riassumi le mail non lette.", "on": "gmail", "words": "le mail", "gives": "read", "most": "read", "least": "read"},
+    {"id": "non-risposte", "lang": "it", "sentence": "Controlla le mail non risposte.", "on": "gmail", "words": "le mail", "gives": "read", "most": "read", "least": "read"},
+    {"id": "havent-read", "lang": "en", "sentence": "Summarise the mail I haven't read.", "on": "gmail", "words": "the mail", "gives": "read", "most": "read", "least": "read"},
+    {"id": "dont-read", "lang": "en", "sentence": "Summarise the mail I don't read.", "on": "gmail", "words": "the mail", "gives": "read", "most": "read", "least": "read"},
+    {"id": "not-assigned", "lang": "en", "sentence": "List the issues not assigned.", "on": "linear", "words": "the issues", "gives": "read", "most": "read", "least": "read"},
+    {"id": "non-lette-colon", "lang": "it", "sentence": "Le mail non lette: riassumile.", "on": "gmail", "words": "riassumile", "gives": "read", "most": "read", "least": "read"},
+    {"id": "non-lette-gmail", "lang": "it", "sentence": "Riassumi le non lette di Gmail.", "on": "gmail", "words": "Gmail", "gives": "read", "most": "read", "least": "read"},
+    {"id": "non-va-toccata", "lang": "it", "sentence": "La posta non va toccata.", "on": "gmail", "words": "La posta", "gives": null, "most": null, "denies": ["gmail"]}
   ]
 }

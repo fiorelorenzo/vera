@@ -128,8 +128,22 @@ const NEGATIONS = new Set(
 );
 /** Before what it names, one of these leaves it out too: "everything except my calendar". */
 const EXCEPTS = new Set('except tranne eccetto salvo'.split(' '));
-/** A denial that can follow what it is about: "la posta non la devi toccare", "my calendar you must never touch". */
-const DENIES_AFTER = new Set('non mai not never cannot dont nothing'.split(' '));
+/*
+ * After what it is about, a denial counts only where it tells the agent not to ("la posta non la devi toccare", "my calendar
+ * you must never touch"): a negation with a modal or an order, a pronoun or "you" between. A participle only describes
+ * ("le mail non lette", "the mail I haven't read").
+ */
+const BETWEEN = new Set('la lo li le ne you ever'.split(' '));
+const ITALIAN_ORDER =
+  /^(?:devi|dovrai|puoi|voglio|(?:toccar|guardar|aprir|legger|usar)(?:e|la|lo|li|le))$/;
+const MODALS = new Set('must should may can'.split(' '));
+const MODAL_DENIALS = new Set("mustn't shouldn't can't cannot".split(' '));
+const ENGLISH_ORDER = new Set('touch open read use'.split(' '));
+/** Who does something that is not an instruction to the agent. */
+const OTHERS = new Set('i we they he she'.split(' '));
+/** A word a negation before it only describes with; "read" is one only where somebody else is its subject. */
+const DESCRIBES =
+  /^(?:\p{L}+(?:at|ut|it)[oaie]|(?:lett|rispost|apert|chius|vist|pres|fatt|scritt|mess|risolt)[oaie]|\p{L}+ed|seen|done|sent|paid)$/u;
 /** Words that end what a denial said before them holds over, when a whole thing is judged denied. */
 const BUTS = new Set('ma però invece but'.split(' '));
 /** Words that start another clause: what was said before them does not hold after. */
@@ -191,23 +205,67 @@ function negated(tokens, at) {
   });
 }
 
+/** Whether the negation at `at` only describes what follows it: "non lette", "not assigned", "I haven't read". */
+function describes(tokens, at) {
+  const before = tokens[at - 1]?.word;
+  const next = tokens[at + 1]?.word ?? '';
+  if (before === 'do' || before === 'does' || MODALS.has(before)) {
+    return false;
+  }
+  if (next === 'read') {
+    return OTHERS.has(before) || /^(?:have|has)n't$/.test(tokens[at].word);
+  }
+  return DESCRIBES.test(next);
+}
+
+/** Whether the word at `at` is a negation that tells the agent not to. */
+function forbidsAt(tokens, at) {
+  const { word } = tokens[at];
+  if (!isNegation(word)) {
+    return false;
+  }
+  let then = at + 1;
+  while (BETWEEN.has(tokens[then]?.word)) {
+    then += 1;
+  }
+  const next = tokens[then]?.word ?? '';
+  if (
+    ITALIAN_ORDER.test(next) ||
+    (next === 'va' && /^toccat[oaie]$/.test(tokens[then + 1]?.word))
+  ) {
+    return true;
+  }
+  const before = tokens[at - 1]?.word;
+  if (OTHERS.has(MODALS.has(before) ? tokens[at - 2]?.word : before)) {
+    return false;
+  }
+  if (MODAL_DENIALS.has(word) || MODALS.has(before)) {
+    return true;
+  }
+  const orders = ["don't", 'dont', "doesn't", 'never'].includes(word) || before === 'do';
+  return orders && ENGLISH_ORDER.has(next);
+}
+
 /** Whether a denial said anywhere before the word at `at` in its part, or that word itself, holds over it. */
 function deniedBefore(tokens, at) {
   const { part } = tokens[at];
   return tokens.slice(0, at + 1).some((token, index) => {
     const only = ['solo', 'only', 'soltanto'].includes(tokens[index + 1]?.word);
-    return token.part === part && (isNegation(token.word) || EXCEPTS.has(token.word)) && !only;
+    const denies = isNegation(token.word) && !describes(tokens, index);
+    return token.part === part && (denies || EXCEPTS.has(token.word)) && !only;
   });
 }
 
-/** Whether a denial begins within the three words after the one at `at`, before any punctuation or "and". */
+/**
+ * Whether the agent is told not to within the three words after the one at `at`, before any punctuation or "and", or
+ * "nothing" is the very next word ("post nothing").
+ */
 function deniedAfter(tokens, at) {
   for (const [index, token] of tokens.slice(at + 1, at + 4).entries()) {
     if (token.broken || token.part !== tokens[at].part || JOINS.has(token.word)) {
       return false;
     }
-    const only = ['solo', 'only', 'soltanto'].includes(tokens[at + index + 2]?.word);
-    if ((DENIES_AFTER.has(token.word) || token.word.endsWith("n't")) && !only) {
+    if ((index === 0 && token.word === 'nothing') || forbidsAt(tokens, at + index + 1)) {
       return true;
     }
   }
