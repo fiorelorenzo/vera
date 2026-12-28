@@ -354,9 +354,11 @@ describe('a person account never spends the installation’s money', () => {
   it('ends a turn whose key was removed in the middle of it, before the next call', async () => {
     const api = require('@librechat/api');
     const { initializeModel } = require('@librechat/agents');
-    api.setTenantPlaceholderResolver((value) =>
-      value.replace('{{VERA_IDENTITY:own-key}}', 'signed'),
-    );
+    const signedFor = [];
+    api.setTenantPlaceholderResolver((value, who) => {
+      signedFor.push(who.role);
+      return value.replace('{{VERA_IDENTITY:own-key}}', 'signed');
+    });
     await api.noteOwnKeyHolder(uid, ['openai']);
     keyAnswer = { own: true, key: 'sk-pat-own' };
     const { llmConfig, configOptions } = await options('openAI', 'gpt-5');
@@ -369,5 +371,7 @@ describe('a person account never spends the installation’s money', () => {
     });
     await expect(model.invoke('Hello')).rejects.toThrow(NEEDED);
     expect(modelCalls).toEqual([]);
+    /* The head signs a person account as one only when told the role. */
+    expect(signedFor).toContain('PERSON');
   });
 });
