@@ -58,6 +58,9 @@ export function appPath({ conversationId, task, browser, ask, control } = {}) {
 /** The path a usage-limit alert opens: the old Usage address, which the Models and accounts area keeps and scrolls to its spend table. */
 export const usagePath = () => "/settings?area=usage";
 
+/** The path a push about a refused key of the person's opens: Models and accounts, where their keys are. */
+export const modelsPath = () => "/settings?area=models";
+
 /** The path an installation-check push opens: the Features area of Settings, which shows the check's last result. */
 export const healthPath = () => "/settings?area=features";
 
