@@ -174,6 +174,7 @@ const OUTSIDE_AHEAD = [
 
 const EXPECTED_THROUGH_PERSON = [
   'DELETE /api/auth/passkey/x',
+  'DELETE /api/tenant/accounts/keys/x',
   'DELETE /api/tenant/first-minutes',
   'DELETE /api/tenant/teams/x/invitations/x',
   'DELETE /api/tenant/teams/x/members/x',
@@ -184,6 +185,7 @@ const EXPECTED_THROUGH_PERSON = [
   'GET /api/memory-browser/items',
   'GET /api/memory-browser/tags',
   'GET /api/roles/PERSON',
+  'GET /api/tenant/accounts',
   'GET /api/tenant/first-minutes',
   'GET /api/tenant/library/rules',
   'GET /api/tenant/teams',
@@ -221,6 +223,7 @@ const EXPECTED_THROUGH_PERSON = [
   'POST /api/auth/resetPassword',
   'POST /api/memory-browser/items/x/remove',
   'POST /api/memory-browser/items/x/restore',
+  'POST /api/tenant/accounts/keys',
   'POST /api/tenant/invites/inspect',
   'POST /api/tenant/invites/redeem',
   'POST /api/tenant/teams',

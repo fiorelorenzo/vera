@@ -57,6 +57,10 @@ const PERSON_ROUTES = [
   ['POST', '/api/user/export/ticket'],
   ['GET', '/api/user/export/file'],
   ['GET', '/api/roles/PERSON'],
+  /* their own keys of the product's vendors: listed, added and removed (`routes/tenantAccounts.js` forwards nothing else for them) */
+  ['GET', '/api/tenant/accounts'],
+  ['POST', '/api/tenant/accounts/keys'],
+  ['DELETE', '/api/tenant/accounts/keys/:a'],
   /* their profile and rules: the three files of their own library (`routes/tenantLibrary.js`) */
   ['GET', '/api/tenant/library/rules'],
   ['PUT', '/api/tenant/library/rules/:a'],

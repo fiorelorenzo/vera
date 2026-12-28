@@ -19,6 +19,7 @@ jest.mock('@librechat/data-schemas', () => ({
 /** The head's note of who has a key of their own: a set per person, as the record keeps it. */
 let mockNoted = new Set();
 jest.mock('@librechat/api', () => ({
+  spendsOwnKeyOnly: (user) => user?.role === 'PERSON',
   noteOwnKeyHolder: jest.fn(async (_uid, providers) => {
     const before = [...mockNoted];
     providers.forEach((provider) => mockNoted.add(provider));
@@ -119,6 +120,28 @@ describe('/api/tenant/accounts', () => {
       email: 'ada@example.com',
       aud: 'settings',
     });
+  });
+
+  it('lets a person account list, add and remove their own keys, under an identity of its own, and nothing else', async () => {
+    mockUser = { id: 'user-2', email: 'pat@outside.test', role: 'PERSON' };
+    await request(app).get('/api/tenant/accounts').expect(200);
+    await request(app)
+      .post('/api/tenant/accounts/keys')
+      .send({ provider: 'vendor-openai', key: 'sk-pat' })
+      .expect(200);
+    await request(app).delete('/api/tenant/accounts/keys/vendor-openai').expect(200);
+    await request(app).post('/api/tenant/accounts/sign-in').send({ service: 'claude' }).expect(404);
+    await request(app).get('/api/tenant/accounts/choices').expect(404);
+    expect(upstream.seen.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'GET /v1/accounts',
+      'POST /v1/accounts/keys',
+      'DELETE /v1/accounts/keys/vendor-openai',
+    ]);
+    const [version, claims] = upstream.seen[0].headers['x-vera-identity'].split('.');
+    expect(version).toBe('v3');
+    const said = JSON.parse(Buffer.from(claims, 'base64url').toString());
+    expect(said).toMatchObject({ uid: 'user-2', address: 'pat@outside.test', aud: 'own-keys' });
+    expect(said.email).toBeUndefined();
   });
 
   it('maps each head route to its service route and no other', async () => {

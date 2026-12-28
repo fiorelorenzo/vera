@@ -24,6 +24,7 @@ import type { Model } from 'mongoose';
 import { resolveTenantPlaceholders } from './tenantPlaceholders';
 import { AWAY_MS, pause } from './subscriptionPrefix';
 import { ownKeyRecordOf } from './env';
+import { ownVendorOf } from './ownVendors';
 
 export const OWN_KEY_OFF_CODE = 'own_key_off';
 export const OWN_KEY_REFUSED_CODE = 'own_key_refused';
@@ -60,7 +61,9 @@ export function ownKeyNeededError(): Error {
 
 /**
  * The role who pays is decided by: the caller's, else the record's. In a process that keeps a record of people (the head), somebody with no
- * record, or a role that cannot be read, is refused like a person account: a member always has a record, so a doubt never pays.
+ * record, or a role that cannot be read, is refused like a person account: a member always has a record, so a doubt never pays. So is a
+ * person account named without its role: only a role on the request reaches the vendor's address (`endpoints/ownVendor.ts`), and their key is
+ * never sent anywhere else.
  */
 async function payerRole(user: Partial<IUser>, uid: string): Promise<string | undefined> {
   const User = people();
@@ -75,7 +78,7 @@ async function payerRole(user: Partial<IUser>, uid: string): Promise<string | un
   } catch (error) {
     logger.error('[ownKey] could not read who pays', error);
   }
-  if (!role) {
+  if (!role || role === PERSON_ROLE) {
     throw ownKeyNeededError();
   }
   return role;
@@ -305,7 +308,9 @@ export async function ownKeyFor({
   }
   const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
   const bearer = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
-  const provider = base === '' || bearer === '' ? undefined : keyProviderOf(endpoint, model);
+  /* A person account reaches the product's own vendors alone, never a provider of the installation. */
+  const providerFor = only ? ownVendorOf : keyProviderOf;
+  const provider = base === '' || bearer === '' ? undefined : providerFor(endpoint, model);
   const email = String(user.email ?? '').trim();
   if (provider == null || (!only && isOutsiderRole(role)) || uid === '') {
     return none();
