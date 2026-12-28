@@ -197,6 +197,26 @@ describe('invite and reset links', () => {
       expect(isAccessEnded(member, clock + 400 * 24 * 60 * 60 * 1000)).toBe(false);
     });
 
+    it('takes a person account of a listed address into its role, so nobody stays stuck outside', async () => {
+      await Role.create({ name: 'Support', permissions: {} });
+      const own = await User.create({
+        email: 'sam@example.com',
+        provider: 'local',
+        username: 'sam-own',
+        name: 'sam',
+        role: 'PERSON',
+        emailVerified: true,
+      });
+      const made = await invite('boss@example.com', 'sam@example.com');
+      expect(made).toMatchObject({ ok: true, role: 'Support' });
+      expect(await invites.inspect(made.token)).toMatchObject({ ok: true, kind: 'invite' });
+      expect(await invites.redeem({ token: made.token, password: FIRST })).toMatchObject({
+        ok: true,
+        userId: own._id,
+      });
+      expect((await User.findById(own._id).lean()).role).toBe('Support');
+    });
+
     it('is used once even when two people open it at the same moment', async () => {
       const made = await invite('boss@example.com', 'sam@example.com');
       const results = await Promise.all([

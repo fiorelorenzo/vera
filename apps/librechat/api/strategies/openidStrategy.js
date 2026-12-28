@@ -895,10 +895,16 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
 
   const roleBeforeClaims = user.role;
   /* A person account is given no role by the provider's claims. */
+  /* TENANT: an installation invitation to their address takes it into the installation, as any new account. */
+  const takenIn =
+    user.role === SystemRoles.PERSON && admitted === 'ok' && (await isInvitedAddress(email));
   claimsRole ??=
-    user.role === SystemRoles.PERSON
+    user.role === SystemRoles.PERSON && !takenIn
       ? PERSON_CLAIMS
-      : await resolveOpenIdClaimsRole(user, claimsContext);
+      : await resolveOpenIdClaimsRole(
+          takenIn ? { ...(user.toObject?.() ?? user), role: SystemRoles.USER } : user,
+          claimsContext,
+        );
   applyOpenIdClaimsRole(user, username, claimsRole);
 
   /**

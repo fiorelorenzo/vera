@@ -33,7 +33,7 @@ const { SystemRoles } = require('librechat-data-provider');
 const { isEnabled } = require('@librechat/api');
 const { liftAddress } = require('./endedAddresses');
 const { isAccessEnded } = require('./accessEnded');
-const { GUEST_ROLE } = require('./guestRole');
+const { GUEST_ROLE, isPerson } = require('./guestRole');
 const {
   tenantActive,
   tenantAccess,
@@ -267,7 +267,7 @@ function createInvites(deps) {
       return failure(409, 'erasing');
     }
     const account = await installationWork('invitation-list', () =>
-      User.findOne({ email }, '_id provider accessEndedAt').lean(),
+      User.findOne({ email }, '_id provider role accessEndedAt').lean(),
     );
     /** An account being erased is never given back, whatever address it is asked by. */
     if (account && (await require('./tenantErasureRecords').isErased(account._id))) {
@@ -279,7 +279,8 @@ function createInvites(deps) {
       if (!role) {
         return failure(409, 'no_role');
       }
-      if (account && !ended) {
+      /* A person's own account of a listed address is taken into the installation by this invitation. */
+      if (account && !ended && !isPerson(account)) {
         return failure(409, 'has_account');
       }
     } else {
@@ -352,7 +353,7 @@ function createInvites(deps) {
         : failure(404, 'invalid_link');
     }
     const live = account && account.accessEndedAt == null;
-    if (kind === 'invite' ? live : !live) {
+    if (kind === 'invite' ? live && !isPerson(account) : !live) {
       return failure(404, 'invalid_link');
     }
     const role = kind === 'invite' ? rosterRoleOf(record.email) : null;
@@ -486,9 +487,9 @@ function createInvites(deps) {
       }
       const role = rosterRoleOf(email);
       const earlier = await installationWork('sign-in', () =>
-        User.findOne({ email }, '_id accessEndedAt').lean(),
+        User.findOne({ email }, '_id role accessEndedAt').lean(),
       );
-      if (!role || (earlier && earlier.accessEndedAt == null)) {
+      if (!role || (earlier && earlier.accessEndedAt == null && !isPerson(earlier))) {
         return failure(404, 'invalid_link');
       }
       if (earlier && (await require('./tenantErasureRecords').isErased(earlier._id))) {

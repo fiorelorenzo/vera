@@ -4,7 +4,8 @@
  * Invitations into a team, by mail alone. One is a row the team's page lists and a single-use token in that mail, for 7 days
  * and for its address only. A new address makes a person account; somebody with an account accepts signed in as it and is never
  * asked for a password. What the inviter may do is asked when the mail leaves and again when the invitation is used, so taking
- * the permission away stops the pending ones too.
+ * the permission away stops the pending ones too. A cancelled, declined or replaced one stays, marked, until the token store
+ * sweeps it at its end date: its link says it is over rather than that it never was.
  *
  * Nothing here tells the inviter whether an address has an account: the row is the same, and the mail is never waited for.
  */
@@ -24,7 +25,7 @@ export interface InviteRecord {
   email: string;
   createdAt: Date;
   expiresAt: Date;
-  metadata?: { teamId?: string; roles?: string; by?: string };
+  metadata?: { teamId?: string; roles?: string; by?: string; ended?: boolean };
 }
 
 export interface TeamInvite {
@@ -49,11 +50,20 @@ export interface InviteMail {
 }
 
 export interface TeamInvitesDeps
-  extends Pick<TeamMethods, 'findTeam' | 'findMembership' | 'addMembership' | 'listTeamMembers'> {
+  extends Pick<
+    TeamMethods,
+    'findTeam' | 'findMembership' | 'addMembership' | 'removeMembership' | 'listTeamMembers'
+  > {
   listTokens: (filter: object) => Promise<InviteRecord[]>;
   createToken: (record: object) => Promise<unknown>;
   claimToken: (filter: object) => Promise<InviteRecord | null>;
   deleteTokens: (filter: object) => Promise<unknown>;
+  /** Marks every token of `filter` as over, leaving it to run out. */
+  endTokens: (filter: object) => Promise<unknown>;
+  /** Whether the tenant file lists the address: the installation's own invitation is its way in. */
+  isListed: (email: string) => boolean;
+  /** Whether an account is in more teams than it may be, asked after one was added. */
+  inTooManyTeams: (userId: string) => Promise<boolean>;
   findUser: (filter: object, fields: string) => Promise<IUser | null>;
   findUsers: (filter: object, fields: string) => Promise<IUser[]>;
   /** Whether `person` may invite `address` into `team` now (the head's one answer to it). */
@@ -106,6 +116,8 @@ export type InviteSeen =
       people: number;
       roles: InvitedRole[];
       hasAccount: boolean;
+      /** The address holds a guest account, which this link would make a person's. */
+      guest: boolean;
       passwords: boolean;
       expiresAt: Date;
     };
@@ -120,6 +132,8 @@ export interface TeamInvites {
   }) => Promise<TeamInvite>;
   cancel: (teamId: string, id: string) => Promise<void>;
   forget: (teamId: string) => Promise<void>;
+  /** Ends what somebody removed from the team had sent. */
+  forgetFrom: (teamId: string, by: string) => Promise<void>;
   mine: (user: IUser) => Promise<OwnInvite[]>;
   accept: (
     user: IUser,
@@ -137,14 +151,21 @@ export interface TeamInvites {
 
 export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
   const now = deps.now ?? Date.now;
-  const live = (more: object = {}) => ({
+  const unexpired = (more: object = {}) => ({
     type: TEAM_INVITE_TYPE,
     expiresAt: { $gt: new Date(now()) },
     ...more,
   });
+  const live = (more: object = {}) => unexpired({ 'metadata.ended': { $ne: true }, ...more });
+  const end = async (filter: object): Promise<void> => {
+    await deps.endTokens({ type: TEAM_INVITE_TYPE, ...filter });
+  };
 
   /** Who invited, the team it is into and the roles, when all of it still holds for `address`; else null. */
   async function standing(record: InviteRecord) {
+    if (record.metadata?.ended) {
+      return null;
+    }
     const team = await deps.findTeam(record.metadata?.teamId ?? '');
     const by = record.metadata?.by ?? '';
     const inviter =
@@ -200,7 +221,7 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
     const teamId = String(team._id);
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(now() + LIFETIME_MS);
-    await deps.deleteTokens({ type: TEAM_INVITE_TYPE, email, 'metadata.teamId': teamId });
+    await end({ email, 'metadata.teamId': teamId });
     await deps.createToken({
       userId: deps.newId(),
       email,
@@ -228,23 +249,20 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
     return (await view([made]))[0];
   }
 
-  const cancel = async (teamId: string, id: string): Promise<void> => {
-    await deps.deleteTokens({ _id: id, type: TEAM_INVITE_TYPE, 'metadata.teamId': teamId });
-  };
+  const cancel = (teamId: string, id: string): Promise<void> =>
+    end({ _id: id, 'metadata.teamId': teamId });
 
-  const forget = async (teamId: string): Promise<void> => {
-    await deps.deleteTokens({ type: TEAM_INVITE_TYPE, 'metadata.teamId': teamId });
-  };
+  const forget = (teamId: string): Promise<void> => end({ 'metadata.teamId': teamId });
+
+  const forgetFrom = (teamId: string, by: string): Promise<void> =>
+    end({ 'metadata.teamId': teamId, 'metadata.by': by });
 
   /** The invitations waiting for the signed-in account. */
   async function mine(user: IUser) {
     const records = await deps.listTokens(live({ email: addressOf(user.email) }));
     const shown = await view(records);
-    const found = await Promise.all(
-      records.map((record) => deps.findTeam(record.metadata?.teamId ?? '')),
-    );
     const waiting = shown.map(async (invite, at) => {
-      const team = found[at];
+      const team = (await standing(records[at]))?.team;
       return team
         ? {
             id: invite.id,
@@ -258,18 +276,28 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
     return (await Promise.all(waiting)).filter((invite): invite is OwnInvite => invite != null);
   }
 
+  /**
+   * Puts an account in the team, unless it is in it. False when that left it in more teams than it may be (two invitations
+   * accepted at once): the new place is taken back.
+   */
   async function join(team: TeamRecord, userId: string, roles: string[], by: string) {
     const teamId = String(team._id);
-    if ((await deps.findMembership(teamId, userId)) == null) {
-      await deps.addMembership(teamId, userId, roles, by);
+    if ((await deps.findMembership(teamId, userId)) != null) {
+      return true;
     }
+    await deps.addMembership(teamId, userId, roles, by);
+    if (!(await deps.inTooManyTeams(userId))) {
+      return true;
+    }
+    await deps.removeMembership(teamId, userId);
+    return false;
   }
 
   async function accept(
     user: IUser,
     id: string,
   ): Promise<InviteRefusal | { ok: true; team: TeamRecord; roles: string[] }> {
-    const [record] = await deps.listTokens(live({ _id: id, email: addressOf(user.email) }));
+    const [record] = await deps.listTokens(unexpired({ _id: id, email: addressOf(user.email) }));
     const found = record ? await standing(record) : null;
     if (!found) {
       return ENDED;
@@ -279,24 +307,26 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
     if (member == null && !(await deps.mayJoin(user))) {
       return refusal(409, 'one_team_only');
     }
-    await join(found.team, userId, found.roles, String(found.inviter._id));
+    if (!(await join(found.team, userId, found.roles, String(found.inviter._id)))) {
+      return refusal(409, 'one_team_only');
+    }
     await deps.deleteTokens({ _id: record._id });
     return { ok: true, team: found.team, roles: member?.roles ?? found.roles };
   }
 
-  const decline = async (user: IUser, id: string): Promise<void> => {
-    await deps.deleteTokens({ _id: id, type: TEAM_INVITE_TYPE, email: addressOf(user.email) });
-  };
+  const decline = (user: IUser, id: string): Promise<void> =>
+    end({ _id: id, email: addressOf(user.email) });
 
   const byToken = (token: unknown) =>
     typeof token === 'string' && token.length >= 20 && token.length <= 200
-      ? live({ token: hashOf(token) })
+      ? unexpired({ token: hashOf(token) })
       : null;
 
   /** An account that signs in to accept; a guest's is taken over by the link instead, as it may have no password. */
   const accountAt = async (email: string) => {
     const account = await deps.findUser({ email }, '_id role accessEndedAt guestExpiresAt');
-    return { account, signsIn: account != null && account.role !== SystemRoles.GUEST };
+    const guest = account?.role === SystemRoles.GUEST;
+    return { account, guest, signsIn: account != null && !guest };
   };
 
   /** What the page behind the mail's link needs to say. */
@@ -317,7 +347,10 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
       teamName: found.team.name ?? '',
       fromName: found.inviter.name ?? found.inviter.email,
       ...(await offered(found.team, found.roles)),
-      hasAccount: (await accountAt(record.email)).signsIn,
+      ...(await accountAt(record.email).then(({ signsIn, guest }) => ({
+        hasAccount: signsIn,
+        guest,
+      }))),
       passwords: deps.passwordsOn(),
       expiresAt: record.expiresAt,
     };
@@ -334,8 +367,14 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
       return refusal(404, 'invalid_link');
     }
     const { email } = pending;
+    if (pending.metadata?.ended) {
+      return ENDED;
+    }
     if ((await accountAt(email)).signsIn) {
       return refusal(409, 'sign_in_to_accept');
+    }
+    if (deps.isListed(email)) {
+      return refusal(409, 'ask_installation');
     }
     if (!deps.passwordOk(args.password)) {
       return refusal(400, 'weak_password');
@@ -363,7 +402,9 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
         const created = await deps.createPerson({ email, name: given, password: args.password });
         userId = String(created._id);
       }
-      await join(found.team, userId, found.roles, String(found.inviter._id));
+      if (!(await join(found.team, userId, found.roles, String(found.inviter._id)))) {
+        return refusal(409, 'one_team_only');
+      }
       return { ok: true as const, kind: 'team' as const, userId, email };
     } catch (error) {
       logger.error('[tenant/teams] an invitation could not be used', error);
@@ -394,5 +435,5 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
     return false;
   }
 
-  return { list, put, cancel, forget, mine, accept, decline, inspect, redeem, admits };
+  return { list, put, cancel, forget, forgetFrom, mine, accept, decline, inspect, redeem, admits };
 }

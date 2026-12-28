@@ -107,7 +107,7 @@ const ROLE_READS = {
   'api/server/services/tenantVoices.js': [['admin'], 1, 0],
   'api/strategies/jwtStrategy.js': [['writes'], 3, 0],
   'api/strategies/openIdJwtStrategy.js': [['writes'], 4, 0],
-  'api/strategies/openidStrategy.js': [['writes', 'guest'], 15, 0],
+  'api/strategies/openidStrategy.js': [['writes', 'guest'], 16, 0],
   'packages/api/src/acl/middleware.ts': [['admin'], 1, 0],
   'packages/api/src/acl/search.ts': [['sum', 'admin'], 2, 0],
   'packages/api/src/admin/auditLog.ts': [['record'], 2, 0],

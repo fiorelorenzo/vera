@@ -26,7 +26,7 @@ const ACCESS = {
   teams: {},
   member: { grants: [] },
   roles: [
-    { name: 'askers', members: ['ada@example.com'], grants: ['teams.invite'] },
+    { name: 'askers', members: ['ada@example.com', 'fay@example.com'], grants: ['teams.invite'] },
     { name: 'openers', members: ['bob@example.com'], grants: ['teams.invite.new'] },
   ],
 };
@@ -191,6 +191,64 @@ it('leaves a guest’s account a person’s, with no end and no machine of the t
   expect(account.guestExpiresAt ?? null).toBeNull();
   const machine = await mongoose.models.Machine.findOne({ user: String(guest._id) }).lean();
   expect(machine.revokedAt).toBeInstanceOf(Date);
+});
+
+it('makes no person account for a listed address, and tells a guest what joining ends', async () => {
+  const team = await teamOf('bob');
+  await mongoose.models.User.create({
+    name: 'greta',
+    email: 'greta@example.com',
+    provider: 'local',
+    role: 'GUEST',
+    guestExpiresAt: new Date(Date.now() + 86_400_000),
+  });
+  for (const email of ['owner@example.com', 'greta@example.com']) {
+    await as('bob', 'post', `/${team}/invitations`).send({ email }).expect(201);
+  }
+  await settled();
+  const [listed, guest] = mails;
+  expect(await invites.redeem({ token: listed.token, password: 'a long password' })).toMatchObject({
+    status: 409,
+    code: 'ask_installation',
+  });
+  expect(await mongoose.models.User.countDocuments({ email: 'owner@example.com' })).toBe(0);
+  expect(await invites.inspect(guest.token)).toMatchObject({ guest: true, hasAccount: false });
+});
+
+it('says an invitation is over once cancelled or sent by somebody since removed', async () => {
+  /* an inviter of their own: the limit's count of the others is spent */
+  await account('fay');
+  const team = await teamOf('bob');
+  const send = (who, email) => as(who, 'post', `/${team}/invitations`).send({ email });
+  const cancelled = (await send('bob', 'gone@example.com')).body.invitation.id;
+  await db.addMembership(team, users.fay.id, ['administrator'], users.bob.id);
+  await send('fay', 'cyn@example.com').expect(201);
+  await settled();
+  const tokenOf = (email) => mails.find((mail) => mail.email === email).token;
+  const waits = async () =>
+    (await as('cyn', 'get', '/invitations')).body.invitations.some((each) => each.team.id === team);
+  expect(await waits()).toBe(true);
+
+  await as('bob', 'delete', `/${team}/invitations/${cancelled}`).expect(204);
+  await as('bob', 'delete', `/${team}/members/${users.fay.id}`).expect(204);
+  /* back in the team, what they had sent stays over */
+  await db.addMembership(team, users.fay.id, ['administrator'], users.bob.id);
+  expect(await waits()).toBe(false);
+  for (const email of ['gone@example.com', 'cyn@example.com']) {
+    expect(await invites.inspect(tokenOf(email))).toMatchObject({ status: 410, code: 'ended' });
+  }
+  expect((await as('bob', 'get', `/${team}`)).body.invitations).toEqual([]);
+});
+
+it('leaves an account in one team when it accepts two invitations at once', async () => {
+  await account('dee', 'PERSON');
+  const teams = [await teamOf('bob'), await teamOf('bob')];
+  for (const team of teams) {
+    await as('bob', 'post', `/${team}/invitations`).send({ email: 'dee@example.com' }).expect(201);
+  }
+  const waiting = (await as('dee', 'get', '/invitations')).body.invitations;
+  await Promise.all(waiting.map(({ id }) => as('dee', 'post', `/invitations/${id}/accept`)));
+  expect((await db.findMembershipsOfUser(users.dee.id)).length).toBeLessThanOrEqual(1);
 });
 
 it('stops a pending invitation when its inviter may no longer invite', async () => {

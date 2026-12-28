@@ -86,6 +86,8 @@ A person is invited by mail alone, so the installation needs mail set up. An inv
 
 When a team's only owner is erased, it passes to its longest-standing administrator, else its longest-standing member, whose account can own it (not ended, not a guest's, not being erased too), who is told by mail where mail is on. With nobody left, what the team owns goes with the erased account and the team closes.
 
+An invitation into a team makes no person account for an address the tenant file lists: the installation's own invitation is that address's way in, and it takes a person account of a listed address into its role. A guest who accepts a team invitation becomes a person account and reaches what was shared with them as a guest no longer, which the page says first. A cancelled, replaced or refused invitation, one whose sender has left the team or may no longer invite, and one of a closed team says it is over until its seven days would have passed.
+
 ## Capabilities
 
 | Name | Holds |

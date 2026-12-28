@@ -262,6 +262,8 @@ const EXPECTED_THROUGH = [
   'POST /api/auth/refresh',
   'POST /api/auth/requestPasswordReset',
   'POST /api/auth/resetPassword',
+  'POST /api/tenant/invites/inspect',
+  'POST /api/tenant/invites/redeem',
   'POST /api/user/terms/accept',
 ];
 const ALL_METHODS = ['get', 'post', 'put', 'patch', 'delete'];

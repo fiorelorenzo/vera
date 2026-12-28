@@ -501,6 +501,7 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
       () => deps.removeMembership(teamId, userId),
       () => deps.restoreMembership(target),
     );
+    await deps.invites.forgetFrom(teamId, userId);
     await audit(req, 'team.member_removed', team, { userId, left: leaving });
     return res.status(204).end();
   };

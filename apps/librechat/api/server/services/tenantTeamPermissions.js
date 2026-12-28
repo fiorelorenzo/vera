@@ -28,6 +28,10 @@ async function inATeam(person) {
   return (await db.findMembershipsOfUser(String(person.id ?? person._id))).length > 0;
 }
 
+/** Whether an account in no role of the installation is in more teams than it may be, asked after one was added. */
+const inTooManyTeams = async (userId) =>
+  !secondTeamAllowed() && (await db.findMembershipsOfUser(userId)).length > 1;
+
 /** Whether `person` may be in one more team. */
 const mayJoinTeam = async (person) => secondTeamAllowed() || !(await inATeam(person));
 
@@ -72,4 +76,4 @@ async function mayInvite(person, team, address) {
   );
 }
 
-module.exports = { teamsOn, mayJoinTeam, mayMakeTeam, inviteReach, mayInvite };
+module.exports = { teamsOn, mayJoinTeam, inTooManyTeams, mayMakeTeam, inviteReach, mayInvite };

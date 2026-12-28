@@ -83,6 +83,7 @@ function createRouter({
               people: result.people,
               roles: result.roles,
               hasAccount: result.hasAccount,
+              guest: result.guest,
             }
           : { role }),
       });

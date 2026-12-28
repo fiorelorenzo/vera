@@ -26,6 +26,9 @@ const OWN_ACCOUNT = [
   ['GET', '/api/user/terms'],
   ['POST', '/api/user/terms/accept'],
   ['DELETE', '/api/user/delete'],
+  /* the page behind a link mailed to them, which needs no session and is opened with one too */
+  ['POST', '/api/tenant/invites/inspect'],
+  ['POST', '/api/tenant/invites/redeem'],
 ];
 
 const PERSON_ROUTES = [
@@ -55,9 +58,6 @@ const PERSON_ROUTES = [
   ['GET', '/api/user/export/file'],
   ['GET', '/api/roles/PERSON'],
   ['*', '/api/tenant/first-minutes'],
-  /* the page behind a link mailed to them, which needs no session and is opened with one too */
-  ['POST', '/api/tenant/invites/inspect'],
-  ['POST', '/api/tenant/invites/redeem'],
   /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
   ['*', '/api/tenant/teams'],
   ['*', '/api/tenant/teams/:a'],

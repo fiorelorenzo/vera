@@ -7,7 +7,13 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const { createTeamInvites } = require('@librechat/api');
 const { logger, installationWork } = require('@librechat/data-schemas');
-const { teamsOn, mayInvite, mayJoinTeam } = require('~/server/services/tenantTeamPermissions');
+const {
+  teamsOn,
+  mayInvite,
+  mayJoinTeam,
+  inTooManyTeams,
+} = require('~/server/services/tenantTeamPermissions');
+const { isListedAddress } = require('~/server/services/tenantAccess');
 const { isAccessEnded } = require('~/server/services/accessEnded');
 const db = require('~/models');
 
@@ -68,6 +74,10 @@ function defaultTeamInvites() {
     findMembership: db.findMembership,
     addMembership: db.addMembership,
     listTeamMembers: db.listTeamMembers,
+    removeMembership: db.removeMembership,
+    endTokens: (filter) => Token().updateMany(filter, { $set: { 'metadata.ended': true } }),
+    isListed: isListedAddress,
+    inTooManyTeams,
     listTokens: (filter) => Token().find(filter).sort({ createdAt: -1 }).lean(),
     createToken: (record) => Token().create(record),
     claimToken: (filter) => Token().findOneAndDelete(filter).lean(),
