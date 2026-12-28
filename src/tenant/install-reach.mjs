@@ -52,6 +52,8 @@ export function installPorts(tenant) {
   own("pages", named("pages") ?? base.pages, "the pages service");
   own("projects", named("projects") ?? base.projects, "the projects service");
   own("planning", named("planning"), "the planning service");
+  // The desktop's tools are a path of the workspace service (no service of their own, so no flag in `features` above); its own line below names the port.
+  if (tenant.features?.desktop) ports.set(named("desktop") ?? base.workspace, "the workspace service's desktop tools");
   own("workspace", named("workspace") ?? base.workspace, "the workspace service");
   own("artifacts", named("artifacts") ?? base.artifacts, "the artifacts service");
   own("browserPanel", base.live, "the live browser reader");

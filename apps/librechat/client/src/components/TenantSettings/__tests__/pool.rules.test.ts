@@ -26,6 +26,7 @@ const slotWords = {
   memory: 'Memory',
   browser: 'Browser work',
   reading: 'Reading',
+  desktop: 'Desktop work',
   services: {
     skills: 'Learned skills',
     research: 'Web research',

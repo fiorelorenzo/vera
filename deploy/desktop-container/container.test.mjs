@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ import { desktopLink } from "../../src/services/workspace/desktop-link.mjs";
 import { desktopCreateBody } from "../../src/services/workspace/desktop-shape.mjs";
 import { dockerClient } from "../../src/services/workspace/docker-api.mjs";
 import { optIn } from "../test-sandbox/prerequisites.mjs";
-import { XML, ods, row, textCell, unzip } from "./ods.fixture.mjs";
+import { XML, odp, ods, row, slide, textCell, unzip } from "./ods.fixture.mjs";
 
 const IMAGE = process.env.VERA_TEST_DESKTOP_IMAGE;
 const run = promisify(execFile);
@@ -127,7 +127,7 @@ const evaluate = (name, expression) => docker("exec", name, "node", "-p", expres
  * Starts a container of the shape the service builds, with the test listening where the service would, puts `files` beside the document and a profile, then sends the document in.
  * Answers how long it took and how to call and read it.
  */
-async function up({ name, tenant, token, root, files = [], extra = [] }) {
+async function up({ name, tenant, token, root, files = [], extra = [], document = { name: "sheet.ods", bytes: hostileSpreadsheet() } }) {
   const started = Date.now();
   const sock = mkdtempSync(join(root, "sock-"));
   chmodSync(sock, 0o755);
@@ -158,10 +158,14 @@ async function up({ name, tenant, token, root, files = [], extra = [] }) {
   await until(({ bytes }) => JSON.parse(bytes).waiting === true);
   const waitingMs = Date.now() - started;
   await place(name, files);
-  assert.equal((await call("PUT", "/document?name=sheet.ods", { body: hostileSpreadsheet() })).status, 200);
+  assert.equal((await call("PUT", `/document?name=${document.name}`, { body: document.bytes })).status, 200);
   await until(({ status }) => status === 200);
   return { call, waitingMs, readyMs: Date.now() - started, close: () => link.close() };
 }
+
+/** A presentation with a slide of its own and one that is a link to a slide of `other.odp`: Impress has no setting against updating links and asks. */
+const DECK = { name: "deck.odp", bytes: odp(`${slide("own", "Own slide")}<draw:page draw:name="linked" xlink:href="../other.odp#theirs" xlink:type="simple" xlink:show="replace" xlink:actuate="onLoad"/>`) };
+const OTHER_DECK = ["/data/documents/other.odp", odp(slide("theirs", SECRET))];
 
 /** The other file of the documents, and a profile that asks for every macro to run. */
 const BESIDE = [
@@ -357,5 +361,46 @@ test("the desktop image under its confinement", { skip: optIn("VERA_TEST_DESKTOP
     await evaluate(control, "for (const p of fs.readdirSync('/proc')) try { if (fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').startsWith('openbox')) process.kill(Number(p), 'SIGKILL') } catch {}").catch(() => {});
     assert.equal(await docker("wait", control), "1");
     assert.match((await run("docker", ["logs", "--tail", "20", control])).stderr, /desktop: the window manager exited/);
+    await docker("rm", control);
+  });
+
+  /** Opens the deck, takes what `answer` does about its question, adds a slide so that there is something to save, and says whether what was saved holds the other deck's text. */
+  async function deckPullsIn(name, { extra = [], answer = async () => {} } = {}) {
+    const open = await up({ name, tenant, token, root, files: [OTHER_DECK], extra, document: DECK });
+    links.push(open.close);
+    await answer(name);
+    const content = async () => {
+      try {
+        return unzip((await open.call("GET", "/document?name=deck.odp")).bytes, "content.xml");
+      } catch {
+        return ""; // half written
+      }
+    };
+    const pages = (xml) => xml.match(/<draw:page /g)?.length ?? 0;
+    // Longer than a linked slide takes to be pulled in.
+    await sleep(2000);
+    for (const keys of ["ctrl+m", "ctrl+s"]) await x11(name, KEY, keys);
+    let saved = await content();
+    for (let i = 0; i < 100 && pages(saved) < 3; i++) {
+      await sleep(100);
+      saved = await content();
+    }
+    assert.equal(pages(saved), 3, "the saved deck has the added slide");
+    assert.match(saved, /other\.odp/, "and still holds the link");
+    open.close();
+    return saved.includes(SECRET);
+  }
+
+  await t.test("an Impress deck's linked slide is not fetched: its question is answered no, and the default answer would have fetched it", async () => {
+    assert.equal(await deckPullsIn(desktop), false);
+    assert.match((await run("docker", ["logs", desktop])).stderr, /desktop: the question about updating links was answered no/);
+    await docker("rm", "--force", desktop);
+    // The same desktop with a watcher that leaves the question alone, and Enter on it: what the check above would see without the answer.
+    const watcher = join(root, "watch.py");
+    const source = readFileSync(new URL("./watch.py", import.meta.url), "utf8");
+    assert.match(source, /^ {8}refuse_links\(\)$/m);
+    writeFileSync(watcher, source.replace(/^ {8}refuse_links\(\)$/m, "        pass"));
+    chmodSync(watcher, 0o644);
+    assert.equal(await deckPullsIn(control, { extra: [`${watcher}:/opt/desktop/watch.py:ro`], answer: (name) => x11(name, KEY, "Return") }), true);
   });
 });
