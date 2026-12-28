@@ -213,7 +213,7 @@ it('answers the sheet the rules allow, and writes nothing', async () => {
       model: null,
       connectors: [{ server: 'crm', level: 'prepare' }],
     },
-    asked: { crm: { level: 'prepare', words: 'draft a note' } },
+    asked: { crm: { level: 'prepare', words: 'draft a note', needsWrite: true } },
   });
   expect(await mongoose.models.PersonAgent.countDocuments({ user: user.id })).toBe(0);
 });

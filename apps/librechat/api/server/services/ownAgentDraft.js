@@ -70,7 +70,7 @@ const completeForPerson = (...args) => require('./quickPrompts/model').completeF
  * @param {string} params.sentence trimmed and within its length
  * @param {AbortSignal} params.signal aborted when the person leaves
  * @param {number} [params.timeoutMs]
- * @returns {Promise<{ sheet: object, asked: Record<string, { level: string, words: string }>, failed?: true }>}
+ * @returns {Promise<{ sheet: object, asked: Record<string, { level: string | null, words: string, needsWrite?: true }>, failed?: true }>}
  */
 async function prepareSheet({ user, config, sentence, signal, timeoutMs = TIMEOUT_MS }) {
   const said = sentence.normalize('NFC');

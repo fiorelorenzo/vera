@@ -9264,6 +9264,7 @@
   "com_own_agents_model_auto": "Automatico",
   "com_own_agents_model_gone": "{{model}} (non più disponibile)",
   "com_own_agents_name": "Nome",
+  "com_own_agents_needs_write": "Per farlo da solo serve Legge e scrive.",
   "com_own_agents_new": "Nuovo agente",
   "com_own_agents_new_chat_with": "Nuova chat con {{name}}",
   "com_own_agents_not_copied": "Non li raggiungi più, quindi la copia non li ha: {{services}}.",

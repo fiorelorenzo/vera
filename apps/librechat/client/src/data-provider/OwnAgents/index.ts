@@ -98,8 +98,14 @@ export function useAgentCopyQuery(id: string | null) {
   );
 }
 
-/** For each connector Vera turned on, the level she chose and the person's own words that asked for it. */
-export type AskedConnectors = Record<string, { level: AgentLevel; words: string }>;
+/**
+ * For each connector Vera turned on, the level she chose and the person's own words that asked for it. `needsWrite` where
+ * acting by itself would take "write", which she did not give; `level` is null where that left the connector off.
+ */
+export type AskedConnectors = Record<
+  string,
+  { level: AgentLevel | null; words: string; needsWrite?: boolean }
+>;
 
 /** A sheet prepared from one sentence; `failed` where it could not be, and holds the sentence as its instructions. */
 export type PreparedSheet = { sheet: AgentFields; asked: AskedConnectors; failed?: boolean };

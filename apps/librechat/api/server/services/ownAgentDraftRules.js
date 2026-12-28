@@ -297,7 +297,11 @@ function shortened(words) {
   return `${space > 0 ? cut.slice(0, space) : cut}…`;
 }
 
-/** The connectors the answer asks for that the sentence asks for, each at a level it offers, and the words that ask. */
+/**
+ * The connectors the answer asks for that the sentence asks for, each at a level it offers, and in `asked` the words that ask.
+ * Where code kept one below "write", or off, for want of a verb that asks to act, its entry says `needsWrite` (with a null
+ * `level` where it is off), so that the person can turn it on; never where the words are denied.
+ */
 function connectorsOf(answer, sentence, offered) {
   const given = new Map();
   const asked = {};
@@ -320,7 +324,8 @@ function connectorsOf(answer, sentence, offered) {
       continue;
     }
     let wanted = LEVELS.includes(each.level) ? each.level : 'read';
-    if (wanted === 'write' && !asksToAct(sentence, tokens, quoted)) {
+    const asksWrite = wanted === 'write';
+    if (asksWrite && !asksToAct(sentence, tokens, quoted)) {
       wanted = prepares ? 'prepare' : 'read';
     }
     /* A level not offered is the nearest one below it; never one above. */
@@ -329,7 +334,18 @@ function connectorsOf(answer, sentence, offered) {
       .find((one) => connector.levels.includes(one));
     if (level) {
       given.set(connector.id, { server: connector.id, level });
-      asked[connector.id] = { level, words: shortened(sentence.slice(at.from, at.to)) };
+    }
+    const needsWrite =
+      level !== 'write' &&
+      (asksWrite || !level) &&
+      connector.levels.includes('write') &&
+      !quoted.some((index) => negated(tokens, index));
+    if (level || (needsWrite && !asked[connector.id])) {
+      asked[connector.id] = {
+        level: level ?? null,
+        words: shortened(sentence.slice(at.from, at.to)),
+        ...(needsWrite && { needsWrite }),
+      };
     }
   }
   return { connectors: [...given.values()], asked };

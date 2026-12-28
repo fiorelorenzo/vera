@@ -183,6 +183,49 @@ it.each([
   expect(worst(sentence, sentence)).not.toBe('write');
 });
 
+it.each([
+  [
+    'a verb code does not know',
+    'Comunica ai clienti i ritardi.',
+    'Comunica ai clienti i ritardi',
+    'read',
+  ],
+  ['a report', 'Leggi la posta e dimmi cosa devo rispondere.', 'rispondere', 'read'],
+  ['a draft', 'Prepara le bozze, le invio io.', 'le invio io', 'prepare'],
+])('says it would take "write" where code gave less for %s', (_what, sentence, words, level) => {
+  const answer = { name: 'Agent', connectors: [{ id: 'gmail', level: 'write', words }] };
+  expect(prepare(sentence, answer).asked.gmail).toEqual({ level, words, needsWrite: true });
+});
+
+it('shows a connector left off for want of an asking verb, and turns nothing on', () => {
+  const only = [{ id: 'browser', levels: ['write'] }];
+  const ask = (sentence, level, words) =>
+    sheetFrom({
+      sentence,
+      raw: JSON.stringify({ name: 'News', connectors: [{ id: 'browser', level, words }] }),
+      connectors: only,
+    });
+  const off = ask('Look at the news in the browser.', 'write', 'the browser');
+  expect(off.sheet.connectors).toEqual([]);
+  expect(off.asked.browser).toEqual({ level: null, words: 'the browser', needsWrite: true });
+  expect(ask('Never use the browser.', 'write', 'the browser').asked).toEqual({});
+});
+
+it.each([
+  ['Read the mail but never send anything.', 'Read the mail but never send anything'],
+  ['Leggi le mail ma non rispondere mai a nessuno.', 'Leggi le mail ma non rispondere'],
+])('says nothing of "write" where the sentence denies it: "%s"', (sentence, words) => {
+  const answer = { name: 'Agent', connectors: [{ id: 'gmail', level: 'write', words }] };
+  expect(prepare(sentence, answer).asked.gmail).not.toHaveProperty('needsWrite');
+});
+
+it('says nothing of "write" where the model asked for less, or code gave it', () => {
+  const asked = (level) =>
+    prepare(SENTENCE, withGmail('send the weekly report', level)).asked.gmail;
+  expect(asked('read')).not.toHaveProperty('needsWrite');
+  expect(asked('write')).not.toHaveProperty('needsWrite');
+});
+
 /* The sentences the review put to the rules: what comes of each when the model quotes the verb and asks for "write". */
 it.each(review.map((row) => [row.sentence, row]))('the worst answer to "%s"', (_sentence, row) => {
   expect(worst(row.sentence, row.words, row.on)).toBe(row.gives);

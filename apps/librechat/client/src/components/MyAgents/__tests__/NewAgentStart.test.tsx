@@ -250,6 +250,32 @@ it('shows that Vera is preparing, then the sheet filled, with the words beside w
   expect(screen.queryByText('com_own_agents_said customers in the CRM')).toBeNull();
 });
 
+it('says what acting by itself would take, beside a service left below it or off, until it is changed', async () => {
+  mockPost.mockResolvedValue({
+    sheet: { ...prepared.sheet, connectors: [{ server: 'crm', level: 'read' }] },
+    asked: {
+      crm: { level: 'read', words: 'customers in the CRM', needsWrite: true },
+      mail: { level: null, words: 'draft the mail', needsWrite: true },
+    },
+  });
+  open();
+  await say();
+
+  await screen.findByText('com_own_agents_said draft the mail');
+  expect(screen.getAllByText('com_own_agents_needs_write')).toHaveLength(2);
+  /* Off stays off until the person turns it on. */
+  const level = (name: string) =>
+    screen.getByRole('combobox', { name: `com_own_agents_level_for ${name}` });
+  expect(level('Mail')).toHaveTextContent('com_own_agents_level_off');
+  expect(level('Mail')).toHaveAccessibleDescription(/com_own_agents_needs_write/);
+
+  fireEvent.click(level('CRM'));
+  fireEvent.click(await screen.findByRole('option', { name: /com_own_agents_level_write/ }));
+  await waitFor(() => expect(screen.getAllByText('com_own_agents_needs_write')).toHaveLength(1));
+  expect(screen.queryByText('com_own_agents_said customers in the CRM')).toBeNull();
+  expect(screen.getByText('com_own_agents_said draft the mail')).toBeInTheDocument();
+});
+
 it('opens the sheet with the sentence as instructions and one line where Vera could not', async () => {
   mockPost.mockResolvedValue({
     sheet: { ...prepared.sheet, name: '', instructions: SENTENCE, connectors: [] },

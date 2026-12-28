@@ -3,7 +3,7 @@
  *
  * The tools of a sheet: one row for each service the person reaches, with whose account it is and what the agent may do with
  * it, chosen in its menu. Every row starts off; on a sheet Vera prepared, one she turned on says which of the person's words
- * asked for it. A service the agent has and lost is listed first: it stays on the agent, and works again when it is back,
+ * asked for it, and where acting by itself would take a level she did not give, says so. A service the agent has and lost is listed first: it stays on the agent, and works again when it is back,
  * until the person takes it off.
  */
 import { useId } from 'react';
@@ -128,6 +128,7 @@ export default function AgentTools({
         {listed.map(({ server, label, mine, levels, missing }) => {
           const whoseId = `${rowId}-${server}-whose`;
           const words = asked?.[server]?.words;
+          const needsWrite = asked?.[server]?.needsWrite;
           const askedId = `${rowId}-${server}-asked`;
           return (
             <li key={server} data-server={server} className="flex min-h-14 items-center gap-3 py-2">
@@ -140,6 +141,9 @@ export default function AgentTools({
                 {words ? (
                   <span id={askedId} className="text-text-secondary block text-xs break-words">
                     {localize('com_own_agents_said', { words })}
+                    {needsWrite ? (
+                      <span className="block">{localize('com_own_agents_needs_write')}</span>
+                    ) : null}
                   </span>
                 ) : null}
               </span>

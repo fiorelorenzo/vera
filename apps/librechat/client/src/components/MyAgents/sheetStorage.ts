@@ -29,8 +29,10 @@ export const stillAsked = (
 ): NonNullable<KeptSheet['prepared']> => ({
   ...prepared,
   asked: Object.fromEntries(
-    Object.entries(prepared.asked).filter(([server, { level }]) =>
-      connectors.some((each) => each.server === server && each.level === level),
+    Object.entries(prepared.asked).filter(
+      /* Off is the level null, so an entry for a connector left off stays while it is off. */
+      ([server, { level }]) =>
+        (connectors.find((each) => each.server === server)?.level ?? null) === level,
     ),
   ),
 });
