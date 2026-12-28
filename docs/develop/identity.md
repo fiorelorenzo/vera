@@ -140,7 +140,7 @@ It covers the person and shared collections kept by a model or by `tenantCollect
 
 ### Refusing them (designed, not built)
 
-The next step refuses what the report lists. It is off unless `VERA_OWNER_REFUSE=true` is in `install.env`, and it implies the report, so every refusal is also a line there with its place.
+The next step refuses what the report lists. It is off until a line of its own in `install.env` turns it on, and turning it on turns the report on too, so every refusal is also a line there with its place.
 
 - **What is refused** is exactly what the report says today: the same judge, the same exceptions, work named as the installation's and records a grant opened still pass. A refused query never runs, so nothing is half written by it; what the same request wrote before it stays.
 - **What a person sees** is an error, never an empty list or "not found", which would read as their data being gone. The request answers `500` with the code `OWNER_UNNAMED`, and the screen says: "Vera stopped this to keep each person's data apart. Nothing of yours was lost. Tell whoever runs Vera." An answer being streamed ends with the same words. A schedule or another job with nobody at hand records its run as failed with them, and is tried again as any failed run is.
