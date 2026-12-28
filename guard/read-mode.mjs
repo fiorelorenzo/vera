@@ -24,7 +24,7 @@ import { onLines } from "./lines.mjs";
 import { openCdp, webPages } from "./page-capture.mjs";
 import { closeTab } from "./page-state.mjs";
 import { refusedAddress } from "./read-rules.mjs";
-import { shortReading } from "./short-reading.mjs";
+import { reading, requestOf, PARTS_HELP, READING_PROPERTIES } from "./long-reading.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const NAV_TIMEOUT_MS = 15_000;
@@ -85,7 +85,7 @@ const NOTHING = { type: "object", properties: {}, additionalProperties: false };
 const tool = (name, description, inputSchema) => ({ name, description, inputSchema, annotations: { readOnlyHint: true, destructiveHint: false } });
 export const READ_TOOLS = [
   tool("open_page", "Open an address of the site in this round's own tab, whole or as a link of the page shows it. With no url, the start page.", { type: "object", properties: { url: { type: "string" } }, additionalProperties: false }),
-  tool("take_snapshot", "Read the open page as text.", { type: "object", properties: { verbose: { type: "boolean", description: "Every element and whole addresses." } }, additionalProperties: false }),
+  tool("take_snapshot", `Read the open page as text. ${PARTS_HELP}`, { type: "object", properties: { verbose: { type: "boolean", description: "Every element and whole addresses." }, within: READING_PROPERTIES.within, find: READING_PROPERTIES.find }, additionalProperties: false }),
   tool("wait_for", "Wait until one of these texts is on the page, then read it.", {
     type: "object",
     properties: { text: { type: "array", items: { type: "string" }, minItems: 1 }, timeout: { type: "number", description: "Milliseconds." } },
@@ -535,7 +535,7 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
   }
 
   /** The tree of the round's own tab, from a browser server call: judged before and after, shortened last. */
-  async function read(name, args, timeoutMs) {
+  async function read(name, args, timeoutMs, request = {}) {
     const before = await look();
     if (before.code) return refusal(before.code);
     const t = tab;
@@ -560,12 +560,19 @@ export function runReadMode({ flags, childArgv, env = process.env }) {
     if (detectChallenge(tree.slice(0, 200_000)).challenged) {
       return { isError: true, text: "Not read: the page is a bot challenge. Do not try to pass it." };
     }
-    return { text: bounded(args.verbose === true ? tree : shortReading(tree)) };
+    // Whatever was asked, no more of a tree than a round is handed: there is no `full` here.
+    return { text: bounded(args.verbose === true && !request.within && !request.find ? tree : reading(tree, request, { offersFull: false })) };
+  }
+
+  async function snapshot(args) {
+    const request = requestOf(args);
+    if (request.error) return { isError: true, text: request.error };
+    return read("take_snapshot", args.verbose === true ? { verbose: true } : {}, undefined, request);
   }
 
   const run = {
     open_page: openPage,
-    take_snapshot: (args) => read("take_snapshot", args.verbose === true ? { verbose: true } : {}),
+    take_snapshot: snapshot,
     wait_for: (args) => {
       const timeout = Math.min(Math.max(Number(args.timeout) || MAX_WAIT_MS, 100), MAX_WAIT_MS);
       return read("wait_for", { text: args.text, timeout }, timeout + 5000);

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The browser reading eval (docs/develop/evals-browser-reading.md):
 //
-//   node tools/evals/browser-reading/cli.mjs run --out <result.json> [--model m] [--max-input n] [--only <page or question id>]
+//   node tools/evals/browser-reading/cli.mjs run --out <result.json> [--model m] [--max-input n] [--only <page or question id>] [--reading-limit n]
 //   node tools/evals/browser-reading/cli.mjs report <result.json>
 //   node tools/evals/browser-reading/cli.mjs compare <before.json> <after.json>
 //
@@ -14,7 +14,7 @@ import { buildPages } from "./pages.mjs";
 import { runEval } from "./run.mjs";
 import { compare, report } from "./score.mjs";
 
-const USAGE = "cli.mjs run --out <result.json> [--model m] [--max-input n] [--only <page or question id>] | report <result.json> | compare <before.json> <after.json>";
+const USAGE = "cli.mjs run --out <result.json> [--model m] [--max-input n] [--only <page or question id>] [--reading-limit n] | report <result.json> | compare <before.json> <after.json>";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -24,6 +24,8 @@ const { values, positionals } = parseArgs({
     // Input tokens, cached ones too, after which the run asks no model again.
     "max-input": { type: "string", default: "1000000" },
     only: { type: "string" },
+    // Characters from which a reading is cut into parts, in place of the guard's own limit: a huge one reads every page whole.
+    "reading-limit": { type: "string" },
   },
 });
 const [command, ...files] = positionals;
@@ -48,7 +50,7 @@ if (command === "report" && files.length === 1) {
   if (!questions.length) fail(`no page or question is called ${values.only}`);
   const model = gatewayModel({ models: { reader: values.model }, maxInputTokens: most });
   try {
-    const run = await runEval({ model, pages, questions, onResult: (r) => console.error(`${r.right ? "right" : "wrong"} ${r.id}: ${r.calls} tool calls, ${r.input} input tokens`) });
+    const run = await runEval({ model, pages, questions, readingLimit: values["reading-limit"], onResult: (r) => console.error(`${r.right ? "right" : "wrong"} ${r.id}: ${r.calls} tool calls, ${r.input} input tokens`) });
     writeFileSync(values.out, `${JSON.stringify(run, null, 2)}\n`);
     process.stdout.write(report(run));
     if (run.stopped) {

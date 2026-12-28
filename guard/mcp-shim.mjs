@@ -43,7 +43,7 @@ import { HANDOFF_IDENTITY_META, HANDOFF_TOOL_NAMES, handoffTools, createHandoffC
 import { WORKSPACE_TOOL_NAMES, WORKSPACE_ENV, IDENTITY_META, workspaceTools, createWorkspaceClient } from "./workspace-tools.mjs";
 import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, enterOf, isCodeHost, isMessagePage, isMoneyPage, isSubmitCall } from "./gate-rules.mjs";
 import { readScript, SCRIPT_REFUSAL_HINT } from "./script-reader.mjs";
-import { shortReading } from "./short-reading.mjs";
+import { reading, requestOf, LONG_READING, READING_HELP, READING_PROPERTIES } from "./long-reading.mjs";
 import { randomBytes } from "node:crypto";
 import {
   secretTools, registerFn, probeFn, fillFn, stateFn, parseEvalResult, parsePagesAgainst, runsScript, isPageTarget, workersFn, pageIdOf, originOfUrl, collectStrings, clearFn, sweepFn, refusalText, createSecretGuard,
@@ -282,19 +282,25 @@ const TOUCH_TOOLS = new Set(["click", "fill", "fill_form"]);
 const SNAPSHOT_TEXT_MAX = 4_000_000;
 // The model is given each tree without what it says twice (`short-reading.mjs`), after everything that reads the whole one has
 // read it. A `verbose` snapshot it asked for itself is the server's own: the one call that gives every address whole.
-// Answers the texts as they were, which the password guard looks at too, or nothing where none changed.
+// Answers the texts as they were, which the password guard looks at too, or nothing where none changed. A page too long to hand
+// over is given as its outline and its parts, and `within`, `find` and `full` of a `take_snapshot` cut the new reading that
+// call took (`long-reading.mjs`).
 function shortenResult(pending, msg) {
-  if (!SNAPSHOT_TOOLS.has(pending.tool) || (pending.tool === "take_snapshot" && pending.args?.verbose === true)) return undefined;
+  const request = pending.request ?? {};
+  if (!SNAPSHOT_TOOLS.has(pending.tool) || (pending.tool === "take_snapshot" && pending.args?.verbose === true && !request.within && !request.find)) return undefined;
   const whole = [];
   for (const part of Array.isArray(msg.result?.content) ? msg.result.content : []) {
     if (part?.type !== "text" || typeof part.text !== "string" || !hasSnapshotLines(part.text)) continue;
-    const short = shortReading(part.text);
+    const short = reading(part.text, request, { limit: READING_LIMIT });
     if (short === part.text) continue;
     whole.push(part.text);
     part.text = short;
   }
   return whole.length ? whole : undefined;
 }
+
+// The characters from which a page is handed over in parts.
+const READING_LIMIT = Number(process.env.BROWSER_READING_LIMIT ?? LONG_READING);
 // Whether the browser server has handed out uids in this shim's life.
 let sawTree = false;
 async function noteSnapshot(text, pageId) {
@@ -1575,7 +1581,13 @@ const onChildLine = (line) => {
       if (TABS_ON) added.push(KEEP_PAGE_TOOL);
       msg.result.tools.push(...added);
     }
-    if (added.length > 0) send(msg, "tools/list");
+    // The three ways to ask for a long page are the guard's own: the browser server never sees them.
+    const snapshot = Array.isArray(msg.result?.tools) ? msg.result.tools.find((t) => t.name === "take_snapshot") : undefined;
+    if (snapshot) {
+      snapshot.description = `${snapshot.description ?? ""} ${READING_HELP}`;
+      snapshot.inputSchema = { ...snapshot.inputSchema, type: "object", properties: { ...snapshot.inputSchema?.properties, ...READING_PROPERTIES } };
+    }
+    if (added.length > 0 || snapshot) send(msg, "tools/list");
     else emit(msg, line, "tools/list");
     return;
   }
@@ -1629,8 +1641,8 @@ const onChildLine = (line) => {
   inflight.delete(msg.id);
   pending.releaseFront?.();
   const succeeded = !msg.error && msg.result?.isError !== true;
-  // Only a tree the model is given counts as the page read again after a handoff.
-  if (succeeded && pending.tool === "take_snapshot") lastSnapshotAt = pending.asked;
+  // Only a tree the model is given counts as the page read again after a handoff: not the few lines `find` or `within` cut of one.
+  if (succeeded && pending.tool === "take_snapshot" && !pending.request?.find && !pending.request?.within) lastSnapshotAt = pending.asked;
   // A new_page that failed is not vouched for, and may still have opened its tab (a navigation that timed out leaves it): a request on that
   // tab is refused with the way on (open the page again), and the next new_page may go. It is still this turn's tab to close.
   const reportsTab = Boolean(pending.conversation) && OPENS_TABS.has(pending.tool) && (succeeded || pending.tool === "new_page");
@@ -1769,6 +1781,14 @@ onLines(process.stdin, (line) => {
     );
     return;
   }
+  let request;
+  if (name === "take_snapshot") {
+    request = requestOf(msg.params?.arguments);
+    if (request.error) {
+      refuseText(msg.id, request.error);
+      return;
+    }
+  }
   // The model's own screenshot is asked for as a JPEG small enough to reach it (model-screenshot.mjs).
   if (name === "take_screenshot") {
     msg.params.arguments = screenshotArgs(msg.params.arguments);
@@ -1776,16 +1796,17 @@ onLines(process.stdin, (line) => {
   }
   // The tree is how the guard reads what a uid is. With a `filePath` the browser server writes it to a file and the result
   // carries none of it, so the model keeps uids the guard never saw; without one the tree comes back in the result.
-  if (name === "take_snapshot" && msg.params?.arguments && typeof msg.params.arguments === "object" && "filePath" in msg.params.arguments) {
+  if (name === "take_snapshot" && msg.params?.arguments && typeof msg.params.arguments === "object"
+    && ["filePath", "within", "find", "full"].some((key) => key in msg.params.arguments)) {
     // Only the line that is forwarded: the password guard still reads the call as it was made and refuses it while a value is held.
     const forwarded = JSON.parse(line);
-    delete forwarded.params.arguments.filePath;
+    for (const key of ["filePath", "within", "find", "full"]) delete forwarded.params.arguments[key];
     line = JSON.stringify(forwarded);
   }
   // Not awaited inline: every message is id-matched, so a gated call can sit for hours while
   // snapshots and reads keep flowing through the same pipe.
   asking.run(msg.id, async () => {
-    const call = { line, tool: name, args: msg.params?.arguments, attempts: 0, conversation };
+    const call = { line, tool: name, args: msg.params?.arguments, attempts: 0, conversation, request };
     inflight.set(msg.id, call);
     if (READ_ONLY.has(name)) {
       const limit = limitOf(call.args);
