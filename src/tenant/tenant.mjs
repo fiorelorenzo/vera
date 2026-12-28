@@ -449,6 +449,8 @@ const ModelServicesSchema = z
     writing: ModelServiceSchema.optional(),
     // Re-reads a payment or a deletion before its card (docs/develop/write-approval-gate.md).
     secondRead: ModelServiceSchema.optional(),
+    // Prepares the sheet of an agent of a person's own from one sentence (docs/develop/head/new-chat.md, "From one sentence").
+    agentDraft: ModelServiceSchema.optional(),
     // Vera's own rounds (`features.initiative`): the model they run on, the same for everyone who may use it. Unset, the middle one each person has.
     initiative: ModelServiceSchema.optional(),
   })

@@ -9,7 +9,9 @@
  *
  *   GET    /api/tenant/agents              { agents, draft }; an agent that lost a connector says which (`lost`)
  *   GET    /api/tenant/agents/options      { connectors: [{ server, label, logo, mine, levels, missing }], look, answer, limits }
- *   POST   /api/tenant/agents/draft        { empty: true } | { from: id } | { edit: id, version }: { draft, dropped }; { sentence } is 501
+ *   POST   /api/tenant/agents/draft        { empty: true } | { from: id } | { edit: id, version }: { draft, dropped }
+ *                                          { sentence }: { sheet, asked, failed? }, a sheet prepared from it (`ownAgentDraft.js`);
+ *                                          nothing is written. One at a time (`draft_busy`) and 20 an hour (`draft_limit`) a person
  *   PUT    /api/tenant/agents/draft        { draft: id } and any of name, description, look, answer, instructions, model,
  *                                          connectors: { draft, dropped }
  *   POST   /api/tenant/agents/draft/save   { draft: id }: { agent, dropped }
@@ -26,6 +28,9 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 const { isGuest } = require('~/server/services/guestRole');
 const agents = require('~/server/services/tenantOwnAgents');
+const { prepareSheet } = require('~/server/services/ownAgentDraft');
+const { SENTENCE_MAX } = require('~/server/services/ownAgentDraftRules');
+const draftLimiter = require('~/server/middleware/limiters/tenantAgentDraftLimiter');
 
 const router = express.Router();
 
@@ -71,6 +76,56 @@ const named = (value, what) => {
   return value;
 };
 
+/** A body that asks for a sheet from a sentence, checked; any other goes on to the drafts below. */
+const sentenceOnly = (req, res, next) => {
+  const { sentence, ...rest } = req.body ?? {};
+  if (sentence === undefined) {
+    return next('route');
+  }
+  const refuse = (code, error) => res.status(400).json({ error, code, field: 'sentence' });
+  if (Object.keys(rest).length > 0 || typeof sentence !== 'string' || !sentence.trim()) {
+    return refuse('invalid', 'a sentence is a text, asked for alone');
+  }
+  if (sentence.trim().length > SENTENCE_MAX) {
+    return refuse('too_long', `a sentence holds at most ${SENTENCE_MAX} characters`);
+  }
+  return next();
+};
+
+/** The people a sheet is being prepared for. */
+const preparing = new Set();
+/** Before the hourly count, so that a request refused here is not one of them. */
+const oneAtATime = (req, res, next) => {
+  if (preparing.has(req.user.id)) {
+    return res.status(409).json({ error: 'one is being prepared already', code: 'draft_busy' });
+  }
+  preparing.add(req.user.id);
+  res.once('close', () => preparing.delete(req.user.id));
+  return next();
+};
+
+router.post(
+  '/draft',
+  sentenceOnly,
+  configMiddleware,
+  oneAtATime,
+  draftLimiter,
+  answer(async (req) => {
+    /* The person who leaves stops the call. */
+    const leaving = new AbortController();
+    const { res } = req;
+    res.once('close', () => !res.writableFinished && leaving.abort());
+    if (res.destroyed) {
+      leaving.abort();
+    }
+    return prepareSheet({
+      user: req.user,
+      config: req.config,
+      sentence: req.body.sentence.trim(),
+      signal: leaving.signal,
+    });
+  }),
+);
 router.post(
   '/draft',
   answer((req) => {

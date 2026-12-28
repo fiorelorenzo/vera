@@ -184,6 +184,7 @@ const kindOf = (providers?: UsageModelProviders, legacy?: UsageModelProviders[st
 const JOB_OF_ROW = {
   $switch: {
     branches: [
+      { case: { $eq: ['$context', 'agent-draft'] }, then: '$context' },
       { case: { $in: ['$context', ['memory', 'memoryAgent']] }, then: 'memory' },
       { case: { $in: ['$context', ['skills', 'research', 'initiative']] }, then: '$context' },
     ],

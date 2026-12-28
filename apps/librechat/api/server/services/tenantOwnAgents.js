@@ -14,8 +14,10 @@
  * A refusal is an `AgentRefusal` with a code.
  */
 const {
+  LIMITS,
   LOOK_VALUES,
   ANSWER_VALUES,
+  truncate,
   isLookOrAnswerPart,
   known,
   describeConnector,
@@ -29,15 +31,6 @@ const { resolveRef, mayPick } = require('./tenantModel');
 const { logger, personAgentNameKey } = require('@librechat/data-schemas');
 const db = require('~/models');
 
-const LIMITS = Object.freeze({
-  agents: 20,
-  connectors: 30,
-  /* What one body may ask for, so that the names dropped and sent back are bounded. */
-  askedConnectors: 100,
-  name: 40,
-  description: 160,
-  instructions: 8000,
-});
 /** Every character that ends a line. */
 const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/;
 
@@ -227,18 +220,6 @@ const EMPTY = Object.freeze({
   connectors: [],
 });
 
-/** The longest start of `name` within `length`, never half a character. */
-function truncate(name, length) {
-  let kept = '';
-  for (const char of name) {
-    if (kept.length + char.length > length) {
-      break;
-    }
-    kept += char;
-  }
-  return kept.trimEnd();
-}
-
 /** The first free `<name> <n>` for a copy of an agent. */
 function copyName(name, agents) {
   const taken = new Set(agents.map((agent) => personAgentNameKey(agent.name)));
@@ -266,7 +247,7 @@ async function replaceDraft(user, fields, draftOf) {
 /**
  * A new draft in place of the one there was: `{ empty: true }`, `{ from: id }` (a new agent starting as that one) or
  * `{ edit: id }` (that agent's own sheet), with the `version` (`updatedAt`) the sheet started from: an agent saved since is
- * refused. `{ sentence }` is not built yet.
+ * refused. A sheet from a sentence writes no draft (`ownAgentDraft.js`).
  */
 async function makeDraft(user, body) {
   const { version, ...what } = isObject(body) ? body : {};
@@ -274,13 +255,10 @@ async function makeDraft(user, body) {
   const [kind] = asked;
   if (
     asked.length !== 1 ||
-    !['empty', 'from', 'edit', 'sentence'].includes(kind) ||
+    !['empty', 'from', 'edit'].includes(kind) ||
     (version !== undefined && kind !== 'edit')
   ) {
-    throw invalid('invalid', 'one of empty, from, edit, sentence');
-  }
-  if (kind === 'sentence') {
-    throw new AgentRefusal(501, 'not_built', 'a draft from a sentence is not built yet');
+    throw invalid('invalid', 'one of empty, from, edit');
   }
   if (kind === 'empty') {
     return { draft: await replaceDraft(user, EMPTY), dropped: [] };
@@ -345,6 +323,12 @@ async function otherNames(user, config) {
       .filter(({ id }) => !ownAgents.isOwnAgentId(id))
       .map((document) => document.name ?? ''),
   ];
+}
+
+/** Every name a new agent of `user`'s should not repeat: their own agents' and the others they can talk to, each once. */
+async function takenNames(user, config) {
+  const [own, others] = await Promise.all([db.listPersonAgents(user.id), otherNames(user, config)]);
+  return [...new Set([...own.map((agent) => agent.name), ...others].filter(Boolean))];
 }
 
 /** The live record the draft as read becomes; the unique index on the name is the caller's to tell. */
@@ -477,6 +461,9 @@ async function deleteAgent(user, id) {
 module.exports = {
   LIMITS,
   AgentRefusal,
+  reachableConnectors,
+  takenNames,
+  copyName,
   optionsFor,
   listAgents,
   makeDraft,

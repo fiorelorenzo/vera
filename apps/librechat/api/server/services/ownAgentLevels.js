@@ -40,10 +40,9 @@ const {
 } = require('@librechat/api');
 const { canReachConnector, isServiceServer } = require('./tenantAccess');
 const { ownVoiceOfAgent } = require('./ownVoiceIds');
+const { LEVELS } = require('./tenantAgentParts');
 
 const db = () => require('~/models');
-
-const LEVELS = Object.freeze(['read', 'prepare', 'write']);
 
 /**
  * Of each tool some call of which "reads and prepares" may make, by the head's key, as Settings last said: the name its
@@ -302,11 +301,15 @@ async function classify(req, listed) {
         answer[list]?.forEach((name) => entry[list].add(name));
       }
       entry.writeOnly = answer.writeOnly === true;
+      entry.about = typeof answer.about === 'string' ? answer.about : undefined;
       known.set(server, entry);
     }
   }
   return known;
 }
+
+/** What the product says `server` is, where Settings said it of the tools this request asked about. */
+const connectorAbout = (req, server) => req[ANSWERS]?.get(server)?.about;
 
 /** Whether some call of `key` reads by what its arguments say (`readCalls`, and the chat's), whatever the tool else does. */
 const readsByArguments = (policy, key) =>
@@ -778,6 +781,7 @@ function registerOwnAgentRefusal() {
 
 module.exports = {
   LEVELS,
+  connectorAbout,
   offeredLevels,
   lostConnectors,
   lostForSchedule,
