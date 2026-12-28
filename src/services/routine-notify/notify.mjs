@@ -44,7 +44,10 @@ function clip(text, max) {
 }
 
 /** A run's error as the person reads it: the head's own fixed texts in the phrasebook's words, anything else (a provider's or a tool's) clipped as it came. */
-function errorText(error, strings) {
+function errorText({ error, mcp }, strings) {
+  // A run that waited for connectors that never answered is said by their names, not by the head's record of it.
+  const silent = [...new Set((mcp ?? []).filter((outcome) => outcome.detail === "not_answering").map((outcome) => outcome.server))];
+  if (silent.length > 0) return clip(strings.notAnswering(silent.join(", ")), ERROR_CLIP);
   const flat = clip(error, ERROR_CLIP);
   return strings.errors?.[flat] ?? flat;
 }
@@ -130,14 +133,14 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
       messages.push({
         key,
         conversationId: run.conversationId,
-        text: first ? strings.failed(name, errorText(run.error, strings)) : null,
-        notification: words.scheduleFailed({ name, reason: errorText(run.error, strings) }),
+        text: first ? strings.failed(name, errorText(run, strings)) : null,
+        notification: words.scheduleFailed({ name, reason: errorText(run, strings) }),
         apply: (s) => { s.lastOutcome[run.scheduleId] = "error"; done(s); },
       });
     } else if (run.status === "requires_action") {
       messages.push({ key, conversationId: run.conversationId, text: strings.approval(name), notification: words.scheduleApproval({ name }), apply: done });
     } else if (run.status === "interrupted") {
-      messages.push({ key, conversationId: run.conversationId, text: strings.interrupted(name, errorText(run.error, strings)), notification: words.scheduleStopped({ name, reason: errorText(run.error, strings) }), apply: done });
+      messages.push({ key, conversationId: run.conversationId, text: strings.interrupted(name, errorText(run, strings)), notification: words.scheduleStopped({ name, reason: errorText(run, strings) }), apply: done });
     }
     // Everything else is not an outcome: it advances nothing and is cheap to read again.
   }

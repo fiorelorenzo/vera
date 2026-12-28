@@ -99,6 +99,7 @@ function setup(tools = ['search_mcp_docs']) {
         signal?: AbortSignal;
         deadlineMs?: number;
         scheduleId?: string;
+        text?: string;
       },
     ) => preflight(agentId, user, { concurrency: 3, ...options }),
   };
@@ -1560,6 +1561,10 @@ it('passes cancellation to connection setup and tool discovery', async () => {
 
 it('passes the aggregate lease deadline to tool discovery', async () => {
   const { check, deps } = setup();
+  /* A server of the installation's own: an outside one is given part of the time only. */
+  deps.getServerConfigs = jest.fn(async () => ({
+    docs: { ...server, url: 'http://127.0.0.1:8333/mcp' },
+  }));
   const deadlineMs = Date.now() + 60_000;
   const fetchToolsSnapshot = jest.fn(async () => ({
     tools: [{ name: 'search', inputSchema: { type: 'object' as const } }],
@@ -1597,4 +1602,90 @@ it('admits a scheduled connection when request headers shadow an unused generate
   });
   await check('agent', principal);
   expect(deps.connect).toHaveBeenCalledTimes(1);
+});
+
+describe('TENANT-ONLY: an outside server that does not answer', () => {
+  const at = (url: string) => ({ type: 'streamable-http' as const, url });
+  const down = (status?: number) =>
+    Object.assign(
+      new Error(status ? `Error POSTing to endpoint (HTTP ${status})` : 'fetch failed'),
+      {
+        ...(status != null && { code: status }),
+      },
+    );
+
+  /** Two connectors of the voice, `docs` and `mail`; `mail` fails as `error` says. */
+  function two(error: Error, url = 'https://mail.vendor.example/mcp') {
+    const { check, deps } = setup(['search_mcp_docs', 'search_mcp_mail']);
+    deps.getServerConfigs = jest.fn(async () => ({
+      docs: at('https://docs.vendor.example/mcp'),
+      mail: { ...at(url), title: 'Company Mail' },
+    }));
+    const connect = deps.connect;
+    deps.connect = jest.fn(async (options) => {
+      if (options.serverName === 'mail') throw error;
+      return connect(options);
+    });
+    return { check, deps };
+  }
+
+  const leftOut = [
+    { server: 'docs', status: 'ready' },
+    { server: 'mail', status: 'mcp_unavailable', detail: 'not_answering' },
+  ];
+
+  it.each([
+    ['the network', undefined],
+    ['a 500', 500],
+    ['a 429', 429],
+  ])('is left out of the run for %s', async (_why, status) => {
+    const { check } = two(down(status));
+    await expect(check('agent', principal, { text: 'Morning brief' })).resolves.toEqual(leftOut);
+  });
+
+  it('stops the run when it refuses the key, and says so', async () => {
+    const { check } = two(down(403));
+    await expect(check('agent', principal)).rejects.toMatchObject({
+      code: 'mcp_reauth_required',
+    });
+  });
+
+  it('stops the run when it is the installation that does not answer', async () => {
+    const { check } = two(down(500), 'http://127.0.0.1:8333/mcp');
+    await expect(check('agent', principal)).rejects.toMatchObject({
+      outcomes: [leftOut[0], { server: 'mail', status: 'mcp_unavailable' }],
+    });
+  });
+
+  it('stops the run a schedule was made for, by name or by title', async () => {
+    const { check } = two(down(500));
+    for (const text of ['Read my mail server', 'Summarise Company Mail every morning']) {
+      await expect(check('agent', principal, { text })).rejects.toMatchObject({
+        code: 'mcp_unavailable',
+        outcomes: leftOut,
+      });
+    }
+  });
+
+  it('stops the run that would have no connector at all', async () => {
+    const { check, deps } = setup();
+    deps.getServerConfigs = jest.fn(async () => ({ docs: at('https://docs.vendor.example/mcp') }));
+    deps.connect = jest.fn(async () => {
+      throw down(503);
+    });
+    await expect(check('agent', principal)).rejects.toMatchObject({
+      outcomes: [{ server: 'docs', status: 'mcp_unavailable', detail: 'not_answering' }],
+    });
+  });
+
+  it('is left out when it hangs, in time for the others', async () => {
+    const { check, deps } = two(down());
+    const connect = setup().deps.connect;
+    deps.connect = jest.fn(async (options) =>
+      options.serverName === 'mail' ? new Promise<never>(() => {}) : connect(options),
+    );
+    await expect(check('agent', principal, { deadlineMs: Date.now() + 3_000 })).resolves.toEqual(
+      leftOut,
+    );
+  });
 });

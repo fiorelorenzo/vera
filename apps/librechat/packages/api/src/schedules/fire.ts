@@ -39,6 +39,9 @@ class ScheduleFireError extends Error {
   }
 }
 
+/** TENANT-ONLY (LOR-1704): how long past its time an occurrence waits for a connector it was made for; under the engine's misfire grace. */
+const MCP_WAIT_MS = 8 * 60_000;
+
 /**
  * Builds the durable trigger envelope for one occurrence. Pure and deterministic in the
  * fields that {@link getAgentTriggerIdempotencyKey} hashes (only `requestId`/`receivedAt`
@@ -54,6 +57,7 @@ function buildScheduleTriggerEnvelope(
   conversationId: string,
   manual: boolean,
   chatProjectId?: string,
+  unanswered: string[] = [],
 ): AgentTriggerEnvelope {
   const occurrenceId = buildFireClientRequestId(schedule.id, scheduledFor);
   const triggerFiles: JsonValue[] = files.map((file) => {
@@ -92,6 +96,7 @@ function buildScheduleTriggerEnvelope(
       metadata: {
         manual,
         scheduleName: schedule.name,
+        ...(unanswered.length > 0 && { unanswered }),
         ...(typeof schedule.configRevision === 'number' && {
           configRevision: schedule.configRevision,
         }),
@@ -466,6 +471,7 @@ export async function fireSchedule(
         Math.min(ownerLimits.mcpPreflightTimeoutMs, deploymentLimits.mcpPreflightTimeoutMs);
       mcp = await deps.preflightMCP(schedule.agent_id, user, {
         scheduleId: schedule.id,
+        text: `${schedule.name}\n${schedule.prompt}`,
         ...(options?.manual === true && { manual: true }),
         signal: options?.signal,
         concurrency: Math.min(
@@ -492,6 +498,20 @@ export async function fireSchedule(
       return stepAsideSuperseded();
     }
 
+    /* TENANT-ONLY (LOR-1704): only servers that do not answer stand in the way. An occurrence the clock fired waits for them, keeping the
+     * claim's lease as its backoff, and after `MCP_WAIT_MS` says why it did not run. */
+    const onlySilent =
+      mcpFailure?.error?.outcomes.some((item) => item.detail === 'not_answering') === true &&
+      mcpFailure.error.outcomes.every(
+        (item) => item.status === 'ready' || item.detail === 'not_answering',
+      );
+    if (onlySilent && !options?.manual && now.getTime() - scheduledFor.getTime() < MCP_WAIT_MS) {
+      return { fired: false, skipped: 'mcp_waiting' as const };
+    }
+    const unanswered = [
+      ...new Set(mcp.filter((item) => item.detail === 'not_answering').map((item) => item.server)),
+    ];
+
     // Pre-generate the conversation id and reserve the run row up front. The
     // loopback POST reuses it (streamId === conversationId), so reconciliation can
     // ALWAYS locate this occurrence's job — even if the post-accept detail write
@@ -516,6 +536,7 @@ export async function fireSchedule(
         conversationId,
         options?.manual === true,
         chatProjectId,
+        unanswered,
       );
     } catch (envelopeError) {
       logger.error(`[schedules] trigger envelope build failed for ${schedule.id}:`, envelopeError);
@@ -672,7 +693,10 @@ export async function fireSchedule(
         status: 'error',
         error: mcpFailure.message,
         ...(mcpFailure.error ? { mcp: mcpFailure.error.outcomes } : {}),
-        autoDisableAfterFailures: ownerLimits.autoDisableAfterFailures,
+        /* TENANT-ONLY (LOR-1704): somebody else's outage switches no schedule off. */
+        autoDisableAfterFailures: onlySilent
+          ? Number.MAX_SAFE_INTEGER
+          : ownerLimits.autoDisableAfterFailures,
         clearConversationId: true,
       });
       await advance();

@@ -341,7 +341,9 @@ export interface FireResult {
     | 'project_deleted'
     | 'project_required'
     | 'rate_limited'
-    | 'disabled';
+    | 'disabled'
+    /** TENANT-ONLY (LOR-1704): a connector the schedule was made for does not answer; the occurrence stays due. */
+    | 'mcp_waiting';
   error?: string;
 }
 
@@ -355,6 +357,8 @@ export type ScheduleMCPPreflight = (
     signal?: AbortSignal;
     deadlineMs?: number;
     scheduleId?: string;
+    /** TENANT-ONLY (LOR-1704): the schedule's name and instructions, which say what it was made for. */
+    text?: string;
     stage?: 'activation' | 'invoke' | 'resume';
     /** Trusted fire host provenance, never a body-provided permission. */
     manual?: boolean;

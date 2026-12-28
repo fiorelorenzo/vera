@@ -96,3 +96,16 @@ describe('schedule trigger context', () => {
     ).toBeUndefined();
   });
 });
+
+describe('TENANT-ONLY: connectors that did not answer', () => {
+  it('reads them from the verified trigger only', () => {
+    const req = request() as ReturnType<typeof request> & { _scheduleUnanswered?: string[] };
+    (req.body.agentTrigger.metadata as Record<string, unknown>).unanswered = ['mail', 7];
+    captureScheduleFireContext(req);
+    expect(req._scheduleUnanswered).toEqual(['mail']);
+
+    req._isAgentTrigger = false;
+    captureScheduleFireContext(req);
+    expect(req._scheduleUnanswered).toBeUndefined();
+  });
+});

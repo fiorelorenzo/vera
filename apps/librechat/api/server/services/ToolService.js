@@ -90,6 +90,7 @@ const {
   Time,
   Tools,
   Constants,
+  normalizeServerName,
   CacheKeys,
   ErrorTypes,
   ContentTypes,
@@ -160,6 +161,7 @@ const {
 } = require('~/models');
 const { isAccessEnded } = require('./accessEnded');
 const { keepHeldMcpTools, keepReachableMcpTools } = require('./mcpToolHold');
+const { unansweredDefinitions, answerUnanswered, unansweredContext } = require('./unansweredMcp');
 const { canReachConnector } = require('./tenantAccess');
 const { offForRun, withoutOffTools } = require('./tenantVera');
 const { buildMcpKeyServers } = require('./mcpKeyServers');
@@ -1160,6 +1162,9 @@ async function loadToolDefinitionsWrapper({
   });
   /** TENANT-ONLY (LOR-1704): the servers this turn does not try, each with whether it waits for a sign-in. */
   const heldServers = new Map();
+  /** TENANT-ONLY (LOR-1704): the servers this scheduled run goes without, and what each is shown under once its tools were asked for. */
+  const unansweredServers = new Set((req._scheduleUnanswered ?? []).map(normalizeServerName));
+  const unansweredTitles = new Map();
   /** Set when the holds would leave the run none of its tools: every server is tried then. */
   let tryHeld = false;
   /** @type {Record<string, import('@librechat/api').LCAvailableTools>} */
@@ -1265,6 +1270,11 @@ async function loadToolDefinitionsWrapper({
     }
 
     const customUserVars = userMCPAuthMap?.[`${Constants.mcp_prefix}${serverName}`];
+    if (unansweredServers.has(normalizeServerName(serverName))) {
+      unansweredTitles.set(serverName, serverConfig.title);
+      /** Its approval rules are those of the agent's and the server's configuration, which are unchanged. */
+      return unansweredDefinitions(req, serverName, serverConfig.title, defsFilteredTools);
+    }
     approvalMetadata.capture({
       serverName,
       config: serverConfig,
@@ -1421,7 +1431,11 @@ async function loadToolDefinitionsWrapper({
 
   const refreshMCPServerTools = async (_userId, serverName) => {
     /** A held server is not connected for the tool its list lacks either. */
-    if (oauthDeferral.hasSignInDecision(serverName) || heldServers.has(serverName)) {
+    if (
+      oauthDeferral.hasSignInDecision(serverName) ||
+      heldServers.has(serverName) ||
+      unansweredServers.has(normalizeServerName(serverName))
+    ) {
       return null;
     }
 
@@ -1819,6 +1833,11 @@ async function loadToolDefinitionsWrapper({
       )
       .join(', ');
     dynamicToolContextMap.mcp_unavailable = `These connectors are not available in this run: ${named}. Only if the request needs one of them, say which one and why, once in this conversation: if you already said it, do not repeat it. Otherwise do not mention them.`;
+  }
+  if (unansweredTitles.size > 0) {
+    dynamicToolContextMap.mcp_not_answering = unansweredContext(
+      [...unansweredTitles].map(([name, title]) => title || name),
+    );
   }
   if (signInServers.length > 0) {
     dynamicToolContextMap.mcp_sign_in_needed = `The tools of ${describeSignInNeeded(signInServers)} that has not happened, so they are not available in this run. If the task needs one of them, say which connector needs the sign-in; otherwise carry on without it.`;
@@ -2716,7 +2735,9 @@ async function loadToolsForExecution({
 
   const actionToolNames = [];
   const regularToolNames = [];
-  for (const name of allToolNamesToLoad) {
+  const unanswered = answerUnanswered(req, allToolNamesToLoad);
+  allLoadedTools.push(...unanswered.tools);
+  for (const name of unanswered.rest) {
     (isActionTool(name) ? actionToolNames : regularToolNames).push(name);
   }
 

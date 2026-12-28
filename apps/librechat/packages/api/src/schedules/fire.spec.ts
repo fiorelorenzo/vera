@@ -1159,3 +1159,76 @@ it('does not enqueue when Run Now is cancelled during final claim validation', a
   expect(deps.enqueueTrigger).not.toHaveBeenCalled();
   expect(methods.recordRunOutcome).not.toHaveBeenCalled();
 });
+
+describe('TENANT-ONLY: connectors that do not answer', () => {
+  const silent = { server: 'mail', status: 'mcp_unavailable', detail: 'not_answering' } as const;
+  const waiting = () => jest.fn().mockRejectedValue(new ScheduleMCPError([{ ...silent }]));
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+
+  it('leaves the occurrence due while a connector it was made for does not answer', async () => {
+    const { methods, runs } = makeMethods();
+    const result = await fireSchedule(
+      makeDeps(methods, { preflightMCP: waiting() }),
+      makeSchedule(),
+      LIMITS,
+      ago(1),
+    );
+    expect(result).toEqual({ fired: false, skipped: 'mcp_waiting' });
+    expect(runs.size).toBe(0);
+    expect(methods.advanceSchedule).not.toHaveBeenCalled();
+    expect(methods.releaseLease).not.toHaveBeenCalled();
+  });
+
+  it('says why it did not run once it has waited, and never switches the schedule off for it', async () => {
+    const { methods } = makeMethods();
+    const result = await fireSchedule(
+      makeDeps(methods, { preflightMCP: waiting() }),
+      makeSchedule(),
+      LIMITS,
+      ago(9),
+    );
+    expect(result).toMatchObject({ fired: false, mcp: [silent] });
+    expect(methods.recordRunOutcome).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'error',
+        mcp: [silent],
+        autoDisableAfterFailures: Number.MAX_SAFE_INTEGER,
+      }),
+    );
+  });
+
+  it('does not wait for somebody who clicked Run now', async () => {
+    const { methods } = makeMethods();
+    const result = await fireSchedule(
+      makeDeps(methods, { preflightMCP: waiting() }),
+      makeSchedule(),
+      LIMITS,
+      ago(0),
+      { manual: true },
+    );
+    expect(result).toMatchObject({ fired: false, mcp: [silent] });
+  });
+
+  it('tells the run which connectors it goes without', async () => {
+    const { methods } = makeMethods();
+    const enqueueTrigger = jest.fn(async () => undefined);
+    mockFetch(async () => okResponse());
+    await fireSchedule(
+      makeDeps(methods, {
+        enqueueTrigger,
+        preflightMCP: jest.fn().mockResolvedValue([{ server: 'docs', status: 'ready' }, silent]),
+      }),
+      makeSchedule(),
+      LIMITS,
+      dueAt(),
+    );
+    expect(enqueueTrigger).toHaveBeenCalledWith(
+      expect.objectContaining({
+        run: expect.objectContaining({
+          metadata: expect.objectContaining({ unanswered: ['mail'] }),
+        }),
+      }),
+      expect.anything(),
+    );
+  });
+});
