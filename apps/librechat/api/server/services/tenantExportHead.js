@@ -503,6 +503,30 @@ const EXPORTERS = {
   },
 
   async grants(ctx, out) {
+    const memberships = await held(
+      theirs(ctx, ctx.models('VeraMembership'), { userId: eitherId(ctx) }, [
+        'teamId',
+        'roles',
+        'joinedAt',
+      ]),
+    );
+    if (memberships.length > 0) {
+      const teams = await held(
+        theirs(ctx, ctx.models('VeraTeam'), { _id: { $in: memberships.map((m) => m.teamId) } }, [
+          '_id',
+          'name',
+        ]),
+      );
+      const named = new Map(teams.map((team) => [String(team._id), team.name]));
+      await out.json(
+        'account/teams.json',
+        memberships.map(({ teamId, roles, joinedAt }) => ({
+          team: named.get(String(teamId)) ?? null,
+          roles,
+          joinedAt,
+        })),
+      );
+    }
     const groups = await held(
       theirs(ctx, ctx.models('Group'), { memberIds: ctx.userId }, ['name']),
     );
