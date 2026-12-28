@@ -1274,9 +1274,7 @@ it('answers the Stop when the provider proof is released underneath it', async (
       .auth(f.credential.key, { type: 'bearer' })
       .send({ model: 'agent', input: 'Owner Stop', background: true, store: true });
     await providerStarted;
-    const stopped = await f.client
-      .post(`/api/agents/responses/${created.body.id}/cancel`)
-      .send({});
+    const stopped = await f.client.post(`/api/agents/responses/${created.body.id}/cancel`).send({});
     expect(overtaken).toHaveBeenCalled();
     expect(stopped.status).toBe(200);
     expect(stopped.body).toMatchObject({ id: created.body.id, status: 'cancelled' });
