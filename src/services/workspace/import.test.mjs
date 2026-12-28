@@ -13,6 +13,9 @@ import { createWorkspace } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
 import { createImporter } from "./import.mjs";
 import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const KEYS = testIdentity("t");
 const KEY = KEYS.head;
@@ -79,7 +82,7 @@ async function start(t) {
   return { run, port, hits, folder, tools, tenant };
 }
 
-test("a 2 MB attachment link is saved byte-identical into the voice's folder and the result carries no bytes", async (t) => {
+test("a 2 MB attachment link is saved byte-identical into the voice's folder and the result carries no bytes", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   const r = await s.run({ url: `http://localhost:${s.port}/attachments/${UUID}`, path: "annunci/foto-1.jpg" });
   assert.equal(r.isError, false, r.text);
@@ -92,7 +95,7 @@ test("a 2 MB attachment link is saved byte-identical into the voice's folder and
   assert.deepEqual(s.hits, [`/attachments/${UUID}`, `/attachments/${UUID}`]);
 });
 
-test("the file goes to the folder of the voice in the signed identity, and a name that is taken needs overwrite", async (t) => {
+test("the file goes to the folder of the voice in the signed identity, and a name that is taken needs overwrite", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   const url = `http://localhost:${s.port}/attachments/${UUID}`;
   assert.equal((await s.run({ url, path: "a.jpg" })).isError, false);
@@ -152,7 +155,7 @@ test("a voice that does not mount that Google server, or the workspace, or does 
   assert.deepEqual(s.hits, []);
 });
 
-test("an agent of the person's own saves from a hosted account the person reaches, into its own folder", async (t) => {
+test("an agent of the person's own saves from a hosted account the person reaches, into its own folder", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   // The lending voice mounts the workspace and no Google server: which the agent holds is in no file.
   s.tenant.voices.unshift({ id: "lender", softDefault: true, servers: ["workspace"] });
@@ -186,7 +189,7 @@ test("a body past the cap is refused and nothing is saved", async (t) => {
   assert.equal((await workspace.list({ userId: "uA", voice: "immobilsistem" }, {})).entries?.length ?? 0, 0);
 });
 
-test("an entry without a hosted block that points at the hosted account's address counts as mounting it, one at another port does not", async (t) => {
+test("an entry without a hosted block that points at the hosted account's address counts as mounting it, one at another port does not", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   const url = `http://localhost:${s.port}/attachments/${UUID}`;
   const ok = await s.run({ url, path: "d.jpg" }, id("uA", "a@example.com", "drive-only"));

@@ -16,6 +16,9 @@ import { createWorkspace } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
 import { createRoutes } from "./routes.mjs";
 import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const KEYS = testIdentity("t");
 const KEY = KEYS.head;
@@ -137,7 +140,7 @@ async function assertRefusedEverywhere(s, who, path, label, { landsInOwnFolder =
   }
 }
 
-test("another person's identity sees and changes only its own folder, through MCP and HTTP, whatever it is told to open", async (t) => {
+test("another person's identity sees and changes only its own folder, through MCP and HTTP, whatever it is told to open", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   plant(s);
   const before = snapshot(s.data);
@@ -389,7 +392,7 @@ function sandboxFor(t) {
   return { dir, docker, sandbox, files: (u, v) => join(dir, "people", `u-${u}`, "files", v), home: (u, v) => join(dir, "people", `u-${u}`, "home", v) };
 }
 
-test("a run is given its own person's and voice's folder and home, whatever the code or the arguments say, and never another's", async (t) => {
+test("a run is given its own person's and voice's folder and home, whatever the code or the arguments say, and never another's", { skip: NO_PROC }, async (t) => {
   const s = sandboxFor(t);
   const callers = [{ userId: "uA", voice: "elia" }, { userId: "uA", voice: "lucia" }, { userId: "uB", voice: "elia" }];
   for (const caller of callers) await s.sandbox.run(caller, { runtime: "shell", code: "cat /work/../../u-uB/files/elia/return.txt" });
@@ -425,7 +428,7 @@ test("a run is refused when its folder or its home is a symlink to someone else'
   assert.equal(readFileSync(join(bob, "return.txt"), "utf8"), SECRET);
 });
 
-test("no file tool, Files route or file run reaches desktops/, where each open desktop has its way in", async (t) => {
+test("no file tool, Files route or file run reaches desktops/, where each open desktop has its way in", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   plant(s);
   const desktop = join(s.data, "desktops", "u-uA", "elia", "d".repeat(32));
