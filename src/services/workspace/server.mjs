@@ -128,7 +128,8 @@ const server = serveMcp({
   tools: tools.definitions,
   call: tools.call,
   erase,
-  http: createRoutes({ workspace, authorize: access.authorize, authorizeFiles: filesAccess.authorize, tenant: freshTenant, check: createCheckRoute({ sandbox, authorize: serviceAccess({ aud: "code-read" }).authorize, tenant: freshTenant, log }) }),
+  // The Files page alone serves somebody outside the installation: the tools, a person's included, keep the door that refuses them.
+  http: createRoutes({ workspace, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", outsiders: true }).authorize, tenant: freshTenant, check: createCheckRoute({ sandbox, authorize: serviceAccess({ aud: "code-read" }).authorize, tenant: freshTenant, log }) }),
   status: () => ({ ok: true, quotaBytes }),
   onListening: (addr) => log({ level: "info", msg: "workspace MCP server listening", host: addr.address, port: addr.port, dir }),
 });

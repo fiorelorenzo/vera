@@ -6,6 +6,7 @@ import { createPersonRoutes } from "./person-http.mjs";
 import { createSaveHandler } from "./save.mjs";
 import { createPutHandler } from "./put.mjs";
 
+/** `authorizeFiles` is the Files page's door (`/v1/person/*`): the one that takes somebody outside the installation too. */
 export const createRoutes = ({ workspace, authorize, authorizeFiles, tenant, maxBytes, check = null }) =>
   chainHttp(
     ...(check ? [check] : []),

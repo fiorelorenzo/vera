@@ -60,6 +60,11 @@ const PERSON_ROUTES = [
   /* their profile and rules: the three files of their own library (`routes/tenantLibrary.js`) */
   ['GET', '/api/tenant/library/rules'],
   ['PUT', '/api/tenant/library/rules/:a'],
+  /* their one folder of files (`routes/workspaceFiles.js`): listed, read, added to and deleted from */
+  ['GET', '/api/workspace/list'],
+  ['GET', '/api/workspace/file'],
+  ['POST', '/api/workspace/upload'],
+  ['POST', '/api/workspace/delete'],
   ['*', '/api/tenant/first-minutes'],
   /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
   ['*', '/api/tenant/teams'],
