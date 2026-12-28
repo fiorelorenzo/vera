@@ -1,0 +1,203 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
+ *
+ * Teams as the head answers them (`/api/tenant/teams`). Where the installation has none the whole base answers 404, which is
+ * read as an answer (`null`), so it is asked once and nothing about teams is drawn. None of these reads holds the app's first
+ * screen (`components/Boot/useFirstBatch`).
+ */
+import { useCallback } from 'react';
+import { apiBaseUrl, request } from 'librechat-data-provider';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+export type TeamRole = { key: string; name: string | null; builtIn: boolean; can: string[] };
+
+export type Team = {
+  id: string;
+  /** `home` is the installation's own team: read only here. */
+  kind: 'home' | 'made';
+  name: string;
+  /** The signed-in person's permissions in it, and their role keys. */
+  can: string[];
+  roles: string[];
+  people: number;
+};
+
+export type TeamPerson = {
+  userId: string;
+  name: string;
+  email: string;
+  roles: string[];
+  joinedAt: string | null;
+  you: boolean;
+};
+
+export type TeamInvite = {
+  id: string;
+  email: string;
+  roles: string[];
+  invitedBy: { name: string; email: string } | null;
+  sentAt: string;
+  endsAt: string;
+};
+
+export type MayInvite = 'nobody' | 'accounts' | 'anybody';
+export type TeamOwned = { kind: string; count: number };
+
+export type TeamDetail = {
+  team: Team;
+  roles: TeamRole[];
+  people: TeamPerson[];
+  invitations: TeamInvite[];
+  mayInvite: MayInvite;
+  owns: TeamOwned[];
+};
+
+export type TeamList = { teams: Team[]; mayMake: boolean };
+
+/** An invitation waiting for the signed-in person's answer. */
+export type WaitingInvitation = {
+  id: string;
+  team: { id: string; name: string };
+  from: { name: string; email: string } | null;
+  roles: string[];
+  endsAt: string;
+};
+
+export const TEAMS_KEY = ['tenant-teams'] as const;
+export const teamKey = (teamId: string) => [...TEAMS_KEY, 'team', teamId] as const;
+export const TEAM_INVITATIONS_KEY = [...TEAMS_KEY, 'invitations'] as const;
+
+/** How long what was read stands: a team changes rarely, and one's own changes here refresh it at once. */
+const STALE_MS = 5 * 60_000;
+
+type Refused = {
+  response?: { status?: number; data?: { code?: string }; headers?: Record<string, string> };
+};
+
+export const teamErrorStatus = (error: unknown): number | undefined =>
+  (error as Refused | null)?.response?.status;
+
+/** The code a refused call answers, or `failed`. */
+export function teamErrorCode(error: unknown): string {
+  const code = (error as Refused | null)?.response?.data?.code;
+  return typeof code === 'string' ? code : 'failed';
+}
+
+/** Seconds a `429` asks to wait, or null where it does not say. */
+export function retryAfterSeconds(error: unknown): number | null {
+  const header = (error as Refused | null)?.response?.headers?.['retry-after'];
+  const seconds = header == null ? NaN : Number(header);
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds) : null;
+}
+
+const url = (path = '') => `${apiBaseUrl()}/api/tenant/teams${path}`;
+
+export const teamsApi = {
+  create: (name: string) => request.post(url(), { name }) as Promise<{ team: Team }>,
+  rename: (teamId: string, name: string) =>
+    request.patch(url(`/${teamId}`), { name }) as Promise<{ team: Team }>,
+  close: (teamId: string, name: string) =>
+    request.post(url(`/${teamId}/close`), { name }) as Promise<{ moved: TeamOwned[] }>,
+  addRole: (teamId: string, role: { name: string; can: string[] }) =>
+    request.post(url(`/${teamId}/roles`), role) as Promise<{ role: TeamRole }>,
+  changeRole: (teamId: string, key: string, change: { name?: string; can?: string[] }) =>
+    request.patch(url(`/${teamId}/roles/${key}`), change) as Promise<{ role: TeamRole }>,
+  removeRole: (teamId: string, key: string) =>
+    request.delete(url(`/${teamId}/roles/${key}`)) as Promise<void>,
+  setRoles: (teamId: string, userId: string, roles: string[]) =>
+    request.put(url(`/${teamId}/members/${userId}`), { roles }) as Promise<{ person: TeamPerson }>,
+  removePerson: (teamId: string, userId: string) =>
+    request.delete(url(`/${teamId}/members/${userId}`)) as Promise<void>,
+  invite: (teamId: string, email: string, roles: string[]) =>
+    request.post(url(`/${teamId}/invitations`), { email, roles }) as Promise<{
+      invitation: TeamInvite;
+    }>,
+  cancelInvite: (teamId: string, invitationId: string) =>
+    request.delete(url(`/${teamId}/invitations/${invitationId}`)) as Promise<void>,
+  accept: (invitationId: string) =>
+    request.post(url(`/invitations/${invitationId}/accept`), {}) as Promise<{ team: Team }>,
+  decline: (invitationId: string) =>
+    request.post(url(`/invitations/${invitationId}/decline`), {}) as Promise<void>,
+};
+
+async function readTeams(): Promise<TeamList | null> {
+  try {
+    return await request.get<TeamList>(url());
+  } catch (error) {
+    const status = teamErrorStatus(error);
+    /* No teams on this installation, or an account that reaches none of it (a guest). */
+    if (status === 404 || status === 403) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * The person's teams, or undefined while they are not known, where the installation has none and where they could not be
+ * read: in all three nothing about teams is shown.
+ */
+export function useTeams(): TeamList | undefined {
+  const query = useQuery<TeamList | null>(TEAMS_KEY, readTeams, {
+    staleTime: STALE_MS,
+    retry: false,
+    retryOnMount: false,
+  });
+  return query.isError ? undefined : (query.data ?? undefined);
+}
+
+/** Whether the installation is known to have no teams, so a team's address is no page at all. */
+export function useTeamsOff(): boolean {
+  const query = useQuery<TeamList | null>(TEAMS_KEY, readTeams, {
+    staleTime: STALE_MS,
+    retry: false,
+    retryOnMount: false,
+  });
+  return query.data === null;
+}
+
+export function useTeam(teamId: string) {
+  return useQuery<TeamDetail>(teamKey(teamId), () => request.get<TeamDetail>(url(`/${teamId}`)), {
+    retry: false,
+  });
+}
+
+/** What waits for the signed-in person's answer; asked only where the installation has teams. */
+export function useTeamInvitations(): WaitingInvitation[] {
+  const teams = useTeams();
+  const query = useQuery<{ invitations: WaitingInvitation[] }>(
+    TEAM_INVITATIONS_KEY,
+    () => request.get<{ invitations: WaitingInvitation[] }>(url('/invitations')),
+    { enabled: teams != null, staleTime: STALE_MS, retry: false, retryOnMount: false },
+  );
+  return teams != null && !query.isError ? (query.data?.invitations ?? []) : [];
+}
+
+/** Reads again every team read on screen: the list, the open team and the waiting invitations. */
+export function useRefreshTeams() {
+  const client = useQueryClient();
+  return useCallback(() => client.invalidateQueries(TEAMS_KEY), [client]);
+}
+
+/** One write of the teams; whatever it answers, what is on screen is read again. */
+export function useTeamWrite<TResult, TVariables = void>(
+  write: (variables: TVariables) => Promise<TResult>,
+) {
+  const refresh = useRefreshTeams();
+  return useMutation<TResult, unknown, TVariables>(write, { onSettled: refresh });
+}
+
+/**
+ * After leaving or closing a team: its page is forgotten rather than read again (the head would answer 404 to the page that is
+ * about to be left), and the list is read again.
+ */
+export function useForgetTeam() {
+  const client = useQueryClient();
+  return useCallback(
+    (teamId: string) => {
+      client.removeQueries(teamKey(teamId));
+      void client.invalidateQueries({ queryKey: TEAMS_KEY, exact: true });
+    },
+    [client],
+  );
+}

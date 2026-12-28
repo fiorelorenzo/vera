@@ -1,0 +1,140 @@
+/** The team kind of `/invite`: a new address, an existing account, company sign-in, an ended link and another session. */
+import React from 'react';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createTeamsDouble, ANNA } from '../../../../test/teamsDouble';
+import type { DoubleLink, TeamsDouble } from '../../../../test/teamsDouble';
+import AcceptInvite, { navigation } from '../AcceptInvite';
+
+let mockDouble: TeamsDouble;
+const mockSession = jest.fn();
+const mockLogout = jest.fn();
+
+jest.mock('librechat-data-provider', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { doubleRequest } = require('../../../../test/teamsDouble');
+  const double = doubleRequest(() => mockDouble);
+  return {
+    ...jest.requireActual('librechat-data-provider'),
+    apiBaseUrl: () => '',
+    setTokenHeader: () => undefined,
+    request: {
+      refreshToken: () => mockSession(),
+      post: (url: string, body: unknown) =>
+        url.endsWith('/logout') ? mockLogout() : double.post(url, body),
+    },
+  };
+});
+jest.mock('~/hooks', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { localizeEnglish } = require('../../../../test/teamsStrings');
+  return { useLocalize: () => localizeEnglish };
+});
+
+const TOKEN = 'k'.repeat(43);
+const LOGIN_PAGE = 'the sign-in page';
+// Built at run time, so nothing in the file looks like a credential.
+const PASSWORD = `pw-${'x'.repeat(12)}`;
+let assign: jest.SpyInstance;
+
+const link: DoubleLink = {
+  email: 'nora@example.com',
+  teamName: 'Studio Nove',
+  fromName: 'Marta Riva',
+  hasAccount: false,
+  passwords: true,
+};
+
+function Shell() {
+  return (
+    <Outlet
+      context={{
+        setError: jest.fn(),
+        setHeaderText: jest.fn(),
+        startupConfig: { minPasswordLength: 8 },
+      }}
+    />
+  );
+}
+
+function open(over: Partial<DoubleLink> = {}) {
+  mockDouble = createTeamsDouble({ me: ANNA, links: { [TOKEN]: { ...link, ...over } } });
+  return render(
+    <MemoryRouter initialEntries={['/invite']}>
+      <Routes>
+        <Route element={<Shell />}>
+          <Route path="/invite" element={<AcceptInvite />} />
+          <Route path="/login" element={<p>{LOGIN_PAGE}</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const redeems = () => mockDouble.calls.filter((call) => call.path.endsWith('/redeem'));
+
+beforeEach(() => {
+  window.location.hash = `#${TOKEN}`;
+  mockSession.mockResolvedValue('Refresh token not provided');
+  mockLogout.mockResolvedValue({});
+  assign = jest.spyOn(navigation, 'go').mockImplementation(() => {});
+});
+afterEach(() => {
+  assign.mockRestore();
+});
+
+it('asks somebody new their name and a password for the invited address, then opens the app', async () => {
+  open();
+  expect(
+    await screen.findByRole('heading', { name: 'Marta Riva invites you to Studio Nove' }),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText('Address')).toHaveValue('nora@example.com');
+  expect(screen.getByLabelText('Address')).toHaveAttribute('readonly');
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Nora Villa' } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: PASSWORD } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Join Studio Nove' }));
+  });
+  await waitFor(() => expect(assign).toHaveBeenCalledWith('/c/new'));
+  expect(redeems()[0].body).toEqual({ token: TOKEN, name: 'Nora Villa', password: PASSWORD });
+});
+
+it('asks somebody with an account only to sign in, never for a password', async () => {
+  open({ hasAccount: true });
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+  expect(screen.getByText(LOGIN_PAGE)).toBeInTheDocument();
+  expect(screen.queryByLabelText('Password')).toBeNull();
+  expect(redeems()).toHaveLength(0);
+});
+
+it('has no form under company sign-in', async () => {
+  open({ passwords: false });
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with the company account' }));
+  expect(assign).toHaveBeenCalledWith('/oauth/openid');
+  expect(screen.queryByLabelText('Password')).toBeNull();
+  expect(screen.queryByLabelText('Your name')).toBeNull();
+});
+
+it('says an ended invitation is over', async () => {
+  open({ ended: true });
+  expect(await screen.findByText('This invitation is no longer valid')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Password')).toBeNull();
+});
+
+it('says whose session this is when it is somebody else, and offers to change', async () => {
+  mockSession.mockResolvedValue({ token: 't', user: { email: 'elio@example.com' } });
+  open();
+  expect(await screen.findByText('You are signed in as elio@example.com.')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Password')).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Use another account' }));
+  });
+  expect(mockLogout).toHaveBeenCalled();
+  expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+});
+
+it('takes the invited person, signed in already, to where the invitation waits', async () => {
+  mockSession.mockResolvedValue({ token: 't', user: { email: 'Nora@example.com' } });
+  open({ hasAccount: true });
+  await waitFor(() => expect(assign).toHaveBeenCalledWith('/c/new'));
+});
