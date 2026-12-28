@@ -887,7 +887,12 @@ describe('what a person is offered and may store', () => {
 
 describe("a person's own agent", () => {
   const config = { modelSpecs: { list: [{ name: 'chat', preset: { agent_id: 'agent_vera' } }] } };
-  const compiled = (ownModel) => ({ ...voice(), id: 'agent_own_1', ...(ownModel && { ownModel }) });
+  const compiled = (ownModel) => ({
+    ...voice(),
+    id: 'agent_own_1',
+    voiceAgentId: 'agent_vera',
+    ...(ownModel && { ownModel }),
+  });
   const run = async (agent, user = SAM) =>
     resolveTurnModel({
       req: { ...req('en'), user: { ...user }, config },
@@ -931,7 +936,8 @@ describe("a person's own agent", () => {
     expect(refused.agent).toMatchObject({ provider: 'anthropic', model: 'claude-sonnet-5-5' });
     expect(refused.agent.additional_instructions).toContain('this agent');
     const other = voice();
-    await expect(run(other)).resolves.toEqual({ agent: other, account: null });
+    await expect(run(other)).resolves.toEqual({ agent: other });
+    expect(named.account).toBeNull();
   });
 
   it("keeps a named model that is the first voice's own, whatever the voice is answered on", async () => {

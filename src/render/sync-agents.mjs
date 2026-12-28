@@ -557,8 +557,12 @@ const listed = synced.filter((s) => !s.helperOf).sort((a, b) => (b.softDefault ?
 // The base of the agents people make for themselves (`renderBasePrompt`): one hidden agent, shared with nobody, that the head
 // reads and never runs. Written whether or not the head's `VERA_OWN_AGENTS` is on, which the sync cannot see: a base nobody
 // reads costs nothing, and turning the switch on needs no second sync. Its lists leave its category out unless asked for it.
-// It is rendered from the voice the head takes for the first one: the default, else the first listed (`ownAgents.js`).
-const [first] = listed;
+// One voice lends own agents its tools, skills and model, decided here alone: the default, else the first of the tenant file
+// that no other voice delegates to. The base names its agent among its subagents, switched off, and the head reads it there
+// (`ownAgents.js`); switched off, it is nothing to a release that runs the base as an ordinary agent.
+const delegated = new Set(declared.voices.flatMap((v) => v.subagents?.childVoices ?? []));
+const lender = declared.voices.find((v) => v.softDefault) ?? declared.voices.find((v) => !delegated.has(v.id)) ?? declared.voices[0];
+const first = synced.find((s) => s.id === lender.id);
 const baseInstructions = renderBasePrompt(tenant, first, { tenantDir: TENANT_DIR, asks: first.asks });
 promptTexts.push({ where: "prompt of the base of people's own agents", text: baseInstructions });
 
@@ -579,7 +583,7 @@ async function syncBase() {
     instructions: baseInstructions,
     tools: [],
     tool_options: {},
-    subagents: { enabled: false, allowSelf: false, agent_ids: [] },
+    subagents: { enabled: false, allowSelf: false, agent_ids: [first.agentId] },
     skills_enabled: false,
     skills_scope: "selected",
     skills: [],

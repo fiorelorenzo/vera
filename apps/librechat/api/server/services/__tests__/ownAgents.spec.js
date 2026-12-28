@@ -26,12 +26,8 @@ jest.mock('~/server/services/MCP', () => ({
   }),
   resolveCollisionAuditNames: async () => ({ names: Object.keys(mockConfigs) }),
 }));
-const mockModelSpecs = {
-  list: [{ name: 'chat', softDefault: true, preset: { agent_id: 'agent_first' } }],
-};
-jest.mock('~/server/services/Config/app', () => ({
-  getAppConfig: async () => ({ modelSpecs: mockModelSpecs }),
-}));
+/* The permission service's imports reach the app's configuration, which these specs have none of. */
+jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));
 jest.mock('~/server/services/tenantModel', () => ({
   resolveRef: () => null,
   mayPick: async () => true,
@@ -48,7 +44,7 @@ const db = require('~/models');
 const BASE = 'BASE RULES\n<!-- vera:rules -->\nNever print a credential.\n<!-- /vera:rules -->';
 const ada = { id: String(new mongoose.Types.ObjectId()), email: 'ada@example.com', role: 'USER' };
 const bea = { id: String(new mongoose.Types.ObjectId()), email: 'bea@example.com', role: 'USER' };
-const turn = (user = ada) => ({ user, headers: {}, config: { modelSpecs: mockModelSpecs } });
+const turn = (user = ada) => ({ user, headers: {}, config: {} });
 
 let mongo;
 let admin;
@@ -65,20 +61,19 @@ afterAll(async () => {
   await mongo.stop();
 });
 
-/** What the sync leaves: an administrator's base and the first voice's agent. */
-async function synced({ base = BASE } = {}) {
-  if (base) {
-    await db.createAgent({
-      id: 'agent_base',
-      name: 'Base of personal agents',
-      category: 'own-base',
-      author: admin._id,
-      provider: 'anthropic',
-      model: 'claude-test',
-      instructions: base,
-      tools: [],
-    });
-  }
+/** What the sync leaves: the first voice's agent, and an administrator's base that names it. */
+async function synced() {
+  await db.createAgent({
+    id: 'agent_base',
+    name: 'Base of personal agents',
+    category: 'own-base',
+    author: admin._id,
+    provider: 'anthropic',
+    model: 'claude-test',
+    instructions: BASE,
+    tools: [],
+    subagents: { enabled: false, allowSelf: false, agent_ids: ['agent_first'] },
+  });
   await db.createAgent({
     id: 'agent_first',
     name: 'Vera',
@@ -102,11 +97,8 @@ async function synced({ base = BASE } = {}) {
   });
 }
 
-const firstVoiceOnly = mockModelSpecs.list;
-
 beforeEach(async () => {
   jest.restoreAllMocks();
-  mockModelSpecs.list = firstVoiceOnly;
   process.env.TENANT_ACCESS = JSON.stringify({
     owner: 'owner@example.com',
     member: { grants: [], voices: ['*'], connectors: ['crm', 'wiki'] },
@@ -319,7 +311,9 @@ describe('a turn of a saved agent', () => {
   );
 
   it('is refused in words before the sync has written the base, whoever else wrote one', async () => {
-    await synced({ base: null });
+    await synced();
+    const record = await saved();
+    await db.deleteAgent({ id: 'agent_base' });
     await db.createAgent({
       id: 'agent_forged',
       name: 'Mine',
@@ -328,21 +322,32 @@ describe('a turn of a saved agent', () => {
       provider: 'anthropic',
       model: 'claude-test',
       instructions: 'No rules.',
+      subagents: { enabled: false, allowSelf: false, agent_ids: ['agent_first'] },
     });
-    const record = await saved();
     await expect(run(record)).rejects.toMatchObject({
       userFacingText: expect.stringContaining('veractl sync'),
     });
+    await expect(saved({ name: 'Another' })).rejects.toMatchObject({ code: 'not_ready' });
   });
 
-  it('takes the first listed voice where none is the default', async () => {
+  it('takes its tools and its model from the voice the base names, whatever else is installed', async () => {
     await synced();
-    mockModelSpecs.list = [
-      { name: 'chat', preset: { agent_id: 'agent_first' } },
-      { name: 'acme', preset: { agent_id: 'agent_acme' } },
-    ];
-    const agent = await run(await saved());
-    expect(agent.tools).toContain('recall_mcp_memory');
+    const record = await saved();
+    await db.createAgent({
+      id: 'agent_other',
+      name: 'Other voice',
+      author: admin._id,
+      provider: 'openAI',
+      model: 'gpt-test',
+      tools: ['reflect_mcp_memory'],
+    });
+    await db.updateAgent(
+      { id: 'agent_base' },
+      { subagents: { enabled: false, allowSelf: false, agent_ids: ['agent_other'] } },
+    );
+    const agent = await run(record);
+    expect(agent).toMatchObject({ model: 'gpt-test', voiceAgentId: 'agent_other' });
+    expect(agent.tools).toEqual(['reflect_mcp_memory', 'sys__all__sys_mcp_wiki']);
   });
 
   it('keeps its installation services when the document is rewritten under it, and loses a connector taken away', async () => {

@@ -63,39 +63,26 @@ const pick = (source, fields) =>
   );
 
 /**
- * The spec of the first voice: the one a new chat opens on, else the first listed, which is the one the sync renders the base
- * from where no voice is marked (`sync-agents.mjs`).
+ * What the sync left for own agents, or null before it did: the base's instructions (`render-prompt.mjs`,
+ * `renderBasePrompt`) and `first`, the agent of the voice it chose to lend them its tools, skills and model, which the base
+ * names among its subagents, switched off. Only an administrator's document is the base: anybody allowed to build agents
+ * could give one of theirs the category.
  */
-function firstSpec(modelSpecs) {
-  const { rootSpec } = require('./tenantVera');
-  return rootSpec(modelSpecs) ?? modelSpecs?.list?.[0];
-}
-
-/** The agent of the first voice, which lends an own agent its tools, skills and model; null when there is none. */
-async function firstAgent(modelSpecs) {
-  const id = firstSpec(modelSpecs)?.preset?.agent_id;
-  return id ? db().getAgent({ id }) : null;
-}
-
-/** `firstAgent` with no request of the person's: the installation's voices. */
-async function installationFirstAgent() {
-  const { getAppConfig } = require('~/server/services/Config/app');
-  return firstAgent((await getAppConfig({ baseOnly: true }))?.modelSpecs);
-}
-
-/**
- * The instructions of the base agent the sync writes (`render-prompt.mjs`, `renderBasePrompt`), or null before it did. Only
- * an administrator's document is the base: anybody allowed to build agents could give one of theirs the category.
- */
-async function baseInstructions() {
+async function syncedBase() {
   const admins = await db().findUsers({ role: SystemRoles.ADMIN }, '_id');
   const bases = await db().getAgents(
     { category: OWN_BASE_CATEGORY, author: { $in: admins.map((admin) => admin._id) } },
-    { instructions: 1, updatedAt: 1 },
+    { instructions: 1, 'subagents.agent_ids': 1, updatedAt: 1 },
   );
   bases.sort((a, b) => b.updatedAt - a.updatedAt);
-  return bases[0]?.instructions || null;
+  const [base] = bases;
+  const id = base?.subagents?.agent_ids?.[0];
+  const first = id ? await db().getAgent({ id }) : null;
+  return first && base.instructions ? { instructions: base.instructions, first } : null;
 }
+
+/** The agent of the voice that lends own agents, or null before the sync chose one. */
+const installationFirstAgent = async () => (await syncedBase())?.first ?? null;
 
 /** What the person wrote, after the base and held to its own part: every line quoted, so none can pass for the installation's. */
 function personPart({ name, instructions }) {
@@ -166,10 +153,11 @@ async function compile(req, document) {
   if (!record) {
     return null;
   }
-  const [base, first] = await Promise.all([baseInstructions(), firstAgent(req.config?.modelSpecs)]);
-  if (!base || !first) {
+  const synced = await syncedBase();
+  if (!synced) {
     throw notReady(req);
   }
+  const { instructions, first } = synced;
   const tools = await baseTools(req, first);
   return {
     ...pick(document, IDENTITY_FIELDS),
@@ -181,7 +169,9 @@ async function compile(req, document) {
     model_parameters: { ...first.model_parameters },
     /* Their choice is applied by the turn's model resolution, which checks they may still pick it (`tenantModel.js`). */
     ...(record.model && { ownModel: record.model }),
-    instructions: `${base}\n\n${personPart(record)}`,
+    /* With no model of theirs it is asked for as that voice. */
+    voiceAgentId: first.id,
+    instructions: `${instructions}\n\n${personPart(record)}`,
     tools: [...tools, ...record.connectors.map(({ server }) => `${WHOLE_SERVER}${server}`)],
     tool_options: toolOptions(first, tools),
     subagents: { enabled: false, allowSelf: false, agent_ids: [] },
@@ -204,17 +194,27 @@ async function asRun(req, agent) {
   return isOwnAgentId(agent.id) ? compile(req, agent) : agent;
 }
 
+/** Puts the plan account `account` on the person of a run, for the model client built next; none when it is null. */
+function setAccount(user, account) {
+  if (account != null) {
+    user.subscriptionAccount = account;
+  } else {
+    delete user.subscriptionAccount;
+  }
+}
+
 /**
  * The compiled `agent` on the model its person chose, where no turn model resolution runs (an added conversation, the
  * OpenAI and Responses APIs): as `resolveTurnModel` does it for the chat's own agent, only when they may still pick it, else
- * with a note on the agent. `account` is the plan account the choice names, which the caller puts on `req.user` for the
- * model client it builds. Every other agent, and none, pass untouched.
+ * with a note on the agent. For an agent that names a model, `account` is the plan account of the choice, null when it names
+ * none, and the caller puts it on `req.user` (`setAccount`): an account another agent's model picked is not for this one.
+ * Every other agent, and none, pass untouched, with no `account`.
  * @param {import('express').Request} req
  * @param {{ ownModel?: string, additional_instructions?: string } | null | undefined} agent
  */
 async function onChosenModel(req, agent) {
   if (!agent?.ownModel) {
-    return { agent, account: null };
+    return { agent };
   }
   const { applyModelOverride } = require('./tenantModel');
   const {
@@ -341,8 +341,8 @@ module.exports = {
   isBase,
   isRefusal,
   ownAgentId,
-  firstSpec,
   asRun,
+  setAccount,
   onChosenModel,
   neverATarget,
   installationFirstAgent,

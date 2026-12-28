@@ -18,7 +18,7 @@ const { getMCPServerTools } = require('~/server/services/Config');
 const { getAccessibleMcpServerNames, getAccessibleMCPServers } = require('~/server/services/MCP');
 const { isFatalAgentInitializationError } = require('~/server/services/ToolService');
 const { getSkillDbMethods, canAuthorSkillFiles } = require('./skillDeps');
-const { asRun, onChosenModel, isRefusal } = require('~/server/services/ownAgents');
+const { asRun, onChosenModel, setAccount, isRefusal } = require('~/server/services/ownAgents');
 const db = require('~/models');
 
 const loadAddedAgent = (params) =>
@@ -204,8 +204,8 @@ const processAddedConvo = async ({
     /** TENANT-ONLY: the model a person chose for an agent of their own; the account it names is for this client alone. */
     const chosen = await onChosenModel(req, addedAgent);
     const primaryAccount = req.user?.subscriptionAccount;
-    if (chosen.account != null) {
-      req.user.subscriptionAccount = chosen.account;
+    if (chosen.account !== undefined) {
+      setAccount(req.user, chosen.account);
     }
     const addedConfig = await initializeAgent(
       {
@@ -260,8 +260,8 @@ const processAddedConvo = async ({
         getRoleByName: db.getRoleByName,
       },
     ).finally(() => {
-      if (chosen.account != null) {
-        req.user.subscriptionAccount = primaryAccount;
+      if (chosen.account !== undefined) {
+        setAccount(req.user, primaryAccount);
       }
     });
 

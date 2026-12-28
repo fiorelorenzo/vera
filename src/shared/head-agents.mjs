@@ -8,8 +8,13 @@
 export async function headAgents({ base, headers, query = "", fetchImpl = fetch }) {
   const all = [];
   let cursor = "";
+  let number = 0;
   do {
-    const page = await (await fetchImpl(`${base}/api/agents?limit=100${query}${cursor}`, { headers })).json();
+    const res = await fetchImpl(`${base}/api/agents?limit=100${query}${cursor}`, { headers });
+    number += 1;
+    // A page read as empty would cut the list short, and the sync would make a second agent for a voice it did not find.
+    if (!res.ok) throw new Error(`the head's agent list: page ${number} (/api/agents?limit=100${query}${cursor}) answered ${res.status}`);
+    const page = await res.json();
     all.push(...(page.data ?? page.agents ?? []));
     cursor = page.has_more && page.after ? `&cursor=${encodeURIComponent(page.after)}` : "";
   } while (cursor);

@@ -148,6 +148,21 @@ describe('processAddedConvo', () => {
     expect(params.req.user.subscriptionAccount).toBe('primary.json');
   });
 
+  it("gives an agent whose model names no account none of the chat's", async () => {
+    onChosenModel.mockResolvedValueOnce({ agent: { id: 'added-agent' }, account: null });
+    const params = baseParams({ req: { user: { id: 'u1', subscriptionAccount: 'primary.json' } } });
+    let during;
+    mockInitializeAgent.mockImplementationOnce(async ({ req }) => {
+      during = 'subscriptionAccount' in req.user;
+      return { id: 'added-agent' };
+    });
+
+    await processAddedConvo(params);
+
+    expect(during).toBe(false);
+    expect(params.req.user.subscriptionAccount).toBe('primary.json');
+  });
+
   it("fails the turn with an own agent's refusal instead of going on without it", async () => {
     const refusal = Object.assign(new Error('not ready'), { code: 'own_agent_not_ready' });
     asRun.mockRejectedValueOnce(refusal);

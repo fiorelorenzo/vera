@@ -119,7 +119,13 @@ const {
   getEffectivePermissions,
 } = require('~/server/services/PermissionService');
 const programKeys = require('~/server/services/outside/programKeys');
-const { asRun, isBase, onChosenModel, neverATarget } = require('~/server/services/ownAgents');
+const {
+  asRun,
+  isBase,
+  setAccount,
+  neverATarget,
+  onChosenModel,
+} = require('~/server/services/ownAgents');
 const {
   getSkillToolDeps,
   getSkillDbMethods,
@@ -558,8 +564,8 @@ const executeResponse = async (envelope, { req, res }) => {
 
       /** TENANT-ONLY: a person's own agent never runs as stored (`ownAgents.js`); any other passes untouched. */
       const { agent, account } = await onChosenModel(req, await asRun(req, await agentPromise));
-      if (account != null) {
-        req.user.subscriptionAccount = account;
+      if (account !== undefined) {
+        setAccount(req.user, account);
       }
       if (!agent) {
         return sendResponsesErrorResponse(

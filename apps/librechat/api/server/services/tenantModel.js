@@ -24,7 +24,7 @@
  * on a provider that answers it (`NATIVE_WEB_SEARCH_KINDS`, `hasNativeWebSearch` there), false on an Anthropic agent that cannot (a
  * server tool through the omp gateway fails every message), and absent otherwise.
  */
-const { logger, OWN_AGENT_PREFIX } = require('@librechat/data-schemas');
+const { logger } = require('@librechat/data-schemas');
 const { personLanguage, getModelMaxTokens } = require('@librechat/api');
 const { humanizeModelId, EModelEndpoint } = require('librechat-data-provider');
 const { fetchChoices, fetchPicker, keepRoute, settingsConfigured } = require('./tenantChoices');
@@ -217,19 +217,9 @@ function listedGroups(groups) {
   });
 }
 
-/**
- * The voice an agent of the head is (the rendered `modelSpecs`, whose name is the voice id), or null for any other agent. A
- * person's own agent that names no model answers as the first voice does, so it is asked for as that voice.
- */
-const voiceIdOf = (appConfig, agentId) => {
-  if (agentId?.startsWith(OWN_AGENT_PREFIX)) {
-    /* Required here: `ownAgents` reads connector and tool rules that most callers of this module have no use for. */
-    return require('./ownAgents').firstSpec(appConfig?.modelSpecs)?.name ?? null;
-  }
-  return (
-    appConfig?.modelSpecs?.list?.find((entry) => entry?.preset?.agent_id === agentId)?.name ?? null
-  );
-};
+/** The voice an agent of the head is (the rendered `modelSpecs`, whose name is the voice id), or null for any other agent. */
+const voiceIdOf = (appConfig, agentId) =>
+  appConfig?.modelSpecs?.list?.find((entry) => entry?.preset?.agent_id === agentId)?.name ?? null;
 
 /**
  * What `/api/config` says of models for `user`: `modelChoices`, the Settings service's groups for them (one per plan account or key,
@@ -402,7 +392,8 @@ async function voiceModelFor({ user, agent, appConfig, kept, beside = [] }) {
   if (own == null || !settingsConfigured()) {
     return null;
   }
-  const voice = voiceIdOf(appConfig, agent.id);
+  /* A person's own agent that names no model answers as the voice that lends it its tools (`ownAgents.js`). */
+  const voice = voiceIdOf(appConfig, agent.voiceAgentId ?? agent.id);
   if (voice == null) {
     return null;
   }
