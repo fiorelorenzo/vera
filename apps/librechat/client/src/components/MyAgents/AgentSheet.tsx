@@ -164,7 +164,7 @@ export default function AgentSheet({
   notCopied,
   without,
   unchecked,
-  from,
+  filledFrom,
   savedExtra,
   justSaved,
   menuItems = [],
@@ -181,7 +181,7 @@ export default function AgentSheet({
   without?: string[];
   unchecked?: string[];
   /** What the sheet was filled from. */
-  from?: string;
+  filledFrom?: string;
   /** What a sheet just saved says besides. */
   savedExtra?: ReactNode;
   /** The agent was saved a moment ago, on the sheet that made it. */
@@ -355,7 +355,7 @@ export default function AgentSheet({
         }
         navigate(`/agents/${ownVoiceId(written.id)}`, {
           replace: true,
-          state: { saved: { id: written.id, dropped: names, from } },
+          state: { saved: { id: written.id, dropped: names, from: filledFrom } },
         });
       },
     });

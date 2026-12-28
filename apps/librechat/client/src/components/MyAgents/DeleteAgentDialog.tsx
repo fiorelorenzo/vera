@@ -73,21 +73,23 @@ export default function DeleteAgentDialog({
           </OGDialogTitle>
         </OGDialogHeader>
         {old ? (
-          <p className="text-text-secondary text-sm">{localize('com_own_agents_old_delete_text')}</p>
+          <p className="text-text-secondary text-sm">
+            {localize('com_own_agents_old_delete_text')}
+          </p>
         ) : (
-        <dl className="border-border-medium divide-border-medium divide-y border-y text-sm">
-          {(
-            [
-              ['com_own_agents_delete_goes', 'com_own_agents_delete_goes_text'],
-              ['com_own_agents_delete_stays', 'com_own_agents_delete_stays_text'],
-            ] as const
-          ).map(([term, text]) => (
-            <div key={term} className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3 py-2">
-              <dt className="font-medium">{localize(term)}</dt>
-              <dd className="text-text-secondary">{localize(text)}</dd>
-            </div>
-          ))}
-        </dl>
+          <dl className="border-border-medium divide-border-medium divide-y border-y text-sm">
+            {(
+              [
+                ['com_own_agents_delete_goes', 'com_own_agents_delete_goes_text'],
+                ['com_own_agents_delete_stays', 'com_own_agents_delete_stays_text'],
+              ] as const
+            ).map(([term, text]) => (
+              <div key={term} className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3 py-2">
+                <dt className="font-medium">{localize(term)}</dt>
+                <dd className="text-text-secondary">{localize(text)}</dd>
+              </div>
+            ))}
+          </dl>
         )}
         <div className="flex justify-end gap-3 pt-4">
           <OGDialogClose asChild>

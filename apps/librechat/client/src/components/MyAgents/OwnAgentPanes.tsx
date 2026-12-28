@@ -33,7 +33,7 @@ export function CopyAgentPane({ from, agents }: { from: string; agents: OwnAgent
   const copy = useAgentCopyQuery(kept ? null : from);
 
   if (kept) {
-    return <AgentSheet storageKey={key} initial={EMPTY_FIELDS} from={from} />;
+    return <AgentSheet storageKey={key} initial={EMPTY_FIELDS} filledFrom={from} />;
   }
   if (copy.data) {
     const source = agents.find((agent) => agent.id === from);
@@ -41,7 +41,7 @@ export function CopyAgentPane({ from, agents }: { from: string; agents: OwnAgent
       <AgentSheet
         storageKey={key}
         initial={fieldsOf(copy.data.draft)}
-        from={from}
+        filledFrom={from}
         without={copy.data.without}
         unchecked={copy.data.unchecked}
         notCopied={copy.data.dropped.map(
