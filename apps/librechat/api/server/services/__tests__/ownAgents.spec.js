@@ -36,7 +36,7 @@ jest.mock('~/server/services/tenantModel', () => ({
 const { AccessRoleIds, PermissionBits, ResourceType } = require('librechat-data-provider');
 const { applyDeferredToolLoading } = require('@librechat/api');
 const { runAsPerson, installationWork } = require('@librechat/data-schemas');
-const { asRun, neverATarget } = require('../ownAgents');
+const { asRun, neverATarget, outsiderAgent } = require('../ownAgents');
 const { keepHeldMcpTools } = require('../mcpToolHold');
 const agents = require('../tenantOwnAgents');
 const { fillIdentity, identityHeaders, voiceOfAgent } = require('../tenantIdentity');
@@ -134,6 +134,45 @@ async function saved(changes = {}, user = ada) {
 const documentOf = (record) =>
   installationWork('maintenance', () => db.getAgent({ id: `agent_own_${record.id}` }));
 const run = async (record, user = ada) => asRun(turn(user), await documentOf(record));
+
+describe('the agent of somebody who is only in a team', () => {
+  const choice = { provider: 'openAI', model: 'gpt-5.6' };
+  const sam = {
+    id: String(new mongoose.Types.ObjectId()),
+    email: 'sam@outside.test',
+    role: 'PERSON',
+    personalization: { vera: { answer: { length: 'short' } } },
+  };
+  afterEach(() => {
+    delete process.env.TENANT_OUTSIDER_BASE;
+  });
+
+  it('is the product base on their model, with the question to ask them and nothing of the installation', async () => {
+    await synced();
+    process.env.TENANT_OUTSIDER_BASE = JSON.stringify('PRODUCT BASE');
+    const agent = outsiderAgent(turn(sam), choice);
+    expect(agent).toMatchObject({
+      provider: 'openAI',
+      model: 'gpt-5.6',
+      instructions: 'PRODUCT BASE',
+      tools: ['ask_user_question'],
+      skills_enabled: false,
+      subagents: { enabled: false, agent_ids: [] },
+      ownAnswer: { length: 'short' },
+    });
+    expect(JSON.stringify(agent)).not.toContain('BASE RULES');
+  });
+
+  it('refuses in words for them where the installation was told no base', () => {
+    let refusal;
+    try {
+      outsiderAgent({ ...turn(sam), headers: { 'accept-language': 'it' } }, choice);
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal.userFacingText).toMatch(/^Vera non può ancora risponderti/);
+  });
+});
 
 describe('the document a saved agent is written as', () => {
   it('holds their text alone and their connectors deferred, and only they may view it', async () => {

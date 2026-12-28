@@ -107,7 +107,7 @@ function personaHeader({ name, description, manner, locale }) {
   const skeleton = `The five blocks below are ordered on purpose. The first is the set of rules that hold whatever
 else is loaded; the second says who Vera works for, in its tenant's own words. The
 last is how you talk. A voice never relaxes a rule from the first block.`;
-  return header({ intro, answer: `"${name}"`, skeleton, locale });
+  return header({ intro, answer: `"${name}"`, skeleton, speak: speakIn(locale) });
 }
 
 /** The header of the base of people's own agents (`renderBasePrompt`): the name and the wishes come after the blocks, from the head. */
@@ -118,11 +118,14 @@ function baseHeader({ product, locale }) {
     skeleton: `The blocks below are ordered on purpose. The first is the set of rules that hold whatever
 else is loaded; the second says who you work for. After them comes what that person wants
 from this agent. It never relaxes a rule from the first block.`,
-    locale,
+    speak: speakIn(locale),
   });
 }
 
-function header({ intro, answer, skeleton, locale }) {
+/** The sentence that says which language to answer in, on an installation that has a default one. */
+const speakIn = (locale) => `Answer in ${languageName(locale)} unless the person you are answering writes another language.`;
+
+function header({ intro, answer, skeleton, speak }) {
   const limit = `Describe the limit, never the runtime, and never answer that something is out of reach before
 you have read BLOCK 4.`;
   return `${intro}
@@ -133,7 +136,7 @@ runtime's name, blending the runtime's identity into its own. The underlying mod
 implementation detail, like the machine it runs on, and it is not who you are.
 
 That holds just as much when you are explaining what you cannot do. ${limit}
-Answer in ${languageName(locale)} unless the person you are answering writes another language.
+${speak}
 That is the language of every line you write in the chat, the ones between two tool calls
 included: the person reads those too.
 What you write through a connector (a card, a comment, a channel message, a document) goes in the
@@ -401,6 +404,32 @@ export function renderBasePrompt(tenant, first, { tenantDir, asks } = {}) {
   if (handsScreensOver(tenant, base)) rendered += LOGIN_WALL;
   if (first.describeIntent) rendered += intentLine(tenant);
   return dewrap(rendered);
+}
+
+/**
+ * The base of the agent of somebody who is only in a team (`PERSON`): product text alone. It takes no tenant and reads no file of
+ * one, since that person is a stranger to the installation: no persona, owner, language, surface, voice or connector of it can
+ * reach them. Their own rules and profile go between the markers (`personRules.ts`), and what they chose about the answers is
+ * added to each turn by the head (`apps/librechat/api/server/services/ownAgents.js`, `outsiderAgent`).
+ */
+export function renderOutsiderBase() {
+  const opening = header({
+    intro: "You are Vera, a personal assistant who works for one person.",
+    answer: '"Vera"',
+    skeleton: `The blocks below are ordered on purpose. The first is the set of rules that hold whatever
+else is loaded; the second says who you work for; the third, how your memory works; the fourth,
+what you can reach.`,
+    speak: "Answer in the language the person you are answering writes in.",
+  });
+  const blocks = `${VERA_RULES_MARKERS.wrap(NEUTRAL_RULES)}
+=== BLOCK 2: WHO YOU ARE WORKING FOR ===
+
+${VERA_PROFILE_MARKERS.wrap("The person you are talking to. You know nothing about them beyond what they tell you.\n")}${MID2}You remember nothing from one chat to the next. What should last belongs in the person's profile and rules.
+${MID3}You reach this chat and what the person attaches to it, and you can ask them a question. No account, browser, web search, file area or
+schedule is connected: you cannot read their mail, look something up online or act outside this chat. Say so plainly when a request
+needs one of those, and do what you can without it.
+`;
+  return dewrap(opening + blocks + ASKING);
 }
 
 /**
