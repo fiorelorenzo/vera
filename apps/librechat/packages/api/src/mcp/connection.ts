@@ -1844,6 +1844,8 @@ export class MCPConnection extends EventEmitter {
           const sseConfiguredSecretHeaderKeys: ReadonlySet<string> = new Set(
             Object.keys(headers).map((key) => key.toLowerCase()),
           );
+          /** Set by an oversized App event: the stream that sent it is not asked for again. */
+          let appSSEOverflowed = false;
           const transport = new SSEClientTransport(url, {
             redirectPolicy: SDK_REDIRECT_POLICY,
             requestInit: {
@@ -1854,6 +1856,9 @@ export class MCPConnection extends EventEmitter {
             eventSourceInit: {
               fetch: (url, init) =>
                 this.trackRequest(async () => {
+                  if (appSSEOverflowed) {
+                    throw new Error('the MCP App SSE stream sent an oversized event');
+                  }
                   const callerSignal = getMCPDispatchSignal();
                   const { urlString, resolvedInit } = await resolveFetchInput(
                     url as UndiciRequestInfo,
@@ -1924,7 +1929,9 @@ export class MCPConnection extends EventEmitter {
                         onAppSSEOverflow: () => {
                           // Let the SDK observe its stream error and reject an in-flight start before
                           // closing EventSource. Closing synchronously leaves start() pending forever.
-                          // A short bounded grace also prevents the SDK's automatic retry loop.
+                          // Until then EventSource retries on the server's own `retry`, so the flag
+                          // is what keeps a retry from reaching the server, however short that is.
+                          appSSEOverflowed = true;
                           const stop = setTimeout(() => {
                             abortController.abort();
                             void transport.close().catch(() => undefined);

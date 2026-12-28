@@ -15,6 +15,7 @@ import {
 import type { ReactNode } from 'react';
 import type { Audience } from './audience';
 import { usePagePhone } from '~/components/PageShell';
+import TeamOffer from '~/components/Teams/TeamOffer';
 import AudienceButton from './AudienceButton';
 import { useLocalize } from '~/hooks';
 
@@ -117,6 +118,7 @@ export default function AudiencePanel({
           </div>
         ) : null}
         {children}
+        {audience.kind === 'people' && audience.others > 0 ? <TeamOffer /> : null}
       </div>
       <div className="border-border-light shrink-0 border-t px-4 py-3">{footer}</div>
     </>

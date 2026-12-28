@@ -5,6 +5,7 @@ import { Loading } from '~/components/Loading';
 import { PageShell } from '~/components/PageShell';
 import ArtifactList from './ArtifactList';
 import ArtifactViewer from './ArtifactViewer';
+import TeamsNearby from '~/components/Teams/TeamsNearby';
 import { usePublishedArtifacts } from './usePublishedArtifacts';
 import { useLocalize } from '~/hooks';
 
@@ -70,6 +71,10 @@ function ArtifactsListPage() {
             noticeDays={data.noticeDays}
           />
         </div>
+      ) : null}
+
+      {data != null ? (
+        <TeamsNearby className="border-border-light mt-6 max-w-sm border-t pt-3" />
       ) : null}
     </PageShell>
   );

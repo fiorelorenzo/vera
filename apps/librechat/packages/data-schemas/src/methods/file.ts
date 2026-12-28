@@ -28,6 +28,7 @@ import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { readResponseArtifactCatalog } from './artifacts';
 import { fileContentUpdate } from './fileContent';
 import { escapeRegExp } from '~/utils/string';
+import { askingOwner } from '~/tenant/door';
 import logger from '../config/winston';
 
 /** A loaded file record, named by the fields that identify it: `file_id` is not unique alone. */
@@ -1275,7 +1276,8 @@ export function createFileMethods(mongoose: typeof import('mongoose')): {
                 user: data.user,
                 tenantId: data.tenantId ?? null,
               }
-            : {}),
+            : /* A record is written over only by its own owner. */
+              data.user != null && { user: data.user }),
         },
         {
           ...fileContentUpdate(fileData),
@@ -1322,7 +1324,9 @@ export function createFileMethods(mongoose: typeof import('mongoose')): {
       ...fileContentUpdate(update),
       $unset: { expiresAt: '' },
     };
-    const query: FilterQuery<IMongoFile> = extraFilter ? { file_id, ...extraFilter } : { file_id };
+    /* A preview is finished by the run that made the file. */
+    const own = extraFilter?.previewRevision ? askingOwner() : undefined;
+    const query: FilterQuery<IMongoFile> = { file_id, ...own, ...extraFilter };
     return File.findOneAndUpdate(query, updateOperation, {
       new: true,
       timestamps: Object.keys(update).length > 0,

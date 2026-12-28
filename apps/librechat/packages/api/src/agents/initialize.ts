@@ -1780,7 +1780,10 @@ export async function initializeAgent(
         : (readResolvedConversationFiles(runtime, conversationId) ??
           db.getConvoFiles(conversationId)),
       needsThreadWalk && getThreadMessages
-        ? getThreadMessages({ conversationId }, 'messageId parentMessageId files attachments')
+        ? getThreadMessages(
+            { conversationId, ...(requestFileOwnerId && { user: requestFileOwnerId }) },
+            'messageId parentMessageId files attachments',
+          )
         : null,
     ]);
     const fileIds = convoFileIds ?? [];

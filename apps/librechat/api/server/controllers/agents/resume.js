@@ -269,14 +269,19 @@ function mergeAttachments(existing, incoming) {
  * otherwise OVERWRITE the row's attachments with only the last segment's. Reading
  * the persisted row and merging keeps every segment's artifacts on the saved message.
  */
-async function resolveAccumulatedAttachments({ client, conversationId, responseMessageId }) {
+async function resolveAccumulatedAttachments({
+  client,
+  userId,
+  conversationId,
+  responseMessageId,
+}) {
   const promises = Array.isArray(client?.artifactPromises) ? client.artifactPromises : [];
   const resolved = promises.length > 0 ? (await Promise.all(promises)).filter(Boolean) : [];
   let existing = [];
   if (responseMessageId) {
     try {
       const [row] = await getMessages(
-        { conversationId, messageId: responseMessageId },
+        { conversationId, messageId: responseMessageId, user: userId },
         'attachments',
       );
       existing = Array.isArray(row?.attachments) ? row.attachments : [];
@@ -297,12 +302,15 @@ async function resolveAccumulatedAttachments({ client, conversationId, responseM
  * whole of it, not just what the child did after the approval. A failed read leaves the
  * resume running without it, as for the attachments above.
  */
-async function readPausedContent({ conversationId, responseMessageId }) {
+async function readPausedContent({ userId, conversationId, responseMessageId }) {
   if (!responseMessageId) {
     return undefined;
   }
   try {
-    const [row] = await getMessages({ conversationId, messageId: responseMessageId }, 'content');
+    const [row] = await getMessages(
+      { conversationId, messageId: responseMessageId, user: userId },
+      'content',
+    );
     return row?.content;
   } catch (err) {
     logger.warn(
@@ -371,6 +379,7 @@ async function persistRePauseProgress({ req, client, job, streamId, conversation
   });
   const attachments = await resolveAccumulatedAttachments({
     client,
+    userId,
     conversationId,
     responseMessageId,
   });
@@ -547,6 +556,7 @@ async function finalizeResumedTurn({
   // the final segment's client only holds its own segment's artifacts.
   const attachments = await resolveAccumulatedAttachments({
     client,
+    userId,
     conversationId,
     responseMessageId,
   });
@@ -1169,7 +1179,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
     if (pausedUserMessageId) {
       try {
         const [row] = await getMessages(
-          { conversationId, messageId: pausedUserMessageId },
+          { conversationId, messageId: pausedUserMessageId, user: req.user.id },
           'files',
         );
         if (Array.isArray(row?.files) && row.files.length > 0) {
@@ -2145,6 +2155,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       }
 
       const pausedContent = await readPausedContent({
+        userId,
         conversationId,
         responseMessageId: job.metadata.responseMessageId,
       });

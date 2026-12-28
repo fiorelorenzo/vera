@@ -4,7 +4,13 @@ import {
   Permissions,
   PermissionTypes,
 } from 'librechat-data-provider';
-import { logger, runAsSystem, tenantStorage, isRuntimeDisabled } from '@librechat/data-schemas';
+import {
+  logger,
+  runAsSystem,
+  runAsPerson,
+  tenantStorage,
+  isRuntimeDisabled,
+} from '@librechat/data-schemas';
 import {
   DEFAULT_SCHEDULE_MCP_CONSENT_LIFETIME_HOURS,
   isScheduleMCPAuthorizationFailure,
@@ -2348,7 +2354,12 @@ export function createSchedulesService(
    * The suspension is reversible so a cancelled deletion can restore it (see
    * restoreUserSchedulesFromDeletion) rather than stranding a live user with erased rows.
    */
-  async function quiesceUserSchedules(userId: string, token: string): Promise<boolean> {
+  /* TENANT-ONLY: an administrator's request may ask for it; the work is on the person's own schedules, so it runs as them. */
+  function quiesceUserSchedules(userId: string, token: string): Promise<boolean> {
+    return runAsPerson(userId, () => quiesceAsPerson(userId, token));
+  }
+
+  async function quiesceAsPerson(userId: string, token: string): Promise<boolean> {
     await methods.suspendUserSchedulesForDeletion(userId, token);
     const active = await methods.getActiveRunsForUser(userId);
     const unconfirmed: string[] = [];

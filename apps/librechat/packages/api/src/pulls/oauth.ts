@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import { decryptV2, encryptV2, logger } from '@librechat/data-schemas';
+import { askingOwner, decryptV2, encryptV2, logger } from '@librechat/data-schemas';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { PullRequestProvider } from 'librechat-data-provider';
 import type { PullRequestOAuthConfig } from './settings';
@@ -82,7 +82,7 @@ export type PullRequestOAuthRowInput = {
 
 /** The token persistence this module needs, supplied by the caller (the app's token methods). */
 export type PullRequestOAuthStore = {
-  findToken(query: { scope: string }): Promise<PullRequestOAuthRow | null>;
+  findToken(query: { userId?: string; scope: string }): Promise<PullRequestOAuthRow | null>;
   /** Writes `data` only while the row still holds `expected` (or is absent, for `null`). */
   replaceTokenIfCurrent(
     scope: string,
@@ -317,15 +317,21 @@ export function createPullRequestOAuth({
       .digest('hex');
 
   const generationScopeOf = (userId: string) => `${PULL_REQUEST_OAUTH_GENERATION_TYPE}:${userId}`;
+  /* TENANT-ONLY: the row is `userId`'s, named so where somebody is signed in (a test's made-up ids are no account's). */
+  const generationQuery = (userId: string) => ({
+    scope: generationScopeOf(userId),
+    ...(askingOwner('userId').userId != null && { userId }),
+  });
+
   async function generationOf(userId: string): Promise<string> {
-    const row = await store.findToken({ scope: generationScopeOf(userId) });
+    const row = await store.findToken(generationQuery(userId));
     return row?.token ?? FIRST_GENERATION;
   }
 
   async function replaceGeneration(userId: string): Promise<void> {
     const scope = generationScopeOf(userId);
     for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await store.findToken({ scope });
+      const current = await store.findToken(generationQuery(userId));
       const replaced = await store.replaceTokenIfCurrent(scope, current?.token ?? null, {
         userId,
         type: PULL_REQUEST_OAUTH_GENERATION_TYPE,

@@ -73,8 +73,8 @@ const isBedrockClaude = (target) =>
 /** The words the note and the refusal are written in, by the person's language (`personLanguage`). */
 /** What a refused choice was chosen for, by where it was made. */
 const SUBJECTS = {
-  en: { project: 'project', turn: 'answer' },
-  it: { project: 'questo progetto', turn: 'questa risposta' },
+  en: { project: 'project', turn: 'answer', agent: 'agent' },
+  it: { project: 'questo progetto', turn: 'questa risposta', agent: 'questo agente' },
 };
 
 const TEXTS = {
@@ -392,7 +392,8 @@ async function voiceModelFor({ user, agent, appConfig, kept, beside = [] }) {
   if (own == null || !settingsConfigured()) {
     return null;
   }
-  const voice = voiceIdOf(appConfig, agent.id);
+  /* A person's own agent that names no model answers as the voice that lends it its tools (`ownAgents.js`). */
+  const voice = voiceIdOf(appConfig, agent.voiceAgentId ?? agent.id);
   if (voice == null) {
     return null;
   }
@@ -430,7 +431,7 @@ async function voiceModelFor({ user, agent, appConfig, kept, beside = [] }) {
  * @param {object} params
  * @param {{ email?: string } | null | undefined} params.user the verified session's user
  * @param {{ provider?: string, model?: string, model_parameters?: Record<string, unknown> }} params.agent the stored agent
- * @param {Array<{ source: 'turn' | 'conversation' | 'project', ref?: string | null }>} params.candidates
+ * @param {Array<{ source: 'turn' | 'conversation' | 'project' | 'schedule' | 'agent', ref?: string | null }>} params.candidates
  * @param {import('express').Request} params.req
  * @returns {Promise<{ agent: object, applied: { source: string, ref: string, account: string | null } | null, note: string | null, origin: { provider?: string, model?: string } | null }>}
  */
@@ -552,6 +553,8 @@ async function resolveTurnModel({
       { source: 'turn', ref: turnRef },
       { source: 'conversation', ref: conversationRef },
       { source: 'project', ref: projectRef },
+      /** A person's own agent's model (`ownAgents.js`); no other agent carries one. */
+      { source: 'agent', ref: storedAgent?.ownModel },
     ],
     req,
   });
@@ -572,7 +575,9 @@ async function resolveTurnModel({
   const own = refOfAgent(storedAgent);
   const keptOwn =
     applied == null &&
-    [turnRef, conversationRef, projectRef].some((ref) => ref?.split('#')[0] === own);
+    [turnRef, conversationRef, projectRef, storedAgent?.ownModel].some(
+      (ref) => ref?.split('#')[0] === own,
+    );
   /** What else this turn asks the service a model for: the summaries and, for a new conversation, the title, which is judged on the
    *  voice's model whatever the chat chose (`titleModelFor`): with no `chat`, on what the voice is answered. */
   const beside = (chat, account) => [

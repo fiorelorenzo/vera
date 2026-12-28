@@ -15,6 +15,7 @@ import { Button, Spinner } from '@librechat/client';
 import type { TChatProject } from 'librechat-data-provider';
 import {
   useActiveJobs,
+  useArmFirstBrief,
   useGetStartupConfig,
   useProjectWorkQuery,
   useProjectPagesQuery,
@@ -91,9 +92,26 @@ export default function ProjectFirstQuestion({
 
   const writing = chatId != null && (running || !checked);
 
-  const submit = () => {
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
+  const arm = useArmFirstBrief(projectId);
+  const submit = async () => {
     const words = text.trim();
-    if (!words) {
+    if (!words || arm.isLoading) {
+      return;
+    }
+    /* Armed before the chat starts. Unarmed, the voice proposes the brief instead: the words are sent either way. */
+    await arm
+      .mutateAsync(words)
+      .catch((error) => console.error('Error arming the first brief:', error));
+    /* Whoever left the question meanwhile is not taken to a chat. */
+    if (!here.current) {
       return;
     }
     sendFirstBrief(projectId, words, (grants?.principals.length ?? 0) > 0);
@@ -202,7 +220,7 @@ export default function ProjectFirstQuestion({
           type="submit"
           size="icon"
           className="size-9 shrink-0 max-md:size-11"
-          disabled={!text.trim()}
+          disabled={!text.trim() || arm.isLoading}
           aria-label={localize('com_nav_send_message')}
         >
           <ArrowUp className="size-4" aria-hidden="true" />

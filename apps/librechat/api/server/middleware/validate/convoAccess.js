@@ -1,5 +1,5 @@
 const { isEnabled } = require('@librechat/api');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { Constants, ViolationTypes, Time } = require('librechat-data-provider');
 const denyRequest = require('~/server/middleware/denyRequest');
 const { logViolation, getLogStores } = require('~/cache');
@@ -61,7 +61,10 @@ const validateConvoAccess = async (req, res, next) => {
     /** One read serves the subagent guard, agent initialization, and the first save via
      *  `req.resolvedConversation`. `messages` is the only unbounded field and no consumer
      *  reads it, so it stays excluded — ownership is not yet known at this point. */
-    const conversation = await searchConversation(conversationId, '-messages');
+    /* TENANT-ONLY: the record is read to ask whose it is; the check below refuses another's. */
+    const conversation = await installationWork('grant-check', () =>
+      searchConversation(conversationId, '-messages'),
+    );
 
     if (!conversation) {
       req.resolvedConversation = null;

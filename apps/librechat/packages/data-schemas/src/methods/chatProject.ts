@@ -22,7 +22,7 @@ import {
   unshareChatProjects,
   leaveUnreachableProjects,
 } from './chatProjectSharing';
-import { passOf, readThrough, leaveOpen } from '~/tenant/door';
+import { passOf, readThrough, leaveOpen, installationWork } from '~/tenant/door';
 
 export type CreateChatProjectInput = {
   name: string;
@@ -793,7 +793,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     /** A file deleted between the release and the attach has already run its project
      *  cleanup, so the reference added after it would dangle; take it back out. */
     const dropIfFileDeleted = async (attached: IChatProject): Promise<IChatProject> => {
-      if (await File.exists({ _id: file._id })) {
+      if (await File.exists({ _id: file._id, user })) {
         return attached;
       }
       await ChatProject.updateOne(
@@ -876,9 +876,8 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
 
     await unshareChatProjects(mongoose, [projectId]);
     /** The chats of whoever it was shared with leave it too. */
-    const conversationResult = await Conversation.updateMany(
-      { chatProjectId: projectId },
-      { $unset: { chatProjectId: '' } },
+    const conversationResult = await installationWork('grant-change', () =>
+      Conversation.updateMany({ chatProjectId: projectId }, { $unset: { chatProjectId: '' } }),
     );
     const deleteResult = await ChatProject.deleteOne(projectFilter);
 
