@@ -28,7 +28,12 @@ import type { KeptSheet } from './sheetStorage';
 import type { TranslationKeys } from '~/hooks';
 import { labelForRef, selectedRefOf } from '~/components/Chat/Input/ModelChoice/modelChoice';
 import { useModelGroups } from '~/components/Chat/Input/ModelChoice/useModelChoice';
-import { saveOwnAgent, refreshOwnAgents, useAgentOptionsQuery } from '~/data-provider';
+import {
+  saveOwnAgent,
+  OWN_AGENTS_KEY,
+  refreshOwnAgents,
+  useAgentOptionsQuery,
+} from '~/data-provider';
 import { keepSheet, keptSheet } from './sheetStorage';
 import { useLiveAnnouncer } from '~/Providers';
 import { CHARACTER_IDS } from '~/components/Face/ids';
@@ -222,18 +227,6 @@ export default function AgentSheet({
     }
   }, [justSaved]);
 
-  useEffect(() => {
-    if (!error) {
-      return;
-    }
-    const field = form.current?.querySelector<HTMLElement>(`[data-field="${error.field}"]`);
-    field?.focus({ preventScroll: true });
-    /* In the middle, clear of the header that stays in sight; the save button is that header's. */
-    if (error.field !== 'save') {
-      field?.scrollIntoView?.({ block: 'center' });
-    }
-  }, [error]);
-
   const change = (patch: Partial<AgentFields>, field?: SheetField) => {
     setSheet((current) => ({ ...current, values: { ...current.values, ...patch } }));
     setSaved(null);
@@ -253,21 +246,44 @@ export default function AgentSheet({
         }
         await refreshOwnAgents(client);
       },
-      onError: async (failure: { response?: { data?: AgentRefusal } }) => {
+      /* Nothing is awaited here: the sheet unlocks at once, and the refusal's field can take the focus. */
+      onError: (failure: { response?: { data?: AgentRefusal } }, from: string) => {
         const refusal = failure.response?.data ?? {};
         /* Deleted elsewhere: the words are kept as they are, for the page to offer them as a new agent. */
         if (refusal.code === 'not_found') {
           keepSheet(storageKey, sheet);
         }
-        /* `agent_changed` is said by the sheet itself, once it reads the agent as it is now. */
+        /* A save may have landed and failed after: the list says what there is. */
+        const read = refreshOwnAgents(client);
         if (refusal.code !== 'agent_changed') {
           setError(refusalOf(refusal, limits));
+          return;
         }
-        /* A save may have landed and failed after: the list says what there is. */
-        await refreshOwnAgents(client);
+        /* Said by the sheet itself once it reads the newer version; where none arrives, the save is said to have failed. */
+        void read.then(() => {
+          const now = client
+            .getQueryData<{ agents: OwnAgent[] }>(OWN_AGENTS_KEY)
+            ?.agents.find((each) => each.id === agent?.id);
+          if (!now || now.updatedAt <= from) {
+            setError(refusalOf(refusal, limits));
+          }
+        });
       },
     },
   );
+
+  useEffect(() => {
+    /* A locked field takes no focus: it waits for the sheet to unlock. */
+    if (!error || save.isLoading) {
+      return;
+    }
+    const field = form.current?.querySelector<HTMLElement>(`[data-field="${error.field}"]`);
+    field?.focus({ preventScroll: true });
+    /* In the middle, clear of the header that stays in sight; the save button is that header's. */
+    if (error.field !== 'save') {
+      field?.scrollIntoView?.({ block: 'center' });
+    }
+  }, [error, save.isLoading]);
 
   /** Saves over the agent as it was at `from`. */
   const publish = (from: string) => {

@@ -1,10 +1,14 @@
 /**
  * TENANT-ONLY: an agent of a person's own is made on its sheet, talked to at once, changed and deleted, and its chat then
  * reads with the refusal in the composer's place (`docs/develop/head/new-chat.md`, "Agents of a person's own"). This spec
- * alone runs against a head with `VERA_OWN_AGENTS` (the `own-agents` project); no sync runs here, so the first agent and the
- * base the head builds on are written as the sync would leave them.
+ * alone runs against a head with `VERA_OWN_AGENTS`, which it starts at the `own-agents` project's address and stops; no sync
+ * runs here, so the first agent and the base the head builds on are written as the sync would leave them.
  */
+import path from 'node:path';
+import { once } from 'node:events';
 import { ObjectId } from 'mongodb';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { getE2EUser } from '../../setup/user';
 import { MOCK_ENDPOINTS, NEW_CHAT_PATH, mockReply, sendMessage } from './helpers';
 import { expect, test } from './fixtures';
@@ -26,7 +30,49 @@ async function cleanup() {
   });
 }
 
+let head: ChildProcess | undefined;
+
+/** The second head, on the first one's database: started here so that only the run holding this spec pays for it. */
+async function startHead(url: string) {
+  const { port, origin } = new URL(url);
+  head = spawn(
+    process.execPath,
+    [path.resolve(__dirname, '../../setup/start-server-own-agents.js')],
+    {
+      cwd: path.resolve(__dirname, '../../..'),
+      env: {
+        ...process.env,
+        VERA_OWN_AGENTS: 'true',
+        PORT: port,
+        DOMAIN_CLIENT: origin,
+        DOMAIN_SERVER: origin,
+      },
+      stdio: 'inherit',
+    },
+  );
+  await expect
+    .poll(
+      () =>
+        fetch(origin)
+          .then((response) => response.ok)
+          .catch(() => false),
+      { timeout: 120_000, intervals: [1_000] },
+    )
+    .toBe(true);
+}
+
+async function stopHead() {
+  if (!head || head.exitCode != null || head.signalCode != null) {
+    return;
+  }
+  const exited = once(head, 'exit');
+  head.kill('SIGTERM');
+  await exited;
+}
+
 test.beforeAll(async () => {
+  test.setTimeout(150_000);
+  await startHead(test.info().project.use.baseURL as string);
   await cleanup();
   await withMongo(async (db) => {
     const author = new ObjectId();
@@ -64,7 +110,10 @@ test.beforeAll(async () => {
   });
 });
 
-test.afterAll(cleanup);
+test.afterAll(async () => {
+  await stopHead();
+  await cleanup();
+});
 
 test('an agent of one’s own is made, talked to, changed and deleted', async ({ page }) => {
   await page.goto(NEW_CHAT_PATH);

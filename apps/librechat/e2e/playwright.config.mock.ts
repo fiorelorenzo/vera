@@ -160,12 +160,10 @@ const passkeyOrigin = (() => {
 })();
 
 /**
- * TENANT-ONLY: `VERA_OWN_AGENTS` is on for `own-agents.spec.ts` alone, on a second head beside the one every other spec
- * uses: the rest of the suite holds the pages as they are with the switch off. Not started for the runs that replace the
- * suite (model recording, MCP Apps).
+ * TENANT-ONLY: `VERA_OWN_AGENTS` is on for `own-agents.spec.ts` alone, which starts a second head at this address beside the
+ * one every other spec uses: the rest of the suite holds the pages as they are with the switch off.
  */
 const OWN_AGENTS_SPEC = /own-agents\.spec\.ts$/;
-const ownAgentsHead = !modelFixtureRecording && !enableMcpApps;
 const ownAgentsURL = (() => {
   const url = new URL(baseURL);
   url.port = process.env.E2E_OWN_AGENTS_PORT ?? String(Number(url.port || 80) + 100);
@@ -637,8 +635,10 @@ export default defineConfig({
         ...(chromiumChannel ? { channel: chromiumChannel } : {}),
       },
     },
-    ...(ownAgentsHead
-      ? [
+    /* Not in a model recording, whose prompts reach a paid provider: a project's `testMatch` overrides the run's. */
+    ...(modelFixtureRecording
+      ? []
+      : [
           {
             name: 'own-agents',
             testMatch: OWN_AGENTS_SPEC,
@@ -648,8 +648,7 @@ export default defineConfig({
               baseURL: ownAgentsURL,
             },
           },
-        ]
-      : []),
+        ]),
   ],
   webServer: [
     {
@@ -786,25 +785,5 @@ export default defineConfig({
       timeout: 120_000,
       reuseExistingServer: false,
     },
-    ...(ownAgentsHead
-      ? [
-          {
-            command: `node ${path.resolve(rootPath, 'e2e/setup/start-server-own-agents.js')}`,
-            cwd: rootPath,
-            env: {
-              ...process.env,
-              VERA_OWN_AGENTS: 'true',
-              PORT: new URL(ownAgentsURL).port,
-              DOMAIN_CLIENT: ownAgentsURL,
-              DOMAIN_SERVER: ownAgentsURL,
-            },
-            url: ownAgentsURL,
-            stdout: 'pipe' as const,
-            ignoreHTTPSErrors: true,
-            timeout: 120_000,
-            reuseExistingServer: false,
-          },
-        ]
-      : []),
   ],
 });

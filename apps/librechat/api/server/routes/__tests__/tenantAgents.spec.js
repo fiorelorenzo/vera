@@ -50,6 +50,8 @@ jest.mock('~/server/services/tenantModel', () => ({
   mayPick: async (_user, ref) => mockGranted.has(ref),
 }));
 const mockPeople = new Map();
+/** Voices the installation gained after an agent was made. */
+const mockLaterVoices = [];
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, _res, next) => {
     req.user = mockPeople.get(req.get('x-user'));
@@ -68,6 +70,7 @@ jest.mock('~/server/middleware', () => ({
             preset: { agent_id: 'agent_first' },
           },
           { name: 'events', label: 'Events Desk', preset: { agent_id: 'agent_events' } },
+          ...mockLaterVoices,
         ],
       },
     };
@@ -345,6 +348,25 @@ it('refuses a name any agent the person can talk to reads as, whatever its case 
     expect((await ada.save().expect(409)).body.code).toBe('name_taken');
   }
   expect((await ada.get()).body.agents).toHaveLength(1);
+});
+
+it('keeps saving an agent under a name an installation voice took since, and refuses a rename to one', async () => {
+  const ada = as('ada');
+  const agent = await ada.make('Ops');
+  mockLaterVoices.push(
+    { name: 'ops', label: 'Ops', preset: { agent_id: 'agent_ops' } },
+    { name: 'legal', label: 'Legal', preset: { agent_id: 'agent_legal' } },
+  );
+  try {
+    await ada.edit(agent).expect(200);
+    await ada.put({ instructions: 'changed' }).expect(200);
+    const saved = (await ada.save().expect(200)).body.agent;
+    await ada.edit(saved).expect(200);
+    await ada.put({ name: 'Legal' }).expect(200);
+    expect((await ada.save().expect(409)).body.code).toBe('name_taken');
+  } finally {
+    mockLaterVoices.length = 0;
+  }
 });
 
 it('never writes a new agent over the one another sheet began to edit meanwhile', async () => {

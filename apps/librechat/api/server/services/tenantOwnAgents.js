@@ -394,8 +394,12 @@ async function saveDraft(user, named, config) {
   if (current && current.updatedAt > draft.createdAt) {
     throw agentChanged(current);
   }
+  /* A name the agent already has stays its own, though another agent may read the same since. */
   const key = personAgentNameKey(draft.name);
-  if ((await otherNames(user, config)).some((name) => personAgentNameKey(name) === key)) {
+  if (
+    key !== (current && personAgentNameKey(current.name)) &&
+    (await otherNames(user, config)).some((name) => personAgentNameKey(name) === key)
+  ) {
     throw conflict('name_taken', 'there is already an agent with this name');
   }
   const { connectors, dropped } = reachableOnly(

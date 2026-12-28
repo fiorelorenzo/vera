@@ -445,6 +445,35 @@ it('knows after a reload that words were typed over an older version, for this p
   expect(screen.getByText('com_own_agents_changed')).toBeInTheDocument();
 });
 
+it('unlocks before the list is read again, so the refused field takes the focus', async () => {
+  open('/agents/new');
+  await sheet();
+  fireEvent.change(nameField(), { target: { value: 'Ledger' } });
+  refuse('/draft/save', 'name_taken');
+  mockGet.mockImplementation(() => new Promise(() => undefined));
+  /* jsdom focuses a field a disabled fieldset holds, a browser does not: asked at the moment of the focus. */
+  const locked: boolean[] = [];
+  const focus = jest.spyOn(nameField(), 'focus').mockImplementation(function (this: HTMLElement) {
+    locked.push(this.closest('fieldset[disabled]') != null);
+  });
+  fireEvent.click(create());
+  await waitFor(() => expect(focus).toHaveBeenCalled());
+  expect(locked).toEqual([false]);
+  expect(nameField()).toBeEnabled();
+});
+
+it('says the save failed when the head calls it changed and nothing newer arrives', async () => {
+  server.agents = [record()];
+  open(`/agents/own-${ID}`);
+  await sheet();
+  fireEvent.change(nameField(), { target: { value: 'Mine' } });
+  refuse('/draft', 'agent_changed');
+  fireEvent.click(save());
+  expect(await screen.findByText('com_own_agents_err_save 0')).toBeInTheDocument();
+  expect(screen.queryByText('com_own_agents_changed')).toBeNull();
+  expect(nameField()).toHaveValue('Mine');
+});
+
 it('locks the sheet while it saves and says so', async () => {
   open('/agents/new');
   await sheet();

@@ -1,6 +1,6 @@
 /**
- * TENANT-ONLY: a second head for `own-agents.spec.ts`, on the first one's database. Its environment (`VERA_OWN_AGENTS` on,
- * its own port) is the config's; playwright starts it after the first head has written where the database is.
+ * TENANT-ONLY: a second head for `own-agents.spec.ts`, on the first one's database. The spec starts it with its environment
+ * (`VERA_OWN_AGENTS` on, its own port), once the first head has written where the database is.
  */
 const fs = require('fs');
 
