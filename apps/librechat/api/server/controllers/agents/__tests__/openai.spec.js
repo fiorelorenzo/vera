@@ -164,6 +164,7 @@ jest.mock('~/server/services/ownAgents', () => {
 jest.mock('@librechat/data-schemas', () => ({
   OWN_AGENT_PREFIX: 'agent_own_',
   OWN_BASE_CATEGORY: 'own-base',
+  installationWork: (_reason, work) => work(),
   logger: {
     debug: jest.fn(),
     info: jest.fn(),
