@@ -4,6 +4,7 @@ import { Button } from '@librechat/client';
 import type { TranslationKeys } from '~/hooks';
 import { errorCode, useUploadFile } from './useWorkspaceFiles';
 import { nameOf } from './paths';
+import useAgentNames from '~/hooks/Config/useAgentNames';
 import { useLocalize } from '~/hooks';
 
 /** The workspace's cap on one file, asked before the bytes are sent. */
@@ -26,7 +27,10 @@ export default function UploadButton({
   const localize = useLocalize();
   const input = useRef<HTMLInputElement>(null);
   const upload = useUploadFile();
-  const label = localize('com_workspace_upload_to', { name: nameOf(folder) });
+  const agentName = useAgentNames();
+  const label = localize('com_workspace_upload_to', {
+    name: folder.includes('/') ? nameOf(folder) : agentName(folder),
+  });
 
   const add = (file: File) => {
     if (file.size > MAX_UPLOAD_BYTES) {

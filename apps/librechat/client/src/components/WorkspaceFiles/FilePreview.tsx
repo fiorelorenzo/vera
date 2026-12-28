@@ -5,10 +5,11 @@ import { Button, useMediaQuery } from '@librechat/client';
 import { useRecoilValue } from 'recoil';
 import { Loading } from '~/components/Loading';
 import { DETAIL_DOCKED_QUERY, escapeBelongsToPopup } from '~/components/PageShell/DetailPanel';
+import useAgentNames from '~/hooks/Config/useAgentNames';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { formatSize, formatWhen } from '~/utils';
-import { blobTypeOf, nameOf, previewKindOf, PREVIEW_LIMIT } from './paths';
+import { blobTypeOf, nameOf, previewKindOf, shownPath, PREVIEW_LIMIT } from './paths';
 import { errorCode, useFileBytes } from './useWorkspaceFiles';
 import type { WorkspaceEntry } from './types';
 import store from '~/store';
@@ -311,6 +312,7 @@ export default function FilePreview({
   onMove: () => void;
   onDelete: () => void;
 }) {
+  const agentName = useAgentNames();
   const localize = useLocalize();
   const lang = useRecoilValue(store.lang);
   const action = (
@@ -346,7 +348,7 @@ export default function FilePreview({
             {entry.name}
           </h2>
           <p className="text-text-secondary text-xs [overflow-wrap:anywhere] tabular-nums">
-            {path}
+            {shownPath(path, agentName)}
             <span className="whitespace-nowrap">{` · ${formatSize(entry.size, lang)}`}</span>
             {entry.modifiedAt ? (
               <span className="whitespace-nowrap">{` · ${formatWhen(entry.modifiedAt, lang)}`}</span>
