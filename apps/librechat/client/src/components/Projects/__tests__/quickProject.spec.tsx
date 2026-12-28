@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -164,6 +164,18 @@ describe('the first question', () => {
     expect(mockArm).toHaveBeenCalledWith('A dinner in March');
     expect(mockArm.mock.invocationCallOrder[0]).toBeLessThan(mockAsk.mock.invocationCallOrder[0]);
     expect(readFirstBrief(PROJECT)?.text).toBe('A dinner in March');
+  });
+
+  it('sends nothing when the person left before it was armed', async () => {
+    let armed: (answer: object) => void = () => undefined;
+    mockArm.mockReturnValue(new Promise((done) => (armed = done)));
+    const { unmount } = question();
+    fireEvent.change(composer(), { target: { value: 'A dinner' } });
+    fireEvent.click(screen.getByRole('button', { name: 'com_nav_send_message' }));
+    unmount();
+    await act(async () => armed({}));
+    expect(mockAsk).not.toHaveBeenCalled();
+    expect(readFirstBrief(PROJECT)).toBeNull();
   });
 
   it('says the brief is being written while the turn runs', () => {

@@ -92,6 +92,14 @@ export default function ProjectFirstQuestion({
 
   const writing = chatId != null && (running || !checked);
 
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
   const arm = useArmFirstBrief(projectId);
   const submit = async () => {
     const words = text.trim();
@@ -102,6 +110,10 @@ export default function ProjectFirstQuestion({
     await arm
       .mutateAsync(words)
       .catch((error) => console.error('Error arming the first brief:', error));
+    /* Whoever left the question meanwhile is not taken to a chat. */
+    if (!here.current) {
+      return;
+    }
     sendFirstBrief(projectId, words, (grants?.principals.length ?? 0) > 0);
     ask(projectId, words);
   };

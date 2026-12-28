@@ -77,7 +77,7 @@ A project the person makes opens on one question, and the answer is sent as the 
 - the history of `brief.md` holds only the change that put the starting pages there, so an edit, a removal or an undo back to the same words ends it, and a frame without a `brief.md` never gets it;
 - no sub-project of it is shared, since its members read this brief.
 
-A schedule or a round answers on no screen and opens its chat with other words, so before an answer, and in every other chat, it only proposes. Sending again, after a turn that wrote nothing, arms the new words for a new hour; once the brief is written nothing arms it again. A later turn of the armed chat itself, within the hour, can still write. The write is made on the version read before these checks, so of two at once one is refused; it is in the page's history and can be undone. In a shared project it stops on the same approval card as any write.
+A schedule or a round answers on no screen and opens its chat with other words, so before an answer, and in every other chat, it only proposes. Sending again, after a turn that wrote nothing, arms the new words for a new hour; once the brief is written nothing arms it again. A later turn of the armed chat itself, within the hour, can still write. An answer that a private-text rule changes before it is stored no longer matches the armed words, so its brief is proposed. The write is made on the version read before these checks, so of two at once one is refused; it is in the page's history and can be undone. In a shared project it stops on the same approval card as any write.
 
 ## The project page
 
