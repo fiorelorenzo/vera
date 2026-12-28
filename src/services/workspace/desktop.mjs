@@ -29,7 +29,7 @@ const TICK_MS = 5000;
 const PERSON = new RegExp(`^${SANDBOX_PERSON}$`);
 const VOICE = new RegExp(`^${SANDBOX_VOICE}$`);
 /** What a caller is told of a desktop that is not theirs, the same words as when there is none. */
-export const NO_DESKTOP = "no desktop of yours is open for this voice";
+export const NO_DESKTOP = "no desktop of yours is open for this agent";
 
 const fail = (error) => ({ ok: false, error });
 /** What a caller is told of a draft of theirs. */
@@ -405,7 +405,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
      */
     async open(owner, what = {}) {
       const key = keyOf(owner);
-      if (!key) return fail("a desktop belongs to a person and a voice");
+      if (!key) return fail("a desktop belongs to a person and an agent");
       const wrong = refusal(what);
       if (wrong) return fail(wrong);
       if (!image) return fail("this installation has no desktop image: none is configured");
@@ -419,7 +419,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
         }
         // One chat keeps what it does and the other does not: they never share a desktop.
         if (held.temporary !== (what.temporary === true)) {
-          return fail(held.temporary ? "a temporary chat's desktop is open for this voice: close it before opening one here" : "a desktop of a normal chat is open for this voice, and a temporary chat does not share it: close it there first");
+          return fail(held.temporary ? "a temporary chat's desktop is open for this agent: close it before opening one here" : "a desktop of a normal chat is open for this agent, and a temporary chat does not share it: close it there first");
         }
         const opened = await held.opening;
         return opened.ok ? { ok: true, already: true, desktop: view(held) } : opened;

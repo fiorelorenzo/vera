@@ -53,7 +53,7 @@ test("the schema and the sidecar agree on which egress entries are valid", () =>
 
 test("two voices cannot share a port, and a block with no voice is refused", () => {
   assert.throws(() => ContainerBrowserSchema.parse({ ...base, voices: { a: { port: 19601 }, b: { port: 19601 } } }), /already taken by/);
-  assert.throws(() => ContainerBrowserSchema.parse({ ...base, voices: {} }), /names no voice/);
+  assert.throws(() => ContainerBrowserSchema.parse({ ...base, voices: {} }), /names no agent/);
 });
 
 test("the secret file is a name under the credential root, not a path out of it", () => {
@@ -168,7 +168,7 @@ test("load-time check: a browser may be named after the profile a mount drives r
   const servers = [mount("browser", 19601, "personal"), mount("browser-vortex", 19602)];
   assert.deepEqual(issues({ id: "acme", features: { browser: true }, voices, servers, containerBrowser }), [], "`personal` is the identity of the `browser` mount, `vortex` a voice");
   const [msg] = issues({ id: "acme", features: { browser: true }, voices, servers: [mount("browser", 19601, "chat"), mount("browser-vortex", 19602)], containerBrowser });
-  assert.match(msg, /names "personal", which is neither a voice nor the profile a browser mount drives/);
+  assert.match(msg, /names "personal", which is neither an agent nor the profile a browser mount drives/);
 });
 
 test("load-time check: a browser mount pointed at another profile's browser is refused naming the mount, the port and both profiles", () => {

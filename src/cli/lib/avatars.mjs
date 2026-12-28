@@ -28,7 +28,7 @@ const PENDING = "avatars.pending";
 
 /** Records that the pictures changed for the sync that runs next. */
 export function markAvatarsPending(stateDir) {
-  writeFileSync(join(stateDir, PENDING), "a voice's picture was drawn that the head does not have yet\n");
+  writeFileSync(join(stateDir, PENDING), "an agent's picture was drawn that the head does not have yet\n");
 }
 
 /** Whether a render recorded a picture change that no sync has uploaded yet. */

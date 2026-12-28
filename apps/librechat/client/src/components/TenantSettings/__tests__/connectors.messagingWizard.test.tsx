@@ -66,7 +66,6 @@ const WHATSAPP = {
     help: { en: ['Keep the phone with that number at hand.'] },
   },
   readTools: ['list_chats'],
-  voices: 'chat',
   check: { tool: 'list_chats', arguments: {}, noun: { en: 'chats' } },
   added: [] as string[],
 };
@@ -86,7 +85,6 @@ const LINEAR = {
   host: 'mcp.linear.example',
   auth: { kind: 'oauth' },
   readTools: ['get_*'],
-  voices: 'chat',
   check: { tool: 'list_projects', arguments: {}, noun: { en: 'projects' } },
   added: [] as string[],
 };

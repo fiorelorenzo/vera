@@ -42,7 +42,12 @@ async function seedAgentWithFile(author: string, fileId: string): Promise<Object
   return _id;
 }
 
-async function grantAgentView(userId: string, agentId: ObjectId, grantedBy: string) {
+async function grantOnAgent(
+  userId: string,
+  agentId: ObjectId,
+  grantedBy: string,
+  permBits: number,
+) {
   await withMongo((db) =>
     db.collection('aclentries').insertOne({
       principalType: 'user',
@@ -50,7 +55,7 @@ async function grantAgentView(userId: string, agentId: ObjectId, grantedBy: stri
       principalModel: 'User',
       resourceType: 'agent',
       resourceId: agentId,
-      permBits: 1,
+      permBits,
       grantedBy: new ObjectId(grantedBy),
       grantedAt: new Date(),
       createdAt: new Date(),
@@ -93,17 +98,21 @@ test.describe('auth path reads', () => {
       );
       /** Two agents carry the file: one shared with the viewer, one authored by the author. */
       const shared = await seedAgentWithFile(owner.id, fileId);
-      agentIds.push(shared, await seedAgentWithFile(author.id, fileId));
+      const authored = await seedAgentWithFile(author.id, fileId);
+      agentIds.push(shared, authored);
 
       const preview = (account: Account) =>
         request.get(`/api/files/${fileId}/preview`, { headers: account.headers });
 
       expect((await preview(viewer)).status()).toBe(403);
-      await grantAgentView(viewer.id, shared, owner.id);
+      await grantOnAgent(viewer.id, shared, owner.id, 1);
 
       const viaShare = await preview(viewer);
       expect(viaShare.status()).toBe(200);
       expect(await viaShare.json()).toMatchObject({ file_id: fileId, status: 'ready' });
+      /* An agent lends the files of its author or editors only: somebody else's is refused even to its author. */
+      expect((await preview(author)).status()).toBe(403);
+      await grantOnAgent(owner.id, authored, author.id, 3);
       expect((await preview(author)).status()).toBe(200);
       expect((await preview(stranger)).status()).toBe(403);
       expect((await preview(owner)).status()).toBe(200);

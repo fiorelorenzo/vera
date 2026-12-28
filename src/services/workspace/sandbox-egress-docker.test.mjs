@@ -12,7 +12,7 @@ import { createSecureContext } from "node:tls";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { needs } from "../../../deploy/test-sandbox/prerequisites.mjs";
+import { needs, needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
 import { createAuthority } from "../../shared/egress-ca.mjs";
 import { TAR_END, tarHeader, tarPadding } from "../code-reader/tar.mjs";
 import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
@@ -35,7 +35,7 @@ function localSandboxImage() {
 const IMAGE = existsSync(DAEMON) ? localSandboxImage() : null;
 /** An image from before the way out has no forwarder in it: that is the build to make, not a failure of the code. */
 const hasForwarder = () => IMAGE !== null && spawnSync("docker", ["run", "--rm", "--entrypoint", "test", IMAGE, "-f", "/usr/local/lib/vera/egress-forward.mjs"]).status === 0;
-const SKIP = needs("the container engine's socket and a sandbox image built from this tree (VERA_TEST_SANDBOX_IMAGE, or a vera-sandbox image built from deploy/sandbox/Dockerfile in the local Docker)", hasForwarder);
+const SKIP = needsProc() || needs("the container engine's socket and a sandbox image built from this tree (VERA_TEST_SANDBOX_IMAGE, or a vera-sandbox image built from deploy/sandbox/Dockerfile in the local Docker)", hasForwarder);
 
 const JOBS = { cpus: 1, memoryMb: 1024, timeoutSeconds: 120, outputMb: 50, homeMb: 5120, concurrentPerPerson: 4, totalMemoryMb: 8192 };
 const PUBLIC = "127.0.0.2";

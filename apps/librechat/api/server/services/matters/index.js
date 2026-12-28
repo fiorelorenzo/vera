@@ -49,7 +49,7 @@ function sortedSources(sources) {
 /** The identity of a matter. */
 function matterKey(voice, sources) {
   if (!voice) {
-    throw new Error('matters: a voice is required');
+    throw new Error('matters: an agent is required');
   }
   return hashOf([voice, sortedSources(sources).map(([kind, ref]) => [kind, ref])]);
 }

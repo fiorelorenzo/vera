@@ -28,6 +28,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseAllDocuments } from "yaml";
 import { HOSTED_CONTAINERS, LOOPBACK_CONTAINERS, SERVICES } from "../../src/install/service-spec.mjs";
+import { saysVoice } from "../../src/render/i18n-parity.mjs";
 import { GUIDE_SKILLS, REFERENCE_MARK } from "../../src/services/skills/guide.mjs";
 import { CAPABILITIES } from "../../src/tenant/capabilities.mjs";
 import { tenantJsonSchema } from "../../src/tenant/tenant-json-schema.mjs";
@@ -261,6 +262,15 @@ const braces = (token) => {
   return m ? m[2].split(",").flatMap((part) => braces(`${m[1]}${part.trim()}${m[3]}`)) : [token];
 };
 
+/** The pages people read, where what the code calls a voice is an agent. */
+const PEOPLE_PAGE = /^(docs\/(use|administer|self-host|operate)|skills)\/.*\.md$/;
+export function voiceWords(page, text) {
+  if (!PEOPLE_PAGE.test(page)) return [];
+  return liveLines(text)
+    .filter(({ line, fence }) => fence === null && saysVoice(line.replace(/`[^`]*`|\]\([^)]*\)|<(?!!-- voice -->)[^>]*>|^\| (voices|your-settings) \|/g, "")))
+    .map(({ number }) => `${page}:${number}: says voice where people read agent; reword it, or, where it speaks of speech, a menu or tone, add <!-- voice --> to the line`);
+}
+
 export function checkDocs({ root, facts }) {
   const { files } = facts;
   const findings = [];
@@ -461,6 +471,24 @@ export function checkDocs({ root, facts }) {
     if (!linked.get(index)?.has(page)) findings.push(`${page}:1: a page with no reader: list it on ${index}`);
   }
   findings.push(...languageFindings(root, known, texts));
+  for (const [page, text] of texts) findings.push(...voiceWords(page, text));
+  findings.push(...guidePlaceFindings(root, known, texts));
+  return findings;
+}
+
+/** Where the head names the pages its "?" open. */
+export const GUIDE_PLACES_FILE = "apps/librechat/client/src/components/Guide/places.ts";
+
+/** A "?" that names a page the guide does not have, a technical reference included: it would open onto nothing. */
+function guidePlaceFindings(root, known, texts) {
+  if (!known.has(GUIDE_PLACES_FILE)) return [];
+  const findings = [];
+  for (const [index, line] of readFileSync(path.join(root, GUIDE_PLACES_FILE), "utf8").split("\n").entries()) {
+    for (const [, id] of line.matchAll(/'((?:use|administer)\/[^']*)'/g)) {
+      const page = `docs/${id}.md`;
+      if (!known.has(page) || texts.get(page).startsWith(REFERENCE_MARK)) findings.push(`${GUIDE_PLACES_FILE}:${index + 1}: no page of the guide ${page}`);
+    }
+  }
   return findings;
 }
 

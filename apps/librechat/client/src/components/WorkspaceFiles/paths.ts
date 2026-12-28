@@ -9,6 +9,12 @@ export const parentOf = (path: string): string => path.split('/').slice(0, -1).j
 export const joinPath = (folder: string, name: string): string =>
   folder === '' ? name : `${folder}/${name}`;
 
+/** `path` as a person reads it: the first name, an agent's folder, by what `agentName` calls that agent. Never a path to ask for. */
+export function shownPath(path: string, agentName: (id: string) => string): string {
+  const [top, ...rest] = path.split('/');
+  return top === '' ? path : [agentName(top), ...rest].join('/');
+}
+
 /** Whether `path` is `folder` or inside it. */
 export const isInside = (path: string, folder: string): boolean =>
   path === folder || path.startsWith(`${folder}/`);

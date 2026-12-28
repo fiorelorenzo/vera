@@ -31,7 +31,11 @@ export function createChannelFeedbackWorker(
       cursor = page.next;
       let idle = !page.next;
       for (const tenantId of new Set(page.channels.map((channel) => channel.tenantId || '_'))) {
-        await tenantStorage.run({ tenantId: tenantId === '_' ? undefined : tenantId }, async () => {
+        const job = {
+          tenantId: tenantId === '_' ? undefined : tenantId,
+          installation: 'timed-job' as const,
+        };
+        await tenantStorage.run(job, async () => {
           try {
             const recovered = await deps.feedback.recover(tenantId, deps.batchSize);
             const exported = await deps.feedback.flush(tenantId, deps.batchSize);

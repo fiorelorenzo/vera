@@ -27,6 +27,7 @@ const { logger } = require('@librechat/data-schemas');
 const mongoose = require('mongoose');
 const { tenantSchema } = require('./tenantScope');
 const { tenantAccess, tenantActive, accessOf, can, mayManagePerson } = require('./tenantAccess');
+const { isPerson } = require('./guestRole');
 
 const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
@@ -132,9 +133,13 @@ function createChangeAddress(deps) {
       return failure(409, 'erasing');
     }
     const [account, taken] = await Promise.all([
-      User.findOne({ email: from }, '_id').lean(),
-      User.findOne({ email: to }, '_id name accessEndedAt').lean(),
+      User.findOne({ email: from }, '_id role').lean(),
+      User.findOne({ email: to }, '_id role name accessEndedAt').lean(),
     ]);
+    /* A person account's address is their own to change: whoever moves it receives their password links. Nor is a role handed to one by hand. */
+    if (isPerson(account) || isPerson(taken)) {
+      return denied(403, 'person_account');
+    }
     if (account && taken) {
       return failure(409, 'taken');
     }

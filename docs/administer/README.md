@@ -5,7 +5,7 @@ For whoever runs an installation for its people, one page per thing to do in Set
 - [People and roles](people-and-roles.md)
 - [Sign-in](how-people-sign-in.md)
 - [Models and plans](models-and-plans.md)
-- [Voices](voices.md)
+- [Agents](voices.md)
 - [Connectors](connectors.md)
 - [Features](features.md)
 - [Mail](sending-mail.md)
@@ -24,4 +24,4 @@ The technical references, in English, for the tenant file and the services:
 - [Trackers](tracker.md): one server per workspace.
 - [Servers that act as the signed-in person](per-user-server.md): per-user sign-in to a connected server.
 - [A shared account key](shared-key-readonly.md): mounting it read-only.
-- [The PostgreSQL connector](database.md): a database a voice can query.
+- [The PostgreSQL connector](database.md): a database an agent can query.

@@ -7,6 +7,7 @@
  * a dot here and a count on the rail's icon. A voice never creates a schedule by itself: the form opens empty, or prefilled from a person's own
  * message (Rendi ricorrente), and only the person saves it.
  */
+import GuideHelp from '~/components/Guide/GuideHelp';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
@@ -205,19 +206,22 @@ export default function SchedulesView() {
       title={localize('com_ui_schedules')}
       width="wide"
       actions={
-        canCreate ? (
-          <Button
-            type="button"
-            size={phone ? 'icon' : undefined}
-            className="min-h-11 min-w-11"
-            aria-label={localize('com_ui_schedule_new')}
-            disabled={atLimit || isError || isLoading}
-            onClick={create}
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            {phone ? null : localize('com_ui_schedule_new')}
-          </Button>
-        ) : undefined
+        <>
+          {canCreate ? (
+            <Button
+              type="button"
+              size={phone ? 'icon' : undefined}
+              className="min-h-11 min-w-11"
+              aria-label={localize('com_ui_schedule_new')}
+              disabled={atLimit || isError || isLoading}
+              onClick={create}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              {phone ? null : localize('com_ui_schedule_new')}
+            </Button>
+          ) : null}
+          <GuideHelp place="schedules" />
+        </>
       }
     >
       <p className="text-text-secondary mb-5 text-sm">{localize('com_ui_schedules_intro')}</p>

@@ -55,6 +55,8 @@ import { ALL_TOOLS_PIN, isOpenEnded, isOthersConnector, isPinnedPersonal } from 
 import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session.mjs";
 import { headAgents } from "../shared/head-agents.mjs";
 import { toolReader } from "../tenant/head-tools.mjs";
+import { clientsDir } from "../tenant/install.mjs";
+import { isOutsideServer, probeServer, readOutages, writeOutages } from "../cli/lib/outside-servers.mjs";
 import { liveServers } from "../tenant/assignment-tools.mjs";
 import { reportToolContracts } from "../tenant/tool-contracts.mjs";
 import { toolWords } from "../shared/tool-pattern.mjs";
@@ -188,6 +190,41 @@ let LIFE = new Map();
 // the sync rather than writing a set with its tools stripped), drop the denied ones in `resolveLife`, and keep the rest as agent tool keys
 // (`<tool>_mcp_<server>`, which is the form an agent stores; `/api/mcp/tools` returns bare names grouped by server).
 
+// The servers outside the installation that do not answer (`outside-servers.mjs`), what the last sync recorded of them and of the lists it read.
+const RECORDED = readOutages(dirname(CONFIG));
+/** name -> { since, reason } */
+const down = {};
+/** name -> { tool: budget tokens or null }, of every outside server */
+const seen = {};
+const isDownKey = (key) => Object.keys(down).some((name) => key.endsWith(`_mcp_${name}`));
+/** The name a held "every tool" pin reads as once its server's suffix is taken off. */
+const PIN_HELD = ALL_TOOLS_PIN.slice(0, -"_mcp_".length);
+
+/** Every tool key the voices' agents hold now, read once and only when a server does not answer. */
+let held;
+async function readHeld(headers, agentIds) {
+  const keys = new Set();
+  for (const id of agentIds) {
+    const res = await fetch(`${BASE}/api/agents/${id}/expanded`, { headers });
+    if (res.status === 404) continue;
+    if (!res.ok) throw new Error(`reading what agent ${id} holds answered ${res.status}, so its tools cannot be kept`);
+    for (const key of (await res.json()).tools ?? []) keys.add(key);
+  }
+  return keys;
+}
+
+/**
+ * The tools of a server that does not answer, by the server's own names: the ones the agents hold of it, else the last list a sync read. A
+ * tool nobody has seen is not in either. `pinned` says an agent holds the server's "every tool" pin, which is no name of a tool.
+ */
+async function knownTools(server, headers, agentIds) {
+  const suffix = `_mcp_${server.name}`;
+  held ??= readHeld(headers, agentIds);
+  const onAgents = [...(await held)].filter((key) => key.endsWith(suffix)).map((key) => key.slice(0, -suffix.length));
+  const named = onAgents.filter((name) => name !== PIN_HELD);
+  return { names: named.length ? named : Object.keys(RECORDED.tools[server.name] ?? {}), pinned: onAgents.length > named.length };
+}
+
 // Resolves `LIFE`: for every server the tenant defines, ask it what it mounts, apply whichever
 // voice's own deny- or keep-list names that server, price the survivors, and hand the resulting
 // keys to every voice that mounts it. A server no voice mounts is a dead one, exactly the
@@ -201,22 +238,22 @@ let LIFE = new Map();
 // server (memory's allowlist shape is the one exception to every other server's denylist
 // shape); when more than one voice mounts a server, they must agree on its allow/deny list,
 // which today is always true since no server is shared.
-async function resolveLife(headers, costs, listed) {
+async function resolveLife(headers, costs, listed, agentIds, unread) {
   // One reader for every server: the head answers them all at once.
   const toolsOf = toolReader({ base: BASE, headers });
   const life = new Map(tenant.voices.map((v) => [v.id, []]));
   for (const server of liveServers(tenant)) {
     const owners = tenant.voices.filter((v) => v.servers.includes(server.name));
     if (!owners.length) {
-      throw new Error(`${server.name} is a defined server but no voice mounts it: it would be silently unreachable from every agent`);
+      throw new Error(`${server.name} is a defined server but no agent mounts it: it would be silently unreachable from every agent`);
     }
     const keepOwners = owners.filter((v) => v.keep[server.name]);
     const denyOwners = owners.filter((v) => v.deny[server.name] !== undefined);
     if (new Set(keepOwners.map((v) => JSON.stringify(v.keep[server.name]))).size > 1) {
-      throw new Error(`${server.name}: its owning voices disagree on its allowlist`);
+      throw new Error(`${server.name}: its owning agents disagree on its allowlist`);
     }
     if (new Set(denyOwners.map((v) => JSON.stringify(v.deny[server.name]))).size > 1) {
-      throw new Error(`${server.name}: its owning voices disagree on its denylist`);
+      throw new Error(`${server.name}: its owning agents disagree on its denylist`);
     }
     const keepList = withGateTools(keepOwners[0]?.keep[server.name], server);
     const denyList = denyOwners[0]?.deny[server.name] ?? [];
@@ -225,7 +262,7 @@ async function resolveLife(headers, costs, listed) {
     // connectors are listed like shared ones (`isOthersConnector`).
     if (isOthersConnector(server, email)) {
       if (!isPinnedPersonal(server, keepOwners, denyOwners)) {
-        throw new Error(`${server.name} is a connector of ${server.owner}, reached by them alone, so its tools cannot be listed here: it is mounted as a whole, asking first for every tool nobody classified (gateUnclassified), and no voice narrows it by name`);
+        throw new Error(`${server.name} is a connector of ${server.owner}, reached by them alone, so its tools cannot be listed here: it is mounted as a whole, asking first for every tool nobody classified (gateUnclassified), and no agent narrows it by name`);
       }
       const pin = `${ALL_TOOLS_PIN}${server.name}`;
       measuredNow[server.name] = { tools: 0 };
@@ -233,39 +270,79 @@ async function resolveLife(headers, costs, listed) {
       for (const owner of owners) life.get(owner.id).push(pin);
       continue;
     }
+    const openEnded = isOpenEnded(server, keepOwners, denyOwners);
+    const outside = isOutsideServer(server, tenant);
+    let verdict;
+    const silent = async () => (verdict = await probeServer(server, tenant, clientsDir())).state === "down";
     let tools;
+    let failure = null;
     try {
-      tools = await toolsOf(server.name);
-      listed[server.name] = tools.map((name) => ({ name, readOnly: costs[`${name}_mcp_${server.name}`]?.readOnly }));
+      const back = outside && Boolean(RECORDED.down[server.name]) && !(await silent()) && verdict.state === "up";
+      tools = await toolsOf(server.name, outside ? { down: silent, back } : undefined);
+      // The head may still list a server that just went down, from memory, while its schemas could not be read: that is an outage too.
+      if (outside && tools && unread.has(server.name) && (await silent())) tools = null;
     } catch (err) {
-      if (!isOpenEnded(server, keepOwners, denyOwners)) throw err;
+      failure = err;
+    }
+    // A refusal is said as one, and stops the sync even where the head still lists the tools from memory.
+    if (verdict?.state === "refused") failure = new Error(`${server.name} refused our key (${verdict.reason})${failure ? `: ${failure.message}` : ""}`, { cause: failure });
+    if (outside && !failure) {
+      if (tools === null) {
+        const since = RECORDED.down[server.name]?.since ?? new Date().toISOString();
+        down[server.name] = { since, reason: verdict.reason };
+        seen[server.name] = RECORDED.tools[server.name] ?? {};
+        const { names, pinned } = await knownTools(server, headers, agentIds);
+        tools = names;
+        // The pin lets every tool of the server through, so it is kept or mounted only where it still may be: never past a new deny or keep list.
+        // Elsewhere a server with nothing on record is the one the change mounts for the first time, which fails.
+        if (openEnded && (pinned || names.length === 0)) failure = new Error(`${server.name} does not answer (${verdict.reason})`);
+        else if (names.length === 0) {
+          throw new Error(`${server.name} does not answer (${verdict.reason}) and there is no list of its tools on record (no agent holds one and no sync ever read one): the change that mounts it can be applied once it answers. Nothing was written`);
+        }
+      } else {
+        seen[server.name] = Object.fromEntries(tools.map((name) => [name, costs[`${name}_mcp_${server.name}`]?.estimate ?? RECORDED.tools[server.name]?.[name] ?? null]));
+        if (RECORDED.down[server.name]) console.log(`${server.name} answers again (it had not since ${RECORDED.down[server.name].since}): its tools are read from it`);
+      }
+    }
+    if (failure) {
+      if (!openEnded) throw failure;
       // A connector each person signs in to, added from Settings: the sync account has not signed in to it, so its tools cannot
       // be listed here, and refusing to sync would leave the whole installation on its last voices for want of one sign-in. Its voices mount the
       // server's pin instead (the head expands it, at run time, into the tools of the connection of whoever is asking), which is safe only because the
       // server asks first for every tool nobody classified (`gateUnclassified`) and no voice narrows it by name.
       const pin = `${ALL_TOOLS_PIN}${server.name}`;
-      console.warn(`warning: ${server.name}: the sync account has not signed in to it, so its tools are not listed here; its voices mount all of its tools through the server pin, and a tool nobody classified asks first`);
+      const why = down[server.name] ? `it does not answer (${down[server.name].reason}), since ${down[server.name].since}` : "the sync account has not signed in to it";
+      console.warn(`warning: ${server.name}: ${why}, so its tools are not listed here; its agents mount all of its tools through the server pin, and a tool nobody classified asks first`);
       measuredNow[server.name] = { tools: 0 };
       console.log(`${server.name}: all of its tools (a pin, listed by each person's own sign-in) -> ${owners.map((v) => v.id).join("+")}`);
       for (const owner of owners) life.get(owner.id).push(pin);
       continue;
     }
+    const unanswered = down[server.name];
+    if (!unanswered) listed[server.name] = tools.map((name) => ({ name, readOnly: costs[`${name}_mcp_${server.name}`]?.readOnly }));
     let kept, deniedCount;
     if (keepList) {
       const keyOf = (t) => `${t}_mcp_${server.name}`;
       const stale = keepList.filter((k) => !tools.some((t) => keyOf(t) === k));
-      if (stale.length) console.warn(`warning: ${server.name} no longer exposes ${stale.join(", ")} (the keep-list entry may be a rename), check before trusting it`);
+      if (!unanswered && stale.length) console.warn(`warning: ${server.name} no longer exposes ${stale.join(", ")} (the keep-list entry may be a rename), check before trusting it`);
       kept = tools.filter((t) => keepList.includes(keyOf(t)));
       deniedCount = tools.length - kept.length;
     } else {
       // A tool a voice may not have stays away from it when its maker writes the name another way.
       const denied = (tool) => denyList.some((d) => d === tool || toolWords(d) === toolWords(tool));
       const stale = denyList.filter((d) => !tools.some((tool) => d === tool || toolWords(d) === toolWords(tool)));
-      if (stale.length) console.warn(`warning: ${server.name} no longer exposes ${stale.join(", ")} (the denylist entry may be a rename), check before trusting it`);
+      if (!unanswered && stale.length) console.warn(`warning: ${server.name} no longer exposes ${stale.join(", ")} (the denylist entry may be a rename), check before trusting it`);
       kept = tools.filter((t) => !denied(t));
       deniedCount = tools.length - kept.length;
     }
     const expect = MEASURED[server.name];
+    if (unanswered) {
+      const next = tenant.features.settings ? "the Settings service asks it again every few minutes and syncs by itself once it answers" : "the next `veractl up`, `apply` or update reads its true list";
+      console.warn(`warning: ${server.name} does not answer (${unanswered.reason}), since ${unanswered.since}: its agents keep the ${kept.length} tools they had of it and no tool it may have added since is mounted; ${next}`);
+      if (expect) measuredNow[server.name] = expect;
+      for (const owner of owners) life.get(owner.id).push(...kept.map((t) => `${t}_mcp_${server.name}`));
+      continue;
+    }
     if (expect == null) {
       console.warn(`warning: ${server.name} has no measurement on record; run with --record once ${kept.length} tools looks right`);
     } else if (kept.length !== expect.tools) {
@@ -300,7 +377,7 @@ async function shareWithMembers(agent, voice, headers) {
   const owner = voiceOwner(tenant, voice.id);
   if (owner !== null) {
     const user = await findUserByEmail(BASE, headers.authorization.replace(/^Bearer /, ""), owner);
-    if (!user) throw new Error(`${voice.label}: its owner ${owner} has no account in the head yet, so the voice cannot be shared with them`);
+    if (!user) throw new Error(`${voice.label}: its owner ${owner} has no account in the head yet, so the agent cannot be shared with them`);
     const current = await fetch(`${BASE}/api/permissions/agent/${agent._id}`, { headers });
     if (!current.ok) throw new Error(`${voice.label}: reading who holds it answered ${current.status}`);
     const principals = (await current.json()).principals ?? [];
@@ -310,12 +387,18 @@ async function shareWithMembers(agent, voice, headers) {
   if (!res.ok) throw new Error(`${voice.label}: setting who may see it answered ${res.status} ${(await res.text()).slice(0, 200)}`);
 }
 
+// What a tool costs where no schema can be read: the tenant's measured figures, and what the last sync recorded of a server that does not answer now.
+let known = TOOL_COSTS;
+
 // The guard. An assistant whose context is full of tool definitions does not crash:
 // it quietly stops being able to answer, which is what an empty message budget was. So the
 // eager cost is computed BEFORE anything is written, and over the ceiling this throws with
 // the expensive tools named rather than writing an agent that is over.
 function enforceCeiling(voice, eagerKeys, costs, ownTools, ceiling) {
-  const { total, perTool, unmeasured } = estimateSet(eagerKeys, costs, TOOL_COSTS, ownTools);
+  const { total, perTool, unmeasured: unpriced } = estimateSet(eagerKeys, costs, known, ownTools);
+  // A tool of a server that does not answer keeps its place with no price, where no earlier sync recorded one: it was on the agent already.
+  const unmeasured = unpriced.filter((key) => !isDownKey(key));
+  if (unpriced.length > unmeasured.length) console.warn(`warning: ${voice}: ${unpriced.filter(isDownKey).join(", ")} not priced while its server does not answer, so the total below leaves it out`);
   if (unmeasured.length) {
     // Never silently lower the total: an unmeasured tool is a hole in exactly the direction
     // that lets the ceiling be crossed.
@@ -357,15 +440,6 @@ const H = {
 const { tools: COSTS, unreachable } = await collectSchemas();
 for (const u of unreachable) console.warn(`warning: ${u.server} schemas unreadable (${u.reason}); its eager tools are priced from the tenant's tool-costs.json`);
 
-// What each server lists now, whole: the rules of the tenant file are compared with it (`shared/tool-watch.mjs`).
-const LISTED = {};
-LIFE = await resolveLife(H, COSTS, LISTED);
-// A helper that came out with no tool (all its voice could read is behind each person's own sign-in) is not made; one made before is deleted below.
-tenant = withoutHelpers(
-  tenant,
-  new Set(tenant.voices.filter((voice) => voice.helperOf && helperTools(tenant, voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? [])).length === 0).map((voice) => voice.id)),
-);
-
 // The sync account sees every agent, the ones people made for themselves (`agent_own_`) included: none of those is ever a voice.
 const agents = (await headAgents({ base: BASE, headers: H })).filter((a) => !a.id.startsWith("agent_own_"));
 const byName = new Map(agents.map((a) => [a.name, a]));
@@ -380,6 +454,22 @@ const byId = new Map(agents.map((a) => [a.id, a]));
 const idInConfig = new Map(
   [...readFileSync(CONFIG, "utf8").matchAll(/- name: (?:'([^']+)'|"((?:[^"\\]|\\.)*)")[\s\S]{0,800}?agent_id: (?:'([^']+)'|"([^"]+)")/g)]
     .map((m) => [JSON.parse(`"${(m[1] ?? m[2] ?? "").replace(/"/g, '\\"')}"`), m[3] ?? m[4]]),
+);
+
+/** The agent this sync writes for `voice`, when there is one. A helper is only ever the agent this sync made for it: one found by its name may be somebody's own, and it would be deleted later. */
+const agentOf = (voice) =>
+  voice.helperOf
+    ? byId.get(helperAgents[voice.id])
+    : (byId.get(rememberedAgents[voice.id]) ?? byId.get(idInConfig.get(voice.id)) ?? byId.get(idInConfig.get(voice.label)) ?? byName.get(voice.label));
+
+// What each server lists now, whole: the rules of the tenant file are compared with it (`shared/tool-watch.mjs`).
+const LISTED = {};
+LIFE = await resolveLife(H, COSTS, LISTED, new Set(inSyncOrder().flatMap((voice) => agentOf(voice)?.id ?? [])), new Set(unreachable.map((u) => u.server)));
+known = { ...Object.fromEntries(Object.entries(seen).flatMap(([name, prices]) => Object.entries(prices).filter(([, cost]) => cost !== null).map(([tool, cost]) => [`${tool}_mcp_${name}`, cost]))), ...TOOL_COSTS };
+// A helper that came out with no tool (all its voice could read is behind each person's own sign-in) is not made; one made before is deleted below.
+tenant = withoutHelpers(
+  tenant,
+  new Set(tenant.voices.filter((voice) => voice.helperOf && helperTools(tenant, voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? [])).length === 0).map((voice) => voice.id)),
 );
 
 // Art is generated from the tenant file, not hand-edited:
@@ -431,7 +521,7 @@ for (const voice of inSyncOrder()) {
   if (voice.subagents) {
     const childIds = voice.subagents.childVoices.map((childId) => {
       const child = synced.find((s) => s.id === childId);
-      if (!child) throw new Error(`${voice.label}: child voice "${childId}" must appear earlier than its parent in the tenant's voices`);
+      if (!child) throw new Error(`${voice.label}: child agent "${childId}" must appear earlier than its parent in the tenant's agents`);
       return child.agentId;
     });
     if (childIds.every(Boolean)) {
@@ -441,14 +531,14 @@ for (const voice of inSyncOrder()) {
     }
   }
   // What it holds, loads and asks with (`voice-tools.mjs`); a code reader that does not fit is left out rather than failing the sync.
-  const { mounted, eager, asking, noRoom } = voiceTools(voice, offered, { costs: COSTS, known: TOOL_COSTS, subagents, reader: tenant.servers.some(isCodeReaderService) });
+  const { mounted, eager, asking, noRoom } = voiceTools(voice, offered, { costs: COSTS, known, subagents, reader: tenant.servers.some(isCodeReaderService) });
   if (noRoom) console.log(`${voice.id}: the code reader does not fit under its ceiling of ${voice.ceiling.toLocaleString("en-US")}, so it is left without it (raise voices[].ceiling to give it the reader)`);
   if (voice.asks && !asking.asks) console.log(`${voice.id}: ask_user_question and present do not fit under its ceiling of ${voice.ceiling.toLocaleString("en-US")}, so it is left without them (raise voices[].ceiling to give it both)`);
   // Before the PATCH, deliberately: an agent that is over the ceiling would already be the
   // live one by the time a check after the write noticed.
   enforceCeiling(voice.id, eager, COSTS, asking.ownTools, voice.ceiling);
   // The head loads these per delegated run (`loadedWhenDelegated`), so the eager set above and its ceiling do not hold them: said, with their price.
-  const extra = delegatedExtras(tenant, voice, { mounted, eager, costs: COSTS, known: TOOL_COSTS });
+  const extra = delegatedExtras(tenant, voice, { mounted, eager, costs: COSTS, known });
   if (extra) console.log(`${voice.id}: delegated, it also holds ${extra.keys.join(", ")} from its first step, outside its ceiling: ${extra.total.toLocaleString("en-US")} more budget tokens${extra.unmeasured.length ? ` (${extra.unmeasured.join(", ")} not priced)` : ""}`);
   const agentTools = agentToolKeys(asking, mounted);
   // After the fit, so the prompt never names a tool this agent was left without.
@@ -481,19 +571,16 @@ for (const voice of inSyncOrder()) {
         : {}),
   };
   // Id from the config first (by voice id, then by label for a block written before the id
-  // became the key), then the current label.
-  // A helper is only ever the agent this sync made for it: one found by its name may be somebody's own, and it would be deleted later.
-  const found = voice.helperOf
-    ? byId.get(helperAgents[voice.id])
-    : (byId.get(rememberedAgents[voice.id]) ?? byId.get(idInConfig.get(voice.id)) ?? byId.get(idInConfig.get(voice.label)) ?? byName.get(voice.label));
+  // became the key), then the current label (`agentOf`).
+  const found = agentOf(voice);
   if (!WRITE) {
     // `estimateSet`, not a sum over `COSTS`: an entry there is a schema object, not a number,
     // and the ceiling check already owns the one correct way to price a set.
-    const { total } = estimateSet(eager, COSTS, TOOL_COSTS, asking.ownTools);
-    // The list route returns `tools: []` for every agent, so the live set has to come from the
-    // per-agent route or the diff is pure fiction.
+    const { total } = estimateSet(eager, COSTS, known, asking.ownTools);
+    // The list route returns `tools: []` for every agent, and the plain per-agent one none at all, so the live set has to come from the
+    // expanded route or the diff is pure fiction.
     const live = found
-      ? ((await (await fetch(`${BASE}/api/agents/${found.id}`, { headers: H })).json()).tools ?? [])
+      ? ((await (await fetch(`${BASE}/api/agents/${found.id}/expanded`, { headers: H })).json()).tools ?? [])
       : [];
     const added = agentTools.filter((t) => !live.includes(t));
     const removed = live.filter((t) => !agentTools.includes(t));
@@ -634,11 +721,11 @@ const START = "# >>> generated by sync-agents.mjs, do not edit between the marke
 const END = "# <<< end generated modelSpecs";
 const block = [
   START,
-  "# The picker is the configuration surface: one pick sets the voice and the tool set together.",
+  "# The picker is the configuration surface: one pick sets the agent and the tool set together.",
   "# `enforce` is FALSE, and on purpose: a scheduled run posts `agent_id` with no `spec`, which",
   "# enforcement rejects behind a 200, so LibreChat's scheduler and this flag cannot both be on",
   "# (see interface.schedules). With modelSelect, presets and parameters all false the picker",
-  "# still offers only these voices; what is gone is the hard stop on the API.",
+  "# still offers only these agents; what is gone is the hard stop on the API.",
   "modelSpecs:",
   "  enforce: false",
   "  prioritize: true",
@@ -680,7 +767,8 @@ try {
 writeFileSync(CONFIG, yaml);
 writeFileSync(AGENTS_STATE, `${JSON.stringify(rememberedAgents, null, 2)}\n`);
 writeFileSync(HELPERS_STATE, `${JSON.stringify(helperAgents, null, 2)}\n`);
-console.log(`wrote the modelSpecs block into ${CONFIG} and the voice -> agent map into ${AGENTS_STATE}`);
+writeOutages(dirname(CONFIG), { down, tools: seen });
+console.log(`wrote the modelSpecs block into ${CONFIG} and the agent id -> head agent id map into ${AGENTS_STATE}`);
 console.log(`restart the api for it to be read: docker ${COMPOSE_ARGS.join(" ")} restart api`);
 // Last, once the voices are written down: a base that cannot be written stops nothing else, and still fails the sync.
 await syncBase();

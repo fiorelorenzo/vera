@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkDocs, collectFacts, repoFiles } from "./docs-check.mjs";
+import { checkDocs, collectFacts, repoFiles, voiceWords } from "./docs-check.mjs";
 import { NONE, fromUpstream, missingPage } from "./docs-reminder.mjs";
 
 const facts = collectFacts(fileURLToPath(new URL("../..", import.meta.url)));
@@ -160,6 +160,16 @@ const GUIDE = {
   "docs/use/it/chat.md": "# La chat\n",
 };
 
+test("a \"?\" of the head that names a page the guide does not have is a finding", () => {
+  const places = "apps/librechat/client/src/components/Guide/places.ts";
+  const reference = { "docs/use/README.md": `${GUIDE["docs/use/README.md"]}[R](r.md)\n`, "docs/use/r.md": "<!-- reference: English only -->\n\n# R\n" };
+  const source = "export const GUIDE_PLACES = {\n  chat: 'use/chat',\n  gone: 'use/gone',\n  r: 'use/r',\n};\n";
+  assert.deepEqual(history([["docs: guide", { ...GUIDE, ...reference, [places]: source }]]), [
+    `${places}:3: no page of the guide docs/use/gone.md`,
+    `${places}:4: no page of the guide docs/use/r.md`,
+  ]);
+});
+
 test("the guide has each page in both languages, a technical reference in English alone", () => {
   assert.deepEqual(history([["docs: guide", GUIDE]]), []);
   const reference = { "docs/administer/README.md": "# A\n\n[R](r.md)\n", "docs/administer/r.md": "<!-- reference: English only -->\n\n# R\n" };
@@ -216,4 +226,17 @@ test("the way out names its reason, on its own line or in a list", () => {
   assert.match("docs: none: internal", NONE);
   assert.doesNotMatch("Docs: none", NONE);
   assert.doesNotMatch("Docs: none, \nmore text", NONE);
+});
+
+test("a page people read that says voice for an agent is found; speech and the key in code are not", () => {
+  assert.deepEqual(voiceWords("docs/use/schedules.md", "Choose a voice.\nUse voice input, or the `voices:` key.\n"), [
+    "docs/use/schedules.md:1: says voice where people read agent; reword it, or, where it speaks of speech, a menu or tone, add <!-- voice --> to the line",
+  ]);
+  assert.deepEqual(voiceWords("docs/develop/skills.md", "Choose a voice.\n"), []);
+});
+
+test("ordinary words about speech, menus and tone pass, in both languages, and a line can be allowed", () => {
+  const passes = ["Open voice settings.", "Keep the same tone of voice.", "Turn on voice-to-text.", "Leggi ad alta voce.", "Premi la voce del menu.", "Vai in Impostazioni > Voce.", "The choir has one voice. <!-- voice -->"];
+  assert.deepEqual(voiceWords("docs/use/a.md", passes.join("\n")), []);
+  assert.equal(voiceWords("docs/use/a.md", "Scegli una voce.\nAsk another voice.").length, 2);
 });

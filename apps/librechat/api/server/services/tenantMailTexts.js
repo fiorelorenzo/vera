@@ -25,6 +25,15 @@ const TEXTS = {
       action: 'Get in',
       note: 'If you did not expect this, ignore this mail.',
     },
+    invite_join: {
+      subject: 'You are invited to {team}',
+      lines: [
+        'You have been invited to {team}.',
+        'You already have an account, and how you sign in stays the same. The link works once, until {until}.',
+      ],
+      action: 'Join',
+      note: 'If you did not expect this, ignore this mail.',
+    },
     guest: {
       subject: 'You are invited to {app}',
       lines: [
@@ -106,6 +115,15 @@ const TEXTS = {
     invite_company: {
       subject: 'Sei invitato su {app}',
       lines: ['Sei stato invitato su {app}. Accedi con il tuo account aziendale.'],
+      action: 'Entra',
+      note: 'Se non te lo aspettavi, ignora questa mail.',
+    },
+    invite_join: {
+      subject: 'Sei invitato in {team}',
+      lines: [
+        'Sei stato invitato in {team}.',
+        'Hai già un account e il modo in cui accedi resta lo stesso. Il link vale una volta, fino al {until}.',
+      ],
       action: 'Entra',
       note: 'Se non te lo aspettavi, ignora questa mail.',
     },

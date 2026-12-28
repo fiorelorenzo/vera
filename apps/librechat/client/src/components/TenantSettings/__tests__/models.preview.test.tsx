@@ -139,7 +139,7 @@ describe('what does a person see', () => {
     pick('luca@example.com');
     const panel = await screen.findByTestId('picker-preview');
     expect(panel.textContent).toContain(
-      "This person can pick no model: their voice's own model only.",
+      "This person can pick no model: their agent's own model only.",
     );
     expect(within(panel).queryByTestId('model-group-list')).toBeNull();
   });

@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { needs } from "../../../deploy/test-sandbox/prerequisites.mjs";
+import { needs, needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
 import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { DEPLOY, MEMBER, OWNER, VALUE, makeBroker } from "../secrets-broker/broker.fixture.mjs";
@@ -31,7 +31,7 @@ function localSandboxImage() {
 const IMAGE = existsSync(DAEMON) ? localSandboxImage() : null;
 /** An image from before the lease socket has no `vera-lease` and an entry that does not pipe it: that is the build to make, not a failure of the code. */
 const hasLease = () => IMAGE !== null && spawnSync("docker", ["run", "--rm", "--entrypoint", "sh", IMAGE, "-c", "test -x /usr/local/bin/vera-lease && grep -q lease.sock /usr/local/bin/sandbox-entry"]).status === 0;
-const SKIP = needs("the container engine's socket and a sandbox image built from this tree, with vera-lease in it (VERA_TEST_SANDBOX_IMAGE, or a vera-sandbox image of deploy/sandbox/Dockerfile in the local Docker)", hasLease);
+const SKIP = needsProc() || needs("the container engine's socket and a sandbox image built from this tree, with vera-lease in it (VERA_TEST_SANDBOX_IMAGE, or a vera-sandbox image of deploy/sandbox/Dockerfile in the local Docker)", hasLease);
 
 const JOBS = { cpus: 1, memoryMb: 1024, timeoutSeconds: 120, outputMb: 50, homeMb: 5120, concurrentPerPerson: 4, totalMemoryMb: 8192 };
 const SERVICE_KEY = `broker-key-${"k".repeat(40)}`;

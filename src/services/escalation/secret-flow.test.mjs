@@ -657,6 +657,13 @@ test("a page that copies the typed value into its title, address, hash, text or 
     await fetch(`http://127.0.0.1:${s.cdpPort}/__navigate`, { method: "POST", body: JSON.stringify({ url: `${ORIGIN}/login` }) });
     for (const name of ["list_pages", "take_snapshot"]) assert.ok(!(await read(name)).isError, `${name} once the page no longer carries it (${where})`);
   }
+  // Words looked for in a page are read under the same filter, and no tree held from before answers while a value is held.
+  await copy("text");
+  const searched = await read("take_snapshot", { find: "Sign" });
+  assert.equal(searched.isError, true, "find on a page that carries the value");
+  assert.match(s.textOf(searched), /withheld/);
+  await s.navigate(`${ORIGIN}/login`);
+  await fetch(`http://127.0.0.1:${s.cdpPort}/__navigate`, { method: "POST", body: JSON.stringify({ url: `${ORIGIN}/login` }) });
   // The egress filter also covers what the model would be shown by a result it did not ask for in particular.
   await copy("title");
   const navigated = await read("navigate_page", { type: "url", url: `${ORIGIN}/login#again` });

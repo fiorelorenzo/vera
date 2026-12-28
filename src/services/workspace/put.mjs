@@ -27,11 +27,11 @@ export function createPutHandler({ workspace, authorize, tenant, maxBytes = MAX_
     const who = authorize(req.headers);
     if (!who.ok) return refuse(who.status ?? 401, who.reason);
     const { caller } = who;
-    if (!caller.voice) return refuse(403, "this identity names no voice: a file is put into a voice's folder");
+    if (!caller.voice) return refuse(403, "this identity names no agent: a file is put into an agent's folder");
     const current = tenant();
     const { voice, refused } = callingVoice(current, caller);
     if (refused) return refuse(403, refused);
-    if (!voice.servers.includes("workspace")) return refuse(403, "this voice does not mount the workspace");
+    if (!voice.servers.includes("workspace")) return refuse(403, "this agent does not mount the workspace");
     const named = sanitizePath(url.searchParams.get("path"));
     if (!named.ok) return refuse(400, named.error);
     const overwrite = url.searchParams.get("overwrite") === "1";

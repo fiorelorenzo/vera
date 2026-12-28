@@ -49,7 +49,7 @@ roles:
 const KEY = `key-${randomBytes(18).toString("hex")}`;
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>';
 
-const base = { summary: { en: "x", it: "x" }, access: { en: "x", it: "x" }, readTools: ["get_*", "list_*"], voices: "chat", check: { tool: "list_things", arguments: { limit: 1 }, noun: { en: "things", it: "cose" } }, sources: ["https://acme.example/docs"] };
+const base = { summary: { en: "x", it: "x" }, access: { en: "x", it: "x" }, readTools: ["get_*", "list_*"], check: { tool: "list_things", arguments: { limit: 1 }, noun: { en: "things", it: "cose" } }, sources: ["https://acme.example/docs"] };
 const ACME = { ...base, id: "acme", name: "Acme", url: "https://mcp.acme.example/mcp", auth: { kind: "oauth" } };
 const KEYED = { ...base, id: "keyed", name: "Keyed", url: "https://mcp.keyed.example/mcp", auth: { kind: "key", header: "X-Api-Key", scheme: "", keyUrl: "https://keyed.example/keys", keyName: { en: "key", it: "chiave" }, keyHelp: { en: [], it: [] } } };
 
@@ -200,7 +200,7 @@ test("the catalog answers each entry as the page draws it, without its sources, 
   let { json } = await call("/v1/connectors/catalog", { as: "supporter" });
   assert.deepEqual(json.entries.map((entry) => entry.id), ["acme", "keyed"]);
   const [acme, keyed] = json.entries;
-  assert.deepEqual(Object.keys(acme).sort(), ["access", "added", "auth", "check", "host", "id", "name", "readTools", "summary", "url", "voices"]);
+  assert.deepEqual(Object.keys(acme).sort(), ["access", "added", "auth", "check", "host", "id", "name", "readTools", "summary", "url"]);
   assert.equal(acme.host, "mcp.acme.example");
   assert.deepEqual(acme.added, []);
   assert.deepEqual(acme.check, { tool: "list_things", arguments: { limit: 1 }, noun: { en: "things", it: "cose" } });

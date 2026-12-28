@@ -1,5 +1,5 @@
 import { ResourceType } from 'librechat-data-provider';
-import { AGENT_OWNER_CONTACT_RESOLVED_FIELD } from '@librechat/data-schemas';
+import { AGENT_OWNER_CONTACT_RESOLVED_FIELD, installationWork } from '@librechat/data-schemas';
 import type { AgentOwnerContact } from 'librechat-data-provider';
 import type { AgentContactSource, AgentOwnerContactSource } from './contact';
 import { hasSupportContact, resolveAgentOwnerContact } from './contact';
@@ -86,7 +86,8 @@ export async function attachAgentOwnerContacts<T extends AgentOwnerContactRow>(
   const ownersById = new Map<string, AgentOwnerContactUser>();
   if (ownerIds.length > 0) {
     try {
-      const users = await deps.findOwnerContactUsers(ownerIds);
+      /* TENANT-ONLY: the name and address of who answers for a listed agent. */
+      const users = await installationWork('directory', () => deps.findOwnerContactUsers(ownerIds));
       for (const user of users) {
         const id = idOf(user?._id);
         if (id) {

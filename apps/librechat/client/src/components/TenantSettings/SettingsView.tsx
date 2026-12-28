@@ -47,6 +47,9 @@ import {
 } from './ops';
 import Settled from '~/components/Boot/Settled';
 import { LeaveGuard } from './LeaveGuard';
+import { GuideAreaContext } from '~/components/Guide/context';
+import { isGuidePlace } from '~/components/Guide/places';
+import GuideHelp from '~/components/Guide/GuideHelp';
 import { SaveBar } from './SaveBar';
 import { areaFor } from './models/pool';
 import type { Staged } from './ops';
@@ -388,6 +391,7 @@ export default function SettingsView() {
   /** The section on show is the person's own, or an area of the installation's: what it needs from the Settings service is only the second's. */
   const ownArea = area && own.some((a) => a.id === area.id) ? (area as PersonArea) : undefined;
   const adminArea = ownArea ? undefined : knownAdmin;
+  const place = area && isGuidePlace(area.id) ? area.id : null;
   const choose = (id: string) => setParams({ area: id }, { replace: !isPhone });
   const count = barCount(staged);
   const canWrite = state.data?.capabilities.includes('settings.write') === true;
@@ -643,6 +647,7 @@ export default function SettingsView() {
           </Button>
         ) : undefined
       }
+      actions={isPhone && place ? <GuideHelp place={place} /> : undefined}
       footer={footer}
     >
       <LeaveGuard count={count} saving={save.isLoading || saveBackup.isLoading} />
@@ -689,7 +694,7 @@ export default function SettingsView() {
           <div className={cn('min-w-0', area?.wide ? 'w-full' : PAGE_FORM, LOADING_FILLS_ROOM)}>
             <LoadingWaitProvider>
               <Settled key={area?.id} fallback={<AreaLoading />}>
-                {body()}
+                <GuideAreaContext.Provider value={place}>{body()}</GuideAreaContext.Provider>
               </Settled>
             </LoadingWaitProvider>
           </div>

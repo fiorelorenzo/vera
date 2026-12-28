@@ -11,6 +11,13 @@ jest.mock('~/server/middleware', () => ({
     return next();
   },
 }));
+let mockSession = null;
+jest.mock('~/server/middleware/optionalJwtAuth', () => (req, _res, next) => {
+  if (mockSession) {
+    req.user = mockSession;
+  }
+  return next();
+});
 jest.mock('~/server/middleware/limiters/tenantInviteLimiter', () => (_req, _res, next) => next());
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
@@ -151,6 +158,37 @@ describe('/api/tenant/invites', () => {
       .send({ token: TOKEN, password: 'a-password' });
     expect(again.body).toEqual({ kind: 'reset', email: 'sam@example.com', signedIn: false });
     expect(signIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows nobody the link of a person account, and takes who is signed in from the session', async () => {
+    const { app, service, signIn } = build({
+      service: {
+        mint: jest.fn(async () => ({
+          ok: true,
+          token: TOKEN,
+          kind: 'invite',
+          email: 'sam@example.com',
+          role: 'Support',
+          expiresAt: 'later',
+          mailOnly: true,
+        })),
+        redeem: jest.fn(async () => ({ ok: true, kind: 'join', email: 'sam@example.com' })),
+      },
+    });
+    const made = await request(app)
+      .post('/api/tenant/invites')
+      .send({ email: 'sam@example.com', kind: 'invite' });
+    expect(made.status).toBe(201);
+    expect(JSON.stringify(made.body)).not.toContain(TOKEN);
+
+    mockSession = { id: 'user-9' };
+    const used = await request(app)
+      .post('/api/tenant/invites/redeem')
+      .send({ token: TOKEN, signedInAs: 'someone-else' });
+    mockSession = null;
+    expect(used.body).toMatchObject({ kind: 'join', signedIn: false });
+    expect(service.redeem).toHaveBeenCalledWith(expect.objectContaining({ signedInAs: 'user-9' }));
+    expect(signIn).not.toHaveBeenCalled();
   });
 
   it('a link that does not work is one 404 whatever the reason, and the account that was made survives a sign-in that failed', async () => {

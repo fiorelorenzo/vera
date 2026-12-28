@@ -506,7 +506,7 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
   const unmounted = tenant.servers
     .map((server, index) => ({ server, index }))
     .filter(({ server }) => !tenant.voices.some((voice) => voice.servers.includes(server.name)))
-    .map(({ server, index }) => ({ path: `servers[${index}]`, message: `the connector "${server.name}" is used by no voice: add it to a voice in the same change, or remove it` }));
+    .map(({ server, index }) => ({ path: `servers[${index}]`, message: `the connector "${server.name}" is used by no agent: add it to an agent in the same change, or remove it` }));
   if (unmounted.length > 0) throw new ChangeError(unmounted[0].message, { code: "invalid", status: 422, problems: unmounted });
 
   // The palette's own rule: ink on its surface measures at least 4.5:1, light and dark.

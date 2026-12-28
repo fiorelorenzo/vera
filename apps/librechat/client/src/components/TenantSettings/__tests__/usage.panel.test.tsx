@@ -6,6 +6,9 @@ import UsagePanel from '../usage/UsagePanel';
 import UsageWindows from '../usage/UsageWindows';
 import { EMPTY_STAGED } from '../ops';
 
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: { firstAgentName: 'Vera' } }),
+}));
 jest.mock('~/hooks', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const table = require('~/locales/en/translation.json') as Record<string, string>;

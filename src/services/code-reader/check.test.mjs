@@ -17,6 +17,9 @@ import { createWorkspace } from "../workspace/workspace.mjs";
 import { createSandboxClient, verdictOf } from "./check.mjs";
 import { APOLLO, BOREAS, startRig } from "./reader.fixture.mjs";
 import { createTools } from "./tools.mjs";
+import { needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const JOBS = { cpus: 1, memoryMb: 512, timeoutSeconds: 60, outputMb: 10, homeMb: 1024, concurrentPerPerson: 4, totalMemoryMb: 4096 };
 const CHECKS = { registries: ["registry.npmjs.org"], concurrentPerProject: 1, diskMb: 512 };
@@ -151,7 +154,7 @@ const until = async (condition) => {
   while (!condition()) await new Promise((resolve) => setTimeout(resolve, 10));
 };
 
-test("a command runs on the commit's own tree, in a container that has nothing else, and the answer says what, on what and when", async () => {
+test("a command runs on the commit's own tree, in a container that has nothing else, and the answer says what, on what and when", { skip: NO_PROC }, async () => {
   // The setup's word is in a file that is gone before the command runs, and on a stream the command's output never reaches.
   const answer = await call(`./run.sh && cat link.txt ${LONG} && test ! -e .git && test ! -e /work/setup.mark && echo "it's $((40 + 2))"`);
   assert.equal(answer.isError, false, answer.text);
@@ -174,7 +177,7 @@ test("a command runs on the commit's own tree, in a container that has nothing e
   nothingKept();
 });
 
-test("an exit other than 0 is a failure, a pipe hides none, and what the sandbox lacked is no verdict", async () => {
+test("an exit other than 0 is a failure, a pipe hides none, and what the sandbox lacked is no verdict", { skip: NO_PROC }, async () => {
   const failed = await call("false | cat");
   assert.equal(failed.structured.check.outcome, "failed", failed.text);
   assert.match(failed.text, /: failed \(exit 1\)/);
@@ -193,7 +196,7 @@ test("an exit other than 0 is a failure, a pipe hides none, and what the sandbox
 
 const findingOf = (answer) => JSON.parse(answer.text.slice(answer.text.indexOf("findings ") + "findings ".length))[0];
 
-test("a run refused a host keeps a pass that is not verified and says the host, and has no verdict for any other exit, whatever the program printed", async () => {
+test("a run refused a host keeps a pass that is not verified and says the host, and has no verdict for any other exit, whatever the program printed", { skip: NO_PROC }, async () => {
   refusedNext = ["nodejs.org"];
   const failed = await call("echo 'curl: (56) CONNECT tunnel failed, response 403'; false");
   assert.deepEqual(reasonOf(failed), ["blocked", "network"], failed.text);
@@ -216,7 +219,7 @@ test("a run refused a host keeps a pass that is not verified and says the host, 
   nothingKept();
 });
 
-test("a copy that is not whole keeps a pass that is not verified and says what was left out; any other exit, and a setup that did not finish, is no verdict", async () => {
+test("a copy that is not whole keeps a pass that is not verified and says what was left out; any other exit, and a setup that did not finish, is no verdict", { skip: NO_PROC }, async () => {
   const failed = await call("test -e big.bin", "bo");
   assert.deepEqual(reasonOf(failed), ["blocked", "copy"], failed.text);
   assert.match(failed.text, /not in the copy: .*big\.bin.*; submodules: web\/vendor\/lib; links that leave the tree: .*out\.txt/);
@@ -237,7 +240,7 @@ test("a copy that is not whole keeps a pass that is not verified and says what w
   nothingKept();
 });
 
-test("a stopped chat stops its container, another person's cancel does not, and a closed request does", async () => {
+test("a stopped chat stops its container, another person's cancel does not, and a closed request does", { skip: NO_PROC }, async () => {
   docker.held = new Promise(() => {});
   const running = async (person, id, signal) => {
     const before = docker.made.length;
@@ -290,7 +293,7 @@ test("a second call under the same id does not take over the first's cancel, and
   server.close();
 });
 
-test("the check route takes its own key alone, that key opens nothing else, and an installation with the feature off runs none", async () => {
+test("the check route takes its own key alone, that key opens nothing else, and an installation with the feature off runs none", { skip: NO_PROC }, async () => {
   const at = `http://127.0.0.1:${workspaceServer.address().port}`;
   const ask = (path, key) => fetch(`${at}${path}`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }).then((res) => res.status);
   assert.equal(await ask("/v1/check", BEARER), 401);

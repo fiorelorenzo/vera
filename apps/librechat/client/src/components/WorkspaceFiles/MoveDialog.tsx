@@ -2,9 +2,10 @@ import { useId, useState } from 'react';
 import { Button, Input } from '@librechat/client';
 import { ChoiceList } from '~/components/TenantSettings/Choices';
 import { StepDialog } from '~/components/TenantSettings/ui';
+import useAgentNames from '~/hooks/Config/useAgentNames';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
-import { joinPath, nameOf, parentOf } from './paths';
+import { joinPath, nameOf, parentOf, shownPath } from './paths';
 import { errorCode } from './useWorkspaceFiles';
 import type { WorkspaceEntry } from './types';
 
@@ -55,7 +56,13 @@ export default function MoveDialog({
   const localize = useLocalize();
   const subId = useId();
   const [currentVoice, ...currentNames] = parentOf(from).split('/');
-  const [voice, setVoice] = useState(voices.find((name) => name !== currentVoice) ?? currentVoice);
+  const agentName = useAgentNames(voices);
+  const folders = [...voices].sort((a, b) =>
+    agentName(a).localeCompare(agentName(b), undefined, { numeric: true, sensitivity: 'base' }),
+  );
+  const [voice, setVoice] = useState(
+    () => voices.find((name) => name !== currentVoice) ?? currentVoice,
+  );
   const [sub, setSub] = useState(currentNames.join('/'));
   const names = cleanSubfolder(sub);
   const to = names === null ? null : joinPath([voice, ...names].join('/'), nameOf(from));
@@ -99,7 +106,7 @@ export default function MoveDialog({
           variant="chips"
           label={localize('com_workspace_move_folder')}
           labelledBy={`${subId}-voice`}
-          options={voices.map((name) => ({ value: name, label: name }))}
+          options={folders.map((name) => ({ value: name, label: agentName(name) }))}
           value={voice}
           onChange={setVoice}
         />
@@ -126,7 +133,7 @@ export default function MoveDialog({
       </div>
       {to !== null ? (
         <p className="text-text-secondary text-xs break-all" data-testid="files-move-target">
-          {to}
+          {shownPath(to, agentName)}
         </p>
       ) : null}
       {names === null ? (

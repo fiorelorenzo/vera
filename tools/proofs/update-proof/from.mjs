@@ -27,6 +27,13 @@ for (const [name, port, ref, tool] of [["projects", 8335, "PROJECTS_API_KEY", "l
   doc.addIn(["servers"], node({ name, transport: { kind: "streamable-http", url: "http://127.0.0.1:" + port + "/mcp" }, auth: { kind: "header", header: "Authorization", ref, scheme: "Bearer" }, healthcheck: { tool, args: {} }, chatMenu: false, timeout: 60000, identity: "vera" }));
   doc.addIn(["voices", 0, "servers"], name);
 }
+// A connector of somebody else's (\`vendor.mjs\`), which the proof takes down across an update.
+if (process.env.VENDOR_URL) {
+  doc.setIn(["credentials", "VENDOR_API_KEY"], "vendor.token");
+  writeFileSync(join(L.credentialDir, "vendor.token"), randomBytes(32).toString("hex") + "\\n", { mode: 0o600 });
+  doc.addIn(["servers"], node({ name: "vendor", transport: { kind: "streamable-http", url: process.env.VENDOR_URL }, auth: { kind: "header", header: "Authorization", ref: "VENDOR_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "find_parts", args: {} }, chatMenu: false, timeout: 60000, identity: "vera" }));
+  doc.addIn(["voices", 0, "servers"], "vendor");
+}
 writeFileSync(file, String(doc));
 const git = (...args) => execFileSync("git", ["-c", "user.email=proof@example.test", "-c", "user.name=proof", "-c", "safe.directory=*", "-C", L.tenantsRoot, ...args], { encoding: "utf8" });
 git("add", "-A");

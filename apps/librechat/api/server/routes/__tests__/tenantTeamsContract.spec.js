@@ -34,6 +34,10 @@ jest.mock('~/server/middleware', () => ({
     return req.user ? next() : res.status(401).end();
   },
 }));
+jest.mock('~/server/middleware/optionalJwtAuth', () => (req, _res, next) => {
+  req.user = global.contractUsers[req.headers['x-as']];
+  return next();
+});
 jest.mock('~/server/services/tenantMail', () => ({
   ...jest.requireActual('~/server/services/tenantMail'),
   mailOn: () => true,

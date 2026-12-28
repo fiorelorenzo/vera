@@ -20,6 +20,9 @@ import { DESKTOP_DOCUMENT_BYTES } from "./desktop-shape.mjs";
 import { dockerClient } from "./docker-api.mjs";
 import { eraseWorkspacePerson, workspaceRemaining } from "./erase.mjs";
 import { createWorkspace } from "./workspace.mjs";
+import { needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const ANA = "a".repeat(24);
 const BEN = "b".repeat(24);
@@ -75,7 +78,7 @@ const directories = (root) => {
 };
 const answer = (result) => JSON.parse(result.body.toString("utf8"));
 
-test("a desktop opens on a document, is called with its own bearer and gives the document back", async (t) => {
+test("a desktop opens on a document, is called with its own bearer and gives the document back", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, root } = await installation(t);
   const opened = await desktops.open(ana, { path: DOCUMENT.name });
   assert.deepEqual([opened.ok, opened.desktop.state, opened.desktop.document], [true, "open", "report.ods"]);
@@ -92,7 +95,7 @@ test("a desktop opens on a document, is called with its own bearer and gives the
   assert.deepEqual(readdirSync(join(root, "desktops")), [], "nothing of it is kept, the person's directory neither");
 });
 
-test("somebody else's desktop is as absent as none: another person, and another voice of the same person", async (t) => {
+test("somebody else's desktop is as absent as none: another person, and another voice of the same person", { skip: NO_PROC }, async (t) => {
   const { desktops, engine } = await installation(t);
   const absent = async (owner) => ({ state: desktops.state(owner), call: await desktops.call(owner, { path: "/accessibility/windows" }), read: await desktops.read(owner, "report.ods"), close: await desktops.close(owner) });
   const none = await absent({ userId: BEN, voice: "chat" });
@@ -109,7 +112,7 @@ test("somebody else's desktop is as absent as none: another person, and another 
   assert.equal(answer(await desktops.call({ userId: BEN, voice: "chat" }, { path: "/accessibility/windows" })).desktop, second.name);
 });
 
-test("one desktop for a person and a voice: a second opening answers the first, also while it is opening", async (t) => {
+test("one desktop for a person and a voice: a second opening answers the first, also while it is opening", { skip: NO_PROC }, async (t) => {
   const { desktops, engine } = await installation(t);
   const [first, second] = await Promise.all([desktops.open(ana, { path: DOCUMENT.name }), desktops.open(ana, { app: "calc" })]);
   assert.deepEqual([first.ok, second.ok, first.already, second.already], [true, true, undefined, true]);
@@ -118,7 +121,7 @@ test("one desktop for a person and a voice: a second opening answers the first, 
   assert.equal(engine.containers.size, 1);
 });
 
-test("every opening is new: container, directory and bearer, and nothing of the one before", async (t) => {
+test("every opening is new: container, directory and bearer, and nothing of the one before", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, root } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   const [first] = running(engine);
@@ -133,7 +136,7 @@ test("every opening is new: container, directory and bearer, and nothing of the 
   assert.deepEqual(await desktops.read(ana, "report.ods"), { ok: false, error: "the desktop has no file of that name that can be read" });
 });
 
-test("at most atOnce are open, and whoever is one too many is told nothing about whose they are", async (t) => {
+test("at most atOnce are open, and whoever is one too many is told nothing about whose they are", { skip: NO_PROC }, async (t) => {
   const { desktops, engine } = await installation(t, { atOnce: 1 });
   const results = await Promise.all([desktops.open(ana, { path: DOCUMENT.name }), desktops.open(ben)]);
   assert.deepEqual(results.map((r) => r.ok), [true, false], "of two at the same moment one is refused");
@@ -143,7 +146,7 @@ test("at most atOnce are open, and whoever is one too many is told nothing about
   assert.equal((await desktops.open(ben)).ok, true, "the closed one's place is free");
 });
 
-test("below the free memory a browser needs, no desktop opens, and it says so", async (t) => {
+test("below the free memory a browser needs, no desktop opens, and it says so", { skip: NO_PROC }, async (t) => {
   const { desktops, engine } = await installation(t, { availableMemoryGB: () => MEMORY_FLOOR_GB - 0.1 });
   const refused = await desktops.open(ana);
   assert.equal(refused.ok, false);
@@ -151,7 +154,7 @@ test("below the free memory a browser needs, no desktop opens, and it says so", 
   assert.equal(engine.containers.size, 0);
 });
 
-test("an owner, a document or a kind that is not one opens nothing, and nothing opens without an image", async (t) => {
+test("an owner, a document or a kind that is not one opens nothing, and nothing opens without an image", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, make, root } = await installation(t);
   for (const owner of [{ userId: "../ana", voice: "chat" }, { userId: ANA }, { userId: ANA, voice: "../x" }, undefined]) assert.equal((await desktops.open(owner)).ok, false);
   for (const path of ["", "../up.ods", "a/b.ods", ".~lock.x#", "a\nb", "x".repeat(201)]) assert.equal((await desktops.open(ana, { path })).ok, false, JSON.stringify(path));
@@ -162,7 +165,7 @@ test("an owner, a document or a kind that is not one opens nothing, and nothing 
   assert.deepEqual(directories(root), []);
 });
 
-test("it closes after the idle time from the owner's last call, never in the middle of one", async (t) => {
+test("it closes after the idle time from the owner's last call, never in the middle of one", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, clock, root } = await installation(t);
   await desktops.open(ana);
   clock.now += 9 * MINUTE;
@@ -188,7 +191,7 @@ test("it closes after the idle time from the owner's last call, never in the mid
   assert.deepEqual(directories(root), []);
 });
 
-test("eight hours after it opened it closes, however busy", async (t) => {
+test("eight hours after it opened it closes, however busy", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, clock } = await installation(t);
   await desktops.open(ana);
   clock.now += DESKTOP_MAX_MS - MINUTE;
@@ -201,7 +204,7 @@ test("eight hours after it opened it closes, however busy", async (t) => {
   assert.equal(engine.containers.size, 0);
 });
 
-test("a desktop that ended by itself is closed: the next look, or the next call, says so", async (t) => {
+test("a desktop that ended by itself is closed: the next look, or the next call, says so", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, root } = await installation(t);
   await desktops.open(ana);
   await desktops.open(ben);
@@ -216,7 +219,7 @@ test("a desktop that ended by itself is closed: the next look, or the next call,
   assert.deepEqual(directories(root), []);
 });
 
-test("the service stopping closes every desktop and opens no more; it is kept awake only while one is open", async (t) => {
+test("the service stopping closes every desktop and opens no more; it is kept awake only while one is open", { skip: NO_PROC }, async (t) => {
   let woken = 0;
   const { desktops, engine, root } = await installation(t, { stayAwake: () => (woken += 1) });
   await look(desktops);
@@ -233,7 +236,7 @@ test("the service stopping closes every desktop and opens no more; it is kept aw
   assert.match((await desktops.open(ana)).error, /stopping/);
 });
 
-test("an open desktop keeps an idle service from being stopped, until it closes", async (t) => {
+test("an open desktop keeps an idle service from being stopped, until it closes", { skip: NO_PROC }, async (t) => {
   const backend = createServer((req, res) => res.writeHead(404).end());
   await new Promise((resolve) => backend.listen(0, "127.0.0.1", resolve));
   const port = await freePort();
@@ -259,7 +262,7 @@ test("an open desktop keeps an idle service from being stopped, until it closes"
   assert.equal(containerRunning, false);
 });
 
-test("what a service that died left is removed at the next start: its containers, and a directory with none", async (t) => {
+test("what a service that died left is removed at the next start: its containers, and a directory with none", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, make, root } = await installation(t);
   await desktops.open(ana);
   await desktops.open(ben);
@@ -273,7 +276,7 @@ test("what a service that died left is removed at the next start: its containers
   assert.equal((await next.open(ana)).ok, true);
 });
 
-test("ending a person's access closes their desktops, one still opening too, and nobody else's; erasing removes their directory", async (t) => {
+test("ending a person's access closes their desktops, one still opening too, and nobody else's; erasing removes their directory", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, root } = await installation(t);
   await desktops.open(ben);
   await desktops.open(ana);
@@ -297,7 +300,7 @@ test("ending a person's access closes their desktops, one still opening too, and
   assert.equal(desktops.state(ben).open, true);
 });
 
-test("a person's files are erased also when Docker does not answer, and the erasure is not done until their desktops are gone", async (t) => {
+test("a person's files are erased also when Docker does not answer, and the erasure is not done until their desktops are gone", { skip: NO_PROC }, async (t) => {
   const { root } = await installation(t);
   const workspace = createWorkspace({ dir: root });
   mkdirSync(join(root, "people", `u-${ANA}`, "files", "chat"), { recursive: true });
@@ -307,7 +310,7 @@ test("a person's files are erased also when Docker does not answer, and the eras
   assert.deepEqual(results.files, { state: "failed", detail: "the daemon does not answer", count: 1 });
 });
 
-test("a desktop can make this process hold only so much: connections past the limit, waiting ones and unasked words are dropped, and others are still served", async (t) => {
+test("a desktop can make this process hold only so much: connections past the limit, waiting ones and unasked words are dropped, and others are still served", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, root } = await installation(t);
   await desktops.open(ana);
   await desktops.open(ben);
@@ -334,7 +337,7 @@ test("a desktop can make this process hold only so much: connections past the li
   assert.equal((await desktops.call(ana, { path: "/accessibility/windows" })).status, 200, "the desktop's own front connects again");
 });
 
-test("an answer that is too long, or one that never ends, is bounded", async (t) => {
+test("an answer that is too long, or one that never ends, is bounded", { skip: NO_PROC }, async (t) => {
   const { desktops, engine } = await installation(t);
   await desktops.open(ana);
   const [container] = running(engine);
@@ -350,7 +353,7 @@ test("an answer that is too long, or one that never ends, is bounded", async (t)
   for (const bad of [{ path: "screenshot" }, { path: "/a b" }, { method: "DELETE", path: "/x" }, { path: "/x", body: "x".repeat(1024 ** 2 + 1) }]) assert.equal((await desktops.call(ana, bad)).ok, false);
 });
 
-test("one that ends or is never ready while opening leaves nothing", async (t) => {
+test("one that ends or is never ready while opening leaves nothing", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, root } = await installation(t, { openMs: 300 });
   engine.exitsWith = "desktop: LibreOffice showed no document";
   assert.match((await desktops.open(ana)).error, /ended before it showed the document/);
@@ -361,7 +364,7 @@ test("one that ends or is never ready while opening leaves nothing", async (t) =
   assert.deepEqual(directories(root), []);
 });
 
-test("one that will not be removed keeps its place, is not reachable, and is removed at a later look", async (t) => {
+test("one that will not be removed keeps its place, is not reachable, and is removed at a later look", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, root } = await installation(t, { atOnce: 1 });
   await desktops.open(ana);
   engine.refusesRemove = true;
@@ -378,7 +381,7 @@ test("one that will not be removed keeps its place, is not reachable, and is rem
   assert.equal((await desktops.open(ben)).ok, true);
 });
 
-test("a leftover that will not go counts against the limit, keeps an erasure from being done and goes at a later look", async (t) => {
+test("a leftover that will not go counts against the limit, keeps an erasure from being done and goes at a later look", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, make, root } = await installation(t);
   await desktops.open(ana);
   engine.refusesRemove = true;
@@ -393,7 +396,7 @@ test("a leftover that will not go counts against the limit, keeps an erasure fro
   assert.equal((await next.open(ben)).ok, true);
 });
 
-test("closing for a person removes what the runtime still holds of theirs from before, and waits for the start's sweep", async (t) => {
+test("closing for a person removes what the runtime still holds of theirs from before, and waits for the start's sweep", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, make, root } = await installation(t);
   await desktops.open(ana);
   await desktops.open(ben);
@@ -421,7 +424,7 @@ const text = async (workspace, owner, path) => (await workspace.readFile(owner, 
 const names = async (workspace, owner, path) => (await workspace.list(owner, { path })).entries.map((entry) => entry.name);
 const draftsOf = (root) => (existsSync(join(root, "drafts")) ? readdirSync(join(root, "drafts")) : []);
 
-test("a file is opened from the caller's own folder alone, under the rules of every file tool", async (t) => {
+test("a file is opened from the caller's own folder alone, under the rules of every file tool", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace, root } = await installation(t);
   await workspace.save(ana, { path: "only-ana.odt", buffer: Buffer.from("x") });
   const missing = await desktops.open(ana, { path: "nothing.odt" });
@@ -435,13 +438,13 @@ test("a file is opened from the caller's own folder alone, under the rules of ev
   writeFileSync(join(folder, "big.odt"), Buffer.alloc(DESKTOP_DOCUMENT_BYTES + 1));
   assert.match((await desktops.open(ana, { path: "big.odt" })).error, /at most/);
   const run = await workspace.beginRun(ana, { homeBytes: 1024 ** 3 });
-  assert.match((await desktops.open(ana, { path: DOCUMENT.name })).error, /run of this voice is in progress/);
+  assert.match((await desktops.open(ana, { path: DOCUMENT.name })).error, /run of this agent is in progress/);
   await workspace.endRun(run.run);
   assert.equal((await desktops.open(ana, { replace: true })).error, "an empty document is always a new file");
   assert.equal(engine.containers.size, 0);
 });
 
-test("a copy back is a new file beside the original unless the desktop was opened to change it, and then the old one is in the trash", async (t) => {
+test("a copy back is a new file beside the original unless the desktop was opened to change it, and then the old one is in the trash", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   assert.match((await desktops.copyBack(ana)).error, /^nothing to copy/);
@@ -469,7 +472,7 @@ test("a copy back is a new file beside the original unless the desktop was opene
   assert.equal((await desktops.copyBack(ana)).path, "final.ods");
 });
 
-test("an original that changed, moved or went away is not replaced, and the answer says so", async (t) => {
+test("an original that changed, moved or went away is not replaced, and the answer says so", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name, replace: true });
   await workspace.write(ana, { path: DOCUMENT.name, content: "written by another tool" });
@@ -484,7 +487,7 @@ test("an original that changed, moved or went away is not replaced, and the answ
   assert.deepEqual([later.path, later.replaced, later.updated], ["2-report.ods", false, true], "the file this opening made, not the original's place");
 });
 
-test("a file saved under another name or kind never replaces the original and is never named as another kind", async (t) => {
+test("a file saved under another name or kind never replaces the original and is never named as another kind", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name, replace: true, as: "mine.ods" });
   save(engine, "report.docx", Buffer.from("as word"));
@@ -504,7 +507,7 @@ test("a file saved under another name or kind never replaces the original and is
   assert.deepEqual(await desktops.copyBack(ana), { ok: true, path: "Untitled 1.odt", size: 8, replaced: false });
 });
 
-test("a full quota copies nothing and leaves no half file; the draft stays until it is copied", async (t) => {
+test("a full quota copies nothing and leaves no half file; the draft stays until it is copied", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, make, root } = await installation(t);
   const small = make({ workspace: createWorkspace({ dir: root, quotaBytes: 30 }) });
   await small.open(ana, { path: DOCUMENT.name, replace: true });
@@ -517,7 +520,7 @@ test("a full quota copies nothing and leaves no half file; the draft stays until
   assert.equal(desktops.state(ana).open, false);
 });
 
-test("what was saved and not copied outlives an idle close, is offered to its owner alone and keeps its saving rule", async (t) => {
+test("what was saved and not copied outlives an idle close, is offered to its owner alone and keeps its saving rule", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace, clock, root } = await installation(t);
   const other = await installation(t, { tenant: "other" });
   await desktops.open(ana, { path: DOCUMENT.name, replace: true });
@@ -551,7 +554,7 @@ test("what was saved and not copied outlives an idle close, is offered to its ow
   assert.deepEqual(await desktops.close(ana), { ok: true });
 });
 
-test("a draft is left for good when refused, and deleted after a day with nobody asking, also by a service started later", async (t) => {
+test("a draft is left for good when refused, and deleted after a day with nobody asking, also by a service started later", { skip: NO_PROC }, async (t) => {
   let woken = 0;
   const { desktops, engine, make, clock, root } = await installation(t, { stayAwake: () => (woken += 1) });
   const keep = async (desks) => {
@@ -577,7 +580,7 @@ test("a draft is left for good when refused, and deleted after a day with nobody
   assert.deepEqual(draftsOf(root), []);
 });
 
-test("a desktop whose document was closed gives up what was saved and is closed; the service stopping keeps it too", async (t) => {
+test("a desktop whose document was closed gives up what was saved and is closed; the service stopping keeps it too", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, root } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   save(engine);
@@ -592,7 +595,7 @@ test("a desktop whose document was closed gives up what was saved and is closed;
   assert.equal(draftsOf(root).length, 2);
 });
 
-test("a temporary chat keeps no draft, and a draft is a file of theirs: kept when access ends, gone when they are erased", async (t) => {
+test("a temporary chat keeps no draft, and a draft is a file of theirs: kept when access ends, gone when they are erased", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace, root } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name, temporary: true });
   save(engine);
@@ -610,7 +613,7 @@ test("a temporary chat keeps no draft, and a draft is a file of theirs: kept whe
   assert.equal(await workspace.holdsPerson(ANA), false);
 });
 
-test("a copy back and a close at the same moment both end well", async (t) => {
+test("a copy back and a close at the same moment both end well", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace, root } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   save(engine);
@@ -620,7 +623,7 @@ test("a copy back and a close at the same moment both end well", async (t) => {
   assert.deepEqual(draftsOf(root), []);
 });
 
-test("a desktop that lies about its files writes nothing: too long, endless, not a list, a name with a path, another length", async (t) => {
+test("a desktop that lies about its files writes nothing: too long, endless, not a list, a name with a path, another length", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace, root } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name, replace: true });
   const lie = async (list, file = (res) => res.end("x")) => {
@@ -642,7 +645,7 @@ test("a desktop that lies about its files writes nothing: too long, endless, not
   assert.equal((await desktops.copyBack(ana)).path, "a_b_.ods", "a name is held to the workspace's own rule");
 });
 
-test("a full disk keeps no half draft, and the close says the last save was not kept", async (t) => {
+test("a full disk keeps no half draft, and the close says the last save was not kept", { skip: NO_PROC }, async (t) => {
   const { engine, make, root } = await installation(t);
   const drafts = createDrafts({ dir: root, tenantId: "acme" });
   const full = make({ drafts: { ...drafts, write: async () => Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" })) } });
@@ -652,7 +655,7 @@ test("a full disk keeps no half draft, and the close says the last save was not 
   assert.deepEqual(draftsOf(root), []);
 });
 
-test("one opening has one new file: later copies update it, the earlier version in the trash, unless it is no longer as the opening wrote it", async (t) => {
+test("one opening has one new file: later copies update it, the earlier version in the trash, unless it is no longer as the opening wrote it", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   const copy = async (bytes) => (save(engine, DOCUMENT.name, Buffer.from(bytes)), desktops.copyBack(ana));
@@ -681,7 +684,7 @@ test("one opening has one new file: later copies update it, the earlier version 
   assert.match(deleted.why, /moved or deleted/);
 });
 
-test("another format between two copies is another file, and each keeps its own", async (t) => {
+test("another format between two copies is another file, and each keeps its own", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name, replace: true });
   save(engine);
@@ -696,7 +699,7 @@ test("another format between two copies is another file, and each keeps its own"
   assert.deepEqual([(await desktops.copyBack(ana)).replaced, await text(workspace, ana, "report.ods")], [true, "the original again"]);
 });
 
-test("a draft taken up again goes on updating the file its opening had made", async (t) => {
+test("a draft taken up again goes on updating the file its opening had made", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   save(engine);
@@ -729,7 +732,7 @@ const eventually = async (done) => {
   }
 };
 
-test("a temporary chat and a normal one never share a desktop", async (t) => {
+test("a temporary chat and a normal one never share a desktop", { skip: NO_PROC }, async (t) => {
   const { desktops, engine } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   assert.match((await desktops.open(ana, { temporary: true })).error, /temporary chat does not share it/);
@@ -740,7 +743,7 @@ test("a temporary chat and a normal one never share a desktop", async (t) => {
   assert.equal(engine.containers.size, 1);
 });
 
-test("a temporary opening is not told of the normal chat's draft, and its copy back leaves it", async (t) => {
+test("a temporary opening is not told of the normal chat's draft, and its copy back leaves it", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, root } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   save(engine);
@@ -752,7 +755,7 @@ test("a temporary opening is not told of the normal chat's draft, and its copy b
   assert.deepEqual(draftsOf(root), [`u-${ANA}`]);
 });
 
-test("a desktop slow to answer holds no other desktop's look, closing or draft expiry", async (t) => {
+test("a desktop slow to answer holds no other desktop's look, closing or draft expiry", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, clock, root } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   await desktops.open(ben, { path: DOCUMENT.name });
@@ -779,7 +782,7 @@ test("a desktop slow to answer holds no other desktop's look, closing or draft e
   assert.deepEqual(slow.asked, ["/documents", "/document", "/documents", "/documents"]);
 });
 
-test("a copy back and the look on a close wait their turn at the desktop", async (t) => {
+test("a copy back and the look on a close wait their turn at the desktop", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, root } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   save(engine);
@@ -806,7 +809,7 @@ test("a copy back and the look on a close wait their turn at the desktop", async
   assert.deepEqual(draftsOf(root), []);
 });
 
-test("a document too large is never swapped for another file: the draft stays, and the copy and the close say which", async (t) => {
+test("a document too large is never swapped for another file: the draft stays, and the copy and the close say which", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, root } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   save(engine, "report.pdf", Buffer.from("an export"));
@@ -822,7 +825,7 @@ test("a document too large is never swapped for another file: the draft stays, a
   assert.equal((await desktops.read(ana)).content.toString(), EDITED.toString(), "the last good version");
 });
 
-test("a file below the one copied blocks nothing and is named without being fetched", async (t) => {
+test("a file below the one copied blocks nothing and is named without being fetched", { skip: NO_PROC }, async (t) => {
   const { desktops, engine } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   save(engine, "older.odt", Buffer.alloc(DESKTOP_DOCUMENT_BYTES + 1));
@@ -835,7 +838,7 @@ test("a file below the one copied blocks nothing and is named without being fetc
   assert.match((await desktops.copyBack(ana, { file: "huge.pdf" })).error, /over the .* bytes a file can be/);
 });
 
-test("a file still being saved is waited for, never passed over for an older one", async (t) => {
+test("a file still being saved is waited for, never passed over for an older one", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });
   save(engine, "older.odt", Buffer.from("older"));
@@ -845,7 +848,7 @@ test("a file still being saved is waited for, never passed over for an older one
   assert.deepEqual(await names(workspace, ana, ""), ["report.ods"]);
 });
 
-test("two documents made in one desktop keep a file each, and a name that reads as another is refused", async (t) => {
+test("two documents made in one desktop keep a file each, and a name that reads as another is refused", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace } = await installation(t);
   await desktops.open(ana, { app: "writer" });
   const copy = async (name, bytes) => (save(engine, name, Buffer.from(bytes)), desktops.copyBack(ana));
@@ -859,7 +862,7 @@ test("two documents made in one desktop keep a file each, and a name that reads 
   assert.deepEqual(await names(workspace, ana, ""), ["invoice.odt", "letter.odt", "report.ods"]);
 });
 
-test("a joiner is part of a name; a mark that turns it around is refused, and is not shown", async (t) => {
+test("a joiner is part of a name; a mark that turns it around is refused, and is not shown", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace } = await installation(t);
   const family = "\u{1F468}\u200D\u{1F469}.ods";
   await workspace.save(ana, { path: family, buffer: DOCUMENT.content });
@@ -877,7 +880,7 @@ test("a joiner is part of a name; a mark that turns it around is refused, and is
   assert.equal((await desktops.close(ana)).draft.file, "y?fdp.odt");
 });
 
-test("an original found changed is never replaced again by that opening, even once it reads as before", async (t) => {
+test("an original found changed is never replaced again by that opening, even once it reads as before", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name, replace: true });
   await workspace.write(ana, { path: DOCUMENT.name, content: "another's" });

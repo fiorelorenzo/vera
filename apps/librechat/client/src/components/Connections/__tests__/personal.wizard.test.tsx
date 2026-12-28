@@ -123,7 +123,7 @@ describe('the supported wizard in the personal scope', () => {
     await toAdd();
     expect(screen.queryByText('Who uses it')).toBeNull();
     expect(screen.getByText('It is yours alone: only your chats can use it.')).toBeTruthy();
-    expect(screen.queryByText(/voices/i)).toBeNull();
+    expect(screen.queryByText(/agents/i)).toBeNull();
   });
 
   it('adds with one change to /connections/changes and no operation on a voice', async () => {
@@ -163,7 +163,7 @@ describe('the supported wizard in the personal scope', () => {
     await toAdd();
     fireEvent.click(screen.getByRole('button', { name: 'Add it' }));
     expect(
-      await screen.findByText(/None of the voices you use can carry this connector/),
+      await screen.findByText(/None of the agents you use can carry this connector/),
     ).toBeTruthy();
   });
 

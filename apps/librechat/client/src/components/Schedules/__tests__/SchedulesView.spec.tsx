@@ -211,7 +211,7 @@ describe('the empty state', () => {
     mockList = { schedules: [], limits: { maxPerUser: 10 } };
     renderAt('');
     expect(
-      screen.getByText('Choose a voice, write the prompt and decide when it runs.'),
+      screen.getByText('Choose an agent, write the prompt and decide when it runs.'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create your first scheduled chat' }));
     expect(screen.getByTestId('form-panel')).toBeInTheDocument();

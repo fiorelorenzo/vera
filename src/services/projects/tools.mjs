@@ -50,7 +50,7 @@ export function createTools({ projects, authorize, repositories = async () => []
   const writable = (path, caller) => {
     if (caller.machine === OUTSIDE_CALLER && path.toLowerCase() === "status.md") throw new ProjectError("invalid", "status.md is not written from outside Vera");
     if (path.toLowerCase() === BRIEF) throw new ProjectError("invalid", "the brief changes only when the person accepts: use propose_brief_change");
-    if (!isPagePath(path)) throw new ProjectError("invalid", "a voice writes text pages (.md or .txt)");
+    if (!isPagePath(path)) throw new ProjectError("invalid", "an agent writes text pages (.md or .txt)");
     return path;
   };
 
@@ -173,7 +173,7 @@ export function createTools({ projects, authorize, repositories = async () => []
     const who = authorize(ctx?.headers ?? {});
     if (!who.ok) return fail(who.reason);
     // A tool call is a voice's or a paired machine's: one that names neither is refused, never read as the person with every project (that is `/v1` alone).
-    if (!who.caller.voice && !who.caller.machine) return fail("this identity names no voice and no machine: a tool call must carry the one it is made through");
+    if (!who.caller.voice && !who.caller.machine) return fail("this identity names no agent and no machine: a tool call must carry the one it is made through");
     try {
       return await tool.run(args, who.caller, ctx);
     } catch (error) {
