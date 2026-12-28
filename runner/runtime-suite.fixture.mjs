@@ -97,13 +97,15 @@ export function conformance(title, setup, { skip = false, timeout = 180_000 } = 
 
     test("destroying leaves nothing, and destroying again is no error", async (t) => {
       const h = await open(t);
-      const { handle } = await running(h);
+      const { handle, done } = await running(h);
       await until(() => h.running(handle));
       // A sweep lists every instance of the use, other callers' on the same engine included: only this one's place in it is asked.
       if (h.runtime.can.sweep) assert.ok((await h.runtime.list()).includes(handle));
       await h.runtime.destroy(handle);
       await h.runtime.destroy(handle);
       assert.deepEqual(await h.instances(), []);
+      // An attached run ends with its instance.
+      await done;
       if (h.runtime.can.sweep) assert.ok(!(await h.runtime.list()).includes(handle));
     });
 

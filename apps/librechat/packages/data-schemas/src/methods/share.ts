@@ -17,6 +17,8 @@ import {
   stripMessageUIResourceMarkers,
 } from '~/utils/stripUIResourceMarkers';
 import { activeExpirationFilter, openSharedLinkFilter } from '~/utils/retention';
+import { createResourceLockModel } from '~/models/resourceLock';
+import { createResourceLockMethods } from './resourceLock';
 import { bringToPass, PassError } from '~/tenant/door';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { runAsSystem } from '~/config/tenantContext';
@@ -35,40 +37,8 @@ class ShareServiceError extends Error {
 
 const EXPECTED_SHARE_REJECTION_CODES = new Set(['TARGET_MESSAGE_NOT_FOUND', 'NO_MESSAGES']);
 
-type ShareOrder = Pick<t.ISharedLink, '_id' | 'createdAt'>;
-
-const isEarlierShare = (candidate: ShareOrder, subject: ShareOrder): boolean => {
-  const candidateTime = candidate.createdAt?.getTime() ?? 0;
-  const subjectTime = subject.createdAt?.getTime() ?? 0;
-  if (candidateTime !== subjectTime) {
-    return candidateTime < subjectTime;
-  }
-  return String(candidate._id) < String(subject._id);
-};
-
-/**
- * `createSharedLink` checks for an existing share and inserts in two round trips, so two
- * concurrent creates can both clear the check. Re-reading after the insert closes that:
- * every racer that sees an earlier rival retracts its own document, and since they all
- * evaluate the same total order (createdAt, then `_id`), exactly one survives.
- */
-async function findOlderActiveShare(
-  SharedLink: Model<t.ISharedLink>,
-  created: ShareOrder,
-  key: { conversationId: string; user: string; targetMessageId?: string },
-): Promise<boolean> {
-  const rivals = (await SharedLink.find({
-    conversationId: key.conversationId,
-    user: key.user,
-    _id: { $ne: created._id },
-    ...activeExpirationFilter<t.ISharedLink>(),
-    ...(key.targetMessageId && { targetMessageId: key.targetMessageId }),
-  })
-    .select('_id createdAt')
-    .lean()) as ShareOrder[];
-
-  return rivals.some((rival) => isEarlierShare(rival, created));
-}
+/** How long a create may hold its place; one that dies while holding it frees it after this. */
+const SHARE_CREATE_LEASE_MS = 30_000;
 
 export interface SharedLinkContentSnapshot {
   readonly title: string;
@@ -1036,6 +1006,9 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     conversationId: string,
   ) => Promise<t.DeleteAllSharesResult & { deletedIds: string[] }>;
 } {
+  createResourceLockModel(mongoose);
+  const locks = createResourceLockMethods(mongoose);
+
   function accessRecord(share: t.ISharedLink | null): SharedLinkAccessRecord | null {
     if (!share?._id) {
       return null;
@@ -1579,35 +1552,47 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         : [];
 
       const shareId = nanoid();
-      const created = await SharedLink.create({
-        shareId,
-        conversationId,
-        messages: conversationMessages,
-        title,
-        user,
-        snapshotFiles,
-        ...(targetMessageId && { targetMessageId }),
-        ...(expiredAt && { expiredAt }),
-        ...(closesAt && { closesAt }),
-        ...(snapshotFiles && { fileSnapshots }),
-      });
-
-      const supersededBy = await findOlderActiveShare(SharedLink, created, {
-        conversationId,
-        user,
-        targetMessageId,
-      });
-      if (supersededBy) {
-        await SharedLink.deleteOne({ _id: created._id });
-        logger.warn('[createSharedLink] Concurrent create lost to an earlier share', {
-          user,
-          conversationId,
-          targetMessageId,
-        });
+      /**
+       * The check above and the insert are two round trips, so two concurrent creates can both
+       * clear it. They take turns here: one holds the lease while it checks again and inserts,
+       * the others find the lease taken or the link already there. Comparing the two inserted
+       * documents instead cannot work: `createdAt` is stamped before the insert lands, so a
+       * racer can finish its check before an earlier-stamped rival is visible, and both stay.
+       */
+      const lease = {
+        key: `share-create:${user}:${conversationId}:${targetMessageId ?? ''}`,
+        ownerId: shareId,
+      };
+      if (!(await locks.acquireResourceLock({ ...lease, ttlMs: SHARE_CREATE_LEASE_MS }))) {
         throw new ShareServiceError('Share already exists', 'SHARE_EXISTS');
       }
+      try {
+        const rival = await SharedLink.exists({
+          conversationId,
+          user,
+          ...activeExpirationFilter<t.ISharedLink>(),
+          ...(targetMessageId && { targetMessageId }),
+        });
+        if (rival) {
+          throw new ShareServiceError('Share already exists', 'SHARE_EXISTS');
+        }
+        const created = await SharedLink.create({
+          shareId,
+          conversationId,
+          messages: conversationMessages,
+          title,
+          user,
+          snapshotFiles,
+          ...(targetMessageId && { targetMessageId }),
+          ...(expiredAt && { expiredAt }),
+          ...(closesAt && { closesAt }),
+          ...(snapshotFiles && { fileSnapshots }),
+        });
 
-      return { _id: created._id.toString(), shareId, conversationId, targetMessageId };
+        return { _id: created._id.toString(), shareId, conversationId, targetMessageId };
+      } finally {
+        await locks.releaseResourceLock(lease);
+      }
     } catch (error) {
       if (preflightFailed) {
         throw error;
