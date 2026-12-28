@@ -672,6 +672,7 @@ describe('a subagent run twice in one conversation', () => {
         constructor() {
           super({ responses: [''] });
         }
+
         async *_streamResponseChunks(messages: never[], options: never, runManager: never) {
           const answered = (messages as Array<{ _getType: () => string }>).some(
             (message) => message._getType() === 'tool',
