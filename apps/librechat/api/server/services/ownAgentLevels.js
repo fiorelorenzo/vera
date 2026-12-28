@@ -7,20 +7,30 @@
  * one rule, on the definitions the model receives and again where a call runs, the record read at that moment:
  *
  *   write    every tool of the connector; what asks today still asks
- *   prepare  every tool that some call of runs with no approval card; a call that would ask is refused, not asked
- *   read     of those, the ones known to only read (the Settings service answers, `agent-connectors.mjs`)
+ *   prepare  what runs with no approval card and either only reads or changes something without deleting, archiving,
+ *            restoring, sending, publishing, sharing or paying, as the catalog classifies it; a tool nobody classified is
+ *            neither. A call that would ask is refused, not asked
+ *   read     of those, the ones known to only read
  *
- * No level brings back a tool every voice of the installation denies. With no answer from the Settings service nothing of
- * a connector is offered or run: neither what only reads nor what is denied can be told. The installation's own services
- * (memory, workspace, escalation...) are no connectors: an agent holds them as the first voice does, and no level touches them.
+ * What a tool and a call do is the Settings service's to say (`agent-connectors.mjs`). No level brings back a tool every
+ * voice of the installation denies. With no answer from the service nothing of a connector is offered or run, and the model
+ * and the person are told it could not be checked. The installation's own services (memory, workspace, escalation...) are no
+ * connectors: an agent holds them as the first voice does, and no level touches them.
  *
- * A connector is lost when the person no longer reaches it, the installation no longer has it, or they have no account or
- * sign-in on it that answers. It is left out of the turn, refused where a call runs, told to the model once and to the
- * person in one line. Nothing is written: when it comes back it works again.
+ * A view of an MCP App an own agent made calls its server at the same level: its binding names the agent (`mayAppCall`).
+ *
+ * A connector is lost when the person no longer reaches it, the installation no longer has it, or their account or sign-in
+ * on it waits for them. It is left out of the turn, refused where a call runs, told to the model once and to the person in
+ * one line. Nothing is written: when it comes back it works again.
  */
 const { logger } = require('@librechat/data-schemas');
 const { Constants, normalizeServerName, splitMCPToolKey } = require('librechat-data-provider');
 const {
+  isChatRead,
+  isReadCall,
+  isHITLEnabled,
+  readCallRules,
+  askCallRules,
   getUserMCPAuthMap,
   canRunWithoutCard,
   declaresReadOnly,
@@ -33,7 +43,7 @@ const db = () => require('~/models');
 
 const LEVELS = Object.freeze(['read', 'prepare', 'write']);
 
-/** On a request: what Settings answered of each server's tools, and the lost connectors of the agents its turn compiled. */
+/** On a request: what Settings answered of each server's tools, and what the agents its turn compiled go on without. */
 const ANSWERS = Symbol('ownAgentAnswers');
 const LOST = Symbol('ownAgentLost');
 
@@ -41,10 +51,18 @@ const NOTICE = {
   en: (service, agent) => `${service} is no longer available. ${agent} goes on without it.`,
   it: (service, agent) => `${service} non è più disponibile. ${agent} va avanti senza.`,
 };
+/** The line where nobody could say what the connector may be used for. */
+const UNCHECKED = {
+  en: (service, agent) => `${service} could not be checked just now. ${agent} goes on without it.`,
+  it: (service, agent) => `Non è stato possibile controllare ${service}. ${agent} va avanti senza.`,
+};
 
 /** What the model reads where a call would have asked and the level asks for none. */
 const REFUSED =
   'This call needs an approval, and this agent was given this connector at a level that never asks for one, so it did not run. Do not try it again in another way; say what you would have done.';
+/** What the model reads where a call does more than the level lets through. */
+const REFUSED_CHANGE =
+  'This agent was given this connector to read and prepare, and this call does more than that (it deletes, archives, restores, sends, publishes, shares or pays, or nobody can say it does not), so it did not run. Do not try it again in another way; say what you would have done.';
 
 /** The record id of the agent `agentId` of a person's own, or undefined for any other agent. */
 const recordIdOf = (agentId) => ownVoiceOfAgent(agentId)?.slice('own-'.length);
@@ -77,8 +95,13 @@ async function signedOut(user, server, config, setups) {
     role: user.role,
     tenantId: user.tenantId,
   });
-  const { needsSignIn } = require('./tenantMcpCall');
-  return needsSignIn({ req: { user }, server, setup: await setups.value });
+  const { statusOf } = require('./tenantMcpCall');
+  const status = await statusOf({ req: { user }, server, setup: await setups.value });
+  /* A connection being made again, or one that failed, is the loader's to make: only what waits for the person is lost. */
+  return (
+    status.configurationState === 'needs_configuration' ||
+    status.authorizationState === 'needs_authorization'
+  );
 }
 
 /**
@@ -145,8 +168,24 @@ function noteLost(req, agentId, agent, lost) {
 }
 
 /**
- * What the answer of this turn carries of the lost connectors (`metadata.lostConnectors`): their servers, and a line for
- * each one the previous answer of the thread did not already go without.
+ * The connectors of `unchecked` that the turn of the agent `agent` goes on without, Settings not having said what they may
+ * be used for: the note for its model, and the lines kept for the answer.
+ * @returns {string | undefined} the note
+ */
+function noteUnchecked(req, agentId, agent, unchecked) {
+  if (unchecked.length === 0) {
+    return undefined;
+  }
+  req[LOST] ??= new Map();
+  const kept = req[LOST].get(agentId) ?? { agent, lost: [] };
+  req[LOST].set(agentId, { ...kept, unchecked });
+  const names = unchecked.map(({ label }) => label).join(', ');
+  return `These services this agent was given could not be checked just now, so you have none of their tools: ${names}. You have not looked at them: never say that there is nothing there, and if what you are asked needs one, say that it could not be checked.`;
+}
+
+/**
+ * What the answer of this turn carries of the connectors it went without (`metadata.lostConnectors`): their servers, and a
+ * line for each one the previous answer of the thread did not already go without.
  * @param {import('express').Request} req
  * @param {{ isCreatedByUser?: boolean, metadata?: { lostConnectors?: { servers?: string[] } } }[]} [history] the thread so far
  */
@@ -159,10 +198,14 @@ function lostMetadata(req, history) {
   const said = new Set(previous?.metadata?.lostConnectors?.servers);
   const servers = [];
   const notices = [];
-  for (const { agent, lost } of req[LOST].values()) {
-    servers.push(...lost.map(({ server }) => server));
-    const news = lost.filter(({ server }) => !said.has(server));
-    notices.push(...lostLines(news, agent, personLanguage(req.headers)));
+  const language = personLanguage(req.headers);
+  for (const { agent, lost, unchecked = [] } of req[LOST].values()) {
+    servers.push(...[...lost, ...unchecked].map(({ server }) => server));
+    const news = (connectors) => connectors.filter(({ server }) => !said.has(server));
+    notices.push(...lostLines(news(lost), agent, language));
+    notices.push(
+      ...news(unchecked).map(({ label }) => (UNCHECKED[language] ?? UNCHECKED.en)(label, agent)),
+    );
   }
   return { servers, ...(notices.length > 0 && { notices }) };
 }
@@ -195,15 +238,63 @@ async function classify(req, listed) {
         );
         continue;
       }
-      const entry = known.get(server) ?? { asked: new Set(), reads: new Set(), denied: new Set() };
+      const entry = known.get(server) ?? {
+        asked: new Set(),
+        reads: new Set(),
+        prepares: new Set(),
+        judged: new Set(),
+        denied: new Set(),
+      };
       tools.forEach(({ name }) => entry.asked.add(name));
-      answer.reads?.forEach((name) => entry.reads.add(name));
-      answer.denied?.forEach((name) => entry.denied.add(name));
+      for (const list of ['reads', 'prepares', 'judged', 'denied']) {
+        answer[list]?.forEach((name) => entry[list].add(name));
+      }
       entry.writeOnly = answer.writeOnly === true;
       known.set(server, entry);
     }
   }
   return known;
+}
+
+/** Whether some call of `key` reads by what its arguments say (`readCalls`, and the chat's), whatever the tool else does. */
+const readsByArguments = (policy, key) =>
+  readCallRules(policy, key).length > 0 ||
+  policy?.chat?.readCalls?.some((rule) => rule.tools.includes(key)) === true;
+
+/** Whether what a call of `key` does is told by its arguments: a rule that asks or frees some calls, or the catalog. */
+const toldByArguments = (policy, key, entry, upstream) =>
+  entry.judged.has(upstream) ||
+  readsByArguments(policy, key) ||
+  askCallRules(policy, key).length > 0 ||
+  policy?.chat?.writeCalls?.some((rule) => rule.tools.includes(key)) === true;
+
+/**
+ * Whether the level lets the tool through, asked of the tool: the calls of one whose arguments decide are judged again as
+ * each runs (`refuseCalls`), and with no approval policy there is nothing to judge them, so none is let through.
+ */
+async function lets(req, level, entry, { key, upstream }) {
+  if (!LEVELS.includes(level) || !entry?.asked.has(upstream) || entry.denied.has(upstream)) {
+    return false;
+  }
+  if (level === 'write') {
+    return true;
+  }
+  if (entry.writeOnly) {
+    return false;
+  }
+  const policy = req.config?.endpoints?.agents?.toolApproval;
+  if (level === 'read') {
+    return entry.reads.has(upstream) && canRunWithoutCard(policy, key, req.config?.mcpConfig);
+  }
+  const whole = entry.prepares.has(upstream);
+  if (!whole && !readsByArguments(policy, key)) {
+    return false;
+  }
+  /* A tool only some calls of which may run needs the hooks that judge them. */
+  if ((!whole || entry.judged.has(upstream)) && !isHITLEnabled(policy)) {
+    return false;
+  }
+  return canRunWithoutCard(policy, key, req.config?.mcpConfig);
 }
 
 /**
@@ -212,11 +303,11 @@ async function classify(req, listed) {
  * @param {import('express').Request} req
  * @param {Map<string, string>} levels level by server
  * @param {{ key: string, server: string, upstream: string }[]} calls
- * @returns {Promise<Set<string>>} the keys
+ * @returns {Promise<{ kept: Set<string>, unchecked: string[] }>} the keys, and the servers Settings did not answer for
  */
 async function allowed(req, levels, calls) {
   if (calls.length === 0) {
-    return new Set();
+    return { kept: new Set(), unchecked: [] };
   }
   const configs = await serverConfigs(req.user);
   const listed = {};
@@ -229,24 +320,15 @@ async function allowed(req, levels, calls) {
     }
   }
   const answers = await classify(req, listed);
-  const policy = req.config?.endpoints?.agents?.toolApproval;
   const judged = await Promise.all(
-    calls.map(async ({ key, server, upstream }) => {
-      const level = levels.get(server);
-      const entry = answers.get(server);
-      if (!LEVELS.includes(level) || !entry?.asked.has(upstream) || entry.denied.has(upstream)) {
-        return null;
-      }
-      if (level === 'write') {
-        return key;
-      }
-      if (entry.writeOnly || (level === 'read' && !entry.reads.has(upstream))) {
-        return null;
-      }
-      return (await canRunWithoutCard(policy, key, req.config?.mcpConfig)) ? key : null;
-    }),
+    calls.map(async (call) =>
+      (await lets(req, levels.get(call.server), answers.get(call.server), call)) ? call.key : null,
+    ),
   );
-  return new Set(judged.filter(Boolean));
+  return {
+    kept: new Set(judged.filter(Boolean)),
+    unchecked: Object.keys(listed).filter((server) => !answers.has(server)),
+  };
 }
 
 const levelsOf = (record) =>
@@ -291,7 +373,7 @@ async function catalogOf(user, server, config) {
 }
 
 /** The levels a connector can offer with these tools, and why each other one is missing. */
-function levelsOffered({ read, prepare, write, writeOnly }) {
+function levelsOffered({ read, prepare, unasked, write, writeOnly, argued }) {
   const missing = {};
   if (write === 0) {
     return { levels: [], missing: Object.fromEntries(LEVELS.map((l) => [l, 'all_denied'])) };
@@ -304,10 +386,11 @@ function levelsOffered({ read, prepare, write, writeOnly }) {
   }
   /* Reads are among what runs unasked, and that among everything: as many is the same set. */
   if (prepare === 0) {
-    missing.prepare = 'everything_asks';
+    missing.prepare = unasked === 0 ? 'everything_asks' : 'nothing_prepares';
   } else if (prepare === read) {
     missing.prepare = 'same_as_read';
-  } else if (prepare === write) {
+  } else if (prepare === write && !argued) {
+    /* With a rule on some call's arguments the two differ: one refuses there, the other asks or runs. */
     missing.prepare = 'same_as_write';
   }
   return { levels: LEVELS.filter((level) => !missing[level]), missing };
@@ -378,17 +461,21 @@ async function offeredLevels(req, reachable) {
       return nothingOffered('not_classified');
     }
     const open = tools.filter(({ upstream }) => !entry.denied.has(upstream));
-    const free = entry.writeOnly
-      ? []
-      : await Promise.all(
-          open.map(({ key }) => canRunWithoutCard(policy, key, req.config?.mcpConfig)),
-        );
-    const unasked = open.filter((_tool, at) => free[at]);
+    const at = (level) =>
+      Promise.all(open.map((tool) => lets(req, level, entry, tool))).then(
+        (let_) => let_.filter(Boolean).length,
+      );
+    const [read, prepare] = await Promise.all([at('read'), at('prepare')]);
+    const free = await Promise.all(
+      open.map(({ key }) => canRunWithoutCard(policy, key, req.config?.mcpConfig)),
+    );
     return levelsOffered({
-      read: unasked.filter(({ upstream }) => entry.reads.has(upstream)).length,
-      prepare: unasked.length,
+      read,
+      prepare,
+      unasked: free.filter(Boolean).length,
       write: open.length,
       writeOnly: entry.writeOnly,
+      argued: open.some(({ key, upstream }) => toldByArguments(policy, key, entry, upstream)),
     });
   };
   return Object.fromEntries(
@@ -409,6 +496,7 @@ async function connectorGate(req, agentId) {
   }
   const record = await db().getPersonAgent(req.user.id, recordId);
   const levels = levelsOf(record);
+  const unanswered = new Set();
 
   return {
     /** Of the catalog of `server`, keyed by tool name, what the model may be given. */
@@ -416,7 +504,7 @@ async function connectorGate(req, agentId) {
       if (isServiceServer(server)) {
         return tools;
       }
-      const kept = await allowed(
+      const { kept, unchecked } = await allowed(
         req,
         levels,
         Object.entries(tools).map(([key, tool]) => ({
@@ -425,7 +513,22 @@ async function connectorGate(req, agentId) {
           upstream: upstreamName(key, server, tool),
         })),
       );
+      unchecked.forEach((each) => unanswered.add(each));
       return Object.fromEntries(Object.entries(tools).filter(([key]) => kept.has(key)));
+    },
+
+    /** The note for the model of the connectors Settings said nothing of as they were defined; the person's line is kept. */
+    async unchecked() {
+      if (unanswered.size === 0) {
+        return undefined;
+      }
+      const configs = await serverConfigs(req.user);
+      return noteUnchecked(
+        req,
+        agentId,
+        record?.name,
+        [...unanswered].map((server) => ({ server, label: configs[server]?.title || server })),
+      );
     },
 
     /**
@@ -442,7 +545,7 @@ async function connectorGate(req, agentId) {
       );
       const open = new Map(levels);
       lost.forEach(({ server }) => open.delete(server));
-      const kept = await allowed(
+      const { kept } = await allowed(
         req,
         open,
         connectorCalls.map(({ key, server, definition }) => ({
@@ -457,13 +560,26 @@ async function connectorGate(req, agentId) {
   };
 }
 
+/** The record's connector the head's key `toolName` is of: the longest name that ends it, since a name may hold `_mcp_`. */
+function connectorOf(record, toolName) {
+  let found;
+  for (const connector of record?.connectors ?? []) {
+    const suffix = `${Constants.mcp_delimiter}${normalizeServerName(connector.server)}`;
+    if (toolName.endsWith(suffix) && suffix.length > (found?.suffix.length ?? 0)) {
+      found = { ...connector, suffix };
+    }
+  }
+  return found;
+}
+
 /**
- * The refusal of a run of `userId`'s (`registerAskRefusal`): a call of an own agent that would ask, on a connector whose
- * level is not `write`, is refused instead. What a call's arguments decide is only known here.
- * @param {{ userId?: string }} context
+ * The refusals of a run of `userId`'s (`registerToolRefusal`), for the calls of an own agent on a connector whose level is
+ * not `write`: one that would ask is refused instead, and at "reads and prepares" one whose arguments do more than read or
+ * prepare. What a call's arguments decide is only known here.
+ * @param {{ userId?: string, userEmail?: string, tenantId?: string, appConfig?: object }} context
  */
-function refuseAsking({ userId }) {
-  return async ({ toolName, executingAgentId }) => {
+function refuseCalls({ userId, userEmail, tenantId, appConfig }) {
+  return async ({ toolName, toolInput, executingAgentId }, asking) => {
     const recordId = recordIdOf(executingAgentId);
     const at = toolName.lastIndexOf(Constants.mcp_delimiter);
     if (!recordId || at < 0) {
@@ -471,15 +587,45 @@ function refuseAsking({ userId }) {
     }
     try {
       const record = await db().getPersonAgent(userId, recordId);
-      const connector = record?.connectors.find(({ server }) =>
-        toolName.endsWith(`${Constants.mcp_delimiter}${normalizeServerName(server)}`),
-      );
-      if (connector) {
-        return connector.level === 'write' ? undefined : REFUSED;
+      const connector = connectorOf(record, toolName);
+      if (!connector) {
+        const service = isServiceServer(toolName.slice(at + Constants.mcp_delimiter.length));
+        /* A connector taken off the agent is refused where the call runs; it must not raise a card first. */
+        return asking && !service ? REFUSED : undefined;
       }
-      return isServiceServer(toolName.slice(at + Constants.mcp_delimiter.length))
-        ? undefined
-        : REFUSED;
+      if (connector.level === 'write') {
+        return undefined;
+      }
+      if (asking) {
+        return REFUSED;
+      }
+      if (connector.level !== 'prepare') {
+        return undefined;
+      }
+      const policy = appConfig?.endpoints?.agents?.toolApproval;
+      const rules = readCallRules(policy, toolName);
+      if (
+        isChatRead(policy, toolName, toolInput) ||
+        (rules.length > 0 && isReadCall(rules, toolInput))
+      ) {
+        return undefined;
+      }
+      const tool = toolName.slice(0, -connector.suffix.length);
+      const { fetchAgentCall } = require('./tenantChoices');
+      const prepares = await fetchAgentCall(
+        { id: userId, email: userEmail, tenantId },
+        {
+          server: connector.server,
+          tool,
+          args: toolInput ?? {},
+          readOnly: declaresReadOnly(
+            connector.server,
+            appConfig?.mcpConfig?.[connector.server]?.url,
+            tool,
+          ),
+        },
+      );
+      return prepares ? undefined : REFUSED_CHANGE;
     } catch (error) {
       logger.error(
         `[own agents] the level of a call could not be read: ${error?.message ?? error}`,
@@ -489,11 +635,54 @@ function refuseAsking({ userId }) {
   };
 }
 
+/**
+ * Whether a view of an MCP App that the own agent `agentId` made may make this call of `serverName`: the same level and the
+ * same denied tools as the agent's own calls, the record read now. The caller has already refused what would ask.
+ * @param {import('express').Request} req
+ * @param {string} agentId the one the view's binding was signed for
+ * @param {string} serverName
+ * @param {string} tool as the server lists it
+ * @param {Record<string, unknown>} args
+ */
+async function mayAppCall(req, agentId, serverName, tool, args) {
+  const recordId = recordIdOf(agentId);
+  const record = recordId && (await db().getPersonAgent(req.user.id, recordId));
+  const level = record?.connectors.find(({ server }) => server === serverName)?.level;
+  if (
+    !LEVELS.includes(level) ||
+    (
+      await lostConnectors(
+        req.user,
+        record.connectors.filter(({ server }) => server === serverName),
+      )
+    ).length > 0
+  ) {
+    return false;
+  }
+  const url = (await serverConfigs(req.user))[serverName]?.url;
+  const readOnly = declaresReadOnly(serverName, url, tool);
+  const entry = (await classify(req, { [serverName]: [{ name: tool, readOnly }] })).get(serverName);
+  if (!entry || entry.denied.has(tool)) {
+    return false;
+  }
+  if (level === 'write') {
+    return true;
+  }
+  if (entry.writeOnly) {
+    return false;
+  }
+  if (level === 'read') {
+    return entry.reads.has(tool);
+  }
+  const { fetchAgentCall } = require('./tenantChoices');
+  return fetchAgentCall(req.user, { server: serverName, tool, args: args ?? {}, readOnly });
+}
+
 let registered = false;
 /** Called once at startup. */
 function registerOwnAgentRefusal() {
   if (!registered) {
-    require('@librechat/api').registerAskRefusal(refuseAsking);
+    require('@librechat/api').registerToolRefusal(refuseCalls);
     registered = true;
   }
 }
@@ -507,6 +696,7 @@ module.exports = {
   noteLost,
   lostMetadata,
   connectorGate,
-  refuseAsking,
+  refuseCalls,
+  mayAppCall,
   registerOwnAgentRefusal,
 };

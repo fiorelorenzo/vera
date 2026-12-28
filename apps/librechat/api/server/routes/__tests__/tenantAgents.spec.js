@@ -21,7 +21,9 @@ jest.mock('~/server/services/MCP', () => ({
   resolveAllMcpConfigs: (...args) => mockConfigs(...args),
   getMCPSetupData: async () => ({}),
 }));
-jest.mock('~/server/services/tenantMcpCall', () => ({ needsSignIn: async () => false }));
+jest.mock('~/server/services/tenantMcpCall', () => ({
+  statusOf: async () => ({ authorizationState: 'authorized' }),
+}));
 /* What the person's connectors list, and what Settings says of it: the levels of the options come from the two. */
 const mockTools = (server) =>
   Object.fromEntries(
@@ -36,7 +38,9 @@ jest.mock('~/server/services/Config', () => ({
 }));
 jest.mock('~/server/services/Tools/mcp', () => ({ reinitMCPServer: async () => null }));
 jest.mock('~/server/services/tenantChoices', () => ({
-  fetchAgentConnectorTools: async () => ({ crm: { reads: ['get_x'], denied: [] } }),
+  fetchAgentConnectorTools: async () => ({
+    crm: { reads: ['get_x'], prepares: ['get_x', 'draft_x'], judged: [], denied: [] },
+  }),
 }));
 /* The permission service's imports reach the app's configuration, which these specs have none of. */
 jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));

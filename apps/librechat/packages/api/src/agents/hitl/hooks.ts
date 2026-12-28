@@ -149,18 +149,22 @@ export function buildToolApprovalHooks(
 }
 
 /**
- * TENANT-ONLY: why a call the run would ask about is refused instead, or undefined to let it ask. Asked only of a call
- * some hook answered `ask` for, so it can only tighten.
+ * TENANT-ONLY: why a call of the run does not run, or undefined to leave it to the hooks. Asked of every call, and again
+ * with `asking` where some hook would ask about it.
  */
-export type AskRefusal = (
+export type ToolRefusal = (
   input: Parameters<ToolApprovalHook>[0],
+  asking: boolean,
 ) => Promise<string | undefined> | string | undefined;
 
-const registeredRefusals: ((context: ToolApprovalHookContext) => AskRefusal | undefined)[] = [];
+const registeredRefusals: ((context: ToolApprovalHookContext) => ToolRefusal | undefined)[] = [];
 
-/** TENANT-ONLY: registers a refusal (process-wide, once at startup); returns what removes it. */
-export function registerAskRefusal(
-  factory: (context: ToolApprovalHookContext) => AskRefusal | undefined,
+/**
+ * TENANT-ONLY: registers a refusal (process-wide, once at startup); returns what removes it. It can only deny, so unlike a
+ * registered hook it makes no run one that could pause (`admission.ts`).
+ */
+export function registerToolRefusal(
+  factory: (context: ToolApprovalHookContext) => ToolRefusal | undefined,
 ): () => void {
   registeredRefusals.push(factory);
   return () => {
@@ -172,10 +176,10 @@ export function registerAskRefusal(
 }
 
 /** TENANT-ONLY: the refusals of one run. */
-export function buildAskRefusals(context: ToolApprovalHookContext): AskRefusal[] {
+export function buildToolRefusals(context: ToolApprovalHookContext): ToolRefusal[] {
   return registeredRefusals
     .map((factory) => factory(context))
-    .filter((refusal): refusal is AskRefusal => refusal != null);
+    .filter((refusal): refusal is ToolRefusal => refusal != null);
 }
 
 /** Whether any resolved hook matcher can run for one of the supplied tool names. */

@@ -15,7 +15,11 @@ import {
   resolveEffectiveAppServerConfig,
 } from '../apps';
 import { MCPAuthenticationRefreshError, MCPAuthenticationRejectedError } from '../errors';
-import { createMCPAppBindingCodec, projectMCPAppRuntimeTarget } from '../apps/binding';
+import {
+  mcpAppBindingAgent,
+  createMCPAppBindingCodec,
+  projectMCPAppRuntimeTarget,
+} from '../apps/binding';
 import { OpenIDReauthRequiredError } from '~/utils/oidc';
 import { getPluginAuthMap } from '~/agents/auth';
 
@@ -48,6 +52,19 @@ describe('MCP App server bindings', () => {
     connectionTarget,
     runtimeTarget: projectMCPAppRuntimeTarget(connectionTarget.serverConfig),
   };
+
+  it('names the agent of a view it was signed for, and holds to that name', () => {
+    const codec = createMCPAppBindingCodec('secret');
+    const agentId = 'agent_own_0123456789abcdef01234567';
+    const binding = codec.create({ ...subject, agentId });
+
+    expect(mcpAppBindingAgent(binding)).toBe(agentId);
+    expect(codec.verify(binding, subject)).toBe(true);
+    expect(codec.verify(binding.replace('0123', '9999'), subject)).toBe(false);
+    /* Cut back to a binding of no agent, its signature no longer holds. */
+    expect(codec.verify(`v1.${binding.split('.')[2]}`, subject)).toBe(false);
+    expect(mcpAppBindingAgent(codec.create(subject))).toBeUndefined();
+  });
 
   it('validates only the same opaque user, config, and resolved runtime target', () => {
     const codec = createMCPAppBindingCodec('secret');

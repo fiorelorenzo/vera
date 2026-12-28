@@ -1714,6 +1714,12 @@ async function loadToolDefinitionsWrapper({
   const hasFileSearch = filteredTools.includes(Tools.file_search);
   const hasExecuteCode = filteredTools.includes(Tools.execute_code);
 
+  /** TENANT-ONLY: an own agent is told which of its connectors could not be checked, so it does not answer as if it had looked. */
+  const unchecked = await levels?.unchecked();
+  if (unchecked) {
+    dynamicToolContextMap.own_agent_unchecked = unchecked;
+  }
+
   if (hasWebSearch) {
     toolContextMap[Tools.web_search] = buildWebSearchContext();
     dynamicToolContextMap[Tools.web_search] = buildWebSearchDynamicContext(req.turnStartedAt);

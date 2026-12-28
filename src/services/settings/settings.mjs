@@ -30,7 +30,7 @@ import { keepOutside } from "./outside.mjs";
 import { canSend } from "./tool-levels.mjs";
 import { isForeignVoiceFile, isMine, isPersonal, ownerOf, refsOfPersonal, touchesOwned, withoutPersonal } from "./personal.mjs";
 import { createConnections } from "./connections.mjs";
-import { agentConnectorTools } from "./agent-connectors.mjs";
+import { agentConnectorCall, agentConnectorTools } from "./agent-connectors.mjs";
 import { initiativeReads, initiativeSources, listedByRound, toolUse } from "./initiative-sources.mjs";
 import { createMachineConnectors } from "./machine-connectors.mjs";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
@@ -223,6 +223,13 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     const { tenant } = await current();
     if (tenant === null) return { servers: {} };
     return agentConnectorTools(tenant, caller, body, readWatch(stateDir));
+  }
+
+  /** Whether an agent that reads and prepares may make one call (`agent-connectors.mjs`); not while the file does not load. */
+  async function agentCall(caller, body) {
+    const { tenant } = await current();
+    if (tenant === null) return { prepares: false };
+    return agentConnectorCall(tenant, caller, body, readWatch(stateDir));
   }
 
   /**
@@ -1475,5 +1482,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   /** Runs `fn` under the lock every change holds, so nothing writes the tenant file or its history meanwhile. */
   const exclusive = (fn) => lock.run(fn);
 
-  return { exclusive, ownChanges, clientUploads, googleNameTaken, signIn, face, initiative, initiativeProbes, initiativeToolReads, agentConnectors, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { exclusive, ownChanges, clientUploads, googleNameTaken, signIn, face, initiative, initiativeProbes, initiativeToolReads, agentConnectors, agentCall, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }
