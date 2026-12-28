@@ -30,7 +30,7 @@ export const PERSON = {
   "code-reports": { of: "code-reports", field: "userId", holds: "memory", files: [], why: "findings of their research" },
   "research-allowance": { of: "research-allowance", field: "userId", holds: "memory", files: [], why: "what of the hour's allowance they used" },
   skills: { of: "skills", field: "directory", holds: "key", files: ["skills", "learner.json", "learner.log.jsonl", "sources.json"], why: "`people/<key>/`, their library, the learner's notes of their chats and when a repository they imported was last read" },
-  memory: { of: "memory", field: "bank", holds: "key", files: ["memory-cleanup", "memory-pause", "themes", "conflicts", "map", "marks", "state.json", "digest.json"], why: "their bank and what the cleanup keeps of it; the group's bank is the installation's" },
+  memory: { of: "memory", field: "bank", holds: "key", files: ["memory-cleanup", "memory-pause", "themes", "conflicts", "map", "marks", "state.json", "digest.json", "own-key-told.json"], why: "their bank and what the cleanup keeps of it; the group's bank is the installation's" },
   "browser-profiles": { of: "browsers", field: "owner", holds: "email", files: ["browser-profiles.json", "lock.json"], why: "a profile made in Settings; a mounted one is its server's `owner` in the tenant file, and one of the box's own the installation's" },
   "own-keys": { of: "linked-accounts", field: "key", holds: "string", files: ["own-keys.json"], why: "their own model keys; GitHub sign-ins are in the head's database" },
   "sealing-keys": { of: "sealing-keys", field: "names", holds: "string", files: [], why: "the key their own secrets are sealed with, known by their account id and addresses; the installation's is nobody's" },

@@ -55,6 +55,8 @@ describe('the report', () => {
     folder = mkdtempSync(join(tmpdir(), 'owner-'));
     file = join(folder, 'report.jsonl');
     process.env.VERA_OWNER_REPORT = file;
+    /* What is reported and lets the query run is the subject here; refusing has its own spec. */
+    delete process.env.VERA_OWNER_REFUSE;
     resetOwnerReport();
     server = await MongoMemoryServer.create();
     await mongoose.connect(server.getUri());

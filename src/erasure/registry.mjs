@@ -75,8 +75,8 @@ export const STORES = [
   // ---- services --------------------------------------------------------------------------------------------------
   {
     id: "memory", export: "their own memory archive: what is remembered, observations and summaries", by: "memory-gate", how: "erase",
-    holds: "their own memory archive (Hindsight bank), the cleanup's themes, conflicts, map and state of it, and their memory pause",
-    services: ["memory-gate", "memory-map", "hindsight", "hindsight-relay", "hindsight-loopback"], backup: ["hindsight", "compose:hindsight-data"], volumes: ["hindsight-data"], state: ["memory-cleanup", "memory-pause", "themes", "conflicts", "map", "marks", "state.json", "digest.json"],
+    holds: "their own memory archive (Hindsight bank), the cleanup's themes, conflicts, map and state of it, their memory pause, and that they were told their own key was refused",
+    services: ["memory-gate", "memory-map", "hindsight", "hindsight-relay", "hindsight-loopback"], backup: ["hindsight", "compose:hindsight-data"], volumes: ["hindsight-data"], state: ["memory-cleanup", "memory-pause", "themes", "conflicts", "map", "marks", "state.json", "digest.json", "own-key-told.json"],
   },
   // `desktops` is the directory of their open desktops' documents and `drafts` (`draft.json`) of what was saved in one and not copied back; no backup holds either (`coding-data.mjs`, `BACKUP_LEFT_OUT`).
   { id: "files", export: "their workspace files, their trash and what was saved in a desktop and not copied back; not the home of their sandbox runs, which may hold keys a run used, nor what an open desktop holds in memory", by: "workspace", how: "erase", holds: "their workspace files and their trash, the home of their sandbox runs, the documents of their open desktops and the drafts of what was saved in one; runs in progress are stopped and desktops closed", services: ["workspace"], backup: ["workspace"], state: ["meta.json", "desktops", "drafts", "draft.json"] },

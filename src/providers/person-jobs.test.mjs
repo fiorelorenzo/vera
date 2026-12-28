@@ -171,6 +171,9 @@ test("the voice of the conversation, named by the job or by the signed identity,
   }
 });
 
+/** The product's vendor as these tests list it: at the address the model double answers on. */
+const VENDOR = { id: "vendor-anthropic", kind: "anthropic", models: [{ id: "claude-opus-5" }, { id: "claude-haiku-4-5" }] };
+
 test("a person account's job is paid by their own key or waits: no grant, no plan and no key of the installation's pays it", async () => {
   const stranger = { userId: "f".repeat(24), address: "pat@outside.test", outside: true };
   for (const [provider, ref] of [[ANTHROPIC, "anthropic/claude-sonnet-5"], [CLAUDE_PLAN, "claude-plan/claude-sonnet-4-6"]]) {
@@ -192,17 +195,18 @@ test("a person account's job is paid by their own key or waits: no grant, no pla
   }
 });
 
-test("a person account with their own key pays with it, and the job waits once it is removed", async () => {
+test("a person account with their own key pays with it, on that vendor's smallest model, and the job waits once it is removed", async () => {
   const stranger = { userId: "f".repeat(24), address: "pat@outside.test", outside: true };
-  const ref = "anthropic/claude-sonnet-5";
-  const tenant = serviceTenant({ providers: [ANTHROPIC], model: ref });
+  const tenant = serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5" });
   const model = fakeModels();
-  const people = { [stranger.address]: { ref, ownKey: { own: true, key: "pat-own-key" } } };
-  const double = personJobsDouble({ tenant, aud: "skills", model, people });
+  const people = { [stranger.address]: { ownKey: { own: true, key: "pat-own-key" } } };
+  const double = personJobsDouble({ tenant, aud: "memory", model, people, vendors: [VENDOR] });
   try {
-    const session = await double.jobs.open({ job: "skills", person: stranger });
+    const session = await double.jobs.open({ job: "memory", person: stranger });
     await session.call({ messages: ASK });
+    assert.equal(session.modelId, "claude-haiku-4-5");
     assert.deepEqual([...new Set(double.asked.map((ask) => ask.version))], ["v3"], "the service says it asks for somebody outside");
+    assert.deepEqual([...new Set(double.asked.map((ask) => ask.path))], ["/v1/accounts/own-key"], "no model, grant or plan of the installation is asked for");
     people[stranger.address].ownKey = { own: false };
     await assert.rejects(session.call({ messages: ASK }), { name: "JobWaitingError", reason: "own_key_needed" });
     assert.deepEqual(model.calls.map((call) => call.headers["x-api-key"]), ["pat-own-key"]);

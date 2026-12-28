@@ -120,6 +120,7 @@
 //   POST   /v1/accounts/keys             { provider, key } the caller's own API key of a provider, tried with one small call and kept sealed: { provider }; 422 `own_key_<why>` when the provider refuses it
 //   DELETE /v1/accounts/keys/:provider   removes the caller's own key of that provider
 //   GET    /v1/accounts/own-key?provider=  { provider, own: false } | { provider, own: true, key } | { provider, own: true, off: true, reason }: what a call of the caller's on that provider spends. The raw key, so a closed list of askers: the head's model client (an identity signed for `own-key` alone, never the `settings` one it signs for a browser's calls) and the host services of `SERVICE_CALLERS`, each with its own bearer and identity
+//   A person account (an identity signed for `own-keys`, `outside`) reaches `GET /v1/accounts` (their keys and the vendors alone), `POST /v1/accounts/keys` and `DELETE /v1/accounts/keys/:provider`, and nothing else.
 //   GET    /v1/accounts/own-key-holders  { holders: [{ userId, providers }] }: who keeps a key of their own, as ids only. The head's bearer alone, no identity: the head asks at its start, to note the people its record has lost
 //
 // A request body is JSON of at most 4 MB and is never logged (the log line holds the method, the path and the status); a response is never cached.
@@ -141,6 +142,8 @@ export const REPOSITORY_CALLERS = Object.freeze([
 ]);
 /** The audience of the identity the head signs to read a person's own key for its model client (`ownKey.ts`). */
 const OWN_KEY_AUDIENCE = "own-key";
+/** What the head signs for a person account's browser: their own keys, which is all of this service they reach. */
+const OUTSIDE_AUDIENCE = "own-keys";
 const LINK = /^[A-Za-z0-9_-]{8,40}$/;
 const OBJECT_ID = /^[0-9a-f]{24}$/;
 
@@ -154,7 +157,8 @@ export const SERVICE_CALLERS = Object.freeze([
   { aud: "skills", accepts: ["skills"], signer: "skills", credential: "SKILLS_API_KEY", job: "skills" },
   { aud: "projects", accepts: ["projects"], signer: "projects", credential: "PROJECTS_API_KEY", job: "skills" },
   // The memory gate asks for the work on one person's archive; its bearer is the key the head presents to it, which no tenant file declares (`gate-key.mjs`).
-  { aud: "memory", accepts: ["memory"], signer: "memory", credential: "MEMORY_GATE_KEY", job: "memory" },
+  // `outsiders`: it works on a person account's archive too, and reads the key of their own that pays for it; no model or account of the installation's.
+  { aud: "memory", accepts: ["memory"], signer: "memory", credential: "MEMORY_GATE_KEY", job: "memory", outsiders: true },
 ]);
 const ID = /^[0-9a-zA-Z-]{7,64}$/;
 const REF = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
@@ -300,7 +304,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         const jobRoute = req.method === "GET" && accounts !== undefined && (url.pathname === "/v1/accounts/model" || url.pathname === "/v1/accounts/route" || url.pathname === "/v1/accounts/own-key");
         const service = jobRoute && given ? SERVICE_CALLERS.find((entry) => { const own = serviceKey(entry.credential); return own !== "" && sameSecret(given, own); }) : undefined;
         if (service) {
-          const forwarded = identify(req.headers, service.accepts, service.signer ? ["head", service.signer] : ["head"]);
+          const forwarded = identify(req.headers, service.accepts, service.signer ? ["head", service.signer] : ["head"], service.outsiders === true && url.pathname === "/v1/accounts/own-key");
           if (!forwarded.ok) throw new HttpError(forwarded.status, forwarded.reason, forwarded.status === 401 ? "unauthorized" : "forbidden");
           who = forwarded.caller.email ?? null;
           signedBy = forwarded.caller.via ?? null;
@@ -319,10 +323,21 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       if (req.method === "GET" && url.pathname === "/v1/accounts/own-key-holders") return send(200, { holders: accounts?.keys ? await accounts.keys.holders() : [] });
       // The head's model client alone reads a key under the head's bearer: the identity it signs for that question opens it, and no other.
       if (accounts !== undefined && req.method === "GET" && url.pathname === "/v1/accounts/own-key") {
-        const spender = identify(req.headers, OWN_KEY_AUDIENCE);
+        const spender = identify(req.headers, OWN_KEY_AUDIENCE, ["head"], true);
         if (!spender.ok) throw new HttpError(spender.status, spender.reason, spender.status === 401 ? "unauthorized" : "forbidden");
         who = spender.caller.email ?? null;
         return send(200, await ownKeyOf(spender.caller, url.searchParams.get("provider")));
+      }
+      // A person account: their own keys of the product's vendors, listed, added (which tries them) and removed. Every other route refuses them.
+      const keyRoute = accounts?.keys !== undefined && accounts.keys !== null && /^\/v1\/accounts(\/keys(\/[^/]+)?)?$/.test(url.pathname);
+      const person = keyRoute ? identify(req.headers, OUTSIDE_AUDIENCE, ["head"], true) : null;
+      if (person?.ok && person.caller.outside) {
+        who = person.caller.address;
+        const seg = url.pathname.split("/").slice(2);
+        if (seg.length === 1 && req.method === "GET") return send(200, { proxy: { state: "off" }, services: [], accounts: [], keys: await accounts.keys.own(person.caller) });
+        if (seg.length === 2 && req.method === "POST") return send(200, await accounts.keys.add(person.caller, await readJson(req)));
+        if (seg.length === 3 && req.method === "DELETE") return send(200, await accounts.keys.remove(person.caller, seg[2]));
+        throw new HttpError(404, "not found", "not_found");
       }
       const identity = identify(req.headers);
       if (!identity.ok) throw new HttpError(identity.status, identity.reason, identity.status === 401 ? "unauthorized" : "forbidden");

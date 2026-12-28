@@ -26,7 +26,7 @@ describe('organization-owned Slack workspaces', () => {
   const userId = '000000000000000000000001';
   const scopes = ['app_mentions:read', 'chat:write'];
   const scoped = <T>(id: string | undefined, task: () => Promise<T>) =>
-    tenantStorage.run({ tenantId: id }, task);
+    tenantStorage.run({ tenantId: id, installation: 'timed-job' }, task);
   const start = (hash: string, extra = {}) =>
     store.startInstall({
       stateHash: hash,

@@ -64,7 +64,8 @@ let fakeNow: number | undefined;
 let interactive: Pick<BackgroundResponsesHost, 'readInteractiveReview' | 'submitInteractiveReview'>;
 const tenantId = 'tenant-channel-authority';
 const token = 'test-channel-service-bearer-32-characters';
-const scoped = (work: () => Promise<void>) => () => tenantStorage.run({ tenantId }, work);
+const scoped = (work: () => Promise<void>) => () =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, work);
 const value = <T>(result: ChannelIdentityResult<T>): T => {
   if (!result.ok) throw new Error(result.error.code);
   return result.value;
@@ -101,7 +102,7 @@ beforeEach(async () => {
       models.Message.deleteMany({}),
     ]);
   });
-  await tenantStorage.run({ tenantId }, async () => {
+  await tenantStorage.run({ tenantId, installation: 'timed-job' }, async () => {
     users = await models.User.create([
       { email: 'a@example.test', name: 'Account A', role: 'USER' },
       { email: 'b@example.test', name: 'Account B', role: 'USER' },
@@ -511,7 +512,7 @@ it(
 it.each(['per_user', 'shared'] as const)(
   'keeps native review private and actor-bound in %s mode, including same-account thread participants',
   (mode) =>
-    tenantStorage.run({ tenantId }, async () => {
+    tenantStorage.run({ tenantId, installation: 'timed-job' }, async () => {
       if (mode === 'shared')
         await models.AgentChannel.updateOne(
           { channelId: 'channel' },
@@ -1658,7 +1659,7 @@ it(
     const api = express();
     api.use(express.json());
     api.use((_req, _res, next) => {
-      tenantStorage.run({ tenantId }, next);
+      tenantStorage.run({ tenantId, installation: 'timed-job' }, next);
     });
     api.use(async (req, res, next) => {
       await authenticate(req as ApiKeyAuthRequest, res, next);

@@ -58,7 +58,7 @@ beforeEach(async () => {
   app.use(express.json());
   app.use('/ui', (req, _res, next) => {
     Object.assign(req, { user: { id: req.get('x-test-user') ?? owner, tenantId } });
-    tenantStorage.run({ tenantId }, async () => next());
+    tenantStorage.run({ tenantId, installation: 'timed-job' }, async () => next());
   });
   app.get('/ui/:agentId/channels', handlers.list);
   app.post('/ui/:agentId/channels', handlers.create);
@@ -96,7 +96,9 @@ it('persists encrypted credentials and returns them only through the authenticat
   const id = await createChannel();
   const active = await activation(id).expect(200);
   expect(JSON.stringify(active.body)).not.toMatch(/xoxb-|sk-test-|encrypted|apiKeyId/);
-  const stored = await tenantStorage.run({ tenantId }, async () => db.getAgentChannel(id));
+  const stored = await tenantStorage.run({ tenantId, installation: 'timed-job' }, async () =>
+    db.getAgentChannel(id),
+  );
   expect(stored?.tenantId).toBe(tenantId);
   expect(stored?.encryptedBotToken).toMatch(/^v3:/);
   expect(stored).not.toHaveProperty('encryptedApiKey');
@@ -127,7 +129,9 @@ it('rejects creator changes and unsupported credential modes before activation',
     .set('x-test-user', '507f1f77bcf86cd799439012')
     .send({ slack: { botToken: 'xoxb-local-test', appId: 'ATEST' } })
     .expect(404);
-  expect(await tenantStorage.run({ tenantId }, () => db.getAgentChannel(id))).toMatchObject({
+  expect(
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () => db.getAgentChannel(id)),
+  ).toMatchObject({
     status: 'pending_install',
   });
 });
@@ -204,7 +208,9 @@ it('isolates durable thread mappings and denies disabled channels', async () => 
     .get(`/service/slack/${tenantId}/${id}`)
     .set('Authorization', `Bearer ${serviceToken}`)
     .expect(404);
-  expect(await tenantStorage.run({ tenantId }, () => db.getAgentChannel(id))).toMatchObject({
+  expect(
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () => db.getAgentChannel(id)),
+  ).toMatchObject({
     status: 'disabled',
   });
 });
@@ -229,7 +235,7 @@ it('leaves a failed deletion closed and retryable without allowing reactivation'
 it('returns a safe deleting state while a persisted run is still active', async () => {
   const id = await createChannel();
   await activation(id).expect(200);
-  await tenantStorage.run({ tenantId }, () =>
+  await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
     mongoose.models.ChannelRun.create({
       tenantId,
       channelId: id,
@@ -252,7 +258,9 @@ it('returns a safe deleting state while a persisted run is still active', async 
     .get(`/service/slack/${tenantId}/${id}`)
     .set('Authorization', `Bearer ${serviceToken}`)
     .expect(404);
-  expect(await tenantStorage.run({ tenantId }, () => db.getAgentChannel(id))).toMatchObject({
+  expect(
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () => db.getAgentChannel(id)),
+  ).toMatchObject({
     status: 'deleting',
   });
 });
@@ -263,11 +271,17 @@ it('retains the deleting parent when dependent feedback cleanup fails', async ()
   cleanup.mockRejectedValueOnce(new Error('temporary database failure'));
   try {
     await request(app).delete(`/ui/agent-test/channels/${id}`).expect(503);
-    const stored = await tenantStorage.run({ tenantId }, () => db.getAgentChannel(id));
+    const stored = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
+      db.getAgentChannel(id),
+    );
     expect(stored?.status).toBe('deleting');
     await activation(id).expect(409);
     await request(app).delete(`/ui/agent-test/channels/${id}`).expect(204);
-    expect(await tenantStorage.run({ tenantId }, () => db.getAgentChannel(id))).toBeNull();
+    expect(
+      await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
+        db.getAgentChannel(id),
+      ),
+    ).toBeNull();
   } finally {
     cleanup.mockRestore();
   }
@@ -285,9 +299,13 @@ it.each([undefined, '', '   '])(
       .send({ slack: { botToken: 'xoxb-local-test', appId: 'ATEST', signingSecret } })
       .expect(400);
     expect(verify).not.toHaveBeenCalled();
-    expect((await tenantStorage.run({ tenantId }, () => db.getAgentChannel(id)))?.status).toBe(
-      'pending_install',
-    );
+    expect(
+      (
+        await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
+          db.getAgentChannel(id),
+        )
+      )?.status,
+    ).toBe('pending_install');
   },
 );
 

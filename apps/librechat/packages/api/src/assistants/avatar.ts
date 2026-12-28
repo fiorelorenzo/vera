@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, installationWork, runAsPerson } from '@librechat/data-schemas';
 import { FileContext } from 'librechat-data-provider';
 import type { LeaseDeps, LeaseOptions } from '../admin/lease';
 import { getSafeErrorMetadata } from '../utils/errors';
@@ -71,7 +71,11 @@ export async function commitAssistantAvatar<TRequest extends AvatarRequest, TAss
       await fence();
       const avatar = await uploadAvatar();
       await fence();
-      const updated = await deps.updateAssistantAvatar(query, avatar, identity);
+      /* TENANT-ONLY: the caller's author check said this person may set this avatar; the reference, and the picture it
+         replaces, may be somebody else's. */
+      const updated = await installationWork('grant-check', () =>
+        deps.updateAssistantAvatar(query, avatar, identity),
+      );
       if (!updated) {
         throw new Error('Assistant avatar reference was not updated');
       }
@@ -86,11 +90,13 @@ export async function commitAssistantAvatar<TRequest extends AvatarRequest, TAss
         return assistant;
       }
       try {
-        const files = await deps.getFiles(
-          { filepath: oldAvatar.filepath, context: FileContext.avatar },
-          null,
-          null,
-          2,
+        const files = await installationWork('grant-check', () =>
+          deps.getFiles(
+            { filepath: oldAvatar.filepath, context: FileContext.avatar },
+            null,
+            null,
+            2,
+          ),
         );
         // Provider metadata alone is not authority to delete another user's file.
         if (files?.length !== 1) {
@@ -113,11 +119,13 @@ export async function commitAssistantAvatar<TRequest extends AvatarRequest, TAss
         const ownerRequest = { ...req, user: { ...req.user, id: ownerId, _id: ownerId } };
         await fence();
         await deleteFile(ownerRequest, file);
-        await deps.deleteFileByFilter({
-          file_id: file.file_id,
-          filepath: file.filepath,
-          user: ownerId,
-        });
+        await runAsPerson(ownerId, () =>
+          deps.deleteFileByFilter({
+            file_id: file.file_id,
+            filepath: file.filepath,
+            user: ownerId,
+          }),
+        );
       } catch (error) {
         logger.warn(
           '[assistantAvatar] Replaced avatar cleanup failed',

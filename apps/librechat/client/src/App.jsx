@@ -12,6 +12,7 @@ import WakeLockManager from '~/components/System/WakeLockManager';
 import QueryDevtoolsGate from '~/components/QueryDevtoolsGate';
 import ReducedMotion from '~/components/System/ReducedMotion';
 import LanguageSync from '~/components/System/LanguageSync';
+import OwnerRefusalNotice from '~/components/System/OwnerRefusalNotice';
 import ThemeColorSync from '~/components/System/ThemeColorSync';
 import DeploymentTheme from '~/Providers/DeploymentTheme';
 import UiScaleSync from '~/components/System/UiScaleSync';
@@ -92,6 +93,7 @@ const App = () => {
                       </FilesHostProvider>
                       <WakeLockManager />
                       <QueryDevtoolsGate />
+                      <OwnerRefusalNotice />
                       <Toast />
                       <ToastViewport />
                     </DndProvider>

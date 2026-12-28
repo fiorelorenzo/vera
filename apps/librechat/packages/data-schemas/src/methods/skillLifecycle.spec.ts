@@ -286,7 +286,7 @@ describe('Skill deletion journal', () => {
       }),
     ).rejects.toMatchObject({ code: 'SKILL_DELETING' });
 
-    await tenantStorage.run({ tenantId: 'tenant-b' }, async () => {
+    await tenantStorage.run({ tenantId: 'tenant-b', installation: 'timed-job' }, async () => {
       expect(await lifecycle.beginSkillDeletion(skill.id)).toBeNull();
       expect(await lifecycle.getSkillDeletion(skill.id)).toBeNull();
       expect(await lifecycle.getSkillUploadIntent('tenant-a-intent')).toBeNull();

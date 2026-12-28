@@ -15,7 +15,8 @@ import {
 import { resolveModelTransportTimeouts } from '~/agents/config';
 import { getOpenAIEndpointParameters } from './parameters';
 import { resolveEndpointRuntime } from '~/types';
-import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
+import { markOwnKey, ownKeyFor, spendsOwnKeyOnly } from '~/utils/ownKey'; // TENANT-ONLY
+import { initializeOwnVendor } from '../ownVendor'; // TENANT-ONLY
 import { validateEndpointURL } from '~/auth';
 import { getOpenAIConfig } from './config';
 
@@ -51,6 +52,15 @@ export async function initializeOpenAI(
 ): Promise<InitializeResultBase> {
   const { endpoint, model_parameters, db, signal } = params;
   const { appConfig, user, requestBody } = resolveEndpointRuntime(params);
+  /** TENANT-ONLY: a person account's client is their own key at the vendor's address, from nothing configured here. */
+  if (user != null && spendsOwnKeyOnly(user)) {
+    return initializeOwnVendor({
+      user,
+      endpoint,
+      modelParameters: model_parameters,
+      signal: params.signal,
+    });
+  }
   const openAIConfig = appConfig?.endpoints?.[EModelEndpoint.openAI];
   const allConfig = appConfig?.endpoints?.all;
   const { PROXY, OPENAI_API_KEY, AZURE_API_KEY } = process.env;
@@ -210,7 +220,7 @@ export async function initializeOpenAI(
 
   const options: InitializeResultBase = getOpenAIConfig(apiKey, finalClientOptions, endpoint);
   if (ownKey != null) {
-    markOwnKey(options.llmConfig, { user, endpoint, model: modelName });
+    markOwnKey(options.llmConfig);
   }
   if (clientOptions.azure) {
     options.azureOptions = { ...clientOptions.azure };

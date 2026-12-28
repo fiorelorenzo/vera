@@ -1,9 +1,11 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/develop/identity.md ("Queries that name no owner").
  *
- * Says where a query or a write of a person's or a shared collection names no owner, and changes nothing: the query runs as it
- * was asked. Off unless `VERA_OWNER_REPORT` is `true` (one warning a place) or an absolute path (one JSON line a place, appended
- * to that file). A report holds the collection, the operation and the calling files, never a filter or a record.
+ * Says where a query or a write of a person's or a shared collection names no owner and, where the installation asked for it,
+ * refuses it. The report changes nothing: the query runs as it was asked. It is off unless `VERA_OWNER_REPORT` is `true` (one
+ * warning a place) or an absolute path (one JSON line a place, appended to that file). `VERA_OWNER_REFUSE=true` turns the
+ * report on too, and a query it would list, asked inside a tenant, throws `OwnerRefusedError` before it runs. A report holds
+ * the collection, the operation and the calling files, never a filter or a record.
  */
 import { AsyncLocalStorage } from 'async_hooks';
 import { appendFileSync, existsSync, readFileSync } from 'fs';
@@ -25,6 +27,51 @@ export interface OwnerReport {
   who: 'person' | 'nobody';
   place: string;
   via?: string;
+  /** The query did not run. */
+  refused?: true;
+}
+
+/** What a person is told, as it stands, wherever a refusal reaches them. */
+export const OWNER_REFUSAL =
+  "Vera stopped this to keep each person's data apart. Nothing of yours was lost. Tell whoever runs Vera.";
+
+/** A query refused for naming no owner. It never ran. */
+export class OwnerRefusedError extends Error {
+  readonly code = 'OWNER_UNNAMED';
+  /* What `ErrorController` answers with: the plain sentence, not the collection or the place. */
+  readonly statusCode = 500;
+  readonly body: { code: string; message: string } = { code: this.code, message: OWNER_REFUSAL };
+
+  constructor(
+    readonly collection: string,
+    readonly operation: string,
+    readonly place: string,
+  ) {
+    super(`${OWNER_REFUSAL} (refused ${operation} of ${collection} at ${place})`);
+    this.name = 'OwnerRefusedError';
+  }
+}
+
+/** Whether a failure is a refused query, as the error itself or as the answer or record that carries its words. */
+export function isOwnerRefusal(failure: unknown): boolean {
+  if (typeof failure === 'string') {
+    return failure.includes(OWNER_REFUSAL);
+  }
+  const { code, message } = (failure ?? {}) as { code?: unknown; message?: unknown };
+  return (
+    code === 'OWNER_UNNAMED' || (typeof message === 'string' && message.includes(OWNER_REFUSAL))
+  );
+}
+
+/** Whether anything was refused while a request was being answered, for `watchOwnerRefusals`. */
+const watched = new AsyncLocalStorage<{ refused: boolean }>();
+
+/**
+ * Runs `work` and marks `seen.refused` when a query of it, or of what it starts, was refused. A handler that catches the
+ * error and answers with what it has would read as the person's data being gone.
+ */
+export function watchOwnerRefusals<T>(seen: { refused: boolean }, work: () => T): T {
+  return watched.run(seen, work);
 }
 
 /** Where the call that is running was made, kept on the query or the document it made. */
@@ -36,7 +83,9 @@ const callSite = new AsyncLocalStorage<Error>();
 const LINE = { event_name: CONTEXT_FREE_EVENT };
 
 let target: string | null | undefined;
-const seenStacks = new Set<string>();
+let refusing: boolean | undefined;
+/** By stack, the report made for it, or null where an exception covers it: the frames are read once. */
+const seenStacks = new Map<string, OwnerReport | null>();
 const seenPlaces = new Set<string>();
 const sourceMaps = new Map<string, SourceMap | null>();
 
@@ -47,8 +96,14 @@ function reportTarget(): string | null {
     if (raw && raw !== 'false' && target === null) {
       logger.warn('[owner] VERA_OWNER_REPORT is neither "true" nor an absolute path: off', LINE);
     }
+    /* What is refused is always listed. */
+    target ??= isOwnerRefusalOn() ? 'true' : null;
   }
   return target;
+}
+
+export function isOwnerRefusalOn(): boolean {
+  return (refusing ??= process.env.VERA_OWNER_REFUSE === 'true');
 }
 
 export function isOwnerReportOn(): boolean {
@@ -58,6 +113,7 @@ export function isOwnerReportOn(): boolean {
 /** Forgets the setting and the places said. For tests. */
 export function resetOwnerReport(): void {
   target = undefined;
+  refusing = undefined;
   seenStacks.clear();
   seenPlaces.clear();
 }
@@ -109,19 +165,21 @@ function frameOf(line: string): string | undefined {
   return `${file.replace(/^.*?\/(?:apps\/librechat|app)\//, '')}:${row}`;
 }
 
+/** The report of a call, listed once a place; null where an exception covers it. */
 function say(
   collection: string,
   operation: string,
   why: OwnerGap,
   who: OwnerReport['who'],
   site: Error,
-): void {
+  refused: boolean,
+): OwnerReport | null {
   const stack = site.stack ?? '';
-  const stackKey = `${collection}|${operation}|${why}|${who}|${stack}`;
-  if (seenStacks.has(stackKey)) {
-    return;
+  const stackKey = `${collection}|${operation}|${why}|${who}|${refused}|${stack}`;
+  const known = seenStacks.get(stackKey);
+  if (known !== undefined) {
+    return known;
   }
-  seenStacks.add(stackKey);
 
   const frames: string[] = [];
   for (const line of stack.split('\n')) {
@@ -137,6 +195,7 @@ function say(
     who,
     place: frames[0] ?? 'unknown',
     ...(frames[1] && { via: frames[1] }),
+    ...(refused && { refused }),
   };
   if (
     OWNER_EXCEPTIONS.some(
@@ -146,8 +205,22 @@ function say(
         frames.some((frame) => frame.startsWith(`${one.from}:`)),
     )
   ) {
-    return;
+    seenStacks.set(stackKey, null);
+    return null;
   }
+  seenStacks.set(stackKey, report);
+  list(report);
+  return report;
+}
+
+function sentence(verb: string, { collection, operation, why, who, place, via }: OwnerReport) {
+  return (
+    `[owner] ${verb} ${operation} of ${collection}: ${why}, asked by ${who} at ${place}` +
+    (via ? ` via ${via}` : '')
+  );
+}
+
+function list(report: OwnerReport): void {
   const key = JSON.stringify(report);
   if (seenPlaces.has(key)) {
     return;
@@ -163,11 +236,10 @@ function say(
       logger.warn(`[owner] cannot write ${to}: ${(error as Error).message}`, LINE);
     }
   }
-  logger.warn(
-    `[owner] would refuse ${operation} of ${collection}: ${why}, asked by ${who} at ${report.place}` +
-      (report.via ? ` via ${report.via}` : ''),
-    LINE,
-  );
+  /* A refusal has its own line, every time. */
+  if (!report.refused) {
+    logger.warn(sentence('would refuse', report), LINE);
+  }
 }
 
 /** The name of a model's collection, read and never queried. */
@@ -186,9 +258,13 @@ function judge(
   if (!owner) {
     return;
   }
-  /* A report is beside the query: whatever goes wrong in making one must not reach it. */
+  const context = tenantStorage.getStore();
+  /* Where no tenant is, the tenant rule refuses in strict mode and nothing is kept apart outside it. */
+  const refuses = isOwnerRefusalOn() && context?.tenantId !== undefined;
+  let refusal: OwnerRefusedError | undefined;
+  /* A report is beside the query: whatever goes wrong in making one must not reach it. A refusal that cannot be decided
+     lets nothing through. */
   try {
-    const context = tenantStorage.getStore();
     /* The installation's own work has said why: `installationWork`, or `runAsSystem` (listed in `config/system-calls.js`). */
     if (context?.installation || context?.tenantId === SYSTEM_TENANT_ID) {
       return;
@@ -207,9 +283,24 @@ function judge(
     if (filter !== undefined && isOpened(collection, made, filter, own)) {
       return;
     }
-    say(collection, operation, why, person ? 'person' : 'nobody', site ?? capture());
+    const who = person ? 'person' : 'nobody';
+    const report = say(collection, operation, why, who, site ?? capture(), refuses);
+    if (report && refuses) {
+      logger.error(sentence('refused', report), LINE);
+      const seen = watched.getStore();
+      if (seen) {
+        seen.refused = true;
+      }
+      refusal = new OwnerRefusedError(collection, operation, report.place);
+    }
   } catch (error) {
+    if (refuses) {
+      throw error;
+    }
     logger.debug(`[owner] could not report a query: ${(error as Error).message}`, LINE);
+  }
+  if (refusal) {
+    throw refusal;
   }
 }
 
@@ -335,6 +426,8 @@ export function reportSave(saved: object): void {
       return documentOwners(value);
     },
     (document as { [SITE]?: Error })[SITE] ?? callSite.getStore(),
+    /* A record its grant opened to be changed is saved as it is updated. */
+    document.isNew ? undefined : { _id: document.get('_id') },
   );
 }
 

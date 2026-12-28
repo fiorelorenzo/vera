@@ -28,6 +28,7 @@ const {
 } = require('~/server/services/Config');
 const { availableTools, toolkits } = require('~/app/clients/tools');
 const { requireJwtAuth } = require('~/server/middleware');
+const asAdministration = require('~/server/middleware/asAdministration');
 const db = require('~/models');
 
 const router = express.Router();
@@ -87,7 +88,13 @@ const catalogHandlers = createAdminConfigCatalogHandlers({
 });
 
 /** Config reads and writes stay open to an admin who has not accepted the terms. */
-router.use(allowBeforeTermsAcceptance, requireJwtAuth, requireAdminAccess, rejectUnsafeConfigKeys);
+router.use(
+  allowBeforeTermsAcceptance,
+  requireJwtAuth,
+  requireAdminAccess,
+  rejectUnsafeConfigKeys,
+  asAdministration,
+);
 
 router.get('/', handlers.listConfigs);
 router.get('/meta', handlers.getConfigMeta);

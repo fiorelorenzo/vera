@@ -31,25 +31,28 @@ test.describe('machine Skill management deletion', () => {
     await mongoose.connect(process.env.MONGO_URI!);
     createModels(mongoose);
     methods = createMethods(mongoose);
-    await tenantStorage.run({ tenantId: managementTenantId }, async () => {
-      await methods.initializeRoles();
-      await methods.seedDefaultRoles();
-      await methods.seedSystemGrants();
-      await mongoose.models.User.updateOne(
-        { _id: managementUserId },
-        {
-          $set: {
-            name: 'Skill Management E2E',
-            email: 'skill-management@example.test',
-            emailVerified: true,
-            provider: 'local',
-            role: 'ADMIN',
-            tenantId: managementTenantId,
+    await tenantStorage.run(
+      { tenantId: managementTenantId, installation: 'timed-job' },
+      async () => {
+        await methods.initializeRoles();
+        await methods.seedDefaultRoles();
+        await methods.seedSystemGrants();
+        await mongoose.models.User.updateOne(
+          { _id: managementUserId },
+          {
+            $set: {
+              name: 'Skill Management E2E',
+              email: 'skill-management@example.test',
+              emailVerified: true,
+              provider: 'local',
+              role: 'ADMIN',
+              tenantId: managementTenantId,
+            },
           },
-        },
-        { upsert: true },
-      );
-    });
+          { upsert: true },
+        );
+      },
+    );
   });
 
   test.afterAll(async () => {
@@ -96,8 +99,9 @@ test.describe('machine Skill management deletion', () => {
       data: { content: 'First version.' },
     });
     expect(firstPut.status(), await firstPut.text()).toBe(200);
-    const firstFile = await tenantStorage.run({ tenantId: managementTenantId }, () =>
-      methods.getSkillFileByPath(id, 'references/guide.md'),
+    const firstFile = await tenantStorage.run(
+      { tenantId: managementTenantId, installation: 'timed-job' },
+      () => methods.getSkillFileByPath(id, 'references/guide.md'),
     );
     expect(firstFile?.source).toBe('local');
     expect(firstFile?.filepath).toBeTruthy();
@@ -109,8 +113,9 @@ test.describe('machine Skill management deletion', () => {
       data: { content: 'Second version.' },
     });
     expect(secondPut.status(), await secondPut.text()).toBe(200);
-    const secondFile = await tenantStorage.run({ tenantId: managementTenantId }, () =>
-      methods.getSkillFileByPath(id, 'references/guide.md'),
+    const secondFile = await tenantStorage.run(
+      { tenantId: managementTenantId, installation: 'timed-job' },
+      () => methods.getSkillFileByPath(id, 'references/guide.md'),
     );
     expect(secondFile?.filepath).not.toBe(firstFile?.filepath);
     const newBlobPath = localBlobPath(secondFile!.filepath);
@@ -125,10 +130,12 @@ test.describe('machine Skill management deletion', () => {
     expect(deleted.status(), await deleted.text()).toBe(200);
     expect(await deleted.json()).toEqual({ id, deleted: true, cleanupComplete: true });
     expect(
-      await tenantStorage.run({ tenantId: managementTenantId }, () => methods.getSkillById(id)),
+      await tenantStorage.run({ tenantId: managementTenantId, installation: 'timed-job' }, () =>
+        methods.getSkillById(id),
+      ),
     ).toBeNull();
     expect(
-      await tenantStorage.run({ tenantId: managementTenantId }, () =>
+      await tenantStorage.run({ tenantId: managementTenantId, installation: 'timed-job' }, () =>
         methods.getSkillFileByPath(id, 'references/guide.md'),
       ),
     ).toBeNull();
@@ -155,8 +162,9 @@ test.describe('machine Skill management deletion', () => {
       data: { content: 'Retry me.' },
     });
     expect(put.status(), await put.text()).toBe(200);
-    const file = await tenantStorage.run({ tenantId: managementTenantId }, () =>
-      methods.getSkillFileByPath(id, 'references/retry.md'),
+    const file = await tenantStorage.run(
+      { tenantId: managementTenantId, installation: 'timed-job' },
+      () => methods.getSkillFileByPath(id, 'references/retry.md'),
     );
     expect(file?.filepath).toBeTruthy();
     const blobPath = localBlobPath(file!.filepath);
@@ -179,8 +187,9 @@ test.describe('machine Skill management deletion', () => {
     await expect
       .poll(
         async () => {
-          const skill = await tenantStorage.run({ tenantId: managementTenantId }, () =>
-            methods.getSkillById(id),
+          const skill = await tenantStorage.run(
+            { tenantId: managementTenantId, installation: 'timed-job' },
+            () => methods.getSkillById(id),
           );
           return { skillAbsent: skill == null, blobAbsent: !fs.existsSync(blobPath) };
         },

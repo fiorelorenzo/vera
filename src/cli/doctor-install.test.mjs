@@ -3,6 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { checkInstallServers, checkServer } from "./lib/doctor.mjs";
 import { composeTenant } from "../install/fixture.mjs";
 
@@ -78,6 +81,22 @@ test("doctor names the sandbox image that runs: the override, else the release's
   assert.equal(loaded.status, "pass");
   assert.match(loaded.reason, /^vera-sandbox:1\.4\.0 \(loaded/);
   assert.equal(checkSandboxImage({ sandbox: { chrome: true } }, { images: {} }, "vera-sandbox:1.4.0").status, "skipped");
+});
+
+test("doctor warns when the head refused a query that named no owner, and not for one it only reported", async () => {
+  const { checkOwnerRefusals } = await import("./lib/doctor.mjs");
+  const data = mkdtempSync(join(tmpdir(), "doctor-owner-"));
+  try {
+    mkdirSync(join(data, "logs"));
+    const report = (line) => writeFileSync(join(data, "logs", "owner-report.jsonl"), `${line}\n`);
+    assert.equal(checkOwnerRefusals(data).status, "skipped");
+    report('{"collection":"messages","place":"a.js:1"}');
+    assert.equal(checkOwnerRefusals(data).status, "pass");
+    report('{"collection":"messages","place":"a.js:1","refused":true}');
+    assert.equal(checkOwnerRefusals(data).status, "warn");
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
 });
 
 test("doctor warns when the workspace server gives up on a call before a run may end", async () => {

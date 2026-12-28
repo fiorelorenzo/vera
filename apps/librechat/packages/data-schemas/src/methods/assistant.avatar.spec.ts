@@ -18,7 +18,7 @@ const avatar = { filepath: '/images/replacement.png', source: 'local' };
 let mongoServer: MongoMemoryServer;
 
 const updateAvatar = (query: Parameters<typeof methods.updateAssistantAvatar>[0]) =>
-  tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+  tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
     methods.updateAssistantAvatar(query, avatar),
   );
 
@@ -151,11 +151,13 @@ describe('updateAssistantAvatar', () => {
   });
 
   it('creates an authorized shared reference in the active tenant', async () => {
-    const result = await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
-      methods.updateAssistantAvatar({ assistantId: 'provider-only' }, avatar, {
-        user: attackerId.toString(),
-        endpoint: 'assistants',
-      }),
+    const result = await tenantStorage.run(
+      { tenantId: 'tenant-a', installation: 'timed-job' },
+      async () =>
+        methods.updateAssistantAvatar({ assistantId: 'provider-only' }, avatar, {
+          user: attackerId.toString(),
+          endpoint: 'assistants',
+        }),
     );
 
     expect(result).toMatchObject({
@@ -177,7 +179,7 @@ describe('updateAssistantAvatar', () => {
     const results = await Promise.all(
       Array.from({ length: count }, () => {
         const factory = createAssistantMethods(mongoose);
-        return tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+        return tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
           factory.updateAssistantAvatar({ assistantId, user: ownerId.toString() }, avatar, {
             user: ownerId.toString(),
             endpoint: 'assistants',
@@ -202,12 +204,14 @@ describe('updateAssistantAvatar', () => {
       await runAsSystem(async () => Assistant.countDocuments({ assistant_id: assistantId })),
     ).toBe(1);
 
-    const foreign = await tenantStorage.run({ tenantId: 'tenant-b' }, async () =>
-      createAssistantMethods(mongoose).updateAssistantAvatar(
-        { assistantId, user: attackerId.toString() },
-        originalAvatar,
-        { user: attackerId.toString(), endpoint: 'azureAssistants' },
-      ),
+    const foreign = await tenantStorage.run(
+      { tenantId: 'tenant-b', installation: 'timed-job' },
+      async () =>
+        createAssistantMethods(mongoose).updateAssistantAvatar(
+          { assistantId, user: attackerId.toString() },
+          originalAvatar,
+          { user: attackerId.toString(), endpoint: 'azureAssistants' },
+        ),
     );
     expect(foreign).toMatchObject({
       _id: referenceId('tenant-b', assistantId),
@@ -221,7 +225,7 @@ describe('updateAssistantAvatar', () => {
       await runAsSystem(async () => Assistant.countDocuments({ assistant_id: assistantId })),
     ).toBe(2);
     expect(
-      await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+      await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
         Assistant.findOne({ assistant_id: assistantId }).lean<IAssistant>(),
       ),
     ).toMatchObject({ user: ownerId, endpoint: 'assistants', avatar, tenantId: 'tenant-a' });
@@ -235,11 +239,13 @@ describe('updateAssistantAvatar', () => {
     const results = await Promise.all(
       Array.from({ length: count }, (_, index) => {
         const factory = createAssistantMethods(mongoose);
-        return tenantStorage.run({ tenantId: contexts[index % contexts.length] }, async () =>
-          factory.updateAssistantAvatar({ assistantId }, avatar, {
-            user: ownerId.toString(),
-            endpoint: 'assistants',
-          }),
+        return tenantStorage.run(
+          { tenantId: contexts[index % contexts.length], installation: 'timed-job' },
+          async () =>
+            factory.updateAssistantAvatar({ assistantId }, avatar, {
+              user: ownerId.toString(),
+              endpoint: 'assistants',
+            }),
         );
       }),
     );
@@ -269,7 +275,7 @@ describe('updateAssistantAvatar', () => {
       Array.from({ length: count }, (_, index) => {
         const factory = createAssistantMethods(mongoose);
         const identity = identities[index % identities.length];
-        return tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+        return tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
           factory.updateAssistantAvatar({ assistantId, user: identity.user }, identity.avatar, {
             user: identity.user,
             endpoint: identity.endpoint,
@@ -324,7 +330,7 @@ describe('updateAssistantAvatar', () => {
         }),
       );
       await expect(
-        tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+        tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
           methods.updateAssistantAvatar({ assistantId, user: ownerId.toString() }, avatar, {
             user: ownerId.toString(),
             endpoint: 'assistants',
@@ -343,11 +349,13 @@ describe('updateAssistantAvatar', () => {
   );
 
   it('never applies insert-only identity to an existing shared assistant', async () => {
-    const result = await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
-      methods.updateAssistantAvatar({ assistantId: 'victim-assistant' }, avatar, {
-        user: attackerId.toString(),
-        endpoint: 'assistants',
-      }),
+    const result = await tenantStorage.run(
+      { tenantId: 'tenant-a', installation: 'timed-job' },
+      async () =>
+        methods.updateAssistantAvatar({ assistantId: 'victim-assistant' }, avatar, {
+          user: attackerId.toString(),
+          endpoint: 'assistants',
+        }),
     );
 
     expect(result).toMatchObject({ user: ownerId, endpoint: 'openAI', avatar });
@@ -356,12 +364,14 @@ describe('updateAssistantAvatar', () => {
   });
 
   it('creates a provider-authorized owner-scoped reference when none exists', async () => {
-    const result = await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
-      methods.updateAssistantAvatar(
-        { assistantId: 'provider-only', user: ownerId.toString() },
-        avatar,
-        { user: ownerId.toString(), endpoint: 'assistants' },
-      ),
+    const result = await tenantStorage.run(
+      { tenantId: 'tenant-a', installation: 'timed-job' },
+      async () =>
+        methods.updateAssistantAvatar(
+          { assistantId: 'provider-only', user: ownerId.toString() },
+          avatar,
+          { user: ownerId.toString(), endpoint: 'assistants' },
+        ),
     );
 
     expect(result).toMatchObject({
@@ -375,7 +385,7 @@ describe('updateAssistantAvatar', () => {
 
   it('cannot duplicate or take over an existing assistant through owner-scoped insertion', async () => {
     await expect(
-      tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+      tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
         methods.updateAssistantAvatar(
           { assistantId: 'victim-assistant', user: attackerId.toString() },
           avatar,
@@ -393,16 +403,19 @@ describe('updateAssistantAvatar', () => {
   });
 
   it('inserts a tenant-local reference without modifying an overlapping foreign assistant', async () => {
-    const result = await tenantStorage.run({ tenantId: 'tenant-b' }, async () =>
-      methods.updateAssistantAvatar({ assistantId: 'victim-assistant' }, avatar, {
-        user: attackerId.toString(),
-        endpoint: 'assistants',
-      }),
+    const result = await tenantStorage.run(
+      { tenantId: 'tenant-b', installation: 'timed-job' },
+      async () =>
+        methods.updateAssistantAvatar({ assistantId: 'victim-assistant' }, avatar, {
+          user: attackerId.toString(),
+          endpoint: 'assistants',
+        }),
     );
 
     expect(result).toMatchObject({ user: attackerId, tenantId: 'tenant-b', avatar });
-    const original = await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
-      Assistant.findOne({ assistant_id: 'victim-assistant' }).lean<IAssistant>(),
+    const original = await tenantStorage.run(
+      { tenantId: 'tenant-a', installation: 'timed-job' },
+      async () => Assistant.findOne({ assistant_id: 'victim-assistant' }).lean<IAssistant>(),
     );
     expect(original).toMatchObject({ user: ownerId, avatar: originalAvatar });
   });
@@ -414,11 +427,13 @@ describe('updateAssistantAvatar', () => {
         { assistant_id: 'victim-assistant' },
         endpoint === undefined ? { $unset: { endpoint: 1 } } : { $set: { endpoint } },
       );
-      const result = await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
-        methods.updateAssistantAvatar({ assistantId: 'victim-assistant' }, avatar, {
-          user: attackerId.toString(),
-          endpoint: 'assistants',
-        }),
+      const result = await tenantStorage.run(
+        { tenantId: 'tenant-a', installation: 'timed-job' },
+        async () =>
+          methods.updateAssistantAvatar({ assistantId: 'victim-assistant' }, avatar, {
+            user: attackerId.toString(),
+            endpoint: 'assistants',
+          }),
       );
       expect(result).toMatchObject({ user: ownerId, endpoint: 'assistants', avatar });
     },
@@ -427,7 +442,7 @@ describe('updateAssistantAvatar', () => {
   it.each([false, true])(
     'initializes an ownerless reference with null owner=%p',
     async (nullOwner) => {
-      await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+      await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
         methods.updateAssistantDoc(
           { assistantId: 'ownerless' },
           {
@@ -441,12 +456,14 @@ describe('updateAssistantAvatar', () => {
         await Assistant.updateOne({ assistant_id: 'ownerless' }, { $set: { user: null } });
       }
       const mutate = jest.spyOn(Assistant, 'findOneAndUpdate');
-      const result = await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
-        methods.updateAssistantAvatar(
-          { assistantId: 'ownerless', user: ownerId.toString() },
-          avatar,
-          { user: ownerId.toString(), endpoint: 'assistants' },
-        ),
+      const result = await tenantStorage.run(
+        { tenantId: 'tenant-a', installation: 'timed-job' },
+        async () =>
+          methods.updateAssistantAvatar(
+            { assistantId: 'ownerless', user: ownerId.toString() },
+            avatar,
+            { user: ownerId.toString(), endpoint: 'assistants' },
+          ),
       );
       expect(result).toMatchObject({
         user: ownerId,
@@ -523,12 +540,14 @@ describe('updateAssistantAvatar', () => {
 
   it('uses one guarded write for a complete existing reference', async () => {
     const mutate = jest.spyOn(Assistant, 'findOneAndUpdate');
-    const result = await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
-      methods.updateAssistantAvatar(
-        { assistantId: 'victim-assistant', user: ownerId.toString() },
-        avatar,
-        { user: ownerId.toString(), endpoint: 'assistants' },
-      ),
+    const result = await tenantStorage.run(
+      { tenantId: 'tenant-a', installation: 'timed-job' },
+      async () =>
+        methods.updateAssistantAvatar(
+          { assistantId: 'victim-assistant', user: ownerId.toString() },
+          avatar,
+          { user: ownerId.toString(), endpoint: 'assistants' },
+        ),
     );
     expect(result).toMatchObject({ user: ownerId, endpoint: 'openAI', avatar });
     expect(mutate).toHaveBeenCalledTimes(1);
@@ -562,7 +581,7 @@ describe('updateAssistantAvatar', () => {
         return result;
       });
       await expect(
-        tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+        tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
           methods.updateAssistantAvatar(
             { assistantId: 'victim-assistant', user: ownerId.toString() },
             avatar,
@@ -629,7 +648,7 @@ describe('updateAssistantAvatar', () => {
     jest.spyOn(Assistant.collection, 'insertOne').mockRejectedValueOnce(failure);
     const read = jest.spyOn(Assistant, 'findOne');
     await expect(
-      tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+      tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
         methods.updateAssistantAvatar({ assistantId: 'provider-only' }, avatar, {
           user: ownerId.toString(),
           endpoint: 'assistants',
@@ -651,7 +670,7 @@ describe('updateAssistantAvatar', () => {
       .mockImplementationOnce((...args) => findOne(...args))
       .mockRejectedValueOnce(failure);
     await expect(
-      tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+      tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
         methods.updateAssistantAvatar({ assistantId: 'provider-only' }, avatar, {
           user: ownerId.toString(),
           endpoint: 'assistants',
@@ -667,7 +686,7 @@ describe('updateAssistantAvatar', () => {
     const failure = new Error('reference update failed');
     jest.spyOn(Assistant.collection, 'findOneAndUpdate').mockRejectedValueOnce(failure);
     await expect(
-      tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+      tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
         methods.updateAssistantAvatar({ assistantId: 'victim-assistant' }, avatar, {
           user: ownerId.toString(),
           endpoint: 'assistants',
@@ -777,7 +796,7 @@ describe('updateAssistantAvatar', () => {
   });
 
   it("cannot update another tenant's assistant when user is omitted", async () => {
-    await tenantStorage.run({ tenantId: 'tenant-b' }, async () =>
+    await tenantStorage.run({ tenantId: 'tenant-b', installation: 'timed-job' }, async () =>
       Assistant.create({
         assistant_id: 'foreign-assistant',
         user: ownerId,
@@ -796,7 +815,7 @@ describe('updateAssistantAvatar', () => {
   });
 
   it('updates only the active tenant when assistant identifiers overlap', async () => {
-    await tenantStorage.run({ tenantId: 'tenant-b' }, async () =>
+    await tenantStorage.run({ tenantId: 'tenant-b', installation: 'timed-job' }, async () =>
       Assistant.create({
         assistant_id: 'victim-assistant',
         user: attackerId,
@@ -811,8 +830,9 @@ describe('updateAssistantAvatar', () => {
       avatar,
       tenantId: 'tenant-a',
     });
-    const foreignAssistant = await tenantStorage.run({ tenantId: 'tenant-b' }, async () =>
-      Assistant.findOne({ assistant_id: 'victim-assistant' }).lean<IAssistant>(),
+    const foreignAssistant = await tenantStorage.run(
+      { tenantId: 'tenant-b', installation: 'timed-job' },
+      async () => Assistant.findOne({ assistant_id: 'victim-assistant' }).lean<IAssistant>(),
     );
     expect(foreignAssistant).toMatchObject({
       user: attackerId,

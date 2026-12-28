@@ -232,12 +232,15 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
     if (!/^\d{1,5}$/.test(env.VERA_LAZY_IDLE_MINUTES)) throw new Error(`VERA_LAZY_IDLE_MINUTES is ${JSON.stringify(env.VERA_LAZY_IDLE_MINUTES)}: a whole number of minutes, 0 or more (0 never stops a service)`);
     lines.push(`VERA_LAZY_IDLE_MINUTES=${env.VERA_LAZY_IDLE_MINUTES}`);
   }
-  // The head's report of queries that name no owner (`install.env`; off unless `true`; docs/operate/running.md). It is kept with the logs, over a new container.
-  // Read from install.env too: an apply from Settings renders with an environment of its own.
-  const report = { ...env };
-  loadInstallEnv(report);
-  if (report.VERA_OWNER_REPORT === "true") lines.push("VERA_HEAD_OWNER_REPORT=/app/api/logs/owner-report.jsonl");
-  else if (report.VERA_OWNER_REPORT && report.VERA_OWNER_REPORT !== "false") throw new Error(`VERA_OWNER_REPORT is ${JSON.stringify(report.VERA_OWNER_REPORT)} in install.env: true or false`);
+  // The head's report of queries that name no owner, and the refusing of them (`install.env`; both off unless `true`; docs/operate/running.md). What is refused
+  // is reported too. The report is kept with the logs, over a new container. Read from install.env too: an apply from Settings renders with an environment of its own.
+  const owners = { ...env };
+  loadInstallEnv(owners);
+  for (const name of ["VERA_OWNER_REPORT", "VERA_OWNER_REFUSE"]) {
+    if (owners[name] && owners[name] !== "true" && owners[name] !== "false") throw new Error(`${name} is ${JSON.stringify(owners[name])} in install.env: true or false`);
+  }
+  if (owners.VERA_OWNER_REPORT === "true" || owners.VERA_OWNER_REFUSE === "true") lines.push("VERA_HEAD_OWNER_REPORT=/app/api/logs/owner-report.jsonl");
+  if (owners.VERA_OWNER_REFUSE === "true") lines.push("VERA_HEAD_OWNER_REFUSE=true");
   const sandboxImage = tenant.features.workspace ? sandboxImageOf(tenant, { env, outDir }) : "";
   if (sandboxImage) lines.push(`VERA_SANDBOX_IMAGE=${sandboxImage}`);
   lines.push(...desktopImageLines(tenant, { env, outDir }));

@@ -25,6 +25,9 @@ jest.mock('~/utils', () => ({
     mockCheckUserKeyExpiry(expiresAt, endpoint),
 }));
 
+/* A person account's client is another module's, and loads the other vendors' builders. */
+jest.mock('../ownVendor', () => ({ initializeOwnVendor: jest.fn() }));
+
 import { initializeGoogle } from './initialize';
 import { resolveConfigHeaders } from '~/utils/headers';
 

@@ -185,7 +185,7 @@ import type { LazyMongoSaver } from '~/agents/checkpointer';
 import { getPluginHookSource } from '~/agents/hooks/source';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
 import { subscriptionFetch } from '~/utils/subscriptionPrefix';
-import { markOwnKey, ownKeyFor, ownKeyNeededError, spendsOwnKeyOnly } from '~/utils/ownKey'; // TENANT-ONLY
+import { markOwnKey, ownKeyFor, spendsOwnKeyOnly } from '~/utils/ownKey'; // TENANT-ONLY
 import { createStepBudgetHook } from '~/agents/stepBudget';
 import { keepToolMediaByPreview } from '~/agents/toolMedia'; // TENANT-ONLY
 import { pinSubagentDefinitions } from '~/agents/subagentPins'; // TENANT-ONLY
@@ -1600,6 +1600,14 @@ function shapeSummarizationConfig(
   },
   agent?: RunAgent,
 ) {
+  /**
+   * TENANT-ONLY: the installation's summary settings name a provider, a model, maybe a key and an address. None of them is a person
+   * account's: their summaries are their turn's own provider and model, on the client their turn already runs on.
+   */
+  const own = spendsOwnKeyOnly(headerContext.user);
+  if (own && config != null) {
+    config = { ...config, provider: undefined, model: undefined, parameters: undefined };
+  }
   const rawProvider = config?.provider ?? fallbackProvider;
   /**
    * When the summarization provider resolves to the same custom endpoint as
@@ -1609,9 +1617,10 @@ function shapeSummarizationConfig(
    * that `getOpenAIConfig` produced from raw yaml config does not capture.
    */
   const isSameEndpointAsAgent =
-    agentEndpoint != null &&
-    isNonEmptyString(rawProvider) &&
-    normalizeEndpointName(rawProvider) === normalizeEndpointName(agentEndpoint);
+    own ||
+    (agentEndpoint != null &&
+      isNonEmptyString(rawProvider) &&
+      normalizeEndpointName(rawProvider) === normalizeEndpointName(agentEndpoint));
 
   const model = config?.model ?? fallbackModel;
   const targetsAzure =
@@ -1623,21 +1632,6 @@ function shapeSummarizationConfig(
     agentEndpoint === EModelEndpoint.azureOpenAI &&
     (model === fallbackModel || model === agent?.model);
   const transportOverrides = summarizationTransportOverrides(userParameters);
-  /**
-   * TENANT-ONLY: a person account's summaries are written on a client built from their own key: never on a provider no key of theirs was read
-   * for (a subagent loaded later), nor with the key or the address the installation's summary settings carry.
-   */
-  if (
-    config?.enabled !== false &&
-    spendsOwnKeyOnly(headerContext.user) &&
-    (transportOverrides.apiKey != null ||
-      transportOverrides.baseURL != null ||
-      (!isSameEndpointAsAgent &&
-        isNonEmptyString(config?.provider) &&
-        !headerContext.ownKeys?.has(config.provider)))
-  ) {
-    throw ownKeyNeededError();
-  }
   const overridesAzureTransport =
     transportOverrides.baseURL != null ||
     transportOverrides.apiKey != null ||
@@ -2813,10 +2807,10 @@ export async function createRun({
    * (`utils/ownKey.ts`). The run's setting is read first: a subagent loaded later summarizes with it too.
    */
   const ownKeys = new Map<string, string>();
-  const summaries = [
-    summarizationConfig,
-    ...Array.from(codeFileAgents.values(), (agent) => agent.summarization),
-  ];
+  /** A person account's summaries take no provider of the settings (`shapeSummarizationConfig`), so no key is read for one. */
+  const summaries = spendsOwnKeyOnly(user)
+    ? []
+    : [summarizationConfig, ...Array.from(codeFileAgents.values(), (agent) => agent.summarization)];
   for (const summary of summaries) {
     const target = summary?.provider;
     if (!isNonEmptyString(target) || summary?.enabled === false || ownKeys.has(target)) {

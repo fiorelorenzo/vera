@@ -13,7 +13,8 @@ import { createModels } from '~/models';
 let mongo: MongoMemoryReplSet;
 let storage: ReturnType<typeof createChannelIdentityStorage>;
 const tenantId = 'channel-identity-test';
-const scope = <T>(fn: () => Promise<T>) => tenantStorage.run({ tenantId }, fn);
+const scope = <T>(fn: () => Promise<T>) =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, fn);
 const identity = (): ChannelIdentityRecord => ({
   tenantId,
   linkId: 'link',
@@ -47,7 +48,7 @@ beforeEach(async () =>
       [tenantId, 'other-channel'],
       ['another-tenant', 'tenant-channel'],
     ]) {
-      await tenantStorage.run({ tenantId: partition }, async () =>
+      await tenantStorage.run({ tenantId: partition, installation: 'timed-job' }, async () =>
         createAgentChannelMethods(mongoose).createAgentChannel({
           tenantId: partition,
           channelId,

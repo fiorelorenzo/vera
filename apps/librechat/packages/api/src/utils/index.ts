@@ -44,5 +44,6 @@ export * from './tracing';
 export * from './tenantPlaceholders';
 export * from './subscriptionPrefix';
 export * from './ownKey'; // TENANT-ONLY
+export * from './ownVendors'; // TENANT-ONLY
 export * from './streamUsage';
 export * from './keylock';

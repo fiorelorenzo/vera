@@ -11,6 +11,7 @@ const mockCancel = jest.fn();
 let mockServices;
 
 jest.mock('@librechat/data-schemas', () => ({
+  installationWork: (_reason, work) => work(),
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
 jest.mock('@librechat/api', () => ({ clearSessionHintCookie: jest.fn() }));

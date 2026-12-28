@@ -54,6 +54,7 @@ import { BEDROCK_CREDENTIAL_NAME, FORBIDDEN_HEAD_AWS } from "../secrets/bedrock-
 import { ATTESTABLE_KINDS, RESIDENCY_VALUES, residencyIssues } from "../providers/residency.mjs";
 import { anyVoiceMakesPictures, pictureRoutes, takesPictureModel } from "../providers/picture-routes.mjs";
 import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef, EFFORT_LEVELS } from "../providers/model-providers.mjs";
+import { VENDOR_PREFIX } from "../providers/own-vendors.mjs";
 import { ALL_MODELS, normalizeWho, roleNameOf, whoKind } from "../providers/model-grants.mjs";
 
 // Credential VALUES are forbidden anywhere in a tenant file, not just in fields shaped to hold
@@ -413,6 +414,7 @@ const ProviderSchema = z
       }
     }
     if (spec.needsCredential && !provider.credential) bad(["credential"], `${label} requires a credential (the name of an entry in credentials)`);
+    if (provider.id.startsWith(VENDOR_PREFIX)) bad(["id"], `${label} has an id that starts with "${VENDOR_PREFIX}", which is the product's own list of vendors for people outside the installation`);
     // guardrail/inferenceProfileArn are AWS Bedrock's own Converse API and Cost Explorer mechanisms.
     for (const field of ["guardrail", "inferenceProfileArn"]) {
       if (provider[field] && provider.kind !== "bedrock") bad([field], `${label} does not take ${field} (a bedrock-only option)`);
