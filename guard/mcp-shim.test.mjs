@@ -419,7 +419,10 @@ test("a call on an element that is gone is not done, and answers with the page a
     assert.equal(seen.findLast((s) => s.url.endsWith("/browser-gate")).body.target.elements[0].name, "Pay now");
     // A wait that ran out: said to be gone only where the page no longer shows the element.
     const waited = (uid) => `Error: Failed to interact with the element with uid ${uid}. The element did not become interactive within the configured timeout.`;
-    assert.match(textOf(await call(5, "fill", { uid: "4_9", value: "x", page: waited("4_9"), fail: true })), /^Element 4_9 is not on the page now, and the wait for it ran out[\s\S]*button "Pay now"/);
+    const ranOut = textOf(await call(5, "fill", { uid: "4_9", value: "x", page: waited("4_9"), fail: true }));
+    assert.match(ranOut, /^Element 4_9 is not on the page now, and the wait for it ran out[\s\S]*This is the page as it is now\.\n[\s\S]*button "Pay now"/);
+    // The act may have happened, as with a button its own success removes: no repeat is invited.
+    assert.doesNotMatch(ranOut, /call again/);
     assert.equal(textOf(await call(6, "fill", { uid: "5_1", value: "x", page: waited("5_1"), fail: true })), waited("5_1"));
   });
 });

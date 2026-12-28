@@ -341,7 +341,8 @@ async function answerGone(id, name, args, uid, { waited = false } = {}) {
     await noteSnapshot(tree, pageId);
     lastSnapshotAt = asked;
     const note = await challengeNote({ tool: "take_snapshot", args: asks }, read);
-    said.text += " This is the page as it is now: choose the element on it and call again.";
+    // After a wait the act may have happened (a button its own success removes), so no repeat is invited.
+    said.text += waited ? " This is the page as it is now." : " This is the page as it is now: choose the element on it and call again.";
     msg.result.content.push(...read.result.content.filter((part) => part.type === "text"));
     if (note) msg.result.content.push({ type: "text", text: note });
     whole = shortenResult({ tool: "take_snapshot" }, msg);
