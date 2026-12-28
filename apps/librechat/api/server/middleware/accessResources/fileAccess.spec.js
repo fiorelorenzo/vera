@@ -212,8 +212,8 @@ describe('fileAccess middleware', () => {
       });
     });
 
-    test('should allow access when user authored an agent with an attached file from another owner', async () => {
-      await createAgent({
+    test('should allow access when user authored an agent with an attached file from an editor', async () => {
+      const agent = await createAgent({
         id: `agent_${Date.now()}`,
         name: 'Test Agent',
         provider: 'openai',
@@ -224,6 +224,15 @@ describe('fileAccess middleware', () => {
             file_ids: ['shared_file_via_agent'],
           },
         },
+      });
+      await AclEntry.create({
+        principalType: PrincipalType.USER,
+        principalId: otherUser._id,
+        principalModel: PrincipalModel.USER,
+        resourceType: ResourceType.AGENT,
+        resourceId: agent._id,
+        permBits: 3,
+        grantedBy: testUser._id,
       });
 
       req.params.file_id = 'shared_file_via_agent';
@@ -403,6 +412,45 @@ describe('fileAccess middleware', () => {
 
       expect(next).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(403);
+    });
+  });
+
+  describe('a file of somebody who may not edit the agent it is attached to', () => {
+    test('is downloaded neither by its author nor by a viewer', async () => {
+      await createFile({
+        user: thirdUser._id.toString(),
+        file_id: 'stranger_file',
+        filepath: '/test/stranger.txt',
+        filename: 'stranger.txt',
+        type: 'text/plain',
+        size: 100,
+      });
+      const agent = await createAgent({
+        id: `agent_lends_${Date.now()}`,
+        name: 'Agent With A Foreign File',
+        provider: 'openai',
+        model: 'gpt-4',
+        author: otherUser._id,
+        tool_resources: { file_search: { file_ids: ['stranger_file'] } },
+      });
+      await AclEntry.create({
+        principalType: PrincipalType.USER,
+        principalId: testUser._id,
+        principalModel: PrincipalModel.USER,
+        resourceType: ResourceType.AGENT,
+        resourceId: agent._id,
+        permBits: 1,
+        grantedBy: otherUser._id,
+      });
+
+      req.params.file_id = 'stranger_file';
+      for (const user of [testUser, otherUser]) {
+        req.user = { id: user._id.toString(), role: user.role };
+        await fileAccess(req, res, next);
+      }
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status.mock.calls).toEqual([[403], [403]]);
     });
   });
 

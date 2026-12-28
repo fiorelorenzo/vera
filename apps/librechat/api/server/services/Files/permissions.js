@@ -237,6 +237,7 @@ const filterFilesByAgentAccess = async ({
 };
 
 module.exports = {
+  lendersOf,
   hasAccessToFilesViaAgent,
   filterFilesByAgentAccess,
 };

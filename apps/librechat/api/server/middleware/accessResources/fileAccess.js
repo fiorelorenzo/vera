@@ -1,6 +1,7 @@
 const { logger, passOf, leaveOpen, installationWork } = require('@librechat/data-schemas');
 const { hasAgentBasedFileAccess } = require('@librechat/api');
 const { getResourcePermissionsMap } = require('~/server/services/PermissionService');
+const { lendersOf } = require('~/server/services/Files/permissions');
 const { getAgents, getFiles } = require('~/models');
 
 const getTenantId = (value) => value?.toString?.() ?? null;
@@ -63,7 +64,11 @@ const fileAccess = async (req, res, next) => {
     const hasAgentAccess = await installationWork('grant-check', () =>
       hasAgentBasedFileAccess(
         { userId, role: userRole, fileId, fileOwner: file.user },
-        { getAgents, getResourcePermissionsMap },
+        {
+          getAgents,
+          getResourcePermissionsMap,
+          lends: async (agent, ownerId) => (await lendersOf(agent, [ownerId])).has(ownerId),
+        },
       ),
     );
     if (hasAgentAccess) {

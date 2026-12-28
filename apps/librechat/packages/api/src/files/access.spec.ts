@@ -15,6 +15,7 @@ describe('hasAgentBasedFileAccess', () => {
         { _id: 'agent-c', id: 'c', author: null },
       ]),
       getResourcePermissionsMap,
+      lends: async () => true,
     };
 
     await expect(hasAgentBasedFileAccess(params, deps)).resolves.toBe(true);
@@ -32,6 +33,7 @@ describe('hasAgentBasedFileAccess', () => {
     const deps = {
       getAgents: jest.fn(async () => [{ _id: 'agent-a', id: 'a', author: 'user-1' }]),
       getResourcePermissionsMap,
+      lends: async () => true,
     };
 
     await expect(hasAgentBasedFileAccess(params, deps)).resolves.toBe(true);
@@ -44,12 +46,14 @@ describe('hasAgentBasedFileAccess', () => {
     await expect(
       hasAgentBasedFileAccess(params, {
         getAgents,
+        lends: async () => true,
         getResourcePermissionsMap: async () => new Map([['agent-a', 0]]),
       }),
     ).resolves.toBe(false);
     await expect(
       hasAgentBasedFileAccess(params, {
         getAgents,
+        lends: async () => true,
         getResourcePermissionsMap: async () => {
           throw new Error('acl down');
         },
