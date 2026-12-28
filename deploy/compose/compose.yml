@@ -43,8 +43,8 @@
 name: vera
 
 # What this release knows of accounts, read from the copy an update keeps of the release it replaced (`src/install/update/teams.mjs`):
-# `features.teams` needs the release a rollback goes back to to know person accounts.
-x-vera-knows: [person-accounts]
+# `features.teams` needs the release a rollback goes back to to know person accounts and team shares.
+x-vera-knows: [person-accounts, team-shares]
 
 # The compose profile's shared service shape: see the long comment above `escalation`.
 # Every default below is what an inactive profile parses with; a tenant on the compose profile gets the real values
