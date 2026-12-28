@@ -268,7 +268,7 @@ Seven containers only answer requests, so they are stopped while nobody uses the
 
 ### Finding queries that name no owner
 
-Before Vera is shared by people who are strangers to each other, the head can say where a query of somebody's records names no owner. Add `VERA_OWNER_REPORT=true` to `install.env`, then run `veractl up`: it recreates the head, which writes one JSON line a place to `<data>/logs/owner-report.jsonl`, kept over a new container and an update. Nothing is refused and nothing else changes; a reported query costs the head a fraction of a millisecond more. Remove the line, or set it to `false`, and run `veractl up` to stop. A place is listed once each time the head starts, so sort the file and drop the duplicates. What the report does not see is in [identity](../develop/identity.md#queries-that-name-no-owner): an empty file is not proof.
+Before Vera is shared by people who are strangers to each other, the head can say where a query of somebody's records names no owner. Add `VERA_OWNER_REPORT=true` to `install.env`, then run `veractl up`: it recreates the head, which writes one JSON line a place to `<data>/logs/owner-report.jsonl`, kept over a new container and an update. Nothing is refused and nothing else changes; a reported query costs the head a fraction of a millisecond more. Remove the line, or set it to `false`, and run `veractl up` to stop. A place is listed once each time the head starts, so sort the file and drop the duplicates. Refusing such queries is [designed and not built](../develop/identity.md#refusing-them-designed-not-built). What the report does not see is in [identity](../develop/identity.md#queries-that-name-no-owner): an empty file is not proof.
 
 ### Servers the install hosts
 
