@@ -516,7 +516,7 @@ export function createDesktopTools({ desktops, enabled, authorize, log = () => {
     if (unknown.length) return { isError: true, text: `unknown argument(s) for ${name}: ${unknown.slice(0, 8).map((key) => key.slice(0, 40)).join(", ")}` };
     const who = authorize(ctx.headers ?? {});
     if (!who.ok) return { isError: true, text: who.reason };
-    if (!who.caller.voice) return { isError: true, text: "this identity names no voice: a desktop belongs to a person and a voice" };
+    if (!who.caller.voice) return { isError: true, text: "this identity names no agent: a desktop belongs to a person and an agent" };
     const owner = { userId: who.caller.userId, voice: who.caller.voice };
     // A model fills what it does not use with nothing: an empty string is an argument not given.
     const present = Object.fromEntries(Object.entries(args).flatMap(([key, value]) => (given(value) === undefined || value === null ? [] : [[key, value]])));
