@@ -2963,11 +2963,17 @@ export function createAgentMethods(
     countPromotedAgents,
     addAgentResourceFile,
     /* TENANT-ONLY: the ids these lists are given are what the grants answered. */
+    /* With no ids at all it is a manager listing everybody's agents. */
     getListAgentsByAccess: (params: Parameters<typeof getListAgentsByAccess>[0]) =>
-      installationWork('grant-check', () => getListAgentsByAccess(params)),
+      installationWork(params.accessibleIds === null ? 'administration' : 'grant-check', () =>
+        getListAgentsByAccess(params),
+      ),
     getAgentManagementListByAccess: (
       params: Parameters<typeof getAgentManagementListByAccess>[0],
-    ) => installationWork('grant-check', () => getAgentManagementListByAccess(params)),
+    ) =>
+      installationWork(params.accessibleIds === null ? 'administration' : 'grant-check', () =>
+        getAgentManagementListByAccess(params),
+      ),
     removeAgentResourceFiles,
     generateActionMetadataHash,
     removeAgentFromUserFavorites,
