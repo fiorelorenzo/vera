@@ -1,5 +1,7 @@
 import React, { useMemo } from 'react';
 import { TooltipAnchor } from '@librechat/client';
+import { getConfigDefaults } from 'librechat-data-provider';
+import type { TStartupConfig } from 'librechat-data-provider';
 import type { ModelSelectorProps } from '~/common';
 import {
   renderModelSpecs,
@@ -14,8 +16,11 @@ import { getSelectedIcon, getDisplayValue } from './utils';
 import { activateCatalog } from '~/hooks/useCatalogWarmup';
 import { CustomMenu as Menu } from './CustomMenu';
 import { isModelSelectorShown } from './shown';
+import { pickerOffSpecs } from '~/utils/ownAgents';
 import DialogManager from './DialogManager';
 import { useLocalize } from '~/hooks';
+
+const defaultInterface = getConfigDefaults().interface;
 
 function activateSelectorCatalogs(open: boolean) {
   if (!open) return;
@@ -140,20 +145,47 @@ function ModelSelectorContent({ disabled }: Pick<ModelSelectorProps, 'disabled'>
 }
 
 export default function ModelSelector({ startupConfig, disabled }: ModelSelectorProps) {
-  if (!isModelSelectorShown(startupConfig)) {
+  /* TENANT-ONLY: the role's picker switch governs the installation's voices; a person's own agents are always offered
+     beside the voice a new chat starts on (`modelSpecs`' default). */
+  const off = startupConfig?.voicePicker === false;
+  const config = useMemo(() => {
+    if (!off || !startupConfig?.modelSpecs) {
+      return startupConfig;
+    }
+    const list = pickerOffSpecs(startupConfig.modelSpecs.list);
+    return {
+      ...startupConfig,
+      modelSpecs: { ...startupConfig.modelSpecs, list, addedEndpoints: [] },
+      interface: {
+        ...(startupConfig.interface ?? defaultInterface),
+        modelSelect: false,
+      } as TStartupConfig['interface'],
+    };
+  }, [off, startupConfig]);
+
+  if (!isModelSelectorShown(config)) {
     return null;
   }
 
-  // TENANT-ONLY: the person's role has the voice picker off, so every new chat starts on their start voice
-  // (`modelSpecs`' default) and there is nothing to pick. The list stays in the config for the conversations already on
-  // another voice. Absent (a head that predates the switch): shown, as before.
-  if (startupConfig?.voicePicker === false) {
+  // TENANT-ONLY: the person's role has the voice picker off, so every new chat starts on their start voice and, with no agent
+  // of their own, there is nothing to pick. The list stays in the config for the conversations already on another voice.
+  // Absent (a head that predates the switch): shown, as before.
+  if (off && !config?.modelSpecs?.list.length) {
+    return null;
+  }
+
+  // TENANT-ONLY: where people make agents, the choice appears once there is more than one to choose from.
+  if (
+    config?.ownAgents &&
+    config.interface?.modelSelect === false &&
+    (config.modelSpecs?.list.filter((spec) => spec.showInMenu !== false).length ?? 0) < 2
+  ) {
     return null;
   }
 
   return (
     <ModelSelectorChatProvider>
-      <ModelSelectorProvider startupConfig={startupConfig}>
+      <ModelSelectorProvider startupConfig={config}>
         <ModelSelectorContent disabled={disabled} />
       </ModelSelectorProvider>
     </ModelSelectorChatProvider>

@@ -11,6 +11,7 @@ import {
   EModelEndpoint,
   type TConversation,
   type TMessage,
+  type TStartupConfig,
 } from 'librechat-data-provider';
 import type { ChatContract } from '@librechat/chat/react';
 import {
@@ -18,6 +19,7 @@ import {
   type MessagesOperations,
 } from '~/Providers/MessagesViewContext';
 import { hasCopyableText } from '~/hooks/Messages/useCopyToClipboard';
+import { startupConfigKey } from '~/data-provider/Endpoints/queries';
 import '~/Providers/MessagesHostContext';
 import store from '~/store';
 
@@ -56,7 +58,9 @@ function renderHoverButtons({
   enterEdit = jest.fn(),
   voice,
   textToSpeech = voice != null,
+  startupConfig,
 }: {
+  startupConfig?: Partial<TStartupConfig>;
   isSubmitting: boolean;
   stopGenerating?: () => void;
   enterEdit?: (cancel?: boolean) => void;
@@ -77,6 +81,9 @@ function renderHoverButtons({
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  if (startupConfig) {
+    queryClient.setQueryData(startupConfigKey(false), startupConfig);
+  }
 
   const initializeState = ({ set }: MutableSnapshot) => {
     set(store.textToSpeech, textToSpeech);
@@ -278,6 +285,31 @@ describe('HoverButtons edit affordance', () => {
     expect(container.querySelector(`#edit-${assistantMessage.messageId}`)).toBeNull();
     expect(screen.queryByTestId('regenerate-generation-button')).toBeNull();
     expect(screen.queryByTestId('continue-generation-button')).toBeNull();
+  });
+
+  it('keeps a deleted agent’s chat readable, with nothing that runs it again or rates it', () => {
+    const answer = {
+      ...userMessage,
+      messageId: 'assistant-gone',
+      isCreatedByUser: false,
+      text: 'An answer',
+    } as TMessage;
+
+    const container = renderHoverButtons({
+      isSubmitting: false,
+      message: answer,
+      conversation: { ...conversation, agent_id: `agent_own_${'d'.repeat(24)}` },
+      isLast: true,
+      latestMessageId: answer.messageId,
+      handleFeedback: jest.fn(),
+      startupConfig: { ownAgents: true, modelSpecs: { list: [] } } as unknown as TStartupConfig,
+    });
+
+    expect(screen.getByTestId('copy-response-button')).toBeEnabled();
+    expect(container.querySelector(`#edit-${answer.messageId}`)).toBeNull();
+    expect(screen.queryByTestId('regenerate-generation-button')).toBeNull();
+    expect(screen.queryByTestId('continue-generation-button')).toBeNull();
+    expect(screen.queryByRole('button', { name: /love this|needs improvement/i })).toBeNull();
   });
 
   /** A compaction turn parents onto the leaf it summarized, so every rerun shape

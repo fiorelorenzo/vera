@@ -102,7 +102,6 @@ function specOf(record, maxContextTokens) {
   return {
     name: ownVoiceId(record.id),
     label: record.name,
-    ...(record.description && { description: record.description }),
     ...(record.state === 'draft' && { showInMenu: false }),
     preset: {
       endpoint: 'agents',

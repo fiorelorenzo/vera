@@ -14,6 +14,7 @@ import {
   getReasoningStateKey,
   pendingManualSkillsByConvoId,
   pendingReasoningOverrideFamily,
+  useMessagesHost,
 } from '@librechat/chat/react';
 import type { TMessage } from 'librechat-data-provider';
 import type { AttachmentRecovery } from './attachments';
@@ -208,10 +209,14 @@ function RecoveryActions({
   );
 }
 
+/** For a host whose threads are never read-only. */
+const notReadOnly = (): boolean => false;
+
 /**
  * Offers `RecoveryActions` under a failed response whose branch carries files. Only a live,
- * writable chat can act on them, so a search result, a shared link or a read-only subagent thread
- * shows the error alone, and none of them mounts the hooks the actions need.
+ * writable chat can act on them, so a search result, a shared link, a read-only subagent thread or
+ * a chat whose agent is gone shows the error alone, and none of them mounts the hooks the actions
+ * need.
  */
 export default function AttachmentRecoveryActions({
   text,
@@ -225,12 +230,16 @@ export default function AttachmentRecoveryActions({
   const { conversation } = useOptionalMessagesConversation();
   const { getMessages } = useOptionalMessagesOperations();
   const { messageId: contextMessageId, partIndex } = useMessageContext();
+  /* TENANT-ONLY: the head refuses a retry in a chat whose agent is gone. */
+  const { useIsReadOnlyChat = notReadOnly } = useMessagesHost();
+  const agentGone = useIsReadOnlyChat(conversation ?? null);
 
   /** An assistants thread keeps its own copy of every attachment upstream, so neither a retry
    *  nor a local copy leaves them behind; those endpoints offer no fork for the same reason. */
   if (
     chat == null ||
     readOnly ||
+    agentGone ||
     conversation?.subagentThread != null ||
     isAssistantsEndpoint(conversation?.endpoint) ||
     !mayBeAttachmentError(text)

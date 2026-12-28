@@ -459,6 +459,7 @@ function tenantVoiceReadOnly(param, getAgent = (filter) => require('~/models').g
 }
 
 module.exports = {
+  voiceLabels,
   filterModelSpecs,
   filterTenantTexts,
   withoutHiddenVoices,

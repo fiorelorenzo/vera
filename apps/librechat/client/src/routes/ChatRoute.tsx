@@ -19,7 +19,7 @@ import {
   logger,
   clearMessagesCache,
 } from '~/utils';
-import { isOwnVoice } from '~/components/Nav/Favorites/voiceFavorites';
+import { isOwnVoice } from '~/utils/ownAgents';
 import {
   usePrefetchConversationMessages,
   useGetConvoIdQuery,

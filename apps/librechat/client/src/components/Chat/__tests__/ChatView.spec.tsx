@@ -86,6 +86,10 @@ jest.mock('../Asks/ChatQuestions', () => (props: { started: boolean }) => {
   mockStarted(props.started);
   return null;
 });
+jest.mock('~/components/MyAgents/GoneAgent', () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 jest.mock('../Input/ChatForm', () => ({
   __esModule: true,
   default: (props: Record<string, unknown>) => {

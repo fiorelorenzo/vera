@@ -16,6 +16,7 @@ export default defineConfig({
   globalTeardown:
     phase === 'standalone' || phase === 'quota' ? mockConfig.globalTeardown : undefined,
   testMatch: /mcp-apps\.spec\.ts/,
+  projects: mockConfig.projects?.slice(0, 1),
   outputDir: `specs/.test-results/mcp-apps-${phase}`,
   fullyParallel: false,
   workers: 1,

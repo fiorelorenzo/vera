@@ -26,6 +26,7 @@ import { EndpointIcon } from '~/components/Endpoints';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import { filterMentionEndpoints } from './mentions';
 import useModelSpecs from '~/hooks/Agents/specs';
+import { ownFirst, pickerOffSpecs } from '~/utils/ownAgents';
 
 const defaultInterface = getConfigDefaults().interface;
 
@@ -178,8 +179,10 @@ export default function useMentions({
       return models;
     });
 
-    // TENANT-ONLY: with the voice picker off the voices are not offered to switch to by mention either.
-    const voiceMentions = startupConfig?.voicePicker === false ? [] : modelSpecs;
+    // TENANT-ONLY: with the voice picker off the voices are not offered to switch to by mention either, save the start one
+    // beside the person's own agents.
+    const voiceMentions =
+      startupConfig?.voicePicker === false ? pickerOffSpecs(modelSpecs) : ownFirst(modelSpecs);
     const mentions = [
       ...voiceMentions.map((modelSpec) => ({
         value: modelSpec.name,
