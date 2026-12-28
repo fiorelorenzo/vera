@@ -225,10 +225,10 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     return agentConnectorTools(tenant, caller, body, readWatch(stateDir));
   }
 
-  /** Whether an agent that reads and prepares may make one call (`agent-connectors.mjs`); not while the file does not load. */
+  /** Whether an agent below "everything" may make one call (`agent-connectors.mjs`); not while the file does not load. */
   async function agentCall(caller, body) {
     const { tenant } = await current();
-    if (tenant === null) return { prepares: false };
+    if (tenant === null) return { allowed: false };
     return agentConnectorCall(tenant, caller, body, readWatch(stateDir));
   }
 

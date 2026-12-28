@@ -218,14 +218,14 @@ async function fetchAgentConnectorTools(user, tools) {
 }
 
 /**
- * Whether a person's own agent that reads and prepares may make this call (`POST /v1/agents/call`); false when it cannot be
- * told.
+ * Whether a person's own agent at `level` may make this call (`POST /v1/agents/call`); null when it cannot be told.
  * @param {{ id?: string, _id?: unknown, email?: string }} user
- * @param {{ server: string, tool: string, args: object, readOnly: boolean }} call
+ * @param {{ server: string, tool: string, args: object, readOnly: boolean, level: 'read' | 'prepare' }} call
+ * @returns {Promise<boolean | null>}
  */
 async function fetchAgentCall(user, call) {
   const answer = await ask(user, '/v1/agents/call', call);
-  return answer?.prepares === true;
+  return typeof answer?.allowed === 'boolean' ? answer.allowed : null;
 }
 
 module.exports = {

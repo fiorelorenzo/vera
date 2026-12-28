@@ -292,7 +292,7 @@ const {
 const { resolveConfigServers, getAccessibleMcpServerNames } = require('~/server/services/MCP');
 const { getMCPServerTools } = require('~/server/services/Config');
 const { questionsFor } = require('~/server/services/approvalQuestions');
-const { lostMetadata } = require('~/server/services/ownAgentLevels');
+const { lostMetadata, noteUnasked } = require('~/server/services/ownAgentLevels');
 const { textWriterFor } = require('~/server/services/textWriter');
 const { secondReadFor } = require('~/server/services/secondRead');
 const { withoutModelOverride } = require('~/server/services/tenantModel');
@@ -475,6 +475,11 @@ function askNoter(client) {
     client.guardAsks ??= new Map();
     client.guardAsks.set(toolCallId, ask);
   };
+}
+
+/** TENANT-ONLY: keeps the person's line of a call of an own agent that could not be checked (`ownAgentLevels.js`). */
+function unaskedNoter(client) {
+  return (agentId, agent, connector) => noteUnasked(client.options.req, agentId, agent, connector);
 }
 
 /** TENANT-ONLY: what this turn holds so far, a subagent's steps included (held apart from the voice's). */
@@ -5673,6 +5678,7 @@ class AgentClient extends BaseClient {
           textWriter: buildTextWriter(this), // TENANT-ONLY
           language: personLanguage(this.options.req?.headers), // TENANT-ONLY
           onAgent: agentNoter(this), // TENANT-ONLY
+          noteUnasked: unaskedNoter(this), // TENANT-ONLY
           agents,
           // Conversation-stable identity for the e2e run hook; a resumed run
           // carries no messages, so history cannot identify the conversation.
@@ -6539,6 +6545,7 @@ class AgentClient extends BaseClient {
         onMessageLeaving: (outputs) => this.saveLeavingMessages(outputs), // TENANT-ONLY
         language: personLanguage(this.options.req?.headers), // TENANT-ONLY
         onAgent: agentNoter(this), // TENANT-ONLY
+        noteUnasked: unaskedNoter(this), // TENANT-ONLY
         agents,
         conversationId: this.conversationId,
         isTemporary: isTemporaryTurn(this.options.req),

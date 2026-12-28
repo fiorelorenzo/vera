@@ -9,7 +9,7 @@
 //   GET    /v1/initiative/sources        { voices }: what Vera's check asks each voice's connectors, for the signed-in person (`initiative-sources.mjs`)
 //   POST   /v1/initiative/reads          { voice, tools } -> { reads }: of the tools listed, those a round may call (same file)
 //   POST   /v1/agents/tools              { tools } -> { servers }: of the connector tools listed, what a person's own agent may use at each level (`agent-connectors.mjs`)
-//   POST   /v1/agents/call               { server, tool, args, readOnly } -> { prepares }: whether an agent that reads and prepares may make this call (same file)
+//   POST   /v1/agents/call               { server, tool, args, readOnly, level } -> { allowed }: whether an agent at that level may make this call (same file)
 //   GET    /v1/state                     revision, configuration, credentials (set / not set), recent jobs, the caller's capabilities
 //   GET    /v1/file?path=prompts/...md   the text of a prompt or a legal page, for the editor
 //   GET    /v1/image?path=brand/...      { path, exists, type, base64 } a picture of the tenant's brand folder, for a voice's avatar

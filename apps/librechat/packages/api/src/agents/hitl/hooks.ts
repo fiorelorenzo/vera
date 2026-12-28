@@ -29,6 +29,15 @@ export interface ToolApprovalHookContext {
   tenantId?: string;
   /** The resolved app config for the request. */
   appConfig?: AppConfig;
+  /**
+   * TENANT-ONLY: a refusal tells the host that a call of the agent `agentId` (`agent`, by name) did not run because nobody
+   * could say what it does on `connector`, so that the person is told too (`registerToolRefusal`).
+   */
+  noteUnasked?: (
+    agentId: string,
+    agent: string,
+    connector: { server: string; label: string },
+  ) => void;
   /** TENANT-ONLY: a hook that asks tells the host what it read of the action it asks about, by the call's id. */
   noteAsk?: (toolCallId: string, ask: GuardAsk) => void;
 }
