@@ -448,6 +448,8 @@
   "com_tenant_settings_audit_action_guest_invite": "invited a guest",
   "com_tenant_settings_cap_outside_connect": "Let apps in from outside",
   "com_tenant_settings_cap_outside_connect_help": "Let an app into Vera as oneself, and make a key for a program.",
+  "com_tenant_settings_cap_desktop_use": "Use a desktop",
+  "com_tenant_settings_cap_desktop_use_help": "Have an agent work in a desktop app (LibreOffice) on their files. Experimental.",
   "com_tenant_settings_connectors_machines_all": "All machines",
   "com_tenant_settings_connectors_machines_empty": "No machine is connected.",
   "com_tenant_settings_connectors_machines_help": "Which paired machines give this connector to their coding tools. A machine you pick gets it even when no agent uses it.",

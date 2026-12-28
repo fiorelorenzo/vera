@@ -49,6 +49,7 @@ const CAPABILITIES = Object.freeze([
   'sharing.guests',
   'sharing.public',
   'outside.connect',
+  'desktop.use',
   'accounts.google',
   'accounts.services',
   'accounts.whatsapp',
@@ -415,6 +416,24 @@ function canReachConnector(user, serverName) {
     return passesGate(user, services[serverName]);
   }
   return allows(accessOf(user).connectors, String(serverName));
+}
+
+/**
+ * Whether `serverName` may be offered to this turn. A service marked `attended` (the desktop, `src/tenant/service-servers.mjs`) is
+ * for a turn its person wrote: not a scheduled run, not one the installation starts itself (a plan going on, an app's question),
+ * not a program's call to the API.
+ */
+function offeredInTurn(serverName, { req, unattended, agentResourceType }) {
+  if (tenantAccess()?.serviceServers?.[serverName]?.attended !== true) {
+    return true;
+  }
+  return !(
+    unattended ||
+    req?._isScheduledFire === true ||
+    req?._isAgentTrigger === true ||
+    /* `librechat-data-provider` is read here: many specs load this file with it partly mocked. */
+    agentResourceType === require('librechat-data-provider').ResourceType.REMOTE_AGENT
+  );
 }
 
 /** Whether `serverName` is a service of the installation itself (memory included) and not a connector. */
@@ -819,6 +838,7 @@ module.exports = {
   installationVoices,
   canPickVoice,
   canReachConnector,
+  offeredInTurn,
   isServiceServer,
   isGoogleServer,
   reachableServers,

@@ -3263,7 +3263,37 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
   }
 
   const tenant = applyModelDefaults(result.data);
-  return mountCodeReader({ ...tenant, servers: tenant.servers.map(followCatalogReads) });
+  return mountDesktop(mountCodeReader({ ...tenant, servers: tenant.servers.map(followCatalogReads) }));
+}
+
+/** The desktop's tools as the product writes their server entry: the workspace service's second address, on its port and bearer. */
+export function desktopServer(tenant) {
+  const workspace = tenant.servers.find((server) => server.name === "workspace");
+  return ServerSchema.parse({
+    name: "desktop",
+    transport: { kind: "streamable-http", url: workspace.transport.url.replace(/\/mcp$/, "/desktop/mcp") },
+    auth: workspace.auth,
+    title: { en: "Desktop", it: "Scrivania" },
+    chatMenu: false,
+    // Opening one starts a container and reading a spreadsheet takes seconds.
+    timeout: 120_000,
+    identity: tenant.id,
+  });
+}
+
+/**
+ * With `features.desktop` on, the desktop's tools are mounted without a line of the file saying so, on the voices that have the files workspace
+ * (a desktop opens on their files); who of the people gets them is `desktop.use`. A file that declares a server of that name says itself.
+ */
+function mountDesktop(tenant) {
+  if (!tenant.features.desktop || tenant.servers.some((server) => server.name === "desktop")) return tenant;
+  const workspaces = new Set(tenant.voices.filter((voice) => voice.servers.includes("workspace")).map((voice) => voice.id));
+  if (!workspaces.size) return tenant;
+  return {
+    ...tenant,
+    servers: [...tenant.servers, desktopServer(tenant)],
+    voices: tenant.voices.map((voice) => (workspaces.has(voice.id) ? { ...voice, servers: [...voice.servers, "desktop"] } : voice)),
+  };
 }
 
 /** The code reader's server entry as the product writes it, on the port `codeReader.port` says. */

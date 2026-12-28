@@ -2,53 +2,22 @@
 // The leftovers are containers the engine holds and this process knows nothing of, which is what a service finds of the one before it. The voice's tools are at an address of their own.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { parse as parseYaml } from "yaml";
 import { testIdentity } from "../../secrets/identity.fixture.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { fakeEngine } from "./desktop-engine.fixture.mjs";
+import { writeDesktopTenant as writeTenant } from "./desktop-tenant.fixture.mjs";
 import { DESKTOP_DIR, desktopLabels, desktopName } from "./desktop-shape.mjs";
 
 const SERVER = fileURLToPath(new URL("./server.mjs", import.meta.url));
 const EXAMPLE = fileURLToPath(new URL("../../tenant/tenant.example.yaml", import.meta.url));
 const ADA = { uid: "a".repeat(24), email: "ada@example.com" };
 const GRACE = { uid: "b".repeat(24), email: "grace@example.com" };
-
-/** The example tenant with a workspace, and desktops when asked. */
-function writeTenant(dir, desktop) {
-  const tenant = parseYaml(readFileSync(EXAMPLE, "utf8"));
-  tenant.features.workspace = true;
-  tenant.features.desktop = desktop;
-  tenant.credentials.WORKSPACE_API_KEY = "workspace.token";
-  tenant.servers.push({
-    name: "workspace",
-    chatMenu: false,
-    timeout: 60000,
-    identity: "example-user",
-    transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/mcp" },
-    auth: { kind: "header", header: "Authorization", ref: "WORKSPACE_API_KEY", scheme: "Bearer" },
-    healthcheck: { tool: "workspace_list", args: {} },
-    writeTools: ["delete"],
-  });
-  if (desktop) {
-    tenant.servers.push({
-      name: "desktop",
-      chatMenu: false,
-      timeout: 120000,
-      identity: "example-user",
-      transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/desktop/mcp" },
-      auth: { kind: "header", header: "Authorization", ref: "WORKSPACE_API_KEY", scheme: "Bearer" },
-    });
-    tenant.voices[0].servers.push("workspace", "desktop");
-  }
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "tenant.yaml"), stringifyYaml(tenant));
-  return tenant.id;
-}
 
 async function until(condition, what) {
   for (let i = 0; i < 500; i++) {
@@ -118,7 +87,17 @@ async function installation(t, { desktop = true } = {}) {
       const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
       return (await res.json()).result.tools.map((tool) => tool.name);
     };
-    return { post, stop, tools };
+    /** What one desktop tool answers to a person's signed identity. */
+    const tool = async (who, name) => {
+      const bearer = readFileSync(join(dir, "workspace.token"), "utf8").trim();
+      const res = await fetch(`http://127.0.0.1:${port}/desktop/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", [IDENTITY_HEADER]: signIdentity({ ...who, voice: "chat", aud: "workspace" }, keys.head) },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }),
+      });
+      return (await res.json()).result.content[0].text;
+    };
+    return { post, stop, tools, tool };
   }
 
   return { engine, leftover, start, workspace };
@@ -163,4 +142,12 @@ test("with desktops on, a voice's five tools are at their own address and the fi
   const { tools } = await start();
   assert.deepEqual(await tools("/desktop/mcp"), ["desktop_open", "desktop_look", "desktop_act", "desktop_save", "desktop_close"]);
   assert.ok((await tools("/mcp")).every((name) => name.startsWith("workspace_")));
+});
+
+test("a desktop tool is refused to somebody whose role does not hold desktop.use, and not to the owner", async (t) => {
+  const { start } = await installation(t);
+  const { tool } = await start();
+  assert.match(await tool(ADA, "desktop_look"), /desktop\.use/);
+  const owner = { uid: "owner-1", email: parseYaml(readFileSync(EXAMPLE, "utf8")).access.owner };
+  assert.doesNotMatch(await tool(owner, "desktop_look"), /desktop\.use/);
 });

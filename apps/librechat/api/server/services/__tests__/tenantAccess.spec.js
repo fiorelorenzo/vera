@@ -660,6 +660,26 @@ describe('tenantAccess against packages/core (the host rule)', () => {
   });
 });
 
+describe('offeredInTurn', () => {
+  it('offers the desktop only to a turn its person wrote, and everything else to any turn', () => {
+    process.env.TENANT_ACCESS = JSON.stringify({
+      serviceServers: { desktop: { capability: 'desktop.use', attended: true }, workspace: {} },
+    });
+    const written = { req: {} };
+    const unwritten = [
+      { req: { _isScheduledFire: true } },
+      { req: { _isAgentTrigger: true } },
+      { req: {}, unattended: true },
+      { req: {}, agentResourceType: 'remoteAgent' },
+    ];
+    expect(access.offeredInTurn('desktop', written)).toBe(true);
+    for (const turn of unwritten) {
+      expect(access.offeredInTurn('desktop', turn)).toBe(false);
+      expect(access.offeredInTurn('workspace', turn)).toBe(true);
+    }
+  });
+});
+
 describe('cannotConnect', () => {
   it('answers what the host resolved for the role of the person, and nothing for an administrator', () => {
     const before = process.env.TENANT_ACCESS;

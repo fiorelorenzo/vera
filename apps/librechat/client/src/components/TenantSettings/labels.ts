@@ -147,6 +147,7 @@ export const CAPABILITIES = [
   'sharing.guests',
   'sharing.public',
   'outside.connect',
+  'desktop.use',
   'accounts.google',
   'accounts.services',
   'accounts.whatsapp',
@@ -226,6 +227,7 @@ const CAPABILITY_KEYS = {
     'com_tenant_settings_cap_outside_connect',
     'com_tenant_settings_cap_outside_connect_help',
   ],
+  'desktop.use': ['com_tenant_settings_cap_desktop_use', 'com_tenant_settings_cap_desktop_use_help'],
   'accounts.google': [
     'com_tenant_settings_cap_accounts_google',
     'com_tenant_settings_cap_accounts_google_help',

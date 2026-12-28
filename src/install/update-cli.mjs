@@ -124,11 +124,13 @@ const EXIT = { done: 0, failed: 1, "rolled-back": 1, waiting: 3 };
  * @param {{ env: NodeJS.ProcessEnv, log: (line: string) => void, io?: ReturnType<typeof realIo> }} deps
  */
 /** `sandbox.chrome` of the tenant file as it is written: a file that does not read is one that asks for nothing. */
-function wantsSandboxChrome(tenantDir) {
+/** Which of the large images the installation turned on (`installationPulls`). */
+function largeImagesOn(tenantDir) {
   try {
-    return parseYaml(readFileSync(join(tenantDir, "tenant.yaml"), "utf8"))?.sandbox?.chrome === true;
+    const tenant = parseYaml(readFileSync(join(tenantDir, "tenant.yaml"), "utf8"));
+    return { sandboxChrome: tenant?.sandbox?.chrome === true, desktop: tenant?.features?.desktop === true };
   } catch {
-    return false;
+    return {};
   }
 }
 
@@ -195,7 +197,7 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
 
   mkdirSync(p.dir, { recursive: true });
   status({ to: target.version, phase: "pulling", step: "pull" });
-  const sandboxChrome = wantsSandboxChrome(L.tenantDir);
+  const large = largeImagesOn(L.tenantDir);
   // The login the person gave this run, else the one the installer kept. A login given here is kept for the next release and for the Settings area.
   const given = env.VERA_REGISTRY_USER && env.VERA_REGISTRY_TOKEN ? { user: env.VERA_REGISTRY_USER, token: env.VERA_REGISTRY_TOKEN } : null;
   const kept = readRegistryLogin(L.credentialDir);
@@ -204,7 +206,7 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
     const login = await pullLogin({ registry: installEnv.VERA_REGISTRY, credentialDir: L.credentialDir, env });
     await withDockerLogin({ registry: installEnv.VERA_REGISTRY, login, exec: io.exec }, async (dockerEnv) => {
       for (const [name, ref] of Object.entries(target.images)) {
-        if (!installationPulls(name, { sandboxChrome })) continue;
+        if (!installationPulls(name, large)) continue;
         if ((await io.exec("docker", ["image", "inspect", ref])).code === 0) continue;
         say(`pulling ${name}: ${ref}`);
         const r = await io.exec("docker", ["pull", ref], { env: dockerEnv });

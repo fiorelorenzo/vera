@@ -321,8 +321,8 @@ const HELPER_WORK = {
 in "browser"). A short look at one page stays with you.`,
   reading: `When a question needs a lot of reading (several messages, documents or records), hand it to your reading helper (the one whose
 name ends in "reading"), and check a figure that matters yourself. A single short read stays with you.`,
-  desktop: `Work in a desktop app goes to your desktop helper (the one whose name ends in "desktop"): give it the whole task, the file's name
-and whether to change that file or make a new one.`,
+  desktop: `Where you have a desktop helper (the one whose name ends in "desktop"), work in a desktop app goes to it: give it the whole
+task, the file's name and whether to change that file or make a new one.`,
 };
 
 const helperWork = (kinds) => `
@@ -343,7 +343,7 @@ is not, say you did not check the code.
 /** Told to a voice with a desktop: a script does the same work on a file faster and exactly. */
 const SCRIPTS_FIRST = `
 
-A desktop is for what needs the app itself: how a page looks, a chart, a function of LibreOffice. For what a script can do on a file
+A desktop, where you have one, is for what needs the app itself: how a page looks, a chart, a function of LibreOffice. For what a script can do on a file
 (compute, fill cells, convert, merge, extract), run a script in your workspace instead: it is faster and exact.
 `;
 

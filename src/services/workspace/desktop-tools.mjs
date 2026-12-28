@@ -514,7 +514,7 @@ export function createDesktopTools({ desktops, enabled, authorize, log = () => {
     if (args === null || typeof args !== "object" || Array.isArray(args)) return { isError: true, text: "arguments must be an object" };
     const unknown = Object.keys(args).filter((key) => !Object.hasOwn(PROPERTIES[name], key));
     if (unknown.length) return { isError: true, text: `unknown argument(s) for ${name}: ${unknown.slice(0, 8).map((key) => key.slice(0, 40)).join(", ")}` };
-    const who = authorize(ctx.headers ?? {});
+    const who = authorize(ctx.headers ?? {}, "desktop.use");
     if (!who.ok) return { isError: true, text: who.reason };
     if (!who.caller.voice) return { isError: true, text: "this identity names no agent: a desktop belongs to a person and an agent" };
     const owner = { userId: who.caller.userId, voice: who.caller.voice };

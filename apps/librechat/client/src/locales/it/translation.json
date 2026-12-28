@@ -1388,6 +1388,8 @@
   "com_tenant_settings_audit_action_guest_invite": "ha invitato un ospite",
   "com_tenant_settings_cap_outside_connect": "Far entrare app da fuori",
   "com_tenant_settings_cap_outside_connect_help": "Far entrare un'app in Vera a proprio nome, e fare una chiave per un programma.",
+  "com_tenant_settings_cap_desktop_use": "Usare una scrivania",
+  "com_tenant_settings_cap_desktop_use_help": "Far lavorare un agente in un programma desktop (LibreOffice) sui propri file. Sperimentale.",
   "com_tenant_settings_connectors_machines_all": "Tutte le macchine",
   "com_tenant_settings_connectors_machines_empty": "Nessuna macchina è collegata.",
   "com_tenant_settings_connectors_machines_help": "Quali macchine collegate danno questo connettore ai loro strumenti di coding. Una macchina scelta lo riceve anche se nessun agente lo usa.",
