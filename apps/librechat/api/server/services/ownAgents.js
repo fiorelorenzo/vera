@@ -146,11 +146,11 @@ function toolOptions(first, tools) {
   };
 }
 
-function notReady(req) {
+function notReady(req, text = NOT_READY) {
   const { personLanguage } = require('@librechat/api');
-  const error = new Error(NOT_READY.en);
+  const error = new Error(text.en);
   error.code = NOT_READY_CODE;
-  error.userFacingText = NOT_READY[personLanguage(req.headers)];
+  error.userFacingText = text[personLanguage(req.headers)];
   return error;
 }
 
@@ -227,6 +227,46 @@ async function compile(req, document) {
     tool_options: toolOptions(first, tools),
     subagents: { enabled: false, allowSelf: false, agent_ids: [] },
     ...(note && { additional_instructions: note }),
+  };
+}
+
+/** The id of the agent of somebody who is only in a team. No document stands behind it. */
+const OUTSIDER_AGENT_ID = 'agent_outsider';
+const OUTSIDER_NOT_READY = {
+  en: 'Vera cannot answer you here yet. Tell the people who run this installation.',
+  it: 'Vera non può ancora risponderti qui. Dillo a chi gestisce questa installazione.',
+};
+
+/** The base `renderOutsiderBase` wrote (`TENANT_OUTSIDER_BASE`, one JSON string), or null where the installation was told none. */
+function outsiderBase() {
+  const raw = process.env.TENANT_OUTSIDER_BASE;
+  return raw ? JSON.parse(raw) : null;
+}
+
+/**
+ * The agent of `req.user`, who is only in a team, on `model` of `provider`: the product's base, the question to ask them, and no
+ * connector, skill, subagent or anything else of the installation. Nothing of theirs or of the installation is read from the
+ * database for it, and no document stands behind it. Their rules and profile are put in the base as for any run
+ * (`personRules.ts`). Refuses (`userFacingText`) where there is no base.
+ * @param {import('express').Request} req
+ * @param {{ provider: string, model: string }} choice one of the product's vendors and a model of its list, which they hold a key for
+ */
+function outsiderAgent(req, { provider, model }) {
+  const instructions = outsiderBase();
+  if (!instructions) {
+    throw notReady(req, OUTSIDER_NOT_READY);
+  }
+  return {
+    id: OUTSIDER_AGENT_ID,
+    name: 'Vera',
+    provider,
+    model,
+    model_parameters: { model },
+    instructions,
+    ownAnswer: req.user.personalization?.vera?.answer,
+    tools: [AgentCapabilities.ask_user_question],
+    skills_enabled: false,
+    subagents: { enabled: false, allowSelf: false, agent_ids: [] },
   };
 }
 
@@ -397,6 +437,8 @@ async function repairDocuments(user, documents, { agents, draft }) {
 }
 
 module.exports = {
+  OUTSIDER_AGENT_ID,
+  outsiderAgent,
   isOwnAgentId,
   isBase,
   isRefusal,

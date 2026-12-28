@@ -223,7 +223,7 @@ function jobTable(doc) {
       note: key("services_schedules_note"),
       ...effort(["models", "efforts", "schedules"], doc?.models?.efforts?.schedules),
     }),
-    ...HELPERS.map((helper) =>
+    ...HELPERS.filter((helper) => !helper.hiddenWhenOff || doc?.features?.[helper.feature] === true).map((helper) =>
       // A helper works behind a chat, and whoever's chat it is pays.
       entry(helper.kind, "behind", "fast", ["models", "routing", helper.routing], routing[helper.routing], defaultRef(doc, chat, "fast"), {
         pays: "person",

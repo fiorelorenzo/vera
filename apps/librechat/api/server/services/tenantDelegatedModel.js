@@ -1,14 +1,14 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
- * What the runs beside a chat run on: a voice another one hands work to, its browser and reading helpers, and the title. A voice is one
+ * What the runs beside a chat run on: a voice another one hands work to, its browser, reading and desktop helpers, and the title. A voice is one
  * stored agent with one model, the strong one it answers a person with; a voice that names no model of its own in the tenant file runs a
  * delegated job on `TENANT_DELEGATED_MODELS` (`{ "<voice id>": "<provider id>/<model id>" }`, one entry per delegated voice, rendered by
  * the host from `src/providers/model-jobs.mjs`). The voice -> agent map is the rendered `modelSpecs` (the spec's `name` is the voice id).
  * The stored agent is never touched: this is a per-run copy, made where a subagent's record is read, so its description, its pricing and
  * its run all see one model.
  *
- * The Settings service answers for the person (`fetchJobModel`, the job `voice:<id>`, `browser`, `reading` or `titles`): their choice,
+ * The Settings service answers for the person (`fetchJobModel`, the job `voice:<id>`, `browser`, `reading`, `desktop` or `titles`): their choice,
  * the installation's while it is theirs, else the best they have, so a person with any single plan never has to choose. With no Settings
  * service, or no answer, the run keeps the model it has, or the installation's (on a plan only where `planServes`).
  */
@@ -41,7 +41,7 @@ function envMap(name) {
 /** `TENANT_DELEGATED_MODELS`: the model of delegated work per delegated voice. */
 const delegatedModels = () => envMap('TENANT_DELEGATED_MODELS');
 
-/** `TENANT_HELPER_JOBS`: the job of each helper agent, `browser` or `reading`. */
+/** `TENANT_HELPER_JOBS`: the job of each helper agent, `browser`, `reading` or `desktop`. */
 const helperJobs = () => envMap('TENANT_HELPER_JOBS');
 
 /** What was already asked for a request: its `user` object lives as long as it. */

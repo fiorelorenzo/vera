@@ -2,7 +2,8 @@
 // person the head signs for. It rides on the skills service's loopback port beside the team's routes, behind the same bearer,
 // and the person is the one of the signed identity (`x-vera-identity`, audience `skills`), never a key or a name in the
 // path or the body: a person reaches their own library and nobody else's. Reading needs only the identity; writing needs the
-// `skills.create` capability of the person's role.
+// `skills.create` capability of the person's role. Somebody outside the installation (an account only in a team) reaches their
+// three rules files and nothing else here, and is asked for no capability: they hold none of the installation's.
 //
 //   GET    /v1/library/bundle                  one machine's whole view, for the machine the head's relay names, with an ETag
 //   POST   /v1/library/mcp                     the `skills` MCP server a machine's coding agent talks to (library-mcp.mjs)
@@ -84,16 +85,22 @@ function actorOf(headers, key) {
  * @param {{
  *   store: ReturnType<import("./store.mjs").createStore>,
  *   authorize: (headers: Record<string, unknown>, capability?: string) => { ok: true, caller: { userId: string, email: string } } | { ok: false, status: number, reason: string },
+ *   authorizeAnyone?: (headers: Record<string, unknown>) => ReturnType<typeof authorize>, the door of the rules files, open to somebody outside too
  *   usage?: (args: { key: string, days: number }) => Promise<{ since: string, byName: Map<string, { uses: number, conversations: number, lastUsed: string | null }> }>,
  *   log?: (event: object) => void,
  *   repoRoot?: string,
  * }} deps
  * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<boolean>} serves a request under `/v1/library/` (true) or leaves it (false)
  */
-export function createLibraryRoutes({ store, authorize, usage = null, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
+export function createLibraryRoutes({ store, authorize, authorizeAnyone = authorize, usage = null, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
+  /** As `authorize` for a member; somebody outside the installation passes on who they are, whatever `capability` asks of a member. */
+  const ownFiles = (headers, capability) => {
+    const anyone = authorizeAnyone(headers);
+    return anyone.ok && !anyone.caller.outside ? authorize(headers, capability) : anyone;
+  };
   /** The person's library and actor for a request's headers, after checking the identity (and, for a write, the capability). */
-  function resolvePerson(headers, capability) {
-    const checked = authorize(headers, capability);
+  function resolvePerson(headers, capability, check = authorize) {
+    const checked = check(headers, capability);
     if (!checked.ok) throw new HttpError(checked.status, checked.reason, checked.status === 401 ? "unauthorized" : "forbidden");
     let key;
     try {
@@ -114,8 +121,8 @@ export function createLibraryRoutes({ store, authorize, usage = null, log = () =
       sendJson(res, code, body);
       return true;
     };
-    const person = (capability) => {
-      const found = resolvePerson(req.headers, capability);
+    const person = (capability, check) => {
+      const found = resolvePerson(req.headers, capability, check);
       who = found.who;
       return found;
     };
@@ -268,11 +275,11 @@ export function createLibraryRoutes({ store, authorize, usage = null, log = () =
         return send(200, { ok: true, ...(await lib.revert(body.commit, actor, { why: asText(body.why, "why") })) });
       }
       if (seg[0] === "rules" && seg.length === 1 && req.method === "GET") {
-        return send(200, await person().lib.rules.get());
+        return send(200, await person(undefined, ownFiles).lib.rules.get());
       }
       if (seg[0] === "rules" && seg.length === 2 && req.method === "PUT") {
         if (!RULE_FILES.includes(seg[1])) throw new HttpError(404, "no such rules file", "not_found");
-        const { lib, actor } = person(WRITE);
+        const { lib, actor } = person(WRITE, ownFiles);
         const body = await readJson(req);
         if (typeof body.text !== "string") throw new HttpError(400, "text is required");
         return send(200, { ok: true, ...(await lib.rules.write(seg[1], body.text, actor, { why: asText(body.why, "why") })) });

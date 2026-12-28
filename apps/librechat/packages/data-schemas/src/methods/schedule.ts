@@ -141,6 +141,8 @@ export interface RecordRunOutcomeParams {
   mcp?: IScheduleRun['mcp'];
   durationMs?: number;
   autoDisableAfterFailures: number;
+  /** TENANT-ONLY (LOR-1704): `false` keeps an error out of the failure streak: somebody else's outage switches no schedule off. */
+  countsAsFailure?: boolean;
   /** Consecutive-balance-skip auto-disable threshold; required to settle a run as
    *  `skipped_balance` (a mid-generation balance refusal), ignored otherwise. */
   balanceSkipDisableThreshold?: number;
@@ -1307,7 +1309,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       mcp: params.mcp,
       firedAt: params.firedAt,
     };
-    const isFailure = params.status === 'error';
+    const isFailure = params.status === 'error' && params.countsAsFailure !== false;
     const isSuccess = params.status === 'success';
     // The COUNT is idempotent per occurrence: `countedFor` is a bounded set of
     // recently-counted occurrence timestamps, so an interleaved earlier occurrence

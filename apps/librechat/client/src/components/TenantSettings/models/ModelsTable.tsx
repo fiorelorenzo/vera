@@ -60,6 +60,7 @@ const ROUTING_WORDS = {
   memoryAgent: 'com_tenant_settings_models_use_memory',
   browserAgent: 'com_tenant_settings_models_use_browser',
   readingAgent: 'com_tenant_settings_models_use_reading',
+  desktopAgent: 'com_tenant_settings_models_use_desktop',
   schedules: 'com_tenant_settings_models_use_schedules',
 } as const satisfies Record<string, TranslationKeys>;
 
@@ -446,6 +447,7 @@ export function ModelsTable({
     memory: t('com_tenant_settings_pool_slot_memory'),
     browser: t('com_tenant_settings_pool_slot_browser'),
     reading: t('com_tenant_settings_pool_slot_reading'),
+    desktop: t('com_tenant_settings_pool_slot_desktop'),
     services: {
       skills: t(SERVICE_NAME.skills),
       research: t(SERVICE_NAME.research),

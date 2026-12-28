@@ -112,6 +112,8 @@ export interface IScheduleRun {
    *  project" and must not be validated as if it were. */
   chatProjectId?: string | null;
   droppedFileIds?: string[];
+  /** TENANT-ONLY (LOR-1704): the connectors that did not answer, which the run went without. */
+  unanswered?: string[];
   durationMs?: number;
   bookkept?: boolean;
   /** Set only by terminal writes; the retention TTL index expires on this field. */

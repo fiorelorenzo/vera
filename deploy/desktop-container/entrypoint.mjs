@@ -1,7 +1,7 @@
 // The first process of a desktop container (under `docker run --init`). It starts an X display, a session bus with the accessibility bus, a
 // window manager and NOCA's desktop controller on loopback, then the front (front.mjs), which connects to the caller's socket in the directory bound
 // read-only at /run/desktop: the container has no network, so that is the one way in. LibreOffice starts only once the document arrived through it
-// (or the kind of an empty one), and the desktop is ready once LibreOffice shows it (watch.py).
+// (or the kind of an empty one), and the desktop is ready once LibreOffice shows it, or shows the question it asks before it (watch.py).
 //
 // Every one of those is needed: when one exits, the container ends and says which. LibreOffice being closed is one of them, and so is the
 // document being closed, since a desktop is one document's. Nothing is written outside /tmp and the document directory, both in the container's
@@ -142,7 +142,7 @@ async function open({ name, bytes, app }) {
     onExit: (code, signal) => (code === 0 ? fail("the document was closed; a desktop is one document's") : stopped("the document watcher")(code, signal)),
   });
   watcher.stdout.once("data", () => (shown = true));
-  await until("LibreOffice showed no document (a corrupt file does this, and so does one that opens a question first, such as a CSV or a password)", () => shown);
+  await until("LibreOffice showed neither the document nor a question about it", () => shown);
   state = "ready";
   log(`desktop ready ${Date.now() - from} ms after its document`);
 }

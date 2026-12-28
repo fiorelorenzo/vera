@@ -11,12 +11,16 @@
  * alone, `routes/machinesRemote.js`). Every part of a request is checked against its own shape and re-built before it is forwarded, so
  * a body cannot carry a field of its own to the service. Reading needs the identity, writing needs `skills.create`, which the
  * service decides from the person's role. Answers 404 when the library is not enabled (`library.enabled()`).
+ *
+ * Somebody who is only in a team holds no section: they reach their own rules files (`/rules`, `middleware/personRoutes.js`), and the
+ * service takes their identity at that door alone.
  */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { checkDeploymentSkillsNow } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
+const { isPerson } = require('~/server/services/guestRole');
 const library = require('~/server/services/Skills/library');
 
 const router = express.Router();
@@ -42,7 +46,10 @@ router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
-router.use(requireJwtAuth, requireSection('skills'));
+const skillsSection = requireSection('skills');
+router.use(requireJwtAuth, (req, res, next) =>
+  isPerson(req.user) ? next() : skillsSection(req, res, next),
+);
 router.use((_req, res, next) =>
   library.enabled()
     ? next()

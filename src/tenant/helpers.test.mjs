@@ -44,6 +44,18 @@ test("a helper is shared with exactly who holds its voice, and counts as that vo
   assert.equal(helperParent("ops", tenant().voices), undefined);
 });
 
+test("a voice with the desktop server gets a helper with its tools and the file ones, only where desktops are on, and never for somebody else's server of that name", () => {
+  const desktop = { name: "desktop", auth: { ref: "WORKSPACE_API_KEY" } };
+  const own = (server, features) =>
+    tenant({ features, models: { routing: { desktopAgent: "p/fast" } }, servers: [server, { name: "workspace" }], voices: [voice("ops", { servers: ["workspace", "desktop"] })] });
+  const [ops, helper] = withHelpers(own(desktop, { desktop: true })).voices;
+  assert.deepEqual(ops.subagents.childVoices, ["ops-desktop"]);
+  assert.deepEqual([helper.model, helper.servers], ["p/fast", ["workspace", "desktop"]]);
+  const keys = ["desktop_act_mcp_desktop", "workspace_read_mcp_workspace", "workspace_run_mcp_workspace"];
+  assert.deepEqual(helperTools(own(desktop, { desktop: true }), helper, keys), ["desktop_act_mcp_desktop", "workspace_read_mcp_workspace"]);
+  for (const other of [own(desktop, { desktop: false }), own({ name: "desktop", auth: { ref: "THEIR_KEY" } }, { desktop: true })]) assert.equal(withHelpers(other), other);
+});
+
 test("the switches turn helpers off", () => {
   const off = tenant({ features: { browserHelper: false, readingHelper: false } });
   assert.equal(withHelpers(off), off);

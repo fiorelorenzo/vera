@@ -4,6 +4,8 @@ interface ScheduleTriggerRequest {
   _isManualScheduledFire?: boolean;
   /** The schedule's name, from the verified trigger: the title of the conversation its run starts (never read from the body). */
   _scheduleTitle?: string;
+  /** TENANT-ONLY (LOR-1704): set from the verified trigger only. */
+  _scheduleUnanswered?: string[];
   body?: Record<string, unknown>;
 }
 
@@ -18,6 +20,8 @@ export interface ScheduleFireContext {
   configRevision?: number;
   /** The schedule's name, as the conversation title its run is given. */
   title?: string;
+  /** TENANT-ONLY (LOR-1704): the connectors that did not answer before this run, which goes without them. */
+  unanswered?: string[];
 }
 
 function record(value: unknown): TriggerRecord | undefined {
@@ -65,6 +69,9 @@ export function readScheduleFireContext(
     return undefined;
   }
   const title = typeof metadata?.scheduleName === 'string' ? metadata.scheduleName.trim() : '';
+  const unanswered = Array.isArray(metadata?.unanswered)
+    ? metadata.unanswered.filter((name): name is string => typeof name === 'string')
+    : [];
   return {
     scheduleId: source.id,
     scheduledFor: new Date(event.occurredAt).toISOString(),
@@ -73,6 +80,7 @@ export function readScheduleFireContext(
       configRevision: metadata.configRevision,
     }),
     ...(title !== '' && { title: title.slice(0, 120) }),
+    ...(unanswered.length > 0 && { unanswered }),
   };
 }
 
@@ -86,6 +94,7 @@ export function captureScheduleFireContext(
   const context = readScheduleFireContext(req);
   req._isScheduledFire = context != null;
   req._isManualScheduledFire = context?.manual === true;
+  req._scheduleUnanswered = context?.unanswered;
   if (context?.title != null) {
     req._scheduleTitle = context.title;
   }

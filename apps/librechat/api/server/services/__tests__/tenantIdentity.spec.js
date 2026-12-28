@@ -196,12 +196,13 @@ describe('tenantIdentity', () => {
   describe('a person account', () => {
     const person = { ...user, role: 'PERSON' };
 
-    afterEach(() => OUTSIDE_AUDIENCES.clear());
+    afterEach(() => OUTSIDE_AUDIENCES.delete('own-key'));
 
-    it('is signed for no audience until one serves somebody outside the installation', () => {
-      for (const aud of ['settings', 'skills', 'memory', 'artifacts', 'own-key', undefined]) {
+    it('is signed only for an audience that serves somebody outside the installation', () => {
+      for (const aud of ['settings', 'memory', 'artifacts', 'own-key', undefined]) {
         expect(signIdentity(person, { aud, now: NOW })).toBeNull();
       }
+      expect(signIdentity(person, { aud: 'skills', now: NOW })).toMatch(/^v3\./);
       expect(personOf(person)).toBeNull();
     });
 

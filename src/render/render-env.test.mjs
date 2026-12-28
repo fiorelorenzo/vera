@@ -6,6 +6,8 @@ import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { VERA_PROFILE_MARKERS, VERA_RULES_MARKERS } from "./render-prompt.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { renderEnv, renderSecrets, ensureOidcSessionSecret, memoryBank, groupMemoryBank, hindsightOrigin, DEFAULT_TEMPLATE_PATH } from "./render-env.mjs";
 import { useAnthropic, useBedrock, useVertex } from "../tenant/tenant-models.fixture.mjs";
@@ -64,6 +66,35 @@ test("CUSTOM_FOOTER carries tenant.footer; HELP_AND_FAQ_URL only when the tenant
   tenant.helpUrl = "https://homebase.example.com/guida";
   const withHelp = renderEnv(tenant);
   assert.match(withHelp, /^HELP_AND_FAQ_URL=https:\/\/homebase\.example\.com\/guida$/m);
+});
+
+test("the base of somebody who is only in a team is rendered with teams alone, and holds nothing of the tenant", () => {
+  const MARK = "zzmarker";
+  const dir = mkdtempSync(join(tmpdir(), "render-env-marked-"));
+  try {
+    const file = parseYaml(readFileSync(join(HERE, "..", "tenant", "tenant.homebase.fixture.yaml"), "utf8"));
+    file.owner.name = `${MARK} owner`;
+    Object.assign(file.persona, { name: `${MARK} persona`, description: `${MARK} description` });
+    Object.assign(file, { welcome: `${MARK} welcome`, footer: `${MARK} footer` });
+    for (const voice of file.voices) Object.assign(voice, { label: `${MARK} ${voice.id}`, description: `${MARK} voice description` });
+    for (const server of file.servers) server.title = `${MARK} ${server.name}`;
+    writeFileSync(join(dir, "tenant.yaml"), stringifyYaml(file), "utf8");
+    mkdirSync(join(dir, "prompts", "voice"), { recursive: true });
+    for (const name of ["prompts/memory.md", "prompts/surfaces.md", ...file.voices.map((voice) => voice.prompt)]) writeFileSync(join(dir, name), `${MARK} of ${name}\n`, "utf8");
+    const tenant = loadTenant(dir);
+    assert.equal(renderEnv(tenant).includes("TENANT_OUTSIDER_BASE="), false);
+
+    tenant.features.teams = true;
+    const line = renderEnv(tenant).split("\n").find((l) => l.startsWith("TENANT_OUTSIDER_BASE="));
+    const value = line.slice("TENANT_OUTSIDER_BASE=".length);
+    assert.match(value, /^'[^'\n]*'$/, "compose reads it literally");
+    const base = JSON.parse(value.slice(1, -1));
+    assert.doesNotMatch(base, new RegExp(`${MARK}|Aria|Sam\\b|homebase|italiano`, "i"));
+    assert.match(base, /the answer is "Vera"/);
+    for (const markers of [VERA_RULES_MARKERS, VERA_PROFILE_MARKERS]) assert.ok(base.includes(`${markers.open}\n`) && base.includes(`${markers.close}\n`), "the head can put the person's own rules and profile in");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("TENANT_QUICK_PROMPTS is rendered only with the feature on, and names the maximum, the writer and the fixed prompts", () => {

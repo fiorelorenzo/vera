@@ -22,7 +22,7 @@
 //   - `voices[].subagents`   <- `childVoices` / `allowSelf` on the `chat` entry in `VOICES`
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
-import { isCodeReaderService, isCodeService, isPlanningService } from "./service-servers.mjs";
+import { isCodeReaderService, isCodeService, isDesktopService, isPlanningService } from "./service-servers.mjs";
 import { isOwnVoice } from "./own-voice.mjs";
 import { teamsRefusalOf } from "../install/update/teams.mjs";
 import { parseTarget } from "../services/websearch/url-guard.mjs";
@@ -274,9 +274,10 @@ const ModelRoutingSchema = z
     // the other jobs are `models.services`. Both are optional: what a job runs on when the file names no model is `providers/model-jobs.mjs`'s.
     chat: nonEmpty().optional(),
     memoryAgent: nonEmpty().optional(),
-    // What a voice's browser helper and reading helper run on (`helpers.mjs`).
+    // What a voice's browser helper, reading helper and desktop helper run on (`helpers.mjs`).
     browserAgent: nonEmpty().optional(),
     readingAgent: nonEmpty().optional(),
+    desktopAgent: nonEmpty().optional(),
     // What a scheduled chat runs on when its schedule names no model. Unset, its voice's.
     schedules: nonEmpty().optional(),
   })
@@ -463,7 +464,7 @@ const ModelsSchema = z
     providers: z.array(ProviderSchema).min(1),
     routing: ModelRoutingSchema.prefault({}),
     // The effort of the jobs that are no voice, by job id; a voice's is `voices[].effort`.
-    efforts: z.object({ browser: z.enum(EFFORT_LEVELS).optional(), reading: z.enum(EFFORT_LEVELS).optional(), schedules: z.enum(EFFORT_LEVELS).optional() }).strict().optional(),
+    efforts: z.object({ browser: z.enum(EFFORT_LEVELS).optional(), reading: z.enum(EFFORT_LEVELS).optional(), desktop: z.enum(EFFORT_LEVELS).optional(), schedules: z.enum(EFFORT_LEVELS).optional() }).strict().optional(),
     defaults: ModelDefaultsSchema,
     titles: ModelTitlesSchema.prefault({}),
     services: ModelServicesSchema.prefault({}),
@@ -1250,7 +1251,8 @@ const FeaturesSchema = z
     // service binds) and the `WORKSPACE_API_KEY` credential (its bearer). Its files live under the install's data directory.
     workspace: z.boolean().default(false),
     // EXPERIMENTAL: the workspace service may open a throwaway LibreOffice desktop for one person, voice and tenant, with no network
-    // (docs/develop/servers/desktop-container.md). Default false. Needs `workspace`; its limits are the `desktop` block.
+    // (docs/develop/servers/desktop-container.md). Default false. Needs `workspace`; its limits are the `desktop` block, and the voices
+    // that have the tools mount a `desktop` server, which answers on the workspace's own port and bearer.
     desktop: z.boolean().default(false),
     // The head's Artifacts page (`/artifacts`): the sketches, options and diagrams an agent
     // publishes into the tenant's artifacts directory (`artifacts.dir`), opened full screen in a
@@ -1579,6 +1581,7 @@ export const SERVER_FEATURE = {
   planning: "planning",
   artifacts: "artifacts",
   workspace: "workspace",
+  desktop: "desktop",
   code: "code",
   "code-reader": "codeReader",
 };
@@ -1586,9 +1589,9 @@ export const SERVER_FEATURE = {
 /** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
 /** `projects` is a likely name for somebody else's server too: only the one with this service's bearer is the product's. */
 export const isProjectsService = (server) => server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY";
-export { isCodeReaderService, isCodeService, isPlanningService };
+export { isCodeReaderService, isCodeService, isDesktopService, isPlanningService };
 /** The names a third party's server may carry too: only the one with the service's own bearer is the product's. */
-const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService, "code-reader": isCodeReaderService, planning: isPlanningService };
+const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService, "code-reader": isCodeReaderService, planning: isPlanningService, desktop: isDesktopService };
 export const featureOf = (server) => {
   if (server.memory) return "memory";
   if (NAMED_BY_BEARER[server.name]?.(server) === false) return undefined;
@@ -3133,6 +3136,15 @@ export const TenantSchema = z
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "workspace" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
       } else if (workspace.auth.kind !== "header" || workspace.auth.ref !== WORKSPACE_CREDENTIAL || workspace.healthcheck?.tool !== "workspace_list") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: `server "workspace" must use header auth with ref ${WORKSPACE_CREDENTIAL} and healthcheck tool workspace_list, so doctor can prove it with a real call` });
+      }
+    }
+    // The desktop tools are the workspace service's second address: the same port and bearer, on a path of their own, so that a voice mounts them apart from the file tools.
+    const desktopServer = tenant.features.desktop && tenant.servers.find(isDesktopService);
+    if (desktopServer) {
+      const workspace = tenant.servers.find((s) => s.name === "workspace");
+      const port = workspace && loopbackServerPort(workspace);
+      if (port && (desktopServer.transport.kind !== "streamable-http" || desktopServer.transport.url !== `http://127.0.0.1:${port}/desktop/mcp` || desktopServer.auth.kind !== "header")) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: `server "desktop" must be streamable-http on http://127.0.0.1:${port}/desktop/mcp with header auth: the workspace service answers it` });
       }
     }
     // The request-only services' addresses are held by the activator, which listens on the ports of these servers and keeps 8340 to 8345 for itself and for the services' own backends

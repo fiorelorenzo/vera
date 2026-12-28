@@ -217,7 +217,7 @@ A server outside the installation (reached at an address that is not this machin
 - the sync's lines, in the update's log too, say which server, why and since when; `veractl doctor` warns; Settings, Connectors and the installation's check say since when;
 - with `features.settings` on, the Settings service asks the server again every five minutes and syncs by itself once it answers; with it off, the next `up`, `apply` or update reads the true list.
 
-While the server is down a scheduled run of an agent that holds its tools is still refused, as before. Three things still fail, naming the server: a server of the installation's own, a refusal of the key (401 or 403), and the change that mounts a server for the first time while it does not answer, since there is no list to mount. A server each person signs in to is asked without their sign-in, so an outage that only a signed-in request sees is not told apart from an expired sign-in.
+A scheduled run goes on without the server ([scheduling.md](../develop/scheduling.md), "A connector that does not answer"). Three things still fail, naming the server: a server of the installation's own, a refusal of the key (401 or 403), and the change that mounts a server for the first time while it does not answer, since there is no list to mount. A server each person signs in to is asked without their sign-in, so an outage that only a signed-in request sees is not told apart from an expired sign-in.
 
 ### The installation tells you when a part stops working
 
