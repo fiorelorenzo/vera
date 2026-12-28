@@ -48,6 +48,7 @@ import {
   useRefreshTokenMutation,
 } from '~/data-provider';
 import { forgetVeraChoices, setVeraOwner } from '~/data-provider/Vera';
+import { clearAgentSheets } from '~/components/MyAgents/sheetStorage';
 import { resetChatFilterSessionAtom } from '~/components/Conversations/chatFilters';
 import { TAuthConfig, TUserContext, TAuthContext, TResError } from '~/common';
 import { resetFacetsAtom } from '~/components/Conversations/facets';
@@ -74,6 +75,7 @@ const endSessionClientState = (): void => {
   clearComposerDraftStorage();
   endPullRequestSession();
   forgetVeraChoices();
+  clearAgentSheets();
   clearTitleGenerationState();
   void clearTTSCache();
   clearBootCopy();

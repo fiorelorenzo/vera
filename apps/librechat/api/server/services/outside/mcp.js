@@ -19,6 +19,7 @@ const { connectorTools, USE } = require('./connectors');
 const { Problem, MAYBE_DONE } = require('./problem');
 const { LIMITS, enter, reached, reachedWriting, tellUnusual, watchUse } = require('./limits');
 const access = require('./access');
+const { claimInTurn } = require('./turn');
 
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
@@ -170,22 +171,24 @@ function serverFor({ person, grantId, clientId }, config) {
       }
       void watchUse(person.id, grantId);
     };
-    /* Claimed before the limits are read, so calls arriving together cannot all pass the same count. A call that cannot be
-     * recorded is not made, a read no more than a write. */
+    /* Claimed and judged on the record alone, one call of the person's at a time, before anything is read or connected to: calls
+     * arriving together cannot all pass the same count. A call that cannot be recorded is not made, a read no more than a write. */
+    let past;
     try {
-      context.row = await openCall({
-        userId: person.id,
-        grantId,
-        clientId,
-        tool: String(name).slice(0, 64),
-        function: BY_NAME.get(name)?.function ?? null,
+      past = await claimInTurn(`outside-calls:${person.id}`, async () => {
+        context.row = await openCall({
+          userId: person.id,
+          grantId,
+          clientId,
+          tool: String(name).slice(0, 64),
+          function: BY_NAME.get(name)?.function ?? null,
+        });
+        return reached(person.id, grantId, name, context.row.id);
       });
     } catch (error) {
       logger.error(`[outside] a call could not be recorded: ${error?.name}`);
       return refusal('Vera could not record this call, so it is not made. Try again later.');
     }
-    /* Judged on the record alone, before anything is read or connected to. */
-    const past = await reached(person.id, grantId, name, context.row.id);
     if (past !== null) {
       await record(null, 'limited', { function: past.function });
       void tellUnusual(past.by);

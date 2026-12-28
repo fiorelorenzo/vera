@@ -119,6 +119,9 @@ type ToolbarIcons = Record<'copy' | 'copied' | 'edit' | 'regenerate' | 'continue
 
 let toolbarIcons: ToolbarIcons | undefined;
 
+/** For a host whose threads are never read-only. */
+const notReadOnly = (): boolean => false;
+
 /**
  * The toolbar's glyphs, one element each for every row. A send and its completion re-render the
  * toolbar of every row in the thread, and an element built in that render is a new `icon` prop:
@@ -157,9 +160,16 @@ const HoverButtons = ({
    *  rerun controls on every row, and only this toolbar has to re-render for it. */
   const isSubmitting = useContext(ChatContext)?.isSubmitting === true;
   const [isCopied, setIsCopied] = useState(false);
-  const { useGetMessages, useHasPendingTurn, renderRegenerateChoices, renderRecurring } =
-    useMessagesHost();
+  const {
+    useGetMessages,
+    useHasPendingTurn,
+    renderRegenerateChoices,
+    renderRecurring,
+    useIsReadOnlyChat = notReadOnly,
+  } = useMessagesHost();
   const getMessages = useGetMessages();
+  /* TENANT-ONLY: a chat whose agent is gone offers nothing that would run it again, rate it or change it. */
+  const agentGone = useIsReadOnlyChat(conversation);
   const hasPendingTurn = useHasPendingTurn(conversation?.conversationId ?? '');
   const { stopGenerating } = useOptionalMessagesOperations();
 
@@ -265,7 +275,7 @@ const HoverButtons = ({
   }
 
   const { isCreatedByUser, error } = message;
-  const isSubagentThreadReadOnly = conversation.subagentThread != null;
+  const isSubagentThreadReadOnly = conversation.subagentThread != null || agentGone;
   /** Stops the answer and opens this message's editor in place; saving restarts from the corrected message. */
   const stopAndEdit = () => {
     stopGenerating();
@@ -368,9 +378,13 @@ const HoverButtons = ({
       )}
 
       {/* Feedback Buttons */}
-      {!error && !isActiveStreamingMessage && !isCreatedByUser && handleFeedback != null && (
-        <Feedback handleFeedback={handleFeedback} feedback={message.feedback} isLast={isLast} />
-      )}
+      {!agentGone &&
+        !error &&
+        !isActiveStreamingMessage &&
+        !isCreatedByUser &&
+        handleFeedback != null && (
+          <Feedback handleFeedback={handleFeedback} feedback={message.feedback} isLast={isLast} />
+        )}
 
       {/* Regenerate Button: mounted for as long as the row has a rerun to offer, and concealed
           while a run is in flight. Every row loses and regains its rerun together when a run

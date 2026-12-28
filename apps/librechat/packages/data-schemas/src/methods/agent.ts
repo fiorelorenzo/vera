@@ -15,6 +15,7 @@ import type { IAgent, IAclEntry, IMongoFile, IUser, ActionQuery, CacheStore } fr
 import { evictAuthUserDocsForUsers, isAuthUserDocCacheEnabled } from '~/utils/eviction';
 import { withCodeEnvironmentReferences } from './codeEnvironment';
 import { OWNER_ACL_PERMISSION_BIT_SUPERSETS } from './aclEntry';
+import { OWN_DRAFT_CATEGORY } from './personAgent';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { installationWork } from '~/tenant/door';
 import { filterExistingSkillIds } from './skill';
@@ -2938,7 +2939,10 @@ export function createAgentMethods(
 
   async function findAgentIdentity(agentId: string): Promise<{ _id: string } | null> {
     const Agent = mongoose.models.Agent as Model<IAgent>;
-    const agent = await Agent.findOne({ id: agentId }).select('_id').lean();
+    /* TENANT-ONLY: what a schedule asks. A draft on trial is nothing to schedule. */
+    const agent = await Agent.findOne({ id: agentId, category: { $ne: OWN_DRAFT_CATEGORY } })
+      .select('_id')
+      .lean();
     return agent ? { _id: agent._id.toString() } : null;
   }
 

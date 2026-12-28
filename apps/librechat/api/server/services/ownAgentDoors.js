@@ -11,7 +11,9 @@
  *    added the same way (`withOwnLooks`);
  *  - what a request is told where an id alone is enough to refuse it: a chat on an agent that is gone, a write through a
  *    route of the builder, a grant, a favourite, a project's voice;
- *  - that a program, whoever's key it holds, has none (`closeOwnAgents`).
+ *  - that a program, whoever's key it holds, has none (`closeOwnAgents`);
+ *  - that a chat turn on the person's draft is its trial (`ownAgentTrial.js`) and that no other turn writes in a trial's
+ *    chat. A draft takes no project and no favourite.
  *
  * With `VERA_OWN_AGENTS` off nobody has a voice of their own.
  */
@@ -30,6 +32,7 @@ const { isOwnVoice, holdOwnVoices, holdsOwnVoice } = require('./tenantAccess');
 const { isOwnAgentId, ownVoiceId } = require('./ownAgents');
 const { LOOK_VALUES, known } = require('./tenantAgentParts');
 const { isGuest } = require('./guestRole');
+const { trialTurn } = require('./ownAgentTrial');
 
 const db = () => require('~/models');
 
@@ -101,8 +104,8 @@ function ownRecords(req) {
 function specOf(record, maxContextTokens) {
   return {
     name: ownVoiceId(record.id),
-    label: record.name,
-    ...(record.description && { description: record.description }),
+    /* A draft on trial may have no name yet; a spec has a label. */
+    label: record.name || 'New agent',
     ...(record.state === 'draft' && { showInMenu: false }),
     preset: {
       endpoint: 'agents',
@@ -158,7 +161,8 @@ async function withOwnLooks(req, face) {
 /**
  * The chat chain's gate, before anything looks an agent up: a turn that names an agent or a voice of a person's own that is
  * not the asker's is refused in one sentence, whoever asks, an added conversation's included. The same answer whether the
- * agent was deleted, is somebody else's or never was.
+ * agent was deleted, is somebody else's or never was. A turn on the asker's draft is its trial or is refused
+ * (`trialTurn`), and a trial's chat takes no other turn.
  */
 async function ownAgentGate(req, res, next) {
   try {
@@ -168,14 +172,25 @@ async function ownAgentGate(req, res, next) {
       ...[body.agent_id, added.agent_id].filter(isOwnAgentId).map(voiceOfOwnAgent),
       ...[body.spec, added.spec].filter(isOwnVoice),
     ];
-    if (voices.length === 0) {
-      return next();
+    const records = await ownRecords(req);
+    if (voices.length > 0 && !voices.every((voice) => holdsOwnVoice(req.user, voice))) {
+      return res.status(404).json({ type: GONE_TYPE, message: GONE[personLanguage(req.headers)] });
     }
-    await ownRecords(req);
-    if (voices.every((voice) => holdsOwnVoice(req.user, voice))) {
-      return next();
+    const draft = records?.find((record) => record.state === 'draft');
+    const draftVoice = draft && ownVoiceId(draft.id);
+    if (draft && voices.includes(draftVoice)) {
+      /* One agent, the draft, and no other beside it. */
+      if (voices.some((voice) => voice !== draftVoice)) {
+        return res
+          .status(404)
+          .json({ type: GONE_TYPE, message: GONE[personLanguage(req.headers)] });
+      }
+      return (await trialTurn(req, res, draft)) ? next() : undefined;
     }
-    return res.status(404).json({ type: GONE_TYPE, message: GONE[personLanguage(req.headers)] });
+    if (body.conversationId && records?.some((record) => record.trial === body.conversationId)) {
+      return res.status(404).json({ type: GONE_TYPE, message: GONE[personLanguage(req.headers)] });
+    }
+    return next();
   } catch (error) {
     return next(error);
   }
@@ -253,11 +268,18 @@ async function ownFavorites(req, favorites) {
     return favorites;
   }
   /* Unread records are no reason to forget a favourite. */
-  if ((await ownRecords(req)) === null) {
+  const records = await ownRecords(req);
+  if (records === null) {
     return favorites;
   }
+  /* A draft, on trial or not, is nothing to keep at hand. */
+  const drafts = new Set(
+    records.filter(({ state }) => state === 'draft').map(({ id }) => ownVoiceId(id)),
+  );
   return favorites.filter((favorite) =>
-    voicesOfFavorite(favorite).every((voice) => holdsOwnVoice(req.user, voice)),
+    voicesOfFavorite(favorite).every(
+      (voice) => holdsOwnVoice(req.user, voice) && !drafts.has(voice),
+    ),
   );
 }
 

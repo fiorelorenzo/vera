@@ -43,6 +43,8 @@ export interface IPersonAgent extends Omit<Document, 'model'>, PersonAgentFields
   draftOf?: Types.ObjectId;
   /** The name as two of a person's agents are compared, set on a live agent. */
   nameKey?: string;
+  /** The conversation of a draft's trial (`ownAgentTrial.js`), while there is one. */
+  trial?: string;
   tenantId?: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -53,6 +55,8 @@ export interface PersonAgentRecord extends PersonAgentFields {
   id: string;
   state: PersonAgentState;
   draftOf?: string;
+  /** The conversation of a draft's trial, while there is one. */
+  trial?: string;
   createdAt: Date;
   updatedAt: Date;
 }

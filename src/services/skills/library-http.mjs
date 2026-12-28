@@ -108,7 +108,8 @@ export function createLibraryRoutes({ store, authorize, authorizeAnyone = author
     } catch {
       throw new HttpError(401, "the identity names no user", "unauthorized");
     }
-    return { lib: store.library(key), actor: actorOf(headers, key), who: checked.caller.email ?? key, key };
+    const actor = actorOf(headers, key);
+    return { lib: store.library(key), actor: checked.caller.outside ? Object.freeze({ ...actor, outside: true }) : actor, who: checked.caller.email ?? key, key };
   }
   const mcp = createLibraryMcp({ resolve: resolvePerson, log });
   return async function handle(req, res) {

@@ -50,6 +50,8 @@ jest.mock('~/server/services/tenantModel', () => ({
   mayPick: async (_user, ref) => mockGranted.has(ref),
 }));
 const mockPeople = new Map();
+/** Voices the installation gained after an agent was made. */
+const mockLaterVoices = [];
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, _res, next) => {
     req.user = mockPeople.get(req.get('x-user'));
@@ -59,6 +61,18 @@ jest.mock('~/server/middleware', () => ({
     const allow = ['get_x_mcp_*', 'draft_x_mcp_*'];
     req.config = {
       endpoints: { agents: { toolApproval: { enabled: true, mode: 'default', allow } } },
+      modelSpecs: {
+        list: [
+          {
+            name: 'chat',
+            label: 'Vera',
+            softDefault: true,
+            preset: { agent_id: 'agent_first' },
+          },
+          { name: 'events', label: 'Events Desk', preset: { agent_id: 'agent_events' } },
+          ...mockLaterVoices,
+        ],
+      },
     };
     next();
   },
@@ -78,20 +92,34 @@ const person = (name, role = 'USER') => {
   return id;
 };
 
+/** The draft each person's sheet was last made on, as a page keeps it. */
+const sheets = new Map();
+
 const as = (user) => {
   const send = (method, path, body) =>
     request(app)[method](`/api/tenant/agents${path}`).set('x-user', user).send(body);
+  const post = (path, body) =>
+    send('post', path, body).expect((res) => {
+      if (path === '/draft' && res.body.draft) {
+        sheets.set(user, res.body.draft.id);
+      }
+    });
+  const named = () => sheets.get(user) ?? 'none';
+  const put = (body, draft = named()) => send('put', '/draft', { draft, ...body });
+  const save = (draft = named()) => send('post', '/draft/save', { draft });
   return {
     get: (path = '') => send('get', path),
-    post: (path, body) => send('post', path, body),
-    put: (body) => send('put', '/draft', body),
+    post,
+    put,
     remove: (path) => send('delete', path),
-    save: () => send('post', '/draft/save'),
+    save,
+    /** The sheet of a saved agent, made of it as it is in `agent`. */
+    edit: (agent) => post('/draft', { edit: agent.id, version: agent.updatedAt }),
     /** A saved agent of this name. */
     make: async (name, changes = {}) => {
-      await send('post', '/draft', { empty: true }).expect(200);
-      await send('put', '/draft', { name, ...changes }).expect(200);
-      return (await send('post', '/draft/save').expect(200)).body.agent;
+      await post('/draft', { empty: true }).expect(200);
+      await put({ name, ...changes }).expect(200);
+      return (await save().expect(200)).body.agent;
     },
   };
 };
@@ -222,6 +250,27 @@ it('keeps only the connectors reached now and names the others, at the draft and
   expect(saved.body.agent.connectors).toEqual([{ server: 'crm', level: 'read' }]);
 });
 
+it('keeps on a saved agent a connector no longer reached, and gives it to no other', async () => {
+  const ada = as('ada');
+  await ada.post('/draft', { empty: true });
+  await ada.put({ name: 'Scout', connectors: [{ server: 'crm' }, { server: 'wiki' }] }).expect(200);
+  const { agent } = (await ada.save().expect(200)).body;
+  mockConfigs.mockResolvedValue({ crm: { title: 'Sales CRM' } });
+
+  const edit = await ada.edit(agent).expect(200);
+  expect(edit.body.dropped).toEqual([]);
+  const changed = await ada.put({ connectors: [{ server: 'crm' }, { server: 'wiki' }] });
+  expect(changed.body.dropped).toEqual([]);
+  const saved = await ada.save().expect(200);
+  expect(saved.body.dropped).toEqual([]);
+  expect(saved.body.agent.connectors.map(({ server }) => server)).toEqual(['crm', 'wiki']);
+
+  const copy = await ada.post('/draft', { from: agent.id }).expect(200);
+  expect(copy.body.dropped).toEqual(['wiki']);
+  const other = await ada.put({ name: 'Other', connectors: [{ server: 'wiki' }] }).expect(200);
+  expect(other.body.dropped).toEqual(['wiki']);
+});
+
 it.each([
   [{ name: 'two\nlines' }, 'line_break'],
   [{ name: 'two\u2028lines' }, 'line_break'],
@@ -238,6 +287,14 @@ it.each([
   await as('ada').post('/draft', { empty: true });
   const res = await as('ada').put(change).expect(400);
   expect(res.body.code).toBe(code);
+});
+
+it('names the field a refusal is about, where one request carries several', async () => {
+  await as('ada').post('/draft', { empty: true });
+  const res = await as('ada')
+    .put({ name: 'Scout', instructions: 'x'.repeat(8001) })
+    .expect(400);
+  expect(res.body).toMatchObject({ code: 'too_long', field: 'instructions' });
 });
 
 it('holds an agent to thirty connectors', async () => {
@@ -282,6 +339,111 @@ it('refuses a save with no name and a second agent of the same name, not another
   await as('bea').make('Scout');
 });
 
+it('refuses a name any agent the person can talk to reads as, whatever its case and spaces', async () => {
+  const ada = as('ada');
+  await ada.make('Night Scout');
+  for (const name of ['vera', ' V E R A ', 'eventsdesk', 'nightscout']) {
+    await ada.post('/draft', { empty: true });
+    await ada.put({ name }).expect(200);
+    expect((await ada.save().expect(409)).body.code).toBe('name_taken');
+  }
+  expect((await ada.get()).body.agents).toHaveLength(1);
+});
+
+it('keeps saving an agent under a name an installation voice took since, and refuses a rename to one', async () => {
+  const ada = as('ada');
+  const agent = await ada.make('Ops');
+  mockLaterVoices.push(
+    { name: 'ops', label: 'Ops', preset: { agent_id: 'agent_ops' } },
+    { name: 'legal', label: 'Legal', preset: { agent_id: 'agent_legal' } },
+  );
+  try {
+    await ada.edit(agent).expect(200);
+    await ada.put({ instructions: 'changed' }).expect(200);
+    const saved = (await ada.save().expect(200)).body.agent;
+    await ada.edit(saved).expect(200);
+    await ada.put({ name: 'Legal' }).expect(200);
+    expect((await ada.save().expect(409)).body.code).toBe('name_taken');
+  } finally {
+    mockLaterVoices.length = 0;
+  }
+});
+
+it('never writes a new agent over the one another sheet began to edit meanwhile', async () => {
+  const ada = as('ada');
+  const other = await ada.make('Y', { instructions: 'keep me' });
+  const a = (await ada.post('/draft', { empty: true }).expect(200)).body.draft.id;
+  const b = (await ada.edit(other).expect(200)).body.draft.id;
+  const put = await ada.put({ name: 'A', instructions: 'of A' }, a).expect(409);
+  expect(put.body).toMatchObject({ code: 'draft_changed', current: { id: b } });
+  expect((await ada.save(a).expect(409)).body.code).toBe('draft_changed');
+  expect((await ada.get()).body.agents).toEqual([
+    expect.objectContaining({ name: 'Y', instructions: 'keep me' }),
+  ]);
+});
+
+it('never publishes a copy asked for while a save of its source ran', async () => {
+  const ada = as('ada');
+  const source = await ada.make('X', { instructions: 'old' });
+  const saving = (await ada.edit(source).expect(200)).body.draft.id;
+  await ada.post('/draft', { from: source.id }).expect(200);
+  expect((await ada.put({ instructions: 'new' }, saving).expect(409)).body.code).toBe(
+    'draft_changed',
+  );
+  expect((await ada.save(saving).expect(409)).body.code).toBe('draft_changed');
+  expect((await ada.get()).body.agents).toEqual([
+    expect.objectContaining({ name: 'X', instructions: 'old' }),
+  ]);
+});
+
+it('refuses a sheet made of an agent saved since, and says what it is now', async () => {
+  const ada = as('ada');
+  const first = await ada.make('Scout', { instructions: 'one' });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await ada.edit(first).expect(200);
+  await ada.put({ instructions: 'from the phone' });
+  await ada.save().expect(200);
+
+  const stale = await ada.edit(first).expect(409);
+  expect(stale.body).toMatchObject({
+    code: 'agent_changed',
+    current: { id: first.id, instructions: 'from the phone' },
+  });
+  await ada.post('/draft', { edit: first.id }).expect(400);
+  await ada.edit(stale.body.current).expect(200);
+});
+
+it('refuses a save over one that landed after its draft was made', async () => {
+  const db = require('~/models');
+  const { id } = mockPeople.get('ada');
+  const ada = as('ada');
+  const agent = await ada.make('Scout');
+  await ada.edit(agent).expect(200);
+  await ada.put({ instructions: 'mine' });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  /* The other save was already publishing when this draft took the place of its own. */
+  const [current] = await db.listPersonAgents(id);
+  await db.updatePersonAgent(id, agent.id, { ...current, instructions: 'theirs' });
+  expect((await ada.save().expect(409)).body.code).toBe('agent_changed');
+  expect((await ada.get()).body.agents[0].instructions).toBe('theirs');
+});
+
+it('says which lost connector wants a sign-in again, and gives a copy no description', async () => {
+  const ada = as('ada');
+  const agent = await ada.make('Scout', {
+    description: 'Reads the wiki',
+    connectors: [{ server: 'wiki' }, { server: 'crm' }],
+  });
+  mockConfigs.mockResolvedValue({ wiki: { title: 'Team wiki', customUserVars: { KEY: {} } } });
+  const [listed] = (await ada.get()).body.agents;
+  expect(listed.lost).toEqual([
+    expect.objectContaining({ server: 'wiki', signIn: true }),
+    expect.not.objectContaining({ signIn: true }),
+  ]);
+  const copy = await ada.post('/draft', { from: agent.id }).expect(200);
+  expect(copy.body.draft.description).toBe('');
+});
+
 it('copies an agent under a free name, and edits one in place', async () => {
   const ada = as('ada');
   const scout = await ada.make('Scout', { instructions: 'watch' });
@@ -289,7 +451,7 @@ it('copies an agent under a free name, and edits one in place', async () => {
   expect(copy.body.draft).toMatchObject({ name: 'Scout 2', instructions: 'watch' });
   expect(copy.body.draft.draftOf).toBeUndefined();
 
-  const edit = await ada.post('/draft', { edit: scout.id }).expect(200);
+  const edit = await ada.edit(scout).expect(200);
   expect(edit.body.draft.draftOf).toBe(scout.id);
   await ada.put({ instructions: 'watch closely' });
   expect((await ada.get()).body.agents[0].instructions).toBe('watch');
@@ -315,7 +477,7 @@ it('keeps one draft, discards it, and deletes an agent with the draft editing it
   const ada = as('ada');
   const scout = await ada.make('Scout');
   await ada.post('/draft', { empty: true });
-  await ada.post('/draft', { edit: scout.id });
+  await ada.edit(scout);
   expect(await mongoose.models.PersonAgent.countDocuments({ state: 'draft' })).toBe(1);
   await ada.remove(`/${scout.id}`).expect(200);
   expect((await ada.get()).body).toEqual({ agents: [], draft: null });
@@ -344,7 +506,7 @@ it('leaves the draft of another agent when one is deleted', async () => {
   const ada = as('ada');
   const scout = await ada.make('Scout');
   const other = await ada.make('Other');
-  await ada.post('/draft', { edit: other.id });
+  await ada.edit(other);
   await ada.remove(`/${scout.id}`).expect(200);
   expect((await ada.get()).body.draft.draftOf).toBe(other.id);
 });
@@ -375,7 +537,7 @@ it('finds nothing of another person’s, for an administrator too', async () => 
   const scout = await as('ada').make('Scout');
   for (const user of ['bea', 'root']) {
     await as(user).post('/draft', { from: scout.id }).expect(404);
-    await as(user).post('/draft', { edit: scout.id }).expect(404);
+    await as(user).edit(scout).expect(404);
     await as(user).remove(`/${scout.id}`).expect(404);
     expect((await as(user).get()).body).toEqual({ agents: [], draft: null });
   }
@@ -413,9 +575,16 @@ it('makes one agent out of two saves at once, and one draft out of two at once',
   expect((await ada.get()).body.agents).toHaveLength(1);
 });
 
-it('does not draft from a sentence yet', async () => {
-  const res = await as('ada').post('/draft', { sentence: 'watch my mail' }).expect(501);
-  expect(res.body.code).toBe('not_built');
+it('takes a sentence alone, and only a text within its length', async () => {
+  const bad = [{ sentence: '  ' }, { sentence: 7 }, { sentence: 'watch my mail', empty: true }];
+  for (const body of bad) {
+    const res = await as('ada').post('/draft', body).expect(400);
+    expect(res.body).toMatchObject({ code: 'invalid', field: 'sentence' });
+  }
+  const long = await as('ada')
+    .post('/draft', { sentence: 'a'.repeat(2001) })
+    .expect(400);
+  expect(long.body.code).toBe('too_long');
 });
 
 it('has nothing for a guest, nor for anybody while the switch is off', async () => {

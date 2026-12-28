@@ -138,10 +138,14 @@ export type ChoiceOption = {
   hideLabel?: boolean;
 };
 
-/** How a list is laid out: a few `cards`, short `chips`, or a scrolling grid of `tiles` for many pictures. */
+/**
+ * How a list is laid out: a few `cards`, short `chips`, a `strip` of chips that is one line scrolling sideways on a phone, or a
+ * scrolling grid of `tiles` for many pictures.
+ */
 const LAYOUTS = {
   cards: 'grid grid-cols-3 gap-2',
   chips: 'flex flex-wrap gap-2',
+  strip: 'flex gap-2 overflow-x-auto p-px sm:flex-wrap [&>*]:shrink-0',
   swatches: 'grid grid-cols-5 gap-1 @md:grid-cols-9',
   tiles: 'grid max-h-96 grid-cols-3 gap-2 overflow-y-auto p-px @md:grid-cols-4 @xl:grid-cols-6',
 } as const;
@@ -149,6 +153,7 @@ const LAYOUTS = {
 const PILL = {
   box: 'border-border-light flex w-full rounded-lg border bg-transparent text-sm hover:bg-surface-hover peer-checked:border-text-primary peer-checked:bg-surface-tertiary motion-safe:transition-colors motion-safe:duration-150',
   chips: 'min-h-11 items-center gap-2 px-3 py-1.5',
+  strip: 'min-h-11 items-center gap-2 px-3 py-1.5',
   swatches: 'min-h-11 items-center justify-center text-center',
   cards: 'min-h-11 flex-col items-center gap-2 px-2 py-3 text-center',
   tiles: 'min-h-11 flex-col items-center gap-2 px-2 py-3 text-center',

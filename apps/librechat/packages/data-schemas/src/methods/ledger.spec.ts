@@ -181,6 +181,31 @@ describe('the spend ledger', () => {
       await Transaction.deleteMany({ context: { $in: ['memory', 'skills'] } });
     });
 
+    it('names a trial as one, under no chat and no agent, and counts its cost', async () => {
+      await spendTokens(
+        {
+          user: alice,
+          conversationId: 'trial-chat',
+          model: 'm1',
+          endpointTokenConfig: RATES,
+          agentId: 'agent_own_1',
+          context: 'trial',
+          ...direct,
+        },
+        { promptTokens: 7, completionTokens: 1 },
+      );
+      const keys = async (groupBy: 'job' | 'voice' | 'conversation') =>
+        (await ledger.aggregateUsage({ ...WIDE, groupBy })).groups.map((g) => g.key);
+
+      expect(await keys('job')).toContain('trial');
+      expect(await keys('voice')).toContain('agent-trial');
+      expect(await keys('voice')).not.toContain('agent_own_1');
+      expect(await keys('conversation')).toContain('agent-trial');
+      expect(await keys('conversation')).not.toContain('trial-chat');
+      const { totals } = await ledger.aggregateUsage({ ...WIDE, groupBy: 'person' });
+      expect(totals.input).toBe(1607);
+    });
+
     it('sums tokens and dollars per voice and the totals are the sum of the groups', async () => {
       const report = await ledger.aggregateUsage({ ...WIDE, groupBy: 'voice' });
       expect(report.groups).toEqual([

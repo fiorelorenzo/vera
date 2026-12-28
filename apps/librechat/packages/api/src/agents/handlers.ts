@@ -156,7 +156,7 @@ import { SteerToolInterrupt, interruptedToolResult } from './steering/tools';
 import { BACKGROUND_TOOL_INVOCATION_CONFIG_KEY } from './invocation';
 import { mergeCodeFilesIntoContext } from './codeFilesSession';
 import { toolValidationFeedback } from './validationFeedback';
-import { isTemporaryChat, TEMPORARY_CHAT_REFUSAL } from '~/conversations/retention';
+import { isTemporaryChat, TEMPORARY_CHAT_REFUSAL, TRIAL_REFUSAL } from '~/conversations/retention';
 import { explainWorkspacePathRejection } from '~/code/paths';
 import { createSkillContentDigest } from './compatibility';
 import { isMissingSandboxPathError } from '~/files/code';
@@ -5791,10 +5791,14 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
             const sourceReq = sourceConfigurable?.req as ServerRequest | undefined;
             const preloadedNameBlocks = new Map<ToolCallRequest, ToolExecuteResult>();
             const allowedToolCalls: ToolCallRequest[] = [];
+            /* TENANT-ONLY: every tool a trial calls passes here, whatever registered it. */
+            const trial = sourceReq?.ownTrial;
             for (const tc of toolCalls) {
               const filteredName = filteredToolArgumentsResult(tc, sourceReq, undefined);
               if (filteredName != null) {
                 preloadedNameBlocks.set(tc, filteredName);
+              } else if (trial != null && !trial.allows(tc.name)) {
+                preloadedNameBlocks.set(tc, errorResult(tc, TRIAL_REFUSAL));
               } else {
                 allowedToolCalls.push(tc);
               }

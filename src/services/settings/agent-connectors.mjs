@@ -2,7 +2,7 @@
 // (docs/develop/head/new-chat.md, "Levels of a connector"). The rounds ask the same of a voice (`initiative-sources.mjs`, `reads`);
 // an own agent has no voice in the file, so this answers for the connector:
 //
-//   POST /v1/agents/tools  { tools: { <server>: [{ name, readOnly }] } } -> { servers: { <server>: { reads, prepares, judged, denied, writeOnly? } } }
+//   POST /v1/agents/tools  { tools: { <server>: [{ name, readOnly }] } } -> { servers: { <server>: { reads, prepares, judged, denied, writeOnly?, about? } } }
 //   POST /v1/agents/call   { server, tool, args, readOnly, level } -> { allowed }
 //
 //   reads      of the tools listed, those known to only read
@@ -13,6 +13,8 @@
 //   denied     those every voice that mounts the server denies: an own agent, which mounts the whole server, never has them.
 //              A server no voice mounts has none: its own rules hold.
 //   writeOnly  a browser mount: what a call of it does is known only as it runs, so no level below "everything" can be offered
+//   about      one line of what the connector is, the product's own (the catalog's): never a third party's description. The
+//              head tells it to the model that prepares an agent from a sentence.
 //
 // A server the caller does not reach is not answered. Pure: no I/O.
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
@@ -92,7 +94,11 @@ export function agentConnectorTools(tenant, caller, body, watch = emptyWatch()) 
     if (!Array.isArray(tools)) continue;
     const server = declared.get(name);
     if (server === undefined) servers[name] = UNDECLARED;
-    else if (canReachServer(tenant, { email: caller?.email }, name)) servers[name] = levelsOf(tenant, server, tools.filter((tool) => typeof tool?.name === "string"), watch);
+    else if (canReachServer(tenant, { email: caller?.email }, name)) {
+      /* The product's line on what it is; none for a connector it does not know. */
+      const about = isProductWeb(server) ? "Search the web and read pages." : entryOf(server)?.summary.en;
+      servers[name] = { ...levelsOf(tenant, server, tools.filter((tool) => typeof tool?.name === "string"), watch), ...(about && { about }) };
+    }
   }
   return { servers };
 }

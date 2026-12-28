@@ -109,6 +109,7 @@ export type TAdoptLegacySearchEmbeddings = (params: {
  */
 export type THasEntityEmbeddings = (params: {
   userId: string;
+  role?: string;
   file_id: string;
   entity_id: string;
   query: string;

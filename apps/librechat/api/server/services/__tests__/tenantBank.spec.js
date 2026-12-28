@@ -59,6 +59,11 @@ describe('tenantBank', () => {
     expect(fillBank('http://x/banks/acme', sam, access)).toBe('http://x/banks/acme');
   });
 
+  it('gives somebody only in a team a bank of their own, whoever their address is listed as', () => {
+    const person = { id: '65f0c0ffee0123456789abd0', email: access.owner, role: 'PERSON' };
+    expect(bankFor(access, person)).toBe(`acme-${person.id}`);
+  });
+
   it('gives a guest no bank, even one whose id would make a safe name', () => {
     const guest = { id: 'a1b2c3', email: 'guest@example.test', role: 'GUEST' };
     expect(() => bankFor(access, guest)).toThrow('a guest has none');

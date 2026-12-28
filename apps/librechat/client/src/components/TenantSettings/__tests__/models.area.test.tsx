@@ -21,8 +21,11 @@ jest.mock('~/hooks', () => {
   };
 });
 
+let mockOwnAgents = false;
 jest.mock('~/data-provider', () => ({
-  useGetStartupConfig: () => ({ data: { subscriptionProxyEnabled: false } }),
+  useGetStartupConfig: () => ({
+    data: { subscriptionProxyEnabled: false, ...(mockOwnAgents && { ownAgents: true }) },
+  }),
 }));
 /** What the accounts read answers when it is asked at all. */
 let mockAnswer: unknown;
@@ -161,6 +164,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockSaveError = null;
   mockAnswer = undefined;
+  mockOwnAgents = false;
 });
 
 describe('the keys of the accounts and keys table, from the service state', () => {
@@ -585,4 +589,23 @@ describe('whose memory waits, on an installation with no plan', () => {
     setup({ state: state({ modelJobs: [memoryJob] }) });
     expect(screen.queryByTestId('memory-waiting')).toBeNull();
   });
+});
+
+it('lists the job of preparing an agent only where the head offers own agents', () => {
+  const agentDraft = {
+    id: 'agentDraft',
+    kind: 'agentDraft',
+    group: 'behind',
+    name: 'com_tenant_settings_services_name_agentDraft',
+    help: 'com_tenant_settings_services_help_agentDraft',
+    path: ['models', 'services', 'agentDraft', 'model'],
+    fallback: 'claude/claude-haiku-5',
+  };
+  const off = setup({ state: state({ modelJobs: [agentDraft] }) });
+  expect(screen.queryByText('Preparing an agent')).toBeNull();
+  off.unmount();
+
+  mockOwnAgents = true;
+  setup({ state: state({ modelJobs: [agentDraft] }) });
+  expect(screen.getByText('Preparing an agent')).toBeInTheDocument();
 });
