@@ -61,7 +61,9 @@ export function ownKeyNeededError(): Error {
 
 /**
  * The role who pays is decided by: the caller's, else the record's. In a process that keeps a record of people (the head), somebody with no
- * record, or a role that cannot be read, is refused like a person account: a member always has a record, so a doubt never pays.
+ * record, or a role that cannot be read, is refused like a person account: a member always has a record, so a doubt never pays. So is a
+ * person account named without its role: only a role on the request reaches the vendor's address (`endpoints/ownVendor.ts`), and their key is
+ * never sent anywhere else.
  */
 async function payerRole(user: Partial<IUser>, uid: string): Promise<string | undefined> {
   const User = people();
@@ -76,7 +78,7 @@ async function payerRole(user: Partial<IUser>, uid: string): Promise<string | un
   } catch (error) {
     logger.error('[ownKey] could not read who pays', error);
   }
-  if (!role) {
+  if (!role || role === PERSON_ROLE) {
     throw ownKeyNeededError();
   }
   return role;

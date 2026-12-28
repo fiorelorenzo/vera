@@ -63,7 +63,7 @@ const KNOWN = {
   'packages/api/src/agents/initialize.ts': { calls: 3, because: BY_OPTIONS },
   'packages/api/src/agents/memory.ts': { calls: 1, because: BY_OPTIONS },
   'packages/api/src/agents/remoteSdk/client.ts': { calls: 1, because: BY_OPTIONS },
-  'packages/api/src/agents/run.ts': { calls: 8, called: 'summaries on another provider' },
+  'packages/api/src/agents/run.ts': { calls: 8, called: 'summaries' },
   'packages/api/src/endpoints/anthropic/initialize.ts': { calls: 2, called: 'Anthropic' },
   'packages/api/src/endpoints/anthropic/llm.ts': { calls: 1, because: BY_OPTIONS },
   'packages/api/src/endpoints/anthropic/vertex.ts': { calls: 1, called: 'Anthropic on Vertex' },
@@ -265,25 +265,36 @@ const CASES = {
     await expect(options('Gateway', 'm-1')).rejects.toThrow(NEEDED);
     await expect(options('Typed', 'm-1')).rejects.toThrow(NEEDED);
   },
-  'summaries on another provider': () => {
+  /* The installation's summary settings name a provider, a model, a key and an address: none of it is a person account's. */
+  summaries: async () => {
     const { createRun } = require('@librechat/api');
-    return expect(
-      createRun({
-        agents: [
-          {
-            id: 'agent_vera',
-            provider: 'anthropic',
-            model: 'claude-sonnet-5',
-            model_parameters: { model: 'claude-sonnet-5' },
-            tools: [],
-            summarization: { provider: 'openAI', model: 'gpt-5' },
-          },
-        ],
-        user: person(),
-        appConfig: { endpoints: endpoints() },
-        signal: new AbortController().signal,
-      }),
-    ).rejects.toThrow(NEEDED);
+    const { Run } = require('@librechat/agents');
+    const create = jest.spyOn(Run, 'create');
+    await createRun({
+      agents: [
+        {
+          id: 'agent_vera',
+          provider: 'anthropic',
+          model: 'claude-sonnet-5',
+          model_parameters: { model: 'claude-sonnet-5' },
+          tools: [],
+        },
+      ],
+      summarizationConfig: {
+        provider: 'Gateway',
+        model: 'm-1',
+        parameters: { baseURL: base, apiKey: INSTALLATION },
+      },
+      user: person(),
+      appConfig: { endpoints: endpoints() },
+      signal: new AbortController().signal,
+    });
+    const [{ summarizationConfig }] = create.mock.calls[0][0].graphConfig.agents;
+    create.mockRestore();
+    expect(summarizationConfig).toMatchObject({ provider: 'anthropic', model: 'claude-sonnet-5' });
+    const said = JSON.stringify(summarizationConfig);
+    expect(said).not.toContain(INSTALLATION);
+    expect(said).not.toContain(base);
   },
   assistants: () =>
     expect(
@@ -409,6 +420,9 @@ describe('a person account never spends the installation’s money', () => {
       expect(said).not.toContain(base);
     }
     await expect(options('openAI', 'gpt-5')).rejects.toThrow(NEEDED);
+    /* Named without the role, the vendor's client is not the one built, so their key is sent nowhere. */
+    const unnamed = { id: uid, email: person().email };
+    await expect(options('openAI', 'gpt-5.6', unnamed)).rejects.toThrow(NEEDED);
     for (const vendor of ['vendor-openai', 'vendor-anthropic', 'vendor-google']) {
       await api.forgetOwnKeyHolder(uid, vendor);
     }

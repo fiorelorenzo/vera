@@ -29,6 +29,8 @@ export const OWN_KEYS_DIR = "own-keys";
 export const OWN_KEYS_INDEX = "own-keys.json";
 const TRY_TIMEOUT_MS = 15_000;
 const MAX_KEY = 4096;
+/** How many keys one person may have tried in a minute: each try is a real call to the provider. */
+const TRIES_A_MINUTE = 5;
 const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 // eslint-disable-next-line no-control-regex
 const UNUSABLE_KEY = /[\s\u0000-\u001f\u007f]/;
@@ -110,6 +112,14 @@ export function createOwnKeys({ audit, tenantNow, credentialRoot, env = process.
   /** The address a key is filed under: a person account has `address` and no `email`, which nothing of the installation matches. */
   const addressNamed = (caller) => normalizeEmail(caller?.outside === true ? caller.address : caller?.email);
   const addressOf = (provider) => provider.baseURL ?? "";
+  /** When each person's last tries were, to stop a form that tries keys one after another. */
+  const tried = new Map();
+  function countTry(userId) {
+    const since = now() - 60_000;
+    const recent = (tried.get(userId) ?? []).filter((at) => at > since);
+    if (recent.length >= TRIES_A_MINUTE) throw fail("Too many keys tried in a minute. Wait a moment, then try again.", "own_key_rate_limited", 429);
+    tried.set(userId, [...recent, now()]);
+  }
   const permitted = (tenant, email, outside = false) => outside || accountAccess(tenant, email, "key") !== null;
 
   /** The providers `email` may bring a key for: those whose models they reach, on the picker or as a voice's own. */
@@ -198,6 +208,7 @@ export function createOwnKeys({ audit, tenantNow, credentialRoot, env = process.
     // A vendor's last listed model is its smallest; a provider of the installation is tried with one they reach.
     const granted = outside ? null : keyModelsFor(tenant, email, provider);
     const model = outside ? provider.models.at(-1) : (provider.models.find((entry) => allowsModel(granted, entry.id)) ?? provider.models[0]);
+    countTry(caller.userId);
     const refused = await tryKey({ provider, model: model.id, key });
     if (refused !== null) {
       audit.record({ actor, action, outcome: "failed", detail: { code: refused } });

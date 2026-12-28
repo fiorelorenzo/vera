@@ -26,7 +26,7 @@ const tenantWith = (address = AT) => ({
 });
 
 /** The Accounts API with the own keys beside it, on one folder; `refusal` is what the provider says to the next try (null: it answers). */
-async function start(t, { tenant = tenantWith(), tryKey } = {}) {
+async function start(t, { tenant = tenantWith(), tryKey, now } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "own-keys-"));
   const env = { VERA_VAULT_KEY_FILE: join(dir, "vault.key") };
   const state = { tenant, refusal: null, tried: [] };
@@ -36,6 +36,7 @@ async function start(t, { tenant = tenantWith(), tryKey } = {}) {
     env,
     tenantNow: async () => state.tenant,
     credentialRoot: () => dir,
+    now,
     tryKey: tryKey ?? (async ({ provider, model, key }) => (state.tried.push({ provider: provider.id, model, key }), state.refusal)),
   });
   const r = await rig({ tenant, ownKeys, tenantNow: async () => state.tenant, docNow: async () => state.tenant });
@@ -260,4 +261,17 @@ test("a person account adds, tries and removes a key of the product's vendors, a
   assert.equal((await call("/v1/accounts/jobs")).status, 401, "no other route takes them");
   assert.equal((await call("/v1/accounts/keys/vendor-openai", { method: "DELETE" })).status, 200);
   assert.deepEqual((await call("/v1/accounts/own-key?provider=vendor-openai", { as: "own-key" })).json, { provider: "vendor-openai", own: false });
+});
+
+test("a person tries a few keys a minute and no more, each person counted alone", async (t) => {
+  let at = Date.parse("2026-12-28T10:00:00Z");
+  const { add, state, ownKeys } = await start(t, { now: () => at });
+  state.refusal = "auth";
+  for (let i = 0; i < 5; i += 1) await assert.rejects(add(ANN), { code: "own_key_auth" });
+  await assert.rejects(add(ANN), { code: "own_key_rate_limited", status: 429 });
+  assert.equal(state.tried.length, 5, "the sixth reaches no provider");
+  await assert.rejects(add(BOB), { code: "own_key_auth" });
+  state.refusal = null;
+  at += 61_000;
+  assert.deepEqual(await ownKeys.add(ANN, { provider: "compat", key: SECRET }), { provider: "compat" });
 });
