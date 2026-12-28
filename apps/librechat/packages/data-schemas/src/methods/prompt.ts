@@ -4,6 +4,7 @@ import {
   PermissionBits,
   ResourceType,
   SystemCategories,
+  SystemRoles,
   PromptGroupSources,
   Time,
 } from 'librechat-data-provider';
