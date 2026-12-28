@@ -98,7 +98,7 @@ const record = (extra: object = {}): OwnAgent => ({
 let server: {
   agents: OwnAgent[];
   connectors: ConnectorOption[];
-  old?: { id: string; name: string }[];
+  old?: { id: string; name: string; byRole?: boolean; others?: number }[];
 };
 
 /** The head: one draft, published by a save. */
@@ -640,4 +640,17 @@ it('lists an agent of the old builder, fills a new sheet from it, and offers to 
   expect(mockDelete).not.toHaveBeenCalled();
   fireEvent.click(create());
   expect(await screen.findByText(/com_own_agents_old_offer/)).toBeInTheDocument();
+});
+
+it('says who else loses an old agent, and offers no delete of one a role uses', async () => {
+  server.old = [
+    { id: 'agent_ledger', name: 'Ledger', others: 2 },
+    { id: 'agent_team', name: 'Team', byRole: true },
+  ];
+  open();
+  await screen.findByText('com_own_agents_old_shared_role');
+  expect(screen.queryByRole('button', { name: 'com_own_agents_old_menu Team' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_old_menu Ledger' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'com_ui_delete' }));
+  expect(await screen.findByText('com_own_agents_old_delete_others 2')).toBeInTheDocument();
 });

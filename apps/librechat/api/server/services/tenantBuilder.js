@@ -2,15 +2,14 @@
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("One builder").
  *
  * With `VERA_OWN_AGENTS` on there is one builder, the Agents page, and the head's agent builder is closed: the routes that
- * make, change, copy or share an agent answer only to the installation's agent sync, and no person is offered an agent that
- * is neither the installation's nor their own. With it off nothing here refuses or narrows anything.
+ * make, change, copy or share an agent answer only to the installation's agent sync, and an agent that is neither the
+ * installation's nor the person's own is marked `notOffered` for them. With it off nothing here refuses or marks anything.
  *
  * The sync is told from a person by two things together: its request says so (`x-vera-sync`, which every script of the
  * installation that reads or writes agents sends, `src/shared/head-agents.mjs`), and its account is an administrator that
  * holds the installation's agents (before the first sync made one, any administrator). The header alone tells the sync's run
  * from the owner's browser, where a password installation's sync signs in as the owner.
  */
-const { Types } = require('mongoose');
 const { personLanguage } = require('@librechat/api');
 const { OWN_AGENT_PREFIX, installationWork } = require('@librechat/data-schemas');
 const { SystemRoles, isMessageFileUpload } = require('librechat-data-provider');
@@ -96,16 +95,18 @@ async function writesClosedAgent(req, { agent_id: agentId, message_file: message
 }
 
 /**
- * The agents `req.user` is offered for a new chat, as a condition on the agent documents: the installation's, and their
- * own made on the Agents page. One made with the old builder keeps running where it already does, and is offered nowhere.
+ * Whether an agent document is one `req.user` is offered for a new chat: the installation's, or their own made on the Agents
+ * page. One made with the old builder keeps running where it already does, and is offered nowhere.
+ * @returns {(agent: { id: string, author?: unknown, category?: string }) => boolean}
  */
-const offeredFilter = (req) => ({
-  $or: [
-    { id: { $in: installationAgentIds(req.config) } },
-    { category: HELPER_CATEGORY },
-    { author: new Types.ObjectId(req.user.id), id: { $regex: `^${OWN_AGENT_PREFIX}` } },
-  ],
-});
+function offeredTo(req) {
+  const installation = new Set(installationAgentIds(req.config));
+  const userId = String(req.user.id);
+  return (agent) =>
+    installation.has(agent.id) ||
+    agent.category === HELPER_CATEGORY ||
+    (agent.id.startsWith(OWN_AGENT_PREFIX) && String(agent.author) === userId);
+}
 
 /**
  * `entries` (presets) without those of an agent the person is not offered. One that names no agent, or an agent
@@ -128,14 +129,11 @@ async function onlyOffered(req, entries, agentIdOf) {
   if (named.length === 0) {
     return entries;
   }
-  const [stored, offered] = await installationWork('grant-check', () =>
-    Promise.all([
-      db().getAgents({ id: { $in: named } }, { id: 1 }),
-      db().getAgents({ $and: [{ id: { $in: named } }, offeredFilter(req)] }, { id: 1 }),
-    ]),
+  const stored = await installationWork('grant-check', () =>
+    db().getAgents({ id: { $in: named } }, { id: 1, author: 1, category: 1 }),
   );
-  const open = new Set(offered.map((agent) => agent.id));
-  const hidden = new Set(stored.map((agent) => agent.id).filter((id) => !open.has(id)));
+  const offered = offeredTo(req);
+  const hidden = new Set(stored.filter((agent) => !offered(agent)).map((agent) => agent.id));
   return entries.filter((entry) => !hidden.has(agentIdOf(entry)));
 }
 
@@ -148,6 +146,6 @@ module.exports = {
   noBuilder,
   refuse,
   writesClosedAgent,
-  offeredFilter,
+  offeredTo,
   onlyOffered,
 };

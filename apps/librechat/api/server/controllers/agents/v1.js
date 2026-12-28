@@ -109,7 +109,7 @@ const { getMCPServersRegistry } = require('~/config');
 const { getLogStores } = require('~/cache');
 const { can, canUseLearnedSkills } = require('~/server/services/tenantAccess');
 const { ownSkillIds } = require('~/server/services/Skills/personal');
-const { oneBuilder, isSync, offeredFilter } = require('~/server/services/tenantBuilder');
+const { oneBuilder, isSync, offeredTo } = require('~/server/services/tenantBuilder');
 const db = require('~/models');
 
 const systemTools = {
@@ -1532,7 +1532,6 @@ const duplicateAgentHandler = async (req, res) => {
       updatedAt: _updatedAt,
       tool_resources: _tool_resources = {},
       versions: _versions,
-      /* TENANT-ONLY: a copy was never moved by the import of people's agents. */
       __v: _v,
       ...cloneData
     } = agent;
@@ -1864,12 +1863,6 @@ const getListAgentsHandler = async (req, res) => {
       filter.category = { $nin: [OWN_BASE_CATEGORY, OWN_DRAFT_CATEGORY] };
     }
 
-    /* TENANT-ONLY: where there is one builder a person is offered the installation's agents and their own, whatever the ACL
-     * opens (`services/tenantBuilder.js`); the installation's sync lists every one, to find the voices it wrote. */
-    if (oneBuilder() && !(await isSync(req))) {
-      filter.$and = [offeredFilter(req)];
-    }
-
     // Handle promoted filter - only from query param
     if (promoted === '1') {
       filter.is_promoted = true;
@@ -1972,6 +1965,9 @@ const getListAgentsHandler = async (req, res) => {
     /** Null for EDIT-scoped requests, where every matched agent is editable by definition. */
     const editableSet = editableIds ? new Set(editableIds) : null;
     const agentsWithContacts = await attachOwnerContacts(agents);
+    /* TENANT-ONLY: where there is one builder, an agent the person may open but is offered nowhere is marked
+     * (`services/tenantBuilder.js`): the client still names it where it is already used. The sync reads them all alike. */
+    const offered = oneBuilder() && !(await isSync(req)) ? offeredTo(req) : null;
 
     data.data = agentsWithContacts.map((agent) => {
       if (accessibleSkillSet) {
@@ -1982,6 +1978,9 @@ const getListAgentsHandler = async (req, res) => {
           agent.isPublic = true;
         }
         agent.isEditable = editableSet == null || editableSet.has(agent?._id?.toString());
+        if (offered && !offered(agent)) {
+          agent.notOffered = true;
+        }
         return applyCachedAvatarUrl(agent, cachedRefresh);
       } catch (err) {
         logger.warn('[/Agents] Error mapping agent %s for list response: %o', agent?.id, err);

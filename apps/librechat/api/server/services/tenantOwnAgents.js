@@ -306,8 +306,8 @@ async function changeDraft(user, body, named) {
 }
 
 /**
- * The names of the agents `user` can talk to that are no record of theirs: the installation's voices, in every language, and
- * the agents shared with them.
+ * The names of the agents `user` can talk to that they did not make: the installation's voices, in every language, and the
+ * agents shared with them. One they made with the old builder is not counted, so that bringing it over keeps its name.
  */
 async function otherNames(user, config) {
   const { getTenantTexts } = require('@librechat/api');
@@ -321,11 +321,13 @@ async function otherNames(user, config) {
     resourceType: ResourceType.AGENT,
     requiredPermissions: PermissionBits.VIEW,
   });
-  const documents = ids.length ? await db.getAgents({ _id: { $in: ids } }, { id: 1, name: 1 }) : [];
+  const documents = ids.length
+    ? await db.getAgents({ _id: { $in: ids } }, { id: 1, name: 1, author: 1 })
+    : [];
   return [
     ...specs.filter((spec) => !isOwnVoice(spec.name)).flatMap((spec) => voiceLabels(spec, texts)),
     ...documents
-      .filter(({ id }) => !ownAgents.isOwnAgentId(id))
+      .filter(({ id, author }) => !ownAgents.isOwnAgentId(id) && String(author) !== user.id)
       .map((document) => document.name ?? ''),
   ];
 }

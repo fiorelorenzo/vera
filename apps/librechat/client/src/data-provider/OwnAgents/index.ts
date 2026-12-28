@@ -52,8 +52,11 @@ export type AgentOptions = {
   };
 };
 
-/** An agent the person made with the old builder, which the Agents page lists to be brought over or deleted. */
-export type OldAgent = { id: string; name: string };
+/**
+ * An agent the person made with the old builder, which the Agents page lists to be brought over or deleted: `byRole` where a
+ * role uses it, which keeps it from being deleted, and `others` for how many other people do.
+ */
+export type OldAgent = { id: string; name: string; byRole?: boolean; others?: number };
 
 /** Why the head would not: `field` names the field of the sheet where the code does not say it. */
 export type AgentRefusal = { code?: string; field?: string };

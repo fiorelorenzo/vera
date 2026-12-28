@@ -39,6 +39,6 @@ You can have 20 agents.
 
 ## Agents you made before
 
-If you made agents with the older builder, they still work in the chats and scheduled chats that use them, but you cannot start a new chat with one. The **Agents** page lists them under **Made with the old editor**. **Bring it here** opens a new sheet filled from one, naming what does not come, such as files or actions: review it, try it and save it like any other. The old one stays until you delete it, and its chats stay readable after that. An agent somebody else had shared with you still works in the chats you already have with it.
+If you made agents with the older builder, they still work in the chats and scheduled chats that use them, but you cannot start a new chat with one. The **Agents** page lists them under **Made with the old editor**. **Bring it here** opens a new sheet filled from one, naming what does not come: files, actions, code, helpers, memory, picture, web search and other built-in tools, chosen skills, conversation starters, artifacts, a model you may not use and a service you do not reach. Review it, try it and save it like any other. The old one stays until you delete it: its instructions go, its chats stay readable, its scheduled chats stop, its files stay among yours and, if others use it, the page says how many lose it. One shared with a role cannot be deleted until an administrator removes the share. An agent somebody else had shared with you still works in the chats you already have with it.
 
 For the agents your installation gives you, see [Agents](voices.md).

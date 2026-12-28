@@ -19,6 +19,7 @@ import type {
 } from 'librechat-data-provider';
 import { startupConfigKey } from '~/data-provider/Endpoints/queries';
 import { assistantKey, isTargetReady } from '../ask/guards';
+import { AgentsMapContext } from '~/Providers/AgentsMapContext';
 import useTarget from '../target';
 
 jest.mock('../../../../../packages/data-provider/src/data-service', () => ({
@@ -60,6 +61,7 @@ function setup(
   endpoints?: TEndpointsConfig,
   cacheTime = 0,
   existingClient?: QueryClient,
+  agentsMap?: Record<string, Agent>,
 ) {
   const client =
     existingClient ??
@@ -78,7 +80,9 @@ function setup(
   client.setQueryData(startupConfigKey(false), { appTitle: 'Test' });
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <RecoilRoot>
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <AgentsMapContext.Provider value={agentsMap}>{children}</AgentsMapContext.Provider>
+      </QueryClientProvider>
     </RecoilRoot>
   );
   const hook = renderHook(
@@ -840,4 +844,33 @@ describe('selected assistant credentials', () => {
     expect(second.result.current.target.assistant?.name).toBe('another-account');
     expect(details()).toHaveLength(2);
   });
+});
+
+it.each([
+  ['a new chat starts on the default agent instead', 'new', 'agent_start'],
+  ['a chat already on it keeps it', 'convo-1', 'agent_old'],
+])('with an agent offered nowhere, %s', async (_what, conversationId, expected) => {
+  jest.spyOn(dataService, 'getAgentById').mockResolvedValue({ id: 'agent_old' } as Agent);
+  jest.spyOn(dataService, 'getStartupConfig').mockResolvedValue({
+    appTitle: 'Test',
+    modelSpecs: { list: [{ name: 'start', default: true, preset: { agent_id: 'agent_start' } }] },
+  } as unknown as Awaited<ReturnType<typeof dataService.getStartupConfig>>);
+  jest.spyOn(dataService, 'listAgents').mockResolvedValue({
+    object: 'list',
+    data: [{ id: 'agent_old', notOffered: true }, { id: 'agent_other' }, { id: 'agent_start' }],
+    first_id: 'agent_old',
+    last_id: 'agent_start',
+    has_more: false,
+  } as unknown as Awaited<ReturnType<typeof dataService.listAgents>>);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { result } = setup(
+    conversation({ conversationId, endpoint: EModelEndpoint.agents, agent_id: 'agent_old' }),
+    undefined,
+    0,
+    client,
+    { agent_old: { id: 'agent_old', notOffered: true } as Agent },
+  );
+  client.removeQueries(startupConfigKey(false));
+  await waitFor(() => expect(result.current.target.ready).toBe(true));
+  await waitFor(() => expect(result.current.value?.agent_id).toBe(expected));
 });

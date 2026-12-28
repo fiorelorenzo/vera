@@ -66,6 +66,9 @@ jest.mock('@librechat/client', () => ({
   useToastContext: () => ({ showToast: jest.fn() }),
 }));
 
+let mockAgentsMap: Record<string, object> = {};
+jest.mock('~/Providers/AgentsMapContext', () => ({ useAgentsMapContext: () => mockAgentsMap }));
+
 jest.mock('~/components/Nav/Favorites/useFavoritesData', () => ({
   __esModule: true,
   default: () => mockFavoritesData,
@@ -231,6 +234,16 @@ describe('PinnedSection unified list', () => {
     mockFavoritesData.isAgentsLoading = false;
     renderSection([]);
     expect(screen.queryAllByTestId('favorite-item')).toHaveLength(0);
+  });
+
+  it('does not draw a pin of an agent offered nowhere, and keeps the favourite', () => {
+    mockAgentsMap = { 'agent-old': { id: 'agent-old', notOffered: true } };
+    mockFavoritesData.agentsMap = mockAgentsMap;
+    mockFavoritesData.favorites = [{ agentId: 'agent-old' }, { model: 'gpt-4o', endpoint: 'openAI' }];
+    renderSection([]);
+    expect(screen.getAllByTestId('favorite-item')).toHaveLength(1);
+    expect(mockReorderFavorites).not.toHaveBeenCalled();
+    mockAgentsMap = {};
   });
 
   it('renders the section for favorites alone', () => {

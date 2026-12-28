@@ -14,8 +14,7 @@ import { MOCK_ENDPOINTS, MOCK_REPLY_TEXT, NEW_CHAT_PATH, mockReply, sendMessage 
 import { expect, test } from './fixtures';
 import { withMongo } from './db';
 
-/* The sync account's address: what it holds is the installation's, never a person's agent to bring over. */
-const ADMIN = 'vera-sync@own-agents.example.com';
+const ADMIN = 'own-agents-admin@example.com';
 const FIRST = 'agent_e2e_own_first';
 const BASE = 'agent_e2e_own_base';
 

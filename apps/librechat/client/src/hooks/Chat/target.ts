@@ -5,6 +5,7 @@ import {
   dataService,
   QueryKeys,
   defaultOrderQuery,
+  Constants,
   PermissionBits,
   isAgentsEndpoint,
   isEphemeralAgentId,
@@ -20,6 +21,7 @@ import {
   useListAgentsQuery,
   useListAssistantsQuery,
 } from '~/data-provider';
+import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { assistantKey } from './ask/guards';
 
 const viewAgents = { requiredPermission: PermissionBits.VIEW };
@@ -35,7 +37,10 @@ export function targetIdentity(conversation: TConversation | null | undefined): 
   ]);
 }
 
-/** Resolves the active target. Discovery may fill a missing choice, never replace one. */
+/**
+ * Resolves the active target. Discovery may fill a missing choice, never replace one. TENANT-ONLY: save that a new chat on an
+ * agent offered nowhere (`notOffered`), remembered or kept from the chat before, has no choice at all.
+ */
 export default function useTarget(
   conversation: TConversation | null,
   setConversation: Dispatch<SetStateAction<TConversation | null>>,
@@ -92,7 +97,12 @@ export default function useTarget(
       notifyOnChangeProps: 'all',
     },
   );
-  const needsAgent = isAgent && !agentId;
+  const agentsMap = useAgentsMapContext();
+  const notOffered =
+    conversation?.conversationId === Constants.NEW_CONVO &&
+    !!agentId &&
+    agentsMap?.[agentId]?.notOffered === true;
+  const needsAgent = isAgent && (!agentId || notOffered);
   const needsAssistant = isAssistant && !assistantId;
   const needsModel = !!endpoint && !isSavedAgent && !isAssistant && !conversation?.model;
   const agents = useListAgentsQuery(viewAgents, { enabled: needsAgent });
@@ -103,7 +113,10 @@ export default function useTarget(
     enabled: needsModel && !needsAgent && !!endpoints.data?.[endpoint],
   });
   const identity = targetIdentity(conversation);
-  const defaultAgent = needsAgent ? agents.data?.data[0]?.id : undefined;
+  const startAgent = config?.modelSpecs?.list.find((spec) => spec.default)?.preset.agent_id;
+  const defaultAgent = needsAgent
+    ? (agents.data?.data.find((each) => each.id === startAgent) ?? agents.data?.data[0])?.id
+    : undefined;
   const assistantDetailsReady =
     assistantEnabled &&
     !assistant.isError &&

@@ -28,7 +28,7 @@ export default function DeleteAgentDialog({
   onDeleted,
   old = false,
 }: {
-  agent: Pick<OwnAgent, 'id' | 'name'>;
+  agent: Pick<OwnAgent, 'id' | 'name'> & { others?: number };
   open: boolean;
   onOpenChange: (open: boolean) => void;
   triggerRef?: ComponentProps<typeof OGDialog>['triggerRef'];
@@ -73,9 +73,14 @@ export default function DeleteAgentDialog({
           </OGDialogTitle>
         </OGDialogHeader>
         {old ? (
-          <p className="text-text-secondary text-sm">
-            {localize('com_own_agents_old_delete_text')}
-          </p>
+          <div className="text-text-secondary flex flex-col gap-2 text-sm">
+            <p>{localize('com_own_agents_old_delete_text')}</p>
+            {agent.others ? (
+              <p className="text-status-warning">
+                {localize('com_own_agents_old_delete_others', { count: agent.others })}
+              </p>
+            ) : null}
+          </div>
         ) : (
           <dl className="border-border-medium divide-border-medium divide-y border-y text-sm">
             {(

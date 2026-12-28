@@ -403,6 +403,39 @@ async function allowed(req, levels, calls) {
   };
 }
 
+/**
+ * The smallest level that covers every one of `calls`, tools of one `server`: those every voice denies are left out, and a
+ * tool that only reads counts as a read even where it asks today. Null where Settings did not say what they do.
+ * @param {import('express').Request} req
+ * @param {string} server
+ * @param {{ key: string, upstream: string }[]} calls
+ * @returns {Promise<'read' | 'prepare' | 'write' | null>}
+ */
+async function coveringLevel(req, server, calls) {
+  const url = (await serverConfigs(req.user))[server]?.url;
+  const listed = calls.map(({ upstream }) => ({
+    name: upstream,
+    readOnly: declaresReadOnly(server, url, upstream),
+  }));
+  const entry = (await classify(req, { [server]: listed })).get(server);
+  if (!entry) {
+    return null;
+  }
+  if (entry.writeOnly) {
+    return 'write';
+  }
+  const open = calls.filter(({ upstream }) => !entry.denied.has(upstream));
+  if (open.every(({ upstream }) => entry.reads.has(upstream))) {
+    return 'read';
+  }
+  const prepared = await Promise.all(
+    open.map(
+      (call) => entry.reads.has(call.upstream) || lets(req, 'prepare', entry, call),
+    ),
+  );
+  return prepared.every(Boolean) ? 'prepare' : 'write';
+}
+
 const levelsOf = (record) =>
   new Map((record?.connectors ?? []).map(({ server, level }) => [server, level]));
 
@@ -802,7 +835,7 @@ module.exports = {
   LEVELS,
   connectorAbout,
   offeredLevels,
-  allowed,
+  coveringLevel,
   lostConnectors,
   lostForSchedule,
   lostLines,

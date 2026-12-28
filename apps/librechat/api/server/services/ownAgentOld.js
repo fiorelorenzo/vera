@@ -6,9 +6,11 @@
  * writes one, and nothing moves to the copy.
  *
  * An agent is listed only where it is positively the asker's: they are its author, it is none the installation ever synced
- * (`TENANT_SYNCED_AGENTS`, every id of the sync's `agents.json`, removed ones too), no helper, no base, and no role of the
- * installation was let at it. A head told of no synced agent lists nothing: on a password installation the sync signs in as
- * a person, so the author alone does not tell their agents from the voices.
+ * (`TENANT_SYNCED_AGENTS`, every id of the sync's `agents.json`, removed ones too), no helper and no base. A head told of no
+ * synced agent lists nothing: on a password installation the sync signs in as a person, so the author alone does not tell
+ * their agents from the voices. Nor is one made since the head started listed: no person makes an agent of the old builder
+ * now, so it is one the sync has just made and the head was not told of yet. One shared with a role is listed and is not
+ * the author's to delete, since a whole role uses it.
  */
 const mongoose = require('mongoose');
 const {
@@ -21,6 +23,7 @@ const {
   Constants,
   ResourceType,
   PrincipalType,
+  Tools,
   actionDelimiter,
   EToolResources,
   normalizeServerName,
@@ -35,6 +38,8 @@ const db = () => require('~/models');
 
 const NOT_A_PERSONS = new Set(['helper', OWN_BASE_CATEGORY, OWN_DRAFT_CATEGORY]);
 
+const STARTED = new Date(Date.now() - process.uptime() * 1000);
+
 /** Every agent id the installation's sync ever made, as the render told the head. */
 function syncedIds() {
   try {
@@ -44,7 +49,8 @@ function syncedIds() {
   }
 }
 
-/** The stored documents of the old builder's agents that are `user`'s; with `id`, that one alone. */
+/** The stored documents of the old builder's agents that are `user`'s; with `id`, that one alone. A read of the
+ * installation's holds nobody's own agent (`ownAgentDoor.ts`). */
 async function oldAgents(user, id) {
   const synced = syncedIds();
   if (!oneBuilder() || synced.size === 0) {
@@ -52,29 +58,86 @@ async function oldAgents(user, id) {
   }
   return installationWork('grant-check', async () => {
     const author = new mongoose.Types.ObjectId(user.id);
-    const theirs = (await db().getAgents(id === undefined ? { author } : { author, id })).filter(
+    return (await db().getAgents(id === undefined ? { author } : { author, id })).filter(
       (agent) =>
         !synced.has(agent.id) &&
-        !ownAgents.isOwnAgentId(agent.id) &&
-        !NOT_A_PERSONS.has(agent.category),
+        !NOT_A_PERSONS.has(agent.category) &&
+        !(agent.createdAt >= STARTED),
     );
-    if (theirs.length === 0) {
-      return theirs;
-    }
-    const byRole = await mongoose.models.AclEntry.distinct('resourceId', {
-      resourceType: ResourceType.AGENT,
-      principalType: PrincipalType.ROLE,
-      resourceId: { $in: theirs.map((agent) => agent._id) },
-    });
-    const shared = new Set(byRole.map(String));
-    return theirs.filter((agent) => !shared.has(String(agent._id)));
   });
 }
 
-const listOld = async (user) =>
-  (await oldAgents(user))
-    .map((agent) => ({ id: agent.id, name: agent.name || agent.id }))
+/**
+ * Who else holds a grant on each of `agents`: whether a role does, and how many other people do, by name, through a group
+ * or because everyone does.
+ * @returns {Promise<Map<string, { byRole: boolean, others: number }>>} by the document's id
+ */
+async function sharing(user, agents) {
+  if (agents.length === 0) {
+    return new Map();
+  }
+  return installationWork('grant-check', async () => {
+    const { AclEntry, Group, User } = mongoose.models;
+    const entries = await AclEntry.find(
+      { resourceType: ResourceType.AGENT, resourceId: { $in: agents.map(({ _id }) => _id) } },
+      { resourceId: 1, principalType: 1, principalId: 1 },
+    ).lean();
+    const groupIds = entries
+      .filter(({ principalType }) => principalType === PrincipalType.GROUP)
+      .map(({ principalId }) => principalId);
+    const groups = groupIds.length
+      ? await Group.find({ _id: { $in: groupIds } }, { memberIds: 1 }).lean()
+      : [];
+    const members = new Map(groups.map((group) => [String(group._id), group.memberIds ?? []]));
+    const own = await User.findById(user.id, { idOnTheSource: 1 }).lean();
+    const mine = new Set([user.id, own?.idOnTheSource].filter(Boolean));
+    const everyoneElse = entries.some(
+      ({ principalType }) => principalType === PrincipalType.PUBLIC,
+    )
+      ? await User.countDocuments({ _id: { $ne: user.id } })
+      : 0;
+    return new Map(
+      agents.map(({ _id }) => {
+        const held = entries.filter(({ resourceId }) => String(resourceId) === String(_id));
+        const people = new Set(
+          held.flatMap(({ principalType, principalId }) => {
+            if (principalType === PrincipalType.USER) {
+              return [String(principalId)];
+            }
+            return principalType === PrincipalType.GROUP
+              ? (members.get(String(principalId)) ?? [])
+              : [];
+          }),
+        );
+        mine.forEach((each) => people.delete(each));
+        const open = held.some(({ principalType }) => principalType === PrincipalType.PUBLIC);
+        return [
+          String(_id),
+          {
+            byRole: held.some(({ principalType }) => principalType === PrincipalType.ROLE),
+            others: open ? everyoneElse : people.size,
+          },
+        ];
+      }),
+    );
+  });
+}
+
+async function listOld(user) {
+  const agents = await oldAgents(user);
+  const shared = await sharing(user, agents);
+  return agents
+    .map((agent) => {
+      const { byRole, others } = shared.get(String(agent._id));
+      return {
+        id: agent.id,
+        name: agent.name || agent.id,
+        ...(byRole && { byRole }),
+        ...(others > 0 && { others }),
+      };
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 async function oldAgent(user, id) {
   const [agent] = typeof id === 'string' ? await oldAgents(user, id) : [];
@@ -88,6 +151,10 @@ async function oldAgent(user, id) {
 /** The old builder's delete, for its author. */
 async function deleteOld(user, id) {
   const agent = await oldAgent(user, id);
+  if ((await sharing(user, [agent])).get(String(agent._id)).byRole) {
+    const { AgentRefusal } = require('./tenantOwnAgents');
+    throw new AgentRefusal(403, 'shared_with_role', 'an administrator removes the share first');
+  }
   await db().deleteAgent({ id: agent.id, author: user.id });
 }
 
@@ -107,33 +174,27 @@ function serversOf(agent) {
  * The smallest level that covers the tools `agent` held of `server`; null where the service did not say what they do.
  */
 async function levelOf(req, agent, server) {
-  const { allowed } = require('./ownAgentLevels');
   const calls = (agent.tools ?? [])
     .filter((key) => key.endsWith(`${Constants.mcp_delimiter}${server}`))
-    .map((key) => ({
-      key,
-      server,
-      upstream: splitMCPToolKey(key, [normalizeServerName(server)])[0],
-    }));
+    .map((key) => ({ key, upstream: splitMCPToolKey(key, [normalizeServerName(server)])[0] }));
   const whole = [Constants.mcp_all, Constants.mcp_server];
   if (calls.length === 0 || calls.some(({ upstream }) => whole.includes(upstream))) {
     return 'write';
   }
-  for (const level of ['read', 'prepare']) {
-    const { kept, unchecked } = await allowed(req, new Map([[server, level]]), calls);
-    if (unchecked.length > 0) {
-      return null;
-    }
-    if (kept.size === calls.length) {
-      return level;
-    }
-  }
-  return 'write';
+  const { coveringLevel } = require('./ownAgentLevels');
+  return coveringLevel(req, server, calls);
 }
 
 /** What of the old agent a sheet cannot hold, as codes the sheet words. */
 function without(agent) {
   const tools = agent.tools ?? [];
+  /* MCP tools are the connectors, carried or named apart; every agent asks questions. */
+  const builtIn = tools.filter(
+    (tool) =>
+      !tool.includes(Constants.mcp_delimiter) &&
+      !tool.includes(actionDelimiter) &&
+      tool !== 'ask_user_question',
+  );
   const files = [EToolResources.file_search, EToolResources.context, EToolResources.ocr];
   const code = [EToolResources.execute_code, EToolResources.code_interpreter];
   const attached = Object.values(agent.tool_resources ?? {}).some(
@@ -141,6 +202,13 @@ function without(agent) {
   );
   const holds = {
     files: attached || tools.some((tool) => files.includes(tool)),
+    web_search: builtIn.includes(Tools.web_search),
+    tools: builtIn.some(
+      (tool) => tool !== Tools.web_search && !files.includes(tool) && !code.includes(tool),
+    ),
+    skills: agent.skills?.length > 0,
+    starters: agent.conversation_starters?.length > 0,
+    artifacts: Boolean(agent.artifacts),
     actions: agent.actions?.length > 0 || tools.some((tool) => tool.includes(actionDelimiter)),
     code: tools.some((tool) => code.includes(tool)),
     subagents:
@@ -157,16 +225,20 @@ function without(agent) {
   return Object.keys(holds).filter((code_) => holds[code_]);
 }
 
-/** The model of the old agent as a choice the person may still make; null where it is the first agent's or not theirs. */
+/**
+ * The model of the old agent as a choice the person may still make: `model` is null where it is the first agent's or not
+ * theirs to pick, and `lost` says the second.
+ */
 async function modelOf(user, agent) {
   const first = await ownAgents.installationFirstAgent();
   if (agent.provider === first?.provider && agent.model === first?.model) {
-    return null;
+    return { model: null, lost: false };
   }
   const { refOfAgent, mayPick } = require('./tenantModel');
   const { fetchChoices } = require('./tenantChoices');
   const ref = refOfAgent(agent);
-  return ref && (await mayPick(user, ref, (await fetchChoices(user)) ?? [])) ? ref : null;
+  const model = ref && (await mayPick(user, ref, (await fetchChoices(user)) ?? [])) ? ref : null;
+  return { model, lost: model === null };
 }
 
 /** A sheet for a new agent filled from the old one `id`, kept as the person's draft, unsaved. */
@@ -194,6 +266,7 @@ async function draftOld(req, id) {
     }
   }
   const taken = (await db().listPersonAgents(user.id)).map((record) => record.name);
+  const { model, lost: modelLost } = await modelOf(user, agent);
   const name = truncate(
     String(agent.name ?? '')
       .replace(/[\s\u0085]+/g, ' ')
@@ -204,13 +277,16 @@ async function draftOld(req, id) {
   const made = await agents.changeDraft(user, {
     ...(name && { name: agents.freeName(name, taken) }),
     instructions: truncate(String(agent.instructions ?? '').trim(), LIMITS.instructions),
-    model: await modelOf(user, agent),
+    model,
     connectors,
   });
+  const { resolveAllMcpConfigs } = require('./MCP');
+  const configs = (await resolveAllMcpConfigs(user.id, { id: user.id, role: user.role })) ?? {};
   return {
     draft: made.draft,
-    dropped: [...dropped, ...made.dropped],
-    without: without(agent),
+    /* By the name the person knows each service by, where the installation still has it. */
+    dropped: [...dropped, ...made.dropped].map((server) => configs[server]?.title || server),
+    without: [...without(agent), ...(modelLost ? ['model'] : [])],
     unchecked,
   };
 }

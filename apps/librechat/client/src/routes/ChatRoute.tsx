@@ -174,6 +174,17 @@ export default function ChatRoute() {
     }
   }, [conversationId, isTemporaryChat, setIsTemporary, forceTemporaryChat]);
 
+  /* TENANT-ONLY: with one builder, an old address of an agent the person is no longer offered leads to the Agents page. The
+   * list of agents is the head's answer to which they are (`agentsMap`), so nothing is said before it arrives. */
+  const offeredNowhere =
+    startupConfig?.ownAgents === true &&
+    conversationId === Constants.NEW_CONVO &&
+    linked?.startsWith('agent_') === true &&
+    !isOwnAgentId(linked) &&
+    (inAddress === linked || conversation?.agent_id === linked) &&
+    agentsMap != null &&
+    (!agentsMap[linked] || agentsMap[linked]?.notOffered === true);
+
   /** This effect is mainly for the first conversation state change on first load of the page.
    *  Adjusting this may have unintended consequences on the conversation state.
    */
@@ -209,7 +220,8 @@ export default function ChatRoute() {
         (!hasSetConversation.current || newConvoNeedsInit || defaultMoved || routeState.pending)) ??
       false;
     // Configuration and permissions resolve independently of discovery.
-    if (!shouldSetConvo) {
+    /* TENANT-ONLY: setting a chat up writes the address, which would take the redirect back. */
+    if (!shouldSetConvo || offeredNowhere) {
       return;
     }
 
@@ -326,6 +338,7 @@ export default function ChatRoute() {
     queryClient,
     conversation?.chatProjectId,
     conversation?.conversationId,
+    offeredNowhere,
   ]);
 
   if (!isAuthenticated) {
@@ -341,17 +354,7 @@ export default function ChatRoute() {
     return null;
   }
 
-  /* TENANT-ONLY: with one builder, an old address of an agent the person is no longer offered leads to the Agents page. The
-   * list of agents is the head's answer to which they are (`agentsMap`), so nothing is said before it arrives. */
-  if (
-    startupConfig?.ownAgents &&
-    conversationId === Constants.NEW_CONVO &&
-    linked?.startsWith('agent_') &&
-    !isOwnAgentId(linked) &&
-    (inAddress === linked || conversation?.agent_id === linked) &&
-    agentsMap &&
-    !agentsMap[linked]
-  ) {
+  if (offeredNowhere) {
     return <Navigate to="/agents" replace />;
   }
 

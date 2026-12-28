@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Agents made with the old builder").
  *
- * The agents the person made with the old builder: each can be brought into a new sheet, or deleted.
+ * The agents the person made with the old builder: each can be brought into a new sheet, or deleted unless a role uses it.
  */
 import { useId, useRef, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
@@ -32,30 +32,37 @@ function OldAgentRow({ agent }: { agent: OldAgent }) {
         <span className="text-text-primary min-w-0 flex-1 truncate text-sm font-medium">
           {agent.name}
         </span>
-        <DropdownPopup
-          menuId={menuId}
-          isOpen={open}
-          setIsOpen={setOpen}
-          portal
-          items={[
-            {
-              id: 'delete',
-              label: localize('com_ui_delete'),
-              icon: <Trash2 aria-hidden="true" />,
-              onClick: () => setDeleting(true),
-            },
-          ]}
-          trigger={
-            <Ariakit.MenuButton
-              ref={trigger}
-              aria-label={localize('com_own_agents_old_menu', { name: agent.name })}
-              className="text-text-secondary hover:bg-surface-hover flex size-11 shrink-0 items-center justify-center rounded-lg"
-            >
-              <Ellipsis aria-hidden="true" className="size-4" />
-            </Ariakit.MenuButton>
-          }
-        />
+        {agent.byRole ? null : (
+          <DropdownPopup
+            menuId={menuId}
+            isOpen={open}
+            setIsOpen={setOpen}
+            portal
+            items={[
+              {
+                id: 'delete',
+                label: localize('com_ui_delete'),
+                icon: <Trash2 aria-hidden="true" />,
+                onClick: () => setDeleting(true),
+              },
+            ]}
+            trigger={
+              <Ariakit.MenuButton
+                ref={trigger}
+                aria-label={localize('com_own_agents_old_menu', { name: agent.name })}
+                className="text-text-secondary hover:bg-surface-hover flex size-11 shrink-0 items-center justify-center rounded-lg"
+              >
+                <Ellipsis aria-hidden="true" className="size-4" />
+              </Ariakit.MenuButton>
+            }
+          />
+        )}
       </div>
+      {agent.byRole ? (
+        <p className="text-text-secondary mb-1 text-xs">
+          {localize('com_own_agents_old_shared_role')}
+        </p>
+      ) : null}
       <Button type="button" variant="outline" className="min-h-11" onClick={bring}>
         {localize('com_own_agents_old_bring')}
       </Button>
@@ -80,6 +87,9 @@ export function OldAgentOffer({ agent }: { agent: OldAgent }) {
   const localize = useLocalize();
   const [deleting, setDeleting] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  if (agent.byRole) {
+    return null;
+  }
   return (
     <div className="mt-2 flex flex-col items-start gap-2">
       <p className="text-text-secondary text-sm">

@@ -483,16 +483,19 @@ it.each([
 /* TENANT-ONLY: with one builder a link to an agent the person is not offered leads to the Agents page. */
 it.each([
   ['one that is gone from their list', 'agent_shared', true, '/agents'],
+  ['one marked as offered nowhere', 'agent_old', true, '/agents'],
   ['one of theirs', 'agent_listed', true, '/c/new'],
   ['any, with the old builder', 'agent_shared', false, '/c/new'],
 ])('a link to %s opens %s', async (_what, asked, ownAgents, opened) => {
   mockStartupQuery = { ...mockStartupQuery, data: ownAgents ? { ownAgents: true } : {} };
   mockConversation = null;
   mockHasSetConversation.current = false;
-  mockAgentsMap = { agent_listed: {} };
+  mockAgentsMap = { agent_listed: {}, agent_old: { notOffered: true } };
 
   const { router } = setup([`/c/new?agent_id=${asked}`]);
 
   await waitFor(() => expect(router.state.location.pathname).toBe(opened));
+  /* Setting a chat up writes the address, which would take the redirect back. */
+  expect(mockNewConversation.mock.calls.length === 0).toBe(opened === '/agents');
   mockAgentsMap = {};
 });

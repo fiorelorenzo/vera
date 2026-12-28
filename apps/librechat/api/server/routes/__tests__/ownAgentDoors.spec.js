@@ -1322,22 +1322,21 @@ describe('the old builder, where there is one builder', () => {
   });
 
   const listed = async (actor, options) =>
-    (await call(actor, 'get', '/agents?requiredPermission=1&limit=100', options)).body.data.map(
-      (each) => each.id,
-    );
+    (await call(actor, 'get', '/agents?requiredPermission=1&limit=100', options)).body.data;
+  const ids = (agents, offered) =>
+    agents.filter((each) => Boolean(each.notOffered) !== offered).map((each) => each.id);
 
-  test('a person is offered the installation’s agents and those made on the Agents page, the sync every one', async () => {
+  test('an agent a person is not offered is listed marked, the installation’s and their own are not', async () => {
     const theirs = await listed('owner');
-    expect(theirs).toEqual(expect.arrayContaining(['agent_first', mine.id]));
-    expect(theirs).not.toContain('agent_shared');
-    expect(theirs).not.toContain('agent_theirs');
-    expect(await listed('sync', { sync: true })).toEqual(
-      expect.arrayContaining(['agent_shared', 'agent_theirs']),
-    );
-    expect(await listed('sync')).not.toContain('agent_shared');
+    expect(ids(theirs, true)).toEqual(expect.arrayContaining(['agent_first', mine.id]));
+    expect(ids(theirs, false)).toEqual(expect.arrayContaining(['agent_theirs', 'agent_shared']));
+    expect(ids(theirs, true)).not.toContain('agent_shared');
+    expect(ids(theirs, true)).not.toContain('agent_theirs');
+    expect(ids(await listed('sync', { sync: true }), false)).toEqual([]);
+    expect(ids(await listed('sync'), false)).toContain('agent_shared');
 
     delete process.env.VERA_OWN_AGENTS;
-    expect(await listed('owner')).toEqual(expect.arrayContaining(['agent_shared', 'agent_theirs']));
+    expect(ids(await listed('owner'), false)).toEqual([]);
     process.env.VERA_OWN_AGENTS = 'true';
   });
 

@@ -23,28 +23,28 @@ jest.mock('~/server/services/MCP', () => ({
   resolveAllMcpConfigs: async () => mockConfigs,
 }));
 jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));
+/* What the Settings service says each tool does: a read, one that prepares, one that sends, one every voice denies; none
+ * of `mute`'s. */
 jest.mock('~/server/services/tenantChoices', () => ({
   fetchChoices: async () => [],
   settingsConfigured: () => false,
-}));
-jest.mock('~/server/services/ownAgentLevels', () => ({
-  ...jest.requireActual('~/server/services/ownAgentLevels'),
-  /* What the Settings service says each tool does: a read, one that prepares, one that sends; none of `mute`'s. */
-  allowed: async (_req, levels, calls) => {
-    const kind = { list_issues: 'read', draft_issue: 'prepare', send_issue: 'write' };
-    if (calls.some(({ server }) => server === 'mute')) {
-      return { kept: new Set(), unchecked: ['mute'] };
-    }
-    const lets = (level, what) => what === 'read' || (level === 'prepare' && what === 'prepare');
-    return {
-      kept: new Set(
-        calls
-          .filter((call) => lets(levels.get(call.server), kind[call.upstream]))
-          .map((c) => c.key),
-      ),
-      unchecked: [],
-    };
-  },
+  fetchAgentConnectorTools: async (_user, listed) =>
+    Object.fromEntries(
+      Object.entries(listed)
+        .filter(([server]) => server !== 'mute')
+        .map(([server, tools]) => {
+          const of = (...names) => tools.map(({ name }) => name).filter((n) => names.includes(n));
+          return [
+            server,
+            {
+              reads: of('list_issues', 'get_secret'),
+              prepares: of('list_issues', 'get_secret', 'draft_issue'),
+              judged: [],
+              denied: of('purge_issue'),
+            },
+          ];
+        }),
+    ),
 }));
 jest.mock('~/server/services/tenantModel', () => ({
   resolveRef: () => null,
@@ -65,7 +65,20 @@ const person = (n, email, role = 'USER') => ({ _id: id(n), id: String(id(n)), em
 const ada = person(1, 'ada@example.com', 'ADMIN');
 const bea = person(2, 'bea@example.com');
 
-const CONFIG = { modelSpecs: { list: [] } };
+/* `get_secret` only reads, and asks for a card. */
+const CONFIG = {
+  modelSpecs: { list: [] },
+  endpoints: {
+    agents: {
+      toolApproval: {
+        enabled: true,
+        mode: 'default',
+        allow: ['*_mcp_crm', '*_mcp_wiki', '*_mcp_mail', '*_mcp_mute'],
+        ask: ['get_secret_mcp_crm'],
+      },
+    },
+  },
+};
 const req = { user: ada, config: CONFIG };
 const all = (work) => installationWork('maintenance', work);
 const collection = (name) => mongoose.models[name].collection;
@@ -99,6 +112,18 @@ const make = (agentId, author, more = {}) =>
     ...more,
   });
 
+const grant = (document, principalType, principalId, accessRoleId) =>
+  all(() =>
+    grantPermission({
+      principalType,
+      principalId,
+      resourceType: 'agent',
+      resourceId: document._id,
+      accessRoleId,
+      grantedBy: ada.id,
+    }),
+  );
+
 beforeEach(async () => {
   await Promise.all(
     ['User', 'Agent', 'AclEntry', 'PersonAgent', 'Conversation', 'Schedule'].map((name) =>
@@ -118,18 +143,22 @@ beforeEach(async () => {
     subagents: { enabled: false, allowSelf: false, agent_ids: ['agent_first'] },
   });
   await make('agent_hers', bea);
+  /* Past the model, whose door keeps the ids of people's own agents to their service. */
+  await collection('Agent').insertOne({
+    id: `agent_own_${'a'.repeat(24)}`,
+    name: 'Own',
+    author: ada._id,
+    createdAt: new Date('2026-01-01'),
+  });
+  await collection('Agent').updateMany({}, { $set: { createdAt: new Date('2026-01-01') } });
+  await make('agent_just_synced', ada);
   const byRole = await make('agent_role', ada);
-  await all(() =>
-    grantPermission({
-      principalType: 'role',
-      principalId: 'USER',
-      resourceType: 'agent',
-      resourceId: byRole._id,
-      accessRoleId: 'agent_viewer',
-      grantedBy: ada.id,
-    }),
+  await collection('Agent').updateOne(
+    { id: 'agent_role' },
+    { $set: { createdAt: new Date('2026-01-01') } },
   );
-  await make('agent_ledger', ada, {
+  await grant(byRole, 'role', 'USER', 'agent_viewer');
+  const ledger = await make('agent_ledger', ada, {
     name: 'Ledger',
     tools: [
       'list_issues_mcp_crm',
@@ -144,13 +173,45 @@ beforeEach(async () => {
     memory_scope: 'agent',
     avatar: { filepath: '/images/a.png', source: 'local' },
     subagents: { enabled: true, allowSelf: false, agent_ids: ['agent_hers'] },
+    conversation_starters: ['Start here'],
+    artifacts: 'default',
   });
+  /* The old builder gives its author an owner grant. */
+  await grant(ledger, 'user', ada.id, 'agent_owner');
+  await collection('Agent').updateOne(
+    { id: 'agent_ledger' },
+    /* Past `createAgent`, which drops a skill that is not there. */
+    { $set: { createdAt: new Date('2026-01-01'), skills: ['aaaaaaaaaaaaaaaaaaaaaaaa'] } },
+  );
 });
 
 const listed = () => all(async () => (await old.listOld(ada)).map((each) => each.id));
 
-test('lists only what is positively the asker’s', async () => {
-  expect(await listed()).toEqual(['agent_ledger']);
+test('lists only what is positively the asker’s, one a role uses marked', async () => {
+  expect(await listed()).toEqual(['agent_role', 'agent_ledger']);
+  expect(await all(() => old.listOld(ada))).toEqual([
+    { id: 'agent_role', name: 'agent_role', byRole: true },
+    { id: 'agent_ledger', name: 'Ledger' },
+  ]);
+});
+
+test('says how many other people use one, by name, through a group and as everyone', async () => {
+  const others = async () =>
+    (await all(() => old.listOld(ada))).find(({ id: each }) => each === 'agent_ledger').others;
+  const ledger = await all(() => db.getAgent({ id: 'agent_ledger' }));
+  await grant(ledger, 'user', bea.id, 'agent_viewer');
+  const { insertedId } = await collection('Group').insertOne({
+    name: 'crew',
+    source: 'local',
+    memberIds: [ada.id, bea.id, String(id(3))],
+  });
+  await grant(ledger, 'group', insertedId, 'agent_viewer');
+  expect(await others()).toBe(2);
+  await collection('User').insertMany(
+    [4, 5, 6].map((n) => ({ _id: id(n), email: `p${n}@example.com`, provider: 'local' })),
+  );
+  await grant(ledger, 'public', undefined, 'agent_viewer');
+  expect(await others()).toBe(4);
 });
 
 test('lists nothing where the head was told of no synced agent, or with the switch off', async () => {
@@ -163,8 +224,10 @@ test('lists nothing where the head was told of no synced agent, or with the swit
   expect(await listed()).toEqual([]);
 });
 
+const sheetOf = (agentId) => all(() => old.draftOld(req, agentId));
+
 test('fills a sheet, unsaved, with each connector at the smallest level that covers its tools', async () => {
-  const sheet = await all(() => old.draftOld(req, 'agent_ledger'));
+  const sheet = await sheetOf('agent_ledger');
   expect(sheet.draft).toMatchObject({ name: 'Ledger', instructions: 'Do agent_ledger.' });
   expect(sheet.draft.connectors.map(({ server, level }) => `${server}:${level}`).sort()).toEqual([
     'crm:read',
@@ -174,19 +237,69 @@ test('fills a sheet, unsaved, with each connector at the smallest level that cov
   expect(sheet.unchecked).toEqual(['mute']);
   expect(sheet.without.sort()).toEqual([
     'actions',
+    'artifacts',
     'code',
     'files',
     'memory',
     'picture',
+    'skills',
+    'starters',
     'subagents',
   ]);
   expect(await db.listPersonAgents(ada.id)).toEqual([]);
 });
 
-test('deletes one of theirs for its author, and nothing the list does not hold', async () => {
-  for (const agentId of ['agent_first', 'agent_removed_voice', 'agent_role', 'agent_hers']) {
+test('counts a read that asks as a read, and leaves a tool every voice denies out of the level', async () => {
+  await collection('Agent').updateOne(
+    { id: 'agent_ledger' },
+    {
+      $set: {
+        tools: ['get_secret_mcp_crm', 'list_issues_mcp_crm', 'purge_issue_mcp_crm'],
+        mcpServerNames: ['crm'],
+      },
+    },
+  );
+  expect((await sheetOf('agent_ledger')).draft.connectors).toEqual([
+    { server: 'crm', level: 'read' },
+  ]);
+});
+
+test('names the built-in tools, the model and the services that do not come', async () => {
+  await collection('Agent').updateOne(
+    { id: 'agent_ledger' },
+    {
+      $set: {
+        model: 'claude-other',
+        tools: ['web_search', 'image_gen_oai', 'ask_user_question', 'list_issues_mcp_gone'],
+      },
+    },
+  );
+  const sheet = await sheetOf('agent_ledger');
+  expect(sheet.without).toEqual(expect.arrayContaining(['web_search', 'tools', 'model']));
+  expect(sheet.dropped).toEqual(['gone']);
+  mockConfigs.locked = { title: 'Locked drive' };
+  process.env.TENANT_ACCESS = JSON.stringify({
+    owner: ada.email,
+    member: { grants: [], voices: ['*'], connectors: ['crm'] },
+  });
+  await collection('Agent').updateOne(
+    { id: 'agent_hers' },
+    { $set: { tools: ['list_issues_mcp_locked'] } },
+  );
+  const hers = await all(() => old.draftOld({ user: bea, config: CONFIG }, 'agent_hers'));
+  delete process.env.TENANT_ACCESS;
+  delete mockConfigs.locked;
+  expect(hers.dropped).toEqual(['Locked drive']);
+});
+
+test('deletes one of theirs for its author, and nothing the list does not hold nor a role uses', async () => {
+  for (const agentId of ['agent_first', 'agent_removed_voice', 'agent_hers', 'agent_just_synced']) {
     await expect(all(() => old.deleteOld(ada, agentId))).rejects.toMatchObject({ status: 404 });
   }
+  await expect(all(() => old.deleteOld(ada, 'agent_role'))).rejects.toMatchObject({
+    status: 403,
+    code: 'shared_with_role',
+  });
   await expect(all(() => old.deleteOld(bea, 'agent_ledger'))).rejects.toMatchObject({
     status: 404,
   });
@@ -194,7 +307,7 @@ test('deletes one of theirs for its author, and nothing the list does not hold',
   expect(await all(() => db.getAgent({ id: 'agent_ledger' }))).toBeNull();
 });
 
-test('leaves the old agent, its chats and its schedule byte for byte as they were', async () => {
+test('brings one over under its own name, and with the switch off what was is as it was', async () => {
   const at = new Date('2026-05-01');
   await collection('Conversation').insertOne({
     conversationId: 'chat-1',
@@ -209,16 +322,19 @@ test('leaves the old agent, its chats and its schedule byte for byte as they wer
   });
   const snapshot = async () =>
     JSON.stringify([
-      await collection('Agent').findOne({ id: 'agent_ledger' }),
       await collection('Conversation').find({}).toArray(),
       await collection('Schedule').find({}).toArray(),
+      await collection('Agent').findOne({ id: 'agent_role' }),
     ]);
+  const agent = JSON.stringify(await collection('Agent').findOne({ id: 'agent_ledger' }));
   const before = await snapshot();
   await all(async () => {
     const { draft } = await old.draftOld(req, 'agent_ledger');
     await agents.saveDraft(ada, draft.id, CONFIG);
   });
   expect((await db.listPersonAgents(ada.id)).map((record) => record.name)).toEqual(['Ledger']);
+  expect(JSON.stringify(await collection('Agent').findOne({ id: 'agent_ledger' }))).toBe(agent);
+  await all(() => old.deleteOld(ada, 'agent_ledger'));
   delete process.env.VERA_OWN_AGENTS;
   expect(await snapshot()).toBe(before);
 });
