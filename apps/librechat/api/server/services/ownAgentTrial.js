@@ -186,16 +186,11 @@ async function bindTrial(req, conversationId) {
   if (!ownTrial || ownTrial.conversation === conversationId) {
     return true;
   }
-  const bound = await db().bindPersonAgentTrial(
-    req.user.id,
-    ownTrial.id,
-    ownTrial.conversation,
-    conversationId,
-  );
-  if (bound && ownTrial.conversation) {
+  /* Deleted first: a delete that fails must leave the old chat named by the draft. Whoever else binds meanwhile replaces it too. */
+  if (ownTrial.conversation) {
     await removeConversation(req.user.id, ownTrial.conversation);
   }
-  return bound;
+  return db().bindPersonAgentTrial(req.user.id, ownTrial.id, ownTrial.conversation, conversationId);
 }
 
 /** After a trial's turn: what it wrote after its draft was saved, thrown away or started again is deleted too. */
@@ -226,6 +221,8 @@ async function closeTrial(user, draft) {
   /* Deleted first: a chat the draft no longer names is one any agent may take up, share or export. */
   await removeConversation(user.id, draft.trial);
   await db().bindPersonAgentTrial(user.id, draft.id, draft.trial, undefined);
+  /* Again: the turn just stopped may have kept its partial answer while the draft still named the chat (`sweepTrial`). */
+  await removeConversation(user.id, draft.trial);
 }
 
 /** Ends the trial of the draft, and takes away the document the trial was run on. */

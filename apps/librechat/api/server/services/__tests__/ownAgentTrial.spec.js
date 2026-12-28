@@ -808,6 +808,27 @@ describe('the chat of a trial', () => {
     expect(old.said.type).toBe('own_agent_trial_over');
   });
 
+  it('still names the chat before it when that one cannot be deleted', async () => {
+    const { draft, conversationId } = await running();
+    const next = await turnOn(ada, draft, { conversationId: 'new' });
+    const down = jest.spyOn(db, 'deleteConvos').mockRejectedValueOnce(new Error('down'));
+    await expect(runAsPerson(ada.id, () => bindTrial(next.req, 'trial-2'))).rejects.toThrow('down');
+    down.mockRestore();
+    expect((await db.getPersonAgentDraft(ada.id)).trial).toBe(conversationId);
+  });
+
+  it('leaves nothing of an answer kept while Start again was stopping it', async () => {
+    const { draft, conversationId } = await running();
+    const unbind = db.bindPersonAgentTrial;
+    const late = jest.spyOn(db, 'bindPersonAgentTrial').mockImplementationOnce(async (...args) => {
+      await say(conversationId, draft);
+      return unbind(...args);
+    });
+    await runAsPerson(ada.id, () => agents.discardTrial(ada, draft));
+    late.mockRestore();
+    expect(await stored(conversationId)).toBe(0);
+  });
+
   it('keeps a turn running when Save is pressed to reading nothing more, and leaves nothing', async () => {
     const { draft, req, conversationId } = await running();
     const agent = await compile(req, draft);
