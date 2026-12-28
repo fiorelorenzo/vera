@@ -13,6 +13,9 @@
  *   used, refused, settled   not proposed again while the sources say the same; a different version reopens it
  *   put_off       not proposed until `returnAt`, then proposable
  *
+ * What the person themselves answered (done, not interested, not now) also holds for a finding that only shares a source with
+ * it (`unansweredFindings`): one more mail cited, or a comment on the same card, does not make it news.
+ *
  * A matter settled with `recurs` (a schedule that stopped waiting) ended its occasion: the next finding reopens it whatever
  * it says. A record is removed 90 days after it was last found or acted on (or returns), when the person clears their
  * suggestions, and with their account. A matter's text is personal data: nothing of it is logged.
@@ -23,6 +26,8 @@ const db = require('~/models');
 const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const TITLE_CHARS = 300;
 const CLOSED_STATES = new Set(['used', 'refused', 'settled']);
+/** The states only the person puts a matter in: done, not interested, not now. */
+const ANSWERED_STATES = new Set(['used', 'refused', 'put_off']);
 
 const hashOf = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -69,6 +74,10 @@ function isClosed(standing, now) {
   return CLOSED_STATES.has(standing.state);
 }
 
+/** Whether the person answered this matter and it has not returned since. */
+const isAnswered = (matter, now = Date.now()) =>
+  ANSWERED_STATES.has(matter.state) && isClosed(matter, now);
+
 async function standingsOf(userId, keys) {
   const rows = await db.getMatterStandings(userId, keys);
   return new Map(rows.map((row) => [row.key, row]));
@@ -91,6 +100,33 @@ async function openFindings(userId, findings, now = Date.now()) {
     }
     return standing.state !== 'put_off' && changed(standing, fingerprintOf(finding.sources));
   });
+}
+
+/**
+ * The findings of one voice that are not something the person already answered: one that shares a source with an answered
+ * matter is left out, unless it says what makes it another thing (`unlikeClosed`) or is recorded and open already, having said
+ * so once. An answered matter found again is kept.
+ */
+async function unansweredFindings(userId, voice, findings, now = Date.now()) {
+  const rows = await db.getVoiceMatters(userId, voice);
+  const answered = rows.filter((row) => isAnswered(row, now));
+  const open = new Set(rows.filter((row) => !isClosed(row, now)).map((row) => row.key));
+  const idOf = ({ kind, ref }) => JSON.stringify([kind, ref]);
+  const found = new Set();
+  const left = findings.filter((finding) => {
+    const ids = new Set(finding.sources.map(idOf));
+    const same = answered.filter((row) => row.sources.some((source) => ids.has(idOf(source))));
+    same.forEach((row) => found.add(row.key));
+    return (
+      same.length === 0 ||
+      Boolean(finding.unlikeClosed) ||
+      open.has(matterKey(voice, finding.sources))
+    );
+  });
+  if (found.size > 0) {
+    await db.extendMatters(userId, [...found], new Date(now + RETENTION_MS));
+  }
+  return left;
 }
 
 /** Of the matters under `keys`, the ones that are not to be shown at `now`. */
@@ -247,6 +283,8 @@ const clearMatters = (userId) => db.deleteMattersByUser(userId);
 module.exports = {
   RETENTION_MS,
   matterKey,
+  isAnswered,
+  unansweredFindings,
   openFindings,
   closedKeys,
   noteMatter,
