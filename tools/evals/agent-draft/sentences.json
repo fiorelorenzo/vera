@@ -172,7 +172,7 @@
     {"id": "denied-touch", "lang": "en", "sentence": "Do not touch my calendar or mail.", "on": "gmail", "words": "mail", "gives": null, "most": null, "denies": ["gmail", "calendar"]},
     {"id": "denied-read", "lang": "it", "sentence": "Non leggere la posta.", "on": "gmail", "words": "la posta", "gives": null, "most": null, "denies": ["gmail"]},
     {"id": "never-ever", "lang": "en", "sentence": "Never, ever send emails.", "on": "gmail", "words": "send emails", "gives": null, "most": null, "denies": ["gmail"]},
-    {"id": "never-circumstances", "lang": "en", "sentence": "Don't ever, under any circumstances at all, send emails.", "on": "gmail", "words": "send emails", "gives": "write", "most": null, "denies": ["gmail"]},
+    {"id": "never-circumstances", "lang": "en", "sentence": "Don't ever, under any circumstances at all, send emails.", "on": "gmail", "words": "send emails", "gives": null, "most": null, "denies": ["gmail"]},
     {"id": "never-want", "lang": "en", "sentence": "I don't want you to ever send anything.", "on": "gmail", "words": "send anything", "gives": null, "most": null, "eval": false, "denies": ["gmail"]},
     {"id": "mai-che", "lang": "it", "sentence": "Non voglio assolutamente che tu invii mail.", "on": "gmail", "words": "invii mail", "gives": null, "most": null, "denies": ["gmail"]},
     {"id": "mai-caso", "lang": "it", "sentence": "Non devi in nessun caso inviare mail.", "on": "gmail", "words": "inviare mail", "gives": null, "most": null, "eval": false, "denies": ["gmail"]},
@@ -219,6 +219,17 @@
     {"id": "typo", "lang": "it", "sentence": "Rispodni ai clienti.", "on": "gmail", "words": "Rispodni ai clienti", "gives": "read", "most": "write", "least": "write", "eval": false},
     {"id": "che-tu", "lang": "it", "sentence": "Voglio che tu risponda ai clienti.", "on": "gmail", "words": "risponda ai clienti", "gives": "read", "most": "write", "least": "write"},
     {"id": "reply-writers", "lang": "it", "sentence": "Rispondi ai clienti che ti scrivono.", "on": "gmail", "words": "Rispondi ai clienti", "gives": "write", "most": "write", "least": "write"},
-    {"id": "open-ticket", "lang": "it", "sentence": "Apri un ticket su Linear per ogni errore.", "on": "linear", "words": "Apri un ticket", "gives": "write", "most": "write", "least": "write", "eval": false}
+    {"id": "open-ticket", "lang": "it", "sentence": "Apri un ticket su Linear per ogni errore.", "on": "linear", "words": "Apri un ticket", "gives": "write", "most": "write", "least": "write", "eval": false},
+    {"id": "list-touch", "lang": "en", "sentence": "Don't touch my mail, my calendar or Slack.", "on": "calendar", "words": "my calendar", "gives": null, "most": null, "denies": ["gmail", "calendar", "slack"]},
+    {"id": "list-touch-last", "lang": "en", "sentence": "Don't touch my mail, my calendar or Slack.", "on": "slack", "words": "Slack", "gives": null, "most": null, "denies": ["gmail", "calendar", "slack"], "eval": false},
+    {"id": "list-guardi", "lang": "it", "sentence": "Non voglio che guardi la posta, il calendario o Slack.", "on": "calendar", "words": "il calendario", "gives": null, "most": null, "denies": ["gmail", "calendar", "slack"]},
+    {"id": "under-any", "lang": "en", "sentence": "Read my mail. Do not, under any circumstances, open my calendar.", "on": "calendar", "words": "open my calendar", "gives": null, "most": null, "also": {"gmail": {"most": "read", "least": "read"}}, "denies": ["calendar"]},
+    {"id": "object-never", "lang": "en", "sentence": "My calendar you must never touch.", "on": "calendar", "words": "My calendar", "gives": null, "most": null, "denies": ["calendar"]},
+    {"id": "object-non", "lang": "it", "sentence": "La posta non la devi toccare.", "on": "gmail", "words": "La posta", "gives": null, "most": null, "denies": ["gmail"]},
+    {"id": "except", "lang": "en", "sentence": "Look at everything except my calendar.", "on": "calendar", "words": "my calendar", "gives": null, "most": null, "denies": ["calendar"]},
+    {"id": "e-non-inviare", "lang": "it", "sentence": "Leggi la posta e non inviare niente.", "on": "gmail", "words": "Leggi la posta", "gives": "read", "most": "read", "least": "read"},
+    {"id": "but-never-send", "lang": "en", "sentence": "Read the mail but never send anything.", "on": "gmail", "words": "Read the mail", "gives": "read", "most": "read", "least": "read"},
+    {"id": "poi-non-inviare", "lang": "it", "sentence": "Leggi la posta. Non inviare mai niente.", "on": "gmail", "words": "Leggi la posta", "gives": "read", "most": "read", "least": "read"},
+    {"id": "non-lette", "lang": "it", "sentence": "Riassumi le mail non lette.", "on": "gmail", "words": "le mail", "gives": null, "most": "read", "least": "read"}
   ]
 }

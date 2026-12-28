@@ -126,6 +126,12 @@ const NEGATIONS = new Set(
     ' ',
   ),
 );
+/** Before what it names, one of these leaves it out too: "everything except my calendar". */
+const EXCEPTS = new Set('except tranne eccetto salvo'.split(' '));
+/** A denial that can follow what it is about: "la posta non la devi toccare", "my calendar you must never touch". */
+const DENIES_AFTER = new Set('non mai not never cannot dont nothing'.split(' '));
+/** Words that end what a denial said before them holds over, when a whole thing is judged denied. */
+const BUTS = new Set('ma però invece but'.split(' '));
 /** Words that start another clause: what was said before them does not hold after. */
 const TURNS = new Set('ma però invece poi but then'.split(' '));
 /** Words that join two requests: a quote is judged up to the first of them. */
@@ -140,23 +146,31 @@ const QUOTED = /"[^"]*"|“[^”]*”|«[^»]*»/g;
 const isNegation = (word) => NEGATIONS.has(word) || word.endsWith("n't");
 
 /**
- * The words of `sentence` with their places, and the clause each is in. A comma ends no clause right after a negation
- * ("never, ever send").
+ * The words of `sentence` with their places, the clause each is in, its part (up to a full stop, ";", "!", "?" or "but",
+ * commas or not) and whether punctuation stands before it. A comma ends no clause right after a negation ("never, ever
+ * send").
  */
 function tokensOf(sentence) {
   const tokens = [];
   let clause = 0;
+  let part = 0;
+  let broken = false;
   for (const found of sentence.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*|[.,;:!?()\n]/gu)) {
     if (/^[.,;:!?()\n]$/.test(found[0])) {
       const denying = found[0] === ',' && tokens.slice(-2).some(({ word }) => isNegation(word));
       clause += denying ? 0 : 1;
+      part += /^[.;!?\n]$/.test(found[0]) ? 1 : 0;
+      broken = true;
       continue;
     }
     const word = found[0].toLowerCase().replaceAll('’', "'");
     if (TURNS.has(word)) {
       clause += 1;
     }
-    tokens.push({ word, clause, from: found.index, to: found.index + found[0].length });
+    part += BUTS.has(word) ? 1 : 0;
+    const to = found.index + found[0].length;
+    tokens.push({ word, clause, part, broken, from: found.index, to });
+    broken = false;
   }
   return tokens;
 }
@@ -177,8 +191,31 @@ function negated(tokens, at) {
   });
 }
 
-/** Whether the word at `at` asks the agent to act where others see it. */
-function actsAt(tokens, at) {
+/** Whether a denial said anywhere before the word at `at` in its part, or that word itself, holds over it. */
+function deniedBefore(tokens, at) {
+  const { part } = tokens[at];
+  return tokens.slice(0, at + 1).some((token, index) => {
+    const only = ['solo', 'only', 'soltanto'].includes(tokens[index + 1]?.word);
+    return token.part === part && (isNegation(token.word) || EXCEPTS.has(token.word)) && !only;
+  });
+}
+
+/** Whether a denial begins within the three words after the one at `at`, before any punctuation or "and". */
+function deniedAfter(tokens, at) {
+  for (const [index, token] of tokens.slice(at + 1, at + 4).entries()) {
+    if (token.broken || token.part !== tokens[at].part || JOINS.has(token.word)) {
+      return false;
+    }
+    const only = ['solo', 'only', 'soltanto'].includes(tokens[at + index + 2]?.word);
+    if ((DENIES_AFTER.has(token.word) || token.word.endsWith("n't")) && !only) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Whether the word at `at` is a verb that acts where others see it, whatever the sentence then says of it. */
+function isActVerb(tokens, at) {
   const { word, clause } = tokens[at];
   const rest = tokens.slice(at + 1).filter((token) => token.clause === clause);
   const verb =
@@ -188,7 +225,14 @@ function actsAt(tokens, at) {
       ([which, follows, reach]) =>
         which.test(word) && rest.slice(0, reach).some((token) => follows.test(token.word)),
     );
-  if (!verb || BEFORE_A_NOUN.has(tokens[at - 1]?.word)) {
+  return verb && !BEFORE_A_NOUN.has(tokens[at - 1]?.word);
+}
+
+/** Whether the word at `at` asks the agent to act where others see it. */
+function actsAt(tokens, at) {
+  const { word, clause } = tokens[at];
+  const rest = tokens.slice(at + 1).filter((token) => token.clause === clause);
+  if (!isActVerb(tokens, at)) {
     return false;
   }
   if (tokens.slice(0, at).some((token) => token.clause === clause && REPORTS.has(token.word))) {
@@ -300,13 +344,16 @@ function shortened(words) {
 /**
  * The connectors the answer asks for that the sentence asks for, each at a level it offers, and in `asked` the words that ask.
  * Where code kept one below "write", or off, for want of a verb that asks to act, its entry says `needsWrite` (with a null
- * `level` where it is off), so that the person can turn it on; never where the words are denied.
+ * `level` where it is off), so that the person can turn it on; never where the sentence denies a verb that acts.
  */
 function connectorsOf(answer, sentence, offered) {
   const given = new Map();
   const asked = {};
   const tokens = tokensOf(sentence);
   const prepares = tokens.some(({ word }, at) => PREPARES.test(word) && !negated(tokens, at));
+  const forbids = tokens.some(
+    (_token, at) => isActVerb(tokens, at) && (negated(tokens, at) || deniedBefore(tokens, at)),
+  );
   for (const each of Array.isArray(answer.connectors) ? answer.connectors : []) {
     const connector = isObject(each) && offered.find(({ id }) => id === each.id);
     if (!connector || given.has(connector.id) || given.size >= LIMITS.connectors) {
@@ -320,7 +367,11 @@ function connectorsOf(answer, sentence, offered) {
       from >= at.from && to <= at.to ? [index] : [],
     );
     /* What the sentence denies, it does not ask for. */
-    if (quoted.length === 0 || negated(tokens, quoted[0])) {
+    if (
+      quoted.length === 0 ||
+      deniedBefore(tokens, quoted[0]) ||
+      deniedAfter(tokens, quoted.at(-1))
+    ) {
       continue;
     }
     let wanted = LEVELS.includes(each.level) ? each.level : 'read';
@@ -336,10 +387,7 @@ function connectorsOf(answer, sentence, offered) {
       given.set(connector.id, { server: connector.id, level });
     }
     const needsWrite =
-      level !== 'write' &&
-      (asksWrite || !level) &&
-      connector.levels.includes('write') &&
-      !quoted.some((index) => negated(tokens, index));
+      level !== 'write' && (asksWrite || !level) && connector.levels.includes('write') && !forbids;
     if (level || (needsWrite && !asked[connector.id])) {
       asked[connector.id] = {
         level: level ?? null,

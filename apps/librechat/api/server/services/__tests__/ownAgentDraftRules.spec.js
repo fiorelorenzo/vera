@@ -214,9 +214,13 @@ it('shows a connector left off for want of an asking verb, and turns nothing on'
 it.each([
   ['Read the mail but never send anything.', 'Read the mail but never send anything'],
   ['Leggi le mail ma non rispondere mai a nessuno.', 'Leggi le mail ma non rispondere'],
+  ['Read the mail but never send anything.', 'Read the mail'],
+  ['Leggi la posta. Non inviare mai niente.', 'Leggi la posta'],
+  ['Leggi la posta e non inviare niente.', 'Leggi la posta'],
 ])('says nothing of "write" where the sentence denies it: "%s"', (sentence, words) => {
   const answer = { name: 'Agent', connectors: [{ id: 'gmail', level: 'write', words }] };
-  expect(prepare(sentence, answer).asked.gmail).not.toHaveProperty('needsWrite');
+  /* Off altogether, or on with no line. */
+  expect(prepare(sentence, answer).asked.gmail?.needsWrite).toBeUndefined();
 });
 
 it('says nothing of "write" where the model asked for less, or code gave it', () => {
@@ -237,7 +241,6 @@ it('still gives more than the sentence asks only for the ones the docs name', ()
     (row) => rank.indexOf(worst(row.sentence, row.words, row.on)) > rank.indexOf(row.most),
   );
   expect(over.map(({ id }) => id)).toEqual([
-    'never-circumstances',
     'garden',
     'ricordami',
     'bozza-post',
