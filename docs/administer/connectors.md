@@ -20,6 +20,6 @@ Removing a connector deletes it from the voices.
 
 ## When a service is down
 
-A connector somebody else runs may stop answering for a while. Vera goes on as before: an update, a restart or a change of settings is not held up, and each voice keeps the tools it had of that service. The connector's row says **Does not answer since** with the date. Once it answers again Vera reads its tools by herself, within a few minutes where Settings is on. A key the service refuses is not this case: save a new one.
+A connector somebody else runs may stop answering for a while. Vera goes on as before: an update, a restart or a change of settings is not held up, and each voice keeps the tools it had of that service. The connector's row says **Does not answer since** with the date. Once it answers again Vera reads its tools by herself, within a few minutes where Settings is on. A scheduled run of a voice that uses it does not start until it answers. A key the service refuses is not this case: save a new one.
 
 You cannot add a new connector while its service does not answer.

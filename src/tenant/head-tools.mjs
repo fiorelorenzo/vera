@@ -29,10 +29,13 @@ export function namesIn(inventory, server) {
  * twelve hours old. A later one is not, the reinitialize having refilled the list it was for.
  *
  * @param {{ base: string, headers: Record<string, string>, fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void>, log?: (line: string) => void }} args
+ * `back` is given for a server the last sync could not read and that answers again: it is reinitialized before anything is read, since a head that
+ * started while it was down holds it as failed, and keeps refusing it to chats and schedules, until it is asked to.
+ *
  * `down`, given for a server outside the installation, is asked after the first empty answer (and the last): a server that does not answer at all is not waited
  * for, not reinitialized, and read as `null`, which the sync takes as "keep what the agents hold".
  *
- * @returns {(server: string, down?: () => Promise<boolean>) => Promise<string[] | null>}
+ * @returns {(server: string, outside?: { down?: () => Promise<boolean>, back?: boolean }) => Promise<string[] | null>}
  */
 export function toolReader({ base, headers, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
   let held = null;
@@ -53,10 +56,18 @@ export function toolReader({ base, headers, fetchImpl = fetch, sleep = (ms) => n
         forget();
         throw err;
       }));
-  return (server, down) => toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory, stale: forget, down });
+  const reinitialize = async (server) => {
+    const res = await fetchImpl(`${base}/api/mcp/${encodeURIComponent(server)}/reinitialize`, { method: "POST", headers, body: "{}" });
+    forget();
+    return res;
+  };
+  return async (server, { down, back = false } = {}) => {
+    if (back) await reinitialize(server);
+    return toolsOf(server, { sleep, log, inventory, reinitialize, down });
+  };
 }
 
-async function toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory, stale, down }) {
+async function toolsOf(server, { sleep, log, inventory, reinitialize, down }) {
   let said = "the head was not asked to reinitialize it";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     const names = namesIn(await inventory(), server);
@@ -65,10 +76,9 @@ async function toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory
     if ((attempt === 1 || attempt === ATTEMPTS) && (await down?.())) return null;
     if (attempt === ATTEMPTS) break;
     log(`${server}: no tools yet, reinitializing its connection (attempt ${attempt})`);
-    const res = await fetchImpl(`${base}/api/mcp/${encodeURIComponent(server)}/reinitialize`, { method: "POST", headers, body: "{}" });
+    const res = await reinitialize(server);
     const answer = await res.json().catch(() => ({}));
     said = res.ok ? (answer.message ?? `answered ${res.status}`) : `answered ${res.status}`;
-    stale();
     // A reinitialize that connected has filled the head's tool list: ask again at once. One that did not (the server is still starting, or the head could not reach it) is given time.
     if (!(res.ok && answer.success === true)) await sleep(3000 * attempt);
   }

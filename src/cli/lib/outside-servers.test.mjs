@@ -36,7 +36,7 @@ const listen = async (handler, host) => {
  * machine and reads as another's: the installation's own are on 127.0.0.1.
  */
 async function vendor() {
-  const double = { mode: "up", calls: 0 };
+  const double = { mode: "up", calls: 0, reinitialized: 0 };
   const port = await listen((req, res) => {
     let data = "";
     req.on("data", (chunk) => (data += chunk));
@@ -87,6 +87,7 @@ async function installation(double, { url = double.url } = {}) {
       if (at.pathname === "/api/auth/login") return send(res, { token: "a.b.c" });
       if (at.pathname === "/api/user") return send(res, { id: "sync" });
       if (at.pathname === "/api/mcp/tools") return send(res, { servers: { vendor: { tools: double.mode === "up" ? [{ name: "find" }, { name: "send" }] : [] } } });
+      if (at.pathname === "/api/mcp/vendor/reinitialize") double.reinitialized += double.mode === "up" ? 1 : 0;
       if (at.pathname === "/api/mcp/vendor/reinitialize") return send(res, { success: false, message: "Failed to reinitialize MCP server 'vendor'" });
       if (at.pathname.startsWith("/api/permissions/")) return send(res, { principals: [] });
       if (at.pathname === "/api/agents" && req.method === "GET") return send(res, { data: agents.filter((a) => (at.searchParams.get("category") ?? a.category) === a.category).map(({ tools, ...rest }) => rest), has_more: false });
@@ -143,6 +144,7 @@ test("an outside server that goes down keeps each agent its tools and the sync g
   double.mode = "up";
   const back = await install.sync();
   assert.equal(back.code, 0, back.out);
+  assert.equal(double.reinitialized, 1, "the head is told to connect again: one that started during the outage holds the server as failed");
   assert.match(back.out, /vendor answers again/);
   assert.deepEqual(readOutages(install.dir).down, {});
 });

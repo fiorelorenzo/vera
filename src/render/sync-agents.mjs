@@ -277,7 +277,8 @@ async function resolveLife(headers, costs, listed, agentIds, unread) {
     let tools;
     let failure = null;
     try {
-      tools = await toolsOf(server.name, outside ? silent : undefined);
+      const back = outside && Boolean(RECORDED.down[server.name]) && !(await silent()) && verdict.state === "up";
+      tools = await toolsOf(server.name, outside ? { down: silent, back } : undefined);
       // The head may still list a server that just went down, from memory, while its schemas could not be read: that is an outage too.
       if (outside && tools && unread.has(server.name) && (await silent())) tools = null;
     } catch (err) {

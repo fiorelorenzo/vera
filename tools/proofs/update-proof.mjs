@@ -518,8 +518,9 @@ async function stepUpdate() {
   const convo = resultOf(await steps_("conversation", ["--id", state.conversationId]));
   assert(convo.messages >= state.messages && convo.replyIntact, "the conversation from before the update is not as it was");
   out(`the conversation from before is intact (${convo.messages} messages)`);
-  await census("after-update");
+  // The vendor is checked and brought back before the data is read: a scheduled run of an agent is refused while a connector of its is not there.
   if (FROM) await vendorOutage(heldBefore, log);
+  await census("after-update");
 }
 
 /** What the update left of a connector that was down all through it, and what happens once it answers again. */
