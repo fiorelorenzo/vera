@@ -105,7 +105,7 @@ async function selfErase(req, res, next) {
     const asked = await defaultErasures().request({
       userId: String(req.user.id),
       email: req.user.email,
-      outside: isPerson(req.user),
+      ...(isPerson(req.user) ? { outside: true } : {}),
       by: 'self',
     });
     if (!asked.ok) {
@@ -157,7 +157,7 @@ members.post('/erase', express.json({ limit: '2kb' }), managesPeople, async (req
       userId: String(account._id),
       email,
       by: 'member',
-      outside: isPerson(account),
+      ...(isPerson(account) ? { outside: true } : {}),
       requestedBy: String(req.user.id),
     });
     if (!asked.ok) {
