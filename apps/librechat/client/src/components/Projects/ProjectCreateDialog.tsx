@@ -25,6 +25,7 @@ import {
 } from '@librechat/client';
 import { useUpdateResourcePermissionsMutation } from 'librechat-data-provider/react-query';
 import type { TChatProject, TPrincipal } from 'librechat-data-provider';
+import type { PeopleChanges } from '~/components/Sharing/audienceDraft';
 import {
   NO_PEOPLE_CHANGES,
   addPeople,
@@ -66,7 +67,7 @@ export default function ProjectCreateDialog({
   const [parentProjectId, setParentProjectId] = useState<string | null>(null);
   const [nesting, setNesting] = useState(false);
   const [who, setWho] = useState<'me' | 'people'>('me');
-  const [people, setPeople] = useState(NO_PEOPLE_CHANGES as typeof NO_PEOPLE_CHANGES);
+  const [people, setPeople] = useState<PeopleChanges<TPrincipal>>(NO_PEOPLE_CHANGES);
   const [busy, setBusy] = useState(false);
   const createProject = useCreateProjectMutation();
   const share = useUpdateResourcePermissionsMutation();
