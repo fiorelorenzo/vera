@@ -90,6 +90,8 @@ type Props = {
   canTest: boolean;
   /** The last check the service kept for it: the row's state and the date of that check. */
   check?: ConnectorCheckRecord;
+  /** Set while its server, outside the installation, has not answered a sync: the agents keep its tools. */
+  outage?: { since: string };
   /** Reopens the wizard at its Check step: offered for an OAuth connector nobody has signed in to. Absent when the person has no wizard. */
   onFinish?: () => void;
   /**
@@ -118,6 +120,7 @@ export function ConnectorRow({
   voices,
   canTest,
   check,
+  outage,
   onFinish,
   headCheck,
   messaging,
@@ -353,6 +356,13 @@ export function ConnectorRow({
               <span className="text-text-secondary basis-full text-xs break-words">
                 {localize('com_tenant_settings_gw_code_wrong_account', {
                   email: String(server.hosted.email),
+                })}
+              </span>
+            ) : null}
+            {outage ? (
+              <span className="text-text-secondary basis-full text-xs break-words">
+                {localize('com_tenant_settings_cw_state_no_answer', {
+                  when: formatWhen(outage.since, lang),
                 })}
               </span>
             ) : null}

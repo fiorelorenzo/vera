@@ -275,6 +275,7 @@ export default function Connectors(p: AreaProps) {
                   )}
                   canTest={p.canWrite}
                   check={p.state.connectorChecks?.[String(server.name)]}
+                  outage={p.state.outages?.[String(server.name)]}
                   headCheck={checkOf(server)}
                   onFinish={mayFinish(server) ? () => reopen(String(server.name)) : undefined}
                 >

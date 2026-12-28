@@ -5546,6 +5546,7 @@
   "com_tenant_settings_signin_link": "Link di accesso",
   "com_tenant_settings_cw_state_failing": "Non funziona",
   "com_tenant_settings_cw_state_failing_unknown": "nessun motivo indicato",
+  "com_tenant_settings_cw_state_no_answer": "Non risponde da {{when}}. I suoi strumenti restano.",
   "com_tenant_settings_cw_state_key": "Chiave mancante",
   "com_tenant_settings_cw_state_sign_in": "Accesso mancante",
   "com_tenant_settings_cw_state_unchecked": "Non controllato",

@@ -209,6 +209,16 @@ docker exec vera-settings node src/cli/bin/veractl.mjs up --tenant <id>
 
 It makes the missing keys, starts again the services that were given one and rolls the head, so nothing else is to be done. If it, or `veractl doctor`, says that a key is a directory, a container was started while the key was missing: remove that directory with the `rmdir` it names, then run the command again. A backup holds only `<id>.key`; a restore makes the others.
 
+### When somebody else's server is down
+
+A server outside the installation (reached at an address that is not this machine, one of its containers, a server it hosts or its own domain) that does not answer (a network error, a timeout, a 5xx) stops no update, `veractl up`, `apply` or settings change:
+
+- each voice keeps the tools of it that its agent holds, else the last list a sync read; a tool never seen is not added, and what asks first is unchanged;
+- the sync's lines, in the update's log too, say which server, why and since when; `veractl doctor` warns; Settings, Connectors and the installation's check say since when;
+- with `features.settings` on, the Settings service asks the server again every five minutes and syncs by itself once it answers; with it off, the next `up`, `apply` or update reads the true list.
+
+Three things still fail, naming the server: a server of the installation's own, a refusal of the key (401 or 403), and the change that mounts a server for the first time while it does not answer, since there is no list to mount. A server each person signs in to is asked without their sign-in, so an outage that only a signed-in request sees is not told apart from an expired sign-in.
+
 ### The installation tells you when a part stops working
 
 With `features.selfMonitor` on (`standard` and `full` turn it on; Settings, Features, "Tell me when something stops working"), the `self-monitor` service runs `veractl self-monitor` once a minute. Each pass asks what `veractl doctor` asks on this profile, with the same functions: every container the features enable is running and not unhealthy, the way in answers, and, every five minutes, every header-key server that declares a `healthcheck` answers a real `tools/call`, which is how a connector whose key expired is seen. On a compose installation it also reads the health of `hindsight-relay` and `memory-gate`.

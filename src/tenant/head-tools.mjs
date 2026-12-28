@@ -29,7 +29,10 @@ export function namesIn(inventory, server) {
  * twelve hours old. A later one is not, the reinitialize having refilled the list it was for.
  *
  * @param {{ base: string, headers: Record<string, string>, fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void>, log?: (line: string) => void }} args
- * @returns {(server: string) => Promise<string[]>}
+ * `down`, given for a server outside the installation, is asked after the first empty answer (and the last): a server that does not answer at all is not waited
+ * for, not reinitialized, and read as `null`, which the sync takes as "keep what the agents hold".
+ *
+ * @returns {(server: string, down?: () => Promise<boolean>) => Promise<string[] | null>}
  */
 export function toolReader({ base, headers, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
   let held = null;
@@ -50,14 +53,16 @@ export function toolReader({ base, headers, fetchImpl = fetch, sleep = (ms) => n
         forget();
         throw err;
       }));
-  return (server) => toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory, stale: forget });
+  return (server, down) => toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory, stale: forget, down });
 }
 
-async function toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory, stale }) {
+async function toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory, stale, down }) {
   let said = "the head was not asked to reinitialize it";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     const names = namesIn(await inventory(), server);
     if (names.length) return names;
+    // Asked again before giving up: an outage may begin, or resume, between the first look and the last.
+    if ((attempt === 1 || attempt === ATTEMPTS) && (await down?.())) return null;
     if (attempt === ATTEMPTS) break;
     log(`${server}: no tools yet, reinitializing its connection (attempt ${attempt})`);
     const res = await fetchImpl(`${base}/api/mcp/${encodeURIComponent(server)}/reinitialize`, { method: "POST", headers, body: "{}" });

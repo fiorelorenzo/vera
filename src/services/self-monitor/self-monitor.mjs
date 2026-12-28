@@ -40,6 +40,7 @@ import { resolveTenant } from "../../cli/lib/tenant-resolve.mjs";
 import { listTools } from "../../cli/lib/mcp-probe.mjs";
 import { serverProbeHeaders } from "../../cli/lib/probe-headers.mjs";
 import { liveServers } from "../../tenant/assignment-tools.mjs";
+import { readOutages } from "../../cli/lib/outside-servers.mjs";
 import { isListable, needsLooking, readWatch, summaryOf, updateWatch } from "../../shared/tool-watch.mjs";
 
 /** A fault is told once it has lasted this long, counted from the end of the last change to the installation. */
@@ -92,7 +93,7 @@ export function step(state, results, { now, ran, failAfter = FAIL_AFTER, recover
       entry.passes = 0;
       if (entry.status === "ok" && entry.fails >= (result.failAfter ?? failAfter)) {
         entry.status = "broken";
-        entry.since = now;
+        entry.since = result.since ?? now;
         entry.told = false;
         entry.owes = "down";
       }
@@ -184,9 +185,10 @@ export function partOf({ name, group }, { tenant, words }) {
   const product = tenant.persona?.name ?? "Vera";
   if (group === "ingress") return words.part.address(product);
   if (group === "docker") return words.part.docker(product);
-  if (group === "servers") {
-    const title = tenant.servers?.find((server) => server.name === name)?.title;
-    return words.part.connector((typeof title === "string" ? title : (title?.[locale] ?? title?.en)) ?? name);
+  if (group === "servers" || group === "outage") {
+    const server = group === "outage" ? name.slice(0, -UNANSWERED.length) : name;
+    const title = tenant.servers?.find((each) => each.name === server)?.title;
+    return words.part.connector((typeof title === "string" ? title : (title?.[locale] ?? title?.en)) ?? server);
   }
   if (group === "code") {
     const [, what, id] = /^code (tracker|runner) (.+)$/.exec(name) ?? [];
@@ -216,7 +218,8 @@ export function messagesFor(events, { checks, tenant, words }) {
   if (down.length > 0) {
     const due = new Set(down.map((event) => event.name));
     const already = Object.entries(checks).filter(([name, entry]) => !due.has(name) && entry.group !== "tools" && entry.told && entry.status === "broken").map(([name, entry]) => ({ name, group: entry.group }));
-    const parts = [...down, ...already].map((event) => partOf(event, { tenant, words }));
+    // A connector both called and recorded as unanswered by a sync is one part.
+    const parts = [...new Set([...down, ...already].map((event) => partOf(event, { tenant, words })))];
     out.push({ payload: { ...words.health({ parts }), path: healthPath(), tag: FAULTS_TAG }, covers: covers(down) });
   }
   // A recovery waits while a break is being told: it would be marked handled with the old notification still up if that push failed.
@@ -260,7 +263,7 @@ const DOCKER = "docker";
  *
  * @returns {Promise<{ results: object[], ran: string[], serversRan: boolean }>}
  */
-export async function collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy = async () => undefined, code = () => checkCode(tenant), tools = async () => [] }) {
+export async function collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy = async () => undefined, code = () => checkCode(tenant), tools = async () => [], outages = () => [] }) {
   const results = [];
   const ran = ["ingress"];
   const seen = await ps();
@@ -284,10 +287,26 @@ export async function collectChecks({ tenant, where, ps, ingress, server, server
     ran.push("servers");
     for (const entry of probedServers(tenant)) results.push({ ...(await server(entry)), name: entry.name, group: "servers" });
   }
+  // What a sync could not read of a server outside the installation, from the record it left: every one, a connector nothing here can call included.
+  ran.push("outage");
+  for (const row of outages()) results.push({ ...row, group: "outage" });
   // Read every pass, so what a sync found is told within a minute; the tools themselves are listed when the connectors are called.
   ran.push("tools");
   for (const row of await tools(serversDue)) results.push({ ...row, group: "tools" });
   return { results, ran, serversRan: serversDue };
+}
+
+const UNANSWERED = " (no answer)";
+
+/** One check per outside server a sync has read: broken, since when, while the last sync got no answer of it (`outside-servers.mjs`). */
+export function outageRows(stateDir) {
+  const { down, tools } = readOutages(stateDir);
+  return [...new Set([...Object.keys(tools), ...Object.keys(down)])].map((name) => {
+    const row = { name: `${name}${UNANSWERED}`, failAfter: 1 };
+    return down[name]
+      ? { ...row, status: "fail", since: down[name].since, reason: `did not answer the last sync (${down[name].reason}): the agents keep the tools they had of it` }
+      : { ...row, status: "pass" };
+  });
 }
 
 /**
@@ -349,7 +368,7 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
   const serversDue = state.serversAt === null || at.getTime() - Date.parse(state.serversAt) >= SERVERS_EVERY_MS;
   // The watch's file is beside the check's own folder, in the state directory.
   const tools = deps.tools ?? ((due) => watchRows({ tenant, stateDir: dirname(dir), clientsDir, due }));
-  const { results, ran, serversRan } = await collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy, code: deps.code, tools });
+  const { results, ran, serversRan } = await collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy, code: deps.code, tools, outages: () => outageRows(dirname(dir)) });
   state = step(state, results, { now, ran });
   if (serversRan) state = { ...state, serversAt: now };
 

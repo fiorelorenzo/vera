@@ -64,6 +64,7 @@ import { BEDROCK_CREDENTIALS_FILE, FORBIDDEN_HEAD_AWS, bedrockCredentialRef, bed
 import { parseAwsSecret } from "../../secrets/aws-secret.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { probeHealthcheck, listTools } from "./mcp-probe.mjs";
+import { isOutsideServer, probeServer, readOutages } from "./outside-servers.mjs";
 import { toolPatternToRegex, unclassifiedTools } from "../../shared/tool-pattern.mjs";
 import { chatRules } from "../../services/settings/connector-catalog/chat.mjs";
 import { checkOpenHandoffs } from "./doctor-handoffs.mjs";
@@ -191,7 +192,7 @@ export async function checkServer({ server, tenant, clientsDir, compose, checkEn
     const listed = await listTools({ url: server.transport.url, headers: {}, timeoutMs: probeTimeoutMs });
     return listed.ok
       ? { name: server.name, status: "pass", reason: `answers tools/list, ${listed.tools.length} tools (a call needs the account's own sign-in, which doctor does not make)` }
-      : { name: server.name, status: "fail", reason: listed.reason };
+      : { name: server.name, status: "fail", reason: listed.reason, answer: listed };
   }
   if (server.auth.kind !== "header") {
     // A declared `healthcheck` on an OAuth server is NOT a dead field - it names
@@ -218,13 +219,14 @@ export async function checkServer({ server, tenant, clientsDir, compose, checkEn
   if (prepared.error) return { name: server.name, status: "fail", reason: prepared.error };
   const { headers } = prepared;
   const probe = await probeHealthcheck({ url: server.transport.url, headers, healthcheck: server.healthcheck, timeoutMs: probeTimeoutMs });
-  if (!probe.pass || !server.gateUnclassified) return { name: server.name, status: probe.pass ? "pass" : "fail", reason: probe.reason };
+  if (!probe.pass) return { name: server.name, status: "fail", reason: probe.reason, answer: probe };
+  if (!server.gateUnclassified) return { name: server.name, status: "pass", reason: probe.reason };
 
   // The server is up and the credential is good; now ask what it advertises. Only a
   // server that opted into `gateUnclassified` is held to "every tool is classified": for every
   // other server the unlisted tools are the bypass default the tenant chose, not an omission.
   const listed = await listTools({ url: server.transport.url, headers, timeoutMs: probeTimeoutMs });
-  if (!listed.ok) return { name: server.name, status: "fail", reason: listed.reason };
+  if (!listed.ok) return { name: server.name, status: "fail", reason: listed.reason, answer: listed };
   // What the product knows of the connector classifies too (`connector-catalog/chat.mjs`), and a believed server's read-only tools run.
   const known = chatRules(server);
   const covered = (tool) =>
@@ -251,10 +253,30 @@ export async function checkServer({ server, tenant, clientsDir, compose, checkEn
  * held the loop for 20 to 27 s on a tenant of forty servers, and the first rows (the hosted Google accounts and the servers after them) came out
  * `initialize: This operation was aborted` while the servers answered in milliseconds.
  *
- * @param {{ tenant: object, clientsDir: string, compose: string, checkEnvVarFn?: Function, probeTimeoutMs?: number }} args
+ * @param {{ tenant: object, clientsDir: string, compose: string, checkEnvVarFn?: Function, probeTimeoutMs?: number, stateDir?: string }} args
  */
-export function checkServers({ tenant, clientsDir, compose, checkEnvVarFn = makeEnvVarCheck({ compose, tenantId: tenant.id }), probeTimeoutMs }) {
-  return Promise.all(liveServers(tenant).map((server) => checkServer({ server, tenant, clientsDir, compose, checkEnvVarFn, probeTimeoutMs })));
+export function checkServers({ tenant, clientsDir, compose, checkEnvVarFn = makeEnvVarCheck({ compose, tenantId: tenant.id }), probeTimeoutMs, stateDir = defaultOutDir(tenant.id) }) {
+  const { down } = readOutages(stateDir);
+  return Promise.all(liveServers(tenant).map(async (server) => {
+    const row = await checkServer({ server, tenant, clientsDir, compose, checkEnvVarFn, probeTimeoutMs });
+    return judgeOutage(row, { server, tenant, clientsDir, recorded: down[server.name], probeTimeoutMs });
+  }));
+}
+
+/**
+ * A server outside the installation that does not answer is a warning, never a failure: nothing of the installation is undone for it
+ * (`outside-servers.mjs`). A refusal of our key stays a failure and says so, and so does a fault found before the server was called (a key
+ * missing here). `answer` is what the server did to the call that failed; `recorded` what the last sync wrote of it.
+ */
+async function judgeOutage({ answer, ...row }, { server, tenant, clientsDir, recorded, probeTimeoutMs }) {
+  if (!isOutsideServer(server, tenant) || (row.status === "fail" && !answer) || (row.status !== "fail" && !recorded)) return row;
+  const silent = (reason) => ({ name: server.name, status: "warn", reason: `does not answer${recorded ? ` since ${recorded.since}` : ""} (${reason}). It is outside the installation: the agents keep the tools they had of it` });
+  if (answer?.unanswered || answer?.status >= 500) return silent(answer.status ? `it answers HTTP ${answer.status}` : row.reason);
+  const verdict = await probeServer(server, tenant, clientsDir, { timeoutMs: probeTimeoutMs });
+  if (verdict.state === "down") return silent(verdict.reason);
+  if (verdict.state === "refused") return { name: server.name, status: "fail", reason: `it refused our key (${verdict.reason})` };
+  if (!recorded || row.status === "fail") return row;
+  return { name: server.name, status: "warn", reason: `it answers again, and the agents hold what they had of it since ${recorded.since} until the next sync` };
 }
 
 export async function checkDoor(domain, timeoutMs = DOOR_TIMEOUT_MS, fetchFn = fetch) {
