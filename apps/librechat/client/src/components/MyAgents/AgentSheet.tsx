@@ -34,7 +34,7 @@ import {
   refreshOwnAgents,
   useAgentOptionsQuery,
 } from '~/data-provider';
-import { keepSheet, keptSheet } from './sheetStorage';
+import { keepSheet, keptSheet, stillAsked } from './sheetStorage';
 import { useLiveAnnouncer } from '~/Providers';
 import { CHARACTER_IDS } from '~/components/Face/ids';
 import { styleOf } from '~/components/Face/look';
@@ -228,7 +228,12 @@ export default function AgentSheet({
   }, [justSaved]);
 
   const change = (patch: Partial<AgentFields>, field?: SheetField) => {
-    setSheet((current) => ({ ...current, values: { ...current.values, ...patch } }));
+    setSheet((current) => ({
+      ...current,
+      values: { ...current.values, ...patch },
+      ...(patch.connectors &&
+        current.prepared && { prepared: stillAsked(current.prepared, patch.connectors) }),
+    }));
     setSaved(null);
     if (field && error?.field === field) {
       setError(null);
@@ -389,7 +394,7 @@ export default function AgentSheet({
               setSheet((current) =>
                 agent
                   ? { version, base: initial, values: initial }
-                  : { ...current, values: current.base },
+                  : { ...current, values: current.base, prepared: undefined },
               );
               setError(null);
             },
@@ -536,6 +541,13 @@ export default function AgentSheet({
           ) : null}
         </div>
       ) : null}
+      {sheet.prepared ? (
+        <p className="text-text-secondary mt-4 text-sm">
+          {localize(
+            sheet.prepared.failed ? 'com_own_agents_prepare_failed' : 'com_own_agents_prepared',
+          )}
+        </p>
+      ) : null}
       {sheet.notCopied && sheet.notCopied.length > 0 ? (
         <p className="text-status-warning mt-4 text-sm">
           {localize('com_own_agents_not_copied', { services: sheet.notCopied.join(', ') })}
@@ -662,6 +674,7 @@ export default function AgentSheet({
             failed={options.isError}
             onRetry={() => void options.refetch()}
             chosen={shown.connectors}
+            asked={sheet.prepared?.asked}
             lost={lost}
             onChange={(connectors) => change({ connectors }, 'tools')}
             error={errorText('tools')}

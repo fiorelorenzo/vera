@@ -98,6 +98,16 @@ export function useAgentCopyQuery(id: string | null) {
   );
 }
 
+/** For each connector Vera turned on, the level she chose and the person's own words that asked for it. */
+export type AskedConnectors = Record<string, { level: AgentLevel; words: string }>;
+
+/** A sheet prepared from one sentence; `failed` where it could not be, and holds the sentence as its instructions. */
+export type PreparedSheet = { sheet: AgentFields; asked: AskedConnectors; failed?: boolean };
+
+/** Has a sheet prepared from `sentence`; nothing is created or written. Aborting `signal` stops it. */
+export const prepareOwnAgent = (sentence: string, signal: AbortSignal): Promise<PreparedSheet> =>
+  request.post(url('/draft'), { sentence }, { signal });
+
 /**
  * Publishes the sheet as the saved agent it was made of, or as a new one. Every request names the draft this sheet made, and
  * an edit the version it started from, so that a sheet never writes over another's work. Answers the agent and the

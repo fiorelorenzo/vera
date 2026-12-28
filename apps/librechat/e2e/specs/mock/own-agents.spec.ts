@@ -120,6 +120,7 @@ test('an agent of one’s own is made, talked to, changed and deleted', async ({
   await page.goto('/agents');
   await page.getByRole('link', { name: 'New agent' }).click();
   await expect(page).toHaveURL(/\/agents\/new$/);
+  await page.getByRole('button', { name: 'Fill it in myself' }).click();
 
   await page.getByRole('textbox', { name: 'Name' }).fill('Ledger');
   await page.getByRole('textbox', { name: 'Instructions' }).fill('Read the invoices.');
@@ -156,4 +157,28 @@ test('an agent of one’s own is made, talked to, changed and deleted', async ({
   await expect(page.getByRole('textbox', { name: 'Message input' })).toHaveCount(0);
   await page.getByRole('button', { name: /^New chat with / }).click();
   await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
+});
+
+/* The mock head names no model to prepare a sheet with, so this is the path of a sheet Vera could not prepare. */
+test('a sentence opens a sheet that is created only when the person says', async ({ page }) => {
+  const sentence = 'Read the invoices and say which are late.';
+  await page.goto('/agents/new');
+  const box = page.getByRole('textbox', { name: 'What should it take care of?' });
+  await box.fill(sentence);
+  await page.reload();
+  await expect(box).toHaveValue(sentence);
+  await page.getByRole('button', { name: 'Prepare the agent' }).click();
+
+  await expect(page).toHaveURL(/\/agents\/new\?sheet=1$/);
+  await expect(
+    page.getByTestId('own-agent-sheet').getByText(/^Vera could not prepare it\./),
+  ).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Instructions' })).toHaveValue(sentence);
+  const agents = page.getByRole('navigation', { name: 'Your agents' });
+  await expect(agents.getByRole('link', { name: 'Late invoices' })).toHaveCount(0);
+
+  await page.getByRole('textbox', { name: 'Name' }).fill('Late invoices');
+  await page.getByRole('button', { name: 'Create agent' }).click();
+  await expect(page).toHaveURL(/\/agents\/own-[0-9a-f]{24}$/);
+  await expect(agents.getByRole('link', { name: 'Late invoices' })).toBeVisible();
 });

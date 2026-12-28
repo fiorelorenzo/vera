@@ -65,6 +65,10 @@ export default function Models(p: AreaProps) {
   const [adding, setAdding] = useState<{ plan?: Service } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
 
+  /* The job of preparing a person's own agent is listed only where the head offers own agents. */
+  const jobs = p.state.modelJobs?.filter(
+    (job) => job.id !== 'agentDraft' || startup?.ownAgents === true,
+  );
   const canKeys = p.state.capabilities.includes('credentials.write');
   const canManage = p.state.capabilities.includes('users.manage');
   /** Only an administrator's answer lists the people. */
@@ -84,7 +88,7 @@ export default function Models(p: AreaProps) {
     credentials: p.state.credentials,
     modelTests: p.state.modelTests,
     catalog: p.state.modelCatalog,
-    jobs: p.state.modelJobs,
+    jobs,
     accounts: accounts.data,
     alerts,
     words: {
@@ -178,7 +182,7 @@ export default function Models(p: AreaProps) {
             config={p.state.config}
             staged={p.staged}
             catalog={p.state.modelCatalog}
-            jobs={p.state.modelJobs}
+            jobs={jobs}
             credentials={p.state.credentials}
             modelTests={p.state.modelTests}
             lang={p.lang}
@@ -209,7 +213,7 @@ export default function Models(p: AreaProps) {
           config={p.state.config}
           staged={p.staged}
           accounts={accounts.data}
-          jobs={p.state.modelJobs ?? []}
+          jobs={jobs ?? []}
           lang={p.lang}
           canWrite={p.canWrite}
           canManage={canManage}

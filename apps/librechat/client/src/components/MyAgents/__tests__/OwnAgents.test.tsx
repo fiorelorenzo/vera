@@ -194,7 +194,7 @@ const press = async (name: string) => {
 
 it('asks nothing of own agents and offers none with the switch off', async () => {
   mockOn = false;
-  open('/agents/new');
+  open('/agents/new?sheet=1');
   await screen.findByTestId('vera-sheet');
   expect(screen.queryByRole('link', { name: /com_own_agents_new/ })).toBeNull();
   expect(screen.queryByTestId('own-agent-sheet')).toBeNull();
@@ -224,7 +224,7 @@ it('lists the first agent, then their own with what each lost, the way to a new 
 });
 
 it('starts a new sheet with nothing chosen and asks for a name before anything is sent', async () => {
-  open('/agents/new');
+  open('/agents/new?sheet=1');
   await sheet();
   await screen.findByText('com_own_agents_tools_none');
   expect(screen.getByTestId('agent-model')).toHaveTextContent('com_own_agents_model_auto');
@@ -240,7 +240,7 @@ it('starts a new sheet with nothing chosen and asks for a name before anything i
 });
 
 it('keeps what was typed through a refusal and a reload, and says the refusal by its field', async () => {
-  const first = open('/agents/new');
+  const first = open('/agents/new?sheet=1');
   await sheet();
   fireEvent.change(nameField(), { target: { value: 'Ledger' } });
   refuse('/draft/save', 'name_taken');
@@ -252,7 +252,7 @@ it('keeps what was typed through a refusal and a reload, and says the refusal by
   expect(nameField()).toHaveValue('Ledger');
 
   first.unmount();
-  open('/agents/new');
+  open('/agents/new?sheet=1');
   await sheet();
   expect(nameField()).toHaveValue('Ledger');
   await press('com_own_agents_discard');
@@ -265,7 +265,7 @@ it.each([
   ['not_ready', 'com_own_agents_err_not_ready 0'],
   ['something_new', 'com_own_agents_err_save 0'],
 ])('says a refused save (%s) in words, never the code', async (code, words) => {
-  open('/agents/new');
+  open('/agents/new?sheet=1');
   await sheet();
   fireEvent.change(nameField(), { target: { value: 'Ledger' } });
   refuse('/draft/save', code);
@@ -287,7 +287,7 @@ it('lists forty services off, each level explained in its menu and why one is no
     }),
     ...Array.from({ length: 37 }, (_, n) => connector(`s${n}`)),
   ];
-  open('/agents/new');
+  open('/agents/new?sheet=1');
   await sheet();
   await screen.findByText('CRM');
   /* Every one has its menu, and starts off. */
@@ -326,7 +326,7 @@ it('lists forty services off, each level explained in its menu and why one is no
 
 it('saves what was chosen, says it can be talked to now and starts that chat', async () => {
   server.connectors = [connector('crm'), connector('wiki')];
-  const { invalidate } = open('/agents/new');
+  const { invalidate } = open('/agents/new?sheet=1');
   await sheet();
   await screen.findByText('CRM');
   fireEvent.change(nameField(), { target: { value: 'Ledger' } });
@@ -446,7 +446,7 @@ it('knows after a reload that words were typed over an older version, for this p
 });
 
 it('unlocks before the list is read again, so the refused field takes the focus', async () => {
-  open('/agents/new');
+  open('/agents/new?sheet=1');
   await sheet();
   fireEvent.change(nameField(), { target: { value: 'Ledger' } });
   refuse('/draft/save', 'name_taken');
@@ -475,7 +475,7 @@ it('says the save failed when the head calls it changed and nothing newer arrive
 });
 
 it('locks the sheet while it saves and says so', async () => {
-  open('/agents/new');
+  open('/agents/new?sheet=1');
   await sheet();
   fireEvent.change(nameField(), { target: { value: 'Ledger' } });
   mockPut.mockImplementation(() => new Promise(() => undefined));
@@ -493,7 +493,7 @@ it('offers the words for an agent deleted elsewhere as a new one', async () => {
   refuse('/draft', 'not_found');
   fireEvent.click(save());
 
-  await waitFor(() => expect(where()).toBe('/agents/new'));
+  await waitFor(() => expect(where()).toBe('/agents/new?sheet=1'));
   expect(await screen.findByText('com_own_agents_deleted_elsewhere')).toBeInTheDocument();
   expect(nameField()).toHaveValue('Mine');
   head();
@@ -523,7 +523,7 @@ it('takes a delete of an agent already deleted elsewhere as done', async () => {
 
 it('names the services a save left out', async () => {
   server.connectors = [connector('crm')];
-  open('/agents/new');
+  open('/agents/new?sheet=1');
   await sheet();
   await screen.findByText('CRM');
   fireEvent.change(nameField(), { target: { value: 'Ledger' } });
@@ -569,7 +569,10 @@ it('moves focus to a new sheet on a phone, and back to its row', async () => {
   mockPhone = true;
   open();
   fireEvent.click(await screen.findByRole('link', { name: /com_own_agents_new/ }));
-  expect(screen.getByRole('heading', { level: 2, name: 'com_own_agents_new' })).toHaveFocus();
+  /* A new agent starts at Vera's question, which takes the focus. */
+  expect(
+    screen.getByRole('heading', { level: 3, name: 'com_own_agents_start_question' }),
+  ).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: 'com_ui_back' }));
   expect(screen.getByRole('link', { name: /com_own_agents_new/ })).toHaveFocus();
 });

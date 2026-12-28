@@ -33,6 +33,7 @@ const slotWords = {
     quickPrompts: 'Quick prompts',
     writing: 'Writing in your name',
     secondRead: 'Second read',
+    agentDraft: 'Preparing an agent',
     initiative: 'Initiative',
   },
 };

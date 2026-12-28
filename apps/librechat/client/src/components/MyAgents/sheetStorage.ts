@@ -4,7 +4,7 @@
  * What a tab keeps of an agent's sheet until it is saved or discarded: under the person's id and the sheet, and gone with
  * their session.
  */
-import type { AgentFields } from '~/data-provider';
+import type { AgentConnector, AgentFields, AskedConnectors } from '~/data-provider';
 
 const PREFIX = 'vera.agentSheet.';
 
@@ -18,7 +18,22 @@ export type KeptSheet = {
   notCopied?: string[];
   /** The agent these words were typed for was deleted elsewhere: a save makes a new one. */
   gone?: boolean;
+  /** Vera prepared this sheet from a sentence; `asked` holds the words of each connector until it is changed. */
+  prepared?: { failed?: boolean; asked: AskedConnectors };
 };
+
+/** `prepared` without the words of the connectors that are no longer as Vera turned them on. */
+export const stillAsked = (
+  prepared: NonNullable<KeptSheet['prepared']>,
+  connectors: AgentConnector[],
+): NonNullable<KeptSheet['prepared']> => ({
+  ...prepared,
+  asked: Object.fromEntries(
+    Object.entries(prepared.asked).filter(([server, { level }]) =>
+      connectors.some((each) => each.server === server && each.level === level),
+    ),
+  ),
+});
 
 export const sheetKey = (userId: string | undefined, sheet: string): string =>
   `${PREFIX}${userId ?? ''}.${sheet}`;
