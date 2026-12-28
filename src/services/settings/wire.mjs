@@ -30,6 +30,8 @@ import { existsSync } from "node:fs";
 import { catalog } from "./connector-catalog/index.mjs";
 import { parse as parseYaml } from "yaml";
 import { createSettingsEraser } from "./erase.mjs";
+import { desktopStatus } from "./desktop-status.mjs";
+import { workspaceDirFor } from "../../tenant/workspace-dir.mjs";
 import { settingsExporters } from "./export.mjs";
 import { createErasedEntries } from "./erased-entries.mjs";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
@@ -76,7 +78,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   const jobs = createJobs({ dir: join(state, "jobs"), executor: runner, rebuild: tenant.settings.rebuild, hold: () => holdMaintenance(defaultOutDir(tenant.id), "settings") });
   // What an undo may not put back: the entries of erased accounts (`erased-entries.mjs`).
   const erasedEntries = createErasedEntries({ file: join(state, "erased-entries.json"), key: () => readIdentityKey(env[IDENTITY_KEY_FILE_ENV] ?? identityKeyFile(tenant.id, configHome(env))) });
-  const settings = createSettings({ tenantId: tenant.id, tenantDir, store, audit, jobs, erasedEntries, executor: runner, scratchDir: state, stateDir: stateRoot, can, env, resolveHost, browserProfilesFor, connectorCatalog: catalog, challengeCounts: () => challengeCounts(defaultChallengeFile()) });
+  const settings = createSettings({ tenantId: tenant.id, tenantDir, store, audit, jobs, erasedEntries, executor: runner, scratchDir: state, stateDir: stateRoot, can, env, resolveHost, browserProfilesFor, connectorCatalog: catalog, challengeCounts: () => challengeCounts(defaultChallengeFile()), desktop: () => desktopStatus({ outDir: defaultOutDir(tenant.id), workspaceDir: installContext({ stateDir: stateRoot }).workspaceDir ?? workspaceDirFor(tenant, env), tenantId: tenant.id }) });
   // Each person's own API keys, sealed in the credential root.
   const ownKeys = createOwnKeys({
     audit,

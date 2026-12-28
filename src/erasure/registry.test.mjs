@@ -81,7 +81,7 @@ const BESIDE = /join\((?:path\.)?dirname\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)
 const NOT_STATE = (name) => ["data", "home"].includes(name) || name.endsWith(".mjs");
 
 /** Files a service only reads, another one's to keep: `<service>/<file>`. */
-const READS = ["code/manifest.json", "escalation/artifact.json", "settings/artifact.json", "settings/board.json", "settings/pages.json", "settings/watch.json", "settings/state.json"];
+const READS = ["code/manifest.json", "escalation/artifact.json", "settings/artifact.json", "settings/board.json", "settings/pages.json", "settings/watch.json", "settings/state.json", "settings/draft.json"];
 /** Folders of `src/services` that are no service, and the store that answers for what their code keeps. */
 const LIBRARIES = { notify: "devices" };
 

@@ -78,7 +78,9 @@ jest.mock('~/server/middleware', () => {
         next();
         return;
       }
-      tenantStorage.run({ tenantId }, async () => next());
+      tenantStorage.run({ tenantId, userId: req.user?.id ?? String(req.user?._id) }, async () =>
+        next(),
+      );
     },
     canAccessSkillResource: actual.canAccessSkillResource,
   };
@@ -113,7 +115,8 @@ function toRequestUser(user) {
 }
 
 async function runInTenant(fn) {
-  return tenantStorage.run({ tenantId: TEST_TENANT }, fn);
+  /* What the test itself sets up and reads back, for whoever's records it is. */
+  return tenantStorage.run({ tenantId: TEST_TENANT, installation: 'timed-job' }, fn);
 }
 
 beforeAll(async () => {

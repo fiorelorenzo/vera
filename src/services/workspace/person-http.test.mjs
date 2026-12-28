@@ -50,7 +50,7 @@ async function start(t) {
     http: createRoutes({
       workspace,
       authorize: serviceAccess({ aud: "workspace", tenant, tenantId: "t" }).authorize,
-      authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize,
+      authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t", outsiders: true }).authorize,
       tenant: () => tenant,
     }),
   });
@@ -76,6 +76,25 @@ async function start(t) {
   };
 }
 const path = (value) => `?path=${encodeURIComponent(value)}`;
+
+test("somebody outside the installation has one folder, and reaches nothing outside it", { skip: NO_PROC }, async (t) => {
+  const api = await start(t);
+  const who = { [IDENTITY_HEADER]: signIdentity({ uid: "uO", email: "o@outside.test", aud: "workspace-files", outside: true }, KEY) };
+  api.put("uO", "chat", "left.txt", "from before");
+  const top = await (await api.get("list", who)).json();
+  assert.deepEqual(top.entries.map((entry) => entry.name), ["main"]);
+  const upload = (to) => api.raw("upload", { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, ...who }, body: "note" }, path(to));
+  assert.equal((await upload("main/note.txt")).status, 200);
+  assert.equal(await (await api.get("file", who, path("main/note.txt"))).text(), "note");
+  assert.equal((await upload("chat/note.txt")).status, 400);
+  for (const outsidePath of ["chat", "chat/left.txt", "./chat/left.txt"]) assert.equal((await api.get("file", who, path(outsidePath))).status, 400, outsidePath);
+  assert.equal((await api.get("file", who, path("main/../chat/left.txt"))).status, 400);
+  assert.equal((await api.post("delete", { path: "chat/left.txt" }, who)).status, 400);
+  for (const [route, body] of [["move", { from: "main/note.txt", to: "chat/note.txt" }], ["restore", { id: "x", voice: "chat" }]]) assert.equal((await api.post(route, body, who)).status, 403, route);
+  assert.equal((await api.get("trash", who)).status, 403);
+  assert.equal((await api.post("delete", { path: "main/note.txt" }, who)).status, 200);
+  assert.equal(api.read("uO", "chat", "left.txt").toString(), "from before");
+});
 
 test("the top lists the person's voices that mount the workspace, with or without files, and the folders of nobody else", async (t) => {
   const s = await start(t);

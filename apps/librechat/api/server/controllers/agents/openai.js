@@ -1,5 +1,5 @@
 const { nanoid } = require('nanoid');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { Callback, formatAgentMessages } = require('@librechat/agents');
 const {
   createOpenAIToolCallStream: createAcceptedToolCallStream,
@@ -1391,7 +1391,8 @@ const GetModelController = async (req, res) => {
       return sendErrorResponse(res, 401, 'Authentication required', 'auth_error');
     }
 
-    const agent = await db.getAgent({ id: model });
+    /* TENANT-ONLY: the record is looked up to say whether this person may see it. */
+    const agent = await installationWork('grant-check', () => db.getAgent({ id: model }));
 
     if (!agent) {
       return sendErrorResponse(

@@ -2,18 +2,23 @@
 // CSV is answered before there is any window, and a window that opens between a look and an action stops the action. Off unless VERA_TEST_DESKTOP_IMAGE names a built image
 // (deploy/desktop-container/Dockerfile). One desktop at a time.
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { ods, row, textCell, unzip } from "../../../deploy/desktop-container/ods.fixture.mjs";
 import { optIn } from "../../../deploy/test-sandbox/prerequisites.mjs";
+import { checkDesktopRun } from "../../cli/lib/doctor-desktop.mjs";
 import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { parseTenantText } from "../../tenant/tenant.mjs";
 import { createDesktops } from "./desktop.mjs";
 import { createDrafts } from "./desktop-drafts.mjs";
 import { desktopRuntime } from "./desktop-runtime.mjs";
+import { writeDesktopTenant } from "./desktop-tenant.fixture.mjs";
 import { createDesktopTools } from "./desktop-tools.mjs";
 import { dockerClient } from "./docker-api.mjs";
 import { createWorkspace } from "./workspace.mjs";
@@ -133,4 +138,44 @@ test("a voice's desktop tools on a real LibreOffice", { skip: optIn("VERA_TEST_D
     assert.match((await file("2-expenses.csv")).buffer.toString(), /^Total,Amount\n/);
     await done("desktop_close");
   });
+});
+
+test("doctor opens a desktop on the running service, reads its window and closes it", { skip: optIn("VERA_TEST_DESKTOP_IMAGE", "a built desktop image (deploy/desktop-container/Dockerfile)"), timeout: 600_000 }, async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "desktop-doctor-")));
+  const id = writeDesktopTenant(join(dir, "tenant"), true, (tenant) => {
+    tenant.id = `dtd-${process.pid}`;
+    tenant.access.ownerUserId = OWNER.userId;
+  });
+  const keys = testIdentity(id);
+  keys.signer("operator");
+  // The check runs in this process and signs with the operator's key, as `veractl doctor` does.
+  Object.assign(process.env, keys.env);
+  const clients = join(dir, "clients");
+  const workspace = join(dir, "workspace");
+  const child = spawn(process.execPath, [fileURLToPath(new URL("./server.mjs", import.meta.url)), "--port", "0"], {
+    env: { PATH: process.env.PATH, HOME: dir, ...keys.env, VERA_TENANT_DIR: join(dir, "tenant"), WORKSPACE_DIR: workspace, WORKSPACE_TOKEN_FILE: join(clients, id, "workspace.token"), DOCKER_HOST: "unix:///var/run/docker.sock", VERA_DESKTOP_IMAGE: IMAGE },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  t.after(async () => {
+    const ended = new Promise((resolve) => child.once("exit", resolve));
+    child.kill("SIGTERM");
+    await ended;
+    const left = (await docker("ps", "--all", "--quiet", "--filter", `label=com.vera.desktop.tenant=${id}`)).split("\n").filter(Boolean);
+    if (left.length) await docker("rm", "--force", ...left);
+    for (const name of Object.keys(keys.env)) delete process.env[name];
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let out = "";
+  const port = await new Promise((resolve, reject) => {
+    child.stdout.on("data", (chunk) => {
+      const match = (out += chunk).match(/"port":(\d+)/);
+      if (match) resolve(Number(match[1]));
+    });
+    child.once("exit", () => reject(new Error(`the service ended: ${out}`)));
+  });
+  const tenant = parseTenantText(readFileSync(join(dir, "tenant", "tenant.yaml"), "utf8").replaceAll(":8330/", `:${port}/`));
+  const checked = await checkDesktopRun(tenant, { clientsDir: clients });
+  t.diagnostic(`${checked.status}: ${checked.reason}`);
+  assert.equal(checked.status, "pass", checked.reason);
+  assert.equal(await docker("ps", "--all", "--quiet", "--filter", `label=com.vera.desktop.tenant=${id}`), "", "and nothing of it is left");
 });

@@ -3,6 +3,7 @@ import type axios from 'axios';
 import type { logAxiosError } from '~/utils/axios';
 import type { isEnabled } from '~/utils/common';
 import { getOutboundTimeoutMs, outboundRequestBudget } from '~/utils/timeouts';
+import { ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
 
 interface ContextFile {
   embedded?: boolean;
@@ -77,6 +78,8 @@ export function createRagContextHandlers({
       });
     }
 
+    /* TENANT-ONLY: the query is embedded on the installation's key, never a person account's to spend. */
+    await ownKeyFor({ user: req.user, endpoint: 'embeddings', keyless: true });
     return httpClient.post<SearchResults>(
       `${ragApiUrl}/query`,
       {

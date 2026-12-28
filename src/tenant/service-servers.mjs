@@ -17,14 +17,14 @@
 // connector: a role may leave it out.
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 
-/** What decides who reaches each named service: a capability, a section, or `{}` (nothing: everyone does). */
+/** What decides who reaches each named service: a capability, a section, or `{}` (nothing: everyone does). `attended`: only in a turn the person wrote (the head, `offeredInTurn`). */
 export const SERVICE_GATES = Object.freeze({
   dispatch: Object.freeze({ capability: "browser.use" }),
   escalation: Object.freeze({}),
   watch: Object.freeze({}),
   pages: Object.freeze({}),
   workspace: Object.freeze({}),
-  desktop: Object.freeze({}),
+  desktop: Object.freeze({ capability: "desktop.use", attended: true }),
   skills: Object.freeze({ section: "skills" }),
   artifacts: Object.freeze({ section: "artifacts" }),
   code: Object.freeze({}),

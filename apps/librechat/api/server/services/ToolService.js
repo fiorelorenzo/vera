@@ -163,7 +163,7 @@ const { isAccessEnded } = require('./accessEnded');
 const { keepHeldMcpTools, keepReachableMcpTools, serverOf } = require('./mcpToolHold');
 const { connectorGate } = require('./ownAgentLevels');
 const { unansweredDefinitions, answerUnanswered, unansweredContext } = require('./unansweredMcp');
-const { canReachConnector } = require('./tenantAccess');
+const { canReachConnector, offeredInTurn } = require('./tenantAccess');
 const { offForRun, withoutOffTools } = require('./tenantVera');
 const { buildMcpKeyServers } = require('./mcpKeyServers');
 const { getFlowStateManager, getMCPServersRegistry } = require('~/config');
@@ -1125,7 +1125,7 @@ async function loadToolDefinitionsWrapper({
         if (!reachable) {
           refusedServers.add(serverName);
         }
-        return reachable;
+        return reachable && offeredInTurn(serverName, { req, unattended, agentResourceType });
       },
     });
     /** TENANT-ONLY (LOR-1704): a connector the role no longer includes keeps no list of this person's. */
@@ -2746,7 +2746,9 @@ async function loadToolsForExecution({
      * their first agent when it, or a helper of it, is the one running.
      */
     canReachServer: (serverName) =>
-      canReachConnector(req.user, serverName) && !turnedOff?.has(serverName),
+      canReachConnector(req.user, serverName) &&
+      offeredInTurn(serverName, { req, unattended, agentResourceType }) &&
+      !turnedOff?.has(serverName),
     agent,
     toolRegistry,
     getAgent,

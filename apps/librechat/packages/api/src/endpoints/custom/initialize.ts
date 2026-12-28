@@ -20,7 +20,7 @@ import { resolveModelTransportTimeouts } from '~/agents/config';
 import { extractDefaultParams } from '~/endpoints/openai/llm';
 import { isUserProvided, checkUserKeyExpiry } from '~/utils';
 import { subscriptionFetch } from '~/utils/subscriptionPrefix';
-import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
+import { markOwnKey, ownKeyFor, spendsOwnKeyOnly } from '~/utils/ownKey'; // TENANT-ONLY
 import { streamUsageFetch } from '~/utils/streamUsage';
 import { withSupportedEffort } from '~/endpoints/reasoning';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
@@ -252,10 +252,14 @@ export async function initializeCustom(
   }
 
   /** TENANT-ONLY: the person's own key, which stands in for the installation's, at the installation's address only. */
-  const ownKey =
-    userProvidesKey || userProvidesURL
-      ? undefined
-      : await ownKeyFor({ user, endpoint, model: model_parameters?.model as string, signal });
+  const ownKey = await ownKeyFor({
+    user,
+    endpoint,
+    model: model_parameters?.model as string,
+    signal,
+    /* A person account reaches no address the installation configured. */
+    keyless: userProvidesKey || userProvidesURL || spendsOwnKeyOnly(user),
+  });
   const apiKey =
     userProvidesKey || userProvidesURL ? userValues?.apiKey : (ownKey ?? CUSTOM_API_KEY);
   const baseURL = userProvidesURL ? userValues?.baseURL : CUSTOM_BASE_URL;

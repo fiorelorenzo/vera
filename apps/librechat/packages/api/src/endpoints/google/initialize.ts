@@ -15,7 +15,8 @@ import {
   resolveHeaders,
 } from '~/utils';
 import { resolveEndpointRuntime } from '~/types';
-import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
+import { markOwnKey, ownKeyFor, spendsOwnKeyOnly } from '~/utils/ownKey'; // TENANT-ONLY
+import { initializeOwnVendor } from '../ownVendor'; // TENANT-ONLY
 import { getGoogleTokenConfig } from './pricing';
 import { getGoogleConfig } from './llm';
 
@@ -32,6 +33,15 @@ export async function initializeGoogle(
 ): Promise<InitializeResultBase> {
   const { endpoint, model_parameters, db, signal } = params;
   const { appConfig, user, requestBody } = resolveEndpointRuntime(params);
+  /** TENANT-ONLY: a person account's client is their own key at the vendor's address, from nothing configured here. */
+  if (user != null && spendsOwnKeyOnly(user)) {
+    return initializeOwnVendor({
+      user,
+      endpoint,
+      modelParameters: model_parameters,
+      signal: params.signal,
+    });
+  }
   const { GOOGLE_KEY, GOOGLE_REVERSE_PROXY, GOOGLE_AUTH_HEADER, PROXY } = process.env;
   const isUserProvided = GOOGLE_KEY === 'user_provided';
   const isVertexEndpoint = endpoint === Providers.VERTEXAI;
@@ -39,9 +49,13 @@ export async function initializeGoogle(
   const { key: expiresAt } = requestBody;
 
   /** TENANT-ONLY: the person's own key, which stands in for the installation's. */
-  const ownKey = isVertexEndpoint
-    ? undefined
-    : await ownKeyFor({ user, endpoint, model: model_parameters?.model as string, signal });
+  const ownKey = await ownKeyFor({
+    user,
+    endpoint,
+    model: model_parameters?.model as string,
+    signal,
+    keyless: isVertexEndpoint,
+  });
 
   let userKey = null;
   if (expiresAt && useUserProvidedGoogleKey) {

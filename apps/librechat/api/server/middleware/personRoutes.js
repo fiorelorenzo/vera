@@ -57,9 +57,18 @@ const PERSON_ROUTES = [
   ['POST', '/api/user/export/ticket'],
   ['GET', '/api/user/export/file'],
   ['GET', '/api/roles/PERSON'],
+  /* their own keys of the product's vendors: listed, added and removed (`routes/tenantAccounts.js` forwards nothing else for them) */
+  ['GET', '/api/tenant/accounts'],
+  ['POST', '/api/tenant/accounts/keys'],
+  ['DELETE', '/api/tenant/accounts/keys/:a'],
   /* their profile and rules: the three files of their own library (`routes/tenantLibrary.js`) */
   ['GET', '/api/tenant/library/rules'],
   ['PUT', '/api/tenant/library/rules/:a'],
+  /* their one folder of files (`routes/workspaceFiles.js`): listed, read, added to and deleted from */
+  ['GET', '/api/workspace/list'],
+  ['GET', '/api/workspace/file'],
+  ['POST', '/api/workspace/upload'],
+  ['POST', '/api/workspace/delete'],
   /* what their memory holds: listed, and a memory removed or put back; never the team archive (`routes/memoryBrowser.js`) */
   ['GET', '/api/memory-browser/items'],
   ['GET', '/api/memory-browser/tags'],

@@ -38,6 +38,10 @@ author, and applies what needs applying, the same steps as `veractl up`. Everyth
 `tenant.yaml` stays what it was: the file the loader reads and a person can edit. The service is one more writer of it, and
 git is what makes the two safe together.
 
+### A switch that downloads
+
+Turning **Desktops** on makes the apply's render step pull the desktop image ([desktop-container.md](desktop-container.md), "Turn it on"). The job carries `desktopOn`, so the page says the image is being downloaded. A failed pull does not fail the job: the state answer carries `desktop` (why none opens, how many are open and how many drafts are kept), shown under the switch, which also warns before desktops are turned off. The guard forwards the pull's registry login and has no login route, so the login is written for the pull alone and never checked first.
+
 ### The history is git
 
 A tenant directory that is already in a repository of its own, or directly under a repository's top (the tenants-root layout in
@@ -661,6 +665,8 @@ pastes carries a one-time code and is never recorded. `route` and `next` are rea
 `own-keys.mjs`. A person whose role holds `accounts.key` adds their own key of a provider of the kinds `anthropic`, `openai`, `google` or `openai-compatible` whose models their role reaches. It is tried with one call to that provider's own address (a redirect is not followed) and refused with the reason, never the provider's words. It is kept in `<credential root>/own-keys/`: `<user id>.<provider id>.secret`, sealed by the vault and bound to the person and the provider, and `own-keys.json`, which holds no key: user id, address, provider, when it was added, and the kind and address of the provider then. A key whose provider's kind or address has changed since is off.
 
 While a key is on, `choices`, `model` and `jobs` offer the person every model of the provider (the group carries `own: true`), and `own-key` hands the key to the head's model client and to a service doing their job, at each call. Off (the permission gone, the provider moved) refuses those calls until it is removed. `GET /v1/accounts` answers `keys: { offered, mine, holders? }`; `holders`, in an administrator's answer only, is the addresses of the others who have a key, and nothing else about it. Erasing a person removes their keys first; the secret census lists each one, so `vault rekey` moves it. Audit entries (`account.key.add`, `account.key.remove`) name the outcome, never the provider or a key: the trail is the administrators' to read.
+
+**A person account** (in a team, not in the installation; an identity with `outside`) is offered the product's own vendors (`src/providers/own-vendors.mjs`: Anthropic, OpenAI, Google, at their own addresses) instead of the tenant file's providers, needs no `accounts.key` permission, and is filed under the address it is named by. With an identity signed for `own-keys` it reaches `GET /v1/accounts` (its keys and the vendors, no account), `POST /v1/accounts/keys` and `DELETE /v1/accounts/keys/:provider`, and nothing else of this service; `own-key` answers it with its vendor key.
 
 ## Linked accounts
 

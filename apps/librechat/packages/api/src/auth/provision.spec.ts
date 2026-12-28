@@ -165,7 +165,9 @@ describe('createUserOnce', () => {
       return baseConfig;
     });
 
-    const result = await tenantStorage.run({ tenantId }, () => firstLogin());
+    const result = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
+      firstLogin(),
+    );
 
     expect(readTenant).toBe(tenantId);
     expect(result.user).toEqual(expect.objectContaining({ tenantId }));
@@ -215,10 +217,12 @@ describe('createUserOnce', () => {
 
   it("applies the recovered tenant account's email-domain policy", async () => {
     const tenantId = 'tenant-a';
-    await tenantStorage.run({ tenantId }, () => User.create(newUser));
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () => User.create(newUser));
     configsFor(baseConfig, appConfigWith(['other.example']));
 
-    const result = await tenantStorage.run({ tenantId }, () => firstLogin());
+    const result = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
+      firstLogin(),
+    );
 
     expect(result).toEqual({ user: null, error: 'Email domain not allowed', created: false });
     expect(getAppConfig).toHaveBeenCalledWith(expect.objectContaining({ tenantId }));
@@ -226,10 +230,12 @@ describe('createUserOnce', () => {
 
   it("continues when only the recovered tenant account's config sets a start balance", async () => {
     const tenantId = 'tenant-a';
-    await tenantStorage.run({ tenantId }, () => User.create(newUser));
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () => User.create(newUser));
     configsFor(baseConfig, appConfigWith(undefined, startBalance));
 
-    const result = await tenantStorage.run({ tenantId }, () => firstLogin());
+    const result = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
+      firstLogin(),
+    );
 
     expect(result).toEqual(expect.objectContaining({ created: false, error: null }));
   });
@@ -238,7 +244,7 @@ describe('createUserOnce', () => {
     const tenantId = 'tenant-a';
     const appConfig = appConfigWith(undefined, startBalance);
     getAppConfig.mockResolvedValueOnce(appConfig);
-    await tenantStorage.run({ tenantId }, () => firstLogin());
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () => firstLogin());
     let configResolved = false;
     let balanceReadBeforeConfig = false;
     getAppConfig.mockResolvedValueOnce(appConfig).mockImplementationOnce(async () => {
@@ -247,7 +253,7 @@ describe('createUserOnce', () => {
       return baseConfig;
     });
 
-    const result = await tenantStorage.run({ tenantId }, () =>
+    const result = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       firstLogin(lookupByEmail, {
         findBalanceByUser: (userId) => {
           balanceReadBeforeConfig = !configResolved;
@@ -262,11 +268,13 @@ describe('createUserOnce', () => {
 
   it("continues under the recovered tenant account's config when it admits the email", async () => {
     const tenantId = 'tenant-a';
-    await tenantStorage.run({ tenantId }, () => User.create(newUser));
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () => User.create(newUser));
     const tenantConfig = appConfigWith(['example.com']);
     configsFor(baseConfig, tenantConfig);
 
-    const result = await tenantStorage.run({ tenantId }, () => firstLogin());
+    const result = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
+      firstLogin(),
+    );
 
     expect(result).toEqual(
       expect.objectContaining({ created: false, error: null, appConfig: tenantConfig }),

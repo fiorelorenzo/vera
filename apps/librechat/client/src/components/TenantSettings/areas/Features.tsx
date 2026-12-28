@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { Switch } from '@librechat/client';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
@@ -191,6 +192,37 @@ function MemoryCleanup(p: AreaProps) {
   );
 }
 
+const DESKTOP_PROBLEMS = {
+  none: 'com_tenant_settings_desktop_no_image',
+  download: 'com_tenant_settings_desktop_download_failed',
+  room: 'com_tenant_settings_desktop_no_room',
+  host: 'com_tenant_settings_desktop_host_image',
+} as const;
+
+/** Under the desktops' switch: before turning them off, what that closes and leaves; while they are on, why none opens. */
+function DesktopNote(p: AreaProps) {
+  const localize = useLocalize();
+  const status = p.state.desktop;
+  if (!status) {
+    return null;
+  }
+  if (currentValue(p.state.config, p.staged, ['features', 'desktop']) !== true) {
+    return status.open + status.drafts > 0 ? (
+      <Callout tone="warn" icon role="status" className={cn('mb-3', ENTER)}>
+        {localize('com_tenant_settings_desktop_off_warning', {
+          open: status.open,
+          drafts: status.drafts,
+        })}
+      </Callout>
+    ) : null;
+  }
+  return status.problem ? (
+    <Callout tone="warn" icon role="status" className="mb-3">
+      {localize(DESKTOP_PROBLEMS[status.problem])}
+    </Callout>
+  ) : null;
+}
+
 export default function Features(p: AreaProps) {
   const localize = useLocalize();
   const nodes = p.schema.properties?.features?.properties ?? {};
@@ -271,16 +303,18 @@ export default function Features(p: AreaProps) {
         <Block title={localize('com_tenant_settings_feat_group_misc')}>
           <div className={card}>
             {others.map(([id, node]) => (
-              <Field
-                key={id}
-                id={`f-${id}`}
-                node={node}
-                path={['features', id]}
-                config={p.state.config}
-                staged={p.staged}
-                lang={p.lang}
-                onChange={p.onChange}
-              />
+              <Fragment key={id}>
+                <Field
+                  id={`f-${id}`}
+                  node={node}
+                  path={['features', id]}
+                  config={p.state.config}
+                  staged={p.staged}
+                  lang={p.lang}
+                  onChange={p.onChange}
+                />
+                {id === 'desktop' ? <DesktopNote {...p} /> : null}
+              </Fragment>
             ))}
           </div>
         </Block>

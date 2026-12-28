@@ -33,22 +33,28 @@ export function waitingWords(text) {
 export const formatOf = (provider) => (provider.kind === "subscription" ? (provider.service === "claude" ? "anthropic" : "openai") : provider.kind === "anthropic" || provider.kind === "bedrock" ? "anthropic" : "openai");
 
 /**
- * The head's answer to "who is this person": `{ userId, email }`, or null for an account that is gone or a guest's. Asked with the gate's own key, the one
- * the head already holds (`MEMORY_GATE_KEY`). Anything but that answer (a head restarting, one of the release before this route) waits.
+ * The head's answer to "who is this person": `{ userId, email }`, `{ userId, address, outside: true }` for a person account (paid by a key of their own),
+ * or null for an account that is gone or a guest's. Asked with the gate's own key, the one the head already holds (`MEMORY_GATE_KEY`). Anything but
+ * that answer (a head restarting, one of the release before this route) waits, and so does a person account a head of before names no further.
  *
  * @param {{ token: () => string, url?: string, fetch?: typeof fetch }} deps
  * @returns {(who: { id: string } | { email: string }) => Promise<{ userId: string, email: string } | null>}
  */
 export function createHeadPeople({ token, url = HEAD_URL, fetch: fetchImpl = globalThis.fetch }) {
   return async (who) => {
+    let outside = false;
     try {
       const response = await fetchImpl(`${url}/api/tenant/memory-payer/person?${new URLSearchParams(who)}`, { headers: { authorization: `Bearer ${token()}` }, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
       const answer = response.ok ? await response.json() : undefined;
-      if (answer?.person !== undefined) return answer.person;
+      if (answer?.person !== undefined && answer.outside !== true) return answer.person;
+      if (answer?.outside === true) {
+        if (answer.account) return { ...answer.account, outside: true };
+        outside = true;
+      }
     } catch {
       // A head that does not answer and one that answers an error are the same: whose archive this is cannot be told.
     }
-    throw new JobWaitingError("head_unavailable");
+    throw new JobWaitingError(outside ? "own_key_needed" : "head_unavailable");
   };
 }
 

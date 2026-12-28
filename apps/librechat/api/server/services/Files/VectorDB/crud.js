@@ -8,6 +8,7 @@ const {
   generateShortLivedToken,
   createVectorFileDeleter,
   dispatchFileStorageOperation,
+  ownKeyFor,
 } = require('@librechat/api');
 
 const deleteVectors = (req, file) =>
@@ -47,6 +48,8 @@ async function uploadVectors({
   if (!process.env.RAG_API_URL) {
     throw new Error('RAG_API_URL not defined');
   }
+  /** TENANT-ONLY: embeddings are made on the installation's key, never a person account's to spend. */
+  await ownKeyFor({ user: req.user, endpoint: 'embeddings', keyless: true });
 
   try {
     const jwtToken = generateShortLivedToken(req.user.id);

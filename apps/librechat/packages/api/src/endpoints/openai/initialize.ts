@@ -15,7 +15,8 @@ import {
 import { resolveModelTransportTimeouts } from '~/agents/config';
 import { getOpenAIEndpointParameters } from './parameters';
 import { resolveEndpointRuntime } from '~/types';
-import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
+import { markOwnKey, ownKeyFor, spendsOwnKeyOnly } from '~/utils/ownKey'; // TENANT-ONLY
+import { initializeOwnVendor } from '../ownVendor'; // TENANT-ONLY
 import { validateEndpointURL } from '~/auth';
 import { getOpenAIConfig } from './config';
 
@@ -51,6 +52,15 @@ export async function initializeOpenAI(
 ): Promise<InitializeResultBase> {
   const { endpoint, model_parameters, db, signal } = params;
   const { appConfig, user, requestBody } = resolveEndpointRuntime(params);
+  /** TENANT-ONLY: a person account's client is their own key at the vendor's address, from nothing configured here. */
+  if (user != null && spendsOwnKeyOnly(user)) {
+    return initializeOwnVendor({
+      user,
+      endpoint,
+      modelParameters: model_parameters,
+      signal: params.signal,
+    });
+  }
   const openAIConfig = appConfig?.endpoints?.[EModelEndpoint.openAI];
   const allConfig = appConfig?.endpoints?.all;
   const { PROXY, OPENAI_API_KEY, AZURE_API_KEY } = process.env;
@@ -88,9 +98,13 @@ export async function initializeOpenAI(
   }
 
   /** TENANT-ONLY: the person's own key, which stands in for the installation's. */
-  const ownKey = isAzureOpenAI
-    ? undefined
-    : await ownKeyFor({ user, endpoint, model: modelName, signal });
+  const ownKey = await ownKeyFor({
+    user,
+    endpoint,
+    model: modelName,
+    signal,
+    keyless: isAzureOpenAI,
+  });
   let apiKey =
     ownKey ??
     (userProvidesKey ? userValues?.apiKey : credentials[endpoint as keyof typeof credentials]);

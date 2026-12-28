@@ -196,10 +196,15 @@ describe('tenantIdentity', () => {
   describe('a person account', () => {
     const person = { ...user, role: 'PERSON' };
 
-    afterEach(() => OUTSIDE_AUDIENCES.delete('own-key'));
+    const open = [...OUTSIDE_AUDIENCES];
+    afterEach(() => {
+      OUTSIDE_AUDIENCES.clear();
+      open.forEach((aud) => OUTSIDE_AUDIENCES.add(aud));
+    });
 
-    it('is signed only for an audience that serves somebody outside the installation', () => {
-      for (const aud of ['settings', 'memory', 'artifacts', 'own-key', undefined]) {
+    it('is signed only for the audiences that serve somebody outside the installation', () => {
+      expect(open).toEqual(['skills', 'workspace-files', 'own-keys', 'own-key']);
+      for (const aud of ['settings', 'memory', 'artifacts', undefined]) {
         expect(signIdentity(person, { aud, now: NOW })).toBeNull();
       }
       expect(signIdentity(person, { aud: 'skills', now: NOW })).toMatch(/^v3\./);
@@ -207,7 +212,6 @@ describe('tenantIdentity', () => {
     });
 
     it('is signed for an opened audience as somebody outside, with an address and nothing of a voice', () => {
-      OUTSIDE_AUDIENCES.add('own-key');
       const value = signIdentity(person, { aud: 'own-key', voice: 'chat', now: NOW });
       expect(coreVerify(value, { aud: 'own-key', now: NOW }).ok).toBe(false);
       const { identity } = coreVerify(value, { aud: 'own-key', now: NOW, outsiders: true });

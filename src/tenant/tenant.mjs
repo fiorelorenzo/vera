@@ -54,6 +54,7 @@ import { BEDROCK_CREDENTIAL_NAME, FORBIDDEN_HEAD_AWS } from "../secrets/bedrock-
 import { ATTESTABLE_KINDS, RESIDENCY_VALUES, residencyIssues } from "../providers/residency.mjs";
 import { anyVoiceMakesPictures, pictureRoutes, takesPictureModel } from "../providers/picture-routes.mjs";
 import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef, EFFORT_LEVELS } from "../providers/model-providers.mjs";
+import { VENDOR_PREFIX } from "../providers/own-vendors.mjs";
 import { ALL_MODELS, normalizeWho, roleNameOf, whoKind } from "../providers/model-grants.mjs";
 
 // Credential VALUES are forbidden anywhere in a tenant file, not just in fields shaped to hold
@@ -413,6 +414,7 @@ const ProviderSchema = z
       }
     }
     if (spec.needsCredential && !provider.credential) bad(["credential"], `${label} requires a credential (the name of an entry in credentials)`);
+    if (provider.id.startsWith(VENDOR_PREFIX)) bad(["id"], `${label} has an id that starts with "${VENDOR_PREFIX}", which is the product's own list of vendors for people outside the installation`);
     // guardrail/inferenceProfileArn are AWS Bedrock's own Converse API and Cost Explorer mechanisms.
     for (const field of ["guardrail", "inferenceProfileArn"]) {
       if (provider[field] && provider.kind !== "bedrock") bad([field], `${label} does not take ${field} (a bedrock-only option)`);
@@ -3265,7 +3267,37 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
   }
 
   const tenant = applyModelDefaults(result.data);
-  return mountCodeReader({ ...tenant, servers: tenant.servers.map(followCatalogReads) });
+  return mountDesktop(mountCodeReader({ ...tenant, servers: tenant.servers.map(followCatalogReads) }));
+}
+
+/** The desktop's tools as the product writes their server entry: the workspace service's second address, on its port and bearer. */
+export function desktopServer(tenant) {
+  const workspace = tenant.servers.find((server) => server.name === "workspace");
+  return ServerSchema.parse({
+    name: "desktop",
+    transport: { kind: "streamable-http", url: workspace.transport.url.replace(/\/mcp$/, "/desktop/mcp") },
+    auth: workspace.auth,
+    title: { en: "Desktop", it: "Scrivania" },
+    chatMenu: false,
+    // Opening one starts a container and reading a spreadsheet takes seconds.
+    timeout: 120_000,
+    identity: tenant.id,
+  });
+}
+
+/**
+ * With `features.desktop` on, the desktop's tools are mounted without a line of the file saying so, on the voices that have the files workspace
+ * (a desktop opens on their files); who of the people gets them is `desktop.use`. A file that declares a server of that name says itself.
+ */
+function mountDesktop(tenant) {
+  if (!tenant.features.desktop || tenant.servers.some((server) => server.name === "desktop")) return tenant;
+  const workspaces = new Set(tenant.voices.filter((voice) => voice.servers.includes("workspace")).map((voice) => voice.id));
+  if (!workspaces.size) return tenant;
+  return {
+    ...tenant,
+    servers: [...tenant.servers, desktopServer(tenant)],
+    voices: tenant.voices.map((voice) => (workspaces.has(voice.id) ? { ...voice, servers: [...voice.servers, "desktop"] } : voice)),
+  };
 }
 
 /** The code reader's server entry as the product writes it, on the port `codeReader.port` says. */

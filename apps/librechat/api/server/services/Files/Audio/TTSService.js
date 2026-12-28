@@ -11,6 +11,7 @@ const {
   pipeToResponse,
   capSpeechInput,
   createSpeechBudget,
+  ownKeyFor,
 } = require('@librechat/api');
 const {
   TTSProviders,
@@ -305,6 +306,12 @@ class TTSService {
    * @returns {Promise<void>}
    */
   async processTextToSpeech(req, res) {
+    /** TENANT-ONLY: speech runs on the installation's key, never a person account's to spend. */
+    try {
+      await ownKeyFor({ user: req.user, endpoint: 'tts', keyless: true });
+    } catch (refusal) {
+      return res.status(403).json(JSON.parse(refusal.message));
+    }
     const { input, voice: requestVoice } = req.body;
 
     const appConfig =
@@ -394,6 +401,12 @@ class TTSService {
    * @returns {Promise<void>}
    */
   async streamAudio(req, res) {
+    /** TENANT-ONLY: speech runs on the installation's key, never a person account's to spend. */
+    try {
+      await ownKeyFor({ user: req.user, endpoint: 'tts', keyless: true });
+    } catch (refusal) {
+      return res.status(403).json(JSON.parse(refusal.message));
+    }
     res.setHeader('Content-Type', 'audio/mpeg');
     const appConfig =
       req.config ??

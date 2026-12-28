@@ -15,7 +15,8 @@ import { createChannelExecutionAdapter } from './execution';
 import { createChannelHandlers } from './service';
 import { createChannelRunHandlers } from './runs';
 
-const scope = <T>(work: () => Promise<T>) => tenantStorage.run({ tenantId: 'tenant-a' }, work);
+const scope = <T>(work: () => Promise<T>) =>
+  tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, work);
 const makeRun = (): ChannelRunRecord => ({
   tenantId: 'tenant-a',
   channelId: 'channel-a',

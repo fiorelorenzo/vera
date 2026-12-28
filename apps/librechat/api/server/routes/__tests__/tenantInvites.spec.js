@@ -20,6 +20,7 @@ jest.mock('~/server/middleware/optionalJwtAuth', () => (req, _res, next) => {
 });
 jest.mock('~/server/middleware/limiters/tenantInviteLimiter', () => (_req, _res, next) => next());
 jest.mock('@librechat/data-schemas', () => ({
+  installationWork: (_reason, work) => work(),
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
 

@@ -49,7 +49,11 @@ describe('GET /api/tenant/memory-payer/person', () => {
     mockFindUser.mockResolvedValueOnce({ _id: PERSON, email: 'gwen@outside.test', role: 'GUEST' });
     expect((await ask({ id: PERSON })).body).toEqual({ person: null });
     mockFindUser.mockResolvedValueOnce({ _id: PERSON, email: 'pat@outside.test', role: 'PERSON' });
-    expect((await ask({ id: PERSON })).body).toEqual({ person: null });
+    expect((await ask({ id: PERSON })).body).toEqual({
+      person: null,
+      outside: true,
+      account: { userId: PERSON, address: 'pat@outside.test' },
+    });
     mockFindUser.mockResolvedValueOnce(null);
     expect((await ask({ id: PERSON })).body).toEqual({ person: null });
   });

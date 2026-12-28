@@ -2,13 +2,16 @@
  * TENANT-ONLY: whose a memory archive is, as an address, for the memory gate, which names the person a call on their archive is paid by
  * (`src/services/memory-gate/payer.mjs`, docs/develop/servers/hindsight.md, "Who pays for memory work"). No session: the gate presents the key the head
  * already holds for it (`MEMORY_GATE_KEY`). Answers `{ person: { userId, email } }`, one person and nothing else of theirs, never a list;
- * `{ person: null }` for an account that is gone, a guest's or a person account (for whom nothing is spent). Never a 404, so that a gate asking a head that has no
+ * `{ person: null }` for an account that is gone, a guest's or a person account (for whom nothing of the installation's is spent); a person account's
+ * answer also says `outside: true` and `account: { userId, address }`, so the gate pays its work with their own key or waits. `person` stays null for
+ * them, since a gate of before reads a `person` as somebody of the installation. Never a 404, so that a gate asking a head that has no
  * such route yet (an update in progress) does not read its answer as "gone". Must never reach a pr/* branch.
  */
 const { createHash, timingSafeEqual } = require('node:crypto');
 const express = require('express');
 const { logger, installationWork } = require('@librechat/data-schemas');
 const { isOutsiderRole } = require('librechat-data-provider');
+const { spendsOwnKeyOnly } = require('@librechat/api');
 const db = require('~/models');
 
 const router = express.Router();
@@ -39,7 +42,8 @@ router.get('/person', async (req, res) => {
       db.findUser(byId ? { _id: id } : { email: email.toLowerCase() }, 'email role'),
     );
     if (!user?.email || isOutsiderRole(user.role)) {
-      return res.json({ person: null });
+      const account = spendsOwnKeyOnly(user) && { userId: String(user._id), address: user.email };
+      return res.json({ person: null, ...(account && { outside: true, account }) });
     }
     return res.json({ person: { userId: String(user._id), email: user.email } });
   } catch (error) {

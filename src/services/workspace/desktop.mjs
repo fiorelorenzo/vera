@@ -56,10 +56,11 @@ export const stayAwakeAt = (url) => () => {
  *   workspace: ReturnType<typeof import("./workspace.mjs").createWorkspace>, drafts: ReturnType<typeof import("./desktop-drafts.mjs").createDrafts>,
  *   memoryMb: number, idleMinutes: number, atOnce: number,
  *   availableMemoryGB?: () => number, floorGb?: number, now?: () => number, tickMs?: number, openMs?: number, pollMs?: number,
- *   stayAwake?: () => void, log?: (event: object) => void,
- * }} options `stayAwake` is called while any desktop is open, so that whatever stops an idle service sees it at work.
+ *   mayUse?: (email: string | undefined) => boolean, stayAwake?: () => void, log?: (event: object) => void,
+ * }} options `stayAwake` is called while any desktop is open, so that whatever stops an idle service sees it at work. `mayUse` is asked at every look whether the person who
+ *   opened a desktop (`email`, of their identity) still may have one: a role taken from them closes it, and its saved work is kept as a draft of theirs.
  */
-export function createDesktops({ runs, workspace, drafts, tenantId, image, memoryMb, idleMinutes, atOnce, availableMemoryGB = readAvailableMemoryGB, floorGb = MEMORY_FLOOR_GB, now = Date.now, tickMs = TICK_MS, openMs = OPEN_MS, pollMs = POLL_MS, stayAwake = () => {}, log = () => {} }) {
+export function createDesktops({ runs, workspace, drafts, tenantId, image, memoryMb, idleMinutes, atOnce, availableMemoryGB = readAvailableMemoryGB, floorGb = MEMORY_FLOOR_GB, now = Date.now, tickMs = TICK_MS, openMs = OPEN_MS, pollMs = POLL_MS, mayUse = () => true, stayAwake = () => {}, log = () => {} }) {
   /** `<person>/<voice>` -> their one desktop, opening, open or closing. */
   const desktops = new Map();
   /** Handles of desktops of before this process, or of a person's being erased, that would not be removed. */
@@ -367,6 +368,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
     for (const [key, entry] of desktops) {
       if (entry.stop.signal.aborted) job(retire(key, entry, "it was still to be removed"));
       else if (entry.closing) continue;
+      else if (!mayUse(entry.email)) job(retire(key, entry, "their role no longer gives them a desktop"));
       else if (now() - entry.openedAt >= DESKTOP_MAX_MS) job(retire(key, entry, "it was open for its longest time"));
       else if (!entry.ready) continue;
       else if (entry.calls === 0 && now() - entry.lastUse >= idleMinutes * 60_000) job(retire(key, entry, "idle"));
@@ -400,8 +402,8 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
      * one (`already`) and opens nothing. With a draft kept, an opening says nothing else until it is taken up or left, and answers it as `draft`.
      * `replace` is the saving rule, held until the desktop closes: true only when the person asked to change that file, else what is saved is a new file, named `as` or after the original.
      * @param {{ userId: string, voice: string }} owner from the signed identity
-     * @param {{ path?: string, app?: "writer" | "calc" | "impress", replace?: boolean, as?: string, draft?: "resume" | "discard", temporary?: boolean }} [what]
-     *   `temporary` is the head's word that the chat keeps nothing: no draft is written, offered or removed.
+     * @param {{ path?: string, app?: "writer" | "calc" | "impress", replace?: boolean, as?: string, draft?: "resume" | "discard", temporary?: boolean, email?: string }} [what]
+     *   `temporary` is the head's word that the chat keeps nothing: no draft is written, offered or removed. `email` is the person's, for `mayUse`.
      */
     async open(owner, what = {}) {
       const key = keyOf(owner);
@@ -429,7 +431,7 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       const free = availableMemoryGB();
       if (free < floorGb) return fail(`no desktop is opened now: ${free.toFixed(1)} GB of memory is free, below the ${floorGb} GB this machine keeps: try again later`);
       const entry = {
-        userId: owner.userId, voice: owner.voice, token: randomBytes(32).toString("hex"), handle: null, openedAt: now(), lastUse: now(), calls: 0, ready: false, closing: null, stop: new AbortController(), opening: null,
+        userId: owner.userId, voice: owner.voice, email: what.email, token: randomBytes(32).toString("hex"), handle: null, openedAt: now(), lastUse: now(), calls: 0, ready: false, closing: null, stop: new AbortController(), opening: null,
         document: undefined, app: undefined, source: null, replace: false, as: undefined, out: { made: new Map(), last: null, lost: false }, temporary: what.temporary === true,
         /** Name -> the digest of bytes that are in the folder, and name -> what was last read of each file of the desktop. */
         safe: new Map(), seen: new Map(), drafted: null, queue: Promise.resolve(), looking: false, unkept: null,

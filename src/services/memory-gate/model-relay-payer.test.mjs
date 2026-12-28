@@ -39,16 +39,18 @@ async function install() {
   const tenant = serviceTenant({ providers: [CLAUDE_PLAN, CHATGPT_PLAN, { ...ANTHROPIC, baseURL: upstream.url }], model: "claude-plan/claude-sonnet-4-6" });
   tenant.access.owner = ADA.email;
   tenant.servers = [{ name: "memory", memory: "personal", identity: "vera" }, { name: "team-memory", memory: "group", identity: "vera-team" }];
+  const settingsPeople = {};
   const double = personJobsDouble({
     tenant,
     aud: "memory",
     model: () => assert.fail("the relay sends the calls itself"),
-    people: {
+    vendors: [{ id: "vendor-anthropic", kind: "anthropic", baseURL: upstream.url, models: [{ id: "claude-opus-5" }, { id: "claude-haiku-4-5" }] }],
+    people: Object.assign(settingsPeople, {
       [ADA.email]: { ref: "claude-plan/claude-sonnet-4-6", accounts: [{ id: "claude-ada.json", prefix: PREFIX.ada }] },
       [GRACE.email]: { ref: "chatgpt-plan/gpt-5-codex", accounts: [{ id: "codex-grace.json", prefix: PREFIX.grace }] },
       [PEOPLE.held.email]: { ref: "claude-plan/claude-sonnet-4-6", accounts: [], waiting: { resetsAt: RESET } },
       [PEOPLE.keyed.email]: { ref: "anthropic/claude-sonnet-4-6" },
-    },
+    }),
   });
   // Where the person jobs reach the proxy: the test's own.
   double.env.VERA_SUBSCRIPTION_PROXY_PORT = new URL(upstream.url).port;
@@ -62,6 +64,8 @@ async function install() {
       const query = new URL(url).searchParams;
       asked.push(Object.fromEntries(query));
       const person = Object.values(PEOPLE).find((each) => each.userId === query.get("id") || each.email === query.get("email"));
+      /* `7…` is a person account: the head names no person of the installation, and says who it is beside. */
+      if (query.get("id") === "7".repeat(24)) return { ok: true, status: 200, json: async () => ({ person: null, outside: true, account: { userId: "7".repeat(24), address: "pat@outside.test" } }) };
       return { ok: true, status: 200, json: async () => ({ person: person ?? null }) };
     },
   });
@@ -94,6 +98,9 @@ async function install() {
     rows,
     asked,
     post,
+    keep: (address, key) => {
+      settingsPeople[address] = { ownKey: { own: true, key } };
+    },
     ask: async (bank, background = true) => (await post("/v1/payer", { bank, background })).json,
     headDown: () => {
       headUp = false;
@@ -190,4 +197,29 @@ test("a call in another dialect than the person's is refused", async () => {
   } finally {
     await i.done();
   }
+});
+
+test("what a person account retains is worked on with their own key at the vendor, and waits without it while a member's goes on", async () => {
+  const i = await install();
+  const pat = { userId: "7".repeat(24), address: "pat@outside.test" };
+  const bank = `vera-${pat.userId}`;
+  try {
+    assert.equal((await i.ask(bank)).payer, "wait", "no key of theirs");
+    assert.equal((await i.ask(bankOf("ada"))).payer, "person", "a member's work is not held up");
+    i.keep(pat.address, "pat-own-key");
+    assert.deepEqual(await i.ask(bank, false), { payer: "person", format: "anthropic", model: "claude-haiku-4-5" });
+    const answer = await i.post("/v1/messages", { model: "claude-haiku-4-5", messages: [] }, { "x-vera-bank": bank });
+    assert.equal(answer.status, 200);
+    const call = i.upstream.seen.at(-1);
+    assert.equal(call.headers["x-api-key"], "pat-own-key");
+    assert.equal(call.body.model, "claude-haiku-4-5");
+    assert.deepEqual([i.rows.at(-1).userId, i.rows.at(-1).ownKey, i.rows.at(-1).provider.id], [pat.userId, true, "vendor-anthropic"]);
+  } finally {
+    await i.done();
+  }
+});
+
+test("a person account's archive waits for a key of their own: nothing of the installation's pays it", async () => {
+  const people = createHeadPeople({ token: () => "gate-key", fetch: async () => ({ ok: true, status: 200, json: async () => ({ person: null, outside: true }) }) });
+  await assert.rejects(people({ id: "f".repeat(24) }), { name: "JobWaitingError", reason: "own_key_needed" });
 });

@@ -35,6 +35,7 @@ const {
   finalizeFileDeletion,
   parseText,
   processAudioFile,
+  spendsOwnKeyOnly,
   extractInspectableFileText,
   assertExtractedTextInspectable,
   getFileExtractionLogDetails,
@@ -1101,7 +1102,8 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
       toolResource: effectiveToolResource,
       mimeType: file.mimetype,
       fileConfig,
-      ocrConfigured: appConfig?.ocr != null,
+      /* TENANT-ONLY: configured OCR runs on the installation's key, so a person account's document is read here. */
+      ocrConfigured: appConfig?.ocr != null && !spendsOwnKeyOnly(req.user),
       ragConfigured: !!process.env.RAG_API_URL,
     });
     const shouldUseConfiguredOCR = extractedTextPlan === UPLOAD_EXTRACTED_TEXT_PLANS.configuredOCR;

@@ -24,7 +24,7 @@ const REASONS = {
 /** file -> [reasons, reads of the role, calls for a role document] */
 const ROLE_READS = {
   'api/app/clients/tools/util/fileSearch.js': [['principals'], 1, 0],
-  'api/app/clients/tools/util/handleTools.js': [['principals'], 3, 0],
+  'api/app/clients/tools/util/handleTools.js': [['principals', 'record'], 4, 0],
   'api/server/controllers/PermissionsController.js': [['principals', 'admin', 'record'], 11, 0],
   'api/server/controllers/PluginController.js': [['principals'], 1, 0],
   'api/server/controllers/SkillStatesController.js': [['principals'], 1, 0],
@@ -133,7 +133,7 @@ const ROLE_READS = {
   'packages/api/src/agents/load.ts': [['principals'], 1, 0],
   'packages/api/src/agents/pickedSkills.ts': [['not-head'], 1, 0],
   'packages/api/src/agents/reads.ts': [['principals'], 2, 0],
-  'packages/api/src/agents/resources.ts': [['principals'], 1, 0],
+  'packages/api/src/agents/resources.ts': [['principals', 'record'], 2, 0],
   'packages/api/src/agents/responses/authority.ts': [['sum', 'principals'], 2, 0],
   'packages/api/src/agents/responses/interactive.ts': [['principals'], 1, 0],
   'packages/api/src/agents/responses/persistence.ts': [['not-head'], 1, 0],
@@ -203,7 +203,7 @@ const ROLE_READS = {
   'packages/api/src/tenant/teams.ts': [['guest'], 3, 0],
   'packages/api/src/tools/pictures/tool.ts': [['guest'], 1, 0],
   'packages/api/src/tools/rolePermissions.ts': [['sum'], 0, 1],
-  'packages/api/src/utils/ownKey.ts': [['guest'], 1, 0],
+  'packages/api/src/utils/ownKey.ts': [['guest'], 4, 0],
   'packages/api/src/utils/subscriptionPrefix.ts': [['guest'], 1, 0],
   'packages/data-schemas/src/methods/browserSetup.ts': [['record'], 1, 0],
   'packages/data-schemas/src/methods/chatProjectSharing.ts': [['sum'], 1, 0],

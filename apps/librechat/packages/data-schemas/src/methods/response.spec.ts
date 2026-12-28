@@ -22,7 +22,8 @@ import { createModels } from '~/models';
 let mongo: MongoMemoryReplSet;
 let storage: ResponseStorage;
 const owner = { userId: 'owner', tenantId: 'tenant-a' };
-const scoped = <T>(work: () => Promise<T>) => tenantStorage.run({ tenantId: owner.tenantId }, work);
+const scoped = <T>(work: () => Promise<T>) =>
+  tenantStorage.run({ tenantId: owner.tenantId, installation: 'timed-job' }, work);
 async function executionGuard(responseId: string) {
   const execution = await scoped(() => storage.read(owner, responseId));
   if (!execution) throw new Error('Missing execution fixture');
@@ -233,7 +234,7 @@ it.each([undefined, ''])(
   'shares tenantless admission and reads for tenantId=%p',
   async (tenantId) => {
     const tenantless = { userId: 'tenantless', tenantId };
-    await tenantStorage.run({ tenantId: '' }, async () => {
+    await tenantStorage.run({ tenantId: '', installation: 'timed-job' }, async () => {
       const result = await storage.reserve(reservation(tenantless));
       expect(result.ok).toBe(true);
       if (result.ok) expect(result.record.tenantId).toBe(tenantId);
@@ -321,20 +322,23 @@ it('does not reveal or mutate a response belonging to another user or tenant', (
       { ...owner, userId: 'stranger' },
       { ...owner, tenantId: 'tenant-b' },
     ]) {
-      await tenantStorage.run({ tenantId: stranger.tenantId }, async () => {
-        expect(await storage.read(stranger, 'resp_one')).toBeNull();
-        expect(await storage.attachDelivery(stranger, 'resp_one', 'delivery')).toEqual({
-          ok: false,
-          code: 'response_conflict',
-        });
-        expect(
-          await storage.publish(stranger, 'resp_one', 0, {
-            status: 'completed',
-            responseJSON: '{}',
-          }),
-        ).toEqual({ ok: false, code: 'response_conflict' });
-        expect(await storage.requestCancellation(stranger, 'resp_one', 100)).toBeNull();
-      });
+      await tenantStorage.run(
+        { tenantId: stranger.tenantId, installation: 'timed-job' },
+        async () => {
+          expect(await storage.read(stranger, 'resp_one')).toBeNull();
+          expect(await storage.attachDelivery(stranger, 'resp_one', 'delivery')).toEqual({
+            ok: false,
+            code: 'response_conflict',
+          });
+          expect(
+            await storage.publish(stranger, 'resp_one', 0, {
+              status: 'completed',
+              responseJSON: '{}',
+            }),
+          ).toEqual({ ok: false, code: 'response_conflict' });
+          expect(await storage.requestCancellation(stranger, 'resp_one', 100)).toBeNull();
+        },
+      );
     }
     expect((await storage.read(owner, 'resp_one'))?.revision).toBe(0);
   }));
@@ -635,36 +639,39 @@ it('keeps review and resume mutations owner- and tenant-scoped', () =>
       { ...owner, userId: 'other' },
       { ...owner, tenantId: 'other' },
     ]) {
-      await tenantStorage.run({ tenantId: stranger.tenantId }, async () => {
-        expect(
-          await storage.publishReview(
-            stranger,
-            'resp_one',
-            await executionGuard('resp_one'),
-            10,
-            review,
-            '{}',
-          ),
-        ).toEqual({
-          ok: false,
-          code: 'response_conflict',
-        });
-        expect(await storage.reserveResume(stranger, 'resp_one', resume(), 100)).toEqual({
-          ok: false,
-          code: 'resume_conflict',
-        });
-        expect(
-          await storage.admitResume(
-            stranger,
-            'resp_one',
-            'intent-one',
-            10,
-            'provider-two',
-            '{}',
-            100,
-          ),
-        ).toEqual({ ok: false, code: 'response_conflict' });
-      });
+      await tenantStorage.run(
+        { tenantId: stranger.tenantId, installation: 'timed-job' },
+        async () => {
+          expect(
+            await storage.publishReview(
+              stranger,
+              'resp_one',
+              await executionGuard('resp_one'),
+              10,
+              review,
+              '{}',
+            ),
+          ).toEqual({
+            ok: false,
+            code: 'response_conflict',
+          });
+          expect(await storage.reserveResume(stranger, 'resp_one', resume(), 100)).toEqual({
+            ok: false,
+            code: 'resume_conflict',
+          });
+          expect(
+            await storage.admitResume(
+              stranger,
+              'resp_one',
+              'intent-one',
+              10,
+              'provider-two',
+              '{}',
+              100,
+            ),
+          ).toEqual({ ok: false, code: 'response_conflict' });
+        },
+      );
     }
     expect((await storage.read(owner, 'resp_one'))?.revision).toBe(2);
   }));
@@ -1124,23 +1131,26 @@ it('does not stage or publish another user or tenant terminal result', () =>
       { ...owner, userId: 'other' },
       { ...owner, tenantId: 'other' },
     ]) {
-      await tenantStorage.run({ tenantId: stranger.tenantId }, async () => {
-        expect(
-          await storage.stageTerminal(
-            stranger,
-            'resp_one',
-            await executionGuard('resp_one'),
-            outcome,
-          ),
-        ).toEqual({
-          ok: false,
-          code: 'response_conflict',
-        });
-        expect(await storage.finishTerminal(stranger, 'resp_one', 3, outcome)).toEqual({
-          ok: false,
-          code: 'response_conflict',
-        });
-      });
+      await tenantStorage.run(
+        { tenantId: stranger.tenantId, installation: 'timed-job' },
+        async () => {
+          expect(
+            await storage.stageTerminal(
+              stranger,
+              'resp_one',
+              await executionGuard('resp_one'),
+              outcome,
+            ),
+          ).toEqual({
+            ok: false,
+            code: 'response_conflict',
+          });
+          expect(await storage.finishTerminal(stranger, 'resp_one', 3, outcome)).toEqual({
+            ok: false,
+            code: 'response_conflict',
+          });
+        },
+      );
     }
     expect((await storage.read(owner, 'resp_one'))?.revision).toBe(3);
   }));
@@ -2405,7 +2415,7 @@ it('does not repair an inconsistent resume marker from an earlier create', () =>
 it('bounds metadata pages across named and default tenants and omits expired requests', async () => {
   for (let i = 0; i < 4; i++) {
     const tenantId = i % 2 ? undefined : owner.tenantId;
-    await tenantStorage.run({ tenantId }, () =>
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       storage.reserve(
         reservation({ tenantId, responseId: 'page-' + i, requestKey: 'page-' + i, dispatch: true }),
       ),

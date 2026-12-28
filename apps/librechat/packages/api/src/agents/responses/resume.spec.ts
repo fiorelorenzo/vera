@@ -440,9 +440,10 @@ it('does not resolve invalid, foreign, changed-intent, cancelled or revoked requ
     expect(await admission({ authorized: () => false })(owner, responseId, 'intent')).toEqual(
       unavailable,
     );
-    expect(await admission()({ ...owner, userId: 'other' }, responseId, 'intent')).toEqual(
-      unavailable,
-    );
+    const other = { ...owner, userId: 'other' };
+    await tenantStorage.run(other, async () => {
+      expect(await admission()(other, responseId, 'intent')).toEqual(unavailable);
+    });
     expect(await admission()(owner, responseId, 'other-intent')).toEqual(unavailable);
     await storage.requestCancellation(owner, responseId, Date.now());
     expect(await admission()(owner, responseId, 'intent')).toEqual(unavailable);
@@ -558,7 +559,7 @@ it('cleans an expired paused checkpoint without admitting another provider segme
       responseCheckpointConfigJSON: checkpointConfigJSON,
     });
     await mongoose.models.StoredResponse.updateOne(
-      { responseId },
+      { responseId, userId: owner.userId },
       {
         $set: {
           expiredAt: new Date(Date.now() - 1),
@@ -570,7 +571,7 @@ it('cleans an expired paused checkpoint without admitting another provider segme
       ok: false,
       code: 'response_unavailable',
     });
-    await mongoose.models.StoredResponse.deleteOne({ responseId });
+    await mongoose.models.StoredResponse.deleteOne({ userId: owner.userId, responseId });
     const cleanup = jest.fn(async () => {});
     const start = jest.spyOn(manager, 'beginProviderExecution');
     const retire = createResponseRetirement({ storage, jobs: manager, cleanupCheckpoint: cleanup });

@@ -143,7 +143,8 @@ const people = {};
 const newId = () => String(new mongoose.Types.ObjectId());
 const inContext = (user, work) =>
   tenantStorage.run({ tenantId: TENANT, userId: user.id }, async () => work());
-const inTenant = (work) => tenantStorage.run({ tenantId: TENANT }, async () => work());
+const inTenant = (work) =>
+  tenantStorage.run({ tenantId: TENANT, installation: 'timed-job' }, async () => work());
 
 async function person(name, email, role) {
   const stored = await mongoose.models.User.create({ email, role, name });
@@ -168,7 +169,7 @@ const makeAgent = (user, name) =>
     const record = await db.publishPersonAgentDraft(user.id, draft, draft);
     await ownAgents.writeDocument(user, record, first);
     const id = `agent_own_${record.id}`;
-    const document = await db.getAgent({ id });
+    const document = await db.getAgent({ id, author: user.id });
     return { id, record, voice: `own-${record.id}`, _id: String(document._id) };
   });
 const removeAgent = (user, { record }) =>

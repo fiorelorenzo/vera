@@ -109,6 +109,7 @@ export type TAdoptLegacySearchEmbeddings = (params: {
  */
 export type THasEntityEmbeddings = (params: {
   userId: string;
+  role?: string;
   file_id: string;
   entity_id: string;
   query: string;
@@ -542,6 +543,7 @@ const computeProvisionState = async ({
       legacySearchFiles.map((file) =>
         hasEntityEmbeddings({
           userId: resourcePrincipal.id as string,
+          role: resourcePrincipal.role,
           file_id: file.file_id,
           entity_id: agentId,
           query: file.filename || file.file_id,

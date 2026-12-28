@@ -918,7 +918,7 @@ describe('PromptGroup source identity', () => {
       authorName: testUsers.owner.name,
     };
 
-    await tenantStorage.run({ tenantId: 'tenant-dup-a' }, async () => {
+    await tenantStorage.run({ tenantId: 'tenant-dup-a', installation: 'timed-job' }, async () => {
       await PromptGroup.create({ ...identity, name: 'Dup Prompt A1' });
       await expect(PromptGroup.create({ ...identity, name: 'Dup Prompt A2' })).rejects.toThrow(
         /E11000/,
@@ -936,10 +936,10 @@ describe('PromptGroup source identity', () => {
       authorName: testUsers.owner.name,
     };
 
-    await tenantStorage.run({ tenantId: 'tenant-cross-a' }, async () => {
+    await tenantStorage.run({ tenantId: 'tenant-cross-a', installation: 'timed-job' }, async () => {
       await PromptGroup.create({ ...identity, name: 'Cross A' });
     });
-    await tenantStorage.run({ tenantId: 'tenant-cross-b' }, async () => {
+    await tenantStorage.run({ tenantId: 'tenant-cross-b', installation: 'timed-job' }, async () => {
       await expect(PromptGroup.create({ ...identity, name: 'Cross B' })).resolves.toBeTruthy();
     });
   });
@@ -1151,7 +1151,7 @@ describe('createLangfusePromptGroup and findLangfusePromptGroup', () => {
     const id = identity('tenant-isolation');
     const author = String(testUsers.owner._id);
 
-    const createdInA = await tenantStorage.run({ tenantId: 'a' }, () =>
+    const createdInA = await tenantStorage.run({ tenantId: 'a', installation: 'timed-job' }, () =>
       methods.createLangfusePromptGroup({
         ...id,
         name: 'Tenant A Prompt',
@@ -1165,7 +1165,7 @@ describe('createLangfusePromptGroup and findLangfusePromptGroup', () => {
     ).lean()) as unknown as LeanPromptGroup & { tenantId?: string };
     expect(docInA.tenantId).toBe('a');
 
-    await tenantStorage.run({ tenantId: 'b' }, async () => {
+    await tenantStorage.run({ tenantId: 'b', installation: 'timed-job' }, async () => {
       await expect(methods.findLangfusePromptGroup(id)).resolves.toBeNull();
 
       const createdInB = await methods.createLangfusePromptGroup({

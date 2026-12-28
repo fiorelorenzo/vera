@@ -53,7 +53,7 @@ describe('shared Slack service routing', () => {
     },
   });
   const scoped = <T>(task: () => Promise<T>, tenantId = 'org-a') =>
-    tenantStorage.run({ tenantId }, task);
+    tenantStorage.run({ tenantId, installation: 'timed-job' }, task);
   const query = (teamId = 'T123', appId = 'A123') => ({
     tenantId:
       ({ T456: 'org-b', TDOT: 'org.with.periods' } as Record<string, string>)[teamId] ?? 'org-a',
@@ -187,7 +187,10 @@ describe('shared Slack service routing', () => {
         Object.assign(req, {
           user: { id: req.get('x-test-user'), tenantId: req.get('x-test-user-tenant') || 'org-a' },
         });
-      tenantStorage.run({ tenantId: req.get('x-test-tenant') || 'org-a' }, () => next());
+      tenantStorage.run(
+        { tenantId: req.get('x-test-tenant') || 'org-a', installation: 'timed-job' },
+        () => next(),
+      );
     });
     app.post('/ui/:agentId/connections', bindings.create);
     app.get('/ui/:agentId/:channelId/routes', bindings.read);
