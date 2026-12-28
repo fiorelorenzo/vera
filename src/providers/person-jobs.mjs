@@ -30,6 +30,7 @@ import { tenantDir } from "../tenant/tenant-dir.mjs";
 import { modelsHeld, splitChoiceRef } from "./model-access.mjs";
 import { resolveModel } from "./model-jobs.mjs";
 import { OWN_KEY_KINDS } from "./model-providers.mjs";
+import { OWN_VENDORS } from "./own-vendors.mjs";
 import { isClientKind, keyRefusalOf } from "./provider-client.mjs";
 import { providerClientFor } from "./provider-gateway.mjs";
 import { ServiceUnavailableError } from "./service-subscription.mjs";
@@ -101,6 +102,7 @@ export function createPersonJobs({
   env = process.env,
   verifier = (tenant) => readServiceIdentityKey(tenant.id),
   signer = (tenant) => readServiceSigner(tenant.id, aud),
+  vendors = OWN_VENDORS,
 }) {
   /** The signed identity to send and who it names: the one the call came with, or one for the owner of the record. */
   function identityOf(tenant, { identity, person, audiences = aud }) {
@@ -171,18 +173,16 @@ export function createPersonJobs({
   async function settle({ job, identity, audiences, person, voice, chat, background = false }) {
     const tenant = tenantNow();
     const who = identityOf(tenant, { identity, audiences, person });
+    if (who.outside) return settleOutsider(tenant, who);
     /* What is priced or granted per voice is asked, for an agent of the person's own, as the voice that lends it its model. */
     const speaking = voice ?? who.voice;
     const own = (isOwnVoice(speaking) ? lendingVoice(tenant) : tenant.voices.find((entry) => entry.id === speaking))?.model;
-    // With no Settings service there is no key of a person's own, and the tenant file's grants are not a person account's.
-    if (who.outside && !tenant.features.settings) throw new JobWaitingError("own_key_needed");
     const answer = await modelOf(tenant, who, { job, own, chat, background });
-    if (!answer?.ref) throw new JobWaitingError(who.outside ? "own_key_needed" : (answer?.reason ?? "settings_unavailable"), { resetsAt: answer?.resetsAt });
+    if (!answer?.ref) throw new JobWaitingError(answer?.reason ?? "settings_unavailable", { resetsAt: answer?.resetsAt });
     const { providerId, modelId, accountId } = splitChoiceRef(answer.ref) ?? {};
     const provider = tenant.models.providers.find((entry) => entry.id === providerId);
     if (!provider || !isClientKind(provider.kind)) throw new JobWaitingError("no_capable_model");
     const held = await ownKeyOf(tenant, who, provider);
-    if (who.outside && held === null) throw new JobWaitingError("own_key_needed");
     let subscription;
     let accounts = [];
     if (provider.kind === "subscription") {
@@ -202,11 +202,30 @@ export function createPersonJobs({
       // Removed or switched off since: the job waits, it does not go on on the installation's key.
       ownKey = async () => {
         const key = await ownKeyOf(tenant, who, provider);
-        if (key === null) throw new JobWaitingError(who.outside ? "own_key_needed" : "own_key_off");
+        if (key === null) throw new JobWaitingError("own_key_off");
         return key;
       };
     }
     return { tenant, userId: who.userId, provider, modelId, accounts, subscription, ownKey };
+  }
+
+  /**
+   * What a person account's job runs on: the smallest model (the last of the list) of the first of the product's vendors they keep a key of.
+   * Nothing of the installation's is asked for them, and with no key the job waits.
+   */
+  async function settleOutsider(tenant, who) {
+    // With no Settings service there is no key of a person's own.
+    for (const vendor of tenant.features.settings ? vendors : []) {
+      const provider = { ...vendor, credential: "key" };
+      if ((await ownKeyOf(tenant, who, provider)) === null) continue;
+      const ownKey = async () => {
+        const key = await ownKeyOf(tenant, who, provider);
+        if (key === null) throw new JobWaitingError("own_key_needed");
+        return key;
+      };
+      return { tenant, userId: who.userId, provider, modelId: provider.models.at(-1).id, accounts: [], subscription: undefined, ownKey };
+    }
+    throw new JobWaitingError("own_key_needed");
   }
 
   /**
