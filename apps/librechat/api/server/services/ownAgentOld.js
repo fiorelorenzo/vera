@@ -49,8 +49,7 @@ function syncedIds() {
   }
 }
 
-/** The stored documents of the old builder's agents that are `user`'s; with `id`, that one alone. A read of the
- * installation's holds nobody's own agent (`ownAgentDoor.ts`). */
+/** The stored documents of the old builder's agents that are `user`'s; with `id`, that one alone. */
 async function oldAgents(user, id) {
   const synced = syncedIds();
   if (!oneBuilder() || synced.size === 0) {
@@ -61,6 +60,8 @@ async function oldAgents(user, id) {
     return (await db().getAgents(id === undefined ? { author } : { author, id })).filter(
       (agent) =>
         !synced.has(agent.id) &&
+        /* The asker's own are in their read: `ownAgentDoor.ts` keeps other people's from it, not theirs. */
+        !ownAgents.isOwnAgentId(agent.id) &&
         !NOT_A_PERSONS.has(agent.category) &&
         !(agent.createdAt >= STARTED),
     );
@@ -169,7 +170,7 @@ function serversOf(agent) {
 }
 
 /**
- * The smallest level that covers the tools `agent` held of `server`; null where the service did not say what they do.
+ * The smallest level that covers the tools `agent` held of `server` (`coveringLevel`).
  */
 async function levelOf(req, agent, server) {
   const calls = (agent.tools ?? [])
@@ -177,7 +178,7 @@ async function levelOf(req, agent, server) {
     .map((key) => ({ key, upstream: splitMCPToolKey(key, [normalizeServerName(server)])[0] }));
   const whole = [Constants.mcp_all, Constants.mcp_server];
   if (calls.length === 0 || calls.some(({ upstream }) => whole.includes(upstream))) {
-    return 'write';
+    return { level: 'write' };
   }
   const { coveringLevel } = require('./ownAgentLevels');
   return coveringLevel(req, server, calls);
@@ -247,20 +248,26 @@ async function draftOld(req, id) {
   const reachable = await agents.reachableConnectors(user);
   const connectors = [];
   const unchecked = [];
+  const asking = [];
   const dropped = [];
   for (const server of serversOf(agent)) {
     if (!Object.hasOwn(reachable, server) || connectors.length >= LIMITS.connectors) {
       dropped.push(server);
       continue;
     }
-    const level = await levelOf(req, agent, server).catch((error) => {
+    const covering = await levelOf(req, agent, server).catch((error) => {
       logger.warn(`[own agents] what ${server} does could not be asked: ${error?.message}`);
       return null;
     });
-    if (level) {
-      connectors.push({ server, level });
-    } else {
+    if (!covering) {
       unchecked.push(server);
+    } else if (covering.level === null) {
+      dropped.push(server);
+    } else {
+      connectors.push({ server, level: covering.level });
+      if (covering.asks) {
+        asking.push(server);
+      }
     }
   }
   const taken = (await db().listPersonAgents(user.id)).map((record) => record.name);
@@ -286,6 +293,7 @@ async function draftOld(req, id) {
     dropped: [...dropped, ...made.dropped].map((server) => configs[server]?.title || server),
     without: [...without(agent), ...(modelLost ? ['model'] : [])],
     unchecked,
+    asking,
   };
 }
 

@@ -45,9 +45,12 @@ export default function AgentTools({
   error,
   asked,
   unchecked,
+  asking,
 }: {
   /** Services left off because nobody could say what they do. */
   unchecked?: string[];
+  /** Services where something that only reads asks first. */
+  asking?: string[];
   /** The services the person reaches; undefined while they are read. */
   options: ConnectorOption[] | undefined;
   failed: boolean;
@@ -141,6 +144,11 @@ export default function AgentTools({
                 {unchecked?.includes(server) ? (
                   <span className="text-status-warning block text-xs">
                     {localize('com_own_agents_old_unchecked')}
+                  </span>
+                ) : null}
+                {asking?.includes(server) ? (
+                  <span className="text-status-warning block text-xs">
+                    {localize('com_own_agents_old_asks')}
                   </span>
                 ) : null}
                 <span id={whoseId} className="text-text-secondary block text-xs">

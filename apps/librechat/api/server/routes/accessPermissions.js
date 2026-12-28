@@ -62,8 +62,10 @@ router.get('/search-principals', requireSharing, checkPeoplePickerAccess, search
 router.get('/:resourceType/roles', getResourceRoles);
 
 /** TENANT-ONLY: where there is one builder only the agent sync says who has an agent of the old one. */
-const oneBuilderSharing = (req, res, next) =>
-  req.params.resourceType === ResourceType.AGENT ? syncOnly(req, res, next) : next();
+const forAgents = (gate) => (req, res, next) =>
+  req.params.resourceType === ResourceType.AGENT ? gate(req, res, next) : next();
+/* The configuration first: it names the voices the sync is told by. */
+const oneBuilderSharing = [forAgents(configMiddleware), forAgents(syncOnly)];
 
 /** TENANT-ONLY: who reads a project is its owner's choice alone; anyone else's ask is about a project that does not exist. */
 const ownsProject = async (req, res, next) => {

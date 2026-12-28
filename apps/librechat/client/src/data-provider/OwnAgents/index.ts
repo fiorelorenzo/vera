@@ -98,6 +98,8 @@ export const copyOwnAgent = (
   /** Of an old builder's agent: what a sheet cannot hold, and the services left off because nobody could say what they do. */
   without?: string[];
   unchecked?: string[];
+  /** Services where something it read asks first, so does not run at `read`. */
+  asking?: string[];
 }> => request.post(url('/draft'), { from: id });
 
 export function useAgentCopyQuery(id: string | null) {

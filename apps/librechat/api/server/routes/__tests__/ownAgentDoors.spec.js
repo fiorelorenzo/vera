@@ -1341,6 +1341,15 @@ describe('the old builder, where there is one builder', () => {
     process.env.VERA_OWN_AGENTS = 'true';
   });
 
+  /* Where no feature renders the voice map, the configuration alone names the voices. */
+  test('no voice is marked where the head is told of none in its environment', async () => {
+    const map = process.env.TENANT_VOICE_AGENTS;
+    delete process.env.TENANT_VOICE_AGENTS;
+    const theirs = await listed('owner');
+    process.env.TENANT_VOICE_AGENTS = map;
+    expect(ids(theirs, true)).toContain('agent_first');
+  });
+
   test('a chat on an agent of the old builder, one’s own or shared, still takes a turn', async () => {
     for (const id of ['agent_theirs', 'agent_shared']) {
       const sent = await call('owner', 'post', '/chat/agents', { body: turn({ agent_id: id }) });

@@ -9233,6 +9233,7 @@
   "com_own_agents_model_auto": "Automatic",
   "com_own_agents_model_gone": "{{model}} (no longer available)",
   "com_own_agents_old_title": "Made with the old editor",
+  "com_own_agents_old_asks": "At Reads, a read that asks for your yes does not run.",
   "com_own_agents_old_bring": "Bring it here",
   "com_own_agents_old_menu": "More for {{name}}",
   "com_own_agents_old_delete": "Delete {{name}}",

@@ -130,7 +130,13 @@ function head() {
     }
     if (body.from) {
       return String(body.from).startsWith('agent_')
-        ? { draft: record({ name: 'Ledger' }), dropped: [], without: ['files'], unchecked: [] }
+        ? {
+            draft: record({ name: 'Ledger', connectors: [{ server: 'crm', level: 'read' }] }),
+            dropped: [],
+            without: ['files'],
+            unchecked: [],
+            asking: ['crm'],
+          }
         : { draft: record({ name: 'Ledger 2' }), dropped: [] };
     }
     draft = {};
@@ -629,11 +635,13 @@ it('keeps the sheet from being saved while a trial message is on its way', async
 });
 
 it('lists an agent of the old builder, fills a new sheet from it, and offers to delete it once saved', async () => {
+  server.connectors = [connector('crm')];
   server.old = [{ id: 'agent_ledger', name: 'Ledger' }];
   open();
   fireEvent.click(await screen.findByRole('button', { name: 'com_own_agents_old_bring' }));
   expect(where()).toBe('/agents/new?from=agent_ledger');
   expect(await screen.findByText(/com_own_agents_old_without/)).toBeInTheDocument();
+  expect(await screen.findByText('com_own_agents_old_asks')).toBeInTheDocument();
   expect(mockPost).toHaveBeenCalledWith(expect.stringMatching(/\/draft$/), {
     from: 'agent_ledger',
   });

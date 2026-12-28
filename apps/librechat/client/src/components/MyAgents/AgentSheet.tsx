@@ -164,6 +164,7 @@ export default function AgentSheet({
   notCopied,
   without,
   unchecked,
+  asking,
   filledFrom,
   savedExtra,
   justSaved,
@@ -180,6 +181,7 @@ export default function AgentSheet({
   /** Of an old builder's agent the sheet was filled from: what it cannot hold, and the services nobody could check. */
   without?: string[];
   unchecked?: string[];
+  asking?: string[];
   /** What the sheet was filled from. */
   filledFrom?: string;
   /** What a sheet just saved says besides. */
@@ -213,6 +215,7 @@ export default function AgentSheet({
         notCopied,
         without,
         unchecked,
+        asking,
       },
   );
   const [error, setError] = useState<SheetError | null>(null);
@@ -794,6 +797,7 @@ export default function AgentSheet({
                     asked={sheet.prepared?.asked}
                     lost={lost}
                     unchecked={sheet.unchecked}
+                    asking={sheet.asking}
                     onChange={(connectors) => change({ connectors }, 'tools')}
                     error={errorText('tools')}
                   />

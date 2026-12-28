@@ -405,11 +405,12 @@ async function allowed(req, levels, calls) {
 
 /**
  * The smallest level that covers every one of `calls`, tools of one `server`: those every voice denies are left out, and a
- * tool that only reads counts as a read even where it asks today. Null where Settings did not say what they do.
+ * tool that only reads counts as a read even where it asks today, which `asks` then says, since at `read` it does not run.
+ * `level` is null where every one is denied, and the answer is null where Settings did not say what they do.
  * @param {import('express').Request} req
  * @param {string} server
  * @param {{ key: string, upstream: string }[]} calls
- * @returns {Promise<'read' | 'prepare' | 'write' | null>}
+ * @returns {Promise<{ level: 'read' | 'prepare' | 'write' | null, asks?: boolean } | null>}
  */
 async function coveringLevel(req, server, calls) {
   const url = (await serverConfigs(req.user))[server]?.url;
@@ -421,17 +422,23 @@ async function coveringLevel(req, server, calls) {
   if (!entry) {
     return null;
   }
-  if (entry.writeOnly) {
-    return 'write';
-  }
   const open = calls.filter(({ upstream }) => !entry.denied.has(upstream));
-  if (open.every(({ upstream }) => entry.reads.has(upstream))) {
-    return 'read';
+  if (open.length === 0) {
+    return { level: null };
+  }
+  if (entry.writeOnly) {
+    return { level: 'write' };
+  }
+  const reads = open.filter(({ upstream }) => entry.reads.has(upstream));
+  const runs = await Promise.all(reads.map((call) => lets(req, 'read', entry, call)));
+  const asks = runs.includes(false);
+  if (reads.length === open.length) {
+    return { level: 'read', asks };
   }
   const prepared = await Promise.all(
     open.map((call) => entry.reads.has(call.upstream) || lets(req, 'prepare', entry, call)),
   );
-  return prepared.every(Boolean) ? 'prepare' : 'write';
+  return { level: prepared.every(Boolean) ? 'prepare' : 'write', asks };
 }
 
 const levelsOf = (record) =>

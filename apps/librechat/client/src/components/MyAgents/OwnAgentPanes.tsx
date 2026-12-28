@@ -44,6 +44,7 @@ export function CopyAgentPane({ from, agents }: { from: string; agents: OwnAgent
         filledFrom={from}
         without={copy.data.without}
         unchecked={copy.data.unchecked}
+        asking={copy.data.asking}
         notCopied={copy.data.dropped.map(
           (server) => source?.lost?.find((each) => each.server === server)?.label ?? server,
         )}

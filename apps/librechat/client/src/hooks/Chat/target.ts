@@ -22,6 +22,7 @@ import {
   useListAssistantsQuery,
 } from '~/data-provider';
 import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
+import { isOwnAgentId } from '~/utils/ownAgents';
 import { assistantKey } from './ask/guards';
 
 const viewAgents = { requiredPermission: PermissionBits.VIEW };
@@ -114,14 +115,19 @@ export default function useTarget(
   });
   const identity = targetIdentity(conversation);
   /* In place of an agent offered nowhere comes the one a new chat starts on, so not before the config names it. */
-  const startAgent = notOffered
-    ? config?.modelSpecs?.list.find((spec) => spec.default)?.preset.agent_id
-    : undefined;
   const awaitsConfig = notOffered && !config;
-  const defaultAgent =
-    needsAgent && !awaitsConfig
-      ? (agents.data?.data.find((each) => each.id === startAgent) ?? agents.data?.data[0])?.id
-      : undefined;
+  const listed = needsAgent && !awaitsConfig ? agents.data?.data : undefined;
+  let fallback = listed?.[0];
+  if (notOffered) {
+    const specs = config?.modelSpecs?.list;
+    const start = (specs?.find((spec) => spec.default) ?? specs?.find((spec) => spec.softDefault))
+      ?.preset.agent_id;
+    /* The start voice, else an agent of the installation's: never one of the person's own, never a helper. */
+    fallback =
+      listed?.find((each) => each.id === start) ??
+      listed?.find((each) => !isOwnAgentId(each.id) && each.category !== 'helper');
+  }
+  const defaultAgent = fallback?.id;
   const assistantDetailsReady =
     assistantEnabled &&
     !assistant.isError &&

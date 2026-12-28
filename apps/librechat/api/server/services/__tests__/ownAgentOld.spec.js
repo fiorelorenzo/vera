@@ -53,7 +53,7 @@ jest.mock('~/server/services/tenantModel', () => ({
 }));
 
 const { actionDelimiter } = require('librechat-data-provider');
-const { installationWork } = require('@librechat/data-schemas');
+const { installationWork, tenantStorage } = require('@librechat/data-schemas');
 const old = require('../ownAgentOld');
 const agents = require('../tenantOwnAgents');
 const { grantPermission } = require('../PermissionService');
@@ -80,7 +80,10 @@ const CONFIG = {
   },
 };
 const req = { user: ada, config: CONFIG };
+/* Seeding only: it reads and writes past the door of people's own agents. */
 const all = (work) => installationWork('maintenance', work);
+/* As a route runs: in the asker's request, which `ownAgentDoor.ts` narrows by. */
+const as = (user, work) => tenantStorage.run({ userId: user.id }, async () => await work());
 const collection = (name) => mongoose.models[name].collection;
 
 let mongo;
@@ -185,11 +188,11 @@ beforeEach(async () => {
   );
 });
 
-const listed = () => all(async () => (await old.listOld(ada)).map((each) => each.id));
+const listed = () => as(ada, async () => (await old.listOld(ada)).map((each) => each.id));
 
 test('lists only what is positively the asker’s, one a role uses marked', async () => {
   expect(await listed()).toEqual(['agent_role', 'agent_ledger']);
-  expect(await all(() => old.listOld(ada))).toEqual([
+  expect(await as(ada, () => old.listOld(ada))).toEqual([
     { id: 'agent_role', name: 'agent_role', byRole: true },
     { id: 'agent_ledger', name: 'Ledger' },
   ]);
@@ -197,7 +200,7 @@ test('lists only what is positively the asker’s, one a role uses marked', asyn
 
 test('says how many other people use one, by name, through a group and as everyone', async () => {
   const others = async () =>
-    (await all(() => old.listOld(ada))).find(({ id: each }) => each === 'agent_ledger').others;
+    (await as(ada, () => old.listOld(ada))).find(({ id: each }) => each === 'agent_ledger').others;
   const ledger = await all(() => db.getAgent({ id: 'agent_ledger' }));
   await grant(ledger, 'user', bea.id, 'agent_viewer');
   const { insertedId } = await collection('Group').insertOne({
@@ -224,7 +227,7 @@ test('lists nothing where the head was told of no synced agent, or with the swit
   expect(await listed()).toEqual([]);
 });
 
-const sheetOf = (agentId) => all(() => old.draftOld(req, agentId));
+const sheetOf = (agentId) => as(ada, () => old.draftOld(req, agentId));
 
 test('fills a sheet, unsaved, with each connector at the smallest level that covers its tools', async () => {
   const sheet = await sheetOf('agent_ledger');
@@ -249,6 +252,16 @@ test('fills a sheet, unsaved, with each connector at the smallest level that cov
   expect(await db.listPersonAgents(ada.id)).toEqual([]);
 });
 
+test('leaves off a service none of whose tools is open', async () => {
+  await collection('Agent').updateOne(
+    { id: 'agent_ledger' },
+    { $set: { tools: ['purge_issue_mcp_crm'], mcpServerNames: ['crm'] } },
+  );
+  const sheet = await sheetOf('agent_ledger');
+  expect(sheet.draft.connectors).toEqual([]);
+  expect(sheet.dropped).toEqual(['Sales CRM']);
+});
+
 test('counts a read that asks as a read, and leaves a tool every voice denies out of the level', async () => {
   await collection('Agent').updateOne(
     { id: 'agent_ledger' },
@@ -259,9 +272,9 @@ test('counts a read that asks as a read, and leaves a tool every voice denies ou
       },
     },
   );
-  expect((await sheetOf('agent_ledger')).draft.connectors).toEqual([
-    { server: 'crm', level: 'read' },
-  ]);
+  const sheet = await sheetOf('agent_ledger');
+  expect(sheet.draft.connectors).toEqual([{ server: 'crm', level: 'read' }]);
+  expect(sheet.asking).toEqual(['crm']);
 });
 
 test('names the built-in tools, the model and the services that do not come', async () => {
@@ -286,24 +299,32 @@ test('names the built-in tools, the model and the services that do not come', as
     { id: 'agent_hers' },
     { $set: { tools: ['list_issues_mcp_locked'] } },
   );
-  const hers = await all(() => old.draftOld({ user: bea, config: CONFIG }, 'agent_hers'));
+  const hers = await as(bea, () => old.draftOld({ user: bea, config: CONFIG }, 'agent_hers'));
   delete process.env.TENANT_ACCESS;
   delete mockConfigs.locked;
   expect(hers.dropped).toEqual(['Locked drive']);
 });
 
 test('deletes one of theirs for its author, and nothing the list does not hold nor a role uses', async () => {
-  for (const agentId of ['agent_first', 'agent_removed_voice', 'agent_hers', 'agent_just_synced']) {
-    await expect(all(() => old.deleteOld(ada, agentId))).rejects.toMatchObject({ status: 404 });
+  const own = `agent_own_${'a'.repeat(24)}`;
+  await expect(sheetOf(own)).rejects.toMatchObject({ status: 404 });
+  for (const agentId of [
+    own,
+    'agent_first',
+    'agent_removed_voice',
+    'agent_hers',
+    'agent_just_synced',
+  ]) {
+    await expect(as(ada, () => old.deleteOld(ada, agentId))).rejects.toMatchObject({ status: 404 });
   }
-  await expect(all(() => old.deleteOld(ada, 'agent_role'))).rejects.toMatchObject({
+  await expect(as(ada, () => old.deleteOld(ada, 'agent_role'))).rejects.toMatchObject({
     status: 403,
     code: 'shared_with_role',
   });
-  await expect(all(() => old.deleteOld(bea, 'agent_ledger'))).rejects.toMatchObject({
+  await expect(as(bea, () => old.deleteOld(bea, 'agent_ledger'))).rejects.toMatchObject({
     status: 404,
   });
-  await all(() => old.deleteOld(ada, 'agent_ledger'));
+  await as(ada, () => old.deleteOld(ada, 'agent_ledger'));
   expect(await all(() => db.getAgent({ id: 'agent_ledger' }))).toBeNull();
 });
 
@@ -328,13 +349,13 @@ test('brings one over under its own name, and with the switch off what was is as
     ]);
   const agent = JSON.stringify(await collection('Agent').findOne({ id: 'agent_ledger' }));
   const before = await snapshot();
-  await all(async () => {
+  await as(ada, async () => {
     const { draft } = await old.draftOld(req, 'agent_ledger');
     await agents.saveDraft(ada, draft.id, CONFIG);
   });
   expect((await db.listPersonAgents(ada.id)).map((record) => record.name)).toEqual(['Ledger']);
   expect(JSON.stringify(await collection('Agent').findOne({ id: 'agent_ledger' }))).toBe(agent);
-  await all(() => old.deleteOld(ada, 'agent_ledger'));
+  await as(ada, () => old.deleteOld(ada, 'agent_ledger'));
   delete process.env.VERA_OWN_AGENTS;
   expect(await snapshot()).toBe(before);
 });
