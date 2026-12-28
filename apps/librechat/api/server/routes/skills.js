@@ -37,6 +37,7 @@ const { createLibraryPageHandlers } = require('~/server/services/Skills/libraryP
 const library = require('~/server/services/Skills/library');
 const { deleteSkillForLegacy } = require('~/server/services/Skills/deletion');
 const configMiddleware = require('~/server/middleware/config/app');
+const keepContext = require('~/server/middleware/keepContext');
 const { getFileStrategy } = require('~/server/utils/getFileStrategy');
 
 const router = express.Router();
@@ -76,20 +77,24 @@ const skillImportFilter = (_req, file, cb) => {
 };
 
 const skillUpload = (req, res, next) =>
-  multer({
-    storage: memoryStorage,
-    defParamCharset,
-    fileFilter: skillImportFilter,
-    limits: { fileSize: getSkillImportSizeLimit(req) },
-  }).single('file')(req, res, next);
+  keepContext(
+    multer({
+      storage: memoryStorage,
+      defParamCharset,
+      fileFilter: skillImportFilter,
+      limits: { fileSize: getSkillImportSizeLimit(req) },
+    }),
+  ).single('file')(req, res, next);
 
 // Per-file upload (for adding individual files to an existing skill)
 const MAX_SINGLE_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
-const singleFileUpload = multer({
-  storage: memoryStorage,
-  defParamCharset,
-  limits: { fileSize: MAX_SINGLE_FILE_SIZE },
-});
+const singleFileUpload = keepContext(
+  multer({
+    storage: memoryStorage,
+    defParamCharset,
+    limits: { fileSize: MAX_SINGLE_FILE_SIZE },
+  }),
+);
 
 // ---------------------------------------------------------------------------
 // Role-based capability gates

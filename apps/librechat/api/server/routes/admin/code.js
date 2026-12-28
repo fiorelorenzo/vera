@@ -4,6 +4,7 @@ const { SystemCapabilities } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const { getAppConfig } = require('~/server/services/Config');
 const { requireJwtAuth } = require('~/server/middleware');
+const asAdministration = require('~/server/middleware/asAdministration');
 const db = require('~/models');
 
 const router = express.Router();
@@ -18,7 +19,7 @@ const handlers = createAdminCodeEnvironmentHandlers({
   auditFailClosed: isAuditFailClosed(),
 });
 
-router.use(requireJwtAuth, requireAdminAccess, requireCodeEnvironmentManage);
+router.use(requireJwtAuth, requireAdminAccess, requireCodeEnvironmentManage, asAdministration);
 router.post('/:environmentId/pairings', handlers.createPairing);
 router.post('/:environmentId/revoke', handlers.revokeWorker);
 

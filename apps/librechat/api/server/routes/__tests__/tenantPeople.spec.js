@@ -35,6 +35,7 @@ jest.mock('~/db/models', () => ({
 // The memory service reads a person's own bank by their user record; none is read here.
 jest.mock('~/models', () => ({ getUserById: jest.fn() }));
 jest.mock('@librechat/data-schemas', () => ({
+  installationWork: (_reason, work) => work(),
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
 

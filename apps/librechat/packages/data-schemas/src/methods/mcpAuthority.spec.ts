@@ -166,7 +166,7 @@ async function seedFixture(): Promise<void> {
       ),
     ]);
     const [server, credential] = await Promise.all([
-      models.MCPServer.findById(serverId).lean(),
+      models.MCPServer.findOne({ _id: serverId, author: userId }).lean(),
       models.PluginAuth.findOne({ userId: userId.toHexString(), pluginKey: PLUGIN_KEY }).lean(),
     ]);
     if (!server || !credential) {
@@ -600,6 +600,7 @@ describe('MCP authority proofs', () => {
       );
       const insertedServers = await models.MCPServer.find({
         _id: { $in: extraServers.map(({ id }) => id) },
+        author: userId,
       }).lean();
       for (const server of insertedServers) {
         sourceRevisions.set(
@@ -827,7 +828,7 @@ describe('MCP authority proofs', () => {
     const staleTarget = target();
     await inTenant(() =>
       models.MCPServer.updateOne(
-        { _id: serverId },
+        { _id: serverId, author: userId },
         { $set: { 'config.url': 'https://changed-before-proof.example/mcp' } },
       ).then(() => undefined),
     );
@@ -1004,7 +1005,7 @@ describe('MCP authority proofs', () => {
 
     await inTenant(() =>
       models.Token.updateOne(
-        { type: 'mcp_oauth_refresh', identifier: 'mcp:foo:refresh' },
+        { userId, type: 'mcp_oauth_refresh', identifier: 'mcp:foo:refresh' },
         { $set: { 'metadata.credential_set_id': 'unselected-foo-rotated' } },
       ).then(() => undefined),
     );
@@ -1119,7 +1120,9 @@ describe('MCP authority proofs', () => {
       name: 'server deletion',
       reason: 'server_revoked' as const,
       mutate: () =>
-        inTenant(() => models.MCPServer.deleteOne({ _id: serverId }).then(() => undefined)),
+        inTenant(() =>
+          models.MCPServer.deleteOne({ _id: serverId, author: userId }).then(() => undefined),
+        ),
     },
     {
       name: 'server tenant move',
@@ -1135,7 +1138,7 @@ describe('MCP authority proofs', () => {
       mutate: () =>
         inTenant(() =>
           models.MCPServer.updateOne(
-            { _id: serverId },
+            { _id: serverId, author: userId },
             { $set: { 'config.url': 'https://changed.example/mcp' } },
           ).then(() => undefined),
         ),
@@ -1270,9 +1273,10 @@ describe('MCP authority proofs', () => {
     expect(proof.servers[0]).toMatchObject({ directAccess: false, agentAccess: true });
 
     await inTenant(() =>
-      models.Agent.updateOne({ _id: agentObjectId }, { $set: { mcpServerNames: [] } }).then(
-        () => undefined,
-      ),
+      models.Agent.updateOne(
+        { _id: agentObjectId, author: userId },
+        { $set: { mcpServerNames: [] } },
+      ).then(() => undefined),
     );
 
     await expect(assertCurrent(proof)).rejects.toEqual(expectReason('access_revoked'));

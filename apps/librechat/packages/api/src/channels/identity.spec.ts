@@ -34,7 +34,7 @@ function value<T>(result: ChannelIdentityResult<T>): T {
   return result.value;
 }
 const scoped = (test: () => Promise<void>) => () =>
-  tenantStorage.run({ tenantId: identity.tenantId }, test);
+  tenantStorage.run({ tenantId: identity.tenantId, installation: 'timed-job' }, test);
 
 beforeAll(async () => {
   mongo = await MongoMemoryReplSet.create({
@@ -58,7 +58,7 @@ beforeEach(async () => {
       ),
     ),
   );
-  await tenantStorage.run({ tenantId: identity.tenantId }, () =>
+  await tenantStorage.run({ tenantId: identity.tenantId, installation: 'timed-job' }, () =>
     db.createAgentChannel({
       channelId: identity.channelId,
       agentId: identity.agentId,
@@ -227,8 +227,9 @@ it(
   scoped(async () => {
     const first = value(await service.issue(identity));
     const secret = new URL(first.url).hash.slice(1);
-    const otherTenant = await tenantStorage.run({ tenantId: 'tenant-b' }, () =>
-      service.preview({ ...principal, tenantId: 'tenant-b' }, secret),
+    const otherTenant = await tenantStorage.run(
+      { tenantId: 'tenant-b', installation: 'timed-job' },
+      () => service.preview({ ...principal, tenantId: 'tenant-b' }, secret),
     );
     expect(otherTenant).toEqual({ ok: false, error: { code: 'invalid_ticket' } });
     await service.issue(identity);

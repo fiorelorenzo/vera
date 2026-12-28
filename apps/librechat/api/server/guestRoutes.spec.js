@@ -73,6 +73,7 @@ const BOOT_TIMEOUT_MS = 120_000;
 const EXPECTED_AHEAD = [
   '/ helmetMiddleware',
   '/ requestContextMiddleware',
+  '/ answerOwnerRefusals',
   '/api/agents/chat agentStartupIngressMiddleware',
   '/ metricsMiddleware',
   '/ noIndex',

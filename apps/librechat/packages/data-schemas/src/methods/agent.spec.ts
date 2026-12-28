@@ -786,31 +786,35 @@ describe('Agent Methods', () => {
         const tenantA = `tenant-a-${uuidv4()}`;
         const tenantB = `tenant-b-${uuidv4()}`;
         const { agentId, authorId } = createTestIds();
-        const agentA = await tenantStorage.run({ tenantId: tenantA }, async () =>
-          createAgent({
-            id: agentId,
-            name: 'Tenant A MCP Agent',
-            provider: 'test',
-            model: 'test-model',
-            author: authorId,
-            mcpServerNames: ['server-a'],
-          }),
+        const agentA = await tenantStorage.run(
+          { tenantId: tenantA, installation: 'timed-job' },
+          async () =>
+            createAgent({
+              id: agentId,
+              name: 'Tenant A MCP Agent',
+              provider: 'test',
+              model: 'test-model',
+              author: authorId,
+              mcpServerNames: ['server-a'],
+            }),
         );
-        const agentB = await tenantStorage.run({ tenantId: tenantB }, async () =>
-          createAgent({
-            id: agentId,
-            name: 'Tenant B MCP Agent',
-            provider: 'test',
-            model: 'test-model',
-            author: authorId,
-            mcpServerNames: ['server-b'],
-          }),
+        const agentB = await tenantStorage.run(
+          { tenantId: tenantB, installation: 'timed-job' },
+          async () =>
+            createAgent({
+              id: agentId,
+              name: 'Tenant B MCP Agent',
+              provider: 'test',
+              model: 'test-model',
+              author: authorId,
+              mcpServerNames: ['server-b'],
+            }),
         );
 
-        const inA = await tenantStorage.run({ tenantId: tenantA }, () =>
+        const inA = await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
           methods.getAgentsWithMCPServerNames(),
         );
-        const inB = await tenantStorage.run({ tenantId: tenantB }, () =>
+        const inB = await tenantStorage.run({ tenantId: tenantB, installation: 'timed-job' }, () =>
           methods.getAgentsWithMCPServerNames(),
         );
 
@@ -5126,19 +5130,22 @@ describe('Agent Methods', () => {
 
         /* `id` is unique only with `tenantId`, so two tenants can hold the same logical agent id.
            Excluding by `id` would call the file unreferenced and destroy tenant B's bytes. */
-        const agentA = await tenantStorage.run({ tenantId: tenantA }, () =>
+        const agentA = await tenantStorage.run(
+          { tenantId: tenantA, installation: 'timed-job' },
+          () => createBasicAgent({ id: sharedId }),
+        );
+        await tenantStorage.run({ tenantId: tenantB, installation: 'timed-job' }, () =>
           createBasicAgent({ id: sharedId }),
         );
-        await tenantStorage.run({ tenantId: tenantB }, () => createBasicAgent({ id: sharedId }));
 
-        await tenantStorage.run({ tenantId: tenantA }, () =>
+        await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
           addAgentResourceFile({
             agent_id: sharedId,
             tool_resource: EToolResources.file_search,
             file_id: fileId,
           }),
         );
-        await tenantStorage.run({ tenantId: tenantB }, () =>
+        await tenantStorage.run({ tenantId: tenantB, installation: 'timed-job' }, () =>
           addAgentResourceFile({
             agent_id: sharedId,
             tool_resource: EToolResources.file_search,
@@ -5354,19 +5361,28 @@ describe('Agent Methods', () => {
 
           const seedCrossTenantId = async () => {
             const fileId = `file_${uuidv4()}`;
-            const agent = await tenantStorage.run({ tenantId: tenantA }, () => createBasicAgent());
-            await tenantStorage.run({ tenantId: tenantA }, () => referenceFile(agent.id, fileId));
-            await tenantStorage.run({ tenantId: tenantB }, () => holdFile(fileId));
+            const agent = await tenantStorage.run(
+              { tenantId: tenantA, installation: 'timed-job' },
+              () => createBasicAgent(),
+            );
+            await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
+              referenceFile(agent.id, fileId),
+            );
+            await tenantStorage.run({ tenantId: tenantB, installation: 'timed-job' }, () =>
+              holdFile(fileId),
+            );
             return { fileId, agent };
           };
 
           const referencedIdsIn = (tenantId: string, agentId: string) =>
-            tenantStorage.run({ tenantId }, () => referencedIds(agentId));
+            tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
+              referencedIds(agentId),
+            );
 
           test('should ignore a File document of another tenant when scoped to a tenant', async () => {
             const { fileId, agent } = await seedCrossTenantId();
 
-            await tenantStorage.run({ tenantId: tenantA }, () =>
+            await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
               removeAgentResourceFilesFromAllAgents({ file_ids: [fileId] }),
             );
 
@@ -5978,16 +5994,18 @@ describe('Support Contact Field', () => {
       const tenantA = `tenant-a-${uuidv4()}`;
       const tenantB = `tenant-b-${uuidv4()}`;
       const name = 'Shared Name';
-      const agentInA = await tenantStorage.run({ tenantId: tenantA }, () =>
-        createAgent({
-          id: `agent_${uuidv4()}`,
-          name,
-          provider: 'openai',
-          model: 'gpt-4',
-          author: userA,
-        }),
+      const agentInA = await tenantStorage.run(
+        { tenantId: tenantA, installation: 'timed-job' },
+        () =>
+          createAgent({
+            id: `agent_${uuidv4()}`,
+            name,
+            provider: 'openai',
+            model: 'gpt-4',
+            author: userA,
+          }),
       );
-      await tenantStorage.run({ tenantId: tenantB }, () =>
+      await tenantStorage.run({ tenantId: tenantB, installation: 'timed-job' }, () =>
         createAgent({
           id: `agent_${uuidv4()}`,
           name,
@@ -5997,11 +6015,11 @@ describe('Support Contact Field', () => {
         }),
       );
 
-      const result = await tenantStorage.run({ tenantId: tenantA }, () =>
+      const result = await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
         getListAgentsByAccess({ accessibleIds: null, tenantId: tenantA, otherParams: { name } }),
       );
       expect(result.data.map((agent) => agent.id)).toEqual([agentInA.id]);
-      const denied = await tenantStorage.run({ tenantId: tenantA }, () =>
+      const denied = await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
         getListAgentsByAccess({ accessibleIds: [], otherParams: { name } }),
       );
       expect(denied.data).toHaveLength(0);
@@ -6018,16 +6036,18 @@ describe('Support Contact Field', () => {
         model: 'gpt-4',
         author: userA,
       });
-      const agentInA = await tenantStorage.run({ tenantId: tenantA }, () =>
-        createAgent({
-          id: `agent_${uuidv4()}`,
-          name,
-          provider: 'openai',
-          model: 'gpt-4',
-          author: userA,
-        }),
+      const agentInA = await tenantStorage.run(
+        { tenantId: tenantA, installation: 'timed-job' },
+        () =>
+          createAgent({
+            id: `agent_${uuidv4()}`,
+            name,
+            provider: 'openai',
+            model: 'gpt-4',
+            author: userA,
+          }),
       );
-      await tenantStorage.run({ tenantId: tenantB }, () =>
+      await tenantStorage.run({ tenantId: tenantB, installation: 'timed-job' }, () =>
         createAgent({
           id: `agent_${uuidv4()}`,
           name,
@@ -6782,7 +6802,7 @@ describe('getListAgentsByAccess - Sort Modes and Mine Filter', () => {
       });
 
       expect(result.data.map((agent) => agent.name)).toEqual(['Tenant B Agent', 'Tenant A Agent']);
-      const scoped = await tenantStorage.run({ tenantId: tenantA }, () =>
+      const scoped = await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
         getListAgentsByAccess({
           accessibleIds: [agentA._id, agentB._id],
           sort: 'popular',
@@ -7015,15 +7035,17 @@ describe('getListAgentsByAccess - Sort Modes and Mine Filter', () => {
       const tenantA = `tenant-a-${uuidv4().slice(0, 8)}`;
       const tenantB = `tenant-b-${uuidv4().slice(0, 8)}`;
       const crossTenantOwnerId = new mongoose.Types.ObjectId();
-      const crossTenantOwner = await tenantStorage.run({ tenantId: tenantB }, () =>
-        User.create({
-          _id: crossTenantOwnerId,
-          name: 'Aaa Cross Tenant Owner',
-          email: `cross-tenant-${uuidv4()}@example.com`,
-          provider: 'local',
-        }),
+      const crossTenantOwner = await tenantStorage.run(
+        { tenantId: tenantB, installation: 'timed-job' },
+        () =>
+          User.create({
+            _id: crossTenantOwnerId,
+            name: 'Aaa Cross Tenant Owner',
+            email: `cross-tenant-${uuidv4()}@example.com`,
+            provider: 'local',
+          }),
       );
-      const agent = await tenantStorage.run({ tenantId: tenantA }, () =>
+      const agent = await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
         createAgent({
           id: `agent_${uuidv4().slice(0, 12)}`,
           name: 'Cross Tenant Owner Agent',
@@ -7032,7 +7054,7 @@ describe('getListAgentsByAccess - Sort Modes and Mine Filter', () => {
           author: crossTenantOwner._id,
         }),
       );
-      await tenantStorage.run({ tenantId: tenantA }, () =>
+      await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
         AclEntry.create({
           principalType: PrincipalType.USER,
           principalModel: PrincipalModel.USER,
@@ -7047,7 +7069,7 @@ describe('getListAgentsByAccess - Sort Modes and Mine Filter', () => {
           grantedBy: crossTenantOwner._id,
         }),
       );
-      const anchor = await tenantStorage.run({ tenantId: tenantA }, () =>
+      const anchor = await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
         createAgent({
           id: `agent_${uuidv4().slice(0, 12)}`,
           name: 'Tenant Anchor Agent',
@@ -7058,7 +7080,7 @@ describe('getListAgentsByAccess - Sort Modes and Mine Filter', () => {
         }),
       );
 
-      const result = await tenantStorage.run({ tenantId: tenantA }, () =>
+      const result = await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
         getListAgentsByAccess({
           accessibleIds: [agent._id, anchor._id] as mongoose.Types.ObjectId[],
           otherParams: {},
@@ -8430,7 +8452,7 @@ describe('getAgentManagementListByAccess', () => {
 
   it('returns full configuration with version counts without changing updatedAt', async () => {
     const tenantId = `tenant-${uuidv4()}`;
-    const created = await tenantStorage.run({ tenantId }, () =>
+    const created = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       createAgent({
         id: `agent_${uuidv4()}`,
         name: 'Managed Agent',
@@ -8441,7 +8463,7 @@ describe('getAgentManagementListByAccess', () => {
         tools: ['web_search'],
       }),
     );
-    await tenantStorage.run({ tenantId }, () =>
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       updateAgent({ id: created.id }, { instructions: 'Updated configuration' }),
     );
     const before = await Agent.findById(created._id)
@@ -8449,7 +8471,7 @@ describe('getAgentManagementListByAccess', () => {
       .lean<{ updatedAt?: Date }>();
     const beforeUpdatedAt = before?.updatedAt;
 
-    const result = await tenantStorage.run({ tenantId }, () =>
+    const result = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       getAgentManagementListByAccess({
         accessibleIds: [created._id],
         tenantId,
@@ -8476,14 +8498,14 @@ describe('getAgentManagementListByAccess', () => {
     const tenantB = `tenant-b-${uuidv4()}`;
     const publicId = `agent_${uuidv4()}`;
     const author = new mongoose.Types.ObjectId();
-    const agentA = await tenantStorage.run({ tenantId: tenantA }, () =>
+    const agentA = await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
       createAgent({ id: publicId, name: 'A', provider: 'openai', model: 'gpt-4', author }),
     );
-    const agentB = await tenantStorage.run({ tenantId: tenantB }, () =>
+    const agentB = await tenantStorage.run({ tenantId: tenantB, installation: 'timed-job' }, () =>
       createAgent({ id: publicId, name: 'B', provider: 'openai', model: 'gpt-4', author }),
     );
 
-    const result = await tenantStorage.run({ tenantId: tenantA }, () =>
+    const result = await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
       getAgentManagementListByAccess({
         accessibleIds: [agentA._id, agentB._id],
         tenantId: tenantA,
@@ -8498,7 +8520,7 @@ describe('getAgentManagementListByAccess', () => {
     const tenantA = `tenant-a-${uuidv4()}`;
     const tenantB = `tenant-b-${uuidv4()}`;
     const author = new mongoose.Types.ObjectId();
-    await tenantStorage.run({ tenantId: tenantA }, () =>
+    await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
       createAgent({
         id: `agent_${uuidv4()}`,
         name: 'A',
@@ -8507,7 +8529,7 @@ describe('getAgentManagementListByAccess', () => {
         author,
       }),
     );
-    await tenantStorage.run({ tenantId: tenantB }, () =>
+    await tenantStorage.run({ tenantId: tenantB, installation: 'timed-job' }, () =>
       createAgent({
         id: `agent_${uuidv4()}`,
         name: 'B',
@@ -8517,7 +8539,7 @@ describe('getAgentManagementListByAccess', () => {
       }),
     );
 
-    const result = await tenantStorage.run({ tenantId: tenantA }, () =>
+    const result = await tenantStorage.run({ tenantId: tenantA, installation: 'timed-job' }, () =>
       getAgentManagementListByAccess({
         accessibleIds: null,
         tenantId: tenantA,
@@ -8531,7 +8553,7 @@ describe('getAgentManagementListByAccess', () => {
   it('paginates deterministically without overlap', async () => {
     const tenantId = `tenant-${uuidv4()}`;
     const author = new mongoose.Types.ObjectId();
-    const agents = await tenantStorage.run({ tenantId }, () =>
+    const agents = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       Promise.all(
         ['A', 'B', 'C'].map((name) =>
           createAgent({
@@ -8545,14 +8567,14 @@ describe('getAgentManagementListByAccess', () => {
       ),
     );
 
-    const first = await tenantStorage.run({ tenantId }, () =>
+    const first = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       getAgentManagementListByAccess({
         accessibleIds: agents.map(({ _id }) => _id),
         tenantId,
         limit: 2,
       }),
     );
-    const second = await tenantStorage.run({ tenantId }, () =>
+    const second = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       getAgentManagementListByAccess({
         accessibleIds: agents.map(({ _id }) => _id),
         tenantId,

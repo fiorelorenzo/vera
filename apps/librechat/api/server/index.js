@@ -24,6 +24,7 @@ const {
   shellCacheHeaders,
   escapeHtmlAttribute,
   ErrorController,
+  answerOwnerRefusals,
   memoryDiagnostics,
   createSecurityHeaders,
   performStartupChecks,
@@ -444,6 +445,8 @@ const startServer = async () => {
 
   /* Middleware */
   app.use(requestContextMiddleware);
+  /** TENANT-ONLY: a request whose query was refused for naming no owner fails in the open (`VERA_OWNER_REFUSE`). */
+  app.use(answerOwnerRefusals);
   app.use('/api/agents/chat', agentStartupIngressMiddleware);
   app.use(metricsMiddleware);
   app.use(noIndex);

@@ -37,25 +37,28 @@ test.describe('full-stack Skill lifecycle confirmation', () => {
     await mongoose.connect(process.env.MONGO_URI!);
     createModels(mongoose);
     methods = createMethods(mongoose);
-    await tenantStorage.run({ tenantId: managementTenantId }, async () => {
-      await methods.initializeRoles();
-      await methods.seedDefaultRoles();
-      await methods.seedSystemGrants();
-      await mongoose.models.User.updateOne(
-        { _id: managementUserId },
-        {
-          $set: {
-            name: 'Lifecycle E2E',
-            email: 'lifecycle@example.test',
-            emailVerified: true,
-            provider: 'local',
-            role: 'ADMIN',
-            tenantId: managementTenantId,
+    await tenantStorage.run(
+      { tenantId: managementTenantId, installation: 'timed-job' },
+      async () => {
+        await methods.initializeRoles();
+        await methods.seedDefaultRoles();
+        await methods.seedSystemGrants();
+        await mongoose.models.User.updateOne(
+          { _id: managementUserId },
+          {
+            $set: {
+              name: 'Lifecycle E2E',
+              email: 'lifecycle@example.test',
+              emailVerified: true,
+              provider: 'local',
+              role: 'ADMIN',
+              tenantId: managementTenantId,
+            },
           },
-        },
-        { upsert: true },
-      );
-    });
+          { upsert: true },
+        );
+      },
+    );
   });
 
   test.afterAll(async () => {
@@ -110,24 +113,27 @@ test.describe('full-stack Skill lifecycle confirmation', () => {
     expect(
       (await request.put(fileUrl, { headers, data: { content: 'First bytes.' } })).status(),
     ).toBe(200);
-    const first = await tenantStorage.run({ tenantId: managementTenantId }, () =>
-      methods.getSkillFileByPath(initial.id, 'references/live.txt'),
+    const first = await tenantStorage.run(
+      { tenantId: managementTenantId, installation: 'timed-job' },
+      () => methods.getSkillFileByPath(initial.id, 'references/live.txt'),
     );
     expect(first).not.toBeNull();
     expect(fs.readFileSync(diskPath(first!.filepath), 'utf8')).toBe('First bytes.');
     expect(
       (await request.put(fileUrl, { headers, data: { content: 'Second bytes.' } })).status(),
     ).toBe(200);
-    const second = await tenantStorage.run({ tenantId: managementTenantId }, () =>
-      methods.getSkillFileByPath(initial.id, 'references/live.txt'),
+    const second = await tenantStorage.run(
+      { tenantId: managementTenantId, installation: 'timed-job' },
+      () => methods.getSkillFileByPath(initial.id, 'references/live.txt'),
     );
     expect(second!.file_id).not.toBe(first!.file_id);
     expect(fs.readFileSync(diskPath(second!.filepath), 'utf8')).toBe('Second bytes.');
     await expect.poll(() => fs.existsSync(diskPath(first!.filepath))).toBe(false);
     await expect
       .poll(async () => {
-        const intent = await tenantStorage.run({ tenantId: managementTenantId }, () =>
-          methods.getSkillUploadIntent(first!.file_id),
+        const intent = await tenantStorage.run(
+          { tenantId: managementTenantId, installation: 'timed-job' },
+          () => methods.getSkillUploadIntent(first!.file_id),
         );
         return { cleaned: intent?.cleanedAt != null, released: intent?.claimOwner == null };
       })
@@ -171,24 +177,27 @@ test.describe('full-stack Skill lifecycle confirmation', () => {
     ).toBe(200);
     const owner = new mongoose.Types.ObjectId();
     let movedPath = '';
-    await tenantStorage.run({ tenantId: managementTenantId }, async () => {
-      const file = await methods.getSkillFileByPath(id, 'references/owned.txt');
-      expect(file).not.toBeNull();
-      const persistedPath = file!.filepath.replace(
-        `/uploads/${managementUserId}/`,
-        `/uploads/${owner}/`,
-      );
-      movedPath = diskPath(persistedPath);
-      await fs.promises.mkdir(path.dirname(movedPath), { recursive: true });
-      await fs.promises.rename(diskPath(file!.filepath), movedPath);
-      // Fixture represents a pre-existing file authored by another user in the same organization.
-      await mongoose.models.SkillFile.updateOne(
-        { file_id: file!.file_id },
-        {
-          $set: { author: owner, filepath: persistedPath },
-        },
-      );
-    });
+    await tenantStorage.run(
+      { tenantId: managementTenantId, installation: 'timed-job' },
+      async () => {
+        const file = await methods.getSkillFileByPath(id, 'references/owned.txt');
+        expect(file).not.toBeNull();
+        const persistedPath = file!.filepath.replace(
+          `/uploads/${managementUserId}/`,
+          `/uploads/${owner}/`,
+        );
+        movedPath = diskPath(persistedPath);
+        await fs.promises.mkdir(path.dirname(movedPath), { recursive: true });
+        await fs.promises.rename(diskPath(file!.filepath), movedPath);
+        // Fixture represents a pre-existing file authored by another user in the same organization.
+        await mongoose.models.SkillFile.updateOne(
+          { file_id: file!.file_id },
+          {
+            $set: { author: owner, filepath: persistedPath },
+          },
+        );
+      },
+    );
     const removed = await request.delete(url, { headers });
     expect(removed.status(), await removed.text()).toBe(200);
     expect(fs.existsSync(movedPath)).toBe(false);
@@ -199,8 +208,9 @@ test.describe('full-stack Skill lifecycle confirmation', () => {
       data: { content: 'Manager bytes.' },
     });
     expect(next.status(), await next.text()).toBe(200);
-    const nextFile = await tenantStorage.run({ tenantId: managementTenantId }, () =>
-      methods.getSkillFileByPath(id, 'references/next.txt'),
+    const nextFile = await tenantStorage.run(
+      { tenantId: managementTenantId, installation: 'timed-job' },
+      () => methods.getSkillFileByPath(id, 'references/next.txt'),
     );
     expect(nextFile!.author.toString()).toBe(managementUserId);
     expect((await request.delete(`${api}/${id}`, { headers })).status()).toBe(200);

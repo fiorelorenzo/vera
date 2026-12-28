@@ -28,7 +28,8 @@ let enabled: boolean;
 let stoppedResult: 'stopped' | 'pending';
 let clock: number;
 const tenantId = 'cleanup-tenant';
-const scope = <T>(work: () => Promise<T>) => tenantStorage.run({ tenantId }, work);
+const scope = <T>(work: () => Promise<T>) =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, work);
 beforeAll(async () => {
   mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   await mongoose.connect(mongo.getUri());
@@ -333,7 +334,7 @@ it('defines bounded cleanup configuration without exposing the algorithmic claim
 
 it('keeps tenantless work authorized and deletes its closed parent in the application default tenant', async () => {
   const defaultScope = <T>(work: () => Promise<T>) =>
-    tenantStorage.run({ tenantId: undefined }, work);
+    tenantStorage.run({ tenantId: undefined, installation: 'timed-job' }, work);
   await defaultScope(async () => {
     await db.createAgentChannel({
       channelId: 'default-channel',

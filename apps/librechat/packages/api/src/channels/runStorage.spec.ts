@@ -30,7 +30,8 @@ import { createChannelResponseRetirement } from './responses';
 let mongo: MongoMemoryReplSet;
 let storage: ChannelRunStorage;
 const tenantId = 'channel-run-test';
-const scope = <T>(work: () => Promise<T>) => tenantStorage.run({ tenantId }, work);
+const scope = <T>(work: () => Promise<T>) =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, work);
 const fence = (run: ChannelRunRecord): ChannelRunFence => ({
   runId: run.runId,
   owner: run.leaseOwner!,
@@ -254,7 +255,7 @@ describe('Responses execution binding', () => {
   it('does not discover the same request identity stored in another tenant', () =>
     scope(async () => {
       const run = await issued();
-      await tenantStorage.run({ tenantId: 'foreign-tenant' }, () =>
+      await tenantStorage.run({ tenantId: 'foreign-tenant', installation: 'timed-job' }, () =>
         savedResponse(run, { tenantId: 'foreign-tenant', sourceKeyId: 'issued' }),
       );
       expect(await storage.recoverResponse(tenantId, fence(run), 103)).toBeNull();
@@ -856,7 +857,7 @@ it('enforces tenant and initiating actor boundaries for reads and cancellation',
       ),
     ).toBe(false);
     expect(await storage.requestCancel(run, run.runId)).toBe(true);
-    await tenantStorage.run({ tenantId: 'different' }, async () => {
+    await tenantStorage.run({ tenantId: 'different', installation: 'timed-job' }, async () => {
       expect(await storage.read(tenantId, 'channel', run.runId)).toBeNull();
       expect(await storage.claim(tenantId, 'channel', 'intruder', 100, 100)).toBeNull();
     });

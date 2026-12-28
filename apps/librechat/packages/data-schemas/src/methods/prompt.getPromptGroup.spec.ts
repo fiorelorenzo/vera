@@ -21,7 +21,7 @@ const TENANT_A = 'tenant-a';
 const TENANT_B = 'tenant-b';
 
 async function withTenant<T>(tenantId: string | undefined, fn: () => Promise<T>): Promise<T> {
-  return tenantStorage.run({ tenantId }, async () => fn());
+  return tenantStorage.run({ tenantId, installation: 'timed-job' }, async () => fn());
 }
 
 async function seedGroupAndPrompt(opts: { tenantId?: string; promptTenantId?: string } = {}) {

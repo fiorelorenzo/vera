@@ -30,7 +30,7 @@
  * decides what that person may do. A connector's last check is recorded by the head's own route only (`tenantConnectorCheck.js`, to the service's `/v1/connections/checks/<name>`), never through this proxy.
  */
 const express = require('express');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { requireSection } = require('~/server/services/tenantAccess');
@@ -305,7 +305,13 @@ router.use(async (req, res) => {
           authorization: `Bearer ${target.key}`,
           ...identityHeaders(req.user, { aud: AUDIENCE }),
           ...(hasBody ? { 'content-type': 'application/json' } : {}),
-          ...(needsFileCounts(req) ? { 'x-vera-files': JSON.stringify(await countFiles()) } : {}),
+          ...(needsFileCounts(req)
+            ? {
+                'x-vera-files': JSON.stringify(
+                  await installationWork('administration', countFiles),
+                ),
+              }
+            : {}),
         },
         body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
         signal: AbortSignal.timeout(TIMEOUT_MS),

@@ -52,7 +52,8 @@ let db: ReturnType<typeof createMethods>;
 let storage: ResponseStorage;
 let user: IUser;
 let tenantId: string | undefined = 'responses-host-test';
-const scoped = <T>(work: () => Promise<T>) => tenantStorage.run({ tenantId }, work);
+const scoped = <T>(work: () => Promise<T>) =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, work);
 const cleanup: Array<() => Promise<void>> = [];
 
 beforeAll(async () => {
@@ -289,7 +290,7 @@ async function fixture(
   app.post('/api/agents/responses/:id/review', browserAuth, host.submitReview);
   app.post('/api/agents/responses/:id/cancel', browserAuth, host.cancelReview);
   app.use((_req, _res, next) => {
-    tenantStorage.run({ tenantId }, async () => {
+    tenantStorage.run({ tenantId, installation: 'timed-job' }, async () => {
       next();
     });
   });

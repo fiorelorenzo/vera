@@ -23,7 +23,8 @@ let storage: ResponseStorage;
 let methods: ReturnType<typeof createMethods>;
 let service: AgentTriggerService | undefined;
 const owner = { userId: '000000000000000000000001', tenantId: 'response-queue-test' };
-const scope = <T>(work: () => Promise<T>) => tenantStorage.run({ tenantId: owner.tenantId }, work);
+const scope = <T>(work: () => Promise<T>) =>
+  tenantStorage.run({ tenantId: owner.tenantId, installation: 'timed-job' }, work);
 
 function persistence(): AgentTriggerDeliveryPersistence {
   return {

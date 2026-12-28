@@ -12,7 +12,8 @@ import { createModels } from '~/models';
 let mongo: MongoMemoryReplSet;
 let storage: ReturnType<typeof createChannelRunStorage>;
 const tenantId = 'channel-storage-test';
-const scope = <T>(work: () => Promise<T>) => tenantStorage.run({ tenantId }, work);
+const scope = <T>(work: () => Promise<T>) =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, work);
 const fence = (run: ChannelRunRecord) => ({
   runId: run.runId,
   owner: run.leaseOwner!,
@@ -1437,9 +1438,9 @@ it('refuses every named underscore context before it can read or mutate tenantle
     () => storage.observeThreadStop(input, 101, 102),
     () => storage.findDeliveredReply(input, 'C1:reply'),
   ])
-    await expect(tenantStorage.run({ tenantId: '_' }, async () => action())).rejects.toThrow(
-      'Reserved tenant identifier',
-    );
+    await expect(
+      tenantStorage.run({ tenantId: '_', installation: 'timed-job' }, async () => action()),
+    ).rejects.toThrow('Reserved tenant identifier');
   expect(
     await tenantStorage.run({}, async () => storage.read('_', 'channel', run.runId)),
   ).toMatchObject({ state: 'queued', leaseEpoch: 0, cancellationRequested: false });

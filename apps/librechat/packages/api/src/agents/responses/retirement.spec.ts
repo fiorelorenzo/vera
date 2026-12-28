@@ -41,7 +41,7 @@ beforeEach(async () => {
     await mongoose.models.ResponseScope?.deleteMany({});
   });
   await scoped(async () => {
-    await mongoose.models.User.deleteMany({});
+    await mongoose.models.User.deleteMany({ _id: owner.userId });
     await mongoose.models.User.create({
       _id: owner.userId,
       tenantId: owner.tenantId,
@@ -194,7 +194,7 @@ it('drains expired work through metadata identity without publishing private can
   scoped(async () => {
     const f = await fixture();
     await mongoose.models.StoredResponse.updateOne(
-      { responseId: f.responseId },
+      { responseId: f.responseId, userId: owner.userId },
       {
         $set: { expiredAt: new Date(Date.now() - 1) },
       },

@@ -519,6 +519,11 @@ if (typeof window !== 'undefined') {
         return Promise.reject(error);
       }
 
+      /* TENANT-ONLY: a query was refused for naming no owner; the app says so, whichever screen asked. */
+      if (error.response.data?.code === 'OWNER_UNNAMED') {
+        window.dispatchEvent(new CustomEvent('ownerRefused'));
+      }
+
       if (error.response.status === 403) {
         const setupToken = getTwoFactorSetupToken(error.response.data);
         if (setupToken) {

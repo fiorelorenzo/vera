@@ -120,18 +120,20 @@ describe('findRolesByNames', () => {
   });
 
   it('uses the active tenant context for matching role names', async () => {
-    await tenantStorage.run({ tenantId: 'tenant-a' }, async () => {
+    await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () => {
       await Role.create({ name: 'TENANT-ROLE', permissions: {} });
     });
-    await tenantStorage.run({ tenantId: 'tenant-b' }, async () => {
+    await tenantStorage.run({ tenantId: 'tenant-b', installation: 'timed-job' }, async () => {
       await Role.create({ name: 'TENANT-ROLE', permissions: {} });
     });
 
-    const tenantARoles = await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
-      findRolesByNames(['TENANT-ROLE'], 'name tenantId'),
+    const tenantARoles = await tenantStorage.run(
+      { tenantId: 'tenant-a', installation: 'timed-job' },
+      async () => findRolesByNames(['TENANT-ROLE'], 'name tenantId'),
     );
-    const tenantBRoles = await tenantStorage.run({ tenantId: 'tenant-b' }, async () =>
-      findRolesByNames(['TENANT-ROLE'], 'name tenantId'),
+    const tenantBRoles = await tenantStorage.run(
+      { tenantId: 'tenant-b', installation: 'timed-job' },
+      async () => findRolesByNames(['TENANT-ROLE'], 'name tenantId'),
     );
 
     expect(tenantARoles).toEqual([
@@ -144,7 +146,7 @@ describe('findRolesByNames', () => {
 
   it('matches only base roles when no tenant context is active', async () => {
     await Role.create({ name: 'SCOPED-ROLE', permissions: {} });
-    await tenantStorage.run({ tenantId: 'tenant-a' }, async () => {
+    await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () => {
       await Role.create({ name: 'TENANT-ONLY-ROLE', permissions: {} });
     });
 
@@ -1774,7 +1776,7 @@ describe('createRoleByName - duplicate key race', () => {
 
 describe('role-name-keyed operations stay in the caller tenant partition', () => {
   const inTenant = <T>(tenantId: string, run: () => Promise<T>): Promise<T> =>
-    tenantStorage.run({ tenantId }, run);
+    tenantStorage.run({ tenantId, installation: 'timed-job' }, run);
 
   /** An `editor` role and member at platform level and in tenant-a, and a tenant-only role. */
   async function seed() {

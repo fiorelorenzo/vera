@@ -20,7 +20,7 @@
  * The role is not in any request: it is read from the tenant file by the address. Nothing here logs a token.
  */
 const express = require('express');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const { tenantActive } = require('~/server/services/tenantAccess');
@@ -106,19 +106,22 @@ function createRouter({
 
   router.post('/redeem', limiter, optionalJwtAuth, async (req, res) => {
     try {
-      const result = await invites().redeem({
-        token: req.body?.token,
-        password: req.body?.password,
-        name: req.body?.name,
-        signedInAs: req.user?.id,
-      });
+      /* TENANT-ONLY: whoever holds the link is signing in: it names the account, which may not exist yet. */
+      const result = await installationWork('sign-in', () =>
+        invites().redeem({
+          token: req.body?.token,
+          password: req.body?.password,
+          name: req.body?.name,
+          signedInAs: req.user?.id,
+        }),
+      );
       if (!result.ok) {
         return reply(res, result);
       }
       let signedIn = false;
       if (['invite', 'guest', 'team'].includes(result.kind)) {
         try {
-          await signIn(result.userId, res, req);
+          await installationWork('sign-in', () => signIn(result.userId, res, req));
           signedIn = true;
         } catch (error) {
           // The account exists and the password works: the person signs in by hand.

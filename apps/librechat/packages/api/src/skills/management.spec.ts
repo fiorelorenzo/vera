@@ -53,7 +53,7 @@ let publicStatus: jest.Mock;
 let capabilityCheck: jest.Mock;
 let originalStrict: string | undefined;
 let skillHandlers: SkillsHandlers;
-const inTenant = <T>(fn: () => T) => tenantStorage.run({ tenantId }, fn);
+const inTenant = <T>(fn: () => T) => tenantStorage.run({ tenantId, installation: 'timed-job' }, fn);
 
 beforeAll(async () => {
   originalStrict = process.env.TENANT_ISOLATION_STRICT;
@@ -156,7 +156,7 @@ beforeEach(async () => {
   app.use((req, _res, next) => {
     if (authenticated) req.user = actor;
     (req as ServerRequest).config = { filters } as ServerRequest['config'];
-    tenantStorage.run({ tenantId }, next);
+    tenantStorage.run({ tenantId, installation: 'timed-job' }, next);
   });
   app.get('/skills', async (req, res) => {
     await management.list(req, res);
@@ -241,19 +241,23 @@ it('requires DELETE access and hides missing or cross-tenant Skills', async () =
   await request(app).delete(`/skills/${skillId}`).expect(404);
   allowDelete = true;
   await request(app).delete(`/skills/${new Types.ObjectId()}`).expect(404);
-  const { skill } = await tenantStorage.run({ tenantId: 'foreign' }, () =>
-    db.createSkill({
-      name: 'foreign',
-      description: 'Foreign tenant Skill for deletion isolation tests.',
-      body: 'secret',
-      author,
-      authorName: 'Foreign',
-      tenantId: 'foreign',
-    }),
+  const { skill } = await tenantStorage.run(
+    { tenantId: 'foreign', installation: 'timed-job' },
+    () =>
+      db.createSkill({
+        name: 'foreign',
+        description: 'Foreign tenant Skill for deletion isolation tests.',
+        body: 'secret',
+        author,
+        authorName: 'Foreign',
+        tenantId: 'foreign',
+      }),
   );
   await request(app).delete(`/skills/${skill._id}`).expect(404);
   expect(
-    await tenantStorage.run({ tenantId: 'foreign' }, () => db.getSkillById(skill._id)),
+    await tenantStorage.run({ tenantId: 'foreign', installation: 'timed-job' }, () =>
+      db.getSkillById(skill._id),
+    ),
   ).not.toBeNull();
 });
 it('preserves the existing incomplete-cleanup result without exposing storage details', async () => {
@@ -348,15 +352,17 @@ it('hides inaccessible and cross-tenant Skills, including on file writes', async
   expect(saveFile).not.toHaveBeenCalled();
   allowView = true;
   allowEdit = true;
-  const { skill } = await tenantStorage.run({ tenantId: 'foreign' }, () =>
-    db.createSkill({
-      name: 'foreign',
-      description: 'Foreign tenant skill for access isolation tests.',
-      body: 'secret',
-      author,
-      authorName: 'Foreign',
-      tenantId: 'foreign',
-    }),
+  const { skill } = await tenantStorage.run(
+    { tenantId: 'foreign', installation: 'timed-job' },
+    () =>
+      db.createSkill({
+        name: 'foreign',
+        description: 'Foreign tenant skill for access isolation tests.',
+        body: 'secret',
+        author,
+        authorName: 'Foreign',
+        tenantId: 'foreign',
+      }),
   );
   await request(app).get(`/skills/${skill._id}`).set('x-tenant-id', 'foreign').expect(404);
   await request(app)
@@ -464,15 +470,17 @@ it('preserves the resource-management capability without bypassing tenant isolat
     .send({ expectedVersion: 1, body: 'Managed update' })
     .expect(200);
   expect(response.body.body).toBe('Managed update');
-  const { skill } = await tenantStorage.run({ tenantId: 'foreign' }, () =>
-    db.createSkill({
-      name: 'foreign',
-      description: 'Foreign tenant skill for capability isolation tests.',
-      body: 'secret',
-      author,
-      authorName: 'Foreign',
-      tenantId: 'foreign',
-    }),
+  const { skill } = await tenantStorage.run(
+    { tenantId: 'foreign', installation: 'timed-job' },
+    () =>
+      db.createSkill({
+        name: 'foreign',
+        description: 'Foreign tenant skill for capability isolation tests.',
+        body: 'secret',
+        author,
+        authorName: 'Foreign',
+        tenantId: 'foreign',
+      }),
   );
   await request(app)
     .patch(`/skills/${skill._id}`)
@@ -783,7 +791,7 @@ describe("another person's library skill", () => {
     libApp.use((req, _res, next) => {
       req.user = user;
       (req as ServerRequest).config = {} as ServerRequest['config'];
-      tenantStorage.run({ tenantId }, next);
+      tenantStorage.run({ tenantId, installation: 'timed-job' }, next);
     });
     libApp.get('/skills/:id', async (req, res) => {
       await management.get(req, res);

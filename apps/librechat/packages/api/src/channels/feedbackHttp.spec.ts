@@ -36,7 +36,8 @@ let config: AppConfig;
 let central: boolean | null;
 let policyEnabled: boolean;
 let readPolicyConfig: (tenantId: string, principalId?: string) => Promise<AppConfig | undefined>;
-const scope = <T>(work: () => Promise<T>) => tenantStorage.run({ tenantId }, work);
+const scope = <T>(work: () => Promise<T>) =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, work);
 const event = {
   eventId: 'Ev1',
   eventTimestampUs: 1760000000000001,
