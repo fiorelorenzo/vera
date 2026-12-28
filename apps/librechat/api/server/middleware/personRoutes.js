@@ -65,6 +65,11 @@ const PERSON_ROUTES = [
   ['GET', '/api/workspace/file'],
   ['POST', '/api/workspace/upload'],
   ['POST', '/api/workspace/delete'],
+  /* what their memory holds: listed, and a memory removed or put back; never the team archive (`routes/memoryBrowser.js`) */
+  ['GET', '/api/memory-browser/items'],
+  ['GET', '/api/memory-browser/tags'],
+  ['POST', '/api/memory-browser/items/:a/remove'],
+  ['POST', '/api/memory-browser/items/:a/restore'],
   ['*', '/api/tenant/first-minutes'],
   /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
   ['*', '/api/tenant/teams'],

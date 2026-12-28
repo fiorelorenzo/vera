@@ -46,6 +46,7 @@ const {
 } = require('~/server/services/memoryLayout');
 const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
+const { isPerson } = require('~/server/services/guestRole');
 
 /**
  * Product patch: the read-only memory view's data (docs/develop/head/memory.md, "The memory page").
@@ -131,7 +132,21 @@ function parseQuery(query) {
   return parsed;
 }
 
-router.get('/items', requireJwtAuth, requireSection('memory'), async (req, res) => {
+const memorySection = requireSection('memory');
+/**
+ * The pages of a person's own archive. Somebody who is only in a team holds no section: their own is theirs to read and to remove
+ * from, and the team archive (`archive=group`), which is the installation's, is not there for them.
+ */
+function ownArchive(req, res, next) {
+  if (!isPerson(req.user)) {
+    return memorySection(req, res, next);
+  }
+  return (req.query.archive ?? 'mine') === 'mine'
+    ? next()
+    : res.status(404).json({ code: 'MEMORY_NOT_CONFIGURED' });
+}
+
+router.get('/items', requireJwtAuth, ownArchive, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const parsed = parseQuery(req.query);
   if (parsed == null) {
@@ -148,7 +163,7 @@ router.get('/items', requireJwtAuth, requireSection('memory'), async (req, res) 
   }
 });
 
-router.get('/tags', requireJwtAuth, requireSection('memory'), async (req, res) => {
+router.get('/tags', requireJwtAuth, ownArchive, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const names = Object.keys(req.query);
   const archive = req.query.archive ?? 'mine';
@@ -383,8 +398,8 @@ function removal(action) {
   };
 }
 
-router.post('/items/:id/remove', requireJwtAuth, requireSection('memory'), removal(removeMemory));
-router.post('/items/:id/restore', requireJwtAuth, requireSection('memory'), removal(restoreMemory));
+router.post('/items/:id/remove', requireJwtAuth, ownArchive, removal(removeMemory));
+router.post('/items/:id/restore', requireJwtAuth, ownArchive, removal(restoreMemory));
 
 /** The cleanup of the person's own bank: the gate's status, and a run on demand. The bank is the session's, never a parameter. */
 function cleanup(method) {

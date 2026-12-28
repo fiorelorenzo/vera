@@ -25,6 +25,8 @@ const {
   stripAgentIdSuffix,
 } = require('librechat-data-provider');
 
+const { accessFromEnv } = require('./tenantBank');
+
 const db = () => require('~/models');
 
 /** A tool list's entry for every tool of one server, as the asking person's connection lists them. */
@@ -204,8 +206,18 @@ async function compile(req, document) {
   };
 }
 
-/** The id of the agent of somebody who is only in a team. No document stands behind it. */
+/** The id of the agent of somebody who is only in a team. No document stands behind it. The memory gate knows it (`src/tenant/own-voice.mjs`). */
 const OUTSIDER_AGENT_ID = 'agent_outsider';
+/** The tools of their one memory that their agent holds: recall, keep, list and forget, and the answer to a conflict. */
+const MEMORY_TOOLS = [
+  'recall',
+  'reflect',
+  'retain',
+  'list_memories',
+  'invalidate_memory',
+  'correct_memory',
+  'answer_memory_conflict',
+];
 const OUTSIDER_NOT_READY = {
   en: 'Vera cannot answer you here yet. Tell the people who run this installation.',
   it: 'Vera non può ancora risponderti qui. Dillo a chi gestisce questa installazione.',
@@ -218,9 +230,9 @@ function outsiderBase() {
 }
 
 /**
- * The agent of `req.user`, who is only in a team, on `model` of `provider`: the product's base, the question to ask them, and no
- * connector, skill, subagent or anything else of the installation. Nothing of theirs or of the installation is read from the
- * database for it, and no document stands behind it. Their rules and profile are put in the base as for any run
+ * The agent of `req.user`, who is only in a team, on `model` of `provider`: the product's base, the question to ask them, the tools of
+ * their own memory where the installation keeps one, and no connector, skill, subagent or anything else of the installation. Nothing
+ * of theirs or of the installation is read from the database for it, and no document stands behind it. Their rules and profile are put in the base as for any run
  * (`personRules.ts`). Refuses (`userFacingText`) where there is no base.
  * @param {import('express').Request} req
  * @param {{ provider: string, model: string }} choice one of the product's vendors and a model of its list, which they hold a key for
@@ -230,6 +242,7 @@ function outsiderAgent(req, { provider, model }) {
   if (!instructions) {
     throw notReady(req, OUTSIDER_NOT_READY);
   }
+  const memory = accessFromEnv()?.memoryServer?.name;
   return {
     id: OUTSIDER_AGENT_ID,
     name: 'Vera',
@@ -238,7 +251,10 @@ function outsiderAgent(req, { provider, model }) {
     model_parameters: { model },
     instructions,
     ownAnswer: req.user.personalization?.vera?.answer,
-    tools: [AgentCapabilities.ask_user_question],
+    tools: [
+      AgentCapabilities.ask_user_question,
+      ...(memory ? MEMORY_TOOLS.map((tool) => `${tool}${Constants.mcp_delimiter}${memory}`) : []),
+    ],
     skills_enabled: false,
     subagents: { enabled: false, allowSelf: false, agent_ids: [] },
   };

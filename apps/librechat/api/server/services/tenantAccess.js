@@ -27,7 +27,7 @@
  */
 
 const { isDeepStrictEqual } = require('node:util');
-const { isOutsider, isPerson } = require('./guestRole');
+const { isGuest, isOutsider, isPerson } = require('./guestRole');
 const { isOwnVoice } = require('./ownVoiceIds');
 const settings = require('./tenantSettings');
 
@@ -398,7 +398,11 @@ function canPickVoice(user) {
  * reached by the roles whose `connectors` list it.
  */
 function canReachConnector(user, serverName) {
-  if (isOutsider(user)) {
+  /* Somebody only in a team reaches one server, their own memory: its bank is filled from their id (`bankOf`). */
+  if (isPerson(user)) {
+    return serverName === tenantAccess(user?.tenantId)?.memoryServer?.name;
+  }
+  if (isGuest(user)) {
     return false;
   }
   if (!tenantActive()) {
@@ -703,7 +707,7 @@ const USER_KEY = /^[a-z0-9-]{1,64}$/;
  * @returns {string | null}
  */
 function bankOf(user) {
-  if (isOutsider(user)) {
+  if (isGuest(user)) {
     return null;
   }
   const identity = tenantAccess(user?.tenantId)?.memoryServer?.identity;

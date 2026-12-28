@@ -4,6 +4,9 @@
 // lends it its tools mounts, never more than the person could do without it.
 import { canUseVoice } from "./capabilities.mjs";
 
+/** The agent of somebody who is only in a team (`outsiderAgent` in the head's `ownAgents.js`, which spells the same id): no voice of anybody's and no client's. */
+export const OUTSIDER_AGENT_ID = "agent_outsider";
+
 const OWN_VOICE = /^own-[0-9a-f]{24}$/;
 /** An added conversation runs an agent under `<id>____<n>`. */
 const OWN_AGENT = /^agent_own_([0-9a-f]{24})(?:____\d+)?$/;

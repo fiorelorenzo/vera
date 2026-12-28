@@ -91,6 +91,8 @@ test("the base of somebody who is only in a team is rendered with teams alone, a
     const base = JSON.parse(value.slice(1, -1));
     assert.doesNotMatch(base, new RegExp(`${MARK}|Aria|Sam\\b|homebase|italiano`, "i"));
     assert.match(base, /the answer is "Vera"/);
+    assert.match(base, /correct_memory/, "their own memory, where the installation keeps one");
+    assert.doesNotMatch(base, /tool_search/, "their agent loads every tool it has");
     for (const markers of [VERA_RULES_MARKERS, VERA_PROFILE_MARKERS]) assert.ok(base.includes(`${markers.open}\n`) && base.includes(`${markers.close}\n`), "the head can put the person's own rules and profile in");
   } finally {
     rmSync(dir, { recursive: true, force: true });
