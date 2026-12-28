@@ -494,6 +494,8 @@ for (const { lang, copy } of LOCALES) {
       await send(page, `E2E_TOOL_APPROVAL:phone-${lang}-${Date.now()}`);
       const yes = approvalYes(page);
       await expect(yes).toBeVisible({ timeout: 30000 });
+      /* The guide's "?" is one of the controls the check below keeps apart from "Details". */
+      await expect(page.getByTestId('guide-help-approvals')).toBeVisible();
       await expectWhole(page, 'an approval waiting', copy);
       await expectWords(page, 'yes-card-no', copy.com_ui_yes_card_no);
 
