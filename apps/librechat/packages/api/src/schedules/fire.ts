@@ -571,6 +571,8 @@ export async function fireSchedule(
             }
           : {}),
         deliveryKey,
+        /* TENANT-ONLY (LOR-1704): on the reservation, so whoever reads the run's end says what it went without. */
+        ...(unanswered.length > 0 && { unanswered }),
         // The destination THIS occurrence used. The schedule-level value can move on
         // (a pin redirects later fires, and a paused run does not block them), so a
         // resume must re-validate what its own conversation was filed under.

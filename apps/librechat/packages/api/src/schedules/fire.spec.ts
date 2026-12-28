@@ -1230,5 +1230,8 @@ describe('TENANT-ONLY: connectors that do not answer', () => {
       }),
       expect.anything(),
     );
+    expect(methods.reserveStartedRun).toHaveBeenCalledWith(
+      expect.objectContaining({ unanswered: ['mail'] }),
+    );
   });
 });

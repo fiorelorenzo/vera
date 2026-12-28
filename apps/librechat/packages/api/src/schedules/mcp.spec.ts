@@ -1,3 +1,7 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { MCPConnectionFactory } from '../mcp/MCPConnectionFactory';
+import { MCPConnection } from '../mcp/connection';
 import { AgentCapabilities, Permissions, PermissionTypes } from 'librechat-data-provider';
 import type { IUser, IRole, AppConfig, AgentGraphNode } from '@librechat/data-schemas';
 import type { UpstreamTokenProvider } from '../mcp/oauth/obo';
@@ -1689,3 +1693,42 @@ describe('TENANT-ONLY: an outside server that does not answer', () => {
     );
   });
 });
+
+it('TENANT-ONLY: still reads a server that answers 500 as not answering once the breaker is open', async () => {
+  const answering500 = createServer((_req, res) => res.writeHead(500).end('down'));
+  await new Promise<void>((done) => answering500.listen(0, '0.0.0.0', done));
+  const url = `http://0.0.0.0:${(answering500.address() as AddressInfo).port}/mcp`;
+  const { check, deps } = setup(['search_mcp_docs', 'search_mcp_mail']);
+  deps.getServerConfigs = jest.fn(async () => ({
+    docs: { ...server, url: 'https://docs.vendor.example/mcp' },
+    mail: { type: 'streamable-http' as const, url },
+  }));
+  const connect = deps.connect;
+  const failures: string[] = [];
+  deps.connect = jest.fn(async (options) => {
+    if (options.serverName !== 'mail') return connect(options);
+    /* As the head connects it: the factory's own attempts, on the real connection. */
+    try {
+      return await MCPConnectionFactory.create({
+        serverName: 'mail',
+        serverConfig: options.serverConfig!,
+        useSSRFProtection: false,
+      });
+    } catch (error) {
+      failures.push((error as Error).message);
+      throw error;
+    }
+  });
+  const leftOut = [
+    { server: 'docs', status: 'ready' },
+    { server: 'mail', status: 'mcp_unavailable', detail: 'not_answering' },
+  ];
+  try {
+    await expect(check('agent', principal)).resolves.toEqual(leftOut);
+    await expect(check('agent', principal)).resolves.toEqual(leftOut);
+    expect(failures.at(-1)).toContain('Circuit breaker is open');
+  } finally {
+    MCPConnection.clearCooldown('mail');
+    answering500.close();
+  }
+}, 30_000);

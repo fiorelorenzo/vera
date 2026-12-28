@@ -295,6 +295,7 @@ const { questionsFor } = require('~/server/services/approvalQuestions');
 const { textWriterFor } = require('~/server/services/textWriter');
 const { secondReadFor } = require('~/server/services/secondRead');
 const { withoutModelOverride } = require('~/server/services/tenantModel');
+const { unansweredCalls } = require('~/server/services/unansweredMcp');
 const { titleModelFor } = require('~/server/services/tenantDelegatedModel');
 const { getAccessibleMCPServers } = require('~/server/services/MCP');
 const BaseClient = require('~/app/clients/BaseClient');
@@ -5689,6 +5690,7 @@ class AgentClient extends BaseClient {
           turnsCarryTime: true, // TENANT-ONLY: `stampTurnTimes` in `buildMessages`
           toolApprovalStorage: db,
           resolvedToolApprovalHooks,
+          unansweredCalls: unansweredCalls(this.options.req), // TENANT-ONLY
           toolApprovalAllows: resolveRunToolApprovalAllows(
             agentsEConfig?.toolApproval,
             this.options.req?.resolvedConversation,

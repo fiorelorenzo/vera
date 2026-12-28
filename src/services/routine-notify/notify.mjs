@@ -27,7 +27,7 @@
 // balance skip that repeats ends in the switch-off message.
 
 import { chatStrings } from "../../render/chat-strings.mjs";
-import { notificationsIn } from "../notify/notifications.mjs";
+import { notificationsIn, clipLine, TEXT_MAX } from "../notify/notifications.mjs";
 
 /** How many `${runId}:${status}` keys are remembered to survive the inclusive cursor. */
 export const SEEN_LIMIT = 500;
@@ -143,6 +143,18 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
       messages.push({ key, conversationId: run.conversationId, text: strings.approval(name), notification: words.scheduleApproval({ name }), apply: done });
     } else if (run.status === "interrupted") {
       messages.push({ key, conversationId: run.conversationId, text: strings.interrupted(name, errorText(run, strings)), notification: words.scheduleStopped({ name, reason: errorText(run, strings) }), apply: done });
+    }
+    // A run that went without a connector always says so, whatever its answer says: never quiet, never silent. One whose error already
+    // names them is said once.
+    const message = messages.at(-1);
+    const missing = run.unanswered?.length && message?.key === key ? clip(strings.notAnswering(run.unanswered.join(", ")), ERROR_CLIP) : null;
+    if (missing) {
+      const found = run.conversationId != null ? resultLines?.[run.conversationId] : undefined;
+      const line = typeof found === "string" && !isQuiet(found, strings) ? found : "";
+      message.text = `${message.text ?? (run.status === "success" ? strings.success(name) : strings.failed(name, errorText(run, strings)))} ${missing}.`;
+      message.notification = run.status === "success"
+        ? words.scheduleResult({ name, line: `${missing}. ${line}`.trim() })
+        : { ...message.notification, text: clipLine(`${missing}. ${message.notification.text}`, TEXT_MAX) };
     }
     // Everything else is not an outcome: it advances nothing and is cheap to read again.
   }

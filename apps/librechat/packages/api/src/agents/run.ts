@@ -192,6 +192,7 @@ import { pinSubagentDefinitions } from '~/agents/subagentPins'; // TENANT-ONLY
 import type { SubagentDefinitions } from '~/agents/subagentPins'; // TENANT-ONLY
 import { createSubagentContext } from '~/agents/subagentContext'; // TENANT-ONLY
 import { installRunImageRetention } from '~/agents/runImages';
+import { createUnansweredCallHook } from '~/agents/hitl/unanswered';
 import { buildHITLRunWiring } from '~/agents/hitl/runtime';
 import { buildLangfuseConfig } from '~/langfuse/config';
 import { getCustomEndpointConfig } from '~/app/config';
@@ -2479,6 +2480,7 @@ export async function createRun({
   hitlCapable = false,
   subagentsMayAsk = true,
   resolvedToolApprovalHooks,
+  unansweredCalls,
   toolApprovalStorage,
   reviewedToolApprovals,
   scheduledMCPExecution,
@@ -2658,6 +2660,8 @@ export async function createRun({
    * Reuse them here so a context-aware factory is evaluated exactly once for the run.
    */
   resolvedToolApprovalHooks?: readonly ResolvedToolApprovalHook[];
+  /** TENANT-ONLY (LOR-1704): the tools whose connector does not answer, by name, each with what a call of it is told. */
+  unansweredCalls?: ReadonlyMap<string, string>;
   toolApprovalStorage?: ToolApprovalGrantStorage;
   reviewedToolApprovals?: ReviewedToolApprovals;
   scheduledMCPExecution?: ScheduleMCPExecution;
@@ -3382,6 +3386,7 @@ export async function createRun({
     mcpToolAliases,
     [
       { hook: agentApprovalSession.hook },
+      ...(unansweredCalls != null ? [createUnansweredCallHook(unansweredCalls)] : []),
       ...(resolvedToolApprovalHooks ??
         buildToolApprovalHooks({
           userId: user?.id,

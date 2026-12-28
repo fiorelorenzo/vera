@@ -63,6 +63,17 @@ function answerUnanswered(req, toolNames) {
 
 /** What the model is told of them. The first line of its answer is what the run's notification shows. */
 const unansweredContext = (names) =>
-  `These connectors do not answer now: ${names.join(', ')}. Their tools cannot be used in this run. If the task needed one of them, say in the first line of your answer which one did not answer and what is therefore missing, and never answer that there is nothing to report when what you could not read was part of the task. Otherwise do not mention them.`;
+  `These connectors do not answer now: ${names.join(', ')}. Their tools cannot be used in this run. If the task needed one of them, say in the first line of your answer which one did not answer and what is therefore missing, and never answer that there is nothing to report when what you could not read was part of the task. If the task sends, publishes or changes anything that depends on what you could not read, do not do it; say so instead. Otherwise do not mention them.`;
 
-module.exports = { unansweredDefinitions, answerUnanswered, unansweredContext };
+/**
+ * The calls a run denies before any rule asks about them (`createUnansweredCallHook`). The map is the one `unansweredDefinitions` fills,
+ * made here for a run that goes without a connector, since a child's tools are loaded after the run is built.
+ */
+function unansweredCalls(req) {
+  if (!req?._scheduleUnanswered?.length) {
+    return undefined;
+  }
+  return (req.unansweredMcpTools ??= new Map());
+}
+
+module.exports = { unansweredDefinitions, answerUnanswered, unansweredContext, unansweredCalls };
