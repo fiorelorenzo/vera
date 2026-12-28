@@ -1,4 +1,4 @@
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { mcpToolPattern, normalizeAgentToolKeys } = require('@librechat/api');
 const {
   Constants,
@@ -104,7 +104,10 @@ async function keepHeldMcpTools({
     let stored = null;
     if (persisted) {
       /** An added conversation runs the persisted agent under `<id>____<n>`; the document keeps the base id. */
-      stored = await getAgent({ id: stripAgentIdSuffix(agent.id) }, { tools: 1, updatedAt: 1 });
+      /* TENANT-ONLY: the running agent's own record, which the chat was let in to. */
+      stored = await installationWork('grant-check', () =>
+        getAgent({ id: stripAgentIdSuffix(agent.id) }, { tools: 1, updatedAt: 1 }),
+      );
       moved =
         stored == null ||
         new Date(stored.updatedAt).getTime() !== new Date(agent.updatedAt).getTime();

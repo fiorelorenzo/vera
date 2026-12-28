@@ -223,7 +223,10 @@ router.delete('/', async (req, res) => {
     }
 
     const fileIds = files.map((file) => file.file_id);
-    const dbFiles = await db.getFiles({ file_id: { $in: fileIds } });
+    /* TENANT-ONLY: read to ask whose each is; the checks below refuse what is not the person's to remove. */
+    const dbFiles = await installationWork('grant-check', () =>
+      db.getFiles({ file_id: { $in: fileIds } }),
+    );
 
     if (req.body.agent_id && req.body.tool_resource) {
       if (!isAgentToolResourceKey(req.body.tool_resource)) {

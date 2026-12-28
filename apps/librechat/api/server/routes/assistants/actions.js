@@ -5,6 +5,7 @@ const {
   isActionDomainAllowed,
   blockFilteredActionProjection,
   validateActionOAuthMetadata,
+  openAssistant,
 } = require('@librechat/api');
 const { actionDelimiter, EModelEndpoint, removeNullishValues } = require('librechat-data-provider');
 const {
@@ -72,6 +73,7 @@ router.post('/:assistant_id', async (req, res) => {
     const { openai } = await getOpenAIClient({ req, res });
     /* A private assistant is changed by its author or by who manages assistants, as its other routes ask. */
     await validateAuthor({ req, openai });
+    openAssistant(assistant_id);
 
     initialPromises.push(db.getAssistant({ assistantId: assistant_id }));
     initialPromises.push(openai.beta.assistants.retrieve(assistant_id));
@@ -204,6 +206,7 @@ router.delete('/:assistant_id/:action_id/:model', async (req, res) => {
     req.body.model = model;
     const { openai } = await getOpenAIClient({ req, res });
     await validateAuthor({ req, openai });
+    openAssistant(assistant_id);
 
     const initialPromises = [];
     initialPromises.push(db.getAssistant({ assistantId: assistant_id }));

@@ -1,4 +1,4 @@
-const { logger } = require('@librechat/data-schemas');
+const { logger, ResourceCapabilityMap } = require('@librechat/data-schemas');
 const {
   PermissionBits,
   ResourceType,
@@ -7,7 +7,8 @@ const {
 } = require('librechat-data-provider');
 const { getRemoteAgentPermissions } = require('@librechat/api');
 const { checkPermission, getEffectivePermissions } = require('~/server/services/PermissionService');
-const { getAgent, getFiles } = require('~/models');
+const { hasCapability } = require('~/server/middleware/roles/capabilities');
+const { getAgent, getFiles, getUserById } = require('~/models');
 
 const checkAgentPermission = async ({
   userId,
@@ -58,8 +59,42 @@ function getFilesById(files) {
 }
 
 /**
+ * TENANT-ONLY. Whose files an agent may lend: its author's and those of who may change it, by a grant or by managing agents. An
+ * id saved in `tool_resources` before writes were pruned would otherwise be readable by everyone who can view the agent.
+ * @returns {Promise<Set<string>>} The ids among `ownerIds` whose files the agent lends.
+ */
+async function lendersOf(agent, ownerIds) {
+  const author = agent.author?.toString();
+  const lenders = await Promise.all(
+    [...new Set(ownerIds)].map(async (ownerId) => {
+      if (ownerId === author) {
+        return ownerId;
+      }
+      const mayEdit = await checkPermission({
+        userId: ownerId,
+        resourceType: ResourceType.AGENT,
+        resourceId: agent._id,
+        requiredPermission: PermissionBits.EDIT,
+      });
+      if (mayEdit) {
+        return ownerId;
+      }
+      const owner = await getUserById(ownerId, 'role tenantId');
+      const manages =
+        owner != null &&
+        (await hasCapability(
+          { id: ownerId, role: owner.role, tenantId: owner.tenantId },
+          ResourceCapabilityMap[ResourceType.AGENT],
+        ));
+      return manages ? ownerId : null;
+    }),
+  );
+  return new Set(lenders.filter(Boolean));
+}
+
+/**
  * Checks if a user has access to multiple files through a shared agent (batch operation).
- * Access is scoped to files attached to the agent with valid file metadata.
+ * Access is scoped to files attached to the agent that belong to its author or to who may edit it.
  * @param {Object} params - Parameters object
  * @param {string} params.userId - The user ID to check access for
  * @param {string} [params.role] - Optional user role to avoid DB query
@@ -98,16 +133,20 @@ const hasAccessToFilesViaAgent = async ({
         : getFilesById(
             await getFiles({ file_id: { $in: fileIds } }, null, { file_id: 1, user: 1 }),
           );
-    const canInheritFromAgent = (fileId) =>
-      attachedFileIds.has(fileId) && filesById.get(fileId)?.user != null;
-
-    if (agentAuthorId === userId.toString()) {
+    const ownerOf = (fileId) =>
+      attachedFileIds.has(fileId) ? filesById.get(fileId)?.user?.toString() : undefined;
+    const lend = async () => {
+      const lenders = await lendersOf(agent, fileIds.map(ownerOf).filter(Boolean));
       fileIds.forEach((fileId) => {
-        if (canInheritFromAgent(fileId)) {
+        if (lenders.has(ownerOf(fileId))) {
           accessMap.set(fileId, true);
         }
       });
       return accessMap;
+    };
+
+    if (agentAuthorId === userId.toString()) {
+      return await lend();
     }
 
     const hasViewPermission = await checkAgentPermission({
@@ -136,13 +175,7 @@ const hasAccessToFilesViaAgent = async ({
       }
     }
 
-    fileIds.forEach((fileId) => {
-      if (canInheritFromAgent(fileId)) {
-        accessMap.set(fileId, true);
-      }
-    });
-
-    return accessMap;
+    return await lend();
   } catch (error) {
     logger.error('[hasAccessToFilesViaAgent] Error checking file access:', error);
     return accessMap;
@@ -204,6 +237,7 @@ const filterFilesByAgentAccess = async ({
 };
 
 module.exports = {
+  lendersOf,
   hasAccessToFilesViaAgent,
   filterFilesByAgentAccess,
 };

@@ -34,6 +34,19 @@ export type DoubleLink = {
   guest?: boolean;
   passwords: boolean;
   ended?: boolean;
+  /** The tenant file lists the address: no person account is made for it. */
+  listed?: boolean;
+};
+
+/** Somebody signed in, with the installation's side of what they may do where it differs from the seed's. */
+export type DoubleWho = {
+  userId: string;
+  name: string;
+  email: string;
+  mayMake?: boolean;
+  mayInvite?: MayInvite;
+  /** A person account: in no role of the installation. */
+  person?: boolean;
 };
 
 export type DoubleSeed = {
@@ -51,6 +64,9 @@ export type DoubleSeed = {
   teams?: DoubleTeam[];
   waiting?: WaitingInvitation[];
   links?: Record<string, DoubleLink>;
+  /** Addresses that have an account already, and those the tenant file lists: what a mailed link finds. */
+  accounts?: string[];
+  listed?: string[];
   now?: () => number;
 };
 
@@ -69,7 +85,10 @@ export interface TeamsDouble {
     code: string,
     options?: { times?: number; retryAfter?: number },
   ) => void;
-  handle: (method: string, path: string, body?: unknown) => Answer;
+  /** `who` defaults to the seed's `me`; a public call of the mail's link reads no session. */
+  handle: (method: string, path: string, body?: unknown, who?: DoubleWho) => Answer;
+  /** The token last mailed to an address by an invitation made here. */
+  token: (email: string) => string | undefined;
 }
 
 const ALL = ['content.add', 'content.take', 'members', 'roles', 'settings', 'close'];
@@ -80,6 +99,7 @@ const HOUR_MS = 3_600_000;
 const PER_HOUR = 20;
 /** A team's own roles, the built-in ones apart. */
 const MAX_OWN_ROLES = 20;
+const ROLE_NAME_MAX = 40;
 /** What the head takes for a password. */
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 128;
@@ -141,7 +161,10 @@ const refuse = (status: number, code: string, headers?: Record<string, string>):
 const ok = (body?: unknown, status = body === undefined ? 204 : 200): Answer => ({ status, body });
 
 export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
-  const { me } = seed;
+  let me: DoubleWho = seed.me;
+  /** Invitations mailed from here, by their token. */
+  const mailed = new Map<string, { teamId: string; invitationId: string; email: string }>();
+  const latest = new Map<string, string>();
   const now = seed.now ?? (() => Date.now());
   const teams: DoubleTeam[] = seed.teams ?? [];
   const waiting: WaitingInvitation[] = seed.waiting ?? [];
@@ -193,11 +216,18 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
     return 0;
   }
 
+  const inATeam = () => teams.some(mine);
+  const mayMake = () =>
+    (me.mayMake ?? seed.mayMake === true) && !(seed.oneTeam === true && inATeam());
+  const reach = (): MayInvite => me.mayInvite ?? seed.mayInvite ?? 'anybody';
+
   function make(body: { name?: unknown }): Answer {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
-    if (!seed.mayMake) return refuse(403, 'not_allowed');
-    if (seed.oneTeam && teams.some(mine)) return refuse(409, 'one_team_only');
     if (name === '' || name.length > 60) return refuse(400, 'invalid');
+    if (!mayMake()) {
+      const inOne = seed.oneTeam === true && inATeam();
+      return refuse(inOne ? 409 : 403, inOne ? 'one_team_only' : 'not_allowed');
+    }
     const team: DoubleTeam = {
       id: hex(++ids),
       kind: 'made',
@@ -211,18 +241,22 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
     return ok({ team: view(team) }, 201);
   }
 
+  const unknownRole = (team: DoubleTeam, keys: unknown[]) =>
+    keys.some((key) => !team.roles.some((one) => one.key === key));
+
   function invite(team: DoubleTeam, body: { email?: unknown; roles?: unknown }): Answer {
-    const roles = Array.isArray(body.roles) ? (body.roles as string[]) : ['member'];
-    const email = typeof body.email === 'string' ? body.email.toLowerCase() : '';
     if (!covers(team, ['members'])) return refuse(403, 'not_permitted');
-    if (roles.some((key) => !team.roles.some((one) => one.key === key))) {
-      return refuse(409, 'unknown_role');
-    }
-    if (!covers(team, rolesCan(team, roles))) return refuse(403, 'beyond_own');
-    if ((seed.mayInvite ?? 'anybody') === 'nobody') return refuse(403, 'invite_not_allowed');
-    if (!email.includes('@')) return refuse(400, 'invalid');
-    if (team.people.some((one) => one.email === email)) return refuse(409, 'already_member');
+    if (reach() === 'nobody') return refuse(403, 'invite_not_allowed');
     if (seed.mail === false) return refuse(409, 'mail_off');
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const asked = body.roles ?? ['member'];
+    if (!/^[^\s@]+@[^\s@]+$/.test(email) || !Array.isArray(asked) || asked.length === 0) {
+      return refuse(400, 'invalid');
+    }
+    if (unknownRole(team, asked)) return refuse(409, 'unknown_role');
+    const roles = [...new Set(asked as string[])];
+    if (!covers(team, rolesCan(team, roles))) return refuse(403, 'beyond_own');
+    if (team.people.some((one) => one.email === email)) return refuse(409, 'already_member');
     const wait = limit();
     if (wait > 0) return refuse(429, 'rate', { 'retry-after': String(wait) });
     /* The same answer whether or not the address has an account: the double does not even know. */
@@ -235,35 +269,50 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
       endsAt: new Date(now() + WEEK_MS).toISOString(),
     };
     team.invitations = [...team.invitations.filter((one) => one.email !== email), invitation];
+    const token = `mailed-invitation-${invitation.id}`;
+    mailed.set(token, { teamId: team.id, invitationId: invitation.id, email });
+    latest.set(email, token);
     return ok({ invitation }, 201);
   }
 
   function role(team: DoubleTeam, method: string, key: string | undefined, body: unknown): Answer {
-    const change = (body ?? {}) as { name?: string; can?: string[] };
+    const change = (body ?? {}) as { name?: unknown; can?: unknown };
     if (!covers(team, ['roles'])) return refuse(403, 'not_permitted');
     const taken = (name: string) =>
-      team.roles.some((one) => one.key !== key && one.name?.toLowerCase() === name.toLowerCase());
+      team.roles.some(
+        (one) => one.key !== key && (one.name ?? one.key).toLowerCase() === name.toLowerCase(),
+      );
+    const nameOf = (value: unknown) => {
+      const name = typeof value === 'string' ? value.trim() : '';
+      return name.length > ROLE_NAME_MAX ? '' : name;
+    };
+    const permissions = (value: unknown): value is string[] =>
+      Array.isArray(value) && value.every((one) => ALL.includes(one));
     if (method === 'POST') {
-      if (!change.name || !change.can) return refuse(400, 'invalid');
-      if (!covers(team, change.can)) return refuse(403, 'beyond_own');
-      if (taken(change.name)) return refuse(409, 'name_taken');
+      const name = nameOf(change.name);
+      const { can } = change;
+      if (!name || !permissions(can)) return refuse(400, 'invalid');
+      if (!covers(team, can)) return refuse(403, 'beyond_own');
+      if (taken(name)) return refuse(409, 'name_taken');
       if (team.roles.filter((one) => !one.builtIn).length >= MAX_OWN_ROLES) {
         return refuse(409, 'too_many');
       }
-      const made = { key: `role-${++ids}`, name: change.name, builtIn: false, can: change.can };
+      const made = { key: `role-${++ids}`, name, builtIn: false, can };
       team.roles.push(made);
       return ok({ role: made }, 201);
     }
     const found = team.roles.find((one) => one.key === key);
     if (!found) return refuse(404, 'not_found');
+    if (found.key === 'owner') return refuse(409, 'built_in');
     if (!covers(team, found.can)) return refuse(403, 'beyond_own');
     if (method === 'PATCH') {
-      if (found.key === 'owner' || (found.builtIn && change.name != null)) {
-        return refuse(409, 'built_in');
-      }
-      if (change.can && !covers(team, change.can)) return refuse(403, 'beyond_own');
-      if (change.name && taken(change.name)) return refuse(409, 'name_taken');
-      Object.assign(found, change);
+      if (found.builtIn && change.name !== undefined) return refuse(409, 'built_in');
+      const name = change.name === undefined ? found.name : nameOf(change.name);
+      const can = change.can ?? found.can;
+      if (name === '' || !permissions(can)) return refuse(400, 'invalid');
+      if (!covers(team, can)) return refuse(403, 'beyond_own');
+      if (change.name !== undefined && taken(name as string)) return refuse(409, 'name_taken');
+      Object.assign(found, { name, can });
       return ok({ role: found });
     }
     if (found.builtIn) return refuse(409, 'built_in');
@@ -276,42 +325,53 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
 
   function member(team: DoubleTeam, method: string, userId: string, body: unknown): Answer {
     const target = team.people.find((one) => one.userId === userId);
-    if (!target) return refuse(404, 'not_found');
     const leaving = method === 'DELETE' && userId === me.userId;
-    if (!leaving) {
-      if (!covers(team, [method === 'PUT' ? 'roles' : 'members'])) {
-        return refuse(403, 'not_permitted');
-      }
-      if (!covers(team, rolesCan(team, target.roles))) return refuse(403, 'beyond_own');
-    }
     if (method === 'PUT') {
-      const { roles } = body as { roles: string[] };
+      if (!covers(team, ['roles'])) return refuse(403, 'not_permitted');
+      const { roles } = (body ?? {}) as { roles?: string[] };
       if (!Array.isArray(roles) || roles.length === 0) return refuse(400, 'invalid');
-      if (roles.some((key) => !team.roles.some((one) => one.key === key))) {
-        return refuse(409, 'unknown_role');
+      if (unknownRole(team, roles)) return refuse(409, 'unknown_role');
+      if (!target) return refuse(404, 'not_found');
+      if (!covers(team, rolesCan(team, [...target.roles, ...roles]))) {
+        return refuse(403, 'beyond_own');
       }
-      if (!covers(team, rolesCan(team, roles))) return refuse(403, 'beyond_own');
       if (target.roles.includes('owner') && !roles.includes('owner') && owners(team) === 1) {
         return refuse(409, 'last_owner');
       }
       target.roles = roles;
       return ok({ person: person(target) });
     }
+    if (!leaving && !covers(team, ['members'])) return refuse(403, 'not_permitted');
+    if (!target) return refuse(404, 'not_found');
+    if (!leaving && !covers(team, rolesCan(team, target.roles))) return refuse(403, 'beyond_own');
     if (target.roles.includes('owner') && owners(team) === 1) return refuse(409, 'last_owner');
     team.people = team.people.filter((one) => one !== target);
+    /* What somebody removed had sent is over. */
+    team.invitations = team.invitations.filter((one) => one.invitedBy?.email !== target.email);
     return ok();
   }
 
   function teamRoute(team: DoubleTeam, method: string, rest: string[], body: unknown): Answer {
     const [part, id] = rest;
     if (method === 'GET' && !part) {
+      if (team.kind === 'home') {
+        /* The installation's own team: its people and roles stay in Settings. */
+        return ok({
+          team: { ...view(team), roles: [] },
+          roles: [],
+          people: team.people.map((one) => person({ ...one, roles: [], joinedAt: null })),
+          invitations: [],
+          mayInvite: 'nobody',
+          owns: [],
+        });
+      }
       const can = myCan(team);
       return ok({
         team: view(team),
         roles: team.roles,
         people: team.people.map(person),
         invitations: can.includes('members') ? team.invitations : [],
-        mayInvite: can.includes('members') ? (seed.mayInvite ?? 'anybody') : 'nobody',
+        mayInvite: can.includes('members') ? reach() : 'nobody',
         owns: can.includes('close') ? team.owns : [],
       });
     }
@@ -340,16 +400,42 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
     return refuse(404, 'not_found');
   }
 
+  const invitedRoles = (team: DoubleTeam, keys: string[]): InvitedRole[] =>
+    team.roles.filter((one) => keys.includes(one.key)).map(({ key, name }) => ({ key, name }));
+
+  /** The invitations for the signed-in address: the seeded ones and those made here. */
+  const invitationsForMe = (): WaitingInvitation[] => [
+    ...waiting,
+    ...teams.flatMap((team) =>
+      team.invitations
+        .filter((one) => one.email === me.email)
+        .map((one) => ({
+          id: one.id,
+          team: { id: team.id, name: team.name },
+          people: team.people.length,
+          roles: invitedRoles(team, one.roles),
+          from: one.invitedBy,
+          endsAt: one.endsAt,
+        })),
+    ),
+  ];
+
   function answerInvitation(id: string, what: string): Answer {
-    const at = waiting.findIndex((one) => one.id === id);
-    if (at < 0) return refuse(410, 'ended');
-    const invitation = waiting[at];
+    const invitation = invitationsForMe().find((one) => one.id === id);
+    const forget = () => {
+      const at = waiting.findIndex((one) => one.id === id);
+      if (at >= 0) waiting.splice(at, 1);
+      for (const team of teams) {
+        team.invitations = team.invitations.filter((one) => one.id !== id);
+      }
+    };
     if (what === 'decline') {
-      waiting.splice(at, 1);
+      forget();
       return ok();
     }
+    if (!invitation) return refuse(410, 'ended');
     if (seed.oneTeam && teams.some(mine)) return refuse(409, 'one_team_only');
-    waiting.splice(at, 1);
+    forget();
     let team = teams.find((one) => one.id === invitation.team.id);
     if (!team) {
       team = {
@@ -363,28 +449,76 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
       };
       teams.push(team);
     }
-    team.people.push({
-      ...me,
-      roles: invitation.roles.map((role) => role.key),
-      joinedAt: new Date(now()).toISOString(),
-    });
+    if (!mine(team)) {
+      team.people.push({
+        userId: me.userId,
+        name: me.name,
+        email: me.email,
+        roles: invitation.roles.map((role) => role.key),
+        joinedAt: new Date(now()).toISOString(),
+      });
+    }
     return ok({ team: view(team) });
   }
 
   /** Tokens already used: a link works once. */
   const used = new Set<string>();
 
-  function publicInvite(what: string, body: { token?: string; password?: unknown }): Answer {
+  /** What the token stands for: a seeded link, or an invitation made here, over once it is no longer pending. */
+  function linkOf(token: string): DoubleLink | undefined {
+    const sent = mailed.get(token);
+    if (!sent) return seed.links?.[token];
+    const team = teams.find((one) => one.id === sent.teamId);
+    const invitation = team?.invitations.find((one) => one.id === sent.invitationId);
+    return {
+      email: sent.email,
+      teamName: team?.name ?? '',
+      fromName: invitation?.invitedBy?.name ?? null,
+      people: team?.people.length ?? 0,
+      roles: team && invitation ? invitedRoles(team, invitation.roles) : [],
+      hasAccount: seed.accounts?.includes(sent.email) === true,
+      passwords: true,
+      listed: seed.listed?.includes(sent.email) === true,
+      ended: !invitation,
+    };
+  }
+
+  /** The link used by somebody with no account: a new person joins the team it is into. */
+  function join(token: string, name: unknown): void {
+    const sent = mailed.get(token);
+    const team = sent && teams.find((one) => one.id === sent.teamId);
+    const invitation = team?.invitations.find((one) => one.id === sent?.invitationId);
+    if (!team || !invitation) return;
+    team.invitations = team.invitations.filter((one) => one !== invitation);
+    team.people.push({
+      userId: hex(++ids),
+      name: typeof name === 'string' && name.trim() ? name.trim() : invitation.email,
+      email: invitation.email,
+      roles: invitation.roles,
+      joinedAt: new Date(now()).toISOString(),
+    });
+  }
+
+  function publicInvite(
+    what: string,
+    body: { token?: string; password?: unknown; name?: unknown },
+  ): Answer {
     const token = body.token ?? '';
-    const link = used.has(token) ? undefined : seed.links?.[token];
+    const link = used.has(token) ? undefined : linkOf(token);
+    if (what === 'redeem' && link && !link.passwords) return refuse(400, 'passwords_off');
     if (!link) return refuse(404, 'invalid_link');
     if (link.ended) return refuse(410, 'ended');
-    const { ended: _ended, ...seen } = link;
+    const { ended: _ended, listed, ...seen } = link;
     if (what === 'inspect') {
-      return ok({ kind: 'team', ...seen, expiresAt: new Date(now() + WEEK_MS).toISOString() });
+      return ok({
+        kind: 'team',
+        guest: false,
+        ...seen,
+        expiresAt: new Date(now() + WEEK_MS).toISOString(),
+      });
     }
     if (link.hasAccount) return refuse(409, 'sign_in_to_accept');
-    if (!link.passwords) return refuse(400, 'passwords_off');
+    if (listed) return refuse(409, 'ask_installation');
     const { password } = body;
     if (
       typeof password !== 'string' ||
@@ -395,6 +529,7 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
       return refuse(400, 'weak_password');
     }
     used.add(token);
+    join(token, body.name);
     return ok({ kind: 'team', email: link.email, signedIn: true });
   }
 
@@ -407,14 +542,11 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
     const parts = (at[1] ?? '').split('/').filter(Boolean);
     if (parts.length === 0) {
       if (method === 'POST') return make((body ?? {}) as { name?: unknown });
-      return ok({
-        teams: teams.filter(mine).map(view),
-        mayMake: seed.mayMake === true,
-      });
+      return ok({ teams: teams.filter(mine).map(view), mayMake: mayMake() });
     }
     if (parts[0] === 'invitations') {
       return parts.length === 1
-        ? ok({ invitations: waiting })
+        ? ok({ invitations: invitationsForMe() })
         : answerInvitation(parts[1], parts[2]);
     }
     const team = teams.find((one) => one.id === parts[0]);
@@ -438,7 +570,9 @@ export function createTeamsDouble(seed: DoubleSeed): TeamsDouble {
         ),
       });
     },
-    handle(method, path, body) {
+    token: (email) => latest.get(email),
+    handle(method, path, body, who) {
+      me = who ?? seed.me;
       calls.push({ method, path, body });
       const failure = failures.find(
         (one) => one.times > 0 && one.method === method && one.path.test(path),

@@ -1005,13 +1005,16 @@ export async function filterExistingSkillIds(
     return [];
   }
   const Skill = mongoose.models.Skill as Model<ISkillDocument>;
-  const docs = await Skill.find(
-    {
-      _id: { $in: candidates.map((id) => new mongoose.Types.ObjectId(id)) },
-      deletingAt: { $exists: false },
-    },
-    { _id: 1 },
-  ).lean<Array<{ _id: Types.ObjectId }>>();
+  /* TENANT-ONLY: only whether the ids still name a skill, to prune an agent's list. */
+  const docs = await installationWork('grant-check', () =>
+    Skill.find(
+      {
+        _id: { $in: candidates.map((id) => new mongoose.Types.ObjectId(id)) },
+        deletingAt: { $exists: false },
+      },
+      { _id: 1 },
+    ).lean<Array<{ _id: Types.ObjectId }>>(),
+  );
   const existing = new Set(docs.map((doc) => doc._id.toString()));
   return candidates.filter((id) => existing.has(id) || isExternalSkillId?.(id) === true);
 }
@@ -2001,12 +2004,16 @@ export function createSkillMethods(
           $unset: { cleanedAt: '', nextCheckAt: '' },
         };
         try {
-          await SkillUploadIntent.updateOne(intentFilter, intentUpdate, { upsert: true });
+          await installationWork('installation-record', () =>
+            SkillUploadIntent.updateOne(intentFilter, intentUpdate, { upsert: true }),
+          );
         } catch (error) {
           // Concurrent replacements can both attempt the legacy upsert.
           // The winner has already published the same cleanup reference.
           if (!(error instanceof Error && 'code' in error && error.code === 11000)) throw error;
-          const result = await SkillUploadIntent.updateOne(intentFilter, intentUpdate);
+          const result = await installationWork('installation-record', () =>
+            SkillUploadIntent.updateOne(intentFilter, intentUpdate),
+          );
           if (row.cleanupHoldOwner && result.matchedCount !== 1) {
             throw Object.assign(new Error('Skill blob cleanup is already claimed'), {
               code: 'SKILL_FILE_CONFLICT',
@@ -2174,7 +2181,9 @@ export function createSkillMethods(
     getSkillById,
     getSkillByName,
     getAuthorSkillByName,
-    listSkillsByAccess,
+    /* TENANT-ONLY: the ids it is given are what the grants answered. */
+    listSkillsByAccess: (params: ListSkillsByAccessParams) =>
+      installationWork('grant-check', () => listSkillsByAccess(params)),
     listAlwaysApplySkills,
     updateSkill,
     deleteSkill,

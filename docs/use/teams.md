@@ -21,6 +21,10 @@ Inviting many at once is limited. After a short wait the page goes on by itself;
 - **You have no account:** the link in the mail asks for your name and a password, then you meet your Vera. Above the button it says what the team will see of you and what stays yours.
 - **You have an account:** sign in, then press **View** on the new chat. It says what the team will see of you (your name and address) and what stays yours (chats, memory, files and accounts). Press **Accept** or **No, thanks**. Your password is never asked again.
 - **The installation signs in with the company account:** sign in with it and answer the same way.
+- **You were a guest here:** the link's page says before you go on that what was shared with you as a guest is no longer reached.
+- **Your address is on the installation's own list:** the link makes no account; ask who runs this Vera to invite you.
+
+A cancelled invitation says it is over. A used or expired link does not work.
 
 ## People and roles
 
@@ -34,4 +38,4 @@ The team's name and one table of what each role may do. Press a cell to change i
 
 **Hand the team to someone else** makes them owner and then removes your owner role, so the team always has one. **Close the team** takes away everyone's access at once. What the team owns becomes yours and private, its connected accounts are disconnected and its shared memory is deleted. You type the team's name to confirm.
 
-The installation's own team shows its people and roles read only: they are managed in **Settings**.
+The installation's own team shows only its people: their roles are managed in **Settings**.

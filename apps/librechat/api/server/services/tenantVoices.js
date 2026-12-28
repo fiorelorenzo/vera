@@ -15,6 +15,7 @@
  * started and scheduled whatever the picker switch says, is never where a new chat starts, and nothing of its words is cut.
  * An agent that is no voice (a voice's subagent, one of the old builder's) is not a voice and is judged as it always was.
  */
+const { installationWork } = require('@librechat/data-schemas');
 const { personLanguage } = require('@librechat/api');
 const { SystemRoles } = require('librechat-data-provider');
 const {
@@ -438,7 +439,8 @@ function tenantVoiceReadOnly(param, getAgent = (filter) => require('~/models').g
     }
     let agent = null;
     try {
-      agent = await getAgent({ id });
+      /* TENANT-ONLY: whether the id is one of the installation's voices, which nobody else writes. */
+      agent = await installationWork('installation-record', () => getAgent({ id }));
     } catch {
       agent = null;
     }

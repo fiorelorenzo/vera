@@ -222,10 +222,14 @@ jobs:
           xargs -a "$RUNNER_TEMP/lint-files" npx eslint --pass-on-unpruned-suppressions
 
       # These specs read the client's sources as text, so no import ties them to the file that breaks them and `--changedSince` below never picks them. They take seconds and build nothing.
-      - name: Dates and numbers are written in one place, and pictures drawn through one
+      - name: The specs that read the sources as text
         if: steps.fork.outputs.changed == 'true'
-        working-directory: apps/librechat/client
-        run: npm run test:ci -- --coverage=false src/utils/format.guard.spec.ts src/components/RemoteImage/__tests__/surfaces.spec.ts
+        working-directory: apps/librechat
+        run: |
+          (cd client && npm run test:ci -- --coverage=false src/utils/format.guard.spec.ts src/components/RemoteImage/__tests__/surfaces.spec.ts Composer/__tests__/semanticTokens panelRadius)
+          (cd api && npm run test:ci -- --coverage=false toolCapabilityGates)
+          (cd packages/client && npm run test:ci -- --coverage=false src/theme/semanticTokens src/theme/disclosure)
+          (cd packages/data-schemas && npm run test:ci -- --coverage=false src/methods/documentdb.spec.ts)
 
       # These read files outside jest's roots (`src/tenant`, the fork's `config/`), so `--changedSince` never picks them either: twice in a day a change turned them red on `main`.
       - name: The head and the services say the same of people and owners

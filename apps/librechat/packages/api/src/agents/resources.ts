@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, installationWork } from '@librechat/data-schemas';
 import {
   EModelEndpoint,
   EToolResources,
@@ -6,6 +6,7 @@ import {
   FileContext,
   FileSources,
   getCodeEnvRefs,
+  isEphemeralAgentId,
   canToolResourceConsume,
 } from 'librechat-data-provider';
 import type {
@@ -975,13 +976,18 @@ export const primeResources = async ({
 
     let persistedResourceFiles: Array<TFile> = [];
     if (persistedResourceFileIds.size > 0) {
-      persistedResourceFiles = await getFiles(
-        {
-          file_id: { $in: Array.from(persistedResourceFileIds) },
-        },
-        {},
-        {},
-      );
+      /* TENANT-ONLY: where the access filter below runs, the agent's files are read before it cuts them to the person's. */
+      const load = () =>
+        getFiles(
+          {
+            file_id: { $in: Array.from(persistedResourceFileIds) },
+          },
+          {},
+          {},
+        );
+      const filtered =
+        Boolean(filterFiles && resourcePrincipal?.id && agentId) && !isEphemeralAgentId(agentId);
+      persistedResourceFiles = await (filtered ? installationWork('grant-check', load) : load());
 
       if (filterFiles && resourcePrincipal?.id && agentId) {
         persistedResourceFiles = await filterFiles({
