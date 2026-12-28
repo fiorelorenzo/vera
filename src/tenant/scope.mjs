@@ -14,6 +14,8 @@ import { normalizeEmail, ownerEmail, canUseConnector, can } from "./capabilities
 
 /** The caller a verified identity stands for. `isOwner` is true for the installation's owner. */
 export function callerOf(tenant, identity) {
+  // Somebody outside the installation is their account and an address no roster, `owner:` or grant is matched against.
+  if (identity?.outside) return { userId: identity.userId, address: identity.address, outside: true, isOwner: false, via: identity.signer === "head" ? "identity" : identity.signer };
   const email = normalizeEmail(identity?.email);
   const isOwner = (email !== "" && email === ownerEmail(tenant)) || (Boolean(tenant?.access?.ownerUserId) && identity?.userId === tenant.access.ownerUserId);
   // `via` names the key where it is not the person's own request: a job's (`skills`, `projects`, `memory`) or `operator`, for the audit.
@@ -63,14 +65,15 @@ export function ownedBy(userId) {
 /**
  * The caller of an HTTP request, from its headers.
  * @param {Record<string, unknown>} headers Node's lowercased `req.headers`
- * @param {{ tenant: object, key: object|null, aud?: string|string[], signers?: string[], now?: number }} ctx `key`: what the service checks with
- *   (`identity-service.mjs`); `signers`: whose signature this door takes, the head's by default, plus the operator's on a check's read
+ * @param {{ tenant: object, key: object|null, aud?: string|string[], signers?: string[], outsiders?: boolean, now?: number }} ctx `key`: what the service
+ *   checks with (`identity-service.mjs`); `signers`: whose signature this door takes, the head's by default, plus the operator's on a check's read;
+ *   `outsiders`: the door serves people outside the installation too, and decides nothing about them by the tenant file
  * @returns {{ ok: true, caller: object } | { ok: false, status: 401, reason: string }}
  */
-export function callerFromHeaders(headers, { tenant, key, aud, signers = headers?.[PROBE] ? ["head", "operator"] : ["head"], now }) {
+export function callerFromHeaders(headers, { tenant, key, aud, signers = headers?.[PROBE] ? ["head", "operator"] : ["head"], outsiders, now }) {
   const value = headers?.[IDENTITY_HEADER];
   if (value === undefined) return { ok: false, status: 401, reason: "this installation has several users: the request names none" };
-  const checked = verifyIdentity(value, key, { aud, signers, now });
+  const checked = verifyIdentity(value, key, { aud, signers, outsiders, now });
   if (!checked.ok) return { ok: false, status: 401, reason: `identity refused: ${checked.reason}` };
   const caller = callerOf(tenant, checked.identity);
   if (checked.identity.signer === "operator" && !caller.isOwner) return { ok: false, status: 401, reason: "identity refused: this key speaks for the owner alone" };

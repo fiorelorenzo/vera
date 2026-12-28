@@ -26,7 +26,7 @@ const {
   rosterRoleOf,
   tenantActive,
 } = require('~/server/services/tenantAccess');
-const { isGuest } = require('~/server/services/guestRole');
+const { isGuest, isPerson } = require('~/server/services/guestRole');
 const { defaultErasures, targetsFromEnv } = require('~/server/services/tenantErasure');
 
 /** How long a request waits for the job: what is left then goes on by itself, and its record says how it went. */
@@ -105,6 +105,7 @@ async function selfErase(req, res, next) {
     const asked = await defaultErasures().request({
       userId: String(req.user.id),
       email: req.user.email,
+      outside: isPerson(req.user),
       by: 'self',
     });
     if (!asked.ok) {
@@ -156,6 +157,7 @@ members.post('/erase', express.json({ limit: '2kb' }), managesPeople, async (req
       userId: String(account._id),
       email,
       by: 'member',
+      outside: isPerson(account),
       requestedBy: String(req.user.id),
     });
     if (!asked.ok) {
