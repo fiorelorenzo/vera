@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createWorkspace } from "./workspace.mjs";
@@ -12,6 +13,9 @@ import { MAX_OUT_BYTES } from "./image.mjs";
 import sharp from "sharp";
 import { createTools } from "./tools.mjs";
 import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const KEYS = testIdentity("t");
 const KEY = KEYS.head;
@@ -49,7 +53,7 @@ function start(t, opts = {}, sandbox) {
   return { call, data, person: (uid) => join(data, "people", `u-${uid}`) };
 }
 
-test("write, read, list, stat, edit, search, move and delete each do their job", async (t) => {
+test("write, read, list, stat, edit, search, move and delete each do their job", { skip: NO_PROC }, async (t) => {
   const s = start(t);
   assert.equal((await s.call(ALICE_ELIA, "workspace_write", { path: "notes/a.txt", content: "hello world\nsecond line" })).isError, false);
   assert.equal((await s.call(ALICE_ELIA, "workspace_read", { path: "notes/a.txt" })).json.content, "hello world\nsecond line");
@@ -72,7 +76,7 @@ test("write, read, list, stat, edit, search, move and delete each do their job",
   assert.equal((await s.call(ALICE_ELIA, "workspace_read", { path: "b/c.txt" })).isError, true);
 });
 
-test("an overwrite and a delete go to a trash the person restores from", async (t) => {
+test("an overwrite and a delete go to a trash the person restores from", { skip: NO_PROC }, async (t) => {
   const s = start(t);
   const ws = createWorkspace({ dir: s.data });
   await s.call(ALICE_ELIA, "workspace_write", { path: "f.txt", content: "v1" });
@@ -88,7 +92,7 @@ test("an overwrite and a delete go to a trash the person restores from", async (
   assert.match((await ws.restore(person, { id: items.find((i) => i !== v2).id, voice: "elia" })).error, /already/);
 });
 
-test("binary is capped and travels as base64; a binary file is not read as text", async (t) => {
+test("binary is capped and travels as base64; a binary file is not read as text", { skip: NO_PROC }, async (t) => {
   const s = start(t, { maxTextBytes: 10, maxBinaryBytes: 16 });
   const bytes = Buffer.from([0, 1, 2, 255, 254]);
   await s.call(ALICE_ELIA, "workspace_write", { path: "p.bin", content: bytes.toString("base64"), encoding: "base64" });
@@ -99,7 +103,7 @@ test("binary is capped and travels as base64; a binary file is not read as text"
   assert.match((await s.call(ALICE_ELIA, "workspace_write", { path: "bad.bin", content: "not base64!", encoding: "base64" })).text, /base64/);
 });
 
-test("a path that leaves the folder is refused: .., an absolute path, a backslash", async (t) => {
+test("a path that leaves the folder is refused: .., an absolute path, a backslash", { skip: NO_PROC }, async (t) => {
   const s = start(t);
   await s.call(ALICE_LUCIA, "workspace_write", { path: "secret.txt", content: "lucia's" });
   for (const path of ["../lucia/secret.txt", "a/../../lucia/secret.txt", "/etc/passwd", `${s.data}/people`, "..\\x", ".."]) {
@@ -110,7 +114,7 @@ test("a path that leaves the folder is refused: .., an absolute path, a backslas
   assert.equal(readFileSync(join(s.person("uA"), "files", "lucia", "secret.txt"), "utf8"), "lucia's");
 });
 
-test("a planted symlink, and a symlinked parent, are not followed", async (t) => {
+test("a planted symlink, and a symlinked parent, are not followed", { skip: NO_PROC }, async (t) => {
   const s = start(t);
   await s.call(ALICE_ELIA, "workspace_write", { path: "keep.txt", content: "ok" });
   const outside = join(s.data, "outside");
@@ -141,7 +145,7 @@ test("a symlinked voice folder or person folder is refused too", async (t) => {
   assert.equal(existsSync(join(outside, "x.txt")), false);
 });
 
-test("a write past the quota is refused, an overwrite counts only what it adds, and a delete frees room", async (t) => {
+test("a write past the quota is refused, an overwrite counts only what it adds, and a delete frees room", { skip: NO_PROC }, async (t) => {
   const s = start(t, { quotaBytes: 10 });
   assert.equal((await s.call(ALICE_ELIA, "workspace_write", { path: "a", content: "123456" })).isError, false);
   assert.match((await s.call(ALICE_ELIA, "workspace_write", { path: "b", content: "12345" })).text, /quota/);
@@ -152,7 +156,7 @@ test("a write past the quota is refused, an overwrite counts only what it adds, 
   assert.equal((await s.call(ALICE_LUCIA, "workspace_write", { path: "c", content: "1" })).isError, false);
 });
 
-test("a call carrying another person's identity reaches only that person's files", async (t) => {
+test("a call carrying another person's identity reaches only that person's files", { skip: NO_PROC }, async (t) => {
   const s = start(t);
   await s.call(ALICE_ELIA, "workspace_write", { path: "mine.txt", content: "alice" });
   assert.equal((await s.call(BOB_ELIA, "workspace_read", { path: "mine.txt" })).isError, true);
@@ -173,7 +177,7 @@ test("an unsigned call, a wrong key and another service's identity are refused",
   }
 });
 
-test("a voice never reaches another voice's folder, and the person sees all of them", async (t) => {
+test("a voice never reaches another voice's folder, and the person sees all of them", { skip: NO_PROC }, async (t) => {
   const s = start(t);
   await s.call(ALICE_ELIA, "workspace_write", { path: "e.txt", content: "from elia" });
   await s.call(ALICE_LUCIA, "workspace_write", { path: "l.txt", content: "from lucia" });
@@ -191,7 +195,7 @@ test("a voice never reaches another voice's folder, and the person sees all of t
   assert.equal((await s.call(ALICE, "workspace_delete", { path: "elia" })).isError, true, "a whole voice folder is not deleted by a path");
 });
 
-test("a call with no voice and no person marker is refused, and the person marker cannot carry a voice", async (t) => {
+test("a call with no voice and no person marker is refused, and the person marker cannot carry a voice", { skip: NO_PROC }, async (t) => {
   const s = start(t);
   await s.call(ALICE_ELIA, "workspace_write", { path: "e.txt", content: "x" });
   for (const [tool, args] of [["workspace_list", {}], ["workspace_search", { query: "x" }]]) {
@@ -231,7 +235,7 @@ test("workspace_run runs as the signed voice and person, with no argument to nam
   assert.match((await bare.call(ALICE_ELIA, "workspace_run", { runtime: "shell", code: "id" })).text, /runs no code/);
 });
 
-test("workspace_view_image returns a png and a jpeg as image content, and refuses what is not a folder image", async (t) => {
+test("workspace_view_image returns a png and a jpeg as image content, and refuses what is not a folder image", { skip: NO_PROC }, async (t) => {
   const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#336699" } }).png().toBuffer();
   const jpeg = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#996633" } }).jpeg().toBuffer();
   const s = start(t, { maxImageBytes: Math.max(png.length, jpeg.length) + 8 });
@@ -261,7 +265,7 @@ test("workspace_view_image returns a png and a jpeg as image content, and refuse
   }
 });
 
-test("workspace_view_image shrinks a large picture to the longest-side cap and says what the file really was", async (t) => {
+test("workspace_view_image shrinks a large picture to the longest-side cap and says what the file really was", { skip: NO_PROC }, async (t) => {
   const s = start(t, { maxImageBytes: 32 * 1024 * 1024 });
   // Noise does not compress, so the source is a real megabyte-scale photo stand-in.
   const raw = Buffer.alloc(3200 * 2400 * 3);
@@ -288,7 +292,7 @@ test("workspace_view_image shrinks a large picture to the longest-side cap and s
   assert.deepEqual([c.image.mimeType, cm.format, cm.width, cm.height, cm.hasAlpha], ["image/png", "png", 1568, 784, true], "transparency is kept");
 });
 
-test("workspace_view_image takes a picture over 5 MiB at the default caps and hands back no more than the byte budget, even within the side cap", async (t) => {
+test("workspace_view_image takes a picture over 5 MiB at the default caps and hands back no more than the byte budget, even within the side cap", { skip: NO_PROC }, async (t) => {
   const s = start(t);
   // Random pixels do not compress, so a 1500 px square png is about 6.8 MB: over the old 5 MiB input cap, and within 1568 px on both sides.
   const heavy = await sharp(randomBytes(1500 * 1500 * 3), { raw: { width: 1500, height: 1500, channels: 3 } }).png().toBuffer();
@@ -304,7 +308,7 @@ test("workspace_view_image takes a picture over 5 MiB at the default caps and ha
   assert.deepEqual({ size: r.json.size, width: r.json.width, height: r.json.height }, { size: heavy.length, width: 1500, height: 1500 });
 });
 
-test("workspace_view_image keeps the transparency of a heavy cutout within the byte budget", async (t) => {
+test("workspace_view_image keeps the transparency of a heavy cutout within the byte budget", { skip: NO_PROC }, async (t) => {
   const s = start(t);
   const noisy = await sharp(randomBytes(1200 * 800 * 4), { raw: { width: 1200, height: 800, channels: 4 } }).png().toBuffer();
   await s.call(ALICE_ELIA, "workspace_write", { path: "noisy.png", content: noisy.toString("base64"), encoding: "base64" });
@@ -317,7 +321,7 @@ test("workspace_view_image keeps the transparency of a heavy cutout within the b
   assert.ok(Math.abs(meta.width / meta.height - 1.5) < 0.02, `${meta.width}x${meta.height}`);
 });
 
-test("workspace_view_image leaves a picture within the cap untouched and never enlarges it", async (t) => {
+test("workspace_view_image leaves a picture within the cap untouched and never enlarges it", { skip: NO_PROC }, async (t) => {
   const s = start(t);
   const small = await sharp({ create: { width: 640, height: 480, channels: 3, background: "#ccaa00" } }).jpeg().toBuffer();
   await s.call(ALICE_ELIA, "workspace_write", { path: "small.jpg", content: small.toString("base64"), encoding: "base64" });
@@ -327,7 +331,7 @@ test("workspace_view_image leaves a picture within the cap untouched and never e
 });
 
 // A move checks that the destination is free and then takes it: a file or folder that appears there in between (a move submitted twice, a voice's own write) is not replaced.
-test("a move never replaces what appeared at the destination after the check, for a file or a folder", async (t) => {
+test("a move never replaces what appeared at the destination after the check, for a file or a folder", { skip: NO_PROC }, async (t) => {
   let appear = null;
   const s = start(t, { beforeMove: async ({ to }) => appear?.(to) });
   const files = join(s.person("uA"), "files");
@@ -365,7 +369,7 @@ test("a move never replaces what appeared at the destination after the check, fo
   assert.equal(existsSync(join(files, "lucia", "moved", "inside")), false);
 });
 
-test("an offline run's directory: a shut folder counts as over the cap while it runs and is removed after, one name twice arrives twice, only documents come back", async () => {
+test("an offline run's directory: a shut folder counts as over the cap while it runs and is removed after, one name twice arrives twice, only documents come back", { skip: NO_PROC }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "ws-scratch-"));
   try {
     const workspace = createWorkspace({ dir });
@@ -397,7 +401,7 @@ test("an offline run's directory: a shut folder counts as over the cap while it 
   }
 });
 
-test("a delete that cannot record where the file came from leaves the file where it was", async (t) => {
+test("a delete that cannot record where the file came from leaves the file where it was", { skip: NO_PROC }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "trash-order-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   let calls = Infinity;
@@ -410,4 +414,36 @@ test("a delete that cannot record where the file came from leaves the file where
   calls = Infinity;
   assert.equal((await workspace.read(caller, { path: "note.txt" })).content, "keep me");
   assert.deepEqual((await workspace.trash(caller)).items, []);
+});
+
+/** `count` folders one inside the other under `at`, as a script makes them (no path can name the deepest), with five bytes at the bottom. */
+const nest = (at, count) =>
+  execFileSync(process.execPath, ["-e", 'const fs=require("fs");const[at,count]=process.argv.slice(1);process.chdir(at);for(let i=0;i<count;i++){fs.mkdirSync("d".repeat(20));process.chdir("d".repeat(20))}fs.writeFileSync("bottom","12345")', at, String(count)]);
+
+test("what a script nested past any path counts in the quota, is named when a run is asked, is settled after one, and is erased", { skip: NO_PROC }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "workspace-deep-"));
+  t.after(() => execFileSync("rm", ["-rf", dir]));
+  const workspace = createWorkspace({ dir });
+  const caller = { userId: "uA", voice: "elia" };
+  const files = join(dir, "people", "u-uA", "files", "elia");
+  await workspace.write(caller, { path: "keep/earlier.txt", content: "before" });
+
+  // A run makes the tree: it is settled, the file it removed is in the trash and what it made is counted.
+  const begun = await workspace.beginRun(caller, { homeBytes: 1e9 });
+  rmSync(join(files, "keep"), { recursive: true });
+  nest(files, 2200);
+  nest(begun.run.home, 2200);
+  const ended = await workspace.endRun(begun.run);
+  assert.equal(ended.ok, true);
+  assert.deepEqual(ended.deleted, ["keep/"]);
+  assert.equal(ended.trashed.length, 1);
+  assert.equal(ended.usedBytes, 5);
+  assert.equal((await workspace.usage(caller)).usedBytes, 5);
+
+  const refused = await workspace.beginRun(caller, { homeBytes: 1e9 });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /nested too deep.*move or delete d{20}$/);
+
+  assert.equal(await workspace.erasePerson("uA"), true);
+  assert.equal(await workspace.holdsPerson("uA"), false);
 });

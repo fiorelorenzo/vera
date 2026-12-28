@@ -11,6 +11,9 @@ import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { createRoutes } from "./routes.mjs";
 import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const KEYS = testIdentity("t");
 const KEY = KEYS.head;
@@ -96,7 +99,7 @@ test("a folder says whether anything is in it, so the tree draws no arrow on an 
   assert.deepEqual(top.entries.map((e) => [e.name, e.empty]), [["chat", false], ["ideas", true], ["research", true]]);
 });
 
-test("an uploaded file lands in the voice's folder; a taken name, an oversized file and another person's voice are refused", async (t) => {
+test("an uploaded file lands in the voice's folder; a taken name, an oversized file and another person's voice are refused", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   const upload = (name, body, who = ALICE) => s.raw("upload", { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, ...who, "content-type": "application/octet-stream" }, body }, path(name));
   const bytes = randomBytes(2048);
@@ -112,7 +115,7 @@ test("an uploaded file lands in the voice's folder; a taken name, an oversized f
   for (const name of ["vera/a.txt", "a.txt", "../uB/files/chat/a.txt", "research/../../a.txt"]) assert.equal((await upload(name, "x")).status, 400, name);
 });
 
-test("the folder of an agent of the person's own takes their uploads once it holds something, and no other person's does", async (t) => {
+test("the folder of an agent of the person's own takes their uploads once it holds something, and no other person's does", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   const own = `own-${"a".repeat(24)}`;
   const upload = (who) => s.raw("upload", { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, ...who, "content-type": "application/octet-stream" }, body: "more" }, path(`${own}/added.txt`));
@@ -166,7 +169,7 @@ test("a file moves from one voice's folder to another's, and nowhere outside the
   assert.equal(s.read("uA", "ideas", "taken.txt").toString(), "chat's");
 });
 
-test("a deleted file is in the trash for the person to restore, and is not put over a file that took its place", async (t) => {
+test("a deleted file is in the trash for the person to restore, and is not put over a file that took its place", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   s.put("uA", "chat", "a/b.txt", "first");
   assert.equal((await s.post("delete", { path: "chat/a/b.txt" })).status, 200);

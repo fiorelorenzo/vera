@@ -2454,10 +2454,9 @@ export const TenantSchema = z
     // Rendered as `CUSTOM_FOOTER` in librechat.env, the fork's only live footer
     // path: `interfaceSchema` has no `customFooter` key and strips one from librechat.yaml.
     footer: translatable(),
-    // The account menu's Help/FAQ link. Optional with no default on purpose: unset,
-    // the `HELP_AND_FAQ_URL` block is dropped from the rendered env and the fork's own
-    // `https://librechat.ai` stands. A tenant that wants the menu entry gone sets this to
-    // `/`, the one value the client hides the entry for (AccountSettings.tsx's `hasHelpFaq`).
+    // The account menu's Help/FAQ link, beside the product's guide. Optional with no default:
+    // unset, the `HELP_AND_FAQ_URL` block is dropped from the rendered env and the menu has no
+    // such row; `/` says the same (AccountSettings.tsx's `hasHelpFaq`).
     helpUrl: nonEmpty().optional(),
     auth: AuthSchema,
     models: ModelsSchema,

@@ -13,6 +13,9 @@ import { DockerError, sandboxRuntime } from "../services/workspace/docker-api.mj
 import { testIdentity } from "../secrets/identity.fixture.mjs";
 import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
 import { IDENTITY_HEADER, verifyIdentity } from "../secrets/identity.mjs";
+import { needsProc } from "../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 testIdentity("t");
 const JOBS = { cpus: 2, memoryMb: 2048, timeoutSeconds: 300, outputMb: 500, homeMb: 5120, concurrentPerPerson: 2, totalMemoryMb: 8192 };
@@ -81,20 +84,20 @@ async function start(t, { docker = fakeDocker(), egress = null, quotaBytes, prep
   return { tenant, clientsDir: join(dir, "clients") };
 }
 
-test("on a healthy installation the row passes", async (t) => {
+test("on a healthy installation the row passes", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   const row = await checkSandboxRun(s.tenant, { clientsDir: s.clientsDir });
   assert.equal(row.status, "pass", row.reason);
 });
 
-test("a missing sandbox image fails naming the image", async (t) => {
+test("a missing sandbox image fails naming the image", { skip: NO_PROC }, async (t) => {
   const s = await start(t, { docker: fakeDocker({ create: new DockerError(404, "No such image: registry.example/vera-sandbox") }) });
   const row = await checkSandboxRun(s.tenant, { clientsDir: s.clientsDir });
   assert.equal(row.status, "fail");
   assert.match(row.reason, /^image: .*No such image/);
 });
 
-test("a stopped guard fails naming the guard, and so does a policy it refuses the run under", async (t) => {
+test("a stopped guard fails naming the guard, and so does a policy it refuses the run under", { skip: NO_PROC }, async (t) => {
   const down = await start(t, { docker: fakeDocker({ create: Object.assign(new Error("connect ECONNREFUSED /run/docker-guard/docker.sock"), { code: "ECONNREFUSED" }) }) });
   const stopped = await checkSandboxRun(down.tenant, { clientsDir: down.clientsDir });
   assert.equal(stopped.status, "fail");
@@ -104,14 +107,14 @@ test("a stopped guard fails naming the guard, and so does a policy it refuses th
   assert.match(row.reason, /^guard: .*docker-guard: the sandbox policy/);
 });
 
-test("an image without the baked libraries fails naming the image", async (t) => {
+test("an image without the baked libraries fails naming the image", { skip: NO_PROC }, async (t) => {
   const s = await start(t, { docker: fakeDocker({ stdout: "", stderr: "Traceback\nModuleNotFoundError: No module named 'pandas'\n", code: 1 }) });
   const row = await checkSandboxRun(s.tenant, { clientsDir: s.clientsDir });
   assert.equal(row.status, "fail");
   assert.match(row.reason, /^image: .*import a baked library.*pandas/);
 });
 
-test("a run that went without its network fails naming the egress", async (t) => {
+test("a run that went without its network fails naming the egress", { skip: NO_PROC }, async (t) => {
   const egress = { root: "/run/egress", control: { ensure: async () => ({ ok: false, error: "the egress service does not answer" }) } };
   const s = await start(t, { egress });
   const row = await checkSandboxRun(s.tenant, { clientsDir: s.clientsDir });
@@ -119,7 +122,7 @@ test("a run that went without its network fails naming the egress", async (t) =>
   assert.match(row.reason, /^egress: none for this run: the egress service does not answer/);
 });
 
-test("a person at their storage quota fails naming the quota", async (t) => {
+test("a person at their storage quota fails naming the quota", { skip: NO_PROC }, async (t) => {
   const s = await start(t, {
     quotaBytes: 10,
     prepare: (workspace) => workspace.write({ userId: "uA", voice: "work" }, { path: "big.txt", content: "x".repeat(100) }),

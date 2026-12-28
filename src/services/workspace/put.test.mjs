@@ -12,6 +12,9 @@ import { createWorkspace } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
 import { createRoutes } from "./routes.mjs";
 import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const KEYS = testIdentity("t");
 const KEY = KEYS.head;
@@ -57,7 +60,7 @@ async function start(t, { maxBytes, installation = tenant } = {}) {
   return { put, workspace, tools, person: (uid) => join(dir, "data", "people", `u-${uid}`) };
 }
 
-test("a CSV lands byte-identical in the voice's folder, with its path, size, type and hash", async (t) => {
+test("a CSV lands byte-identical in the voice's folder, with its path, size, type and hash", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   const r = await s.put();
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -67,7 +70,7 @@ test("a CSV lands byte-identical in the voice's folder, with its path, size, typ
   assert.deepEqual(read.buffer, CSV);
 });
 
-test("a name that is taken is refused, and only overwrite replaces it, the old file going to the trash", async (t) => {
+test("a name that is taken is refused, and only overwrite replaces it, the old file going to the trash", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   assert.equal((await s.put()).status, 200);
   const again = await s.put({ body: Buffer.from("other") });
@@ -80,7 +83,7 @@ test("a name that is taken is refused, and only overwrite replaces it, the old f
   assert.deepEqual((await s.workspace.trash({ userId: "uA", voice: "elia" })).items.map((i) => i.path), ["data/sales.csv"]);
 });
 
-test("the identity decides whose folder: another person's goes to its own, and no voice, another audience, a voice that mounts no workspace and a stranger's path are refused", async (t) => {
+test("the identity decides whose folder: another person's goes to its own, and no voice, another audience, a voice that mounts no workspace and a stranger's path are refused", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   assert.equal((await s.put({ identity: id("uB", "b@example.com", "elia") })).status, 200);
   assert.ok(existsSync(join(s.person("uB"), "files", "elia", "data", "sales.csv")));
@@ -98,7 +101,7 @@ test("the identity decides whose folder: another person's goes to its own, and n
   assert.equal(existsSync(join(s.person("uA"), "files")), false, "nothing was written for any refusal");
 });
 
-test("an agent of the person's own saves into a folder of its own where the voice that lends it mounts the workspace, and not where it does not", async (t) => {
+test("an agent of the person's own saves into a folder of its own where the voice that lends it mounts the workspace, and not where it does not", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   const mine = id("uA", "a@example.com", OWN);
   assert.equal((await s.put({ identity: mine })).status, 200);
@@ -115,7 +118,7 @@ test("an agent of the person's own saves into a folder of its own where the voic
   assert.match(refused.json.error, /does not mount the workspace/);
 });
 
-test("a file over the cap is refused with a 413, and an empty one is not saved", async (t) => {
+test("a file over the cap is refused with a 413, and an empty one is not saved", { skip: NO_PROC }, async (t) => {
   const s = await start(t, { maxBytes: 1000 });
   assert.equal((await s.put({ body: Buffer.alloc(1001, 1) })).status, 413);
   assert.equal((await s.put({ body: Buffer.alloc(1000, 1), path: "ok.bin" })).status, 200);
